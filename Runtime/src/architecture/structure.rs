@@ -345,97 +345,144 @@ pub fn source_groups(
     })
 }
 
-/// Sets each source group's `file_count` and `source_file_count` (SM19): the
-/// files a group stands for on the map. Each file goes to its owner among
-/// `entities` by the publication rule (longest owned path, then declared kinds
-/// over `source_group` over `repository`, then the smallest ID) and counts for
-/// every group on that owner's `contains` chain, so a folder counts its nested
-/// groups' files but not those of a package that claims a folder inside it.
-/// Source files are those `analyzable` accepts. Call it once packages hold
-/// their folders (`packages::reparent_groups`); `files` are the inventory's
-/// regular files, raw repository-relative paths.
-pub fn count_files(entities: &mut [Entity], relations: &[Relation], files: &[&[u8]]) {
-    let rank = |kind: EntityKind| match kind {
-        EntityKind::Repository => 0u8,
-        EntityKind::SourceGroup => 1,
-        _ => 2,
-    };
-    // Owned raw path → the best claimant of exactly that path.
-    let mut claims: HashMap<Vec<u8>, usize> = HashMap::new();
-    for (index, entity) in entities.iter().enumerate() {
-        for path in &entity.owned_paths {
-            let Ok(raw) = decode_path(path, true) else {
-                continue;
-            };
-            let better = |current: usize| {
-                let (a, b) = (&entities[index], &entities[current]);
-                (rank(a.kind), std::cmp::Reverse(a.id.as_bytes()))
-                    > (rank(b.kind), std::cmp::Reverse(b.id.as_bytes()))
-            };
-            match claims.get(&raw) {
-                Some(&current) if !better(current) => {}
-                _ => {
-                    claims.insert(raw, index);
+/// The publication's ownership rule (PROTOCOL "Ownership") over a set of
+/// entities and their `contains` parents (SM19, WB0). Indices are positions in
+/// the entity sequence it was built from.
+pub struct Ownership {
+    /// Owned raw path → the best claimant of exactly that path.
+    claims: HashMap<Vec<u8>, usize>,
+    /// Entity → its `contains` container (the last relation naming it wins).
+    parent: HashMap<usize, usize>,
+    kinds: Vec<EntityKind>,
+}
+
+impl Ownership {
+    /// Each file goes to the entity whose owned path matching it is longest,
+    /// then declared kinds over `source_group` over `repository`, then the
+    /// smallest ID. Only `contains` relations between two of `entities` count.
+    pub fn new<'e>(
+        entities: &[&'e Entity],
+        relations: impl IntoIterator<Item = &'e Relation>,
+    ) -> Self {
+        let rank = |kind: EntityKind| match kind {
+            EntityKind::Repository => 0u8,
+            EntityKind::SourceGroup => 1,
+            _ => 2,
+        };
+        let mut claims: HashMap<Vec<u8>, usize> = HashMap::new();
+        for (index, entity) in entities.iter().enumerate() {
+            for path in &entity.owned_paths {
+                let Ok(raw) = decode_path(path, true) else {
+                    continue;
+                };
+                let better = |current: usize| {
+                    let (a, b) = (entities[index], entities[current]);
+                    (rank(a.kind), std::cmp::Reverse(a.id.as_bytes()))
+                        > (rank(b.kind), std::cmp::Reverse(b.id.as_bytes()))
+                };
+                match claims.get(&raw) {
+                    Some(&current) if !better(current) => {}
+                    _ => {
+                        claims.insert(raw, index);
+                    }
                 }
             }
         }
-    }
-    let by_id: HashMap<&str, usize> = entities
-        .iter()
-        .enumerate()
-        .map(|(i, e)| (e.id.as_str(), i))
-        .collect();
-    let mut parent: HashMap<usize, usize> = HashMap::new();
-    for r in relations.iter().filter(|r| r.family == Family::Contains) {
-        if let (Some(&source), Some(&target)) =
-            (by_id.get(r.source.as_str()), by_id.get(r.target.as_str()))
+        let by_id: HashMap<&str, usize> = entities
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.id.as_str(), i))
+            .collect();
+        let mut parent: HashMap<usize, usize> = HashMap::new();
+        for r in relations
+            .into_iter()
+            .filter(|r| r.family == Family::Contains)
         {
-            parent.insert(target, source);
+            if let (Some(&source), Some(&target)) =
+                (by_id.get(r.source.as_str()), by_id.get(r.target.as_str()))
+            {
+                parent.insert(target, source);
+            }
+        }
+        Self {
+            claims,
+            parent,
+            kinds: entities.iter().map(|e| e.kind).collect(),
         }
     }
-    // The groups on each owner's chain, once per owner (bounded against cycles).
-    let mut chains: HashMap<usize, Vec<usize>> = HashMap::new();
-    let mut counts = vec![(0u64, 0u64); entities.len()];
-    for file in files {
-        // The longest claimed path that owns the file: the file itself, then each
-        // parent directory, then the root.
-        let mut owner = claims.get(*file).copied();
+
+    /// The file's owner: the longest claimed path that owns it (the file
+    /// itself, then each parent directory, then the root); None when nothing
+    /// claims it.
+    pub fn owner_of(&self, file: &[u8]) -> Option<usize> {
+        let mut owner = self.claims.get(file).copied();
         let mut cut = file.len();
         while owner.is_none() {
             match file[..cut].iter().rposition(|b| *b == b'/') {
                 Some(slash) => {
                     cut = slash;
-                    owner = claims.get(&file[..cut]).copied();
+                    owner = self.claims.get(&file[..cut]).copied();
                 }
-                None => {
-                    owner = claims.get(&b""[..]).copied();
-                    break;
-                }
+                None => return self.claims.get(&b""[..]).copied(),
             }
         }
-        let Some(owner) = owner else {
-            continue;
-        };
-        let chain = chains.entry(owner).or_insert_with(|| {
-            let (mut chain, mut current, mut steps) = (Vec::new(), Some(owner), 0);
-            while let Some(index) = current {
-                if steps > entities.len() {
-                    break;
-                }
-                if entities[index].kind == EntityKind::SourceGroup {
-                    chain.push(index);
-                }
-                current = parent.get(&index).copied();
-                steps += 1;
-            }
-            chain
-        });
-        let source = u64::from(analyzable(file));
-        for &group in chain.iter() {
-            counts[group].0 += 1;
-            counts[group].1 += source;
-        }
+        owner
     }
+
+    /// `owner` and its `contains` containers, innermost first (bounded
+    /// against cycles).
+    pub fn chain(&self, owner: usize) -> Vec<usize> {
+        let (mut chain, mut current, mut steps) = (Vec::new(), Some(owner), 0);
+        while let Some(index) = current {
+            if steps > self.kinds.len() {
+                break;
+            }
+            chain.push(index);
+            current = self.parent.get(&index).copied();
+            steps += 1;
+        }
+        chain
+    }
+
+    pub fn kind(&self, index: usize) -> EntityKind {
+        self.kinds[index]
+    }
+}
+
+/// Sets each source group's `file_count` and `source_file_count` (SM19): the
+/// files a group stands for on the map. Each file goes to its owner among
+/// `entities` by the publication rule ([`Ownership`]) and counts for every
+/// group on that owner's `contains` chain, so a folder counts its nested
+/// groups' files but not those of a package that claims a folder inside it.
+/// Source files are those `analyzable` accepts. Call it once packages hold
+/// their folders (`packages::reparent_groups`); `files` are the inventory's
+/// regular files, raw repository-relative paths.
+pub fn count_files(entities: &mut [Entity], relations: &[Relation], files: &[&[u8]]) {
+    let counts = {
+        let all: Vec<&Entity> = entities.iter().collect();
+        let ownership = Ownership::new(&all, relations);
+        // The groups on each owner's chain, once per owner.
+        let mut chains: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut counts = vec![(0u64, 0u64); all.len()];
+        for file in files {
+            let Some(owner) = ownership.owner_of(file) else {
+                continue;
+            };
+            let chain = chains.entry(owner).or_insert_with(|| {
+                ownership
+                    .chain(owner)
+                    .into_iter()
+                    .filter(|&i| ownership.kind(i) == EntityKind::SourceGroup)
+                    .collect()
+            });
+            let source = u64::from(analyzable(file));
+            for &group in chain.iter() {
+                counts[group].0 += 1;
+                counts[group].1 += source;
+            }
+        }
+        counts
+    };
     for (entity, (total, source)) in entities.iter_mut().zip(counts) {
         if entity.kind == EntityKind::SourceGroup {
             entity.file_count = Some(total);
@@ -688,6 +735,241 @@ mod tests {
                 ("structure:app", None, None),
             ]
         );
+    }
+
+    /// `count_files` as it was before WB0 factored out [`Ownership`]: the
+    /// oracle for the refactor.
+    fn legacy_count_files(entities: &mut [Entity], relations: &[Relation], files: &[&[u8]]) {
+        let rank = |kind: EntityKind| match kind {
+            EntityKind::Repository => 0u8,
+            EntityKind::SourceGroup => 1,
+            _ => 2,
+        };
+        // Owned raw path → the best claimant of exactly that path.
+        let mut claims: HashMap<Vec<u8>, usize> = HashMap::new();
+        for (index, entity) in entities.iter().enumerate() {
+            for path in &entity.owned_paths {
+                let Ok(raw) = decode_path(path, true) else {
+                    continue;
+                };
+                let better = |current: usize| {
+                    let (a, b) = (&entities[index], &entities[current]);
+                    (rank(a.kind), std::cmp::Reverse(a.id.as_bytes()))
+                        > (rank(b.kind), std::cmp::Reverse(b.id.as_bytes()))
+                };
+                match claims.get(&raw) {
+                    Some(&current) if !better(current) => {}
+                    _ => {
+                        claims.insert(raw, index);
+                    }
+                }
+            }
+        }
+        let by_id: HashMap<&str, usize> = entities
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.id.as_str(), i))
+            .collect();
+        let mut parent: HashMap<usize, usize> = HashMap::new();
+        for r in relations.iter().filter(|r| r.family == Family::Contains) {
+            if let (Some(&source), Some(&target)) =
+                (by_id.get(r.source.as_str()), by_id.get(r.target.as_str()))
+            {
+                parent.insert(target, source);
+            }
+        }
+        // The groups on each owner's chain, once per owner (bounded against cycles).
+        let mut chains: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut counts = vec![(0u64, 0u64); entities.len()];
+        for file in files {
+            // The longest claimed path that owns the file: the file itself, then each
+            // parent directory, then the root.
+            let mut owner = claims.get(*file).copied();
+            let mut cut = file.len();
+            while owner.is_none() {
+                match file[..cut].iter().rposition(|b| *b == b'/') {
+                    Some(slash) => {
+                        cut = slash;
+                        owner = claims.get(&file[..cut]).copied();
+                    }
+                    None => {
+                        owner = claims.get(&b""[..]).copied();
+                        break;
+                    }
+                }
+            }
+            let Some(owner) = owner else {
+                continue;
+            };
+            let chain = chains.entry(owner).or_insert_with(|| {
+                let (mut chain, mut current, mut steps) = (Vec::new(), Some(owner), 0);
+                while let Some(index) = current {
+                    if steps > entities.len() {
+                        break;
+                    }
+                    if entities[index].kind == EntityKind::SourceGroup {
+                        chain.push(index);
+                    }
+                    current = parent.get(&index).copied();
+                    steps += 1;
+                }
+                chain
+            });
+            let source = u64::from(analyzable(file));
+            for &group in chain.iter() {
+                counts[group].0 += 1;
+                counts[group].1 += source;
+            }
+        }
+        for (entity, (total, source)) in entities.iter_mut().zip(counts) {
+            if entity.kind == EntityKind::SourceGroup {
+                entity.file_count = Some(total);
+                entity.source_file_count = Some(source);
+            }
+        }
+    }
+
+    /// A fixture with nested groups, a package inside a folder, a file claimed
+    /// twice, an unclaimed file's root fallback and a group with no container.
+    fn ownership_fixture() -> (Vec<Entity>, Vec<Relation>, Vec<&'static [u8]>) {
+        let entity = |id: &str, kind: EntityKind, paths: &[&str]| Entity {
+            id: id.into(),
+            kind,
+            name: id.into(),
+            adapter: ADAPTER.into(),
+            owned_paths: paths.iter().map(|p| encode_path(p.as_bytes())).collect(),
+            proof: Vec::new(),
+            evidence_count: 0,
+            context_id: None,
+            detail: None,
+            reference: None,
+            technology: None,
+            unresolved: None,
+            legacy_area_key: None,
+            file_count: None,
+            source_file_count: None,
+        };
+        let entities = vec![
+            entity("structure:repo", EntityKind::Repository, &[""]),
+            entity(
+                "structure:root",
+                EntityKind::SourceGroup,
+                &["README.md", "setup.py"],
+            ),
+            entity("structure:a", EntityKind::SourceGroup, &["a"]),
+            entity("structure:ab", EntityKind::SourceGroup, &["a/b"]),
+            entity("structure:abc", EntityKind::SourceGroup, &["a/b/c"]),
+            entity("structure:pkg", EntityKind::Library, &["a/b", "setup.py"]),
+            entity("structure:x", EntityKind::SourceGroup, &["x"]),
+            entity("structure:y", EntityKind::SourceGroup, &["x/y"]),
+        ];
+        let relations = vec![
+            contains("structure:repo", "structure:root"),
+            contains("structure:repo", "structure:a"),
+            contains("structure:pkg", "structure:ab"),
+            contains("structure:ab", "structure:abc"),
+            contains("structure:a", "structure:pkg"),
+            contains("structure:x", "structure:y"),
+        ];
+        let files: Vec<&[u8]> = vec![
+            b"README.md",
+            b"setup.py",
+            b"Makefile",
+            b"a/one.py",
+            b"a/b",
+            b"a/b/two.py",
+            b"a/b/c/three.py",
+            b"a/b/c/d/four.md",
+            b"a/bb/five.py",
+            b"x/y/z.py",
+            b"x/w.txt",
+        ];
+        (entities, relations, files)
+    }
+
+    #[test]
+    fn ownership_counts_as_count_files_did_and_lists_what_it_counts() {
+        let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44";
+        let mut fixtures = vec![ownership_fixture()];
+        let list = paths(&[
+            "README.md",
+            "pyproject.toml",
+            "assets/a.png",
+            "src/pkg/__init__.py",
+            "src/pkg/cli.py",
+            "src/pkg/adapters/one.py",
+            "src/pkg/adapters/notes.md",
+            "src/pkg0/other.py",
+            "tests/test_cli.py",
+            "backend/app/main.py",
+            "backend/app/models_user.py",
+            "backend/app/models_item.py",
+            "frontend/src/components/Button.tsx",
+            "frontend/src/App.tsx",
+        ]);
+        let groups = source_groups(project, "structure:cmVwb3NpdG9yeQ", &list).unwrap();
+        let leaked: Vec<&'static [u8]> = list
+            .iter()
+            .map(|p| &*Box::leak(p.clone().into_boxed_slice()))
+            .collect();
+        fixtures.push((groups.entities, groups.relations, leaked));
+        for (entities, relations, files) in fixtures {
+            let (mut now, mut before) = (entities.clone(), entities);
+            count_files(&mut now, &relations, &files);
+            legacy_count_files(&mut before, &relations, &files);
+            assert_eq!(now, before);
+            let all: Vec<&Entity> = now.iter().collect();
+            let ownership = Ownership::new(&all, &relations);
+            for (index, entity) in now.iter().enumerate() {
+                let listed: Vec<&[u8]> = files
+                    .iter()
+                    .copied()
+                    .filter(|f| {
+                        ownership
+                            .owner_of(f)
+                            .is_some_and(|owner| ownership.chain(owner).contains(&index))
+                    })
+                    .collect();
+                if entity.kind == EntityKind::SourceGroup {
+                    assert_eq!(
+                        Some(listed.len() as u64),
+                        entity.file_count,
+                        "{}",
+                        entity.id
+                    );
+                    assert_eq!(
+                        Some(listed.iter().filter(|f| analyzable(f)).count() as u64),
+                        entity.source_file_count,
+                        "{}",
+                        entity.id
+                    );
+                }
+            }
+        }
+        // The hand-made fixture's expectations, spelled out.
+        let (mut entities, relations, files) = ownership_fixture();
+        count_files(&mut entities, &relations, &files);
+        let counts: BTreeMap<&str, u64> = entities
+            .iter()
+            .filter_map(|e| Some((e.id.as_str(), e.file_count?)))
+            .collect();
+        assert_eq!(counts["structure:root"], 1, "setup.py goes to the package");
+        // a/one.py, a/bb/five.py, and the package's files through `a` → `pkg`.
+        assert_eq!(counts["structure:a"], 7);
+        assert_eq!(
+            counts["structure:ab"], 2,
+            "c's files; the package owns a/b's"
+        );
+        assert_eq!(counts["structure:abc"], 2);
+        assert_eq!((counts["structure:x"], counts["structure:y"]), (2, 1));
+        // A containment cycle (never valid in a publication) still ends.
+        let all: Vec<&Entity> = entities.iter().collect();
+        let cycle = [
+            contains("structure:x", "structure:y"),
+            contains("structure:y", "structure:x"),
+        ];
+        let ownership = Ownership::new(&all, &cycle);
+        assert!(ownership.chain(6).len() <= entities.len() + 1);
     }
 
     #[test]

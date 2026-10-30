@@ -431,6 +431,22 @@ impl Jobs {
         Ok(settings_reply(&self.data, project_id))
     }
 
+    /// The default tier's publication (PROTOCOL "Default tier"): `full` when
+    /// its generation is at or above the structure tier's, else `structure`.
+    pub fn current(&self, project_id: &str) -> Result<Arc<Publication>, super::store::MethodError> {
+        let project = self.projects.get(project_id);
+        let structure = project.and_then(|p| p.structure.as_ref());
+        let full = project.and_then(|p| p.full.as_ref());
+        match (structure, full) {
+            (Some(s), Some(f)) if f.publication.generation < s.publication.generation => {
+                Ok(s.publication.clone())
+            }
+            (_, Some(f)) => Ok(f.publication.clone()),
+            (Some(s), None) => Ok(s.publication.clone()),
+            (None, None) => Err(super::store::MethodError::NoPublication),
+        }
+    }
+
     /// A retained publication by ID.
     pub fn publication(
         &self,

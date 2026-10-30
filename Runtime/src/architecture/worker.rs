@@ -703,6 +703,11 @@ fn extend(
 
 pub const REPOSITORY_ID: &str = "structure:cmVwb3NpdG9yeQ";
 
+/// The structure tier's declaration adapters. With `structure` itself they are
+/// every adapter whose records the structure tier publishes, so the records
+/// `count_files` saw (WB0 lists files by the same set).
+pub const DECLARATION_ADAPTERS: [&str; 5] = ["npm", "python", "cargo", "swiftpm", "xcode"];
+
 fn repository_name(name: &str) -> String {
     let candidate = redact(&sanitize_text(name.as_bytes(), 256));
     if check_text(&candidate, 1, 256, "name").is_ok() {
@@ -1048,7 +1053,7 @@ fn assemble(
         .map(|e| e.path.as_slice())
         .collect();
     super::structure::count_files(&mut entities, &relations, &regular);
-    for adapter in ["npm", "python", "cargo", "swiftpm", "xcode"] {
+    for adapter in DECLARATION_ADAPTERS {
         let notes = declarations.notes.get(adapter).cloned().unwrap_or_default();
         let counts = declarations.counts.get(adapter).copied();
         if counts.is_none() && notes.is_empty() {
@@ -2390,6 +2395,12 @@ both-b = ["dep:gated"]
 
     /// A committed repository with `files`, and its full publication.
     fn full_tier(files: &[(&str, &[u8])]) -> Publication {
+        tiers(files).1
+    }
+
+    /// A committed repository with `files`: its structure and full
+    /// publications and the inventory's regular files.
+    fn tiers(files: &[(&str, &[u8])]) -> (Publication, Publication, Vec<Vec<u8>>) {
         let (_temp, root) = fixture();
         for (path, body) in files {
             let full = root.join(path);
@@ -2409,7 +2420,13 @@ both-b = ["dep:gated"]
             validate::encode_publication(&again)
         );
         assert_eq!(full.tier, Tier::Full);
-        full
+        let regular = inventory
+            .entries
+            .iter()
+            .filter(|e| matches!(e.kind, Kind::Regular { .. }))
+            .map(|e| e.path.clone())
+            .collect();
+        (structure, full, regular)
     }
 
     fn context_named<'p>(
@@ -2949,7 +2966,13 @@ both-b = ["dep:gated"]
 
     /// A small FastAPI service exercising the binding rules (SM11).
     fn fastapi_fixture(extra: &[(&str, &[u8])]) -> Publication {
-        let mut files: Vec<(&str, &[u8])> = vec![
+        let mut files = fastapi_files();
+        files.extend_from_slice(extra);
+        full_tier(&files)
+    }
+
+    fn fastapi_files() -> Vec<(&'static str, &'static [u8])> {
+        vec![
             ("backend/pyproject.toml", b"[project]\nname = \"app\"\nversion = \"0.1.0\"\n"),
             ("backend/app/__init__.py", b""),
             ("backend/app/api/__init__.py", b""),
@@ -2984,9 +3007,86 @@ both-b = ["dep:gated"]
                 "compose.yml",
                 b"services:\n  api:\n    build:\n      context: .\n      dockerfile: backend/Dockerfile\n    environment:\n      APP_DATABASE_URL: postgresql://db/app\n      APP_MODE: dev\n  db:\n    image: postgres:16\n",
             ),
-        ];
-        files.extend_from_slice(extra);
-        full_tier(&files)
+        ]
+    }
+
+    /// WB0: on both tiers, every source group lists, by `entity_files`'
+    /// membership, exactly the inventory files it counted, although the full
+    /// tier adds records (an app, services) that own paths of their own.
+    #[test]
+    fn entity_files_membership_matches_file_counts_on_both_tiers() {
+        let mut files = fastapi_files();
+        files.push((
+            "web/package.json",
+            b"{\"name\": \"web\", \"version\": \"1.0.0\"}\n",
+        ));
+        files.push(("web/src/index.js", b"export const a = 1;\n"));
+        files.push(("web/src/lib/b.js", b"export const b = 2;\n"));
+        // A Cloudflare Worker owns its folder and a Durable Object its file:
+        // full-tier records that win those paths over the folder's group.
+        files.push((
+            "wrangler.jsonc",
+            b"{\"name\": \"game-api\", \"main\": \"worker/index.js\", \"durable_objects\": {\"bindings\": [{\"name\": \"ROOMS\", \"class_name\": \"GameRoom\"}]}}\n",
+        ));
+        files.push((
+            "worker/index.js",
+            b"export { GameRoom } from './room.js';\nexport default { fetch() {} };\n",
+        ));
+        files.push((
+            "worker/room.js",
+            b"export class GameRoom {\n  constructor(state) {}\n}\n",
+        ));
+        files.push(("worker/util.js", b"export const u = 1;\n"));
+        let (structure, full, regular) = tiers(&files);
+        assert!(full.entities.len() > structure.entities.len());
+        let structure_ids: BTreeSet<&str> =
+            structure.entities.iter().map(|e| e.id.as_str()).collect();
+        let mut groups = 0;
+        for p in [&structure, &full] {
+            for (index, entity) in p.entities.iter().enumerate() {
+                let mut members = crate::architecture::entity_files::Members::new(p, index);
+                let listed = regular.iter().filter(|f| members.contains(f)).count() as u64;
+                if entity.kind == EntityKind::SourceGroup {
+                    groups += 1;
+                    assert_eq!(
+                        Some(listed),
+                        entity.file_count,
+                        "{} in {:?}",
+                        entity.name,
+                        p.tier
+                    );
+                }
+                // Exactly the structure tier's records are matched by its set.
+                if p.tier == Tier::Full {
+                    assert_eq!(
+                        structure_ids.contains(entity.id.as_str()),
+                        entity.adapter == super::super::structure::ADAPTER
+                            || DECLARATION_ADAPTERS.contains(&entity.adapter.as_str()),
+                        "{}",
+                        entity.id
+                    );
+                }
+            }
+        }
+        assert!(groups >= 4, "{groups}");
+        // Over every record instead, the Worker would take its folder's files.
+        let all: Vec<&Entity> = full.entities.iter().collect();
+        let everything = super::super::structure::Ownership::new(&all, &full.relations);
+        let folder = full
+            .entities
+            .iter()
+            .position(|e| e.kind == EntityKind::SourceGroup && e.name == "worker")
+            .expect("the worker folder's group");
+        let taken = regular
+            .iter()
+            .filter(|f| {
+                everything
+                    .owner_of(f)
+                    .is_some_and(|owner| everything.chain(owner).contains(&folder))
+            })
+            .count() as u64;
+        assert_eq!(full.entities[folder].file_count, Some(3));
+        assert!(taken < 3, "{taken}");
     }
 
     #[test]

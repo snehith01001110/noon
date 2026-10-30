@@ -12,6 +12,13 @@ public enum FilesRoot: Hashable, Sendable, CustomStringConvertible {
 
     public var sessionID: String? { if case .session(let id) = self { return id }; return nil }
     public var projectID: String? { if case .project(let id) = self { return id }; return nil }
+    /// The runtime's `root` parameter.
+    public var param: JSONValue {
+        switch self {
+        case .session(let id): .object(["session": .string(id)])
+        case .project(let id): .object(["project": .string(id)])
+        }
+    }
     public var description: String {
         switch self {
         case .session(let id): "session:\(id)"
@@ -147,6 +154,63 @@ public struct FileContent: Decodable, Equatable, Sendable {
         id == other.id && path == other.path && size == other.size && kind == other.kind && truncated == other.truncated
             && lossy == other.lossy && lineCount == other.lineCount && target == other.target
             && content == other.content && base64 == other.base64
+    }
+}
+
+/// One Go to File match (`files.find`, WB0). `id` opens it with `files.read`.
+public struct FileFindMatch: Decodable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let path: String
+    public let kind: FileEntry.Kind
+    /// Higher is better; replies list matches best first.
+    public let score: Int
+
+    enum CodingKeys: String, CodingKey { case id, path, kind, score }
+    public init(id: String, path: String, kind: FileEntry.Kind = .file, score: Int) {
+        self.id = id; self.path = path; self.kind = kind; self.score = score
+    }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        path = try c.decode(String.self, forKey: .path)
+        kind = FileEntry.Kind(rawValue: try c.decode(String.self, forKey: .kind)) ?? .other
+        score = try c.decode(Int.self, forKey: .score)
+    }
+}
+
+/// A `files.find` reply: the best matches of the paths scanned. `truncated` means the
+/// scan stopped (250,000 paths or 10 s) before every path was seen.
+public struct FileFindResult: Decodable, Equatable, Sendable {
+    public let rootPath: String
+    public let matches: [FileFindMatch]
+    public let scanned: Int
+    /// Paths that matched, of which `matches` holds the best; nil from a runtime
+    /// that doesn't say.
+    public let matched: Int?
+    public let truncated: Bool
+    public let observedAt: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case matches, scanned, matched, truncated
+        case rootPath = "root_path", observedAt = "observed_at"
+    }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rootPath = try c.decode(String.self, forKey: .rootPath)
+        matches = try c.decode([FileFindMatch].self, forKey: .matches)
+        scanned = try c.decode(Int.self, forKey: .scanned)
+        matched = try c.decodeIfPresent(Int.self, forKey: .matched)
+        truncated = try c.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
+        observedAt = try c.decodeIfPresent(Int64.self, forKey: .observedAt) ?? 0
+    }
+}
+
+extension RuntimeClient {
+    /// Go to File (WB0): the paths of `root` best matching `query` (1–256 bytes) as a
+    /// subsequence. Check `supportsFilesFind()` first.
+    public func findFiles(root: FilesRoot, query: String, limit: Int = 20, timeout: TimeInterval = 15) async throws -> FileFindResult {
+        try await request("files.find", params: .object(["root": root.param, "query": .string(query), "limit": .number(Double(limit))]),
+                          timeout: timeout).decode(FileFindResult.self)
     }
 }
 

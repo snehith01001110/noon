@@ -144,6 +144,56 @@ public struct ArchitectureChildren: Sendable {
     public let nextCursor: String?
 }
 
+/// One file an entity stands for (`project.architecture.files`, WB0). `id` is the
+/// standard base64 of the raw path, so `files.read` with a project root opens it.
+public struct ArchitectureEntityFile: Decodable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let path: String
+    public let kind: FileEntry.Kind
+    public let size: Int64?
+    /// A file the analysis reads (`source_file_count` counts these).
+    public let source: Bool
+
+    enum CodingKeys: String, CodingKey { case id, path, kind, size, source }
+    public init(id: String, path: String, kind: FileEntry.Kind = .file, size: Int64? = nil, source: Bool = false) {
+        self.id = id; self.path = path; self.kind = kind; self.size = size; self.source = source
+    }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        path = try c.decode(String.self, forKey: .path)
+        kind = FileEntry.Kind(rawValue: try c.decode(String.self, forKey: .kind)) ?? .other
+        size = try c.decodeIfPresent(Int64.self, forKey: .size)
+        source = try c.decodeIfPresent(Bool.self, forKey: .source) ?? false
+    }
+}
+
+/// One page of an entity's files, in raw byte order. A source group's pages hold
+/// as many files as its `fileCount` while the checkout is unchanged.
+public struct ArchitectureEntityFiles: Decodable, Equatable, Sendable {
+    public let publicationID: String
+    public let entityID: String
+    public let files: [ArchitectureEntityFile]
+    public let nextCursor: String?
+    /// The page stopped early (its reply budget or time); `nextCursor` continues.
+    public let truncated: Bool
+    public let observedAt: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case files, truncated
+        case publicationID = "publication_id", entityID = "entity_id", nextCursor = "next_cursor", observedAt = "observed_at"
+    }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        publicationID = try c.decode(String.self, forKey: .publicationID)
+        entityID = try c.decode(String.self, forKey: .entityID)
+        files = try c.decode([ArchitectureEntityFile].self, forKey: .files)
+        nextCursor = try c.decodeIfPresent(String.self, forKey: .nextCursor)
+        truncated = try c.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
+        observedAt = try c.decodeIfPresent(Int64.self, forKey: .observedAt) ?? 0
+    }
+}
+
 public struct ArchitectureEvidenceItem: Sendable {
     public let evidence: ArchitectureEvidence
     public let claim: String?
@@ -232,6 +282,21 @@ extension RuntimeClient {
                                     boundary: try list("boundary", ArchitectureDecoder.entity),
                                     relationsTruncated: page["relations_truncated"] == .bool(true),
                                     nextCursor: page["next_cursor"].string)
+    }
+
+    /// One page of the files `entityID` stands for (WB0), on the repository-inspection
+    /// lane. Without `publicationID` the runtime answers from its default tier and says
+    /// which. Check `supportsArchitectureFiles()` first.
+    public func architectureFiles(projectID: String, entityID: String, publicationID: String? = nil, cursor: String? = nil,
+                                  limit: Int = 200, timeout: TimeInterval = 25) async throws -> ArchitectureEntityFiles {
+        var params: [String: JSONValue] = ["id": .string(projectID), "entity_id": .string(entityID), "limit": .number(Double(limit))]
+        if let publicationID { params["publication_id"] = .string(publicationID) }
+        if let cursor { params["cursor"] = .string(cursor) }
+        let page = try await request("project.architecture.files", params: .object(params), timeout: timeout).decode(ArchitectureEntityFiles.self)
+        guard page.entityID == entityID, publicationID == nil || page.publicationID == publicationID else {
+            throw ArchitectureError(.invalidValue, "files page for another entity or publication")
+        }
+        return page
     }
 
     /// Evidence for exactly one of `relationID` or `entityID`, re-read under the

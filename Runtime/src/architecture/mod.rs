@@ -13,6 +13,7 @@ pub mod compose;
 pub mod decode;
 pub mod dockerfile;
 pub mod dockerimage;
+pub mod entity_files;
 pub mod evidence;
 pub mod files;
 pub mod grpc;

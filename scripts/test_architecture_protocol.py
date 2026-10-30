@@ -257,5 +257,102 @@ class ArchitectureProtocolTests(unittest.TestCase):
         self.assertEqual(self.call_error('project.architecture.evidence', {'id': self.project, 'publication_id': header['publication_id'], 'relation_id': 'relation:nope', 'limit': 5}), 'unknown_relation')
 
 
+    def entity_files(self, entity_id, publication_id=None, limit=2):
+        """Every page of an entity's files (WB0), checking each page."""
+        out, cursor, pages = [], None, 0
+        while True:
+            params = {'id': self.project, 'entity_id': entity_id, 'limit': limit}
+            if publication_id:
+                params['publication_id'] = publication_id
+            if cursor:
+                params['cursor'] = cursor
+            page = self.client.call('project.architecture.files', params)
+            self.assertEqual(page['entity_id'], entity_id)
+            if publication_id:
+                self.assertEqual(page['publication_id'], publication_id)
+            self.assertLessEqual(len(page['files']), limit)
+            self.assertFalse(page['truncated'])
+            self.assertIsInstance(page['observed_at'], int)
+            out += page['files']
+            pages += 1
+            cursor = page.get('next_cursor')
+            if not cursor:
+                return out
+
+    def test_entity_files_list_what_the_map_counts(self):
+        self.assertIn('architecture_files_v1', self.client.call('hello')['capabilities'])
+        self.assertEqual(self.call_error('project.architecture.files', {'id': self.project, 'entity_id': 'structure:cmVwb3NpdG9yeQ'}), 'no_publication')
+        layout = {
+            'package.json': '{"name":"root","version":"1.0.0"}\n',
+            'backend/app/main.py': 'x = 1\n', 'backend/app/models_user.py': '', 'backend/app/models_item.py': '',
+            'backend/app/routes_api.py': '', 'backend/app/routes_web.py': '', 'backend/tests/test_main.py': '',
+            'backend/tests/test_api.py': '', 'backend/setup.cfg': '[x]\n', 'database/models.py': '', 'database/db.go': '',
+            'frontend/src/App.tsx': '', 'frontend/src/components/Button.tsx': '', 'frontend/src/components/Card.tsx': '',
+            'src/lib/util.rs': '', 'tools/web/package.json': '{"name":"web","version":"1.0.0"}\n', 'tools/web/index.js': '',
+            'tools/run.sh': '', 'tools/lib/a.py': '',
+        }
+        for path, body in layout.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(body)
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'layout')
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        state = self.wait_read(lambda s: 'full' in s and s['job']['state'] == 'idle', message='full publication')
+        tiers = {tier: self.assemble(state[tier]) for tier in ('structure', 'full')}
+        by_name = {e['name']: e for e in tiers['full']['entities']}
+        for tier, publication in tiers.items():
+            groups = [e for e in publication['entities'] if e['kind'] == 'source_group']
+            self.assertGreaterEqual(len(groups), 6, tier)
+            for group in groups:
+                files = self.entity_files(group['id'], publication['publication_id'])
+                paths = [base64.b64decode(f['id']) for f in files]
+                # Exactly what the published counts count, in byte order, once each.
+                self.assertEqual(len(files), group['file_count'], (tier, group['name'], paths))
+                self.assertEqual(sum(f['source'] for f in files), group['source_file_count'], (tier, group['name']))
+                self.assertEqual(paths, sorted(set(paths)))
+                for f, raw in zip(files, paths):
+                    self.assertEqual((f['path'], f['kind']), (raw.decode(), 'file'))
+                    self.assertEqual(f['size'], (self.repo / f['path']).stat().st_size)
+        names = lambda entity: [f['path'] for f in self.entity_files(by_name[entity]['id'])]
+        # A folder lists its nested group's files.
+        self.assertEqual(names('frontend'), ['frontend/src/App.tsx', 'frontend/src/components/Button.tsx', 'frontend/src/components/Card.tsx'])
+        self.assertEqual(names('components'), ['frontend/src/components/Button.tsx', 'frontend/src/components/Card.tsx'])
+        # The root group owns files one by one; the root package takes package.json.
+        self.assertEqual([base64.urlsafe_b64decode(p + '=' * (-len(p) % 4)) for p in by_name['Project files']['owned_paths']], [b'README.md', b'package.json'])
+        self.assertEqual(names('Project files'), ['README.md'])
+        self.assertEqual(names('root'), ['package.json'])
+        # A package claiming a folder inside a group takes the folder's files.
+        self.assertEqual(names('tools'), ['tools/lib/a.py', 'tools/run.sh'])
+        self.assertEqual(names('web'), ['tools/web/index.js', 'tools/web/package.json'])
+        # The default publication is the full tier's; paging with a cursor.
+        backend = by_name['backend']['id']
+        first = self.client.call('project.architecture.files', {'id': self.project, 'entity_id': backend, 'limit': 2})
+        self.assertEqual(first['publication_id'], state['full']['publication_id'])
+        self.assertEqual([f['path'] for f in first['files']], ['backend/app/main.py', 'backend/app/models_item.py'])
+        second = self.client.call('project.architecture.files', {'id': self.project, 'entity_id': backend, 'limit': 2, 'cursor': first['next_cursor']})
+        self.assertEqual([f['path'] for f in second['files']], ['backend/app/models_user.py', 'backend/app/routes_api.py'])
+        self.assertEqual(len(self.client.call('project.architecture.files', {'id': self.project, 'entity_id': backend})['files']), 8)
+        # A cursor from another entity or publication, or a made-up one, is refused.
+        error = lambda **extra: self.call_error('project.architecture.files', {'id': self.project, 'entity_id': backend, **extra})
+        self.assertEqual(error(cursor=self.client.call('project.architecture.files', {'id': self.project, 'entity_id': by_name['frontend']['id'], 'limit': 1})['next_cursor']), 'invalid_cursor')
+        self.assertEqual(error(cursor=first['next_cursor'], publication_id=state['structure']['publication_id']), 'invalid_cursor')
+        self.assertEqual(error(cursor='bogus'), 'invalid_cursor')
+        self.assertEqual(error(entity_id='structure:bm9uZQ'), 'unknown_entity')
+        self.assertEqual(error(publication_id='sha256:' + '0' * 64), 'stale_publication')
+        self.assertEqual(error(limit=0), 'invalid_value')
+        self.assertEqual(error(limit=201), 'invalid_value')
+        self.assertEqual(error(other=1), 'operation_failed')
+        # The listing is live, under the inventory's rules: an untracked file
+        # counts, an ignored file, a link and a submodule-like nested repository don't.
+        (self.repo / '.gitignore').write_text('*.log\n')
+        (self.repo / 'backend/new.py').write_text('')
+        (self.repo / 'backend/debug.log').write_text('')
+        os.symlink('app/main.py', self.repo / 'backend/link.py')
+        subprocess.check_call(['/usr/bin/git', 'init', '-q', str(self.repo / 'backend/nested')])
+        (self.repo / 'backend/nested/inner.py').write_text('')
+        live = [f['path'] for f in self.entity_files(backend, limit=200)]
+        self.assertIn('backend/new.py', live)
+        self.assertEqual(len(live), 9)
+
 if __name__ == '__main__':
     unittest.main()

@@ -182,7 +182,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1","workspace_commit_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1","files_find_v1","architecture_files_v1","workspace_commit_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -1918,8 +1918,45 @@ impl Server {
                 Ok(result)
             });
         }
-        if request.method == "files.list" || request.method == "files.read" {
+        if matches!(
+            request.method.as_str(),
+            "files.list" | "files.read" | "files.find"
+        ) {
             return self.inspect_files(request);
+        }
+        if request.method == "project.architecture.files" {
+            // WB0: the files an entity stands for, from a fresh listing.
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct EntityFiles {
+                id: String,
+                entity_id: String,
+                /// Absent: the default tier's publication.
+                #[serde(default)]
+                publication_id: Option<String>,
+                #[serde(default)]
+                cursor: Option<String>,
+                #[serde(default)]
+                limit: Option<usize>,
+            }
+            let p: EntityFiles = serde_json::from_value(request.params.clone())?;
+            self.known_project(&p.id)?;
+            let publication = match &p.publication_id {
+                Some(publication_id) => self.architecture.publication(&p.id, publication_id)?,
+                None => self.architecture.current(&p.id)?,
+            };
+            let query = crate::architecture::entity_files::Query::new(
+                publication,
+                &p.entity_id,
+                p.cursor.as_deref(),
+                p.limit.unwrap_or(crate::architecture::entity_files::LIMIT),
+            )?;
+            // Decode the record only; the owned job validates before any file access.
+            let identity = crate::repository_identity::load_record(&self.db.0, &p.id)?;
+            let id = request.id.clone();
+            return self.queue_inspection(id, move || {
+                crate::architecture::entity_files::page(&identity, query)
+            });
         }
         if request.method == "project.repository.status" {
             #[derive(Deserialize)]
@@ -1997,7 +2034,7 @@ impl Server {
             }
         })
     }
-    /// FV1: `files.list` and `files.read` on the inspection lane. The root is
+    /// FV1: `files.list` and `files.read` (and WB0's `files.find`) on the inspection lane. The root is
     /// resolved here from the database; all filesystem and Git reads happen in
     /// the job.
     fn inspect_files(&mut self, request: &Request) -> Result<()> {
@@ -2029,6 +2066,14 @@ impl Server {
         struct FilesRead {
             root: FilesRoot,
             id: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FilesFind {
+            root: FilesRoot,
+            query: String,
+            #[serde(default)]
+            limit: Option<usize>,
         }
         let resolve = |server: &Self, root: FilesRoot| -> Result<crate::files::Root> {
             let project = |id: &str| -> Result<(String, String)> {
@@ -2069,6 +2114,11 @@ impl Server {
             self.queue_inspection(id, move || {
                 crate::files::list(root, &p.dir, limit, p.include_ignored, p.status)
             })
+        } else if request.method == "files.find" {
+            let p: FilesFind = serde_json::from_value(request.params.clone())?;
+            let limit = p.limit.unwrap_or(crate::files::FIND_LIMIT);
+            let root = resolve(self, p.root)?;
+            self.queue_inspection(id, move || crate::files::find(root, &p.query, limit))
         } else {
             let p: FilesRead = serde_json::from_value(request.params.clone())?;
             let root = resolve(self, p.root)?;
@@ -2721,6 +2771,8 @@ pub fn run() -> Result<()> {
                         | "project.graph.evidence"
                         | "files.list"
                         | "files.read"
+                        | "files.find"
+                        | "project.architecture.files"
                         | "project.repository.status"
                 ) {
                     if let Err(error) = server.inspect(&request) {

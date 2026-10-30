@@ -28,6 +28,8 @@ public final class RuntimeClient: @unchecked Sendable {
     private var taskContextAvailable = false
     private var toolsCheckAvailable = false
     private var filesAvailable = false
+    private var filesFindAvailable = false
+    private var architectureFilesAvailable = false
     private var workspaceCommitAvailable = false
     private var repositoryPanelAvailable = false
     private var repositoryOperationsAvailable = false
@@ -55,6 +57,7 @@ public final class RuntimeClient: @unchecked Sendable {
         "project.map", "project.graph", "project.graph.files", "project.graph.evidence",
         "session.changes", "session.diff", "session.integration.preflight",
         "project.architecture.evidence", "files.list", "files.read", "project.repository.status",
+        "files.find", "project.architecture.files",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
     // In-memory architecture reads (SM05): the same local-only timeout and duplicate
@@ -427,6 +430,8 @@ public final class RuntimeClient: @unchecked Sendable {
                 taskContextAvailable = false
                 toolsCheckAvailable = false
                 filesAvailable = false
+                filesFindAvailable = false
+                architectureFilesAvailable = false
                 workspaceCommitAvailable = false
                 repositoryPanelAvailable = false
                 repositoryOperationsAvailable = false
@@ -442,6 +447,8 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupFinishAvailable = advertised.contains("workspace_cleanup_finish_v1")
                 taskDeletionAvailable = advertised.contains("session_delete_v1")
                 filesAvailable = advertised.contains("files_v1")
+                filesFindAvailable = advertised.contains("files_find_v1")
+                architectureFilesAvailable = advertised.contains("architecture_files_v1")
                 workspaceCommitAvailable = advertised.contains("workspace_commit_v1")
                 repositoryPanelAvailable = advertised.contains("repository_panel_v1")
                 repositoryOperationsAvailable = advertised.contains("repository_operations_v1")
@@ -593,6 +600,18 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsFiles() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: filesAvailable) }
+        }
+    }
+    /// `files.find` (WB0): Go to File.
+    public func supportsFilesFind() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: filesFindAvailable) }
+        }
+    }
+    /// `project.architecture.files` (WB0): an entity's files from the map.
+    public func supportsArchitectureFiles() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: architectureFilesAvailable) }
         }
     }
     /// `session.git.stage`, `discard` and `commit` (GP1): Changes' commit controls.

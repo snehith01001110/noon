@@ -506,7 +506,7 @@ fn json_char_len(c: char) -> usize {
 }
 
 /// The length of `text` as a JSON string, quotes included.
-fn json_len(text: &str) -> usize {
+pub(crate) fn json_len(text: &str) -> usize {
     2 + text.chars().map(json_char_len).sum::<usize>()
 }
 
@@ -539,6 +539,211 @@ fn is_image(raw: &[u8]) -> bool {
     IMAGE_EXTENSIONS
         .iter()
         .any(|known| extension.eq_ignore_ascii_case(known.as_bytes()))
+}
+
+/// `files.find`'s default and largest number of matches.
+pub const FIND_LIMIT: usize = 20;
+const FIND_MAX: usize = 50;
+/// Paths scored before a search stops (`truncated`), and its time.
+const FIND_PATHS: usize = 250_000;
+const FIND_SECONDS: u64 = 10;
+const FIND_QUERY_BYTES: usize = 256;
+/// Above this many query × path bytes a path is scored on its first match
+/// only, so one long path never costs a full alignment.
+const FIND_ALIGN_CELLS: usize = 1 << 16;
+
+/// The scan limit; a debug runtime takes `ATLAS_FILES_FIND_SCAN_LIMIT` so a
+/// test can reach it without 250,000 files.
+fn find_scan_limit() -> usize {
+    #[cfg(debug_assertions)]
+    if let Some(limit) = std::env::var("ATLAS_FILES_FIND_SCAN_LIMIT")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        return limit.clamp(1, FIND_PATHS);
+    }
+    FIND_PATHS
+}
+
+/// Points for matching query byte at `j` of `path`, beyond the base 16: 48 at
+/// the start of the file name, 24 at the start of a word (the path's start,
+/// after `/`, `_`, `-`, `.` or a space, or a lowercase-to-uppercase step).
+fn find_bonus(path: &[u8], name_start: usize, j: usize) -> i64 {
+    if j == name_start {
+        48
+    } else if j == 0
+        || matches!(path[j - 1], b'/' | b'_' | b'-' | b'.' | b' ')
+        || (path[j - 1].is_ascii_lowercase() && path[j].is_ascii_uppercase())
+    {
+        24
+    } else {
+        0
+    }
+}
+
+/// The best score of `query` (ASCII-lowercased, no spaces) as a subsequence of
+/// `path`, ASCII case ignored; None when it isn't one. Each matched byte scores
+/// 16, plus [`find_bonus`], plus 24 when it directly follows the previous
+/// match; the path's length in bytes is subtracted.
+fn find_score(query: &[u8], path: &[u8]) -> Option<i64> {
+    let (n, m) = (query.len(), path.len());
+    // Reject quickly: the greedy first match.
+    let mut first = Vec::with_capacity(n);
+    let mut q = 0;
+    for (j, b) in path.iter().enumerate() {
+        if q < n && b.to_ascii_lowercase() == query[q] {
+            first.push(j);
+            q += 1;
+        }
+    }
+    if q < n {
+        return None;
+    }
+    let name_start = path
+        .iter()
+        .rposition(|b| *b == b'/')
+        .map_or(0, |slash| slash + 1);
+    let length = m as i64;
+    if n.saturating_mul(m) > FIND_ALIGN_CELLS {
+        let mut score = 0;
+        for (i, &j) in first.iter().enumerate() {
+            score += 16 + find_bonus(path, name_start, j);
+            if i > 0 && first[i - 1] + 1 == j {
+                score += 24;
+            }
+        }
+        return Some(score - length);
+    }
+    // best[j]: the best score of query[..=i] with query[i] matched at j.
+    const NONE: i64 = i64::MIN / 2;
+    let mut previous = vec![NONE; m];
+    let mut current = vec![NONE; m];
+    for (i, &wanted) in query.iter().enumerate() {
+        let mut before = NONE;
+        for j in 0..m {
+            current[j] = NONE;
+            if i > 0 && j >= 2 {
+                before = before.max(previous[j - 2]);
+            }
+            if path[j].to_ascii_lowercase() != wanted {
+                continue;
+            }
+            let points = 16 + find_bonus(path, name_start, j);
+            current[j] = if i == 0 {
+                points
+            } else {
+                let consecutive = if j >= 1 && previous[j - 1] > NONE {
+                    previous[j - 1] + 24
+                } else {
+                    NONE
+                };
+                let base = consecutive.max(before);
+                if base > NONE {
+                    base + points
+                } else {
+                    NONE
+                }
+            };
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous
+        .into_iter()
+        .max()
+        .filter(|best| *best > NONE)
+        .map(|best| best - length)
+}
+
+/// Best first: score, then the shorter path, then raw bytes.
+fn find_order(a: &(i64, Vec<u8>), b: &(i64, Vec<u8>)) -> std::cmp::Ordering {
+    b.0.cmp(&a.0)
+        .then_with(|| a.1.len().cmp(&b.1.len()))
+        .then_with(|| a.1.cmp(&b.1))
+}
+
+/// `files.find` (WB0): Go to File. The listed paths (tracked, and untracked
+/// that aren't ignored, as `files.list` lists them) whose bytes hold the
+/// query as a subsequence, ASCII case ignored and spaces in the query
+/// skipped, best first.
+pub fn find(root: Root, query: &str, limit: usize) -> Result<Value> {
+    if limit == 0 || limit > FIND_MAX {
+        bail!("limit must be between 1 and {FIND_MAX}");
+    }
+    if query.is_empty() || query.len() > FIND_QUERY_BYTES || query.contains('\0') {
+        bail!("query must be 1-{FIND_QUERY_BYTES} bytes");
+    }
+    let wanted: Vec<u8> = query
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .map(|b| b.to_ascii_lowercase())
+        .collect();
+    if wanted.is_empty() {
+        bail!("query must name at least one character");
+    }
+    let started = Instant::now();
+    let stop = started + Duration::from_secs(FIND_SECONDS);
+    // Git's own deadline is later, so the search's stops it first.
+    let git = root.reader(stop + Duration::from_secs(2))?;
+    let scan_limit = find_scan_limit();
+    let (mut scanned, mut matched, mut truncated) = (0usize, 0usize, false);
+    let mut best: Vec<(i64, Vec<u8>)> = Vec::new();
+    let mut previous: Vec<u8> = Vec::new();
+    let args = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ];
+    git.records(&args, None, 64 * 1024, FIND_SECONDS + 2, &mut |path| {
+        // Unmerged paths are listed once per stage; nested repositories end in `/`.
+        if path.is_empty() || path == previous.as_slice() || path.ends_with(b"/") {
+            return true;
+        }
+        previous.clear();
+        previous.extend_from_slice(path);
+        if path.split(|b| *b == b'/').any(is_dot_git) {
+            return true;
+        }
+        if scanned >= scan_limit || Instant::now() >= stop {
+            truncated = true;
+            return false;
+        }
+        scanned += 1;
+        if let Some(score) = find_score(&wanted, path) {
+            matched += 1;
+            best.push((score, path.to_vec()));
+            if best.len() >= 4 * limit {
+                best.sort_by(find_order);
+                best.truncate(limit);
+            }
+        }
+        true
+    })?;
+    best.sort_by(find_order);
+    best.truncate(limit);
+    let matches: Vec<Value> = best
+        .into_iter()
+        .map(|(score, raw)| {
+            let kind = resolve(&git.root, &raw)
+                .and_then(|path| Ok(path.symlink_metadata()?))
+                .map_or("file", |metadata| kind_of(&metadata));
+            json!({
+                "id": STANDARD.encode(&raw),
+                "path": String::from_utf8_lossy(&raw),
+                "kind": kind,
+                "score": score,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "root_path": git.root.to_string_lossy(),
+        "matches": matches,
+        "scanned": scanned,
+        "matched": matched,
+        "truncated": truncated,
+        "observed_at": crate::protocol::now(),
+    }))
 }
 
 /// `files.read`: one file's content, read without following a link.
@@ -638,6 +843,31 @@ mod tests {
 
     fn id(path: &str) -> String {
         STANDARD.encode(path.as_bytes())
+    }
+
+    #[test]
+    fn find_scores_favour_runs_and_file_name_starts() {
+        let score = |q: &str, p: &str| find_score(q.as_bytes(), p.as_bytes());
+        assert_eq!(score("sajs", "docs/guide.md"), None);
+        assert_eq!(score("sajs", "src/app.js"), score("sajs", "SRC/APP.JS"));
+        // s at the path's start (40), a at the file name's (64), j after `.`
+        // (40), s right after j (40), less 10 bytes.
+        assert_eq!(score("sajs", "src/app.js"), Some(174));
+        let mut ranked = [
+            "scripts/assets/js/setup.py",
+            "src/api/jobs/schema.ts",
+            "src/app.js",
+            "xsxaxjxs",
+        ];
+        ranked.sort_by_key(|p| std::cmp::Reverse(score("sajs", p)));
+        assert_eq!(ranked[0], "src/app.js");
+        // The best alignment, not the first one: `ab` at the name's start.
+        assert!(score("ab", "a/x/b/ab.txt") > score("ab", "a/x/b/zz.txt"));
+        assert_eq!(score("ab", "a/x/b/ab.txt"), Some(16 + 48 + 16 + 24 - 12));
+        // A long path is scored on its first match only, and still matches.
+        let long = format!("{}/target.rs", "d".repeat(4000));
+        assert!(score("dtarget", &long).is_some());
+        assert_eq!(score("zz", &long), None);
     }
 
     #[test]

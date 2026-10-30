@@ -396,6 +396,32 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
     })
 }
 
+/// WB0: the paths admission classifies (tracked and not deleted, plus untracked
+/// paths the repository's own ignore rules keep), without submodules and
+/// untracked nested repositories, in byte order. Over `max_files` is
+/// [`TooManyFiles`].
+pub fn listed_paths(git: &GitReader, max_files: usize) -> Result<Vec<Vec<u8>>> {
+    let Listing { paths, modes, .. } = list(
+        git,
+        Limits {
+            max_files,
+            ..EVERYTHING_LIMITS
+        },
+    )?;
+    Ok(paths
+        .into_iter()
+        .filter(|p| !p.ends_with(b"/") && modes.get(p).is_none_or(|(mode, _)| mode != b"160000"))
+        .collect())
+}
+
+/// WB0: the size of `path` when admission would classify it a regular file
+/// (every parent a real folder, the path itself not followed); None otherwise.
+pub fn regular_size(root: &File, path: &[u8]) -> Option<u64> {
+    let (dir, name) = parent_of(root, path).ok()?;
+    let stat = lstat_at(&dir, &name).ok()?;
+    is_type(&stat, libc::S_IFREG).then_some(stat.st_size as u64)
+}
+
 /// `lstat` facts used only to detect change during capture; never published.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stamp {

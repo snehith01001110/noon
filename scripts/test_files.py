@@ -295,5 +295,87 @@ class FilesTests(unittest.TestCase):
         self.listing(root, error=True)
 
 
+    def find(self, root, query, error=False, **options):
+        return self.client.call('files.find', dict(root=root, query=query, **options), error=error)
+
+    def write_tree(self, base, paths):
+        for path in paths:
+            (base / path).parent.mkdir(parents=True, exist_ok=True)
+            (base / path).write_text(path + '\n')
+
+    def test_find_ranks_subsequence_matches_and_skips_ignored_files(self):
+        self.assertIn('files_find_v1', self.client.call('hello')['capabilities'])
+        (self.repo / '.gitignore').write_text('build/\n')
+        self.write_tree(self.repo, ['src/app.js', 'src/api/jobs/schema.ts', 'scripts/assets/js/setup.py',
+                                    'docs/guide.md', 'build/sajs.js'])
+        self.git('add', '.')
+        self.git('commit', '-qm', 'tree')
+        self.write_tree(self.repo, ['notes/saved/js/s.txt'])
+        before = self.snapshot_repository()
+        root = self.project_root()
+        reply = self.find(root, 'sajs')
+        self.assertEqual(reply['root_path'], str(self.repo))
+        paths = [m['path'] for m in reply['matches']]
+        self.assertEqual(paths[0], 'src/app.js', reply)
+        # Ignored files are never candidates; untracked ones are.
+        self.assertNotIn('build/sajs.js', paths)
+        self.assertIn('notes/saved/js/s.txt', paths)
+        self.assertNotIn('docs/guide.md', paths)
+        self.assertEqual(reply['scanned'], 7)
+        self.assertEqual(reply['matched'], len(paths))
+        self.assertFalse(reply['truncated'])
+        self.assertIsInstance(reply['observed_at'], int)
+        scores = [m['score'] for m in reply['matches']]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+        for m in reply['matches']:
+            self.assertEqual(base64.b64decode(m['id']).decode(), m['path'])
+            self.assertEqual(m['kind'], 'file')
+        # Case and spaces in the query don't matter.
+        self.assertEqual(self.find(root, 'S AJ s')['matches'], reply['matches'])
+        # A match's id opens it.
+        self.assertEqual(self.client.call('files.read', dict(root=root, id=reply['matches'][0]['id']))['content'], 'src/app.js\n')
+        # Path-like queries are only text to match.
+        dots = self.find(root, '../')
+        self.assertTrue(all(m['path'].count('.') >= 2 for m in dots['matches']), dots)
+        self.assertEqual(self.find(root, '/etc/passwd')['matches'], [])
+        self.assertEqual(self.snapshot_repository(), before)
+
+    def test_find_limits_and_truncation(self):
+        self.write_tree(self.repo, [f'dir/file{i:02}.txt' for i in range(30)])
+        self.git('add', '.')
+        self.git('commit', '-qm', 'many')
+        root = self.project_root()
+        default = self.find(root, 'file')
+        self.assertEqual((len(default['matches']), default['matched'], default['truncated']), (20, 30, False))
+        self.assertEqual(len(self.find(root, 'file', limit=2)['matches']), 2)
+        self.assertEqual(len(self.find(root, 'file', limit=50)['matches']), 30)
+        for limit in (0, 51):
+            self.assertIn('limit', self.find(root, 'file', error=True, limit=limit))
+        self.find(root, 'file', error=True, surprise=True)
+        for query in ('', ' ', 'x' * 257):
+            self.assertIn('query', self.find(root, query, error=True))
+        self.find(root, 'x' * 256)
+        self.find({'project': 'missing'}, 'file', error=True)
+        if runtime.BINARY.parts[-2] == 'debug':
+            # A scan stops at its limit (250,000 paths; lowered here) and says so.
+            self.client.close()
+            self.client = runtime.Client(self.directory, env={**os.environ, 'ATLAS_FILES_FIND_SCAN_LIMIT': '5'})
+            self.client.call('hello')
+            cut = self.find(root, 'file')
+            self.assertEqual((cut['scanned'], cut['truncated']), (5, True))
+            self.assertLessEqual(len(cut['matches']), 5)
+
+    def test_find_in_a_task_workspace(self):
+        session, _ = self.launch('sleep 120')
+        running = self.wait_state(session['id'], {'running'})
+        workspace = Path(running['workspace'])
+        self.write_tree(workspace, ['only/in/workspace.txt'])
+        root = {'session': session['id']}
+        reply = self.find(root, 'oiwork')
+        self.assertEqual(Path(reply['root_path']), workspace.resolve())
+        self.assertEqual([m['path'] for m in reply['matches']], ['only/in/workspace.txt'])
+        self.assertEqual(self.find(self.project_root(), 'oiwork')['matches'], [])
+        self.find({'session': 'missing'}, 'x', error=True)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
