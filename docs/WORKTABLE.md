@@ -760,9 +760,10 @@ Full regression of `main` after it (`0d63948`, October 30): `verify.sh`
 exit 0, 2823 s (`build/WorkbenchRegression/`). No
 release is scheduled: the user decides (0.1.1 / RC11 still waits for
 "go"/"publish"; a new candidate would come from `main`). Waiting on the
-user: the visual and hands-on checks of every workbench checklist item. (document tabs in the center), WB2 (Explorer; Repository with
-  nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
-  (colouring), FC1 (file cards in a folder).
+user: the visual and hands-on checks of every workbench checklist item:
+WB1 (document tabs in the center), WB2 (Explorer; Repository with nothing
+selected), WB3 (map → files, ⌘P), ED1 (editing), HL1 (colouring), FC1
+(file cards in a folder).
 
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10
