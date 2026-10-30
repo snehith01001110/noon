@@ -81,6 +81,9 @@ struct AtlasWorkspaceActions {
     let focusMode: WorkspaceFocusMode
     let toggleNavigator: () -> Void
     let find: () -> Void
+    /// Go to File (⌘P, WB3): the runtime searches files (`files_find_v1`).
+    let goToFileAvailable: Bool
+    let goToFile: () -> Void
     let showTasks: () -> Void
     let hasSession: Bool
     let showTerminal: () -> Void
@@ -157,6 +160,12 @@ struct AtlasWorkspaceCommands: Commands {
             // Editing comes later (ED1): present so the shortcuts are known, never enabled.
             Button("Save") {}.keyboardShortcut("s", modifiers: .command).disabled(true)
             Button("Save All") {}.keyboardShortcut("s", modifiers: [.command, .option]).disabled(true)
+        }
+        // Noon prints nothing: ⌘P is Go to File (WB3), hidden without the runtime's search.
+        CommandGroup(replacing: .printItem) {
+            if actions?.goToFileAvailable == true {
+                Button("Go to File…") { actions?.goToFile() }.keyboardShortcut("p", modifiers: .command)
+            }
         }
         CommandGroup(after: .sidebar) {
             Button(actions?.navigatorVisible == true ? "Hide Project Navigator" : "Show Project Navigator") { actions?.toggleNavigator() }

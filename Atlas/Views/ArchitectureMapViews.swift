@@ -578,6 +578,8 @@ struct ArchitectureInspector: View {
     @State private var evidenceError: String?
     @State private var loadingEvidence = false
     @State private var content: Content?
+    /// "Open in <editor>" in a file row's menu: the remembered editor, read once on appear.
+    @State private var editorName = "Editor"
 
     /// Details computed once per publication, scene and selection, off the main actor.
     enum Content: Equatable {
@@ -628,6 +630,7 @@ struct ArchitectureInspector: View {
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
         }.background(AtlasTheme.sidebar)
+            .onAppear { editorName = FileActions.primaryEditor.name }
             .onExitCommand { store.workspace.hideDetails() }
             .task(id: key) {
                 let computed = await compute()
@@ -676,6 +679,17 @@ struct ArchitectureInspector: View {
             ForEach(details.ownedPaths, id: \.self) { path in Text(path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled) }
             if details.ownedPaths.isEmpty { Text("Owns no files directly.").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
+        // Its files (WB3): a leaf folder's inspector ends here, at the files themselves.
+        if store.inspections.entityFilesAvailable, Self.listsFiles(details),
+           let publication = map.projection(projectID)?.publication {
+            let entityID = details.entity.id, publicationID = publication.publicationID
+            EntityFilesSection(model: store.inspections.entityFiles, projectID: projectID, publicationID: publicationID,
+                               entityID: entityID, fileCount: details.entity.fileCount,
+                               note: details.entity.kind == .sourceGroup && publication.tier == .full ? EntityFilesText.includesSystems : nil,
+                               actions: fileActions,
+                               show: { store.inspections.showEntityFiles(projectID: projectID, publicationID: publicationID, entityID: entityID) },
+                               hide: { store.inspections.hideEntityFiles(projectID: projectID, publicationID: publicationID, entityID: entityID) })
+        }
         if details.childCount > 0 {
             section("Contains (\(details.childCount))") {
                 ForEach(details.children, id: \.entityID) { child in
@@ -701,6 +715,25 @@ struct ArchitectureInspector: View {
             }
         }
         evidence(details.proof, entityID: details.entity.id, relationID: nil)
+    }
+
+    /// Whether a system stands for files: a source group with any, or one that owns
+    /// paths or contains systems (its files are its parts'); not an endpoint or setting.
+    static func listsFiles(_ details: ArchitectureEntityDetails) -> Bool {
+        if let count = details.entity.fileCount { return count > 0 }
+        return !details.entity.ownedPaths.isEmpty || details.childCount > 0
+    }
+
+    private var fileActions: FileLookupActions {
+        let store = self.store, projectID = self.projectID
+        func url(_ fileID: String) -> URL? {
+            store.projects.first { $0.id.uuidString.lowercased() == projectID }
+                .flatMap { FilesNavigation.url(rootPath: $0.path, fileID: fileID) }
+        }
+        return FileLookupActions.workspace(
+            store.workspace, editorName: editorName,
+            openInEditor: { _, fileID in if let url = url(fileID) { FileActions.open(url, with: FileActions.primaryEditor, store: store) } },
+            copyPath: { _, fileID in if let url = url(fileID) { FileActions.copyPath(url) } })
     }
 
     @ViewBuilder private func edgeView(_ details: ArchitectureEdgeDetails) -> some View {

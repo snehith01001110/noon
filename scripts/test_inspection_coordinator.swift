@@ -81,7 +81,7 @@ private actor FixtureLoader: InspectionLoading {
         case .architecture: .null
         case .evidence: .null
         case .integration(let id): preflight(id)
-        case .fileList, .file, .repository: .null
+        case .fileList, .file, .repository, .entityFiles, .fileFind: .null
         }
     }
 }

@@ -267,6 +267,28 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   workspace at its root; Reveal in Explorer in the task's ⋯ menu and the
   project's context menu (and View → Browse Project Files) too. The task's
   details have only Terminal and Changes now.
+- [ ] **Map → files and Go to File (WB3):** visual check pending.
+  - Select a folder system on the map (a source group): its details show
+    "Files (N)" under What it is, N as on its card; 200 rows (icon, name,
+    dimmed folder) with "Load More" when it has more; the next page appears
+    below. A leaf folder's details end at its files. A Worker or app's folder
+    on a full map says the list includes files a system inside it owns.
+  - Click a row: the file opens in a tab beside the map. Right-click: Open,
+    Reveal in Explorer, Open in <your editor>, Copy Path each work.
+  - A 340 pt details pane with long file names: rows truncate in the middle,
+    nothing overflows; scrolling a 2,000-file folder stays smooth.
+  - Select another system and back: no list is read while nothing changes
+    (no spinner every few seconds); with the runtime stopped the list says
+    why in a sentence with Try Again.
+  - ⌘P opens Go to File (File → Go to File…; nothing prints): with nothing
+    typed it lists recently opened files; typing finds files in the selected
+    task's workspace (else the focused or only project). ↑/↓ move, Return
+    opens a tab, ⌘Return reveals in the Explorer, Esc closes. The menu at
+    the top switches to another project or a running task. In a large
+    repository typing stays smooth (one search at a time) and Changes keep
+    updating while it searches.
+  - With an older task service (no `files_find_v1` / `architecture_files_v1`)
+    neither Go to File nor Files (N) shows.
 - [ ] **Project Repository (FV3, GP4, WB2):** clicking a project's name in
   the navigator focuses the map on it, as before, and shows its Repository
   in the details (name, folder, Reveal in Explorer, Reveal in Finder; no

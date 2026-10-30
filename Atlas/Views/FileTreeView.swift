@@ -78,16 +78,7 @@ struct FileTreeView<RowMenu: View>: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    static func icon(_ entry: FileEntry) -> String {
-        switch entry.kind {
-        case .dir: "folder"
-        case .symlink: "arrow.up.right.square"
-        case .other: "questionmark.square.dashed"
-        case .file:
-            ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff", "ico"].contains((entry.name as NSString).pathExtension.lowercased())
-                ? "photo" : "doc.text"
-        }
-    }
+    static func icon(_ entry: FileEntry) -> String { FileIcon.symbol(name: entry.name, kind: entry.kind) }
 
     private static func accessibilityLabel(_ row: FileTreeRow) -> String {
         var parts = [row.showsPath ? row.entry.path : row.entry.name]
@@ -116,6 +107,20 @@ struct FileTreeView<RowMenu: View>: View {
             let count = listings[dir]?.listing.entries.count ?? 0
             let name = dir.isEmpty ? nil : FileTree.entry(dir, in: files.loadedListings)?.path
             FileTreeNote(text: (name.map { "\($0): " } ?? "") + FilesText.truncatedListing(count), color: AtlasTheme.muted, symbol: "info.circle")
+        }
+    }
+}
+
+/// A file's symbol by its kind and name (the Explorer, a system's Files, Go to File).
+enum FileIcon {
+    static func symbol(name: String, kind: FileEntry.Kind) -> String {
+        switch kind {
+        case .dir: "folder"
+        case .symlink: "arrow.up.right.square"
+        case .other: "questionmark.square.dashed"
+        case .file:
+            ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff", "ico"].contains((name as NSString).pathExtension.lowercased())
+                ? "photo" : "doc.text"
         }
     }
 }

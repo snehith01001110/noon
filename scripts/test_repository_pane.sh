@@ -15,7 +15,7 @@ swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-nam
 swiftc -swift-version 6 -parse-as-library -D DEBUG -I "$task_directory" -L "$task_directory" -lAtlasCore \
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift Atlas/Models/WorkbenchModel.swift \
     Atlas/Models/SessionReviewModel.swift Atlas/Models/FilesModel.swift Atlas/Models/InspectionQueue.swift \
-    Atlas/Models/InspectionCoordinator.swift Atlas/Models/RepositoryModel.swift Atlas/Models/WorkspaceCommitModel.swift \
+    Atlas/Models/InspectionCoordinator.swift Atlas/Models/FileLookupModels.swift Atlas/Models/RepositoryModel.swift Atlas/Models/WorkspaceCommitModel.swift \
     Atlas/Views/AtlasTheme.swift Atlas/Views/CommitControls.swift Atlas/Views/RepositoryInspector.swift \
     scripts/test_repository_pane.swift -o "$task_directory/repository-pane-fixture"
 "$task_directory/repository-pane-fixture"

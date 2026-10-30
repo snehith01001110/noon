@@ -7,6 +7,8 @@ struct ContentView: View {
     @State private var composerText = ComposerText()
     @EnvironmentObject private var store: AtlasStore
     @State private var showSearch = false
+    /// Go to File (⌘P, WB3).
+    @State private var showGoToFile = false
     @State private var agentQuery = ""
     @State private var agentProjectID: String?
     @State private var projectRemoval: AtlasProject?
@@ -81,7 +83,8 @@ struct ContentView: View {
         .focusedSceneValue(\.atlasWorkspaceActions, AtlasWorkspaceActions(
             navigatorVisible: paneState.navigatorVisible, hasInspector: hasDetail,
             detailsVisible: store.workspace.detailsVisible, focusMode: paneState.focusMode,
-            toggleNavigator: store.workspace.toggleNavigator, find: { showSearch = true }, showTasks: { agentProjectID = nil; store.workspace.showTasks() },
+            toggleNavigator: store.workspace.toggleNavigator, find: { showSearch = true },
+            goToFileAvailable: store.inspections.goToFileAvailable, goToFile: openGoToFile, showTasks: { agentProjectID = nil; store.workspace.showTasks() },
             hasSession: store.selectedLiveSessionID != nil,
             showTerminal: { if let id = store.selectedLiveSessionID { store.focusTerminal(sessionID: id) } },
             showChanges: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.changes, sessionID: id) } },
@@ -151,6 +154,30 @@ struct ContentView: View {
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store).atlasSheet() }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store).atlasSheet() }
+        .modifier(GoToFileSheet(isPresented: $showGoToFile, store: store, scopes: { goToFileScopes.scope }))
+    }
+
+    /// Go to File's scopes: the projects, then running tasks' and the selected task's
+    /// workspaces (`GoToFileScopes`), and the one it starts in.
+    private var goToFileScopes: (scope: [GoToFileScope], preferred: FilesRoot?) {
+        let workspace = store.workspace
+        let found = GoToFileScopes.roots(scope: workspace.state.canvasScope, projectIDs: realProjects.map { $0.id.uuidString.lowercased() },
+                                         sessions: store.liveSessions, selectedSessionID: workspace.state.selection.sessionID,
+                                         cleaned: workspace.cleanedWorkspaces)
+        let scopes = found.roots.map { root -> GoToFileScope in
+            switch root {
+            case .project(let id):
+                return GoToFileScope(root: root, title: "Project · \(realProjects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Project")")
+            case .session(let id):
+                return GoToFileScope(root: root, title: "Task · \(store.agent(id)?.displayName ?? "Task")")
+            }
+        }
+        return (scopes, found.preferred)
+    }
+    private func openGoToFile() {
+        guard store.inspections.goToFileAvailable, !showGoToFile else { return }
+        store.inspections.goToFile.open(root: goToFileScopes.preferred)
+        showGoToFile = true
     }
 
     private var projectScopeTitle: String {
@@ -942,6 +969,24 @@ struct WorkspaceSearchView: View {
         default: break
         }
         store.workspace.select(entry.selection); dismiss()
+    }
+}
+
+/// Go to File's sheet (⌘P, WB3); closing it stops its searches.
+private struct GoToFileSheet: ViewModifier {
+    @Binding var isPresented: Bool
+    let store: AtlasStore
+    let scopes: () -> [GoToFileScope]
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented, onDismiss: { store.inspections.goToFile.close() }) {
+            GoToFilePanel(model: store.inspections.goToFile, scopes: scopes(),
+                          choose: { row, reveal in
+                              isPresented = false
+                              GoToFileModel.perform(row, reveal: reveal, workspace: store.workspace)
+                          },
+                          close: { isPresented = false })
+                .atlasSheet()
+        }
     }
 }
 

@@ -193,6 +193,20 @@ the active document is read (`files.read` every 3 s while the center shows,
 whatever the details pane shows); the 8 most recently active keep their
 content, others are read again when activated.
 
+The map reaches files (WB3): a system's inspector lists "Files (N)" from
+`project.architecture.files`, a page of 200 at a time with the map's
+publication (every later page carries the first page's publication and its
+cursor), and Go to File (⌘P) asks `files.find` for the selected task's
+workspace or the scoped project. Both state machines are pure
+(`EntityFilesListing`, `GoToFileList`; app objects `EntityFilesModel` and
+`GoToFileModel`, apart from the coordinator so a page redraws only its view).
+Each page and search lists the checkout again in the runtime, so both are on
+demand only: a page when the inspector shows the system or Load More is
+pressed, a search 150 ms after the last keystroke; one of each in flight (a
+newer search waits and the older reply is dropped), selected priority, never
+into the inspection queue's last 16 places, and nothing is sent once the
+inspector leaves the system or the panel closes.
+
 `session.git.stage`, `.discard` and `.commit` (GP1) and
 `project.repository.operate` (GP3: fetch, pull, push, switch) write as the
 user: Merge's environment plus the login environment, with prompts off

@@ -33,6 +33,11 @@ enum InspectionKey: Hashable, Sendable {
     case file(root: FilesRoot, fileID: String)
     /// A project checkout's repository status (`project.repository.status`, GP3).
     case repository(String)
+    /// One page of a map system's files (`project.architecture.files`, WB3). On demand
+    /// only (the inspector's Files section, Load More); never scheduled by the timer.
+    case entityFiles(EntityFilesRequest)
+    /// One Go to File search (`files.find`, WB3). On demand only, one at a time.
+    case fileFind(FileFindRequest)
 }
 
 protocol InspectionLoading: Sendable {
@@ -76,6 +81,19 @@ struct RuntimeInspectionLoader: InspectionLoading {
         case .repository(let id):
             guard await client.supportsRepositoryPanel() else { throw RuntimeFailure(RepositoryText.unavailable) }
             method = "project.repository.status"; params = .object(["id": .string(id)])
+        case .entityFiles(let request):
+            guard await client.supportsArchitectureFiles() else { throw RuntimeFailure(EntityFilesText.unavailable) }
+            method = "project.architecture.files"
+            var fields: [String: JSONValue] = ["id": .string(request.projectID), "entity_id": .string(request.entityID),
+                                              "publication_id": .string(request.publicationID),
+                                              "limit": .number(Double(EntityFilesListing.pageSize))]
+            if let cursor = request.cursor { fields["cursor"] = .string(cursor) }
+            params = .object(fields)
+        case .fileFind(let request):
+            guard await client.supportsFilesFind() else { throw RuntimeFailure(GoToFileText.unavailable) }
+            method = "files.find"
+            params = .object(["root": Self.rootParam(request.root), "query": .string(request.query),
+                              "limit": .number(Double(GoToFileList.limit))])
         case .files(let page):
             method = "project.graph.files"
             var fields: [String: JSONValue] = ["id": .string(page.projectID), "revision": .string(page.revision),
@@ -139,6 +157,8 @@ struct InspectionReply: Sendable {
     var fileList: Result<FileListing, any Error>? = nil
     var file: Result<FileContent, any Error>? = nil
     var repository: Result<RepositoryStatus, any Error>? = nil
+    var entityFiles: Result<ArchitectureEntityFiles, any Error>? = nil
+    var found: Result<FileFindResult, any Error>? = nil
 
     static func prepare(_ key: InspectionKey, _ json: JSONValue) async throws -> InspectionReply {
         try await Task.detached(priority: .userInitiated) {
@@ -147,6 +167,7 @@ struct InspectionReply: Sendable {
             var fileList: Result<FileListing, any Error>?, file: Result<FileContent, any Error>?
             var highlights: [Int: LineHighlight]?
             var repository: Result<RepositoryStatus, any Error>?
+            var entityFiles: Result<ArchitectureEntityFiles, any Error>?, found: Result<FileFindResult, any Error>?
             switch key {
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
             case .diff:
@@ -157,10 +178,13 @@ struct InspectionReply: Sendable {
             case .file: file = Result { try json.decode(FileContent.self) }
             // Up to 1 MiB of branches and history, every 5 s while shown.
             case .repository: repository = Result { try json.decode(RepositoryStatus.self) }
+            // 200 files, or 20 matches (WB3).
+            case .entityFiles: entityFiles = Result { try json.decode(ArchitectureEntityFiles.self) }
+            case .fileFind: found = Result { try json.decode(FileFindResult.self) }
             default: break
             }
             return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
-                                   fileList: fileList, file: file, repository: repository)
+                                   fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found)
         }.value
     }
 }
@@ -198,6 +222,18 @@ final class InspectionQueue {
     func pendingCount(where predicate: (InspectionKey) -> Bool) -> Int { pending.keys.reduce(0) { $0 + (predicate($1) ? 1 : 0) } }
     func contains(_ key: InspectionKey) -> Bool { running[key] != nil || pending[key] != nil }
     func isPending(_ key: InspectionKey) -> Bool { pending[key] != nil }
+    /// A matching job waits or runs (a running one whose result will be dropped counts:
+    /// it still holds its slot).
+    func contains(where predicate: (InspectionKey) -> Bool) -> Bool {
+        running.keys.contains(where: predicate) || pending.keys.contains(where: predicate)
+    }
+    /// Drops matching jobs that haven't started; running ones still deliver their result.
+    func cancelPending(where predicate: (InspectionKey) -> Bool) {
+        for key in pending.keys where predicate(key) {
+            pending[key] = nil
+            if running[key] == nil { generations[key] = nil }
+        }
+    }
     func configure(loader: any InspectionLoading) { self.loader = loader; pump() }
 
     @discardableResult

@@ -124,6 +124,21 @@ Workspace Cleanup or when you remove a merged task.
   file's path above the file, the icon beside a file in an agent's hover
   card, or Reveal beside a map system's source. ⌘3 shows the selected
   task's workspace.
+- **From the map to a file:** select a system on the map (or in the
+  navigator) and its details list **Files (N)** under What it is: the files
+  it stands for, 200 at a time (Load More shows the next 200). Click one to
+  open it in a tab; right-click for Open, Reveal in Explorer, Open in your
+  editor and Copy Path. A folder's list includes files that a system inside
+  it (a Worker, an app) owns on the map. The list is read when you select
+  the system and isn't refreshed by itself: select it again for a fresh one.
+- **Go to File (⌘P, File → Go to File…)** finds a file by name: type part
+  of its name or path (letters in order, like `uapp` for `ui/app.tsx`). It
+  searches the selected task's workspace, or else the project you're
+  focused on (or your only project); the menu at the top switches to another
+  project or a running task's workspace. ↑ and ↓ move, Return opens the file
+  in a tab, ⌘Return (or ⌥Return) shows it in the Explorer, Esc closes.
+  Files you opened recently come first, and with nothing typed Go to File
+  lists them. Ignored files aren't searched.
 - **Open in** opens the file in your editor (VS Code, Cursor, Zed, Xcode and
   others you have installed); Noon remembers your choice. Reveal in Finder
   and Copy Path are beside it. Noon itself never edits files.

@@ -123,6 +123,14 @@ final class InspectionCoordinator: ObservableObject {
     let repository: RepositoryModel
     /// The runtime shows repositories (`repository_panel_v1`): the Repository tab.
     @Published private(set) var repositoryAvailable = false
+    /// The map inspector's "Files (N)" (WB3); its own object, so a page redraws only it.
+    let entityFiles: EntityFilesModel
+    /// Go to File's panel (WB3, ⌘P).
+    let goToFile: GoToFileModel
+    /// The runtime lists a map system's files (`architecture_files_v1`).
+    @Published private(set) var entityFilesAvailable = false
+    /// The runtime searches files (`files_find_v1`): Go to File.
+    @Published private(set) var goToFileAvailable = false
     /// The project whose Repository tab is on screen (polled every 5 s), and the
     /// selected or focused projects polled every 30 s for the navigator's ⇡⇣.
     private var shownRepository: String?
@@ -161,8 +169,10 @@ final class InspectionCoordinator: ObservableObject {
          activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false, architectureAvailable: Bool = false,
          legacyGraphsOnDemand: Bool = false, files: FilesModel? = nil, filesAvailable: Bool = false,
          repository: RepositoryModel? = nil, repositoryByteLimit: Int = 8 * 1024 * 1024,
-         documentByteLimit: Int = 16 * 1024 * 1024) {
+         documentByteLimit: Int = 16 * 1024 * 1024, entityFilesAvailable: Bool = false, goToFileAvailable: Bool = false) {
         self.workspace = workspace; self.reviews = reviews
+        self.entityFiles = EntityFilesModel(); self.goToFile = GoToFileModel()
+        self.entityFilesAvailable = entityFilesAvailable; self.goToFileAvailable = goToFileAvailable
         self.documentByteLimit = documentByteLimit
         self.files = files ?? FilesModel(); self.filesAvailable = filesAvailable
         self.repository = repository ?? RepositoryModel(); self.repositoryByteLimit = repositoryByteLimit
@@ -176,6 +186,9 @@ final class InspectionCoordinator: ObservableObject {
         queue.onResult = { [weak self] key, result in self?.receive(key, result: result) }
         self.repository.onOperationEnded = { [weak self] in self?.refreshRepository(projectID: $0) }
         if self.repository.panelAvailable { workspace.setRepositoryAvailable(true) }
+        entityFiles.onWant = { [weak self] in self?.scheduleLookups() }
+        goToFile.onWant = { [weak self] in self?.scheduleLookups() }
+        goToFile.recents = { [weak workspace] in workspace?.workbench.state.recentFiles ?? [] }
     }
 
     /// A view that shows legacy areas asks for its project's graph while it is visible.
@@ -210,6 +223,8 @@ final class InspectionCoordinator: ObservableObject {
             if await client.supportsArchitectureSettings() { self?.architectureSettingsAvailable = true }
             if await client.supportsFiles() { self?.filesAvailable = true; self?.syncSelection() }
             if await client.supportsRepositoryPanel() { self?.setRepositoryAvailable(true) }
+            if await client.supportsArchitectureFiles() { self?.entityFilesAvailable = true }
+            if await client.supportsFilesFind() { self?.goToFileAvailable = true }
             while !Task.isCancelled {
                 self?.tick()
                 await self?.pollActivity()
@@ -348,6 +363,14 @@ final class InspectionCoordinator: ObservableObject {
         reviews.reconcile(sessionIDs: Set(sessions.map(\.id)))
         files.reconcile(sessionIDs: Set(sessions.map(\.id)), projectIDs: projectIDs)
         repository.reconcile(projectIDs: projectIDs)
+        entityFiles.retain(projectIDs: projectIDs)
+        let sessionIDs = Set(sessions.map(\.id))
+        goToFile.retain { root in
+            switch root {
+            case .project(let id): projectIDs.contains(id)
+            case .session(let id): sessionIDs.contains(id)
+            }
+        }
         if graphs.keys.contains(where: { !projectIDs.contains($0) }) {
             graphs = graphs.filter { projectIDs.contains($0.key) }
         }
@@ -435,6 +458,8 @@ final class InspectionCoordinator: ObservableObject {
             case .architecture(let id): !knownProjects.contains(id)
             case .fileList, .file: !filesKeyWanted($0)
             case .repository(let id): !knownProjects.contains(id)
+            // Managed by `scheduleLookups`: a reply in flight is dropped there, not here.
+            case .entityFiles, .fileFind: false
             }
         }
         finishedAt = finishedAt.filter {
@@ -447,6 +472,7 @@ final class InspectionCoordinator: ObservableObject {
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file: filesKeyWanted($0.key)
             case .repository(let id): knownProjects.contains(id)
+            case .entityFiles, .fileFind: false
             }
         }
         recency = recency.filter {
@@ -457,7 +483,7 @@ final class InspectionCoordinator: ObservableObject {
             case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file: false
-            case .repository: false
+            case .repository, .entityFiles, .fileFind: false
             }
         }
         syncEvidence()
@@ -615,6 +641,7 @@ final class InspectionCoordinator: ObservableObject {
 
     /// One timer calls this; redraws do not create tasks or queues.
     func tick(now: Date = Date()) {
+        scheduleLookups()
         pumpActivityRecovery()
         pumpEvidenceRecovery()
         // A selected page rejected while its obsolete same-key RPC still held
@@ -691,6 +718,41 @@ final class InspectionCoordinator: ObservableObject {
             if queue.pendingCount >= queue.maximumPending { projectCursor = (index + 1) % projectIDs.count; return }
         }
         projectCursor = (projectCursor + 1) % projectIDs.count
+    }
+
+    // MARK: Map → files and Go to File (WB3)
+
+    func showEntityFiles(projectID: String, publicationID: String, entityID: String) {
+        guard entityFilesAvailable, projectIDs.contains(projectID) else { return }
+        entityFiles.show(projectID: projectID, publicationID: publicationID, entityID: entityID)
+        scheduleLookups()
+    }
+    func hideEntityFiles(projectID: String, publicationID: String, entityID: String) {
+        entityFiles.hide(projectID: projectID, publicationID: publicationID, entityID: entityID)
+        scheduleLookups()
+    }
+
+    /// Sends the inspector's wanted page and Go to File's wanted search: each only when
+    /// none of its kind waits or runs (one in flight; a newer one waits for it), and
+    /// never into the queue's last `queueHeadroom` places, so Changes, the active
+    /// document and forced refreshes are always accepted. What no longer is wanted and
+    /// hasn't started is dropped; a reply in flight is dropped when it arrives. Called on
+    /// every change, reply and tick; nothing here repeats a read by itself.
+    func scheduleLookups() {
+        let page = entityFiles.listing?.requested
+        let isPage: (InspectionKey) -> Bool = { if case .entityFiles = $0 { return true }; return false }
+        queue.cancelPending { if case .entityFiles(let request) = $0 { return request != page }; return false }
+        if let page, projectIDs.contains(page.projectID), !queue.contains(where: isPage),
+           queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            queue.enqueue(.entityFiles(page), projectID: page.projectID, priority: .selected)
+        }
+        let search = goToFile.isOpen ? goToFile.wanted : nil
+        let isSearch: (InspectionKey) -> Bool = { if case .fileFind = $0 { return true }; return false }
+        queue.cancelPending { if case .fileFind(let request) = $0 { return request != search }; return false }
+        if let search, let projectID = queueProjectID(search.root), !queue.contains(where: isSearch),
+           queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            queue.enqueue(.fileFind(search), projectID: projectID, priority: .selected)
+        }
     }
 
     // MARK: The Explorer's listings (WB2)
@@ -788,7 +850,7 @@ final class InspectionCoordinator: ObservableObject {
         case .graph(let id): missingSelected = priority == .selected && graphs[id]?.snapshot == nil && graphs[id]?.error == nil
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
-        case .files, .evidence, .integration: missingSelected = false
+        case .files, .evidence, .integration, .entityFiles, .fileFind: missingSelected = false
         case .fileList(let root, let dir, let ignored):
             let snapshot = files.snapshot(root)
             missingSelected = snapshot.listingErrors[dir] == nil && snapshot.listings[dir]?.includeIgnored != ignored
@@ -844,7 +906,7 @@ final class InspectionCoordinator: ObservableObject {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
-        case .files, .evidence, .fileList, .file, .repository: break
+        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind: break
         default: recency[key] = serial
         }
         do {
@@ -937,6 +999,10 @@ final class InspectionCoordinator: ObservableObject {
                     throw RuntimeFailure("This repository’s status is too large to show here.")
                 }
                 repository.publishStatus(value, projectID: id, cost: stored)
+            case .entityFiles(let request):
+                entityFiles.apply(try reply.entityFiles?.get() ?? json.decode(ArchitectureEntityFiles.self), for: request)
+            case .fileFind(let request):
+                goToFile.publish(try reply.found?.get() ?? json.decode(FileFindResult.self), for: request)
             case .architecture(let id):
                 let read = try ArchitectureRead(json)
                 let previous = architecture[id]
@@ -961,6 +1027,8 @@ final class InspectionCoordinator: ObservableObject {
         trimCaches()
         rebuildAttributions()
         pumpEvidenceRecovery()
+        // A page or search waiting on its kind's reply, or on room in the queue (WB3).
+        scheduleLookups()
     }
 
     private func evidenceMatches(_ key: GraphEvidenceKey) -> Bool {
@@ -1135,6 +1203,8 @@ final class InspectionCoordinator: ObservableObject {
             if activeDocument == FilesKey(root: root, id: fileID) { files.failDocument(key: FilesKey(root: root, id: fileID), error: RuntimeFailure(message)) }
         case .repository(let id):
             if projectIDs.contains(id) { repository.failStatus(projectID: id, error: message) }
+        case .entityFiles(let request): entityFiles.fail(error, for: request)
+        case .fileFind(let request): goToFile.fail(error, for: request)
         }
     }
 

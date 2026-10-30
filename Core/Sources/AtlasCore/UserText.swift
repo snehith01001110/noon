@@ -300,6 +300,53 @@ public enum FilesText {
     }
 }
 
+/// A map system's files in its inspector (WB3, `project.architecture.files`).
+public enum EntityFilesText {
+    public static let loading = "Listing files…"
+    public static let empty = "No files."
+    public static let mapChanged = "The map changed since these files were listed. Try again to list them from the start."
+    /// A source group of a full map lists the files a system inside it owns too (WB0).
+    public static let includesSystems = "Files in this folder, including those a system inside it owns."
+    public static let unavailable = "This copy of Noon’s task service can’t list a system’s files. Reinstall Noon from the download."
+    public static func limit(_ count: Int) -> String {
+        "Showing the first \(count) files. Use the Explorer or Go to File (⌘P) for the rest."
+    }
+    public static func shown(_ count: Int, of total: Int?) -> String {
+        guard let total, total > count else { return "\(count) \(count == 1 ? "file" : "files")" }
+        return "\(count) of \(total) files"
+    }
+    public static func failed(_ detail: String) -> String { "Couldn’t list this system’s files. \(AtlasIssue(detail).message)" }
+    /// A refused or failed page in plain words.
+    public static func error(code: String?, detail: String) -> String {
+        switch code {
+        case "no_publication": "The map isn’t ready yet. Try again once it has loaded."
+        case "unknown_entity": "This system is no longer on the map. Refresh the map."
+        case "stale_publication", "invalid_cursor": mapChanged
+        default: failed(detail)
+        }
+    }
+    /// Try Again starts from the first page after these.
+    public static func restarts(code: String?) -> Bool { code == "stale_publication" || code == "invalid_cursor" }
+}
+
+/// Go to File (WB3, ⌘P, `files.find`).
+public enum GoToFileText {
+    public static let placeholder = "Search files by name"
+    public static let searching = "Searching…"
+    public static let recent = "Recently opened"
+    public static let noRecents = "Type part of a file’s name or path."
+    public static let hint = "Return opens · ⌘Return reveals in the Explorer · Esc closes"
+    public static let unavailable = "This copy of Noon’s task service can’t search files. Reinstall Noon from the download."
+    public static func noMatch(_ query: String) -> String { "No file matches “\(query)”." }
+    public static func failed(_ detail: String) -> String { "Couldn’t search the files. \(AtlasIssue(detail).message)" }
+    public static func summary(shown: Int, matched: Int?, truncated: Bool, scanned: Int) -> String {
+        var text = matched.map { $0 > shown ? "\(shown) of \($0) matches" : "\($0) \($0 == 1 ? "match" : "matches")" }
+            ?? "\(shown) \(shown == 1 ? "match" : "matches")"
+        if truncated { text += " · searched the first \(scanned) files" }
+        return text
+    }
+}
+
 /// Committing in a task's Changes (GP2): the reasons Git writes are refused or fail,
 /// and the result banner's sentences.
 public enum GitWriteText {
