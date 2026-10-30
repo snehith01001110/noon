@@ -37,8 +37,8 @@ class FilesTests(unittest.TestCase):
     def entries(self, root, directory='', **options):
         return [(e['name'], e['kind']) for e in self.listing(root, directory, **options)['entries']]
 
-    def read(self, root, path, error=False):
-        return self.client.call('files.read', dict(root=root, id=ident(path)), error=error)
+    def read(self, root, path, error=False, **options):
+        return self.client.call('files.read', dict(root=root, id=ident(path), **options), error=error)
 
     def snapshot_repository(self):
         index = Path(self.git('rev-parse', '--git-path', 'index'))
@@ -239,6 +239,82 @@ class FilesTests(unittest.TestCase):
         self.assertTrue(listing['truncated'])
         self.assertLess(len(listing['entries']), 2000)
         self.assertLess(self.serialized(listing), frame)
+
+    # HL0: highlighting.
+
+    def spans_by_text(self, content, spans):
+        data = content.encode()
+        return {data[start:end].decode(): kind for start, end, kind in spans}
+
+    def assert_sorted_disjoint(self, spans):
+        for (a_start, a_end, _), (b_start, _, _) in zip(spans, spans[1:]):
+            self.assertLess(a_start, a_end)
+            self.assertLessEqual(a_end, b_start)
+
+    def test_read_with_highlight_returns_language_and_spans(self):
+        self.assertIn('files_highlight_v1', self.client.call('hello')['capabilities'])
+        root = self.project_root()
+        swift = 'func foo() -> Int { return 1 } // é🙂\n'
+        (self.repo / 'a.swift').write_text(swift)
+        read = self.read(root, 'a.swift', highlight=True)
+        self.assertEqual((read['kind'], read['language'], read['highlights_truncated']), ('text', 'swift', False))
+        self.assert_sorted_disjoint(read['highlights'])
+        found = self.spans_by_text(swift, read['highlights'])
+        for text, kind in [('func', 'keyword'), ('foo', 'function'), ('Int', 'type'), ('return', 'keyword'),
+                           ('1', 'number'), ('// é🙂', 'comment')]:
+            self.assertEqual(found.get(text), kind, text)
+        # Byte offsets: the comment ends at the file's last byte before the newline.
+        self.assertEqual(read['highlights'][-1][1], len(swift.encode()) - 1)
+        ts = 'interface P { name: string }\nconst p: P = { name: "n" };\n'
+        (self.repo / 'b.ts').write_text(ts)
+        read = self.read(root, 'b.ts', highlight=True)
+        self.assertEqual(read['language'], 'typescript')
+        found = self.spans_by_text(ts, read['highlights'])
+        for text, kind in [('interface', 'keyword'), ('const', 'keyword'), ('string', 'type'), ('"n"', 'string')]:
+            self.assertEqual(found.get(text), kind, text)
+        # Not asked, or no known language: no highlighting fields.
+        self.assertNotIn('language', self.read(root, 'a.swift'))
+        (self.repo / 'notes.txt').write_text('func x\n')
+        plain = self.read(root, 'notes.txt', highlight=True)
+        self.assertEqual(plain['kind'], 'text')
+        for key in ('language', 'highlights', 'highlights_truncated'):
+            self.assertNotIn(key, plain)
+        # Lossy text has a language and no spans.
+        (self.repo / 'latin.py').write_bytes(b'x = "caf\xe9"\n')
+        lossy = self.read(root, 'latin.py', highlight=True)
+        self.assertEqual((lossy['lossy'], lossy['language'], lossy['highlights'], lossy['highlights_truncated']),
+                         (True, 'python', [], True))
+
+    def test_files_highlight_round_trip_equals_the_read(self):
+        root = self.project_root()
+        source = '\ufeffimport Foundation\n/// é\nstruct S { let a = "🙂\\(1)" }\n'
+        (self.repo / 'c.swift').write_text(source)
+        read = self.read(root, 'c.swift', highlight=True)
+        self.assertEqual(read['content'], source)
+        self.assertTrue(read['highlights'])
+        self.assertEqual(read['highlights'][0][0], 3, 'offsets count the byte-order mark')
+        again = self.client.call('files.highlight', dict(language='swift', content=read['content']))
+        self.assertEqual((again['language'], again['highlights'], again['highlights_truncated']),
+                         ('swift', read['highlights'], False))
+        self.assertIn('Unknown highlight language',
+                      self.client.call('files.highlight', dict(language='cobol', content='x'), error=True))
+        self.client.call('files.highlight', dict(language='swift'), error=True)
+
+    def test_text_over_512_kib_gets_no_spans(self):
+        root = self.project_root()
+        line = 'let x = 1 // ' + '.' * 50 + '\n'
+        big = line * (512 * 1024 // len(line) + 1)
+        (self.repo / 'big.swift').write_text(big)
+        read = self.read(root, 'big.swift', highlight=True)
+        self.assertEqual((read['kind'], read['truncated'], read['language'], read['highlights'], read['highlights_truncated']),
+                         ('text', False, 'swift', [], True))
+        reply = self.client.call('files.highlight', dict(language='swift', content=big))
+        self.assertEqual((reply['highlights'], reply['highlights_truncated']), ([], True))
+        fits = big[:512 * 1024 - (512 * 1024) % len(line)]
+        reply = self.client.call('files.highlight', dict(language='swift', content=fits))
+        self.assertFalse(reply['highlights_truncated'])
+        self.assertTrue(reply['highlights'])
+        self.assert_sorted_disjoint(reply['highlights'])
 
     def test_links_fifos_and_deleted_files_are_never_followed_or_opened(self):
         root = self.project_root()

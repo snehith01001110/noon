@@ -271,6 +271,14 @@ exchange, the task's supervisor is told the save is the user's
 never credits it to the agent. Requests up to 4 MiB (`frames_v2`) carry the
 2 MiB content as base64; only the app's connection reads such frames.
 
+Syntax colouring (HL0) comes from the runtime too: `highlight.rs` runs each
+grammar's own highlights query (`tree_sitter::Query`, compiled once per
+language) over a fresh parse and turns the captures into sorted, disjoint
+byte spans of 14 classes. `files.read` adds them on request (`highlight`)
+for exact text up to 512 KiB, and `files.highlight` colours an edited
+buffer the app sends; both run on the inspection lane with a 2 s budget and
+at most 100,000 spans.
+
 ## The systems map
 
 `project.architecture.refresh` runs `atlas-runtime analyze`, a separate

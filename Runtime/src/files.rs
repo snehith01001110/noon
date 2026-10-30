@@ -120,6 +120,14 @@ const REPLY_BUDGET: usize = 6 * 1024 * 1024;
 const ENTRY_OVERHEAD: usize = 160;
 // An image's base64 (4/3 of its bytes) fits the budget.
 const _: () = assert!(IMAGE_LIMIT.div_ceil(3) * 4 < REPLY_BUDGET);
+// A highlighted reply: its text (at most six bytes of JSON a byte) and its
+// spans stay under the app's 8 MiB line.
+const _: () = assert!(
+    crate::highlight::TEXT_LIMIT * 6
+        + crate::highlight::SPAN_LIMIT * crate::highlight::SPAN_JSON_MAX
+        + 64 * 1024
+        < 8 * 1024 * 1024
+);
 const LIST_SECONDS: u64 = 10;
 const STATUS_SECONDS: u64 = 8;
 const IMAGE_EXTENSIONS: [&str; 9] = [
@@ -832,11 +840,56 @@ pub fn find(root: Root, query: &str, limit: usize) -> Result<Value> {
     }))
 }
 
-/// `files.read`: one file's content, read without following a link.
-pub fn read(root: Root, id: &str) -> Result<Value> {
+/// `files.read`: one file's content, read without following a link; with
+/// `highlight` (HL0), a text file of a known language also gets its spans.
+pub fn read(root: Root, id: &str, highlight: bool) -> Result<Value> {
     let raw = decode_id(id)?;
     let git = root.reader(Instant::now() + Duration::from_secs(LIST_SECONDS))?;
-    read_at(&git.root, id, &raw)
+    let mut reply = read_at(&git.root, id, &raw)?;
+    if highlight {
+        add_highlights(&mut reply, &raw);
+    }
+    Ok(reply)
+}
+
+/// HL0: `language`, `highlights` and `highlights_truncated` on a text reply
+/// whose extension names a known language. Spans need the exact file (not
+/// cut, not lossy) of at most 512 KiB; otherwise there are none and
+/// `highlights_truncated` is true. Offsets are into the file's bytes, which
+/// are `content`'s UTF-8 (a byte-order mark included).
+fn add_highlights(reply: &mut Value, raw: &[u8]) {
+    use crate::highlight::{self, Highlights, Language};
+    let Some(language) = Language::of_path(raw) else {
+        return;
+    };
+    if reply["kind"] != "text" {
+        return;
+    }
+    let exact = reply["truncated"] == false && reply["lossy"] == false;
+    // A query that failed to compile (never in tests) colours nothing.
+    let found = match reply["content"].as_str() {
+        Some(text) if exact => highlight::highlight(language, text.as_bytes())
+            .unwrap_or_else(|_| Highlights::incomplete()),
+        _ => Highlights::incomplete(),
+    };
+    reply["language"] = json!(language.name());
+    reply["highlights"] = found.spans_json();
+    reply["highlights_truncated"] = json!(found.truncated);
+}
+
+/// HL0: `files.highlight`: spans for text the app holds (an edited buffer).
+pub fn highlight(language: &str, content: &str) -> Result<Value> {
+    use crate::highlight::{self, Language};
+    let Some(language) = Language::from_name(language) else {
+        bail!("Unknown highlight language");
+    };
+    let found = highlight::highlight(language, content.as_bytes()).map_err(anyhow::Error::msg)?;
+    Ok(json!({
+        "language": language.name(),
+        "highlights": found.spans_json(),
+        "highlights_truncated": found.truncated,
+        "observed_at": crate::protocol::now(),
+    }))
 }
 
 fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {

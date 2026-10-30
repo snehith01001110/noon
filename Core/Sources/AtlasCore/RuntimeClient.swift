@@ -36,6 +36,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var repositoryOperationsV2Available = false
     private var framesV2Available = false
     private var filesWriteAvailable = false
+    private var filesHighlightAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -59,7 +60,7 @@ public final class RuntimeClient: @unchecked Sendable {
         "project.map", "project.graph", "project.graph.files", "project.graph.evidence",
         "session.changes", "session.diff", "session.integration.preflight",
         "project.architecture.evidence", "files.list", "files.read", "project.repository.status",
-        "files.find", "project.architecture.files",
+        "files.find", "project.architecture.files", "files.highlight",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
     // In-memory architecture reads (SM05): the same local-only timeout and duplicate
@@ -84,7 +85,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var fileWriteRequests: [String: String] = [:]
     /// Requests that may use the 4 MiB frame once the runtime offers `frames_v2`;
     /// every other request keeps the 64 KiB bound it always had.
-    private static let largeRequestMethods: Set<String> = ["files.write"]
+    private static let largeRequestMethods: Set<String> = ["files.write", "files.highlight"]
     /// The request bound with `frames_v2`: the runtime's 4 MiB less room for the
     /// line's end.
     public static let largeRequestBytes = 4 * 1024 * 1024 - 1024
@@ -326,6 +327,9 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("A Git change is still running in this task’s workspace. Wait for it to finish.", code: "not_sent")); return
                     }
                 }
+                if method == "files.highlight", !(filesHighlightAvailable && framesV2Available) {
+                    continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t colour edited text.", code: "not_sent")); return
+                }
                 if let fileWriteKey {
                     guard filesWriteAvailable else {
                         continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t save files. Reinstall Noon from the download.", code: "not_sent")); return
@@ -479,6 +483,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 repositoryOperationsV2Available = false
                 framesV2Available = false
                 filesWriteAvailable = false
+                filesHighlightAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -499,6 +504,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 framesV2Available = advertised.contains("frames_v2")
                 // A save needs the large frame for anything but a small file.
                 filesWriteAvailable = framesV2Available && advertised.contains("files_write_v1")
+                filesHighlightAvailable = advertised.contains("files_highlight_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
@@ -664,6 +670,20 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsFilesWrite() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: filesWriteAvailable) }
+        }
+    }
+    /// `files.read`'s `highlight` (HL0): spans with a read. An older runtime refuses
+    /// the parameter.
+    public func supportsReadHighlights() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: filesHighlightAvailable) }
+        }
+    }
+    /// `files.highlight` (HL0): spans for an edited buffer, whose content (up to
+    /// 512 KiB, escaped) needs the large frame.
+    public func supportsFilesHighlight() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: filesHighlightAvailable && framesV2Available) }
         }
     }
     /// `project.architecture.files` (WB0): an entity's files from the map.

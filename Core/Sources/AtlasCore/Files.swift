@@ -197,17 +197,28 @@ public struct FileContent: Decodable, Equatable, Sendable {
     public let digest: String?
     /// The file (or link, folder) when read (ED0); nil from an older runtime.
     public let stamp: FileStamp?
+    /// HL0, only for a read with `highlight`: the text's language ("swift",
+    /// "typescript", …), nil when its extension names none.
+    public let language: String?
+    /// HL0: syntax spans, byte offsets into `content`'s UTF-8; nil when not asked,
+    /// no language, or from an older runtime.
+    public let highlights: [HighlightSpan]?
+    /// HL0: the spans don't cover the whole text (over 512 KiB, cut or lossy text,
+    /// past the runtime's time budget or its 100,000 spans).
+    public let highlightsTruncated: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, path, size, kind, truncated, lossy, content, base64, target, digest, stamp
-        case observedAt = "observed_at", lineCount = "line_count"
+        case id, path, size, kind, truncated, lossy, content, base64, target, digest, stamp, language, highlights
+        case observedAt = "observed_at", lineCount = "line_count", highlightsTruncated = "highlights_truncated"
     }
     public init(id: String, path: String, size: Int64?, kind: Kind, truncated: Bool = false, lossy: Bool = false,
                 observedAt: Int64 = 0, content: String? = nil, lineCount: Int? = nil, base64: String? = nil, target: String? = nil,
-                digest: String? = nil, stamp: FileStamp? = nil) {
+                digest: String? = nil, stamp: FileStamp? = nil, language: String? = nil, highlights: [HighlightSpan]? = nil,
+                highlightsTruncated: Bool = false) {
         self.id = id; self.path = path; self.size = size; self.kind = kind; self.truncated = truncated; self.lossy = lossy
         self.observedAt = observedAt; self.content = content; self.lineCount = lineCount; self.base64 = base64; self.target = target
         self.digest = digest; self.stamp = stamp
+        self.language = language; self.highlights = highlights; self.highlightsTruncated = highlightsTruncated
     }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -225,12 +236,110 @@ public struct FileContent: Decodable, Equatable, Sendable {
         // A digest that isn't one is no digest: a save can't use it.
         digest = try c.decodeIfPresent(String.self, forKey: .digest).flatMap { FileDigest.isValid($0) ? $0 : nil }
         stamp = try? c.decodeIfPresent(FileStamp.self, forKey: .stamp)
+        language = try? c.decodeIfPresent(String.self, forKey: .language)
+        // Malformed spans are no spans: the text shows uncoloured.
+        highlights = (try? c.decodeIfPresent(HighlightSpans.self, forKey: .highlights))?.spans
+        highlightsTruncated = (try? c.decodeIfPresent(Bool.self, forKey: .highlightsTruncated)) ?? false
     }
     /// Everything but the observation time and stamp: a poll that found nothing new.
+    /// Spans aren't compared: the same content has the same spans, and a poll
+    /// without `highlight` must not read as new content.
     public func sameContent(as other: FileContent) -> Bool {
         id == other.id && path == other.path && size == other.size && kind == other.kind && truncated == other.truncated
             && lossy == other.lossy && lineCount == other.lineCount && target == other.target
             && content == other.content && base64 == other.base64 && digest == other.digest
+    }
+}
+
+/// HL0: what a syntax span is drawn as (docs/PROTOCOL.md "Highlighting (HL0)").
+public enum HighlightClass: String, Sendable, Equatable, CaseIterable {
+    case keyword, string, comment, number, function, type, constant, property, punctuation
+    case `operator`, tag, attribute, variable, embedded
+}
+
+/// HL0: one syntax span, `[start, end)` byte offsets into the text's UTF-8.
+public struct HighlightSpan: Equatable, Hashable, Sendable {
+    public let start: Int
+    public let end: Int
+    public let kind: HighlightClass
+    public init(start: Int, end: Int, kind: HighlightClass) { self.start = start; self.end = end; self.kind = kind }
+}
+
+/// The wire form `[[start, end, "class"], …]`, failing closed: a span with an
+/// unknown class, a malformed one, or one not after the previous span is skipped,
+/// so the spans are always sorted and disjoint.
+struct HighlightSpans: Decodable {
+    let spans: [HighlightSpan]
+    init(from decoder: any Decoder) throws {
+        var list = try decoder.unkeyedContainer()
+        var spans: [HighlightSpan] = []
+        if let count = list.count { spans.reserveCapacity(count) }
+        var previousEnd = 0
+        while !list.isAtEnd {
+            guard var inner = try? list.nestedUnkeyedContainer() else {
+                _ = try list.decode(JSONValue.self) // Not an array: skipped.
+                continue
+            }
+            guard let start = try? inner.decode(Int.self), let end = try? inner.decode(Int.self),
+                  let name = try? inner.decode(String.self), inner.isAtEnd,
+                  let kind = HighlightClass(rawValue: name), start >= previousEnd, end > start
+            else { continue }
+            spans.append(HighlightSpan(start: start, end: end, kind: kind))
+            previousEnd = end
+        }
+        self.spans = spans
+    }
+}
+
+/// The reply of `files.highlight` (HL0): spans for text the app holds.
+public struct HighlightResult: Decodable, Equatable, Sendable {
+    public let language: String
+    public let highlights: [HighlightSpan]
+    public let highlightsTruncated: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case language, highlights
+        case highlightsTruncated = "highlights_truncated"
+    }
+    public init(language: String, highlights: [HighlightSpan], highlightsTruncated: Bool) {
+        self.language = language; self.highlights = highlights; self.highlightsTruncated = highlightsTruncated
+    }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        language = try c.decode(String.self, forKey: .language)
+        highlights = (try? c.decode(HighlightSpans.self, forKey: .highlights))?.spans ?? []
+        highlightsTruncated = (try? c.decodeIfPresent(Bool.self, forKey: .highlightsTruncated)) ?? false
+    }
+}
+
+/// HL0's bounds, as the runtime applies them.
+public enum HighlightLimits {
+    /// Text past this many UTF-8 bytes gets no spans.
+    public static let contentBytes = 512 * 1024
+    /// The languages `files.highlight` takes.
+    public static let languages: Set<String> = ["javascript", "typescript", "tsx", "html", "css", "swift", "python", "go", "rust"]
+}
+
+extension RuntimeClient {
+    /// One `files.read` with HL0's spans when `highlight` (check
+    /// `supportsReadHighlights()` first: an older runtime refuses the parameter).
+    public func readFile(root: FilesRoot, fileID: String, highlight: Bool, timeout: TimeInterval = 15) async throws -> FileContent {
+        var params: [String: JSONValue] = ["root": root.param, "id": .string(fileID)]
+        if highlight { params["highlight"] = .bool(true) }
+        return try await request("files.read", params: .object(params), timeout: timeout).decode(FileContent.self)
+    }
+    /// Spans for `content` (an edited buffer) in `language` (`FileContent.language`), on
+    /// the inspection lane. Check `supportsFilesHighlight()` first. Content over 512 KiB
+    /// is never sent: it gets no spans, as from the runtime.
+    public func highlight(language: String, content: String, timeout: TimeInterval = 15) async throws -> HighlightResult {
+        guard HighlightLimits.languages.contains(language) else {
+            throw RuntimeFailure("Noon can’t colour \(language) text.", code: "not_sent")
+        }
+        guard content.utf8.count <= HighlightLimits.contentBytes else {
+            return HighlightResult(language: language, highlights: [], highlightsTruncated: true)
+        }
+        return try await request("files.highlight", params: .object(["language": .string(language), "content": .string(content)]),
+                                 timeout: timeout).decode(HighlightResult.self)
     }
 }
 
