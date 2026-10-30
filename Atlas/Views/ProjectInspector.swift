@@ -18,9 +18,10 @@ struct ProjectInspector: View {
                 header(project)
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 if store.inspections.repositoryAvailable {
+                    let liveTasks = Set(store.liveSessions.filter { !$0.isArchived }.map(\.id))
                     RepositoryPane(projectID: projectID, model: store.inspections.repository, projectName: project.name,
                                    agent: { task in store.agent(task).map { RepositoryAgentLabel(slot: $0.slot, name: $0.displayName) } },
-                                   taskIsLive: { task in store.liveSessions.contains { $0.id == task && !$0.isArchived } },
+                                   taskIsLive: liveTasks.contains,
                                    showTask: { task in store.workspace.select(.session(task)) },
                                    refresh: { store.inspections.refreshRepository(projectID: projectID) })
                         .id(projectID)

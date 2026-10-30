@@ -27,7 +27,7 @@ struct RepositoryPane: View {
     var agent: (String) -> RepositoryAgentLabel? = { _ in nil }
     /// Whether a branch's task is still in Noon. A removed task can't be shown: selecting
     /// it opens the details, and the next snapshot clears them.
-    var taskIsLive: (String) -> Bool = { _ in false }
+    let taskIsLive: (String) -> Bool
     var showTask: ((String) -> Void)? = nil
     var refresh: () -> Void = {}
     @State private var confirmation: RepositoryConfirmation?
@@ -297,7 +297,7 @@ struct RepositoryRunningView: View {
                 Text(RepositoryText.running(operation.operation, branch: operation.branch)).lineLimit(1)
                 Spacer(minLength: 4)
                 Button("Output…") { showsOutput = true }
-                    .buttonStyle(.link).fixedSize()
+                    .buttonStyle(.plain).foregroundStyle(AtlasTheme.link).fixedSize()
                     .popover(isPresented: $showsOutput, arrowEdge: .bottom) {
                         GitOutputPopover(title: "Git output", output: operation.output ?? "", truncated: operation.outputTruncated)
                     }
@@ -528,7 +528,7 @@ struct RepositorySections: View, Equatable {
         let task = Self.taskToShow(branch, liveTasks: liveTasks)
         return RepositoryBranchRow(branch: branch, action: RepositoryActions.switchTo(branch, status: status, busy: busy),
                                    operationsAvailable: operationsAvailable, agent: branch.taskID.flatMap { agents[$0] },
-                                   removed: branch.taskID != nil && task == nil,
+                                   removed: branch.taskID != nil && task == nil && !branch.current,
                                    showTask: task.flatMap { task in showTask.map { show in { show(task) } } },
                                    requestSwitch: { requestSwitch(branch.name) }, copy: copy)
     }
@@ -543,15 +543,16 @@ struct RepositorySections: View, Equatable {
                         .foregroundStyle(copied == commit.sha ? AtlasTheme.success : AtlasTheme.muted).lineLimit(1).fixedSize()
                     Text("\(commit.author) · \(RepositoryText.relative(seconds: commit.time))")
                         .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
-                    let pills = RepositoryText.commitPills(commit.refs)
-                    ForEach(Array(pills.prefix(2).enumerated()), id: \.offset) { _, ref in
+                    let pills = RepositoryText.commitPills(commit.refs, remotes: status.remotes.map(\.name))
+                    ForEach(Array(pills.prefix(3).enumerated()), id: \.offset) { _, ref in
                         Text(ref).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.middle)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(AtlasTheme.raised, in: Capsule())
                             .foregroundStyle(ref.hasPrefix("tag:") ? AtlasTheme.amber : AtlasTheme.link)
                     }
-                    if pills.count > 2 {
-                        Text("+\(pills.count - 2)").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize()
+                    if pills.count > 3 {
+                        Text("+\(pills.count - 3)").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize()
+                            .help(pills.dropFirst(3).joined(separator: "\n"))
                     }
                 }
             }
@@ -599,7 +600,7 @@ struct RepositoryBranchRow: View {
         HStack(spacing: 7) {
             marker
             if let agent {
-                Text(agent.name).lineLimit(1).fixedSize()
+                Text(agent.name).lineLimit(1).layoutPriority(1)
                 Text(RepositoryText.branchLabel(branch.name)).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
                     .lineLimit(1).truncationMode(.middle)
             } else {
@@ -618,7 +619,8 @@ struct RepositoryBranchRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(help)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityName)
+        .accessibilityLabel(Self.spokenName(branch, agent: agent, removed: removed))
+        .accessibilityHint(disabledReason ?? "")
         .accessibilityActions {
             if let showTask { Button("Show Task", action: showTask) }
             if switchable, action.enabled { Button(action.title, action: requestSwitch) }
@@ -627,10 +629,11 @@ struct RepositoryBranchRow: View {
         .overlay(alignment: .trailing) { actions }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .onDisappear { hovering = false }
         .contextMenu {
             if let showTask { Button("Show Task", action: showTask) }
             if switchable { Button(action.title, action: requestSwitch).disabled(!action.enabled) }
-            Divider()
+            if showTask != nil || switchable { Divider() }
             Button("Copy Branch Name") { copy(branch.name) }
             if let sha = branch.sha { Button("Copy Commit") { copy(sha) } }
         }
@@ -646,7 +649,8 @@ struct RepositoryBranchRow: View {
         }
     }
 
-    /// Kept in the view while hidden, so the keyboard can reach them.
+    /// Nearly transparent while hidden, not fully: a view at opacity 0 leaves the key loop,
+    /// and Tab couldn't reach these buttons (or show them).
     @ViewBuilder private var actions: some View {
         if showTask != nil || switchable {
             HStack(spacing: 6) {
@@ -660,21 +664,29 @@ struct RepositoryBranchRow: View {
             }
             .padding(.leading, 10).padding(.trailing, 12).frame(maxHeight: .infinity)
             .background(AtlasTheme.raised)
-            .opacity(actionsShown ? 1 : 0)
+            .opacity(actionsShown ? 1 : 0.01)
             .allowsHitTesting(actionsShown)
             .accessibilityHidden(true)
         }
     }
 
+    /// Why Switch… is off, for VoiceOver and for the row's tooltip.
+    private var disabledReason: String? { switchable && !action.enabled ? action.help : nil }
     private var help: String {
         let name = branch.upstream.map { "\(branch.name) → \($0)" } ?? branch.name
-        return removed ? "\(name)\n\(RepositoryText.removedTaskHelp)" : name
+        return [name, removed ? RepositoryText.removedTaskHelp : nil, disabledReason].compactMap { $0 }.joined(separator: "\n")
     }
-    private var accessibilityName: String {
-        let name = RepositoryText.branchLabel(branch.name)
-        if branch.current { return "\(name), checked out" }
-        if let agent { return "\(agent.name), \(name)" }
-        return removed ? "\(name), removed task" : name
+    /// What VoiceOver reads: everything the row shows, as its label replaces the row's text.
+    static func spokenName(_ branch: RepositoryStatus.Branch, agent: RepositoryAgentLabel?, removed: Bool) -> String {
+        var parts = [RepositoryText.branchLabel(branch.name)]
+        if let agent { parts.insert(agent.name, at: 0) }
+        if branch.current { parts.append("checked out") }
+        if removed { parts.append("removed task") }
+        if branch.upstreamGone { parts.append("upstream gone") }
+        else if (branch.ahead ?? 0) > 0 || (branch.behind ?? 0) > 0 {
+            parts.append(RepositoryText.aheadBehindHelp(ahead: branch.ahead ?? 0, behind: branch.behind ?? 0))
+        }
+        return parts.joined(separator: ", ")
     }
 }
 

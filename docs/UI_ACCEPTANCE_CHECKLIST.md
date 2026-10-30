@@ -472,7 +472,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - The result stays under the header until dismissed: "Pulled 3 commits.",
     "Pushed main to origin/main.", "Switched to feature.", or the reason in
     plain words; files it names are listed one per line (the first five,
-    then "Show All N Files…"), with "Output…", beside a one-line result. In a 720 pt tall
+    then "Show All N Files…"). "Output…" opens Git's output; a result of one
+    line keeps it on that line. In a 720 pt tall
     window a long failure scrolls inside its block and the history still
     scrolls below it; at the narrowest inspector width nothing is clipped.
   - The navigator's project row shows "⇡n ⇣m" after the name while the

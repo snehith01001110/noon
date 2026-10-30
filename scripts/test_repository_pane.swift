@@ -585,6 +585,14 @@ private struct Hosted {
     try check(RepositorySections.taskToShow(list[2], liveTasks: ["t1"]) == "t1", "a live task's row has no Show Task")
     try check(RepositorySections.taskToShow(list[3], liveTasks: ["t1"]) == nil, "a removed task's row offers Show Task")
     try check(RepositorySections.taskToShow(list[1], liveTasks: ["t1"]) == nil, "a plain branch offers Show Task")
+    // VoiceOver hears all a row shows; its label replaces the row's own text.
+    let ahead = RepositoryStatus.Branch(name: "topic", ahead: 2, behind: 1)
+    try check(RepositoryBranchRow.spokenName(ahead, agent: nil, removed: false) == "topic, 2 commits to push, 1 to pull", "row name: sync state")
+    let gone = RepositoryStatus.Branch(name: "old", upstream: "origin/old", upstreamGone: true)
+    try check(RepositoryBranchRow.spokenName(gone, agent: nil, removed: false) == "old, upstream gone", "row name: upstream gone")
+    try check(RepositoryBranchRow.spokenName(list[2], agent: RepositoryAgentLabel(slot: 1, name: "Agent 1"), removed: false) == "Agent 1, atlas/11111111",
+              "row name: an agent's task")
+    try check(RepositoryBranchRow.spokenName(list[3], agent: nil, removed: true) == "atlas/aaaaaaaa, removed task", "row name: a removed task")
     for width in [CGFloat(340), 500] {
         let shown = hosted(pane(repository), width: width, height: 700)
         defer { shown.window.close() }

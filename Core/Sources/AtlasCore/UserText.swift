@@ -803,11 +803,13 @@ public enum RepositoryText {
         return String(name.prefix(14))
     }
     /// A commit's refs as pills: "HEAD -> main" is "main", and a remote's HEAD says nothing.
-    public static func commitPills(_ refs: [String]) -> [String] {
+    /// A branch of yours that happens to end in /HEAD stays.
+    public static func commitPills(_ refs: [String], remotes: [String]) -> [String] {
+        let remoteHeads = Set(remotes.map { "\($0)/HEAD" })
         var pills: [String] = []
         for ref in refs {
             let name = ref.hasPrefix("HEAD -> ") ? String(ref.dropFirst(8)) : ref
-            if name != "HEAD", !name.hasSuffix("/HEAD"), !pills.contains(name) { pills.append(name) }
+            if name != "HEAD", !remoteHeads.contains(name), !pills.contains(name) { pills.append(name) }
         }
         return pills
     }

@@ -285,9 +285,11 @@ with files under another filter is kept.
 Click a project's name in the sidebar (or View → Project Repository, ⇧⌘R) to
 see its **Repository** tab: the branch your project folder is on, how many
 commits it is ahead of (⇡) and behind (⇣) its upstream, when it last
-fetched, uncommitted changes, branches (a task's `atlas/…` branch shows its
-agent), recent history and remotes. The sidebar shows ⇡ and ⇣ beside a
-project too.
+fetched, uncommitted changes, branches, recent history and remotes. Branches
+are listed as yours, then Tasks (each with its agent). Branches left by tasks
+you removed stay in the repository, folded under Removed tasks. Point at a
+branch, or right-click it, for Switch… and Show Task. The sidebar shows ⇡ and
+⇣ beside a project too.
 
 - **Fetch** downloads from the upstream's remote (or `origin`) without
   changing your files.
@@ -303,7 +305,7 @@ project too.
   Pull is checked the same way. Your pre-push hooks run.
 - **Switch…** moves your project folder to another existing branch. It's
   refused while tracked files have uncommitted changes, and for a branch a
-  task's workspace is using.
+  task's workspace is using; the branch's tooltip says why.
 - **Your files are safe:** Pull and Switch never replace a file Git doesn't
   track, ignored ones such as `.env` included: Noon refuses and names the
   files. Once Pull or Switch starts changing files it can't be cancelled; if

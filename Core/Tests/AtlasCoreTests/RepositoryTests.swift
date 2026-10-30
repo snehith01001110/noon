@@ -308,9 +308,10 @@ private let tracking = RepositoryStatus.Upstream(remote: "origin", branch: "main
     #expect(RepositoryText.branchLabel("atlas/7dc8c1d9-481d-4ee6-b013-078f6a506b1f") == "atlas/7dc8c1d9")
     #expect(RepositoryText.branchLabel("atlas/not-a-task") == "atlas/not-a-task")
     #expect(RepositoryText.branchLabel("map/zoom-drill") == "map/zoom-drill")
-    #expect(RepositoryText.commitPills(["HEAD -> main", "origin/main", "origin/HEAD"]) == ["main", "origin/main"])
-    #expect(RepositoryText.commitPills(["HEAD", "tag: v0.1.0"]) == ["tag: v0.1.0"])
-    #expect(RepositoryText.commitPills(["HEAD -> main", "main"]) == ["main"])
+    #expect(RepositoryText.commitPills(["HEAD -> main", "origin/main", "origin/HEAD"], remotes: ["origin"]) == ["main", "origin/main"])
+    #expect(RepositoryText.commitPills(["HEAD", "tag: v0.1.0"], remotes: ["origin"]) == ["tag: v0.1.0"])
+    #expect(RepositoryText.commitPills(["HEAD -> main", "main"], remotes: ["origin"]) == ["main"])
+    #expect(RepositoryText.commitPills(["feature/HEAD"], remotes: ["origin"]) == ["feature/HEAD"])
 }
 
 @Test func quittingDuringARepositoryOperationAsksFirst() throws {
