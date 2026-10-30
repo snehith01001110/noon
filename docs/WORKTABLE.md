@@ -658,7 +658,21 @@ worktree with one fresh review:
   under load. Minor: a removed task clearing the selection under Focus
   Details keeps the Repository full width (`update` reconcile). Visual
   check pending (checklist "Explorer (WB2)"). Logs `build/WB2/`.
-- Next: **WB3** (map → files: inspector "Files (N)", ⌘P), then ED0 (document tabs in the center), WB2 (Explorer; Repository with
+- **WB3 done** (`667118c`, `2ac9486`): the map inspector's "Files (N)"
+  (paged 200, Load More with the first page's publication, ≤ 2,000 rows,
+  open/reveal/open in editor/copy path, error sentences + Try Again) and
+  ⌘P Go to File (replaces the unused Print; debounced, one search in
+  flight, recents first; Return before the current query's results arrive
+  opens its first match on arrival; stale rows narrowed and dimmed).
+  On demand only, selected priority within the queue headroom. Core 403,
+  `test_entity_files.sh` (now in `verify.sh`), workbench, architecture map,
+  file viewer, session inspector, graph shell, repository pane,
+  inspection coordinator (flake once), Debug build (exit 0); review: one
+  major (Return opened a result of the previous query) repaired,
+  confirmed PASS. Visual check pending (checklist "Map → files and Go to
+  File (WB3)"). Logs `build/WB3/`.
+- Next: **ED0** (runtime: frames v2, read digests, `files.write`, own-write
+  attribution), then ED1 (document tabs in the center), WB2 (Explorer; Repository with
   nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
   (colouring), FC1 (file cards in a folder).
 
