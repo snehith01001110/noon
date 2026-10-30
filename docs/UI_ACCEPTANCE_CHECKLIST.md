@@ -218,8 +218,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     map tokens) while a file is shown; scrolling, clicking and the mouse's
     back button over a file never move the map. With a file tab active,
     the inspector's Open <system>, a Find result, a system row in the
-    navigator, Locate on Map and View → Back / Fit Map show the Map tab and
-    act there; an open Outline hides with the map and comes back with it.
+    navigator, Locate on Map, a project's Show on Map (and its Map menu's
+    Collapse/Expand on Map), a task's Show Project on Map, Focus Map and
+    View → Back / Fit Map show the Map tab and act there; an open Outline
+    hides with the map and comes back with it. Choosing a project scope (the
+    toolbar's picker, "All projects" or a project row in the navigator)
+    keeps the file shown.
   - A file tab updates within about 3 seconds while an agent edits it, with
     the details pane hidden too; Show Changes on a changed task file shows
     its diff in the details.

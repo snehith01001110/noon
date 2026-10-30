@@ -529,7 +529,7 @@ struct AgentTaskRow: View {
             Button("Locate on Map") { store.locateAgent(session) }.disabled(!onMap)
             Button("Rename Agent…") { store.agentRenameRequest = session.id }.disabled(store.agent(session.id) == nil)
             Divider()
-            Button("Show Project on Map") { store.workspace.focus(.project(session.projectID)) }
+            Button("Show Project on Map") { store.workspace.showProjectOnMap(session.projectID) }
             Button("Reveal Workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.workspace)]) }
             Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }
             Divider()

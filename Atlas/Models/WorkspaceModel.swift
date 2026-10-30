@@ -162,7 +162,16 @@ final class WorkspaceModel: ObservableObject {
     func hideDetails() { panes.hideDetails(); persistPresentation() }
     func toggleDetails() { panes.toggleDetails(hasSelection: hasDetailSelection); persistPresentation() }
     func toggleNavigator() { panes.toggleNavigator(); persistPresentation() }
-    func focusMap() { panes.focusMap() }
+    /// Focus Map names the map: its tab comes forward too (WB1).
+    func focusMap() { workbench.activate(.map); panes.focusMap() }
+    /// A project's "Show on Map" commands (the navigator's, with Focus Map; the Tasks
+    /// list's "Show Project on Map"): the Map tab first, then the project. Choosing a
+    /// scope elsewhere (the toolbar, a project row) keeps the active file.
+    func showProjectOnMap(_ projectID: String, focusMap: Bool = false) {
+        workbench.activate(.map)
+        focus(.project(projectID))
+        if focusMap { self.focusMap() }
+    }
     func focusDetails() { panes.focusDetails(hasSelection: hasDetailSelection) }
     func restoreWorkspace() { panes.restore() }
     func showTasks() {

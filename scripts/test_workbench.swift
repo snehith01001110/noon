@@ -299,13 +299,32 @@ private func session(_ id: String) throws -> SessionRecord {
         try check(workspace.workbench.state.files == [doc("lib/b.swift", .project("p"))], "\(request) closed the file tab")
     }
     try check(syncs > 0, "showing the map didn't reach the coordinator")
+    // "Show on Map" (the navigator's, with Focus Map), "Show Project on Map" (the Tasks
+    // list's) and Focus Map show the Map tab; a scope chosen elsewhere keeps the file.
+    let file = doc("lib/b.swift", .project("p"))
+    workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
+    workspace.showProjectOnMap("p", focusMap: true)
+    try check(workspace.workbench.active == .map && workspace.state.canvasScope == .project("p") && workspace.panes.focusMode == .map,
+              "Show on Map: \(workspace.workbench.active), \(workspace.state.canvasScope), \(workspace.panes.focusMode)")
+    workspace.restoreWorkspace(); workspace.focus(.allProjects)
+    workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
+    workspace.showProjectOnMap("p")
+    try check(workspace.workbench.active == .map && workspace.state.canvasScope == .project("p") && workspace.panes.focusMode == .workspace,
+              "Show Project on Map: \(workspace.workbench.active), \(workspace.state.canvasScope), \(workspace.panes.focusMode)")
+    workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
+    workspace.focusMap()
+    try check(workspace.workbench.active == .map && workspace.panes.focusMode == .map, "Focus Map didn't show the Map tab")
+    workspace.restoreWorkspace()
+    workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
+    workspace.focus(.allProjects); workspace.focus(.project("p"))
+    try check(workspace.workbench.active == file, "choosing a scope hid the file")
     workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
     workspace.select(.entity(projectID: "p", entityID: "e"))
     try check(workspace.workbench.active == .map, "a system selected elsewhere didn't show the map")
     workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
     workspace.select(.session("s0"))
     try check(workspace.workbench.active == doc("lib/b.swift", .project("p")), "selecting a task hid the file")
-    print("PASS every map request (Open, Show on Map, Back, Fit, Open Selected System) and a system selected elsewhere show the Map tab first; a task selection keeps the file")
+    print("PASS every map request (Open, Show on Map, Back, Fit, Open Selected System), a project's Show on Map, Focus Map and a system selected elsewhere show the Map tab first; a scope or task selection keeps the file")
 }
 
 // MARK: The hidden map

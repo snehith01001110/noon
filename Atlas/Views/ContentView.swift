@@ -487,7 +487,7 @@ struct ContentView: View {
         Button("Browse Files", systemImage: "folder") { store.workspace.showProject(id, tab: .files) }
             .disabled(!store.inspections.filesAvailable || !store.runtimeReady)
         Button("Show on Map", systemImage: "map") {
-            collapsed.remove(id); store.workspace.focus(.project(id)); store.workspace.focusMap()
+            collapsed.remove(id); store.workspace.showProjectOnMap(id, focusMap: true)
         }
         Divider()
         Button("Reveal in Finder", systemImage: "folder") {
@@ -500,6 +500,7 @@ struct ContentView: View {
         Menu("Map", systemImage: "square.grid.2x2") {
             Button(collapsed.contains(id) ? "Expand on Map" : "Collapse on Map") {
                 if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
+                store.workspace.workbench.activate(.map)
             }
             Button("Refresh Map") { store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id) }
                 .disabled(!store.runtimeReady)
