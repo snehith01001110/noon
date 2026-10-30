@@ -57,7 +57,8 @@ struct ArchitectureCardView: View {
     @State private var touched = false
     @State private var touchFade: Task<Void, Never>?
 
-    private var canEnter: Bool { !card.previews.isEmpty || !card.hidden.isEmpty }
+    /// It has parts, or it is a folder whose inside is its files (FC1).
+    private var canEnter: Bool { store.architectureMap.canOpen(card, projectID: projectID) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4 * scale) {
@@ -668,7 +669,8 @@ struct ArchitectureInspector: View {
         if let unresolved = details.unresolved {
             Label(unresolved, systemImage: "questionmark.circle").font(.callout).foregroundStyle(AtlasTheme.amber)
         }
-        if map.laidOut[projectID]?.scene.cards.contains(where: { $0.entityID == details.entity.id }) == true, details.childCount > 0 {
+        if map.laidOut[projectID]?.scene.cards.contains(where: { $0.entityID == details.entity.id }) == true,
+           details.childCount > 0 || map.canOpen(projectID: projectID, entityID: details.entity.id) {
             Button("Open \(details.entity.name)") {
                 map.open(projectID: projectID, entityID: details.entity.id)
                 store.workspace.requestMap(.navigated)
@@ -817,5 +819,96 @@ struct ArchitectureInspector: View {
             Text(title).font(.headline)
             content()
         }
+    }
+}
+
+/// A file card's details (FC1): its name and path, the folder it belongs to, and what
+/// can be done with it; and the agents whose newest read or edit is this file.
+struct FileInspector: View {
+    @EnvironmentObject private var store: AtlasStore
+    let projectID: String
+    let entityID: String
+    let path: [UInt8]
+    /// "Open in <editor>": the remembered editor, read once on appear.
+    @State private var editorName = "Editor"
+
+    private var fileID: String { FilesNavigation.fileID(rawPath: path) }
+    private var display: String { String(decoding: path, as: UTF8.self) }
+    private var name: String { display.split(separator: "/").last.map(String.init) ?? display }
+    private var file: ArchitectureFileGrid.File? { store.architectureMap.fileGrids[projectID]?.cell(forPath: path)?.file }
+    private var url: URL? {
+        store.projects.first { $0.id.uuidString.lowercased() == projectID }.flatMap { FilesNavigation.url(rootPath: $0.path, fileID: fileID) }
+    }
+    private var folderName: String? { store.architectureMap.projection(projectID)?.entities[entityID]?.name }
+    /// This project's agents whose newest touch on the map is this file.
+    private var agents: [SessionRecord] {
+        let last = store.agentBoard.lastFiles
+        return store.liveSessions.filter { $0.projectID == projectID && last[$0.id] == path }
+            .sorted { (store.agent($0.id)?.slot ?? .max, $0.id) < (store.agent($1.id)?.slot ?? .max, $1.id) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Spacer(minLength: 0)
+                Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
+                    Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }.buttonStyle(AtlasIconButtonStyle())
+                    .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
+                    .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus details (⌘⇧Return)")
+                Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide details").help("Hide details (⌘⇧W)")
+            }.padding(.horizontal, 12).padding(.top, 10)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(name, systemImage: FileIcon.cardSymbol(name: name, kind: file?.kind ?? .file))
+                            .font(.title3.weight(.semibold)).lineLimit(2).truncationMode(.middle)
+                        Text(display).font(.system(size: 11, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).lineLimit(4)
+                        if let folderName {
+                            Button { store.workspace.select(.entity(projectID: projectID, entityID: entityID)) } label: {
+                                Label("In \(folderName)", systemImage: "folder").lineLimit(1).truncationMode(.middle)
+                            }.buttonStyle(.link).help("Show the folder’s details")
+                        }
+                        if file?.source == false {
+                            Text(ArchitectureFileText.notSource).font(.caption).foregroundStyle(AtlasTheme.muted)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Button("Open") { store.workspace.showFile(projectID: projectID, path: path) }
+                                .help("Open in a tab beside the map")
+                            Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .project(projectID), path: path) }
+                        }
+                        HStack(spacing: 6) {
+                            Button("Open in \(editorName)") { if let url { FileActions.open(url, with: FileActions.primaryEditor, store: store) } }
+                                .disabled(url == nil)
+                            Button("Copy Path") { if let url { FileActions.copyPath(url) } }.disabled(url == nil)
+                        }
+                    }.controlSize(.small)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Agents here").font(.headline)
+                        if agents.isEmpty {
+                            Text(ArchitectureFileText.noAgents).font(.caption).foregroundStyle(AtlasTheme.muted)
+                        }
+                        ForEach(agents, id: \.id) { session in
+                            Button { store.selectLiveSession(session) } label: {
+                                HStack(spacing: 6) {
+                                    AgentDot(slot: store.agent(session.id)?.slot)
+                                    Text(store.agent(session.id)?.displayName ?? "Task").lineLimit(1)
+                                    if let activity = store.agentBoard.activity[session.id] {
+                                        Text(activity).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                                    }
+                                }
+                            }.buttonStyle(.plain).help("Open this agent’s task")
+                        }
+                    }
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .background(AtlasTheme.sidebar)
+        .onAppear { editorName = FileActions.primaryEditor.name }
+        .onExitCommand { store.workspace.hideDetails() }
     }
 }

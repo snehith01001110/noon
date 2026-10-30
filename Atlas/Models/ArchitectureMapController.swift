@@ -47,6 +47,15 @@ final class ArchitectureMapController: ObservableObject {
     private(set) var projections: [String: ArchitectureProjection] = [:] { didSet { overlayCache.removeAll() } }
     /// Path → owner per project, for the agent overlay (SM09).
     private(set) var ownership: [String: ArchitectureOwnershipIndex] = [:] { didSet { overlayCache.removeAll() } }
+    /// FC1: an opened folder's file cards per project, laid out in its (grown) box,
+    /// once its first page of files is in; and that listing (loading, failed, read).
+    @Published private(set) var fileGrids: [String: ArchitectureFileGrid] = [:]
+    @Published private(set) var folderFiles: [String: EntityFilesListing] = [:]
+    /// The runtime lists a system's files (`architecture_files_v1`): only then does a
+    /// folder with no systems inside open onto its files.
+    @Published private(set) var folderFilesAvailable = false
+    /// A folder's listing wants a page (`folderFileRequests`); the coordinator sends it.
+    var onFolderFilesWant: (() -> Void)?
     private var publicationIDs: [String: String] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
     private var tokens: [String: Int] = [:]
@@ -112,6 +121,7 @@ final class ArchitectureMapController: ObservableObject {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
+            fileGrids[id] = nil; folderFiles[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
@@ -163,7 +173,14 @@ final class ArchitectureMapController: ObservableObject {
                 let scene = projection.scene(request)
                 let counts = projection.connectionCounts(request, scene: scene)
                 let (rows, targets) = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
-                do { return (.success(try await layouts.layout(scene, projectID: projectID)), rows, targets, counts) }
+                do {
+                    var laidOut = try await layouts.layout(scene, projectID: projectID)
+                    // An opened folder with only files inside: its box grows to hold their cards (FC1).
+                    if let folder = ArchitectureFileGrid.folder(scene, projection: projection) {
+                        laidOut = ArchitectureFileGrid.fitting(laidOut, fileCount: Int(clamping: folder.fileCount ?? 0))
+                    }
+                    return (.success(laidOut), rows, targets, counts)
+                }
                 catch { return (.failure(error), rows, targets, counts) }
             }.value
             guard let self, self.tokens[projectID] == token else { return }
@@ -172,6 +189,7 @@ final class ArchitectureMapController: ObservableObject {
                 self.laidOut[projectID] = scene; self.layoutErrors[projectID] = nil
                 self.outlineRows[projectID] = rows; self.outlineTargets[projectID] = targets
                 self.connectionCounts[projectID] = counts
+                self.updateFolderFiles(projectID)
             case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
             }
         }
@@ -205,6 +223,105 @@ final class ArchitectureMapController: ObservableObject {
     func outlineTarget(_ rowID: String) -> (projectID: String, entityID: String)? {
         for (project, targets) in outlineTargets { if let entity = targets[rowID] { return (project, entity) } }
         return nil
+    }
+
+    // MARK: File cards (FC1)
+
+    /// Whether a drawn card opens: it has parts, or it is a folder with files and no
+    /// systems inside (its inside is its files) and the runtime can list them.
+    func canOpen(_ card: ArchitectureCard, projectID: String) -> Bool {
+        if !card.previews.isEmpty || !card.hidden.isEmpty { return true }
+        guard folderFilesAvailable, card.kind == .sourceGroup, let entity = projections[projectID]?.entities[card.entityID] else { return false }
+        return ArchitectureFileGrid.opensToFiles(entity)
+    }
+    /// The same for an entity the current scene draws as a card.
+    func canOpen(projectID: String, entityID: String) -> Bool {
+        guard let card = laidOut[projectID]?.scene.cards.first(where: { $0.entityID == entityID }) else { return false }
+        return canOpen(card, projectID: projectID)
+    }
+
+    /// The folder whose files a project's current scene shows, if it is one.
+    func openFolder(_ projectID: String) -> ArchitectureEntity? {
+        guard let scene = laidOut[projectID]?.scene, let projection = projections[projectID] else { return nil }
+        return ArchitectureFileGrid.folder(scene, projection: projection)
+    }
+
+    /// The pages the opened folders want, for the coordinator to send.
+    var folderFileRequests: [EntityFilesRequest] {
+        folderFiles.keys.sorted().compactMap { folderFiles[$0]?.requested }
+    }
+
+    /// After a layout: an opened folder of files keeps its listing when it is the same
+    /// folder of the same publication, otherwise asks for its first page (a new
+    /// publication or opening it again reads it again; nothing is read by itself).
+    /// Any other scene drops the listing and its cards.
+    private func updateFolderFiles(_ projectID: String) {
+        guard folderFilesAvailable, let folder = openFolder(projectID), let publication = publicationIDs[projectID] else {
+            if folderFiles[projectID] != nil { folderFiles[projectID] = nil }
+            if fileGrids[projectID] != nil { fileGrids[projectID] = nil }
+            return
+        }
+        if let listing = folderFiles[projectID], listing.matches(projectID: projectID, publicationID: publication, entityID: folder.id) {
+            rebuildFileGrid(projectID)
+            return
+        }
+        folderFiles[projectID] = EntityFilesListing(projectID: projectID, publicationID: publication, entityID: folder.id)
+        fileGrids[projectID] = nil
+        onFolderFilesWant?()
+    }
+
+    /// The cards for the files read so far, in the folder's box. Built once per layout
+    /// or reply, never per frame.
+    private func rebuildFileGrid(_ projectID: String) {
+        guard let listing = folderFiles[projectID], listing.pagesRead > 0, let folder = openFolder(projectID),
+              let laidOut = laidOut[projectID], let group = laidOut.scene.group, let frame = laidOut.frames[group.nodeID] else {
+            if fileGrids[projectID] != nil { fileGrids[projectID] = nil }
+            return
+        }
+        let grid = ArchitectureFileGrid(frame: frame, files: ArchitectureFileGrid.files(listing.files),
+                                        total: folder.fileCount.map { Int(clamping: $0) }, more: listing.nextCursor != nil)
+        if fileGrids[projectID] != grid { fileGrids[projectID] = grid }
+    }
+
+    /// A page's reply: kept when it answers what a folder asked for; a late one is dropped.
+    func applyFolderFiles(_ page: ArchitectureEntityFiles, for request: EntityFilesRequest) {
+        guard var listing = folderFiles[request.projectID], listing.apply(page, for: request) else { return }
+        folderFiles[request.projectID] = listing
+        rebuildFileGrid(request.projectID)
+    }
+    func failFolderFiles(code: String?, detail: String, for request: EntityFilesRequest) {
+        guard var listing = folderFiles[request.projectID], listing.fail(code: code, detail: detail, for: request) else { return }
+        folderFiles[request.projectID] = listing
+    }
+    /// Try Again on a folder whose files couldn't be listed.
+    func retryFolderFiles(_ projectID: String) {
+        guard var listing = folderFiles[projectID], listing.retry() else { return }
+        folderFiles[projectID] = listing
+        onFolderFilesWant?()
+    }
+    /// The runtime's support arrived (or went): a folder already open reads its files.
+    func setFolderFilesAvailable(_ available: Bool) {
+        guard folderFilesAvailable != available else { return }
+        folderFilesAvailable = available
+        for id in laidOut.keys { updateFolderFiles(id) }
+    }
+
+    /// What a world point falls on among file cards.
+    func fileHit(_ point: GraphPoint, in blocks: [ArchitectureMapBlock]) -> (projectID: String, entityID: String, hit: ArchitectureFileGrid.Hit)? {
+        for block in blocks where block.frame.contains(point) {
+            guard let grid = fileGrids[block.projectID], let entity = block.laidOut?.scene.group?.entityID else { continue }
+            let local = GraphPoint(x: point.x - block.sceneOrigin.x, y: point.y - block.sceneOrigin.y)
+            if let hit = grid.hit(local) { return (block.projectID, entity, hit) }
+        }
+        return nil
+    }
+    /// A file card selects its file; the overflow card selects the folder (its inspector
+    /// lists every file).
+    func selection(forFile hit: (projectID: String, entityID: String, hit: ArchitectureFileGrid.Hit)) -> WorkspaceSelection {
+        switch hit.hit {
+        case .file(let file): .file(projectID: hit.projectID, entityID: hit.entityID, path: file.rawPath)
+        case .overflow: .entity(projectID: hit.projectID, entityID: hit.entityID)
+        }
     }
 
     /// Waits for pending layouts (tests and first frames).

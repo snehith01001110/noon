@@ -1,0 +1,130 @@
+import AppKit
+import AtlasCore
+import SwiftUI
+
+// FC1: the map ends at files. An opened folder with no systems inside shows one small
+// card per file (`ArchitectureFileGrid`), drawn over the canvas like system cards; the
+// canvas's input surface hit-tests them (click selects, double-click opens the
+// document), so the cards themselves take no pointer input and never stop a pan.
+// These views read no store (the file inspector, `FileInspector`, is with the map's
+// other inspectors), so the off-screen probe can draw them.
+
+/// A file card: the file's kind icon and name; dimmed when the analysis doesn't read
+/// the file (not a source file). Drawn at its displayed size, like system cards.
+struct ArchitectureFileCardView: View, @MainActor Equatable {
+    let file: ArchitectureFileGrid.File
+    let scale: Double
+    let selected: Bool
+    let hovered: Bool
+    /// What VoiceOver's actions do (not part of equality: the canvas makes new ones per render).
+    var select: () -> Void = {}
+    var open: () -> Void = {}
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.file == b.file && a.scale == b.scale && a.selected == b.selected && a.hovered == b.hovered
+    }
+    #if DEBUG
+    /// Bodies evaluated, for the off-screen probe (`scripts/test_file_cards.sh`).
+    nonisolated(unsafe) static var bodies = 0
+    #endif
+
+    var body: some View {
+        #if DEBUG
+        let _ = Self.bodies += 1
+        #endif
+        let shape = RoundedRectangle(cornerRadius: 6 * scale)
+        HStack(spacing: 6 * scale) {
+            Image(systemName: FileIcon.cardSymbol(name: file.name, kind: file.kind)).font(.system(size: 11 * scale))
+                .foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
+            Text(file.name).font(.system(size: 12 * scale, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(file.source ? AtlasTheme.text : AtlasTheme.muted)
+        }
+        .padding(.horizontal, 8 * scale)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(selected ? AtlasTheme.blue.opacity(0.16) : file.source ? AtlasTheme.panel : AtlasTheme.panel.opacity(0.55), in: shape)
+        .overlay(shape.stroke(selected ? AtlasTheme.blue : hovered ? AtlasTheme.blue.opacity(0.75) : AtlasTheme.line,
+                              lineWidth: (selected ? 2 : hovered ? 1.5 : 1) * min(scale, 1)))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(file.source ? file.name : "\(file.name), not a source file")
+        .accessibilityHint(file.path)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { select() }
+        .accessibilityAction(named: "Open") { open() }
+    }
+}
+
+/// The "and N more" card: selecting it selects the folder, whose inspector lists them all.
+struct ArchitectureFileOverflowView: View {
+    let count: Int?
+    let scale: Double
+    let hovered: Bool
+    var select: () -> Void = {}
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6 * scale)
+        Text(ArchitectureFileText.more(count)).font(.system(size: 12 * scale, weight: .medium)).foregroundStyle(AtlasTheme.accent)
+            .lineLimit(1).padding(.horizontal, 8 * scale)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(AtlasTheme.raised.opacity(0.6), in: shape)
+            .overlay(shape.stroke(hovered ? AtlasTheme.blue.opacity(0.75) : AtlasTheme.line, style: StrokeStyle(lineWidth: min(scale, 1), dash: [4 * scale, 3 * scale])))
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore).accessibilityLabel(ArchitectureFileText.more(count))
+            .accessibilityHint("Shows every file in the folder's details").accessibilityAddTraits(.isButton)
+            .accessibilityAction { select() }
+    }
+}
+
+/// An opened folder whose files aren't drawn yet: listing them, or why not.
+struct ArchitectureFolderFilesStatus: View {
+    let listing: EntityFilesListing?
+    let available: Bool
+    let retry: () -> Void
+    var body: some View {
+        HStack(spacing: 8) {
+            if !available {
+                Text(EntityFilesText.unavailable).foregroundStyle(AtlasTheme.muted)
+            } else if let error = listing?.error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).lineLimit(3)
+                Button("Try Again", action: retry).controlSize(.small)
+            } else if listing?.isComplete == true {
+                Text(EntityFilesText.empty).foregroundStyle(AtlasTheme.muted)
+            } else {
+                ProgressView().controlSize(.small)
+                Text(EntityFilesText.loading).foregroundStyle(AtlasTheme.muted)
+            }
+        }
+        .font(.callout).padding(.horizontal, 10).padding(.vertical, 6)
+        .background(AtlasTheme.background.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
+        .frame(maxWidth: 420, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What the file-card views and inspector say.
+enum ArchitectureFileText {
+    static func more(_ count: Int?) -> String {
+        guard let count else { return "More files…" }
+        return "and \(count.formatted()) more"
+    }
+    static let notSource = "Not a file the map reads for systems or connections."
+    static let noAgents = "No agent’s last change or read was this file."
+}
+
+extension FileIcon {
+    /// A file card's symbol: by kind, then by extension (code, data, text, images).
+    static func cardSymbol(name: String, kind: FileEntry.Kind) -> String {
+        guard kind == .file else { return symbol(name: name, kind: kind) }
+        let ext = (name as NSString).pathExtension.lowercased()
+        switch ext {
+        case "swift", "rs", "go", "py", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "java", "kt", "kts", "c", "h", "cc",
+             "cpp", "hpp", "m", "mm", "rb", "php", "cs", "scala", "dart", "lua", "zig", "ex", "exs", "erl", "hs", "clj", "vue", "svelte":
+            return "chevron.left.forwardslash.chevron.right"
+        case "sh", "bash", "zsh", "fish", "ps1": return "terminal"
+        case "html", "htm", "xml", "css", "scss", "sass", "less": return "globe"
+        case "json", "yaml", "yml", "toml", "ini", "cfg", "conf", "plist", "xcconfig", "env", "lock": return "curlybraces"
+        case "md", "markdown", "txt", "rst", "adoc": return "doc.plaintext"
+        case "sql", "db", "sqlite": return "cylinder"
+        case "pdf": return "doc.richtext"
+        default: return symbol(name: name, kind: kind)
+        }
+    }
+}

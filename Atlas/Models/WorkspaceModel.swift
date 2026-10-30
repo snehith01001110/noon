@@ -17,7 +17,7 @@ final class WorkspaceModel: ObservableObject {
     /// nothing selected doesn't (the pane may still show a Repository, `detailContent`).
     var hasDetailSelection: Bool {
         switch state.selection {
-        case .session, .area, .dependency, .entity, .mapEdge, .project: true
+        case .session, .area, .dependency, .entity, .mapEdge, .project, .file: true
         case .none, .declaredRelationship: false
         }
     }
@@ -136,7 +136,7 @@ final class WorkspaceModel: ObservableObject {
         // Scope navigation is an explicit request to frame that project/overview.
         // A graph selection from the previous scope must not steal the camera.
         switch state.selection {
-        case .area, .dependency, .declaredRelationship, .entity, .mapEdge: select(.none)
+        case .area, .dependency, .declaredRelationship, .entity, .mapEdge, .file: select(.none)
         case .session, .project, .none: break
         }
         state.canvasScope = scope
@@ -145,7 +145,7 @@ final class WorkspaceModel: ObservableObject {
     }
     func clearMapSelection() {
         switch state.selection {
-        case .area, .dependency, .declaredRelationship, .entity, .mapEdge: select(.none)
+        case .area, .dependency, .declaredRelationship, .entity, .mapEdge, .file: select(.none)
         case .session, .project, .none: break
         }
     }
@@ -254,14 +254,14 @@ final class WorkspaceModel: ObservableObject {
         selectionRevision &+= 1
         // A system or connection is shown on the map: bring its tab forward.
         switch selection {
-        case .area, .dependency, .declaredRelationship, .entity, .mapEdge: workbench.activate(.map)
+        case .area, .dependency, .declaredRelationship, .entity, .mapEdge, .file: workbench.activate(.map)
         case .session, .project, .none: break
         }
         switch selection {
         case .area(let project, let area): lastSelectedArea = GraphNodeID(projectID: project, areaID: area)
         case .dependency(let project, _):
             if lastSelectedArea?.projectID != project { lastSelectedArea = nil }
-        case .session, .none, .declaredRelationship, .entity, .mapEdge, .project: lastSelectedArea = nil
+        case .session, .none, .declaredRelationship, .entity, .mapEdge, .project, .file: lastSelectedArea = nil
         }
         if hasDetailSelection { panes.revealDetails(); persistPresentation() }
         // Clearing the selection under Focus Details restores the panes, as before,

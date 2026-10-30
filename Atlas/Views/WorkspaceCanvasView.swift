@@ -47,6 +47,8 @@ struct WorkspaceCanvasView: View {
     @State private var hoveredToken: String?
     @State private var agentCardHovered = false
     @State private var agentCardTask: Task<Void, Never>?
+    /// The file card under the pointer (FC1): "<project>|<file ID>", or "<project>|more".
+    @State private var hoveredFile: String?
     @Binding var collapsed: Set<String>
     /// Behind a file's tab (WB1): still mounted, so its agent feed keeps the Tasks list
     /// live, but it draws nothing, takes no pointer or keyboard input and holds no
@@ -124,6 +126,8 @@ struct WorkspaceCanvasView: View {
         var located: [String: GraphRect] = [:]
         /// What each agent that has touched a file last did, for the Tasks list.
         var activity: [String: String] = [:]
+        /// Each agent's newest touched file, for a file card's inspector (FC1).
+        var lastFiles: [String: [UInt8]] = [:]
         /// Agents whose newest touch is live, and when (Unix ms) the first of those
         /// touches stops being live.
         var live: Set<String> = []
@@ -167,6 +171,17 @@ struct WorkspaceCanvasView: View {
             hosts[parking] = .init(rect: GraphRect(origin: GraphPoint(x: block.frame.maxX + 16, y: block.sceneOrigin.y), size: GraphSize(width: 0, height: 0)),
                                    kind: .parking)
             let overlay = overlays[block.projectID], laidOut = block.laidOut
+            // In an opened folder, an agent stands on the card of the file it last touched (FC1).
+            let grid = map.fileGrids[block.projectID]
+            func fileHost(_ presence: ArchitecturePresence?) -> String? {
+                guard let grid, let cell = presence.flatMap({ grid.cell(forPath: $0.touch.path) }) else { return nil }
+                let key = "\(block.projectID)|file|\(cell.file.id)"
+                if hosts[key] == nil {
+                    hosts[key] = .init(rect: block.world(cell.rect), kind: .system)
+                    titles[key] = cell.file.name
+                }
+                return key
+            }
             func host(_ node: String?) -> String? {
                 guard let node, let laidOut, let frame = laidOut.frames[node] else { return nil }
                 let key = "\(block.projectID)|\(node)"
@@ -183,7 +198,7 @@ struct WorkspaceCanvasView: View {
                 scenes[session.id] = scene
                 let slot = store.agent(session.id)?.slot ?? Int.max
                 let presence = overlay?.presence[session.id] ?? unplaced[session.id]
-                if let presence, let key = host(presence.node) {
+                if let presence, let key = fileHost(presence) ?? host(presence.node) {
                     presences[session.id] = presence
                     tokens.append(.init(sessionID: session.id, slot: slot, host: key))
                 } else if presence == nil, let key = host(overlay?.anchors[session.id]) {
@@ -204,7 +219,10 @@ struct WorkspaceCanvasView: View {
             layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
-            if let touch = presences[id]?.touch { layout.activity[id] = agentActivity(touch: touch, place: titles[placed.host]) }
+            if let touch = presences[id]?.touch {
+                layout.activity[id] = agentActivity(touch: touch, place: titles[placed.host])
+                layout.lastFiles[id] = touch.path
+            }
             if let presence = presences[id], presence.live {
                 layout.live.insert(id)
                 let until = presence.touch.at + ArchitectureTouch.liveWindow
@@ -400,6 +418,9 @@ struct WorkspaceCanvasView: View {
                                 }
                             }
                         }
+                        if map.openFolder(block.projectID) != nil {
+                            fileCards(block, layout: layout, world: world)
+                        }
                         ForEach(laidOut.scene.ports, id: \.nodeID) { port in
                             if let frame = laidOut.frames[port.nodeID] {
                                 let rect = block.world(frame)
@@ -529,7 +550,7 @@ struct WorkspaceCanvasView: View {
             .onChange(of: hidden) { _, hidden in
                 // A file covers the map: nothing stays hovered under it.
                 guard hidden else { return }
-                hover = nil; edgeCard = nil; edgeCardTask?.cancel(); agentCard = nil; hoveredToken = nil
+                hover = nil; hoveredFile = nil; edgeCard = nil; edgeCardTask?.cancel(); agentCard = nil; hoveredToken = nil
                 agentCardHovered = false; agentCardTask?.cancel()
             }
             .onChange(of: store.workspace.mapRequests.back) { _, _ in back() }
@@ -546,6 +567,9 @@ struct WorkspaceCanvasView: View {
             }
             .onChange(of: agents.live, initial: true) { _, live in
                 if store.agentBoard.live != live { store.agentBoard.live = live }
+            }
+            .onChange(of: agents.lastFiles, initial: true) { _, files in
+                if store.agentBoard.lastFiles != files { store.agentBoard.lastFiles = files }
             }
             // When the first live touch stops being live, look again: a terminal task's
             // glow ends without a new event. The tick is part of the identity, so a
@@ -623,7 +647,7 @@ struct WorkspaceCanvasView: View {
             }
             .onChange(of: store.workspace.state.selection) { _, current in
                 switch current {
-                case .entity, .mapEdge:
+                case .entity, .mapEdge, .file:
                     // A plain selection keeps the camera; one made by navigation fits the new scene.
                     if !fitPending { autoFitScopes.remove(scope); pendingFit?.cancel() }
                 default: break
@@ -730,10 +754,54 @@ struct WorkspaceCanvasView: View {
         }
     }
 
+    // MARK: File cards (FC1)
+
+    /// An opened folder's file cards, laid out for `layout` like system cards (a camera
+    /// move transforms them), or what the folder shows until its files are listed.
+    @ViewBuilder private func fileCards(_ block: ArchitectureMapBlock, layout: WorkspaceViewport, world: GraphRect) -> some View {
+        if let grid = map.fileGrids[block.projectID] {
+            let selectedPath: [UInt8]? = if case .file(let project, _, let path) = store.workspace.state.selection, project == block.projectID { path } else { nil }
+            let scale = layout.scale * grid.scale
+            ForEach(grid.cells, id: \.file.id) { cell in
+                let rect = block.world(cell.rect)
+                if rect.intersects(world) {
+                    let selection = map.selection(forFile: (block.projectID, block.laidOut?.scene.group?.entityID ?? "", .file(cell.file)))
+                    ArchitectureFileCardView(file: cell.file, scale: scale, selected: selectedPath == cell.file.rawPath,
+                                             hovered: hoveredFile == "\(block.projectID)|\(cell.file.id)",
+                                             select: { store.workspace.select(selection) },
+                                             open: { if case .file(let project, _, let path) = selection { store.workspace.showFile(projectID: project, path: path) } })
+                        .equatable()
+                        .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale)
+                        .offset(x: layout.viewPoint(from: rect.origin).x, y: layout.viewPoint(from: rect.origin).y)
+                }
+            }
+            if let overflow = grid.overflow, let folder = block.laidOut?.scene.group?.entityID {
+                let rect = block.world(overflow.rect)
+                if rect.intersects(world) {
+                    ArchitectureFileOverflowView(count: overflow.count, scale: scale, hovered: hoveredFile == "\(block.projectID)|more",
+                                                 select: { store.workspace.select(.entity(projectID: block.projectID, entityID: folder)) })
+                        .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale)
+                        .offset(x: layout.viewPoint(from: rect.origin).x, y: layout.viewPoint(from: rect.origin).y)
+                }
+            }
+        } else if let laidOut = block.laidOut, let group = laidOut.scene.group, let frame = laidOut.frames[group.nodeID] {
+            let content = ArchitectureFileGrid.content(of: frame)
+            let origin = layout.viewPoint(from: block.world(GraphPoint(x: content.x, y: content.y)))
+            ArchitectureFolderFilesStatus(listing: map.folderFiles[block.projectID], available: map.folderFilesAvailable,
+                                          retry: { map.retryFolderFiles(block.projectID) })
+                .offset(x: origin.x, y: origin.y)
+        }
+    }
+
     // MARK: Input
 
     private func click(_ point: GraphPoint, blocks: [ArchitectureMapBlock]) {
         let worldPoint = viewport.worldPoint(from: point)
+        // A file card (FC1) lies on its folder's box: it is hit first.
+        if let file = map.fileHit(worldPoint, in: blocks) {
+            store.workspace.select(map.selection(forFile: file))
+            return
+        }
         if let hit = map.hit(worldPoint, in: blocks, tolerance: 6 / max(viewport.scale, 0.01)),
            let selection = map.selection(for: hit.hit, projectID: hit.projectID) {
             store.workspace.select(selection)
@@ -744,6 +812,11 @@ struct WorkspaceCanvasView: View {
 
     private func doubleClick(_ point: GraphPoint, blocks: [ArchitectureMapBlock]) {
         let worldPoint = viewport.worldPoint(from: point)
+        // A file card opens its file in a tab beside the map (FC1).
+        if let file = map.fileHit(worldPoint, in: blocks) {
+            if case .file(let project, _, let path) = map.selection(forFile: file) { store.workspace.showFile(projectID: project, path: path) }
+            return
+        }
         guard let hit = map.hit(worldPoint, in: blocks, tolerance: 6 / max(viewport.scale, 0.01)),
               case .entity(let project, let entity)? = map.selection(for: hit.hit, projectID: hit.projectID) else { return }
         if case .card = hit.hit { enter(project, entity) }
@@ -759,10 +832,18 @@ struct WorkspaceCanvasView: View {
         // A camera move ends any hover; looking for one at each step would redraw the map.
         guard activeCamera == nil else {
             if hover != nil { hover = nil; showEdgeCard(for: nil) }
+            if hoveredFile != nil { hoveredFile = nil }
             return
         }
         var next: MapHover?
-        if let point, let found = map.hit(viewport.worldPoint(from: point), in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
+        // A file card (FC1) outlines itself; it lights no connections.
+        let file = point.flatMap { frontmost ? map.fileHit(viewport.worldPoint(from: $0), in: blocks) : nil }
+        let fileKey = file.map { found -> String in
+            if case .file(let f) = found.hit { return "\(found.projectID)|\(f.id)" }
+            return "\(found.projectID)|more"
+        }
+        if hoveredFile != fileKey { hoveredFile = fileKey }
+        if file == nil, let point, let found = map.hit(viewport.worldPoint(from: point), in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
             switch found.hit {
             case .card, .port: next = MapHover(projectID: found.projectID, hit: found.hit, viewport: viewport)
             case .edge where frontmost: next = MapHover(projectID: found.projectID, hit: found.hit, viewport: viewport)
@@ -831,11 +912,14 @@ struct WorkspaceCanvasView: View {
         store.workspace.setDetailTab(.changes, sessionID: session.id)
     }
 
-    /// Return on a selected card enters its focus scene.
+    /// Return on a selected card enters its focus scene; on a selected file card it
+    /// opens the file (FC1).
     private func enterSelected() {
-        guard let (project, entity) = selectedEntity,
-              let card = map.laidOut[project]?.scene.cards.first(where: { $0.entityID == entity }),
-              !card.previews.isEmpty || !card.hidden.isEmpty else { return }
+        if case .file(let project, _, let path) = store.workspace.state.selection {
+            store.workspace.showFile(projectID: project, path: path)
+            return
+        }
+        guard let (project, entity) = selectedEntity, map.canOpen(projectID: project, entityID: entity) else { return }
         enter(project, entity)
     }
 

@@ -428,6 +428,82 @@ private struct SectionHost: View {
     print("PASS a forced Changes refresh is taken while a page loads; with the queue at its headroom neither a page nor a search is queued, and both follow when there's room")
 }
 
+/// FC1: an opened folder's first page goes through the same queue: the same page the
+/// inspector wants is read once and its reply reaches both; a different one is read
+/// beside the inspector's; failures reach the folder too; at the queue's headroom it
+/// waits; nothing is read once the folder no longer wants it.
+@MainActor private func folderFiles() async throws {
+    let harness = Harness(sessions: [try session("s0")])
+    let (loader, coordinator) = (harness.loader, harness.coordinator)
+    try await idle(coordinator.queue); await loader.clear()
+    var wanted: [EntityFilesRequest] = []
+    var replies: [(EntityFilesRequest, Bool)] = []
+    coordinator.folderFileRequests = { wanted }
+    coordinator.onFolderFiles = { request, result in
+        replies.append((request, (try? result.get()) != nil))
+        wanted.removeAll { $0 == request }
+    }
+    let folder = EntityFilesRequest(projectID: "p", publicationID: "pub", entityID: "e")
+    // Opening the folder selects it: its inspector wants the same first page.
+    wanted = [folder]
+    await loader.hold("page:first")
+    coordinator.scheduleLookups()
+    coordinator.showEntityFiles(projectID: "p", publicationID: "pub", entityID: "e")
+    try await until("the folder's page didn't start") { coordinator.queue.inFlightCount == 1 }
+    await loader.release("page:first"); try await idle(coordinator.queue)
+    var keys = await loader.stats().filter(isPage)
+    try check(keys == [.entityFiles(folder)], "the shared page was read \(keys.count) times: \(keys)")
+    try check(replies.count == 1 && replies[0] == (folder, true) && coordinator.entityFiles.listing?.files.count == 200,
+              "both got the reply: \(replies.count), \(String(describing: coordinator.entityFiles.listing?.files.count))")
+    // Another folder (another project's open folder) beside the inspector's Load More.
+    await loader.clear(); replies.removeAll()
+    let other = EntityFilesRequest(projectID: "p", publicationID: "pub", entityID: "leaf")
+    wanted = [other]
+    coordinator.entityFiles.loadMore()
+    try await idle(coordinator.queue)
+    keys = await loader.stats().filter(isPage)
+    try check(Set(keys.map { "\($0)" }) == Set([InspectionKey.entityFiles(other), .entityFiles(EntityFilesRequest(projectID: "p", publicationID: "pub", entityID: "e", cursor: "cursor-1"))].map { "\($0)" }),
+              "the folder's page and Load More: \(keys)")
+    // Every page's reply is offered; the map keeps only what its folder asked for.
+    try check(replies.contains { $0 == (other, true) }, "the folder got its page: \(replies.map(\.0.entityID))")
+    // A failed page reaches the folder.
+    await loader.clear(); replies.removeAll()
+    let failing = EntityFilesRequest(projectID: "p", publicationID: "pub2", entityID: "leaf")
+    await loader.fail("page:first", RuntimeFailure("The map changed", code: "stale_publication"))
+    wanted = [failing]
+    coordinator.scheduleLookups(); try await idle(coordinator.queue)
+    try check(replies.count == 1 && replies[0] == (failing, false), "the folder heard of its failure")
+    await loader.fail("page:first", nil)
+    // No longer wanted before it starts: dropped.
+    await loader.clear(); replies.removeAll()
+    await loader.hold("diff")
+    let limit = coordinator.queue.maximumPending - InspectionCoordinator.queueHeadroom
+    var index = 0
+    while coordinator.queue.pendingCount < limit {
+        coordinator.queue.enqueue(.diff(sessionID: "s0", fileID: "f\(index)"), projectID: "p", priority: .background); index += 1
+    }
+    let late = EntityFilesRequest(projectID: "p", publicationID: "pub", entityID: "late")
+    wanted = [late]
+    coordinator.scheduleLookups()
+    try check(!coordinator.queue.contains(.entityFiles(late)), "a folder's page took the queue's last places")
+    await loader.release("diff")
+    try await until("the folder's page didn't follow when there was room") { coordinator.tick(); return replies.contains { $0.0 == late } }
+    try await idle(coordinator.queue)
+    await loader.clear()
+    wanted = [EntityFilesRequest(projectID: "p", publicationID: "pub", entityID: "gone")]
+    await loader.hold("page:first")
+    coordinator.scheduleLookups()
+    wanted = []
+    coordinator.scheduleLookups()
+    await loader.release("page:first"); try await idle(coordinator.queue)
+    for step in 1...3 { coordinator.tick(now: Date().addingTimeInterval(60 * Double(step))) }
+    try await idle(coordinator.queue)
+    keys = await loader.stats().filter(isPage)
+    try check(keys.count <= 1, "pages were read after the folder closed: \(keys)")
+    coordinator.folderFileRequests = { [] }; coordinator.onFolderFiles = nil
+    print("PASS FC1 folder pages: one read shared with the inspector (both get it), beside Load More, failures reach the folder, the queue's headroom kept, nothing read once closed")
+}
+
 /// Return before the search for the query typed is answered never opens a row of an
 /// older query's reply: it opens the first row of the new reply when it arrives (also
 /// on the first search); a keystroke, a failure or closing cancels it; meanwhile the
@@ -502,6 +578,7 @@ private struct SectionHost: View {
             try await goToFileReturnWhileSearching()
             try await goToFileLayout()
             try await headroom()
+            try await folderFiles()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

@@ -242,3 +242,15 @@ private func session(_ id: String, project: String, state: SessionState = .runni
     #expect(ExplorerSections.readRoots(many, overrides: [.session("s0"): false]).last == .session("s6"))
     #expect(!ExplorerSections.isOpen(many[0], overrides: [.session("s0"): false]))
 }
+
+@Test func aFileCardSelectionBelongsToItsProjectAndGoesWithIt() {
+    var state = WorkspaceState()
+    let path = Array("Sources/App/main.swift".utf8)
+    state.selection = .file(projectID: "p1", entityID: "folder", path: path)
+    #expect(state.selection.mapProjectID == "p1" && state.selection.sessionID == nil)
+    #expect(state.detailContent(projectIDs: ["p1"], repositoryAvailable: true) == .selection(.file(projectID: "p1", entityID: "folder", path: path)))
+    state.reconcile(projectIDs: ["p1"], sessionIDs: [])
+    #expect(state.selection == .file(projectID: "p1", entityID: "folder", path: path), "kept while its project is")
+    state.reconcile(projectIDs: ["p2"], sessionIDs: [])
+    #expect(state.selection == .none, "dropped with its project")
+}

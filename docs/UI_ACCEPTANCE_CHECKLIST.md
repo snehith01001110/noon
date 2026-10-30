@@ -349,6 +349,27 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     follows and is coloured again within a few seconds.
   - With several agents working, Changes keep updating while you type in a
     coloured file.
+- [ ] **File cards (FC1):** visual and hands-on check pending.
+  - Drill into a system down to a folder card with no parts (it says "N
+    source files"): it now has a chevron and opens (double-click, chevron,
+    Open in its menu, Open in its details, Return or View → Open Selected
+    System). The zoom glides into the folder, whose box fills with one card
+    per file: icon, name, sorted by name; non-source files dimmed. "Listing
+    files…" shows briefly first.
+  - A folder with more than 120 files: 120 cards and "and N more"; clicking
+    it selects the folder, whose details list every file.
+  - Hover a file card: its outline lights; click it: its details show (name,
+    path, "In <folder>", Open, Reveal in Explorer, Open in <editor>, Copy
+    Path, Agents here). Double-click or Return opens the file in a tab beside
+    the map; ⌘[ (or Back) on the map returns to the scene above.
+  - Dragging over file cards pans the map; zooming and fitting stay smooth
+    with 120 cards and several agents; long names truncate in the middle.
+  - An agent reading or editing a file in the open folder: its token stands
+    on that file's card (moves with a trail as it touches others); a file
+    outside the folder leaves it on the folder (or beside the project).
+  - Open a file's tab and come back: the cards are as you left them; with
+    an older task service (no `architecture_files_v1`) such folders have no
+    chevron.
 - [ ] **Project Repository (FV3, GP4, WB2):** clicking a project's name in
   the navigator focuses the map on it, as before, and shows its Repository
   in the details (name, folder, Reveal in Explorer, Reveal in Finder; no

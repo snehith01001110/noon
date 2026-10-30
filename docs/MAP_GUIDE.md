@@ -32,6 +32,17 @@ values (for `.env` files it reads the names only).
 - **Opening a system:** double-click a card, click its chevron, or select it
   and press Return. Back (⌘[), the Back button or the breadcrumbs return to
   the previous view.
+- **Down to files:** a folder with no systems inside opens the same way, and
+  its inside is its files: one small card per file (its name and a kind
+  icon; files the map doesn't read for systems are dimmed), in name order,
+  up to 120, then an "and N more" card that selects the folder (its details
+  list every file). Click a file card for its details (path, its folder,
+  Open, Reveal in Explorer, Open in your editor, Copy Path, and the agents
+  whose last read or edit was this file); double-click it, or press Return,
+  to open it in a tab. An agent whose last touch is a file in the open folder
+  stands on that file's card. The files are read when the folder opens (and
+  again when the map is republished or you open it again), never by
+  themselves.
 - **Moving around:** drag anywhere to pan. + and − zoom, and F fits the view.
 - **Hovering:** point at a system and its connections light up, with the
   systems at their other ends outlined; its other connections fade. Rest on a

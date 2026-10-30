@@ -19,11 +19,15 @@ public enum WorkspaceSelection: Hashable, Sendable {
     /// A project itself (FV3): the inspector shows its Repository (GP4). Its files are
     /// in the Explorer (WB2).
     case project(String)
+    /// A file card inside an opened folder on the map (FC1): the file (raw repository-
+    /// relative path) in the project's checkout, and the folder system it was shown in.
+    case file(projectID: String, entityID: String, path: [UInt8])
 
     /// The project a map selection belongs to.
     public var mapProjectID: String? {
         switch self {
-        case .area(let project, _), .dependency(let project, _), .entity(let project, _), .mapEdge(let project, _): project
+        case .area(let project, _), .dependency(let project, _), .entity(let project, _), .mapEdge(let project, _),
+             .file(let project, _, _): project
         case .none, .session, .declaredRelationship, .project: nil
         }
     }
@@ -90,7 +94,7 @@ public struct WorkspaceState: Equatable, Sendable {
     /// or of the only project, when the runtime shows repositories. Nil: no pane.
     public func detailContent(projectIDs: Set<String>, repositoryAvailable: Bool) -> WorkspaceDetailContent? {
         switch selection {
-        case .session, .area, .dependency, .entity, .mapEdge, .project: return .selection(selection)
+        case .session, .area, .dependency, .entity, .mapEdge, .project, .file: return .selection(selection)
         case .none, .declaredRelationship: break
         }
         guard repositoryAvailable else { return nil }
@@ -122,7 +126,8 @@ public struct WorkspaceState: Equatable, Sendable {
         switch selection {
         case .session(let id):
             if !sessionIDs.contains(id) { selection = .none }
-        case .area(let projectID, _), .dependency(let projectID, _), .entity(let projectID, _), .mapEdge(let projectID, _):
+        case .area(let projectID, _), .dependency(let projectID, _), .entity(let projectID, _), .mapEdge(let projectID, _),
+             .file(let projectID, _, _):
             if !projectIDs.contains(projectID) { selection = .none }
         case .project(let id):
             if !projectIDs.contains(id) { selection = .none }

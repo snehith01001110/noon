@@ -41,6 +41,9 @@ struct TaskDraft: Identifiable, Codable, Equatable {
     /// Agents whose newest file touch is live (`ArchitectureTouch.isLive`): a terminal
     /// task among them looks busy (`SessionRecord.isBusy`, AM5).
     var live: Set<String> = []
+    /// Each agent's newest touched file on the map (raw path), for a file card's
+    /// inspector (FC1).
+    var lastFiles: [String: [UInt8]] = [:]
 }
 
 @MainActor
@@ -133,6 +136,7 @@ final class AtlasStore: ObservableObject {
     private var agentChangeMarks: [String: Int64] = [:]
     private var mapObservation: AnyCancellable?
     private var architectureObservation: AnyCancellable?
+    private var folderFilesObservation: AnyCancellable?
     /// Projects mapped automatically this session because they had no map yet.
     private var autoMapped: Set<String> = []
     lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true,
@@ -251,6 +255,20 @@ final class AtlasStore: ObservableObject {
         recoveryObservation = workspaceRecovery.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         mapObservation = architectureMap.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         architectureObservation = inspections.$architecture.sink { [weak self] states in self?.architectureChanged(states) }
+        // An opened folder's file cards (FC1): the map asks, the coordinator reads.
+        inspections.folderFileRequests = { [weak self] in self?.architectureMap.folderFileRequests ?? [] }
+        inspections.onFolderFiles = { [weak self] request, result in
+            switch result {
+            case .success(let page): self?.architectureMap.applyFolderFiles(page, for: request)
+            case .failure(let error):
+                let failure = error as? RuntimeFailure
+                self?.architectureMap.failFolderFiles(code: failure?.code, detail: failure?.message ?? error.localizedDescription, for: request)
+            }
+        }
+        architectureMap.onFolderFilesWant = { [weak self] in self?.inspections.scheduleLookups() }
+        folderFilesObservation = inspections.$entityFilesAvailable.removeDuplicates().sink { [weak self] available in
+            self?.architectureMap.setFolderFilesAvailable(available)
+        }
         workspace.onPresentationChange = { [weak self] in
             self?.inspections.syncSelection()
             self?.workspaceRecovery.select(sessionID: self?.workspace.state.selection.sessionID)

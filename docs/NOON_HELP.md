@@ -131,6 +131,12 @@ Workspace Cleanup or when you remove a merged task.
   editor and Copy Path. A folder's list includes files that a system inside
   it (a Worker, an app) owns on the map. The list is read when you select
   the system and isn't refreshed by itself: select it again for a fresh one.
+- **File cards:** a folder with no systems inside it opens like any system
+  (double-click, its chevron, Return), and shows its files as small cards,
+  up to 120, then "and N more" (click it for the full list). Click a file
+  card for its details; double-click or Return opens it in a tab. An
+  agent's token stands on the card of the file it last read or edited.
+  Back (⌘[) returns to the folder's card.
 - **Go to File (⌘P, File → Go to File…)** finds a file by name: type part
   of its name or path (letters in order, like `uapp` for `ui/app.tsx`). It
   searches the selected task's workspace, or else the project you're

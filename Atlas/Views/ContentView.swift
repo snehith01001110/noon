@@ -466,11 +466,11 @@ struct ContentView: View {
         return realProjects.count == 1 ? realProjects.first?.id : nil
     }
     /// The project whose map Back applies to, as the canvas decides it.
-    /// The selection is a drawn card with parts, so View → Open Selected System can open it.
+    /// The selection is a drawn card with parts (or a folder of files, FC1), so View →
+    /// Open Selected System can open it.
     private var canOpenSelectedSystem: Bool {
-        guard case .entity(let project, let entity) = store.workspace.state.selection,
-              let card = store.architectureMap.laidOut[project]?.scene.cards.first(where: { $0.entityID == entity }) else { return false }
-        return !card.previews.isEmpty || !card.hidden.isEmpty
+        guard case .entity(let project, let entity) = store.workspace.state.selection else { return false }
+        return store.architectureMap.canOpen(projectID: project, entityID: entity)
     }
 
     private var mapProjectForBack: String? {
@@ -632,6 +632,8 @@ struct ContentView: View {
         case .entity(let project, let entity): ArchitectureInspector(projectID: project, selection: .entity(entity)).id("\(project):e:\(entity)")
         case .mapEdge(let project, let edge): ArchitectureInspector(projectID: project, selection: .edge(edge)).id("\(project):x:\(edge)")
         case .project(let id): ProjectInspector(projectID: id).id("project:\(id)")
+        case .file(let project, let entity, let path):
+            FileInspector(projectID: project, entityID: entity, path: path).id("\(project):f:\(FilesNavigation.fileID(rawPath: path))")
         case .declaredRelationship, .none:
             // Nothing selected: the scoped (or only) project's Repository (WB2).
             if case .repository(let id) = store.workspace.detailContent { ProjectInspector(projectID: id).id("project:\(id)") }

@@ -207,6 +207,22 @@ newer search waits and the older reply is dropped), selected priority, never
 into the inspection queue's last 16 places, and nothing is sent once the
 inspector leaves the system or the panel closes.
 
+The map ends at files (FC1): a source group with files and no scene
+children opens like any card, onto a focus scene of its box alone (and its
+ports). File cards are an app-side layer, not scene nodes: the scene, its
+fixtures and both layout engines are untouched; after layout the controller
+grows the lone box to `ArchitectureFileGrid.groupSize(fileCount:)` (what lies
+right of or below its middle moves with it, so ports and edges stay
+attached), reads the folder's first page (`EntityFilesRequest`, the same
+`.entityFiles` job as the inspector's when both want it, within the queue
+headroom; again only for a new publication or a reopening) and lays out at
+most 120 cards plus an "and N more" card in a deterministic grid inside the
+box (`ArchitectureFileGrid`, pure). The canvas draws them like cards (not
+while a file's tab hides the map), its input surface hit-tests them (click
+selects `.file(projectID:entityID:path:)`, double-click and Return open the
+document), and an agent whose newest touch is a drawn file stands on its
+card (`tokenHost`); otherwise on the folder as before.
+
 Documents are editable (ED1). Each open file has a `DocumentModel` (owned by
 `WorkbenchModel`, not published through it, so typing redraws only its
 document) holding a `TextBuffer`: the `NSTextStorage` the text view lays out,

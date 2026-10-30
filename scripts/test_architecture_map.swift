@@ -1,4 +1,5 @@
 import AtlasCore
+import Combine
 import Foundation
 
 // SM08.2 fixtures for the app's ArchitectureMapController: navigation changes the
@@ -123,10 +124,134 @@ struct ArchitectureMapFixtures {
         map.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
         await map.settle()
         try check(map.request("p-fastapi")?.focus == backend.entityID, "an unchanged publication keeps navigation")
+        try await fileCards(map, atlas: atlas, fixtures: fixtures)
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
                   && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
+        try check(map.fileGrids["p-atlas"] == nil && map.folderFiles["p-atlas"] == nil, "a removed project's file cards are forgotten")
         print("PASS SM08.2/SM09 map controller: outline, navigation, packing, hits, overlay, Find, reveal, layout failure and retention")
+    }
+
+    /// FC1: a folder with files and no systems inside opens onto file cards: the box grows
+    /// for them, its first page is asked for once, the reply becomes cards that hit-test to
+    /// `.file` selections, the overflow selects the folder, Back drops them and opening
+    /// again (or a new publication) reads again, and a failure can be retried.
+    @MainActor static func fileCards(_ map: ArchitectureMapController, atlas: ArchitecturePublication, fixtures: URL) async throws {
+        var wants = 0
+        map.onFolderFilesWant = { wants += 1 }
+        var gridPublications = 0
+        let counter = map.$fileGrids.dropFirst().sink { _ in gridPublications += 1 }
+        defer { counter.cancel() }
+        map.home(projectID: "p-atlas")
+        await map.settle()
+        func leafCard() -> ArchitectureCard? {
+            map.laidOut["p-atlas"]?.scene.cards.first { card in
+                card.previews.isEmpty && card.hidden.isEmpty && map.projection("p-atlas")?.entities[card.entityID].map(ArchitectureFileGrid.opensToFiles) == true
+            }
+        }
+        if leafCard() == nil, let repository = map.laidOut["p-atlas"]?.scene.cards.first(where: { $0.kind == .repository }) {
+            map.open(projectID: "p-atlas", entityID: repository.entityID)
+            await map.settle()
+        }
+        let leaf = try unwrap(leafCard(), "a leaf folder card")
+        let entity = try unwrap(atlas.entities.first { $0.id == leaf.entityID }, "leaf entity")
+        try check(!map.canOpen(leaf, projectID: "p-atlas"), "without the runtime's file listing a leaf folder doesn't open")
+        map.setFolderFilesAvailable(true)
+        try check(map.canOpen(leaf, projectID: "p-atlas") && map.canOpen(projectID: "p-atlas", entityID: leaf.entityID), "a leaf folder opens")
+        try check(wants == 0 && map.folderFileRequests.isEmpty, "nothing is read before a folder opens")
+        let parent = map.request("p-atlas")
+
+        map.open(projectID: "p-atlas", entityID: leaf.entityID)
+        await map.settle()
+        let scene = try requireScene(map, "p-atlas")
+        try check(scene.scene.group?.entityID == leaf.entityID && scene.scene.cards.isEmpty, "the folder opens on its box alone")
+        try check(map.openFolder("p-atlas")?.id == leaf.entityID, "the open folder is known")
+        let box = try unwrap(scene.frames[leaf.nodeID], "the folder's box")
+        let needed = ArchitectureFileGrid.groupSize(fileCount: Int(entity.fileCount ?? 0))
+        try check(box.width >= needed.width && box.height >= needed.height, "the box grows for its files: \(box) for \(needed)")
+        let request = EntityFilesRequest(projectID: "p-atlas", publicationID: atlas.publicationID, entityID: leaf.entityID)
+        try check(wants == 1 && map.folderFileRequests == [request], "its first page is asked for once: \(wants) \(map.folderFileRequests)")
+        try check(map.fileGrids["p-atlas"] == nil, "no cards before the files arrive")
+
+        // The reply: the files become cards inside the box, sorted by name.
+        let names = ["zeta.swift", "Alpha.md", "beta.json"]
+        let prefix = entity.ownedPaths.first.map { $0.hasSuffix("/") || $0.isEmpty ? $0 : $0 + "/" } ?? ""
+        let files = names.map { name -> String in
+            let path = prefix + name
+            return "{\"id\": \"\(Data(path.utf8).base64EncodedString())\", \"path\": \"\(path)\", \"kind\": \"file\", \"source\": \(name.hasSuffix(".swift"))}"
+        }
+        let json = "{\"publication_id\": \"\(atlas.publicationID)\", \"entity_id\": \"\(leaf.entityID)\", \"files\": [\(files.joined(separator: ","))], \"next_cursor\": null}"
+        let page = try JSONDecoder().decode(ArchitectureEntityFiles.self, from: Data(json.utf8))
+        let published = gridPublications
+        map.applyFolderFiles(page, for: request)
+        let grid = try unwrap(map.fileGrids["p-atlas"], "file cards")
+        try check(grid.cells.map(\.file.name) == ["Alpha.md", "beta.json", "zeta.swift"] && grid.frame == box, "cards in name order in the box")
+        try check(map.folderFileRequests.isEmpty && gridPublications == published + 1, "one reply, one set of cards, nothing more asked")
+        map.applyFolderFiles(page, for: request)
+        try check(gridPublications == published + 1, "a late repeat of the reply changes nothing")
+
+        // Hits: a card selects its file, the box's title row selects nothing here (the
+        // folder's own hit), and the overflow card selects the folder.
+        let blocks = map.blocks(order: ["p-atlas"])
+        let block = try unwrap(blocks.first, "block")
+        let cell = grid.cells[2]
+        let center = block.world(GraphPoint(x: cell.rect.x + cell.rect.width / 2, y: cell.rect.y + cell.rect.height / 2))
+        let hit = try unwrap(map.fileHit(center, in: blocks), "file card hit")
+        try check(map.selection(forFile: hit) == .file(projectID: "p-atlas", entityID: leaf.entityID, path: cell.file.rawPath),
+                  "a click on a file card selects that file")
+        try check(map.fileHit(block.world(GraphPoint(x: box.x + 4, y: box.y + 4)), in: blocks) == nil, "the box's title row is no file")
+        try check(map.selection(forFile: ("p-atlas", leaf.entityID, .overflow)) == .entity(projectID: "p-atlas", entityID: leaf.entityID),
+                  "the overflow card selects the folder")
+        let started = Date()
+        for _ in 0..<1000 { _ = map.fileHit(center, in: blocks) }
+        let perHit = Date().timeIntervalSince(started) / 1000
+        try check(perHit < 0.001, "a pointer move's file hit test is cheap: \(perHit * 1e6) µs")
+
+        // Back: the scene above, no cards, nothing wanted. Opening again reads again.
+        map.back(projectID: "p-atlas")
+        await map.settle()
+        try check(map.request("p-atlas") == parent && map.fileGrids["p-atlas"] == nil && map.folderFiles["p-atlas"] == nil
+                  && map.folderFileRequests.isEmpty, "Back returns to the scene above and drops the cards")
+        map.open(projectID: "p-atlas", entityID: leaf.entityID)
+        await map.settle()
+        try check(wants == 2 && map.folderFileRequests == [request], "opening again reads the files again")
+
+        // A failed page says why and stops; Try Again asks once more.
+        map.failFolderFiles(code: "stale_publication", detail: "changed", for: request)
+        try check(map.folderFiles["p-atlas"]?.error == EntityFilesText.mapChanged && map.folderFileRequests.isEmpty, "a failure stops asking")
+        map.retryFolderFiles("p-atlas")
+        try check(wants == 3 && map.folderFileRequests == [request], "Try Again asks again")
+        map.applyFolderFiles(page, for: request)
+        try check(map.fileGrids["p-atlas"]?.cells.count == 3, "the retried page becomes cards")
+
+        // A new publication of the project reads the open folder's files again.
+        let full = try ArchitecturePublication.decode(Data(contentsOf: fixtures.appendingPathComponent("atlas.full.json")))
+        var reread = false
+        if full.entities.contains(where: { $0.id == leaf.entityID }) {
+            let before = wants
+            map.update(publications: ["p-atlas": full])
+            await map.settle()
+            if map.openFolder("p-atlas")?.id == leaf.entityID {
+                let again = EntityFilesRequest(projectID: "p-atlas", publicationID: full.publicationID, entityID: leaf.entityID)
+                try check(wants == before + 1 && map.folderFileRequests == [again] && map.fileGrids["p-atlas"] == nil,
+                          "a new publication reads the files again: \(wants) \(map.folderFileRequests)")
+                reread = true
+                map.update(publications: ["p-atlas": atlas])
+                await map.settle()
+                map.applyFolderFiles(page, for: request)
+            }
+        }
+        try check(map.fileGrids["p-atlas"]?.cells.count == 3, "back on the first publication, its cards")
+        print("FC1: a new publication re-read checked: \(reread)")
+
+        // Losing the runtime's support closes the cards.
+        let wanted = wants
+        map.setFolderFilesAvailable(false)
+        try check(map.fileGrids["p-atlas"] == nil && map.folderFiles["p-atlas"] == nil && !map.canOpen(leaf, projectID: "p-atlas"),
+                  "without support no cards and no opening")
+        map.setFolderFilesAvailable(true)
+        try check(wants == wanted + 1 && map.folderFileRequests == [request], "support back: the open folder reads its files")
+        print("PASS FC1 file cards: a leaf folder opens, its box grows, one read per opening, cards hit-test to files, Back, retry, support")
     }
 
     @MainActor static func requireScene(_ map: ArchitectureMapController, _ project: String) throws -> ArchitectureLaidOutScene {

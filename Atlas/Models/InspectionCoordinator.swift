@@ -127,6 +127,11 @@ final class InspectionCoordinator: ObservableObject {
     let entityFiles: EntityFilesModel
     /// Go to File's panel (WB3, ⌘P).
     let goToFile: GoToFileModel
+    /// FC1: the first pages the map's opened folders want for their file cards (the map
+    /// controller's, set by the store), and where their replies go. Sent like the
+    /// inspector's pages (`scheduleLookups`); an identical page is read once for both.
+    var folderFileRequests: () -> [EntityFilesRequest] = { [] }
+    var onFolderFiles: ((EntityFilesRequest, Result<ArchitectureEntityFiles, any Error>) -> Void)?
     /// The runtime lists a map system's files (`architecture_files_v1`).
     @Published private(set) var entityFilesAvailable = false
     /// The runtime searches files (`files_find_v1`): Go to File.
@@ -765,11 +770,17 @@ final class InspectionCoordinator: ObservableObject {
     /// every change, reply and tick; nothing here repeats a read by itself.
     func scheduleLookups() {
         let page = entityFiles.listing?.requested
-        let isPage: (InspectionKey) -> Bool = { if case .entityFiles = $0 { return true }; return false }
-        queue.cancelPending { if case .entityFiles(let request) = $0 { return request != page }; return false }
+        let folders = folderFileRequests().filter { projectIDs.contains($0.projectID) }
+        let isPage: (InspectionKey) -> Bool = { if case .entityFiles(let request) = $0 { return !folders.contains(request) }; return false }
+        queue.cancelPending { if case .entityFiles(let request) = $0 { return request != page && !folders.contains(request) }; return false }
         if let page, projectIDs.contains(page.projectID), !queue.contains(where: isPage),
            queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
             queue.enqueue(.entityFiles(page), projectID: page.projectID, priority: .selected)
+        }
+        // An opened folder's first page (FC1), one per project at most: the same page as
+        // the inspector's is the same job, so its reply serves both.
+        for request in folders where queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            queue.enqueue(.entityFiles(request), projectID: request.projectID, priority: .selected)
         }
         let search = goToFile.isOpen ? goToFile.wanted : nil
         let isSearch: (InspectionKey) -> Bool = { if case .fileFind = $0 { return true }; return false }
@@ -1068,7 +1079,9 @@ final class InspectionCoordinator: ObservableObject {
                 }
                 repository.publishStatus(value, projectID: id, cost: stored)
             case .entityFiles(let request):
-                entityFiles.apply(try reply.entityFiles?.get() ?? json.decode(ArchitectureEntityFiles.self), for: request)
+                let page = try reply.entityFiles?.get() ?? json.decode(ArchitectureEntityFiles.self)
+                entityFiles.apply(page, for: request)
+                onFolderFiles?(request, .success(page))
             case .fileFind(let request):
                 goToFile.publish(try reply.found?.get() ?? json.decode(FileFindResult.self), for: request)
             case .highlightedFile(let root, let fileID):
@@ -1288,7 +1301,9 @@ final class InspectionCoordinator: ObservableObject {
             if activeDocument == FilesKey(root: root, id: fileID) { files.failDocument(key: FilesKey(root: root, id: fileID), error: RuntimeFailure(message)) }
         case .repository(let id):
             if projectIDs.contains(id) { repository.failStatus(projectID: id, error: message) }
-        case .entityFiles(let request): entityFiles.fail(error, for: request)
+        case .entityFiles(let request):
+            entityFiles.fail(error, for: request)
+            onFolderFiles?(request, .failure(error))
         case .fileFind(let request): goToFile.fail(error, for: request)
         case .highlightedFile(let root, let fileID):
             // The document's read failed: as a poll's, and its spans aren't asked again
