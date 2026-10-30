@@ -794,11 +794,13 @@ final class InspectionCoordinator: ObservableObject {
     /// replaces one still queued), behind every other inspection (`Priority.idle`), and
     /// never into the queue's last `queueHeadroom` places, so Changes, the active
     /// document and forced refreshes are always accepted. Called when a pause ends,
-    /// on each tick and after each reply.
+    /// on each tick and after each reply, while the document is shown.
     func scheduleBufferHighlight() {
-        let model = activeDocument.flatMap { workspace.workbench.existingDocument($0) }
+        // Only while the document shows (a window, its center): hidden, it waits.
+        let shown = isPresented() && documentAreaVisible
+        let model = shown ? activeDocument.flatMap { workspace.workbench.existingDocument($0) } : nil
         let isHighlight: (InspectionKey) -> Bool = { if case .highlight = $0 { return true }; return false }
-        // A queued one for another document or an older text is dropped.
+        // A queued one for another document, an older text, or a hidden one is dropped.
         queue.cancelPending {
             guard case .highlight(let request) = $0 else { return false }
             return request.document != activeDocument || model?.wantsBufferHighlight(version: request.version) != true

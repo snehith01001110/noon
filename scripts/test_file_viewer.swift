@@ -773,7 +773,9 @@ private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -
     let model: DocumentModel
     let scroll = FileTextScrollView()
     let host: NSWindow
-    init(_ read: FileContent, writable: Bool = true) {
+    let wraps: Bool
+    init(_ read: FileContent, writable: Bool = true, wraps: Bool = false) {
+        self.wraps = wraps
         model = DocumentModel(key: FilesKey(root: .session("s"), id: read.id))
         model.setWritesAvailable(writable)
         model.load(read)
@@ -784,7 +786,7 @@ private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -
     /// What `FileTextEditor.updateNSView` does on each SwiftUI update.
     func update() {
         guard let buffer = model.buffer else { return }
-        scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: false, position: .zero,
+        scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: wraps, position: .zero,
                       selection: model.selection, onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
     }
     func type(_ text: String, at location: Int? = nil) {
@@ -1431,8 +1433,20 @@ private actor ColourLoader: InspectionLoading {
         keys = await loader.stats().filter(isHighlight)
         try check(keys.count == 2 && typed.spansAreCurrent && typed.spans.spans == toySpans(typed.string), "the newest text wasn't highlighted after the stale reply: \(keys.count)")
         await loader.setHighlightDelay(.zero)
+        // A hidden window highlights nothing; shown again, the next tick sends it.
+        var shown = false
+        coordinator.isPresented = { shown }
+        await loader.clear()
+        typed.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "let f = 6\n")
+        try await Task.sleep(for: .milliseconds(300)); coordinator.tick(); try await idle(coordinator.queue)
+        let hidden = await loader.stats().filter(isHighlight)
+        try check(hidden.isEmpty && !typed.spansAreCurrent, "a hidden document was highlighted")
+        shown = true
+        coordinator.tick(); try await idle(coordinator.queue)
+        keys = await loader.stats().filter(isHighlight)
+        try check(keys.count == 1 && typed.spansAreCurrent, "the document wasn't highlighted once shown again: \(keys.count)")
     }
-    print("PASS the first read and a changed file's next read ask for spans, plain polls and dirty documents don't, nor without files_highlight_v1; typing sends one files.highlight after the pause, one at a time; a stale reply is dropped and the newest text goes next")
+    print("PASS the first read and a changed file's next read ask for spans, plain polls and dirty documents don't, nor without files_highlight_v1; typing sends one files.highlight after the pause, one at a time, only while shown; a stale reply is dropped and the newest text goes next")
 }
 
 /// `files.highlight` is the lowest priority on the inspection lane: it starts only
@@ -1553,6 +1567,137 @@ private actor ColourLoader: InspectionLoading {
     print("PASS 2 MiB with 100,000 spans: taking the read's spans \(take), first screen \(first); scroll frames colour in \(totalColour / frames) on average (worst \(worstColour), worst frame with drawing \(worstFrame)); a keystroke with its redraw \(averageKey) on average (worst \(worstKey)) with colours, \(plainKeys.average) (worst \(plainKeys.worst)) without")
 }
 
+/// Every token coloured: words and punctuation of 1–3 bytes, back to back.
+private func denseSpans(_ text: String, limit: Int = 100_000) -> [HighlightSpan] {
+    let bytes = Array(text.utf8)
+    let kinds: [HighlightClass] = [.keyword, .punctuation, .string, .function, .number, .type]
+    var spans: [HighlightSpan] = []
+    var index = 0, count = 0
+    while index < bytes.count, spans.count < limit {
+        let end = min(bytes.count, index + count % 3 + 1)
+        if !bytes[index..<end].contains(0x0A) { spans.append(HighlightSpan(start: index, end: end, kind: kinds[count % kinds.count])) }
+        index = end + 1; count += 1
+    }
+    return spans
+}
+
+/// A minified file's one long line (200 KB, dense spans) stays plain, wrapped or not:
+/// drawing and typing cost what they cost without colours (the colouring passes run
+/// until they find nothing left, and are counted). Shorter lines beside it are
+/// coloured; a 9,000-unit line (under the limit) is coloured and stays cheap to type in.
+@MainActor private func colourLongLines() throws {
+    let clock = ContinuousClock()
+    var minified = ""
+    while minified.utf8.count < 200_000 { minified += "a.b(c,\"d\",1);function e(f){return g+h}var i=[2,3];" }
+    let text = minified + "\nlet a = f(1) // short\nlet b = 2\n"
+    var report: [String] = []
+    for wraps in [false, true] {
+        let editor = EditorHarness(fileRead(Data(text.utf8), path: "a.js", observedAt: 1), wraps: wraps)
+        defer { editor.close() }
+        let view = editor.scroll.textView
+        func draws(_ count: Int) -> Duration {
+            var worst: Duration = .zero
+            for _ in 0..<count { worst = max(worst, clock.measure { view.setNeedsDisplay(view.visibleRect); render(editor) }) }
+            return worst
+        }
+        /// Colouring passes until one finds nothing (what continuations would run), then a draw.
+        func settle() -> (passes: Int, time: Duration) {
+            var passes = 0
+            let time = clock.measure {
+                while passes < 64 {
+                    let before = view.colouredUnits, skipped = view.coloured.count
+                    view.applyColours(in: view.colourRect); passes += 1
+                    if view.colouredUnits == before, view.coloured.count == skipped { break }
+                }
+                render(editor)
+            }
+            return (passes, time)
+        }
+        func keys(_ count: Int, at location: Int) -> (average: Duration, worst: Duration) {
+            var worst: Duration = .zero, total: Duration = .zero
+            view.setSelectedRange(NSRange(location: location, length: 0))
+            for _ in 0..<count {
+                let elapsed = clock.measure { editor.type("x"); _ = settle() }
+                worst = max(worst, elapsed); total += elapsed
+            }
+            return (total / count, worst)
+        }
+        render(editor)
+        let plainDraw = draws(5)
+        let plainKeys = keys(10, at: 10)
+        // Spans for the text as it is now.
+        let now = editor.text
+        editor.model.load(fileRead(Data(now.utf8), path: "a.js", observedAt: 2)); editor.update()
+        editor.model.receive(highlightedRead(now, path: "a.js", observedAt: 3, spans: denseSpans(now)), highlighted: true); editor.update()
+        let first = settle()
+        let colouredDraw = draws(5)
+        let colouredKeys = keys(20, at: 10)
+        let short = (editor.text as NSString).range(of: "let a")
+        try check(colour(editor, at: 5) == nil && colour(editor, at: 5_000) == nil, "the long line was coloured (wraps \(wraps))")
+        // Wrapped, the long line fills the screen: scroll to the short ones.
+        view.scrollRangeToVisible(short); _ = settle()
+        try check(colour(editor, of: "let a") != nil && view.coloured.contains(short.location), "the short line after it wasn't coloured (wraps \(wraps))")
+        try check(first.passes <= 3, "colouring needed \(first.passes) passes (wraps \(wraps))")
+        // A keystroke in a 200 KB line costs AppKit tens of milliseconds to lay the line
+        // out again (about 70 ms unwrapped, 33 ms wrapped, unoptimised), coloured or not:
+        // colours may add no more than a few.
+        try check(colouredDraw < .milliseconds(16) && colouredKeys.average < plainKeys.average + .milliseconds(4),
+                  "a 200 KB line with colours on: draw \(colouredDraw), key \(colouredKeys.average) (worst \(colouredKeys.worst)) vs plain \(plainKeys.average), wraps \(wraps)")
+        report.append("wraps \(wraps): draw \(colouredDraw) (plain \(plainDraw)), key \(colouredKeys.average) worst \(colouredKeys.worst) (plain \(plainKeys.average)), first colouring \(first.passes) passes \(first.time)")
+    }
+    // Under the limit: a 9,000-unit dense line is coloured; typing in it stays cheap.
+    var long = ""
+    while (long as NSString).length < 9_000 { long += "a.b(c,\"d\",1);" }
+    let editor = EditorHarness(fileRead(Data((long + "\n").utf8), path: "b.js", observedAt: 1))
+    defer { editor.close() }
+    let view = editor.scroll.textView
+    render(editor)
+    view.setSelectedRange(NSRange(location: 4_000, length: 0))
+    var plainType: Duration = .zero, plainDraw: Duration = .zero
+    for _ in 0..<10 { plainType += clock.measure { editor.type("x") }; plainDraw += clock.measure { render(editor) } }
+    editor.model.load(fileRead(Data(editor.text.utf8), path: "b.js", observedAt: 2)); editor.update()
+    long = String(editor.text.dropLast())
+    editor.model.receive(highlightedRead(long + "\n", path: "b.js", observedAt: 3, spans: denseSpans(long + "\n")), highlighted: true)
+    editor.update(); render(editor)
+    try check(colour(editor, at: 0) == palette(.keyword), "a 9,000-unit line wasn't coloured")
+    view.setSelectedRange(NSRange(location: 4_000, length: 0))
+    var worst: Duration = .zero, total: Duration = .zero, typing: Duration = .zero, colouring: Duration = .zero, drawing: Duration = .zero
+    for _ in 0..<20 {
+        let a = clock.measure { editor.type("x") }
+        let b = clock.measure { view.applyColours(in: view.colourRect) }
+        let c = clock.measure { render(editor) }
+        typing += a; colouring += b; drawing += c
+        worst = max(worst, a + b + c); total += a + b + c
+    }
+    try check(total / 20 < .milliseconds(16), "a keystroke in a 9,000-unit coloured line took \(total / 20) (worst \(worst))")
+    // Unwrapped, it is coloured around what shows (not along the whole line), and
+    // scrolling sideways through it keeps its colour runs few.
+    func runs() -> Int {
+        var count = 0, index = 0, range = NSRange(location: 0, length: 0)
+        let length = (editor.text as NSString).length
+        while index < length {
+            if view.layoutManager!.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: &range) != nil { count += 1 }
+            index = max(NSMaxRange(range), index + 1)
+        }
+        return count
+    }
+    func shownCharacter() -> Int {
+        let rect = view.visibleRect, origin = view.textContainerOrigin
+        let glyph = view.layoutManager!.glyphIndex(for: NSPoint(x: rect.midX - origin.x, y: 8), in: view.textContainer!)
+        return view.layoutManager!.characterIndexForGlyph(at: glyph)
+    }
+    try check(view.coloured.contains(shownCharacter()) && view.coloured.count < 1_000 && colour(editor, at: 8_800) == nil,
+              "the long line isn't coloured around what shows: \(Array(view.coloured.rangeView)) at \(shownCharacter())")
+    for x in stride(from: 0.0, through: Double(view.frame.width), by: Double(view.visibleRect.width)) {
+        view.scroll(NSPoint(x: x, y: 0)); render(editor)
+        try check(view.coloured.contains(shownCharacter()), "scrolled sideways to \(x), the text shown isn't coloured")
+    }
+    let runsAfterScrolling = runs()
+    try check(runsAfterScrolling < 1_500, "scrolling sideways left \(runsAfterScrolling) colour runs on one line")
+    report.append("9,000-unit line coloured around the view: key \(total / 20) worst \(worst) (typing \(typing / 20), colouring \(colouring / 20), drawing \(drawing / 20)); \(runsAfterScrolling) runs after scrolling it sideways")
+    print("PASS a 200 KB line stays plain (lines over \(FileTextView.longestColouredLine) units), the lines beside it are coloured; " + report.joined(separator: "; "))
+}
+
 @main struct FileViewerFixture {
     @MainActor static func main() async {
         _ = NSApplication.shared
@@ -1580,6 +1725,7 @@ private actor ColourLoader: InspectionLoading {
             try await colourRequests()
             try await colourPriority()
             try colourCost()
+            try colourLongLines()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

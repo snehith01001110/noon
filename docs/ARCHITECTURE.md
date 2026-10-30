@@ -291,7 +291,11 @@ the ones it touches. `FileTextView` turns them into layout-manager temporary
 colours only for the text about to be drawn (`viewWillDraw`, and `draw` as a
 fallback), mapping bytes to UTF-16 per 4 Ki-unit chunk (ASCII directly),
 within a per-pass budget, and recolours only the edited lines; nothing goes
-into the storage or its undo. About 0.5 s after the last keystroke the
+into the storage or its undo. A line over 10,000 UTF-16 units stays plain
+(`longestColouredLine`), and without wrapping a line over 1,000 is coloured
+only a screen's width either side of the view (`windowedLine`): AppKit draws
+an unwrapped line as one fragment, and each colour run on it costs every
+draw and keystroke. About 0.5 s after the last keystroke the
 coordinator sends one `files.highlight` for the buffer (at most one queued
 or in flight, at the queue's new `idle` priority behind every other read and
 outside its headroom); a reply for an older edit version is dropped.

@@ -212,8 +212,11 @@ Workspace Cleanup or when you remove a merged task.
   again about half a second after you stop typing. Files over 512 KiB (and
   read-only files cut short or with invalid UTF-8) show without colours, as
   does text past the first 100,000 coloured pieces or a parse that takes over
-  2 seconds; other languages and Changes' File preview stay plain. Colouring
-  never delays Changes or other reads: it waits for them.
+  2 seconds; other languages and Changes' File preview stay plain. A line
+  longer than 10,000 characters (a minified file's) stays plain, so typing
+  and scrolling stay smooth; without Wrap, a line over 1,000 characters is
+  coloured around the part you see. Colouring never delays Changes or other
+  reads: it waits for them.
 
 ## Reviewing and merging
 
