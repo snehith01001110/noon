@@ -671,8 +671,22 @@ worktree with one fresh review:
   major (Return opened a result of the previous query) repaired,
   confirmed PASS. Visual check pending (checklist "Map → files and Go to
   File (WB3)"). Logs `build/WB3/`.
-- Next: **ED0** (runtime: frames v2, read digests, `files.write`, own-write
-  attribution), then ED1 (document tabs in the center), WB2 (Explorer; Repository with
+- **ED0 done** (`d188bc8`): `frames_v2` (4 MiB request frames, app
+  connection only; Core sends > 64 KiB only for `files.write`),
+  `files.read` digest + stamp, `files.write` (`files_write_v1`; refusals
+  agent_working, merging, repository_operating, workspace_unavailable,
+  read_only incl. NUL/hard links/locked/not owned, in_the_way,
+  case_conflict, changed_on_disk; temp + fsync + `RENAME_SWAP` with
+  swap-back, `RENAME_EXCL` to create), own writes not credited to the
+  agent (OwnWrite, 2 s). Rust 431 + 1, `test_files_write.py` 11 (in
+  `verify.sh`), runtime 72, workspace watch 11, files 12, workspace
+  commit 15, integration 43, cleanup commit 9 / finish 6, repository 19,
+  Core 409, Debug build (exit 0); review PASS (probes: NFD/case variants,
+  clones, concurrent creates/replaces, SIGKILL at 7 delays — never a
+  corrupt file). For ED1: treat any `files.write` error or local timeout
+  as "outcome uncertain, re-read"; a kill can leave one `.noon-write-*`
+  file (documented). Logs `build/ED0/`.
+- Next: **ED1** (the editor), then HL0 (document tabs in the center), WB2 (Explorer; Repository with
   nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
   (colouring), FC1 (file cards in a folder).
 
