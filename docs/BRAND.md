@@ -10,15 +10,16 @@ share everything here.
 A lowercase **n** drawn as the sun's path across the sky, with the sun at the
 top of it. The two legs stand side by side, like the agents.
 
-- **Mark:** the arch and sun alone, [`brand/noon-mark.svg`](brand/noon-mark.svg).
+- **Logo:** the word, with the sun inside its first n,
+  [`brand/noon-logo.svg`](brand/noon-logo.svg). Both n's are the same arch, so the
+  word reads the same from either end. It has an `-on-light` version with dark
+  letters and an orange sun. Use this wherever there's room for the name.
+- **Mark:** the n and sun alone, [`brand/noon-mark.svg`](brand/noon-mark.svg), for
+  small squares such as favicons. Never set it beside the word: that reads as
+  "n noon".
 - **App icon:** the mark on a warm near-black tile lit from above,
   [`brand/noon-icon-1024.png`](brand/noon-icon-1024.png). At 32 px and under the
   arch is drawn heavier, so the gap around the sun stays open.
-- **Word:** [`brand/noon-wordmark.svg`](brand/noon-wordmark.svg): the arch without its
-  sun, and two rings. It reads the same from either end, as the word does.
-- **Lockup:** the mark and word together,
-  [`brand/noon-lockup.svg`](brand/noon-lockup.svg). Each has an `-on-light` version
-  with a dark arch and an orange sun.
 
 Keep the sun inside the arch and the arch's feet square: a disc above an arch
 reads as a person, and round feet as a magnet. Don't recolour the mark with
@@ -76,5 +77,5 @@ keeps text at 4.5:1 or more; the tests check it):
 - **App:** the system font, with SF Mono in terminals and the editor.
 - **Website:** the system font for text, JetBrains Mono for small labels and
   code.
-- **The word:** in sentences it's "Noon". The lowercase form is only the
+- **The name:** in sentences it's "Noon". The lowercase form is only the
   drawn logo. "Atlas" stays the codebase's name and is never shown to users.

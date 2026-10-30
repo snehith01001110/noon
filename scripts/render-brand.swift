@@ -124,10 +124,11 @@ func markSVG(arch: UInt32, sun: UInt32, mark: Mark = .display) -> String {
     """
 }
 
-/// The word: the mark's arch without its sun, and two rings. It reads the same from either
-/// end, as the word does. `sunColor` draws the word's own sun inside the first n.
+/// The full logo: the word, with the sun inside its first n. Both n's are the same arch, so
+/// the word reads the same from either end, as it does in speech; the sun is what starts it.
 struct Word {
-    static let stroke: CGFloat = 40, height: CGFloat = 240, archWidth: CGFloat = 228, ring: CGFloat = 250
+    static let stroke: CGFloat = 40, height: CGFloat = 240, archWidth: CGFloat = 262, ring: CGFloat = 250
+    static let sun: CGFloat = 60, sunGap: CGFloat = 20
     static let looseGap: CGFloat = 40, ringGap: CGFloat = 30
     static var width: CGFloat { archWidth * 2 + ring * 2 + looseGap * 2 + ringGap }
     static func paths() -> String {
@@ -144,32 +145,15 @@ struct Word {
                 "M\(n(second - ringR)) \(n(ringY))a\(n(ringR)) \(n(ringR)) 0 1 0 \(n(ringR * 2)) 0a\(n(ringR)) \(n(ringR)) 0 1 0 \(n(-ringR * 2)) 0",
                 arch(last)].joined()
     }
-    static func svg(_ fill: UInt32) -> String {
+    static func svg(_ fill: UInt32, sun sunColor: UInt32) -> String {
         """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -8 \(n(width)) \(n(height + 16))" role="img" aria-label="Noon">
           <path d="\(paths())" fill="none" stroke="\(css(fill))" stroke-width="\(n(stroke))"/>
+          <circle cx="\(n(archWidth / 2))" cy="\(n(stroke + sunGap + sun))" r="\(n(sun))" fill="\(css(sunColor))"/>
         </svg>
 
         """
     }
-}
-
-func lockupSVG(arch: UInt32, sun: UInt32) -> String {
-    let mark = Mark.display
-    let scale = Word.height / (mark.feet - (mark.springLine - mark.radius - mark.weight / 2))
-    let markWidth = (mark.radius * 2 + mark.weight) * scale
-    let gap: CGFloat = 96
-    let left = mark.center - mark.radius - mark.weight / 2, top = mark.springLine - mark.radius - mark.weight / 2
-    return """
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -8 \(n(markWidth + gap + Word.width)) \(n(Word.height + 16))" role="img" aria-label="Noon">
-      <g transform="scale(\(String(format: "%.4f", scale))) translate(\(n(-left)) \(n(-top)))">
-        <path d="\(mark.svgArch)" fill="none" stroke="\(css(arch))" stroke-width="\(n(mark.weight))"/>
-        <circle cx="\(n(mark.center))" cy="\(n(mark.sunCenter))" r="\(n(mark.sun))" fill="\(css(sun))"/>
-      </g>
-      <path transform="translate(\(n(markWidth + gap)) 0)" d="\(Word.paths())" fill="none" stroke="\(css(arch))" stroke-width="\(n(Word.stroke))"/>
-    </svg>
-
-    """
 }
 
 /// The tile as a favicon: it fills the canvas, and flat colours keep it crisp in a tab.
@@ -215,10 +199,8 @@ let brand = root.appendingPathComponent("docs/brand")
 try write(renderIcon(pixels: 1024), brand.appendingPathComponent("noon-icon-1024.png"))
 try write(markSVG(arch: paper, sun: amber), brand.appendingPathComponent("noon-mark.svg"))
 try write(markSVG(arch: ink, sun: ember), brand.appendingPathComponent("noon-mark-on-light.svg"))
-try write(Word.svg(paper), brand.appendingPathComponent("noon-wordmark.svg"))
-try write(Word.svg(ink), brand.appendingPathComponent("noon-wordmark-on-light.svg"))
-try write(lockupSVG(arch: paper, sun: amber), brand.appendingPathComponent("noon-lockup.svg"))
-try write(lockupSVG(arch: ink, sun: ember), brand.appendingPathComponent("noon-lockup-on-light.svg"))
+try write(Word.svg(paper, sun: amber), brand.appendingPathComponent("noon-logo.svg"))
+try write(Word.svg(ink, sun: ember), brand.appendingPathComponent("noon-logo-on-light.svg"))
 try write(faviconSVG(), brand.appendingPathComponent("noon-favicon.svg"))
 
 if CommandLine.arguments.count > 2 {
@@ -227,6 +209,6 @@ if CommandLine.arguments.count > 2 {
     try write(renderIcon(pixels: 512), site.appendingPathComponent("tools/icon-512.png"))
     try write(renderIcon(pixels: 64, bleed: true), site.appendingPathComponent("favicon.png"))
     try write(faviconSVG(), site.appendingPathComponent("favicon.svg"))
-    try write(Word.svg(paper), site.appendingPathComponent("wordmark.svg"))
+    try write(Word.svg(paper, sun: amber), site.appendingPathComponent("logo.svg"))
     try write(ico([16, 32, 48].map { ($0, renderIcon(pixels: $0, bleed: true)) }), site.appendingPathComponent("favicon.ico"))
 }
