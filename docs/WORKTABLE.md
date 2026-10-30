@@ -642,7 +642,23 @@ worktree with one fresh review:
   navigation happened behind a file tab, twice) repaired, confirmed PASS.
   ⌥⌘S replaced SwiftUI's unused Toggle Sidebar. Visual check pending
   (checklist "Document tabs (WB1)"). Logs `build/WB1/`.
-- Next: **WB2** (Explorer; Repository with nothing selected), then WB3 (document tabs in the center), WB2 (Explorer; Repository with
+- **WB2 done** (`4f5b88d`, `728de0d`): Explorer navigator tab (project
+  sections; running tasks of the scoped project + the selected task; file
+  trees with status letters, filter, ⋯ menu), Reveal in Explorer
+  everywhere, ⌘3 reveals the task; inspector Files tabs retired (task:
+  Terminal/Changes; project: Repository); with nothing selected the right
+  pane shows the scoped/only project's Repository (`detailContent`).
+  Explorer reads: roots 5 s, unlisted folders at once, listed folders only
+  while on screen, background priority, ≤ 8 waiting, never the queue's
+  last 16 places; only user-expanded folders saved; arrow keys only move.
+  Core 397, `test_workbench.sh` 13, inspection coordinator 52, session
+  inspector, repository pane, file viewer, Debug build (exit 0); review:
+  two majors (Explorer polling starved Changes and dropped forced
+  refreshes; arrow keys opened a tab per file) repaired, confirmed PASS
+  under load. Minor: a removed task clearing the selection under Focus
+  Details keeps the Repository full width (`update` reconcile). Visual
+  check pending (checklist "Explorer (WB2)"). Logs `build/WB2/`.
+- Next: **WB3** (map → files: inspector "Files (N)", ⌘P), then ED0 (document tabs in the center), WB2 (Explorer; Repository with
   nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
   (colouring), FC1 (file cards in a folder).
 
