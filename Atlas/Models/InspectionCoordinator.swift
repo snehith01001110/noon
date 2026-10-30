@@ -425,8 +425,12 @@ final class InspectionCoordinator: ObservableObject {
         if selectedFiles != nextFiles || activeDocument != nextDocument {
             selectedFiles = nextFiles; activeDocument = nextDocument
             queue.invalidate { !filesKeyWanted($0) }
+            // A document shown again starts from its kept read while the next one comes.
+            if let key = nextDocument, workspace.workbench.existingDocument(key)?.content == nil,
+               let cached = files.document(key).content { workspace.workbench.receive(cached, for: key) }
         }
         files.retainDocuments(workspace.workbench.retainedFiles)
+        workspace.workbench.retainDocumentBuffers(workspace.workbench.retainedFiles)
         let nextRepository = wantedRepository()
         if shownRepository != nextRepository.shown || backgroundRepositories != nextRepository.background {
             shownRepository = nextRepository.shown; backgroundRepositories = nextRepository.background
@@ -982,7 +986,8 @@ final class InspectionCoordinator: ObservableObject {
                 if activeDocument == document {
                     // The active one may push others out (`trimCaches`), never itself.
                     if stored <= documentByteLimit - min(12288, documentByteLimit / 8) {
-                        try files.publishDocument(value, key: document, cost: stored)
+                        // The editor decides what a new read means for unsaved text (ED1).
+                        if try files.publishDocument(value, key: document, cost: stored) { workspace.workbench.receive(value, for: document) }
                     } else { files.failDocument(key: document, error: tooLarge) }
                 }
                 if tabWantsFile(root, fileID) {

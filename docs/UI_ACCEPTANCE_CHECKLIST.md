@@ -292,6 +292,32 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     earlier results that no longer match disappear, the rest are dimmed.
   - With an older task service (no `files_find_v1` / `architecture_files_v1`)
     neither Go to File nor Files (N) shows.
+- [ ] **Editing (ED1):** visual and hands-on check pending.
+  - Open a file of a task whose agent is stopped (or a terminal-only task),
+    type, undo and redo (⌘Z, ⇧⌘Z): the tab shows a dot, the window's close
+    button too; Tab types a tab; no smart quotes; the gutter's numbers follow
+    new lines. Typing in a 2 MiB file stays smooth.
+  - ⌘S saves (File → Save; Save above the file): the dot goes, the text and
+    cursor don't move or flicker. The change shows in the task's Changes,
+    and the agent is not credited on the map (no token move, no Working).
+    Open the file in Terminal (`xxd | head`): a CRLF file with a byte order
+    mark kept both.
+  - While the agent is working, ⌘S says "The agent is working; wait until
+    it stops, or stop the task." and the text stays unsaved.
+  - Edit the file in VS Code and save there while Noon's tab has no unsaved
+    changes: Noon's tab follows within a few seconds. With unsaved changes
+    in Noon: "Changed on disk" with Reload / Keep Mine, your text untouched;
+    ⌘S then offers Reload / Overwrite; Overwrite writes your text; Reload
+    asks first and shows the file.
+  - Close a tab with unsaved changes (×, ⌘W): Save / Don't Save / Cancel each
+    do what they say. Quit with unsaved changes: Save All / Cancel / Discard
+    Changes, before the running-tasks question.
+  - A file over 2 MiB, or with invalid UTF-8: read-only with a note and Open
+    in your editor. Changes' File preview can't be typed in.
+  - Open in VS Code (or Cursor, Zed, Xcode) with the cursor on line 40: the
+    editor opens at line 40.
+  - Remove a task while one of its files has unsaved changes: the tab stays
+    as "(deleted)", read-only; closing it asks Don't Save / Cancel.
 - [ ] **Project Repository (FV3, GP4, WB2):** clicking a project's name in
   the navigator focuses the map on it, as before, and shows its Repository
   in the details (name, folder, Reveal in Explorer, Reveal in Finder; no

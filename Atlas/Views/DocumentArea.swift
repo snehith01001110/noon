@@ -13,6 +13,8 @@ struct DocumentTabItem: Identifiable, Equatable {
     let title: WorkbenchTabTitle
     /// The full path and which task or project it belongs to.
     let tooltip: String
+    /// The document has unsaved text (ED1): a dot where the × is, until hovered.
+    var dirty = false
     var id: WorkbenchDocument { document }
 }
 
@@ -115,16 +117,17 @@ private struct DocumentTabView: View {
             .accessibilityLabel(tab.title.qualifier.map { "\(tab.title.name), \($0)" } ?? tab.title.name)
             .accessibilityAddTraits(active ? .isSelected : [])
             Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                Image(systemName: tab.dirty && !hovered ? "circle.fill" : "xmark")
+                    .font(.system(size: tab.dirty && !hovered ? 7 : 9, weight: .bold))
                     .frame(width: 16, height: 16)
                     .background(hovered ? AtlasTheme.raised : Color.clear, in: RoundedRectangle(cornerRadius: 3))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(AtlasTheme.muted)
-            .opacity(active || hovered ? 1 : 0)
-            .help("Close (⌘W)")
-            .accessibilityLabel("Close \(tab.title.name)")
+            .foregroundStyle(tab.dirty && !hovered ? AtlasTheme.text : AtlasTheme.muted)
+            .opacity(active || hovered || tab.dirty ? 1 : 0)
+            .help(tab.dirty ? "Unsaved changes · Close (⌘W)" : "Close (⌘W)")
+            .accessibilityLabel(tab.dirty ? "Close \(tab.title.name), unsaved changes" : "Close \(tab.title.name)")
         }
         .padding(.leading, 10).padding(.trailing, 6)
         .frame(minWidth: Self.minimumWidth, maxWidth: Self.maximumWidth, maxHeight: .infinity)
@@ -220,5 +223,23 @@ struct MapDrawingLayer: View {
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// Marks the window as edited (the dot in its close button) while a document has
+/// unsaved text (ED1). Draws nothing.
+struct WindowEditedMarker: NSViewRepresentable {
+    let edited: Bool
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        view.clipsToBounds = true
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) {
+        let edited = self.edited
+        // The view may not be in its window yet on the first update.
+        DispatchQueue.main.async { [weak view] in
+            if let window = view?.window, window.isDocumentEdited != edited { window.isDocumentEdited = edited }
+        }
     }
 }

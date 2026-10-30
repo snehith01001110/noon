@@ -112,8 +112,8 @@ Workspace Cleanup or when you remove a merged task.
   projects, one section per project), then the workspace of each running
   task and of the selected task, named after its agent in its color. Click
   a section's name to open or close it; Noon shows up to six open sections
-  at once. Click a folder to open it, a file to open it in a tab, read-only,
-  with line numbers, ⌘F to find, and Wrap. Pictures show as pictures. Files
+  at once. Click a folder to open it, a file to open it in a tab, with line
+  numbers, ⌘F to find, and Wrap; you can edit it there (see Editing files). Pictures show as pictures. Files
   an agent changed carry their `git status` letters, and the lists update
   by themselves while agents work. The filter at the top finds loaded files
   by name; each section's ⋯ menu has Show Ignored Files, Refresh and
@@ -141,8 +141,9 @@ Workspace Cleanup or when you remove a merged task.
   lists them. Pressing Return while it is still searching opens the first
   match once it's found. Ignored files aren't searched.
 - **Open in** opens the file in your editor (VS Code, Cursor, Zed, Xcode and
-  others you have installed); Noon remembers your choice. Reveal in Finder
-  and Copy Path are beside it. Noon itself never edits files.
+  others you have installed); Noon remembers your choice. VS Code, Cursor,
+  Zed, Sublime Text and Xcode open it at the line where your cursor is in
+  Noon. Reveal in Finder and Copy Path are beside it.
 - **In Changes**, switch a file's preview from **Diff** to **File** to see
   the whole file with its added lines in green and changed lines in amber.
   Right-click a changed file to view it, open it in your editor, reveal it
@@ -154,6 +155,51 @@ Workspace Cleanup or when you remove a merged task.
   Details (⇧⌘W) hides it.
 - Noon shows text files up to 2 MiB (the first 2 MiB of a larger one) and
   pictures up to 4 MiB; other files open in another app.
+
+## Editing files
+
+- **Type in a file's tab** to edit it: undo and redo (⌘Z, ⇧⌘Z), find and
+  replace (⌘F), Tab types a tab, and there are no smart quotes or spelling
+  corrections. A dot on the tab (and in the window's close button) means
+  unsaved changes. **⌘S** (File → Save, or Save above the file) saves the
+  file; **⌥⌘S** (Save All) saves every file with unsaved changes. Noon never
+  saves by itself.
+- **What saving does:** Noon writes exactly your text as UTF-8 and replaces
+  the file in one step, so it is never half written. A byte order mark the
+  file had is kept, and so are its line endings (a file with Windows CRLF
+  line endings stays CRLF, and Return types CRLF in it). The file keeps its
+  permissions. Not kept: extended attributes, ACLs, file flags, the creation
+  date and Finder information. Noon doesn't save over a link, a locked or
+  read-only file, a file with other hard links, or a file over 2 MiB, and
+  never creates folders.
+- **Saving into a task's workspace** is refused while its agent is working
+  ("The agent is working; wait until it stops, or stop the task."), and
+  while a merge or a workspace operation runs; a project's own folder
+  refuses while a pull or branch switch updates it. Your text stays in the
+  tab, unsaved; save again when it finishes. Your save shows in the task's
+  Changes like any change, but the map never counts it as the agent's edit.
+- **Changed on disk:** Noon reads the open file every few seconds. A file
+  without unsaved changes simply follows what is on disk. If another program
+  (an agent, your editor) changes the file while you have unsaved changes,
+  Noon keeps your text and says **Changed on disk** with **Reload** (shows
+  the file as it is now; asks first, and your changes and their undo are
+  lost) or **Keep Mine**. Saving over a changed file is refused with the
+  same choice and **Overwrite**, which replaces the file with your text.
+  Noon never overwrites a change it hasn't shown you.
+- **If a save's answer is lost** (the task service is busy or restarted),
+  Noon reads the file back: if it holds your text, it is saved; otherwise
+  Noon says so, keeps your text unsaved, and offers Check Again.
+- **Read-only files:** a file over 2 MiB, or with bytes that aren't valid
+  UTF-8, opens read-only with a note and Open in your editor; pictures and
+  other files can't be edited in Noon. Changes' File preview is read-only.
+- **Closing and quitting:** closing a tab with unsaved changes (its ×, ⌘W)
+  asks Save, Don't Save or Cancel; Close Other Tabs leaves such tabs open.
+  Quitting Noon (or installing an update) asks first: Save All saves every
+  file and quits once all are saved (if one can't be saved, Noon stays open
+  and shows why), Discard Changes quits without saving, Cancel keeps Noon
+  open. If a task or project is removed while one of its files has unsaved
+  changes, the tab stays, marked (deleted) and read-only, so you can copy
+  your text before closing it.
 
 ## Reviewing and merging
 

@@ -234,6 +234,10 @@ final class AtlasStore: ObservableObject {
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
         // After any write, Changes reads the workspace again; Merge follows through its check.
         workspaceCommits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }
+        // A save in a task's workspace shows in its Changes at once (ED1).
+        workspace.workbench.onSaved = { [weak self] key in
+            if let id = key.root.sessionID { self?.inspections.refreshReview(sessionID: id) }
+        }
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         workbenchObservation = workspace.workbench.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -371,11 +375,13 @@ final class AtlasStore: ObservableObject {
                 catch { self.runtimeError = error.localizedDescription }
                 let merge = await client.supportsIntegrationMerge(), context = await client.supportsTaskContext()
                 let commits = await client.supportsWorkspaceCommit()
+                let writes = await client.supportsFilesWrite()
                 let repositoryOperations = await client.supportsRepositoryOperations()
                 let exactRepositoryOperations = await client.supportsExactRepositoryOperations()
                 guard current() else { return }
                 self.mergeAvailable = merge
                 self.workspaceCommits.connect(writer: client, available: commits)
+                self.workspace.workbench.connectFiles(io: client, writable: writes)
                 self.inspections.repository.connect(runner: client, available: repositoryOperations, exact: exactRepositoryOperations)
                 self.taskContextAvailable = context
                 self.runtimeReady = true
@@ -397,11 +403,13 @@ final class AtlasStore: ObservableObject {
             } catch is CancellationError {
                 guard generation == self.connectionGeneration else { return }
                 self.workspaceRecovery.disconnect(); self.workspaceCommits.disconnect(); self.inspections.repository.disconnect()
+                self.workspace.workbench.disconnectFiles()
                 self.connecting = false
             } catch {
                 guard generation == self.connectionGeneration else { return }
                 self.workspaceRecovery.disconnect()
                 self.workspaceCommits.disconnect()
+                self.workspace.workbench.disconnectFiles()
                 self.inspections.repository.disconnect()
                 self.connecting = false
                 self.reconnecting = false
@@ -1112,6 +1120,7 @@ final class AtlasStore: ObservableObject {
         inspections.shutdown()
         workspaceRecovery.disconnect()
         workspaceCommits.disconnect()
+        workspace.workbench.disconnectFiles()
         inspections.repository.disconnect()
         do { try await client?.shutdown() }
         catch { runtimeError = error.localizedDescription }

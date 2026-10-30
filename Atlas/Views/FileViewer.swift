@@ -108,43 +108,56 @@ struct FileTextViewer: NSViewRepresentable {
     }
 }
 
+/// An open document's text, editable when the model allows (ED1). The text view shows
+/// the document's own buffer, so its text, undo and position survive switching tabs.
+struct FileTextEditor: NSViewRepresentable {
+    let document: DocumentModel
+    let buffer: TextBuffer
+    /// The model's generation: a new one means its text was replaced.
+    let generation: Int
+    let editable: Bool
+    let fontSize: CGFloat
+    let wraps: Bool
+    let position: CGPoint
+    let onScroll: (CGPoint) -> Void
+
+    func makeNSView(context: Context) -> FileTextScrollView { FileTextScrollView() }
+    func updateNSView(_ scroll: FileTextScrollView, context: Context) {
+        let document = self.document
+        scroll.attach(document: buffer, editable: editable, fontSize: fontSize, wraps: wraps, position: position,
+                      selection: document.selection, onScroll: onScroll,
+                      onSelection: { [weak document] in document?.selection = $0 })
+    }
+    static func dismantleNSView(_ scroll: FileTextScrollView, coordinator: ()) {
+        scroll.savePosition()
+        scroll.detach()
+    }
+}
+
 /// The text view: draws highlighted lines' tints across its width, and takes ⌘F for
 /// its own find bar while it (or its find bar) has keyboard focus. Otherwise ⌘F stays
-/// the window's "Find in Workspace…".
+/// the window's "Find in Workspace…". Edits a document's buffer when editable (ED1).
 @MainActor
 final class FileTextView: NSTextView {
+    /// The text shown and its line index (the scroll view sets it).
+    var buffer = TextBuffer()
     /// UTF-16 offset of each line's first character; line N (1-based) starts at index N-1.
-    private(set) var lineStarts: [Int] = [0]
+    var lineStarts: [Int] { buffer.lines.starts }
     var highlightedLines: [Int: LineHighlight] = [:] {
         didSet { if oldValue != highlightedLines { needsDisplay = true } }
     }
 
-    func setLines(of text: String) { lineStarts = Self.lineStarts(text) }
-
     /// Where each line begins: after "\n", after a "\r" not followed by "\n", and after
     /// U+2028/U+2029, the paragraph breaks the layout manager breaks lines at.
-    static func lineStarts(_ text: String) -> [Int] {
-        var starts = [0]
-        let units = Array(text.utf16)
-        var index = 0
-        while index < units.count {
-            let unit = units[index]
-            if unit == 0x0A || unit == 0x2028 || unit == 0x2029 || (unit == 0x0D && (index + 1 >= units.count || units[index + 1] != 0x0A)) {
-                if index + 1 < units.count { starts.append(index + 1) }
-            }
-            index += 1
-        }
-        return starts
-    }
+    static func lineStarts(_ text: String) -> [Int] { LineStartIndex(text).starts }
 
     /// The 1-based line holding a character.
-    func lineNumber(atCharacter index: Int) -> Int {
-        var low = 0, high = lineStarts.count - 1
-        while low < high {
-            let mid = (low + high + 1) / 2
-            if lineStarts[mid] <= index { low = mid } else { high = mid - 1 }
-        }
-        return low + 1
+    func lineNumber(atCharacter index: Int) -> Int { buffer.lines.lineNumber(atCharacter: index) }
+
+    /// Return types the file's own line break (a CRLF file stays CRLF, ED1).
+    override func insertNewline(_ sender: Any?) {
+        guard isEditable, buffer.lineEnding != "\n" else { return super.insertNewline(sender) }
+        insertText(buffer.lineEnding, replacementRange: selectedRange())
     }
 
     /// The text's character range of a 1-based line, its line break included.
@@ -315,27 +328,38 @@ final class LineNumberRuler: NSRulerView {
 }
 
 @MainActor
-final class FileTextScrollView: NSScrollView {
+final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView {
     var onScroll: ((CGPoint) -> Void)?
+    /// The selection as the user moves it (an edited document remembers it, ED1).
+    var onSelection: ((NSRange) -> Void)?
     let textView: FileTextView
     let ruler: LineNumberRuler
+    /// The viewer's own text (read-only use); a document's buffer replaces it (`attach`).
+    private let ownBuffer = TextBuffer()
+    private(set) var buffer: TextBuffer
+    /// The buffer generation shown; another means its text was replaced.
+    private var shownGeneration = -1
+    /// The selection to restore after a document's text was replaced under the view.
+    private var reloadSelection: NSRange?
     private var desiredPosition: CGPoint = .zero
     private var restoring = false
     private var pendingRestore = false
     private var text = ""
     private var fontSize: CGFloat = 0
     private(set) var wraps = false
-    /// How many times the text storage was replaced (fixtures).
+    /// How many times the text was shown anew: a read-only replacement, a document
+    /// attached, or its text reloaded. Typing and saving never count (fixtures).
     private(set) var rebuildCount = 0
 
     init() {
-        let storage = NSTextStorage()
+        buffer = ownBuffer
         let manager = NSLayoutManager()
         manager.allowsNonContiguousLayout = true
-        storage.addLayoutManager(manager)
+        ownBuffer.storage.addLayoutManager(manager)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
         manager.addTextContainer(container)
         textView = FileTextView(frame: .zero, textContainer: container)
+        textView.buffer = ownBuffer
         ruler = LineNumberRuler(textView: textView)
         super.init(frame: .zero)
         clipsToBounds = true
@@ -343,6 +367,7 @@ final class FileTextScrollView: NSScrollView {
         hasVerticalScroller = true; hasHorizontalScroller = true; autohidesScrollers = true
         drawsBackground = true; backgroundColor = NSColor(AtlasTheme.background)
         textView.isEditable = false; textView.isSelectable = true; textView.isRichText = false
+        textView.allowsUndo = false
         textView.usesFindBar = true; textView.isIncrementalSearchingEnabled = true
         textView.isVerticallyResizable = true
         textView.minSize = .zero
@@ -350,19 +375,35 @@ final class FileTextScrollView: NSScrollView {
         textView.backgroundColor = NSColor(AtlasTheme.background)
         textView.drawsBackground = true
         textView.textContainerInset = NSSize(width: 6, height: 8)
+        // A code editor: no spelling, no substitutions (quotes, dashes, text, links).
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.isContinuousSpellCheckingEnabled = false
+        textView.isGrammarCheckingEnabled = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticTextCompletionEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
+        textView.smartInsertDeleteEnabled = false
+        textView.usesFontPanel = false
+        textView.importsGraphics = false
+        textView.insertionPointColor = NSColor(AtlasTheme.accent)
         documentView = textView
         ruler.scrollView = self
         verticalRulerView = ruler
         hasVerticalRuler = true; rulersVisible = true
         tile()
         setWraps(false)
+        textView.delegate = self
+        ownBuffer.view = self
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(text: String, fontSize: CGFloat, wraps: Bool, highlightedLines: [Int: LineHighlight] = [:],
                    position: CGPoint, onScroll: @escaping (CGPoint) -> Void) {
+        if buffer !== ownBuffer { use(ownBuffer); self.text = ""; self.fontSize = 0 }
+        textView.isEditable = false; textView.allowsUndo = false
         self.onScroll = onScroll
         textView.highlightedLines = highlightedLines
         if wraps != self.wraps { setWraps(wraps) }
@@ -374,19 +415,107 @@ final class FileTextScrollView: NSScrollView {
         restoring = true
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         ruler.font = .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
-        if textChanged { textView.setLines(of: text) }
-        textView.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [
-            .font: font, .foregroundColor: NSColor(AtlasTheme.text),
-        ]))
+        ownBuffer.setStyle(font: font, color: NSColor(AtlasTheme.text))
+        if textChanged { ownBuffer.load(text) }
         // setAttributedString leaves the selection at the end; when the vertical
         // scroller appears AppKit scrolls to keep it visible, opening a file part way down.
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         rebuildCount += 1
-        textView.typingAttributes = [.font: font, .foregroundColor: NSColor(AtlasTheme.text)]
+        textView.typingAttributes = ownBuffer.attributes
         ruler.fit(lineCount: textView.lineStarts.count)
         restoring = false
         needsLayout = true
         ruler.needsDisplay = true
+    }
+
+    // MARK: Editing a document (ED1)
+
+    /// Shows a document's buffer (its storage, undo and line index stay with the
+    /// document across tab switches). The text is never replaced here: the model
+    /// replaces it (a read of a clean document, or Reload) and this view then keeps
+    /// the position and selection. Font and wrapping changes are attribute changes.
+    func attach(document next: TextBuffer, editable: Bool, fontSize: CGFloat, wraps: Bool, position: CGPoint,
+                selection: NSRange, onScroll: @escaping (CGPoint) -> Void, onSelection: @escaping (NSRange) -> Void) {
+        self.onScroll = onScroll; self.onSelection = onSelection
+        textView.highlightedLines = [:]
+        if wraps != self.wraps { setWraps(wraps) }
+        if textView.isEditable != editable { textView.isEditable = editable; textView.allowsUndo = editable }
+        let switching = buffer !== next
+        if switching { use(next) }
+        guard switching || next.generation != shownGeneration || fontSize != self.fontSize else { ruler.needsDisplay = true; return }
+        // Never while an input method composes: its marked text lives in the storage.
+        guard switching || !textView.hasMarkedText() else { return }
+        let reloaded = !switching && next.generation != shownGeneration
+        shownGeneration = next.generation
+        restoring = true
+        if switching || fontSize != self.fontSize {
+            self.fontSize = fontSize
+            ruler.font = .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
+            next.setStyle(font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular), color: NSColor(AtlasTheme.text))
+            textView.typingAttributes = next.attributes
+        }
+        if switching || reloaded {
+            let wanted = reloaded ? (reloadSelection ?? textView.selectedRange()) : selection
+            reloadSelection = nil
+            let length = next.length
+            let location = min(max(0, wanted.location), length)
+            textView.setSelectedRange(NSRange(location: location, length: min(max(0, wanted.length), length - location)))
+            if reloaded { textView.breakUndoCoalescing() } else { desiredPosition = position }
+            pendingRestore = true
+            rebuildCount += 1
+        }
+        ruler.fit(lineCount: next.lines.lineCount)
+        restoring = false
+        needsLayout = true
+        ruler.needsDisplay = true
+    }
+
+    /// Gives a document's buffer back (the view is going away).
+    func detach() {
+        if buffer !== ownBuffer { use(ownBuffer) }
+        onScroll = nil; onSelection = nil
+    }
+
+    private func use(_ next: TextBuffer) {
+        guard let manager = textView.layoutManager else { return }
+        if buffer.view === self { buffer.view = nil }
+        buffer.storage.removeLayoutManager(manager)
+        next.storage.addLayoutManager(manager)
+        buffer = next
+        textView.buffer = next
+        next.view = self
+        shownGeneration = -1
+        reloadSelection = nil
+    }
+
+    private var fitPending = false
+    /// Called while the storage processes an edit: the gutter is only marked here, and
+    /// widened after the edit (resizing it now would lay out text mid-edit).
+    func bufferLinesChanged() {
+        ruler.needsDisplay = true
+        guard !fitPending else { return }
+        fitPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            fitPending = false
+            ruler.fit(lineCount: buffer.lines.lineCount)
+        }
+    }
+    /// The model is about to replace the text: keep where the user was.
+    func bufferWillReload() {
+        guard buffer !== ownBuffer else { return }
+        reloadSelection = textView.selectedRange()
+        let origin = contentView.bounds.origin
+        desiredPosition = CGPoint(x: origin.x + contentView.contentInsets.left, y: origin.y)
+        pendingRestore = true
+    }
+
+    func undoManager(for view: NSTextView) -> UndoManager? {
+        buffer === ownBuffer ? nil : buffer.undoManager
+    }
+    func textViewDidChangeSelection(_ notification: Notification) {
+        guard !restoring, !pendingRestore, buffer !== ownBuffer else { return }
+        onSelection?(textView.selectedRange())
     }
 
     /// The width the text gets: the clip view less the gutter and scroller insets.

@@ -191,15 +191,16 @@ public struct WorkbenchState: Equatable, Sendable {
     }
 
     /// Drops the documents (and Explorer folders) of tasks and projects that are gone;
-    /// the map stays.
-    public mutating func reconcile(projectIDs: Set<String>, sessionIDs: Set<String>) {
+    /// the map stays, and so do the documents in `keeping` (ED1: unsaved text is never
+    /// dropped; the app shows such a tab as deleted).
+    public mutating func reconcile(projectIDs: Set<String>, sessionIDs: Set<String>, keeping: Set<WorkbenchDocument> = []) {
         func kept(_ root: FilesRoot) -> Bool {
             switch root {
             case .session(let id): sessionIDs.contains(id)
             case .project(let id): projectIDs.contains(id)
             }
         }
-        for document in documents where document.root.map(kept) == false { close(document) }
+        for document in documents where document.root.map(kept) == false && !keeping.contains(document) { close(document) }
         let expanded = explorerExpanded.filter { FilesRoot(storageKey: $0.key).map(kept) ?? false }
         if expanded != explorerExpanded { explorerExpanded = expanded }
     }

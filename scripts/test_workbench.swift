@@ -858,6 +858,179 @@ private actor SlowListingLoader: InspectionLoading {
     print("PASS ↑/↓ through 30 files open no tab (Return opens one); a reveal stops waiting for a file its folder doesn't list")
 }
 
+
+// MARK: ED1 — editing in the workbench
+
+/// A runtime's files: reads with digests (polls and the editor's own reads), and saves
+/// that check the expected digest, or refuse with a reason.
+private actor DiskFixture: InspectionLoading, DocumentFileIO {
+    var files: [String: Data] = [:]
+    var refuse: FileWriteResult.Reason?
+    private(set) var writes: [String] = []
+    private var clock: Int64 = 1000
+    func put(_ path: String, _ text: String) { files[id(path)] = Data(text.utf8); clock += 1 }
+    func setRefusal(_ reason: FileWriteResult.Reason?) { refuse = reason }
+    func text(_ path: String) -> String? { files[id(path)].map { String(decoding: $0, as: UTF8.self) } }
+    private func read(_ fileID: String) throws -> FileContent {
+        clock += 1
+        guard let data = files[fileID] else { throw RuntimeFailure("File not found") }
+        return FileContent(id: fileID, path: String(decoding: Data(base64Encoded: fileID)!, as: UTF8.self), size: Int64(data.count),
+                           kind: .text, observedAt: clock, content: String(decoding: data, as: UTF8.self), digest: TextFileFormat.digest(data))
+    }
+    func inspect(_ key: InspectionKey) async throws -> JSONValue {
+        switch key {
+        case .file(_, let fileID):
+            let value = try read(fileID)
+            return .object(["id": .string(value.id), "path": .string(value.path), "size": .number(Double(value.size ?? 0)),
+                            "kind": .string("text"), "truncated": .bool(false), "lossy": .bool(false),
+                            "observed_at": .number(Double(value.observedAt)), "content": .string(value.content ?? ""),
+                            "digest": .string(value.digest ?? "")])
+        case .changes(let id):
+            return .object(["session_id": .string(id), "base_commit": .string("b"), "head_commit": .string("h"),
+                            "observed_at": .number(1), "files": .array([])])
+        case .fileList(_, let dir, _):
+            return .object(["root_path": .string("/fixture"), "dir": .string(dir), "truncated": .bool(false),
+                            "observed_at": .number(1), "entries": .array([])])
+        default: return .null
+        }
+    }
+    func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?,
+                   timeout: TimeInterval) async throws -> FileWriteResult {
+        clock += 1
+        if let refuse { return FileWriteResult(outcome: .refused, reason: refuse) }
+        let current = files[fileID].map(TextFileFormat.digest)
+        guard current == expectedDigest else { return FileWriteResult(outcome: .refused, reason: .changedOnDisk, digest: current) }
+        files[fileID] = data
+        writes.append(fileID)
+        return FileWriteResult(outcome: .written, digest: TextFileFormat.digest(data),
+                               stamp: FileStamp(dev: 1, ino: 1, size: UInt64(data.count), mtime: [clock, 0], ctime: [clock, 0], mode: 0o644),
+                               size: Int64(data.count), observedAt: clock)
+    }
+    func readFile(root: FilesRoot, fileID: String) async throws -> FileContent { try read(fileID) }
+}
+
+/// The workbench with editing: polls reach the document (a different file on disk while
+/// dirty is a conflict, the text kept), closing a dirty tab asks Save / Don't Save /
+/// Cancel, Save All (the quit's Save All) saves each or says which it couldn't, a removed
+/// task keeps a dirty tab as deleted, and the 20-tab limit never closes a dirty one.
+@MainActor private func editingWorkbench() async throws {
+    let disk = DiskFixture()
+    await disk.put("a.txt", "alpha\n"); await disk.put("b.txt", "beta\n"); await disk.put("c.txt", "gamma\n")
+    let workspace = WorkspaceModel(), reviews = SessionReviewModel(), files = FilesModel()
+    let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: disk, files: files, filesAvailable: true)
+    workspace.onPresentationChange = { coordinator.syncSelection() }
+    coordinator.isPresented = { true }
+    let workbench = workspace.workbench
+    workbench.connectFiles(io: disk, writable: true)
+    var saved: [FilesKey] = []
+    workbench.onSaved = { saved.append($0) }
+    let sessions = [try session("s0"), try session("s1")]
+    workspace.update(projectIDs: ["p"], sessions: sessions); coordinator.update(projectIDs: ["p"], sessions: sessions)
+    try await idle(coordinator.queue)
+
+    workspace.showFile(sessionID: "s0", path: Array("a.txt".utf8)); try await idle(coordinator.queue)
+    let a = FilesKey(root: .session("s0"), id: id("a.txt"))
+    let model = workbench.document(a)
+    try check(model.content?.content == "alpha\n" && model.buffer?.string == "alpha\n" && model.canEdit, "the poll didn't reach the document")
+    // Typing (as the text view's storage edit does): dirty, a dot, Save enabled.
+    model.buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "my ")
+    try check(model.isDirty && workbench.dirtyDocuments == [a] && workbench.canSaveActive && workbench.canSaveAll, "typing didn't dirty the tab")
+    // Polls every 3 s: the same file leaves it alone; another one is a conflict.
+    coordinator.tick(now: Date().addingTimeInterval(3.5)); try await idle(coordinator.queue)
+    try check(model.isDirty && model.buffer?.string == "my alpha\n" && model.conflict == nil, "an identical poll touched the text")
+    await disk.put("a.txt", "ALPHA\n")
+    coordinator.tick(now: Date().addingTimeInterval(7)); try await idle(coordinator.queue)
+    try check(model.buffer?.string == "my alpha\n" && model.conflict != nil && model.isDirty, "a changed file replaced unsaved text")
+
+    // Close with unsaved text: asks; Cancel keeps it; Save saves (here refused, so it stays).
+    workbench.close(.file(a.root, fileID: a.id))
+    try check(workbench.pendingClose == a && workbench.state.contains(.file(a.root, fileID: a.id)), "closing a dirty tab didn't ask")
+    await workbench.resolveClose(.cancel)
+    try check(workbench.pendingClose == nil && workbench.state.contains(.file(a.root, fileID: a.id)) && model.isDirty, "Cancel closed the tab")
+    workbench.closeActive()
+    try check(workbench.pendingClose == a, "⌘W on a dirty tab didn't ask")
+    await workbench.resolveClose(.save)
+    try check(workbench.state.contains(.file(a.root, fileID: a.id)) && model.conflict?.fromSave == true, "a refused Save closed the tab")
+    let aOnDisk = await disk.text("a.txt")
+    try check(aOnDisk == "ALPHA\n", "a save over a changed file wrote it")
+    // Overwrite, then the tab closes clean.
+    await workbench.overwrite(a)
+    let overwritten = await disk.text("a.txt")
+    try check(overwritten == "my alpha\n" && !model.isDirty && saved == [a], "Overwrite didn't save, or onSaved didn't run")
+    workbench.close(.file(a.root, fileID: a.id))
+    try check(workbench.pendingClose == nil && !workbench.state.contains(.file(a.root, fileID: a.id)) && workbench.existingDocument(a) == nil,
+              "a clean tab asked, or its model stayed")
+
+    // Don't Save drops the text; nothing is written.
+    workspace.showFile(sessionID: "s0", path: Array("b.txt".utf8)); try await idle(coordinator.queue)
+    let b = FilesKey(root: .session("s0"), id: id("b.txt"))
+    workbench.document(b).buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "draft ")
+    workbench.close(.file(b.root, fileID: b.id))
+    await workbench.resolveClose(.discard)
+    let bOnDisk = await disk.text("b.txt")
+    try check(!workbench.state.contains(.file(b.root, fileID: b.id)) && workbench.dirtyDocuments.isEmpty && bOnDisk == "beta\n",
+              "Don't Save wrote or kept the text")
+
+    // Save All (the quit question's): every dirty document, in tab order.
+    workspace.showFile(sessionID: "s0", path: Array("b.txt".utf8)); try await idle(coordinator.queue)
+    workspace.showFile(projectID: "p", path: Array("c.txt".utf8)); try await idle(coordinator.queue)
+    let c = FilesKey(root: .project("p"), id: id("c.txt"))
+    workbench.document(b).buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "B ")
+    workbench.document(c).buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "C ")
+    try check(workbench.dirtyDocuments == [b, c], "two dirty documents: \(workbench.dirtyDocuments)")
+    await disk.setRefusal(.agentWorking)
+    let refusedAll = await workbench.saveAll()
+    try check(!refusedAll && workbench.dirtyDocuments == [b, c], "Save All claimed success when refused")
+    try check(workbench.document(b).saveState == .failed(FileWriteText.refusal(.agentWorking, detail: nil)), "the refusal's sentence")
+    await disk.setRefusal(nil)
+    workbench.document(b).dismissFailure()
+    let savedAll = await workbench.saveAll()
+    let bText = await disk.text("b.txt"), cText = await disk.text("c.txt")
+    try check(savedAll && workbench.dirtyDocuments.isEmpty && bText == "B beta\n" && cText == "C gamma\n", "Save All didn't save both")
+
+    // A removed task keeps a dirty document as a deleted, read-only tab; clean ones go.
+    workbench.document(b).buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "keep ")
+    workspace.showFile(sessionID: "s0", path: Array("a.txt".utf8)); try await idle(coordinator.queue)
+    workspace.update(projectIDs: ["p"], sessions: [sessions[1]]); coordinator.update(projectIDs: ["p"], sessions: [sessions[1]])
+    try await idle(coordinator.queue)
+    let kept = workbench.existingDocument(b)
+    try check(workbench.state.contains(.file(b.root, fileID: b.id)) && kept?.detached == true && kept?.buffer?.string == "keep B beta\n",
+              "a removed task's unsaved text was dropped")
+    try check(!workbench.state.contains(.file(a.root, fileID: a.id)) && workbench.existingDocument(a) == nil, "a removed task's clean tab stayed")
+    try check(kept?.canEdit == false && kept?.canSave == false, "a deleted tab can still be edited or saved")
+    workbench.activate(.file(b.root, fileID: b.id))
+    try check(workbench.activeFile == nil, "a deleted tab is still read")
+    workbench.close(.file(b.root, fileID: b.id))
+    try check(workbench.pendingClose == b, "closing a deleted tab with unsaved text didn't ask")
+    await workbench.resolveClose(.discard)
+    try check(!workbench.state.contains(.file(b.root, fileID: b.id)) && workbench.dirtyDocuments.isEmpty, "the deleted tab didn't close")
+
+    // At 20 tabs a dirty one is never the one closed; Close Others keeps dirty tabs.
+    let dirtyKey = FilesKey(root: .project("p"), id: id("c.txt"))
+    workbench.activate(.file(dirtyKey.root, fileID: dirtyKey.id))
+    workbench.document(dirtyKey).buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "x")
+    for index in 0..<WorkbenchState.maximumFiles { workbench.open(.file(.project("p"), fileID: id("f\(index).txt"))) }
+    try check(workbench.state.contains(.file(dirtyKey.root, fileID: dirtyKey.id)) && workbench.state.files.count == WorkbenchState.maximumFiles,
+              "the tab limit closed a dirty document")
+    // (f0, the least recent clean one, made room for f19.)
+    try check(!workbench.state.contains(.file(.project("p"), fileID: id("f0.txt"))), "the limit closed another tab than the least recent clean one")
+    workbench.closeOthers(.file(.project("p"), fileID: id("f19.txt")))
+    try check(workbench.state.files == [.file(dirtyKey.root, fileID: dirtyKey.id), .file(.project("p"), fileID: id("f19.txt"))],
+              "Close Others closed a dirty tab: \(workbench.state.files.count)")
+    // Without a runtime that saves, nothing can be saved, and the text stays.
+    workbench.disconnectFiles()
+    try check(!workbench.canSaveAll && workbench.document(dirtyKey).isDirty && workbench.document(dirtyKey).canEdit,
+              "disconnecting lost the text or allowed a save")
+    // A reconnect loads the saved tabs again: a dirty document stays open with its text.
+    let base = URL(fileURLWithPath: try ProcessInfo.processInfo.environment["ATLAS_WORKBENCH_FIXTURE_DIR"].unwrap("no fixture folder"))
+    let fresh = base.appendingPathComponent("editing-reconnect")
+    try FileManager.default.createDirectory(at: fresh, withIntermediateDirectories: true)
+    workspace.configureLayoutStorage(dataDirectory: fresh)
+    try check(workbench.state.contains(.file(dirtyKey.root, fileID: dirtyKey.id)) && workbench.existingDocument(dirtyKey)?.isDirty == true
+              && workbench.existingDocument(dirtyKey)?.buffer?.string.hasPrefix("xC ") == true, "a reconnect closed a dirty document")
+    print("PASS editing in the workbench: polls reach the document and never replace unsaved text; close asks Save/Don't Save/Cancel; Save All saves each or keeps it with its reason; a removed task's unsaved tab stays as deleted; the tab limit and Close Others keep dirty tabs")
+}
+
 @main struct WorkbenchFixture {
     @MainActor static func main() async {
         _ = NSApplication.shared
@@ -875,6 +1048,7 @@ private actor SlowListingLoader: InspectionLoading {
             try detailContentRepository()
             try explorerKeys()
             try await explorerLoad()
+            try await editingWorkbench()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

@@ -123,6 +123,11 @@ struct AtlasWorkspaceActions {
     let closeTab: () -> Void
     let nextTab: () -> Void
     let previousTab: () -> Void
+    /// ED1: ⌘S saves the active document, ⌥⌘S every document with unsaved text.
+    var canSave = false
+    var save: () -> Void = {}
+    var canSaveAll = false
+    var saveAll: () -> Void = {}
     /// ⌘W closes the active file tab; on the map it closes the window, as before.
     var closesTab: Bool { documentsVisible && activeFileTab }
     var switchesTabs: Bool { documentsVisible && hasOtherTabs }
@@ -157,9 +162,11 @@ struct AtlasWorkspaceCommands: Commands {
             }
             .keyboardShortcut("w", modifiers: [.command, .option])
             Divider()
-            // Editing comes later (ED1): present so the shortcuts are known, never enabled.
-            Button("Save") {}.keyboardShortcut("s", modifiers: .command).disabled(true)
-            Button("Save All") {}.keyboardShortcut("s", modifiers: [.command, .option]).disabled(true)
+            // ED1: the active document, and every document with unsaved text.
+            Button("Save") { actions?.save() }.keyboardShortcut("s", modifiers: .command)
+                .disabled(actions?.canSave != true)
+            Button("Save All") { actions?.saveAll() }.keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(actions?.canSaveAll != true)
         }
         // Noon prints nothing: ⌘P is Go to File (WB3), hidden without the runtime's search.
         CommandGroup(replacing: .printItem) {
@@ -286,6 +293,34 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
+        // ED1: unsaved documents first. Noon never saves them by itself; Save All saves
+        // them and quits again once every one is saved (a refusal keeps Noon open, its
+        // reason shown in the document). This is also Sparkle's Install and Relaunch.
+        let workbench = store.workspace.workbench
+        if !workbench.dirtyDocuments.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = FileWriteText.quitTitle(workbench.dirtyDocuments.count)
+            alert.informativeText = FileWriteText.quitDetail
+            alert.addButton(withTitle: FileWriteText.quitSaveAll)
+            alert.addButton(withTitle: "Cancel")
+            let discard = alert.addButton(withTitle: FileWriteText.quitDiscard)
+            discard.hasDestructiveAction = true
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                Task { @MainActor in
+                    if await workbench.saveAll() { sender.terminate(nil) }
+                    else if let unsaved = workbench.dirtyDocuments.first {
+                        // Show one that wasn't saved, with its reason.
+                        workbench.activate(.file(unsaved.root, fileID: unsaved.id))
+                    }
+                }
+                return .terminateCancel
+            case .alertSecondButtonReturn:
+                return .terminateCancel
+            default:
+                break
+            }
+        }
         // A stage, discard or commit runs on its own, often in an ended task: quitting
         // would interrupt its hooks and its outcome would never show (GP2); a fetch, pull,
         // push or switch would stop partway (GP4), except an update already writing files,

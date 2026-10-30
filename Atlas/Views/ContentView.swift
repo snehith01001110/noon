@@ -108,7 +108,12 @@ struct ContentView: View {
             activeFileTab: store.workspace.workbench.active.isFile,
             hasOtherTabs: store.workspace.workbench.state.documents.count > 1,
             closeTab: store.workspace.workbench.closeActive,
-            nextTab: store.workspace.workbench.activateNext, previousTab: store.workspace.workbench.activatePrevious))
+            nextTab: store.workspace.workbench.activateNext, previousTab: store.workspace.workbench.activatePrevious,
+            canSave: paneState.mapVisible(hasSelection: hasDetail) && store.workspace.workbench.canSaveActive,
+            save: store.workspace.workbench.saveActive,
+            canSaveAll: store.workspace.workbench.canSaveAll,
+            saveAll: { Task { await store.workspace.workbench.saveAll() } }))
+        .background(WindowEditedMarker(edited: !store.workspace.workbench.dirtyDocuments.isEmpty))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         // A task started from New Task (More Options…) with the composer's prompt clears it,
         // so Return can't start the same task twice. Read here only in this action, so the

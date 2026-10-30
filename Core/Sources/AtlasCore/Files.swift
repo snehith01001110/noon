@@ -384,6 +384,23 @@ extension RuntimeClient {
     }
 }
 
+/// What the editor (ED1) needs from the runtime: saving a file, and reading it once
+/// outside the polls (to learn whether a save whose reply was lost landed, or for
+/// Reload). `RuntimeClient` provides both; fixtures pass fakes.
+public protocol DocumentFileIO: Sendable {
+    func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?,
+                   timeout: TimeInterval) async throws -> FileWriteResult
+    func readFile(root: FilesRoot, fileID: String) async throws -> FileContent
+}
+
+extension RuntimeClient: DocumentFileIO {
+    /// One `files.read` (on the inspection path, like the polls).
+    public func readFile(root: FilesRoot, fileID: String) async throws -> FileContent {
+        try await request("files.read", params: .object(["root": root.param, "id": .string(fileID)]), timeout: 15)
+            .decode(FileContent.self)
+    }
+}
+
 /// A tint on one line of a viewed file (1-based line numbers): a line the task added,
 /// or one it changed. FV3 derives them from the file's diff.
 public enum LineHighlight: String, Sendable, Equatable {
@@ -587,4 +604,45 @@ public struct EditorLauncher {
     public var primary: EditorOption { candidates().first ?? Self.defaultApp }
 
     public func remember(_ option: EditorOption) { defaults.set(option.id, forKey: Self.preferenceKey) }
+
+    /// The command-line arguments that open `path` at a 1-based `line` in an editor
+    /// (ED1), for the editors whose command-line tool takes one; nil for the others,
+    /// which open the file plainly. VS Code and Cursor `-g path:line`, Zed and Sublime
+    /// Text `path:line`, Xcode (`xed`) `-l line path`.
+    public static func arguments(for bundleID: String, path: String, line: Int) -> [String]? {
+        guard line >= 1 else { return nil }
+        switch bundleID {
+        case "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92": return ["-g", "\(path):\(line)"]
+        case "dev.zed.Zed", "com.sublimetext.4": return ["\(path):\(line)"]
+        case "com.apple.dt.Xcode": return ["-l", String(line), path]
+        default: return nil
+        }
+    }
+
+    /// The editor's command-line tool, inside the application (or Xcode's `xed`), which
+    /// talks to a running copy of the editor; nil for an editor that has none Noon uses.
+    public static func commandLineTool(for bundleID: String, applicationURL: URL) -> URL? {
+        switch bundleID {
+        case "com.microsoft.VSCode": applicationURL.appendingPathComponent("Contents/Resources/app/bin/code")
+        case "com.todesktop.230313mzl4w4u92": applicationURL.appendingPathComponent("Contents/Resources/app/bin/cursor")
+        case "dev.zed.Zed": applicationURL.appendingPathComponent("Contents/MacOS/cli")
+        case "com.sublimetext.4": applicationURL.appendingPathComponent("Contents/SharedSupport/bin/subl")
+        case "com.apple.dt.Xcode": URL(fileURLWithPath: "/usr/bin/xed")
+        default: nil
+        }
+    }
+
+    /// How "Open in" opens a file at a line: the editor's tool with its arguments when
+    /// it has one (and it is executable), else the plain open (at the file's start).
+    public enum Invocation: Equatable, Sendable {
+        case open
+        case command(executable: URL, arguments: [String])
+    }
+    public static func invocation(for option: EditorOption, path: String, line: Int?,
+                                  isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> Invocation {
+        guard let line, let application = option.applicationURL,
+              let arguments = arguments(for: option.id, path: path, line: line),
+              let tool = commandLineTool(for: option.id, applicationURL: application), isExecutable(tool.path) else { return .open }
+        return .command(executable: tool, arguments: arguments)
+    }
 }

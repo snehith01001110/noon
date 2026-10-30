@@ -707,6 +707,379 @@ private extension Optional {
     print("PASS the viewer displays with wrapping on and off, and column 1 is clear of the gutter")
 }
 
+
+// MARK: ED1 — editing
+
+/// A file on a fake runtime: `files.write` checks the expected digest like the runtime
+/// (or refuses, or loses its reply), `files.read` returns what the "disk" holds.
+private actor FakeFileIO: DocumentFileIO {
+    enum Mode: Sendable { case write, refuse(FileWriteResult.Reason, String?), lose(landed: Bool), notSent, busy }
+    private(set) var disk: Data
+    private(set) var mode: Mode = .write
+    private(set) var sent: [(base64: String, expected: String?)] = []
+    private(set) var reads = 0
+    private var clock: Int64 = 100
+    init(_ disk: Data) { self.disk = disk }
+    func setMode(_ mode: Mode) { self.mode = mode }
+    func setDisk(_ data: Data) { disk = data; clock += 1 }
+    func now() -> Int64 { clock }
+    func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?,
+                   timeout: TimeInterval) async throws -> FileWriteResult {
+        sent.append((data.base64EncodedString(), expectedDigest)); clock += 1
+        switch self.mode {
+        case .notSent: throw RuntimeFailure("This file is still being saved. Wait for it to finish.", code: "not_sent")
+        case .busy: throw RuntimeFailure("busy", code: "busy")
+        case .refuse(let reason, let detail):
+            return FileWriteResult(outcome: .refused, reason: reason, detail: detail,
+                                   digest: reason == .changedOnDisk ? TextFileFormat.digest(disk) : nil)
+        case .lose(let landed):
+            if landed { disk = data }
+            throw RuntimeFailure("Saving is taking longer than expected; its outcome is uncertain.", code: "local_timeout")
+        case .write:
+            let current = TextFileFormat.digest(disk)
+            guard expectedDigest == current else {
+                return FileWriteResult(outcome: .refused, reason: .changedOnDisk, digest: current)
+            }
+            disk = data
+            return FileWriteResult(outcome: .written, digest: TextFileFormat.digest(data), stamp: stamp(data), size: Int64(data.count),
+                                   observedAt: clock)
+        }
+    }
+    func readFile(root: FilesRoot, fileID: String) async throws -> FileContent {
+        reads += 1; clock += 1
+        return fileRead(disk, path: "a.txt", observedAt: clock)
+    }
+    private func stamp(_ data: Data) -> FileStamp {
+        FileStamp(dev: 1, ino: 2, size: UInt64(data.count), mtime: [clock, 0], ctime: [clock, 0], mode: 0o644)
+    }
+}
+
+/// A `files.read` reply for these bytes (whole, so with a digest).
+private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -> FileContent {
+    FileContent(id: id(path), path: path, size: Int64(data.count), kind: .text, observedAt: observedAt,
+                content: String(decoding: data, as: UTF8.self), digest: TextFileFormat.digest(data))
+}
+
+/// A document shown in an editor view as the app shows it.
+@MainActor private final class EditorHarness {
+    let model: DocumentModel
+    let scroll = FileTextScrollView()
+    let host: NSWindow
+    init(_ read: FileContent, writable: Bool = true) {
+        model = DocumentModel(key: FilesKey(root: .session("s"), id: read.id))
+        model.setWritesAvailable(writable)
+        model.load(read)
+        host = window(scroll, width: 600, height: 400)
+        update()
+        layOut(scroll)
+    }
+    /// What `FileTextEditor.updateNSView` does on each SwiftUI update.
+    func update() {
+        guard let buffer = model.buffer else { return }
+        scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: false, position: .zero,
+                      selection: model.selection, onScroll: { _ in }, onSelection: { [weak model] in model?.selection = $0 })
+    }
+    func type(_ text: String, at location: Int? = nil) {
+        let range = location.map { NSRange(location: $0, length: 0) } ?? scroll.textView.selectedRange()
+        scroll.textView.insertText(text, replacementRange: range)
+    }
+    var text: String { scroll.textView.string }
+    func close() { scroll.detach(); host.close() }
+}
+
+/// Typing marks the document dirty and every poll leaves the text alone: an identical
+/// one does nothing, a different one sets Changed on disk. A clean one follows the file
+/// (undo cleared, selection and scroll kept). Marked text is never replaced.
+@MainActor private func editingPolls() throws {
+    let lines = (1...200).map { "line \($0)" }.joined(separator: "\n") + "\n"
+    let original = fileRead(Data(lines.utf8), observedAt: 1)
+    let editor = EditorHarness(original)
+    defer { editor.close() }
+    let model = editor.model
+    try check(model.canEdit && editor.scroll.textView.isEditable && editor.scroll.textView.allowsUndo, "a whole text file with a digest isn't editable")
+    try check(!editor.scroll.textView.isAutomaticQuoteSubstitutionEnabled && !editor.scroll.textView.isAutomaticDashSubstitutionEnabled
+              && !editor.scroll.textView.isContinuousSpellCheckingEnabled && !editor.scroll.textView.isAutomaticTextReplacementEnabled,
+              "substitutions or spelling are on in the editor")
+    let rebuilds = editor.scroll.rebuildCount
+    editor.type("X", at: 0)
+    try check(model.isDirty && editor.text.hasPrefix("Xline 1"), "typing didn't mark the document dirty")
+    try check(editor.scroll.rebuildCount == rebuilds, "typing rebuilt the text")
+    try check(editor.scroll.textView.lineStarts == LineStartIndex(editor.text).starts, "the line index didn't follow the edit")
+    // Tab types a tab.
+    editor.scroll.textView.setSelectedRange(NSRange(location: 1, length: 0))
+    editor.scroll.textView.insertTab(nil)
+    try check(editor.text.hasPrefix("X\tline 1"), "Tab didn't insert a tab: \(editor.text.prefix(10).debugDescription)")
+    // An identical poll: nothing.
+    model.receive(fileRead(Data(lines.utf8), observedAt: 2))
+    editor.update()
+    try check(model.isDirty && model.conflict == nil && editor.text.hasPrefix("X\tline 1") && editor.scroll.rebuildCount == rebuilds,
+              "an identical poll touched the unsaved text")
+    // Another file on disk while dirty: Changed on disk, the text kept.
+    let other = Data("someone else\n".utf8)
+    model.receive(fileRead(other, observedAt: 3))
+    editor.update()
+    try check(model.conflict == DocumentModel.DiskConflict(digest: TextFileFormat.digest(other), fromSave: false),
+              "a different poll while dirty didn't set Changed on disk")
+    try check(editor.text.hasPrefix("X\tline 1") && model.isDirty && editor.scroll.rebuildCount == rebuilds, "a poll replaced unsaved text")
+    // Keep Mine hides it; the file going back to what was read clears it.
+    model.keepMine()
+    try check(model.conflictHidden, "Keep Mine didn't hide the banner")
+    model.receive(fileRead(Data(lines.utf8), observedAt: 4))
+    try check(model.conflict == nil, "the file back as read kept Changed on disk")
+
+    // Marked text (an input method composing) is part of the storage: dirty, never replaced.
+    let clean = EditorHarness(fileRead(Data(lines.utf8), observedAt: 1))
+    defer { clean.close() }
+    clean.scroll.textView.setSelectedRange(NSRange(location: 0, length: 0))
+    clean.scroll.textView.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    try check(clean.scroll.textView.hasMarkedText() && clean.model.isDirty, "marked text didn't count as an edit")
+    let composing = clean.text
+    clean.model.receive(fileRead(Data("changed\n".utf8), observedAt: 2))
+    clean.update()
+    try check(clean.text == composing && clean.scroll.textView.hasMarkedText() && clean.model.conflict != nil,
+              "a poll replaced text under an input method's composition")
+    clean.scroll.textView.unmarkText()
+
+    // Clean: a different poll replaces the text, clears undo, keeps the selection and scroll.
+    let follower = EditorHarness(fileRead(Data(lines.utf8), observedAt: 1))
+    defer { follower.close() }
+    follower.type("Y", at: 0)
+    follower.scroll.textView.undoManager?.undo()
+    try check(follower.text == lines, "undo didn't restore the text")
+    // Undone to the read's text is still an edit (Noon doesn't compare per keystroke); a
+    // save of identical bytes is what cleans it, so load a fresh read.
+    follower.model.load(fileRead(Data(lines.utf8), observedAt: 2))
+    follower.update()
+    try check(!follower.model.isDirty && follower.scroll.textView.undoManager?.canUndo == false, "a load left undo history")
+    follower.type("Z", at: 0)
+    try check(follower.scroll.textView.undoManager?.canUndo == true, "typing registered no undo")
+    try check(follower.model.isDirty, "typing didn't dirty")
+    // Save it (identical bytes otherwise) so it's clean with undo history, then scroll and select.
+    follower.model.load(fileRead(Data(lines.utf8), observedAt: 3))
+    follower.update(); layOut(follower.scroll)
+    follower.type("W", at: 0)
+    follower.scroll.textView.undoManager?.undo()
+    try check(follower.model.isDirty, "undo after an edit isn't dirty")
+    follower.model.load(fileRead(Data(lines.utf8), observedAt: 4))
+    follower.update(); layOut(follower.scroll)
+    let location = (lines as NSString).range(of: "line 150").location
+    follower.scroll.textView.setSelectedRange(NSRange(location: location, length: 4))
+    follower.scroll.textView.scrollRangeToVisible(NSRange(location: location, length: 4))
+    layOut(follower.scroll)
+    let scrolled = follower.scroll.contentView.bounds.origin.y
+    try check(scrolled > 100, "the fixture didn't scroll (\(scrolled))")
+    let before = follower.scroll.rebuildCount
+    let edited = lines.replacingOccurrences(of: "line 3\n", with: "line three\n")
+    follower.model.receive(fileRead(Data(edited.utf8), observedAt: 5))
+    follower.update(); layOut(follower.scroll)
+    try check(follower.text == edited && follower.scroll.rebuildCount == before + 1, "a clean document didn't follow the file")
+    try check(follower.scroll.textView.undoManager?.canUndo == false, "replacing a clean document kept undo history")
+    try check(follower.scroll.textView.selectedRange().location == location && follower.model.selection.location == location,
+              "the selection moved on reload (\(follower.scroll.textView.selectedRange()) vs \(location))")
+    try check(abs(follower.scroll.contentView.bounds.origin.y - scrolled) < 1, "the scroll moved on reload (\(follower.scroll.contentView.bounds.origin.y) vs \(scrolled))")
+    // A selection past the new end is clamped.
+    follower.scroll.textView.setSelectedRange(NSRange(location: (edited as NSString).length - 2, length: 1))
+    follower.model.receive(fileRead(Data("short\n".utf8), observedAt: 6))
+    follower.update(); layOut(follower.scroll)
+    try check(follower.text == "short\n" && NSMaxRange(follower.scroll.textView.selectedRange()) <= 6, "the selection wasn't clamped")
+    print("PASS typing marks dirty, polls never replace unsaved or composing text (Changed on disk instead), a clean document follows the file with undo cleared and selection and scroll kept")
+}
+
+/// What can be edited: whole text with a digest when the runtime saves; not lossy,
+/// truncated, binary or image files, not without `files_write_v1`, and never Changes'
+/// File mode.
+@MainActor private func editingKinds() throws {
+    let whole = fileRead(Data("x\n".utf8), observedAt: 1)
+    let lossy = FileContent(id: id("a.txt"), path: "a.txt", size: 3, kind: .text, lossy: true, observedAt: 1, content: "x�\n")
+    let truncated = FileContent(id: id("a.txt"), path: "a.txt", size: 3_000_000, kind: .text, truncated: true, observedAt: 1, content: "x\n")
+    let binary = FileContent(id: id("a.txt"), path: "a.txt", size: 3, kind: .binary, observedAt: 1)
+    let image = FileContent(id: id("a.txt"), path: "a.txt", size: 3, kind: .image, observedAt: 1, base64: "AAAA", digest: String(repeating: "a", count: 64))
+    for (read, editable, writable) in [(whole, true, true), (whole, false, false), (lossy, false, true), (truncated, false, true),
+                                       (binary, false, true), (image, false, true)] {
+        let model = DocumentModel(key: FilesKey(root: .session("s"), id: read.id))
+        model.setWritesAvailable(writable)
+        model.load(read)
+        try check(model.canEdit == editable, "\(read.kind) lossy \(read.lossy) truncated \(read.truncated) writable \(writable): canEdit \(model.canEdit)")
+        if let buffer = model.buffer {
+            let scroll = FileTextScrollView()
+            scroll.attach(document: buffer, editable: model.canEdit, fontSize: 12, wraps: false, position: .zero, selection: model.selection,
+                          onScroll: { _ in }, onSelection: { _ in })
+            try check(scroll.textView.isEditable == editable, "the text view's editability doesn't follow the model")
+            scroll.detach()
+        } else {
+            try check(read.kind != .text, "a text read made no buffer")
+        }
+    }
+    // Changes' File mode stays a preview.
+    let host = NSHostingView(rootView: ChangesFilePreview(content: whole, error: nil, highlights: [1: .added], diffTruncated: false, fontSize: 12,
+                                                          wraps: false, position: .zero, onScroll: { _ in }, openTitle: "Open", open: {})
+        .frame(width: 400, height: 300))
+    let shown = window(host, width: 400, height: 300)
+    defer { shown.close() }
+    settle(host)
+    let preview = try find(FileTextView.self, in: host).unwrap("no preview text view")
+    try check(!preview.isEditable && !preview.allowsUndo, "Changes' File mode is editable")
+    print("PASS only whole text files with a digest are editable, and only when the runtime saves; Changes' File mode stays read-only")
+}
+
+/// Save sends the digest it read and the exact bytes (BOM and CRLF kept), and a written
+/// reply cleans the document without rebuilding the text. Refusals read as sentences;
+/// changed on disk offers Reload and Overwrite; a lost reply is checked by reading.
+@MainActor private func editingSaves() async throws {
+    let bytes = Data([0xEF, 0xBB, 0xBF]) + Data("first\r\nsecond\r\n".utf8)
+    let io = FakeFileIO(bytes)
+    let editor = EditorHarness(fileRead(bytes, observedAt: 1))
+    defer { editor.close() }
+    let model = editor.model
+    try check(!editor.text.hasPrefix("\u{FEFF}") && editor.text == "first\r\nsecond\r\n", "the BOM is shown, or the CRLFs changed")
+    // Return types the file's own CRLF.
+    let afterFirst = ("first\r\n" as NSString).length
+    editor.scroll.textView.setSelectedRange(NSRange(location: afterFirst, length: 0))
+    editor.type("new")
+    editor.scroll.textView.insertNewline(nil)
+    try check(editor.text == "first\r\nnew\r\nsecond\r\n", "Return didn't type CRLF: \(editor.text.debugDescription)")
+    let rebuilds = editor.scroll.rebuildCount
+    let selection = editor.scroll.textView.selectedRange()
+    let firstSave = await model.save(using: io)
+    try check(firstSave, "the save failed: \(model.saveState)")
+    let expected = Data([0xEF, 0xBB, 0xBF]) + Data("first\r\nnew\r\nsecond\r\n".utf8)
+    let sent = await io.sent
+    try check(sent.count == 1 && sent[0].base64 == expected.base64EncodedString() && sent[0].expected == TextFileFormat.digest(bytes),
+              "the save didn't send the read's digest and the exact bytes (BOM, CRLF)")
+    editor.update()
+    try check(!model.isDirty && model.saveState == .idle && model.diskDigest == TextFileFormat.digest(expected),
+              "a written save didn't clean the document")
+    try check(editor.scroll.rebuildCount == rebuilds && editor.scroll.textView.selectedRange() == selection
+              && editor.text == "first\r\nnew\r\nsecond\r\n", "a written save rebuilt the text or moved the selection")
+    try check(editor.scroll.textView.undoManager?.canUndo == true, "saving cleared undo")
+    // The poll that follows (our own bytes) is no conflict; neither is an older one.
+    model.receive(fileRead(expected, observedAt: await io.now()))
+    model.receive(fileRead(bytes, observedAt: 50))
+    editor.update()
+    try check(!model.isDirty && model.conflict == nil && editor.scroll.rebuildCount == rebuilds && editor.text.contains("new"),
+              "the save's own result, or an older read, showed as changed on disk")
+
+    // Changed on disk at save: Overwrite resends with the digest it was refused with.
+    editor.type("!", at: 0)
+    let external = Data("theirs\n".utf8)
+    await io.setDisk(external)
+    let overChanged = await model.save(using: io)
+    try check(!overChanged, "a save over a changed file succeeded")
+    try check(model.conflict == DocumentModel.DiskConflict(digest: TextFileFormat.digest(external), fromSave: true) && model.isDirty
+              && editor.text.hasPrefix("!first"), "changed_on_disk didn't offer Overwrite with the current digest")
+    let overwrote = await model.save(using: io, overwrite: true)
+    try check(overwrote, "Overwrite failed")
+    let overwrite = await io.sent.last
+    let diskAfterOverwrite = await io.disk
+    try check(overwrite?.expected == TextFileFormat.digest(external) && !model.isDirty && model.conflict == nil
+              && diskAfterOverwrite == Data([0xEF, 0xBB, 0xBF]) + Data("!first\r\nnew\r\nsecond\r\n".utf8), "Overwrite didn't send the current digest")
+    // Reload while dirty (after the confirmation): the disk's text, undo cleared.
+    editor.type("?", at: 0)
+    await io.setDisk(Data("reloaded\n".utf8))
+    let reloaded = await model.reload(using: io)
+    try check(reloaded, "Reload failed")
+    editor.update()
+    try check(editor.text == "reloaded\n" && !model.isDirty && editor.scroll.textView.undoManager?.canUndo == false, "Reload didn't replace the text")
+
+    // Refusals: a sentence, the text kept and dirty, nothing read back.
+    let readsAtRefusals = await io.reads
+    for (reason, sentence) in [(FileWriteResult.Reason.agentWorking, "The agent is working; wait until it stops, or stop the task."),
+                               (.readOnly, FileWriteText.refusal(.readOnly, detail: "locked")), (.caseConflict, FileWriteText.refusal(.caseConflict, detail: nil))] {
+        editor.type("r", at: 0)
+        await io.setMode(.refuse(reason, reason == .readOnly ? "locked" : nil))
+        let refused = await model.save(using: io)
+        try check(!refused, "a refused save succeeded")
+        try check(model.saveState == .failed(sentence) && model.isDirty && editor.text.hasPrefix("r"), "\(reason) read as \(model.saveState)")
+        model.dismissFailure()
+    }
+    await io.setMode(.busy)
+    let busy = await model.save(using: io)
+    try check(!busy && model.saveState == .failed(FileWriteText.busy), "busy read as \(model.saveState)")
+    await io.setMode(.notSent)
+    let notSent = await model.save(using: io)
+    try check(!notSent, "a save not sent succeeded")
+    if case .failed = model.saveState {} else { throw FixtureFailure(message: "not_sent read as \(model.saveState)") }
+    let readsBefore = await io.reads
+    try check(readsBefore == readsAtRefusals, "a refusal or a save not sent was re-read")
+
+    // A lost reply: read the file; the save landed → clean.
+    await io.setMode(.lose(landed: true))
+    let landed = await model.save(using: io)
+    try check(landed, "a save whose reply was lost but which landed wasn't confirmed: \(model.saveState)")
+    let readsAfter = await io.reads
+    try check(!model.isDirty && model.saveState == .idle && readsAfter == readsBefore + 1, "the lost reply wasn't checked by one read")
+    // It didn't land → uncertain, kept dirty; a later poll that finds it adopts it.
+    editor.type("u", at: 0)
+    await io.setMode(.lose(landed: false))
+    let unconfirmed = await model.save(using: io)
+    try check(!unconfirmed && model.saveState == .uncertain && model.isDirty, "an unconfirmed save didn't say so: \(model.saveState)")
+    let wanted = model.format.bytes(of: editor.text)
+    model.receive(fileRead(await io.disk, observedAt: await io.now() + 1))
+    try check(model.saveState == .uncertain && model.conflict == nil, "the unchanged file was taken as a change on disk")
+    await io.setMode(.write)
+    await io.setDisk(wanted)
+    model.receive(fileRead(wanted, observedAt: await io.now() + 1))
+    editor.update()
+    try check(!model.isDirty && model.saveState == .idle && model.conflict == nil && editor.text.hasPrefix("u"),
+              "a poll finding the unconfirmed save's text didn't adopt it")
+    // A lost save that lands after the check: the next save is refused changed_on_disk
+    // with that save's digest; it is the user's own, so it's taken as saved and the
+    // newer text saved over it — never "Changed on disk".
+    editor.type("l", at: 0)
+    await io.setMode(.lose(landed: false))
+    let lost = await model.save(using: io)
+    try check(!lost && model.saveState == .uncertain, "the lost save wasn't uncertain")
+    await io.setDisk(model.format.bytes(of: editor.text))
+    editor.type("m", at: 0)
+    await io.setMode(.write)
+    let after = await model.save(using: io)
+    let finalDisk = await io.disk
+    try check(after && !model.isDirty && model.conflict == nil && finalDisk == model.format.bytes(of: editor.text),
+              "an earlier save that landed late showed as changed on disk: \(model.saveState) \(String(describing: model.conflict))")
+    // Typing while a save runs keeps the document dirty after it.
+    editor.type("t", at: 0)
+    let saving = Task { await model.save(using: io) }
+    while model.saveState != .saving { await Task.yield() }
+    editor.type("u", at: 0)
+    _ = await saving.value
+    try check(model.isDirty && model.saveState == .idle, "text typed during a save was taken as saved")
+    // Nothing saves without a runtime that writes.
+    model.setWritesAvailable(false)
+    let withoutWrites = await model.save(using: io)
+    try check(!model.canSave && !withoutWrites, "a save without files_write_v1")
+    print("PASS Save sends the read's digest and exact bytes (BOM, CRLF; Return types CRLF), cleans without a rebuild; changed_on_disk offers Reload/Overwrite; refusals are sentences; a lost reply is checked by a read")
+}
+
+/// Typing in a 2 MiB file stays cheap: the line index updates around the edit, the text
+/// isn't rebuilt, and a keystroke with its redraw is far under a frame (unoptimised).
+@MainActor private func editingCost() throws {
+    let line = "let value = compute(input, factor) // comment\n"
+    let text = String(repeating: line, count: (2 * 1024 * 1024 - 1024) / line.utf8.count)
+    let editor = EditorHarness(fileRead(Data(text.utf8), observedAt: 1))
+    defer { editor.close() }
+    editor.host.display()
+    let middle = (text as NSString).length / 2
+    editor.scroll.textView.setSelectedRange(NSRange(location: middle, length: 0))
+    editor.scroll.textView.scrollRangeToVisible(NSRange(location: middle, length: 0))
+    editor.host.display()
+    let rebuilds = editor.scroll.rebuildCount
+    let clock = ContinuousClock()
+    var worst: Duration = .zero, total: Duration = .zero
+    let keys = 60
+    for step in 0..<keys {
+        let elapsed = clock.measure {
+            if step % 15 == 14 { editor.scroll.textView.insertNewline(nil) } else { editor.type("x") }
+            editor.host.display()
+        }
+        worst = max(worst, elapsed); total += elapsed
+    }
+    let average = total / keys
+    try check(editor.scroll.rebuildCount == rebuilds, "typing rebuilt the text")
+    try check(editor.scroll.textView.lineStarts == LineStartIndex(editor.text).starts, "the line index drifted while typing")
+    try check(average < .milliseconds(16), "a keystroke in a 2 MiB file took \(average) on average (worst \(worst))")
+    print("PASS a keystroke in a 2 MiB file: \(average) on average, worst \(worst), with its redraw; the line index updated around each edit, no rebuild")
+}
+
 @main struct FileViewerFixture {
     @MainActor static func main() async {
         _ = NSApplication.shared
@@ -724,6 +1097,10 @@ private extension Optional {
             try await projectFiles()
             try showFileLinks()
             try await highlightCost()
+            try editingPolls()
+            try editingKinds()
+            try await editingSaves()
+            try editingCost()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

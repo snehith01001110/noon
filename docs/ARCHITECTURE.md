@@ -156,7 +156,7 @@ hooks (`--no-verify` is optional). One merge worker runs at a time under the
 operation lock. It journals `requested` and then `merging` before writing to
 Git, and recovery after a restart checks the journaled repository identity.
 
-## Files and Git
+## Files, editing and Git
 
 `files.list` and `files.read` (FV1) read a task's workspace or the project
 checkout on the inspection lane, read-only: ids are the raw path bytes in
@@ -206,6 +206,35 @@ pressed, a search 150 ms after the last keystroke; one of each in flight (a
 newer search waits and the older reply is dropped), selected priority, never
 into the inspection queue's last 16 places, and nothing is sent once the
 inspector leaves the system or the panel closes.
+
+Documents are editable (ED1). Each open file has a `DocumentModel` (owned by
+`WorkbenchModel`, not published through it, so typing redraws only its
+document) holding a `TextBuffer`: the `NSTextStorage` the text view lays out,
+its undo manager and a `LineStartIndex` updated from each storage edit (only
+the edited range is rescanned; later starts shift), so a tab switch keeps the
+text, undo and position and a keystroke in a 2 MiB file costs no rebuild. The
+buffer is the source of truth while editing; the model keeps the digest and
+stamp of what the file was when read or saved, a dirty flag (an edit counter
+against the count at the last load or save) and the file's format
+(`TextFileFormat`: a UTF-8 byte order mark is shown stripped and written
+back, line endings are never changed, Return types the file's own). The
+coordinator's 3 s read of the active document goes to the model:
+`DocumentSync.decide` keeps an unchanged file, replaces a clean buffer
+(position and selection kept, undo cleared), and only marks a dirty one
+Changed on disk; reads observed before the last load or save are dropped.
+Save sends `files.write` with the read's digest (Overwrite, explicit, with the
+digest a refusal or poll reported); `not_sent` and `busy` mean nothing was
+written, any other failure or an unknown reply reads the file back and
+compares its digest with the bytes sent, and saves not yet confirmed are
+remembered so a later read or a `changed_on_disk` refusal carrying one of
+their digests is taken as the user's own save, never as a change on disk.
+Only Save, Save All, Overwrite and a confirmed close or quit write; a tab
+with unsaved text asks before closing, is never closed by the 20-tab limit or
+Close Others, survives a reconnect, and stays as a read-only "(deleted)" tab
+when its task or project is removed; `applicationShouldTerminate` asks about
+unsaved documents before the Git-write and running-task questions. Changes'
+File mode stays a read-only preview. Open in passes the cursor's line to
+editors with a command-line tool (`EditorLauncher.invocation`).
 
 `session.git.stage`, `.discard` and `.commit` (GP1) and
 `project.repository.operate` (GP3: fetch, pull, push, switch) write as the

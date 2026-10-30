@@ -300,6 +300,70 @@ public enum FilesText {
     }
 }
 
+/// Editing and saving a document (ED1, `files.write`): why a save was refused, what
+/// "Changed on disk" means, and the close and quit questions.
+public enum FileWriteText {
+    public static let saving = "Saving…"
+    public static let checking = "Checking whether the save landed…"
+    public static let busy = "This file is still being saved, or a Git change is running in this workspace. Save again in a moment."
+    public static let tooLarge = "Noon saves files up to 2 MiB. Open it in another editor to save it."
+    public static let unavailable = "This copy of Noon’s task service can’t save files. Reinstall Noon from the download."
+    /// A save whose reply never came, and a read afterwards that doesn't show the text.
+    public static let uncertain = "Noon couldn’t confirm the save: the file on disk doesn’t hold your text yet. Your text is kept here; Check Again, or save again."
+    public static let finishTyping = "Finish typing (the input method is still composing), then save."
+    // Changed on disk.
+    public static let changedOnDiskTitle = "Changed on disk"
+    /// A poll found another version while the buffer had unsaved text.
+    public static let changedOnDisk = "The file changed on disk since Noon read it. Your text isn’t saved; Reload shows the file as it is now, or keep yours and save to choose."
+    /// A save was refused because the file changed.
+    public static let changedOnDiskSave = "Not saved: the file changed on disk since Noon read it. Reload shows the file as it is now; Overwrite replaces it with your text."
+    public static let deletedOnDisk = "Not saved: the file was deleted or replaced on disk. Overwrite saves your text as the file again."
+    public static let reloadTitle = "Discard your changes and reload?"
+    public static let reloadDetail = "Your unsaved text is replaced by the file as it is on disk. This can’t be undone."
+    // Read-only documents.
+    public static let readOnlyTruncated = "Read-only: Noon edits files up to 2 MiB."
+    public static let readOnlyLossy = "Read-only: some bytes aren’t valid UTF-8, and saving would change them."
+    public static let detached = "This task or project was removed from Noon. Your unsaved text stays here until you close the tab; copy it to keep it."
+    public static let deletedTab = "(deleted)"
+
+    /// The sentence for a refused save.
+    public static func refusal(_ reason: FileWriteResult.Reason?, detail: String?) -> String {
+        switch reason {
+        case .agentWorking: return "The agent is working; wait until it stops, or stop the task."
+        case .merging: return "A merge or workspace operation is running in this project. Save again when it finishes."
+        case .repositoryOperating: return "A pull or branch switch is updating this checkout. Save again when it finishes."
+        case .workspaceUnavailable: return "This task’s workspace was never created or was cleaned up, so there’s nowhere to save."
+        case .readOnly:
+            let base = "Noon can’t save over this file"
+            if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                return "\(base): \(detail.hasSuffix(".") ? String(detail.dropLast()) : detail)."
+            }
+            return "\(base): it is a link, locked, read-only, has other hard links, or is larger than 2 MiB."
+        case .inTheWay: return "A folder in this file’s path is missing, is a link, or isn’t a folder, so Noon didn’t save. Noon never creates folders."
+        case .caseConflict: return "A name in this file’s path is stored on disk in another letter case or Unicode form, so Noon didn’t save, to avoid replacing another file."
+        case .pathInvalid: return "This file’s name can’t be saved to."
+        case .changedOnDisk: return changedOnDiskSave
+        case .unknown, nil:
+            if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                return "Not saved: \(detail.hasSuffix(".") ? detail : detail + ".")"
+            }
+            return "The file wasn’t saved."
+        }
+    }
+
+    /// Closing a tab with unsaved text.
+    public static func closeTitle(_ name: String) -> String { "Save changes to “\(name)”?" }
+    public static let closeDetail = "Your changes are lost if you don’t save them."
+    public static func closeDetachedTitle(_ name: String) -> String { "Close “\(name)” and lose its unsaved text?" }
+    /// Quitting with unsaved documents.
+    public static func quitTitle(_ count: Int) -> String {
+        count == 1 ? "Save changes to the open file before quitting?" : "Save changes to \(count) open files before quitting?"
+    }
+    public static let quitDetail = "Noon never saves edits by itself. Discard Changes quits and loses them."
+    public static let quitSaveAll = "Save All"
+    public static let quitDiscard = "Discard Changes"
+}
+
 /// A map system's files in its inspector (WB3, `project.architecture.files`).
 public enum EntityFilesText {
     public static let loading = "Listing files…"
