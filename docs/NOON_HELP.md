@@ -138,7 +138,8 @@ Workspace Cleanup or when you remove a merged task.
   project or a running task's workspace. ↑ and ↓ move, Return opens the file
   in a tab, ⌘Return (or ⌥Return) shows it in the Explorer, Esc closes.
   Files you opened recently come first, and with nothing typed Go to File
-  lists them. Ignored files aren't searched.
+  lists them. Pressing Return while it is still searching opens the first
+  match once it's found. Ignored files aren't searched.
 - **Open in** opens the file in your editor (VS Code, Cursor, Zed, Xcode and
   others you have installed); Noon remembers your choice. Reveal in Finder
   and Copy Path are beside it. Noon itself never edits files.

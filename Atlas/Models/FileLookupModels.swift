@@ -74,38 +74,52 @@ final class GoToFileModel: ObservableObject {
     var recents: () -> [WorkbenchDocument] = { [] }
     /// The coordinator sends `wanted`.
     var onWant: (() -> Void)?
+    /// Opens (false) or reveals (true) a row: the panel's action, for a Return pressed
+    /// before the search for the query typed was answered.
+    var onChoose: ((GoToFileList.Row, Bool) -> Void)?
+    /// Return (false) or ⌘/⌥Return (true) pressed while the search for the query typed
+    /// was still on its way: its first row is chosen when it arrives. A keystroke, a
+    /// scope change, a failure or closing cancels it.
+    @Published private(set) var pendingChoice: Bool?
 
     var isSearching: Bool { wanted != nil || debounceTask != nil }
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
+    /// The rows answer the query typed (or show recents, for no query).
+    var isCurrent: Bool { trimmedQuery.isEmpty || (answered?.root == root && answered?.query == trimmedQuery) }
+    /// The rows come from an older query's reply (shown dimmed until the new one arrives).
+    var rowsAreStale: Bool { !isCurrent }
     /// The rows shown: the reply's matches for the query typed, or recent documents.
+    /// While a newer query is on its way, the older reply's rows that still match it.
     var rows: [GoToFileList.Row] {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        let matches = trimmed.isEmpty || answered?.root != root ? [] : result?.matches ?? []
+        let trimmed = trimmedQuery
+        var matches = trimmed.isEmpty || answered?.root != root ? [] : result?.matches ?? []
+        if !isCurrent { matches = matches.filter { GoToFileList.stillMatches(query: trimmed, path: $0.path) } }
         return GoToFileList.rows(query: trimmed, root: root, matches: matches, recents: recents())
     }
 
     func open(root: FilesRoot?) {
-        isOpen = true; self.root = root; query = ""; result = nil; answered = nil; error = nil; wanted = nil
+        isOpen = true; self.root = root; query = ""; result = nil; answered = nil; error = nil; wanted = nil; pendingChoice = nil
         selectedID = rows.first?.id
     }
     /// The panel closed: nothing more is sent, a reply in flight is dropped.
     func close() {
-        isOpen = false; debounceTask?.cancel(); debounceTask = nil; wanted = nil
+        isOpen = false; debounceTask?.cancel(); debounceTask = nil; wanted = nil; pendingChoice = nil
         onWant?()
     }
     func setRoot(_ root: FilesRoot) {
         guard root != self.root else { return }
-        self.root = root; result = nil; answered = nil; error = nil
+        self.root = root; result = nil; answered = nil; error = nil; pendingChoice = nil
         search(after: .zero)
     }
     func setQuery(_ text: String) {
         guard text != query else { return }
-        query = text
+        query = text; pendingChoice = nil
         search(after: Self.debounce)
     }
     /// Removed roots: the panel's scope goes with its task or project.
     func retain(_ isKnown: (FilesRoot) -> Bool) {
         if let root, !isKnown(root) {
-            self.root = nil; result = nil; answered = nil; wanted = nil; debounceTask?.cancel(); debounceTask = nil
+            self.root = nil; result = nil; answered = nil; wanted = nil; debounceTask?.cancel(); debounceTask = nil; pendingChoice = nil
             onWant?()
         }
     }
@@ -135,12 +149,16 @@ final class GoToFileModel: ObservableObject {
         guard request == wanted else { return false }
         wanted = nil; answered = request; result = value; error = nil
         if !rows.contains(where: { $0.id == selectedID }) { selectedID = rows.first?.id }
+        if let reveal = pendingChoice, isCurrent {
+            pendingChoice = nil
+            if let row = rows.first { selectedID = row.id; onChoose?(row, reveal) }
+        }
         return true
     }
     @discardableResult
     func fail(_ failure: any Error, for request: FileFindRequest) -> Bool {
         guard request == wanted else { return false }
-        wanted = nil; answered = request; result = nil
+        wanted = nil; answered = request; result = nil; pendingChoice = nil
         error = GoToFileText.failed((failure as? RuntimeFailure)?.message ?? failure.localizedDescription)
         selectedID = rows.first?.id
         return true
@@ -149,6 +167,16 @@ final class GoToFileModel: ObservableObject {
     func move(_ offset: Int) { selectedID = GoToFileList.move(selectedID, by: offset, in: rows) }
     /// The row Return acts on: the selected one, else the first.
     var chosen: GoToFileList.Row? { let rows = rows; return rows.first { $0.id == selectedID } ?? rows.first }
+    /// Return (⌘/⌥Return reveals): the chosen row when the rows answer the query typed;
+    /// otherwise the first row of the reply on its way, when it arrives (never a row
+    /// of an older query's reply).
+    func choose(reveal: Bool) {
+        if isCurrent {
+            if let row = chosen { onChoose?(row, reveal) }
+        } else if root != nil {
+            pendingChoice = reveal
+        }
+    }
 
     /// Opens a row in a document tab (Return, a click) or reveals it in the Explorer
     /// (⌘Return, ⌥Return).

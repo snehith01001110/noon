@@ -333,6 +333,8 @@ public enum EntityFilesText {
 public enum GoToFileText {
     public static let placeholder = "Search files by name"
     public static let searching = "Searching…"
+    /// Return pressed before the search for the query typed was answered.
+    public static let choosing = "Searching… the first match opens when it’s found."
     public static let recent = "Recently opened"
     public static let noRecents = "Type part of a file’s name or path."
     public static let hint = "Return opens · ⌘Return reveals in the Explorer · Esc closes"

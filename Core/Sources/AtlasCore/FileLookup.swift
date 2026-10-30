@@ -199,6 +199,19 @@ public enum GoToFileList {
         return (recent + rest).prefix(limit).map { Row(root: root, fileID: $0.id, path: $0.path, recent: order[$0.id] != nil) }
     }
 
+    /// Whether `path` still holds `query` as the runtime matches it (WB0: a subsequence of
+    /// its bytes, ASCII case ignored, spaces in the query skipped). An older reply's
+    /// rows are narrowed to these while the search for the newer query runs.
+    public static func stillMatches(query: String, path: String) -> Bool {
+        let wanted = query.utf8.filter { !($0 == 0x20 || (0x09...0x0D).contains($0)) }.map(lower)
+        var index = wanted.startIndex
+        for byte in path.utf8 where index < wanted.endIndex {
+            if lower(byte) == wanted[index] { index += 1 }
+        }
+        return index == wanted.endIndex
+    }
+    private static func lower(_ byte: UInt8) -> UInt8 { (0x41...0x5A).contains(byte) ? byte + 32 : byte }
+
     /// The row the arrow keys land on: `offset` rows from `selected` (the first row when
     /// none is), kept inside the list.
     public static func move(_ selected: String?, by offset: Int, in rows: [Row]) -> String? {

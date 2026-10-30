@@ -287,6 +287,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     the top switches to another project or a running task. In a large
     repository typing stays smooth (one search at a time) and Changes keep
     updating while it searches.
+  - Type quickly and press Return before the results change: the first
+    match of what you typed opens (never a file from the earlier results);
+    earlier results that no longer match disappear, the rest are dimmed.
   - With an older task service (no `files_find_v1` / `architecture_files_v1`)
     neither Go to File nor Files (N) shows.
 - [ ] **Project Repository (FV3, GP4, WB2):** clicking a project's name in

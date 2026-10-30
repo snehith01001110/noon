@@ -428,6 +428,70 @@ private struct SectionHost: View {
     print("PASS a forced Changes refresh is taken while a page loads; with the queue at its headroom neither a page nor a search is queued, and both follow when there's room")
 }
 
+/// Return before the search for the query typed is answered never opens a row of an
+/// older query's reply: it opens the first row of the new reply when it arrives (also
+/// on the first search); a keystroke, a failure or closing cancels it; meanwhile the
+/// older rows are narrowed to those still matching and marked stale.
+@MainActor private func goToFileReturnWhileSearching() async throws {
+    let harness = Harness(sessions: [])
+    let (loader, coordinator, workspace) = (harness.loader, harness.coordinator, harness.workspace)
+    let model = coordinator.goToFile
+    try await idle(coordinator.queue)
+    var chosen: [(String, Bool)] = []
+    model.onChoose = { row, reveal in chosen.append((row.path, reveal)); GoToFileModel.perform(row, reveal: reveal, workspace: workspace) }
+    model.open(root: .project("p"))
+    // Type, the reply arrives, type more, Return before the new reply: nothing yet.
+    model.setQuery("app")
+    try await until("the app reply") { model.result?.matches.first?.path == "src/app.swift" && model.wanted == nil }
+    await loader.hold("find")
+    model.setQuery("appdelegate")
+    try check(model.rowsAreStale && model.rows.isEmpty, "stale rows that no longer match are shown: \(model.rows.map(\.path))")
+    model.choose(reveal: false)
+    try check(chosen.isEmpty && model.pendingChoice == false, "Return opened \(chosen) from the older reply")
+    try await until("the appdelegate search didn't go out") { await loader.stats().contains { if case .fileFind(let r) = $0 { return r.query == "appdelegate" }; return false } }
+    try check(chosen.isEmpty, "opened before the reply: \(chosen)")
+    await loader.release("find"); try await idle(coordinator.queue)
+    try check(chosen.map(\.0) == ["src/appdelegate.swift"] && chosen[0].1 == false && model.pendingChoice == nil, "on arrival: \(chosen)")
+    try check(workspace.workbench.active == .file(.project("p"), fileID: id("src/appdelegate.swift")), "the tab: \(workspace.workbench.active)")
+    // A narrower query keeps the older rows that still match, dimmed.
+    await loader.hold("find")
+    model.setQuery("appdelegatez")
+    try check(model.rowsAreStale && model.rows.isEmpty, "rows for appdelegatez")
+    model.setQuery("appdelegs")
+    try check(model.rowsAreStale && model.rows.map(\.path) == ["src/appdelegate.swift", "lib/appdelegate/index.ts"],
+              "narrowed stale rows: \(model.rows.map(\.path))")
+    // A keystroke after Return cancels it.
+    model.choose(reveal: true)
+    try check(model.pendingChoice == true, "⌘Return wasn't kept for the reply")
+    model.setQuery("appdele")
+    try check(model.pendingChoice == nil, "a keystroke didn't cancel the pending Return")
+    await loader.release("find"); try await idle(coordinator.queue)
+    try await until("the appdele reply") { model.isCurrent && !model.isSearching }
+    try check(chosen.count == 1, "a cancelled Return opened \(chosen)")
+    // A failure cancels it.
+    await loader.fail("find:zzz", RuntimeFailure("Git inspection timed out"))
+    model.setQuery("zzz"); model.choose(reveal: false)
+    try await until("the failure") { model.error != nil }
+    try check(model.pendingChoice == nil && chosen.count == 1, "a failed search chose \(chosen)")
+    // Return on the first search after opening opens on arrival; ⌘Return reveals.
+    model.close(); model.open(root: .project("p"))
+    model.setQuery("first"); model.choose(reveal: true)
+    try check(chosen.count == 1 && model.pendingChoice == true, "the first search's Return")
+    try await until("the first reply") { chosen.count == 2 }
+    try check(chosen[1] == ("src/first.swift", true) && workspace.explorerReveal?.fileID == id("src/first.swift"), "the first search revealed \(chosen)")
+    // Closing cancels it.
+    model.setQuery("closing"); model.choose(reveal: false); model.close()
+    try await Task.sleep(for: .milliseconds(250)); try await idle(coordinator.queue)
+    try check(chosen.count == 2, "closing didn't cancel the pending Return: \(chosen)")
+    // With rows answering the query typed, Return acts at once on the selected row.
+    model.open(root: .project("p")); model.setQuery("now")
+    try await until("the now reply") { model.isCurrent && !model.isSearching && !model.rows.isEmpty }
+    model.move(1); model.choose(reveal: false)
+    try check(chosen.count == 3 && chosen[2].0 == "lib/now/index.ts", "Return on a current reply: \(chosen)")
+    model.close()
+    print("PASS Return while searching opens the new reply's first row on arrival (also on the first search), never an older reply's; a keystroke, a failure or closing cancels it; older rows narrowed and dimmed")
+}
+
 @main struct EntityFilesFixture {
     @MainActor static func main() async {
         _ = NSApplication.shared
@@ -435,6 +499,7 @@ private struct SectionHost: View {
             try await inspectorFiles()
             try await inspectorLayout()
             try await goToFile()
+            try await goToFileReturnWhileSearching()
             try await goToFileLayout()
             try await headroom()
         } catch {

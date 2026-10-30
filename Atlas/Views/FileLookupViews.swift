@@ -197,10 +197,10 @@ struct GoToFilePanel: View {
                 .onKeyPress(.downArrow) { model.move(1); return .handled }
                 .onKeyPress(.upArrow) { model.move(-1); return .handled }
                 .onKeyPress(keys: [.return], phases: .down) { press in
-                    if let row = model.chosen { choose(row, press.modifiers.contains(.command) || press.modifiers.contains(.option)) }
+                    model.choose(reveal: press.modifiers.contains(.command) || press.modifiers.contains(.option))
                     return .handled
                 }
-                .onSubmit { if let row = model.chosen { choose(row, false) } }
+                .onSubmit { model.choose(reveal: false) }
                 .disabled(model.root == nil && scopes.isEmpty)
             status(rows: rows)
             ScrollViewReader { proxy in
@@ -211,6 +211,8 @@ struct GoToFilePanel: View {
                                 FileLookupRow(name: row.name, folder: row.folder, boldName: true,
                                               detail: row.root == model.root ? nil : title(row.root), selected: row.id == model.selectedID)
                                     .padding(.vertical, 2)
+                                    // An older query's rows, narrowed to the new query, until its reply.
+                                    .opacity(model.rowsAreStale ? 0.55 : 1)
                             }
                             .buttonStyle(.plain).id(row.id).help(row.path)
                             .accessibilityLabel(row.folder.isEmpty ? row.name : "\(row.name), in \(row.folder)")
@@ -224,12 +226,12 @@ struct GoToFilePanel: View {
                 Text(GoToFileText.hint).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 // ⌘Return as a key equivalent too, so it works whatever the field does with Return.
-                Button("Reveal in Explorer") { if let row = model.chosen { choose(row, true) } }
+                Button("Reveal in Explorer") { model.choose(reveal: true) }
                     .keyboardShortcut(.return, modifiers: .command).controlSize(.small).disabled(rows.isEmpty)
             }
         }
         .padding(20).frame(width: 580, height: 460).background(AtlasTheme.background)
-        .onAppear { focused = true }
+        .onAppear { focused = true; model.onChoose = choose }
     }
 
     @ViewBuilder private func status(rows: [GoToFileList.Row]) -> some View {
@@ -239,6 +241,8 @@ struct GoToFilePanel: View {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
             } else if query.isEmpty {
                 Text(rows.isEmpty ? GoToFileText.noRecents : GoToFileText.recent).foregroundStyle(AtlasTheme.muted)
+            } else if model.pendingChoice != nil {
+                Text(GoToFileText.choosing).foregroundStyle(AtlasTheme.muted)
             } else if model.isSearching {
                 Text(GoToFileText.searching).foregroundStyle(AtlasTheme.muted)
             } else if let result = model.result {

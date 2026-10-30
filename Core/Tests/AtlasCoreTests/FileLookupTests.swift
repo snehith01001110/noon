@@ -158,3 +158,11 @@ private func session(_ id: String, state: SessionState = .running, created: Int6
     #expect(GoToFileText.summary(shown: 20, matched: 31, truncated: true, scanned: 250_000) == "20 of 31 matches · searched the first 250000 files")
     #expect(GoToFileText.summary(shown: 1, matched: 1, truncated: false, scanned: 3) == "1 match")
 }
+
+@Test func goToFileNarrowsAnOlderReplyLikeTheRuntime() {
+    #expect(GoToFileList.stillMatches(query: "appdel", path: "Sources/AppDelegate.swift"))
+    #expect(GoToFileList.stillMatches(query: "src app", path: "src/app.js"))
+    #expect(!GoToFileList.stillMatches(query: "appdelegate", path: "src/app.js"))
+    #expect(!GoToFileList.stillMatches(query: "ba", path: "ab"))
+    #expect(GoToFileList.stillMatches(query: "", path: "anything"))
+}
