@@ -1776,7 +1776,7 @@ impl Server {
                 || self.reconciling.values().any(|id| *id == params.id)
                 || self.repository_operating(&session.project_id, false)
             {
-                bail!("A merge, recovery, reconciliation or repository operation is in progress; retry after it finishes");
+                bail!("A merge, recovery, reconciliation or repository operation is already in progress; retry after it finishes");
             }
             let repository =
                 crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
