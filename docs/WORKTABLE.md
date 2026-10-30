@@ -606,6 +606,18 @@ worktree in `~/Developer`, one fresh review, then `main`:
   on "publish", the site's version and checksum, the Homebrew cask (README
   steps), then remove `~/Developer/atlas-rc`.
 
+**The workbench (the user's request, October 30): files, editing, colouring,
+and a map that ends at files.** Plan:
+`~/.claude/plans/i-want-to-make-parsed-locket.md` (design decisions,
+protocol, nine tickets WB0–WB3, ED0–ED1, HL0–HL1, FC1, checks). The user
+decides every release: none is scheduled; 0.1.1 (RC11) stays built and
+waits for "go"/"publish". Tickets, one at a time, each in a temporary
+worktree with one fresh review:
+- Next: **WB0** (runtime `project.architecture.files` and `files.find`),
+  then WB1 (document tabs in the center), WB2 (Explorer; Repository with
+  nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
+  (colouring), FC1 (file cards in a folder).
+
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10
 (`build/RC10`, from `d054465`). RC10: Developer ID, all three executables
