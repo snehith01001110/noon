@@ -410,7 +410,7 @@ struct WorkspaceCanvasView: View {
                                                          related: highlight.map { $0.projectID == block.projectID && $0.highlight.lights(card.nodeID) } ?? false,
                                                          badge: overlays[block.projectID]?.badges[card.nodeID],
                                                          touchColor: (overlays[block.projectID]?.badges[card.nodeID]?.lastTouchBy)
-                                                            .flatMap { store.agent($0) }.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent,
+                                                            .flatMap { store.agent($0) }.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.working,
                                                          enter: { enter(block.projectID, card.entityID) },
                                                          pan: { delta in setViewport(viewport.panned(by: delta)) })
                                         .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale)

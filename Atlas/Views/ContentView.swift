@@ -75,7 +75,7 @@ struct ContentView: View {
             }
         }
 
-        .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.accent)
+        .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
         .font(.system(size: 13)).controlSize(.regular)
         .toolbar { toolbar }
         .toolbarBackground(AtlasTheme.sidebar, for: .windowToolbar)
@@ -386,7 +386,7 @@ struct ContentView: View {
                 HStack(alignment: .top, spacing: 6) {
                     Text(error).font(.system(size: 11)).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button("OK") { store.dismissAgentIdentityError() }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(AtlasTheme.accent)
+                    Button("OK") { store.dismissAgentIdentityError() }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(AtlasTheme.link)
                 }.padding(.horizontal, 14)
             }
             ScrollView {
@@ -1168,7 +1168,7 @@ struct NewTaskView: View {
                     .buttonStyle(.atlasProminent).controlSize(.large)
                     .disabled(!canSubmit)
             }
-        }.padding(28).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.accent).preferredColorScheme(.dark)
+        }.padding(28).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.controlTint).preferredColorScheme(.dark)
             .onAppear {
                 store.runtimeError = nil
                 title = store.newTaskPrompt

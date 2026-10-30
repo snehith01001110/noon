@@ -671,6 +671,7 @@ private struct ExplorerHost: View {
                                    state: index == 9 ? .notRead : index == 12 ? .preparing : .tree,
                                    files: open ? listing("r\(index)", count: 300) : FilesSnapshot(), expanded: [], selected: nil, statuses: .empty)
     }
+    var narrowestPicker: CGFloat?
     for width in [200.0, 256, 400] {
         let host = NSHostingView(rootView: ExplorerHost(sections: sections, tab: .explorer))
         let height = 720.0 - 52   // the window's content under its toolbar
@@ -689,12 +690,15 @@ private struct ExplorerHost: View {
         let wide = views(NSView.self, in: host).filter { $0 !== host && $0.window != nil }
             .map { $0.convert($0.bounds, to: host) }.filter { $0.minX < -0.5 || $0.maxX > width + 0.5 }
         try check(wide.isEmpty, "\(wide.count) views leave the \(Int(width)) pt sidebar: \(wide.prefix(3))")
-        // The picker's three tabs fit inside the sidebar's padding.
-        let segmented = try views(NSSegmentedControl.self, in: host).first.unwrap("no sidebar picker at \(Int(width)) pt")
-        let pickerFrame = segmented.convert(segmented.bounds, to: host)
-        try check(segmented.segmentCount == 3 && pickerFrame.minX >= 11.5 && pickerFrame.maxX <= width - 11.5,
-                  "the picker \(pickerFrame) (\(segmented.segmentCount) tabs) leaves the \(Int(width)) pt sidebar")
-        print("  \(Int(width)) pt: picker \(Int(pickerFrame.width)) pt (\((0..<segmented.segmentCount).map { segmented.label(forSegment: $0) ?? "icon" })), Explorer \(Int(frame.width)) x \(Int(frame.height)) pt, content \(Int(content.height)) pt")
+        // The picker's three tabs fit inside the sidebar's padding: titles when there's room, icons when not.
+        let inside = width - 24
+        let picker = NSHostingController(rootView: NavigatorTabPicker(tab: .explorer, runningTasks: 2, select: { _ in }))
+            .sizeThatFits(in: NSSize(width: inside, height: 100))
+        try check(picker.width > 40 && picker.width <= inside + 0.5, "the picker (\(picker.width) pt) leaves the \(Int(width)) pt sidebar")
+        if let narrowest = narrowestPicker {
+            try check(width < 400 || picker.width > narrowest, "the picker doesn't show its titles at \(Int(width)) pt")
+        } else { narrowestPicker = picker.width }
+        print("  \(Int(width)) pt: picker \(Int(picker.width)) pt, Explorer \(Int(frame.width)) x \(Int(frame.height)) pt, content \(Int(content.height)) pt")
     }
     print("PASS the Explorer at 200, 256 and 400 pt in a 720 pt window: the picker fits, 14 sections stay inside one bounded scroll view and scroll")
 }

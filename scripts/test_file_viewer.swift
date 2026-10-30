@@ -1230,7 +1230,11 @@ private func colourPalette() throws {
             try check(contrast(ink, surface) >= 4.5, "a theme colour has contrast \(contrast(ink, surface)) on a surface")
         }
     }
+    try check(contrast(.white, AtlasTheme.controlTint) >= 3, "a system control's white label is hard to read on its tint")
     try check(NSColor(AtlasTheme.working) != NSColor(AtlasTheme.amber), "Working looks like waiting for you")
+    for agent in AtlasTheme.agentPalette {
+        try check(NSColor(agent) != NSColor(AtlasTheme.amber) && NSColor(agent) != NSColor(AtlasTheme.danger), "an agent looks like a status")
+    }
     print("PASS the syntax palette is in wire order, leaves variables and operators plain, and every colour has contrast ≥ \(String(format: "%.1f", lowest)) on the background; the theme's text and status colours read on every surface")
 }
 

@@ -341,7 +341,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                                 await recovery.confirm(id: captured.id)
                                 if recovery.canPresent(sessionID: session.id) { showingInspection = true }
                             }
-                        }.keyboardShortcut(.defaultAction)
+                        }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
                     }
                 }.padding(24).frame(width: 420).atlasSheet()
             }

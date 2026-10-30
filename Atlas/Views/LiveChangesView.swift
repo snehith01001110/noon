@@ -211,12 +211,10 @@ struct SessionChangesContent: View {
     @ViewBuilder private func modePicker(_ file: ChangedFile) -> some View {
         if store.inspections.filesAvailable {
             let available = canShowFile(file)
-            Picker("Preview", selection: Binding(get: { showsFile ? ChangesPreviewMode.file : .diff },
-                                                 set: { store.setChangesPreviewMode($0) })) {
-                Text("Diff").tag(ChangesPreviewMode.diff)
-                Text("File").tag(ChangesPreviewMode.file)
-            }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+            AtlasSegmentedControl(segments: [.init(value: ChangesPreviewMode.diff, title: "Diff"), .init(value: .file, title: "File")],
+                                  selection: Binding(get: { showsFile ? ChangesPreviewMode.file : .diff },
+                                                     set: { store.setChangesPreviewMode($0) }), small: true)
+            .fixedSize()
             .disabled(!available)
             .help(available ? FilesText.fileModeHelp : FilesText.deletedNoFile)
             .accessibilityLabel("Preview as diff or file")

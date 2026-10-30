@@ -21,6 +21,9 @@ enum AtlasTheme {
     static let amber = hex(0xd8a657)        // warning, text.accent
     /// What's selected, focused or primary. Amber is the brand's colour, and the theme's.
     static let accent = amber
+    /// The tint for system controls, which draw a white label on it: darker than `accent`
+    /// so that label stays readable (3.4:1, against 2.2:1). Also the AccentColor asset.
+    static let controlTint = hex(0xa88754)  // terminal.ansi.dim_yellow
     /// Text and symbols on `accent`.
     static let onAccent = background        // button.foreground
     /// Links, and what's quietly informative.
@@ -39,14 +42,15 @@ enum AtlasTheme {
     }
 
     /// Agent colors, from the Noonlight theme's terminal palette: aqua, pink and green
-    /// first, as on the website, then orange, amber and teal. Its red is left to errors.
+    /// first, as on the website, then orange, cream and teal. Red is left to errors and
+    /// amber to selection and waiting, so no agent looks selected or stuck.
     /// An agent's color only marks it (token, dot, highlight ring), never fills a card.
     static let agentPalette = [
         hex(0x7daea3),
         hex(0xd3869b),
         hex(0xa9b665),
         hex(0xe78a4e),
-        hex(0xd8a657),
+        hex(0xfbf1c7),
         hex(0x89b482),
     ]
     static func agentColor(slot: Int) -> Color { agentPalette[(max(1, slot) - 1) % agentPalette.count] }
@@ -199,10 +203,11 @@ struct AtlasProminentButtonStyle: ButtonStyle {
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
         let large = controlSize == .large || controlSize == .extraLarge
+        let small = controlSize == .small || controlSize == .mini
         configuration.label
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: small ? 12 : 13, weight: .semibold))
             .foregroundStyle(isEnabled ? AtlasTheme.onAccent : AtlasTheme.muted)
-            .padding(.horizontal, large ? 16 : 12).padding(.vertical, large ? 8 : 5)
+            .padding(.horizontal, large ? 16 : small ? 9 : 12).padding(.vertical, large ? 8 : small ? 3 : 5)
             .background(fill(pressed: configuration.isPressed), in: RoundedRectangle(cornerRadius: 7))
             .contentShape(RoundedRectangle(cornerRadius: 7))
             .onHover { hovering = $0 }
@@ -216,6 +221,46 @@ struct AtlasProminentButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == AtlasProminentButtonStyle {
     static var atlasProminent: AtlasProminentButtonStyle { AtlasProminentButtonStyle() }
+}
+
+/// A segmented choice with dark text on amber. The system's segmented control keeps a white
+/// label on its tint, unreadable on amber.
+struct AtlasSegmentedControl<Value: Hashable>: View {
+    struct Segment {
+        let value: Value
+        let title: String
+        var symbol: String? = nil
+    }
+    let segments: [Segment]
+    @Binding var selection: Value
+    var showsTitles = true
+    var small = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(segments, id: \.value) { segment in
+                let selected = segment.value == selection
+                Button { selection = segment.value } label: {
+                    Group {
+                        if !showsTitles, let symbol = segment.symbol { Image(systemName: symbol) } else { Text(segment.title) }
+                    }
+                    .font(.system(size: small ? 11 : 12, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? AtlasTheme.onAccent : AtlasTheme.muted)
+                    .padding(.horizontal, small ? 8 : 10).padding(.vertical, small ? 2 : 3)
+                    .background(selected ? AtlasTheme.accent : .clear, in: RoundedRectangle(cornerRadius: 5))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(showsTitles ? "" : segment.title)
+                .accessibilityLabel(segment.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 7))
+        .opacity(isEnabled ? 1 : 0.5)
+    }
 }
 
 /// Noon's logo: a lowercase n drawn as the sun's path, with the sun at the top of it.
@@ -266,6 +311,6 @@ extension View {
     /// The app's look for a sheet, which opens in a window of its own and so does
     /// not inherit the main window's appearance.
     func atlasSheet() -> some View {
-        background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.accent).preferredColorScheme(.dark)
+        background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint).preferredColorScheme(.dark)
     }
 }

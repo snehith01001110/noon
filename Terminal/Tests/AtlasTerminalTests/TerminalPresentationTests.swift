@@ -592,6 +592,12 @@ struct TerminalPresentationTests {
         func linear(_ value: CGFloat) -> CGFloat { value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
         return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
     }
+    func contrast(_ a: NSColor, _ b: NSColor) -> CGFloat {
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+    #expect(contrast(TerminalPresentation.selectionForeground, TerminalPresentation.selectionBackground) >= 4.5)
+    #expect(contrast(TerminalPresentation.caretTextColor, TerminalPresentation.caretColor) >= 4.5)
     let background = luminance(TerminalPresentation.backgroundColor)
     // Black (0) is meant to sit on the background; every other color carries text.
     for (index, value) in TerminalPresentation.ansiColors.enumerated().dropFirst() {

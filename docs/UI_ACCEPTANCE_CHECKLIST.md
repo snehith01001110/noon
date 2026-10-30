@@ -24,9 +24,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     sidebar, toolbar, map, sheets and popovers.
   - New Task, Merge, Commit and the composer's send button are amber with dark
     text, in an inactive window too. New Task doesn't sit in a glass pill.
+  - The sidebar's Projects | Tasks | Explorer and Changes' Diff | File show
+    dark text on amber, keep working by keyboard, and icons appear on a narrow
+    sidebar. A selected row in the map's outline is readable.
   - A working agent reads aqua and one waiting for you reads amber, side by side.
   - A terminal, an editor tab and a diff use the theme's colours; the caret is
-    amber and selected text has an amber tint.
+    amber, the letter under a block caret is readable, and selected text is
+    readable in both.
   - Grey text from Claude Code and Codex is readable in the terminal.
   - Alerts: if the default button uses Noon's darker amber, its white label
     is readable.

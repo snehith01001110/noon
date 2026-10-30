@@ -15,8 +15,8 @@ top of it. The two legs stand side by side, like the agents.
   word reads the same from either end. It has an `-on-light` version with dark
   letters and an orange sun. Use this wherever there's room for the name.
 - **Mark:** the n and sun alone, [`brand/noon-mark.svg`](brand/noon-mark.svg), for
-  small squares such as favicons. Never set it beside the word: that reads as
-  "n noon".
+  small squares such as favicons. Never set it, or the app icon, beside or above
+  the logo: that reads as "n noon".
 - **App icon:** the mark on a warm near-black tile lit from above,
   [`brand/noon-icon-1024.png`](brand/noon-icon-1024.png). At 32 px and under the
   arch is drawn heavier, so the gap around the sun stays open.
@@ -54,13 +54,16 @@ a warm near-black, cream text, and amber light. Names below are the theme's.
 - **Amber** is what's selected or primary, and what's waiting for you. Waiting
   always carries a symbol or a word, so the two don't blur.
 - **Aqua** is an agent at work. It's never amber, which would read as waiting.
-- **Agents** are aqua, pink, green, orange, amber, teal, in that order, here and
-  on the website. An agent's colour only marks it; it never fills a card.
-- **Red** is left to errors and deletions.
+- **Agents** are aqua, pink, green, orange, cream, teal, in that order. The
+  website's demos use the first three. None is amber or red, so no agent looks
+  selected, stuck or failed. An agent's colour only marks it; it never fills a card.
+- **Red** in the interface is left to errors and deletions. In code it's the
+  theme's keyword colour.
 
 **Text on amber is dark, never white.** White on amber has a contrast of 2.2:1;
-dark has 8.7:1. Use `AtlasProminentButtonStyle`, not the system's prominent
-button, which draws a white label and turns grey in an inactive window.
+dark has 8.7:1. Use `AtlasProminentButtonStyle` and `AtlasSegmentedControl`, not
+the system's prominent button or segmented control: they draw a white label, and
+the button turns grey in an inactive window.
 
 **Where Noon differs from the theme,** in each case for legibility (the app
 keeps text at 4.5:1 or more; the tests check it):
@@ -68,9 +71,12 @@ keeps text at 4.5:1 or more; the tests check it):
   (`#7f7567`) is 4.3:1.
 - ANSI bright black uses the same colour, as the theme's (`#665c54`) is 3.0:1
   and agents print grey text with it.
-- The system accent colour, in the asset catalog, is `terminal.ansi.dim_yellow`
-  (`#a88754`). macOS draws white text on it in alerts, so it's darker than the
-  app's own accent (3.4:1, against 2.2:1).
+- System controls, through the asset catalog's accent colour and the app's tint,
+  use `terminal.ansi.dim_yellow` (`#a88754`). macOS draws white text on them, for
+  example in alerts, so it's darker than the app's own accent (3.4:1, against
+  2.2:1).
+- Selected terminal text is `text` on `element.selected`, as SwiftTerm draws
+  selections in one colour.
 
 ## Type
 

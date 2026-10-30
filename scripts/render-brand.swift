@@ -72,7 +72,7 @@ func renderIcon(pixels: Int, bleed: Bool = false) -> Data {
     }
     let tile = CGPath(roundedRect: body, cornerWidth: corner, cornerHeight: corner, transform: nil)
     if !bleed {
-        // The soft drop shadow macOS icons have. y is flipped, so a positive offset falls down.
+        // The soft drop shadow macOS icons have. Shadow offsets ignore the flip, so negative is down.
         ctx.saveGState()
         ctx.setShadow(offset: CGSize(width: 0, height: -12 * CGFloat(pixels) / 1024), blur: 28 * CGFloat(pixels) / 1024,
                       color: color(0, 0.35))

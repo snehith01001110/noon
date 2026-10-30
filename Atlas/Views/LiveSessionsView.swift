@@ -100,7 +100,7 @@ struct LaunchSessionView: View {
                     } catch { self.error = error.localizedDescription }
                 }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction).disabled(!store.runtimeReady || store.busy || program.isEmpty)
             }
-        }.padding(28).frame(width: 540).tint(AtlasTheme.accent)
+        }.padding(28).frame(width: 540).tint(AtlasTheme.controlTint)
             .onAppear {
                 store.runtimeError = nil
                 if let selected = store.providers.first(where: { $0.name == draft.provider }) { provider = selected.name; program = selected.program ?? "" }

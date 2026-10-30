@@ -278,15 +278,11 @@ struct NavigatorTabPicker: View {
     }
 
     private func picker(titles: Bool) -> some View {
-        Picker("Sidebar", selection: Binding(get: { tab }, set: select)) {
-            item("Projects", symbol: "folder", titles: titles).tag(WorkspaceNavigatorTab.projects)
-            item(runningTasks > 0 ? "Tasks \(runningTasks)" : "Tasks", symbol: "terminal", titles: titles).tag(WorkspaceNavigatorTab.agents)
-            item("Explorer", symbol: "doc.on.doc", titles: titles).tag(WorkspaceNavigatorTab.explorer)
-        }
-        .pickerStyle(.segmented).labelsHidden().fixedSize()
-    }
-
-    @ViewBuilder private func item(_ title: String, symbol: String, titles: Bool) -> some View {
-        if titles { Text(title) } else { Image(systemName: symbol).help(title).accessibilityLabel(title) }
+        AtlasSegmentedControl(segments: [
+            .init(value: WorkspaceNavigatorTab.projects, title: "Projects", symbol: "folder"),
+            .init(value: .agents, title: runningTasks > 0 ? "Tasks \(runningTasks)" : "Tasks", symbol: "terminal"),
+            .init(value: .explorer, title: "Explorer", symbol: "doc.on.doc"),
+        ], selection: Binding(get: { tab }, set: select), showsTitles: titles)
+        .fixedSize().accessibilityLabel("Sidebar")
     }
 }

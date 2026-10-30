@@ -78,6 +78,12 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     }
     /// The emulator's background, also behind it in its host: the theme's terminal.background.
     static let backgroundColor = noonlight(0x0c0a09)
+    /// The caret, and the letter under a block caret.
+    static let caretColor = noonlight(0xd8a657)
+    static let caretTextColor = backgroundColor
+    /// Selected text. SwiftTerm draws it in one colour, black by default.
+    static let selectionBackground = noonlight(0x3a2b16)
+    static let selectionForeground = noonlight(0xebdbb2)
     /// The theme's terminal.ansi colours, 0–15. Bright black is the theme's dim foreground,
     /// as its own (#665c54) is too faint for the grey text agents print.
     static let ansiColors: [UInt32] = [
@@ -98,8 +104,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         super.init()
         terminalView.nativeBackgroundColor = Self.backgroundColor
         terminalView.nativeForegroundColor = Self.noonlight(0xd4be98)
-        terminalView.caretColor = Self.noonlight(0xd8a657)
-        terminalView.selectedTextBackgroundColor = Self.noonlight(0x3a2b16)
+        terminalView.caretColor = Self.caretColor
+        terminalView.caretTextColor = Self.caretTextColor
+        terminalView.selectedTextBackgroundColor = Self.selectionBackground
+        terminalView.selectedTextForegroundColor = Self.selectionForeground
         // True-color provider output stays provider-owned.
         terminalView.installColors(Self.ansiColors.map {
             SwiftTerm.Color(red8: UInt16($0 >> 16 & 255), green8: UInt16($0 >> 8 & 255), blue8: UInt16($0 & 255))
