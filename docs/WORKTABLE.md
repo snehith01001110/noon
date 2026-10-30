@@ -765,8 +765,8 @@ WB1 (document tabs in the center), WB2 (Explorer; Repository with nothing
 selected), WB3 (map → files, ⌘P), ED1 (editing), HL1 (colouring), FC1
 (file cards in a folder).
 
-**Noon's brand (the user's request, October 30): done locally, the site not
-pushed.** [Brand guide](BRAND.md). The noonlight theme everywhere and a new
+**Noon's brand (the user's request, October 30): done; the site is live.**
+[Brand guide](BRAND.md). The noonlight theme everywhere and a new
 logo: the word, with the sun inside its first n (the user's choice, over the
 mark beside the word, which read "n noon", and a word without a sun). The mark
 alone is for small squares; the site's hero and link card show the logo alone.
@@ -776,9 +776,10 @@ teal. `AtlasProminentButtonStyle` and `AtlasSegmentedControl` give dark text on
 amber (system controls draw white, 2.2:1, and the prominent button goes grey
 when inactive); system controls tint with `controlTint`, `#a88754`. Comments and
 ANSI bright black use the dim foreground (the theme's are 4.3 and 3.0:1). The
-site is committed on local `main` of `thenoonlight`; pushing publishes it
-(waits on the user), and it then shows the new logo before an app release does.
-RC11 was built before this and keeps the old look. Debug build, ten UI suites
+site was pushed at the user's request (`6404fbf`; checked from outside: assets
+answer 200, logo, card and icons match the commit, the download answers 200), so
+it shows the new logo before an app release does. The app's commits aren't
+pushed. RC11 was built before this and keeps the old look. Debug build, ten UI suites
 (`test_file_viewer` now checks theme contrast), Terminal 38 (exit 0); review:
 four majors (selected terminal text black on brown, the letter under a block
 caret, white on amber in two pickers and one sheet button), then one in the
@@ -968,8 +969,7 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 
 ## Waiting on the user
 
-- **Noon's brand:** the look in the app (press Play; checklist "Noon's look")
-  and "push" for the site's new logo.
+- **Noon's brand:** the look in the app (press Play; checklist "Noon's look").
 - **The first real task with each provider.** No authenticated Claude Code
   or Codex task has ever run through Atlas; all provider evidence is from
   fixtures and a stand-in model. Run one of each in a disposable repository
