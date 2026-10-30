@@ -596,7 +596,7 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in continuation.resume(returning: architectureSettingsAvailable) }
         }
     }
-    /// `files.list` and `files.read` (FV1): the Files tab.
+    /// `files.list` and `files.read` (FV1): the Explorer and the documents.
     public func supportsFiles() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: filesAvailable) }

@@ -12,7 +12,9 @@ struct WorkbenchDocumentArea: View {
     var body: some View {
         VStack(spacing: 0) {
             DocumentTabBar(tabs: tabs, active: workbench.active, activate: workbench.activate, close: workbench.close,
-                           closeOthers: workbench.closeOthers)
+                           closeOthers: workbench.closeOthers, reveal: store.inspections.filesAvailable ? { document in
+                               if case .file(let root, let fileID) = document { store.workspace.revealInExplorer(root: root, fileID: fileID) }
+                           } : nil)
             DocumentDeck(active: workbench.active) { hidden in
                 WorkspaceCanvasView(collapsed: $collapsed, hidden: hidden)
             } document: { root, fileID in
@@ -72,8 +74,8 @@ struct DocumentView: View {
     }
 }
 
-/// The viewer half of a Files tab, shared by `FileBrowserView` and the document area:
-/// the path line, the toolbar and the file (or why it can't show).
+/// A document's viewer (FV2's, now the document area's, WB1): the path line, the
+/// toolbar and the file (or why it can't show).
 struct FileViewerPane: View {
     @EnvironmentObject private var store: AtlasStore
     let root: FilesRoot
@@ -110,7 +112,7 @@ struct FileViewerPane: View {
             if let fileID {
                 Text(content?.path ?? entryPath ?? FilesNavigation.rawPath(fileID: fileID).map { String(decoding: $0, as: UTF8.self) } ?? "")
                     .font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                // Icons only when the titles don't fit (a narrow center or Files tab).
+                // Icons only when the titles don't fit (a narrow center).
                 ViewThatFits(in: .horizontal) {
                     toolbar.labelStyle(.titleAndIcon)
                     toolbar.labelStyle(.iconOnly)
@@ -154,6 +156,9 @@ struct FileViewerPane: View {
             }.controlSize(.small).help("Show this file in the Finder")
             Button { if let url { FileActions.copyPath(url) } } label: { Label("Copy Path", systemImage: "doc.on.doc") }
                 .controlSize(.small).help("Copy this file’s full path")
+            Button { if let fileID { store.workspace.revealInExplorer(root: root, fileID: fileID) } } label: {
+                Label("Reveal in Explorer", systemImage: "sidebar.left")
+            }.controlSize(.small).help("Show this file in the sidebar’s Explorer")
             Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
                 .toggleStyle(.button).controlSize(.small).help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
                 .disabled(content?.kind != .text)
@@ -175,5 +180,31 @@ struct FileViewerPane: View {
         guard let url else { return }
         FileActions.open(url, with: option, store: store)
         editors = FileActions.launcher.candidates()
+    }
+}
+
+/// What every "this file" control does (FV2's toolbar, FV3's Changes rows and File
+/// mode): open it in an editor, remembering the choice, reveal it, copy its path.
+@MainActor
+enum FileActions {
+    static var launcher: EditorLauncher { EditorLauncher { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) } }
+    /// The remembered editor, or the first one installed.
+    static var primaryEditor: EditorOption { launcher.primary }
+
+    static func open(_ url: URL, with option: EditorOption, store: AtlasStore) {
+        launcher.remember(option)
+        if let application = option.applicationURL {
+            NSWorkspace.shared.open([url], withApplicationAt: application, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                guard let error else { return }
+                let message = "Couldn’t open \(url.lastPathComponent) in \(option.name): \(error.localizedDescription)"
+                Task { @MainActor in store.runtimeError = message }
+            }
+        } else if !NSWorkspace.shared.open(url) {
+            store.runtimeError = "No app is set to open \(url.lastPathComponent). Choose an app from Open in."
+        }
+    }
+    static func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    static func copyPath(_ url: URL) {
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(url.path, forType: .string)
     }
 }

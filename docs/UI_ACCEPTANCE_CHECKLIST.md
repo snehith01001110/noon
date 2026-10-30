@@ -167,27 +167,20 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
-- [ ] **Files tab (FV2):** with a task selected, ⌘3 (or Files beside
-  Changes, or Browse Files in the task's ⋯ menu) shows its workspace.
-  - Folders open on click and with → / ←; ↑ / ↓ move between rows and open
-    files; changed files show their `git status` letters in the Changes
-    colors; "Show Ignored Files" (⋯ under the list) lists ignored files
-    dimmed; the filter field narrows the loaded names.
+- [ ] **File viewer (FV2):** open a file from the Explorer or View File.
   - A text file shows line numbers that stay on their lines with Wrap on and
     off (Wrap is remembered after a relaunch); text selects and copies; ⌘F
     with the file focused opens the find bar above it, and ⌘F elsewhere still
     opens Find in Workspace…; the text size follows ⌘= / ⌘−.
   - While an agent edits the open file, it updates within about 3 seconds
-    and keeps its scroll position; a new file appears in the list within
-    about 5 seconds.
+    and keeps its scroll position.
   - A PNG shows scaled down to fit (never enlarged); a binary file says
     "Binary file · <size>" with Open in…; a file over 2 MiB says only its
     first 2 MiB are shown; a link says where it points.
   - Open in ▸ lists your installed editors (VS Code, Cursor, Zed, Xcode,
     Sublime Text, BBEdit, Nova, TextEdit) and Default App; the button opens
-    the last one chosen. Reveal in Finder, Copy Path and, for a changed file,
-    Show Changes (opens its diff) work.
-  - A narrow inspector puts the list above the file.
+    the last one chosen. Reveal in Finder, Copy Path, Reveal in Explorer and,
+    for a changed file, Show Changes (opens its diff) work.
 - [ ] **Changes: Diff | File (FV3):** in a task's Changes, the preview's
   Diff | File control switches the selected file between its diff and the
   whole working-tree file.
@@ -240,14 +233,43 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     row and scrolls; a 21st file closes the least recently used tab.
   - Quit and reopen: the same tabs and the active one come back; removing
     a task or project closes its tabs.
-- [ ] **Project Files (FV3):** clicking a project's name in the navigator
-  focuses the map on it, as before, and shows the project in the details
-  (name, folder, Reveal in Finder, its Repository and Files tabs; GP4); the
-  row gets an outline.
-  Browse Files in the project's context menu, and View → Browse Project
-  Files, open the same. The Files tab browses the project's own checkout
-  (no status letters) like a task's; removing the project closes it, and
-  selecting a task shows the task again.
+- [ ] **Explorer (WB2):** the sidebar's picker reads Projects | Tasks |
+  Explorer (icons only in a 200 pt sidebar). Visual check pending.
+  - With one project, or a project chosen in the toolbar's scope, the
+    Explorer starts with "Project · <name>" open on its folder; with All
+    projects and several projects, one closed section per project. Below
+    it, "Task · Agent N" in the agent's color for each running task (closed
+    until opened) and for the selected task (open), ended ones only while
+    selected; a task whose workspace Workspace Cleanup removed never shows.
+  - Folders open on click and with → / ←; ↑ / ↓ move between rows (across
+    sections) and open files; Return opens or toggles. A file click opens
+    its tab (WB1) and marks the row. Changed files show their `git status`
+    letters in the Changes colors; the filter narrows the loaded names; each
+    section's ⋯ has Show Ignored Files (ignored files dimmed), Refresh and
+    Collapse All; right-click a row for Open, Reveal in Finder and Copy
+    Path. A new file an agent writes appears within about 5 seconds, with
+    the details pane hidden too.
+  - Opening a seventh section says Noon shows up to six at once.
+  - 200, 256 and 400 pt sidebars, a 720 pt tall window, many sections:
+    nothing overflows the sidebar; the list scrolls; long names truncate.
+  - Quit and reopen: the open folders come back.
+- [ ] **Reveal in Explorer (WB2):** right-click a changed file in Changes, a
+  document tab, the button above a file, the icon beside a file in the agent
+  hover card, and Reveal beside a map system's source: each switches the
+  sidebar to the Explorer (bringing the sidebar back from Focus Map or ⌘0),
+  opens the section, its folders, selects the file and scrolls to it. ⌘3
+  (View → Reveal Task in Explorer) does it for the selected task's
+  workspace at its root; Reveal in Explorer in the task's ⋯ menu and the
+  project's context menu (and View → Browse Project Files) too. The task's
+  details have only Terminal and Changes now.
+- [ ] **Project Repository (FV3, GP4, WB2):** clicking a project's name in
+  the navigator focuses the map on it, as before, and shows its Repository
+  in the details (name, folder, Reveal in Explorer, Reveal in Finder; no
+  Files tab); the row gets an outline. With nothing selected the details
+  pane shows the scoped project's Repository (or the only project's); with
+  All projects and several projects, no pane. Hide Details (⇧⌘W) hides it;
+  clicking an empty spot of the map keeps it; selecting a task shows the
+  task again.
 - [ ] **Committing in a task (GP2):** in a disposable repository, run a
   task that edits two files and creates one, then let it finish its turn
   (or stop it). Changes shows a message field, Stage All, Skip hooks and

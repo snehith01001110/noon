@@ -161,8 +161,19 @@ Git, and recovery after a restart checks the journaled repository identity.
 `files.list` and `files.read` (FV1) read a task's workspace or the project
 checkout on the inspection lane, read-only: ids are the raw path bytes in
 base64, links are never followed, `.git` is refused, and replies stay under
-6 MiB serialized. The app's Files tab and the Changes File mode poll only
-while shown; status letters come from the task's Changes.
+6 MiB serialized. The sidebar's Explorer (WB2) lists the scoped project's
+checkout (with All projects, each project) and the workspace of each running
+task and the selected task (never one Workspace Cleanup removed), one section
+per root (`ExplorerSections`). The coordinator lists the open sections' root
+and expanded folders every 5 s only while the Explorer shows, whatever the
+details pane shows, at most six sections at once (more open ones say so);
+their listings stay cached while it is hidden. The Changes File mode reads
+its file only while shown. Status letters come from each task's Changes, so
+listings run no review. The expanded folders are saved per root in
+`workbench-v1.json` (`explorerExpanded`); which sections are open is kept in
+memory. With nothing selected, the details pane shows the scoped (or only)
+project's Repository (`WorkspaceState.detailContent`); a selection still
+reveals the pane as before.
 
 The window's center is a document area (WB1): a tab bar (the map pinned
 first, then at most 20 open files) over a stack that keeps the map canvas

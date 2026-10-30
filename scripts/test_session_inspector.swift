@@ -129,6 +129,22 @@ private actor DelayedLoader: SessionReviewLoading {
                   workspace.state.selectedFileBySessionID["b"] == "opaque-one", "session preferences were lost")
         print("PASS tabs, files, project focus and hide/focus preserve session identity")
 
+        // WB2: the inspector's tabs are Terminal and Changes; the retired Files tab and
+        // ⌘3 (Reveal Task in Explorer) show the task's workspace in the sidebar's
+        // Explorer, keeping the selection, the inspector's tab and every session.
+        try check(SessionDetailTab.shown == [.terminal, .changes] && SessionDetailTab.files.shownTab == .terminal,
+                  "the inspector still offers a Files tab")
+        workspace.setDetailTab(.files, sessionID: "a")
+        try check(workspace.state.detailTabBySessionID["a"] == .changes && workspace.state.selection == .session("a")
+                  && workspace.panes.preferences.navigatorTab == .explorer && workspace.explorerReveal?.root == .session("a"),
+                  "the Files tab didn't reveal the task in the Explorer, or changed the inspector")
+        workspace.setNavigatorTab(.projects)
+        workspace.select(.session("b")); workspace.revealTaskInExplorer()
+        try check(workspace.explorerVisible && workspace.explorerReveal?.root == .session("b") && workspace.explorerReveal?.fileID == nil
+                  && workspace.explorerReadRoots.contains(.session("b")) && workspace.state.detailTabBySessionID["b"] == .terminal
+                  && workspace.sessions.allSatisfy { $0.state == .running }, "⌘3 didn't reveal the selected task's section")
+        print("PASS the inspector has Terminal and Changes; the Files tab and ⌘3 reveal the task in the Explorer, keeping its identity")
+
         _ = NSApplication.shared
         let keyA = ReviewFileKey(sessionID: "a", fileID: "opaque-two")
         let keyB = ReviewFileKey(sessionID: "b", fileID: "opaque-two")

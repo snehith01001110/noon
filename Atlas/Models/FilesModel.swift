@@ -2,7 +2,7 @@ import AtlasCore
 import Foundation
 import SwiftUI
 
-/// One folder's listing as the Files tab keeps it: whether it lists ignored entries
+/// One folder's listing as the Explorer keeps it (WB2): whether it lists ignored entries
 /// (a listing of the other kind is replaced, not shown as current) and its cache cost.
 struct StoredFileListing {
     let listing: FileListing
@@ -42,7 +42,7 @@ struct DocumentContent: Equatable {
     var cost = 0
 }
 
-/// App-owned presentation data for the Files tabs (a task's, a project's) and Changes'
+/// App-owned presentation data for the Explorer's sections (a task's, a project's; WB2) and Changes'
 /// File mode, by root. Replies arrive in any order: one
 /// observed before what is shown is dropped (a late reply from an older read), a
 /// reply for a file no longer open is dropped, and an unchanged one publishes nothing,
@@ -59,7 +59,7 @@ final class FilesModel: ObservableObject {
     private var scrollPositions: [FilesKey: CGPoint] = [:]
     private var scrollOrder: [FilesKey] = []
     /// The document area's files (WB1), by root and file: the active one and the most
-    /// recently active others (`retainDocuments`), apart from the Files tabs' one open
+    /// recently active others (`retainDocuments`), apart from Changes' File mode's one open
     /// file per root. Replies follow the same rules as `publishFile`.
     @Published private(set) var documents: [FilesKey: DocumentContent] = [:]
     private var documentObserved: [FilesKey: Int64] = [:]

@@ -340,11 +340,14 @@ private func session(_ id: String) throws -> SessionRecord {
     print("PASS Files rows take their status letters from the task's Changes; listings ask for status: false")
 }
 
-/// Files reads run only while a task's Files tab is shown, at their intervals.
+/// The Explorer's reads (WB2): only while the sidebar shows the Explorer, its open
+/// sections' folders every 5 s (not gated on the details pane), with files_v1 only.
+/// The retired Files tab reveals the task in the Explorer instead.
 @MainActor private func scheduling() async throws {
     let isFiles: (InspectionKey) -> Bool = {
         switch $0 { case .fileList, .file: true; default: false }
     }
+    let s0Listed: (InspectionKey) -> Bool = { if case .fileList(.session("s0"), _, _) = $0 { return true }; return false }
     for available in [false, true] {
         let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel(), files = FilesModel()
         let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, files: files, filesAvailable: available)
@@ -355,8 +358,11 @@ private func session(_ id: String) throws -> SessionRecord {
         let start = Date()
         for step in 0..<4 { coordinator.tick(now: start.addingTimeInterval(Double(step) * 6)); try await idle(coordinator.queue) }
         let onChanges = await loader.stats()
-        try check(!onChanges.contains(where: isFiles), "Files reads ran on the Changes tab")
+        try check(!onChanges.contains(where: isFiles), "Files reads ran with the Explorer hidden")
+        // The retired Files tab: the Explorer at the task's workspace; Changes stays.
         workspace.setDetailTab(.files, sessionID: "s0")
+        try check(workspace.panes.preferences.navigatorTab == .explorer && workspace.explorerVisible
+                  && workspace.state.detailTabBySessionID["s0"] == .changes, "the Files tab didn't reveal the task in the Explorer")
         try await idle(coordinator.queue)
         coordinator.tick(); try await idle(coordinator.queue)
         let history = await loader.stats()
@@ -364,54 +370,53 @@ private func session(_ id: String) throws -> SessionRecord {
             try check(!history.contains(where: isFiles) && !coordinator.showsFiles, "Files reads ran without files_v1")
             continue
         }
-        try check(history.contains(.fileList(root: .session("s0"), dirID: "", includeIgnored: false)), "the root wasn't listed on the Files tab")
+        try check(history.contains(.fileList(root: .session("s0"), dirID: "", includeIgnored: false)), "the task's root wasn't listed in the Explorer")
         try check(files.snapshot(.session("s0")).listings[""]?.listing.entries.first?.name == "src", "the root listing wasn't published")
-        // Expanding a folder lists it; opening a file reads it.
-        workspace.setDirectoryExpanded(id("src"), expanded: true, sessionID: "s0")
-        workspace.setSelectedPath(id("src/a.txt"), sessionID: "s0")
+        // Expanding a folder lists it; the Explorer reads no file (a file opens a document).
+        workspace.setDirectoryExpanded(id("src"), expanded: true, root: .session("s0"))
         try await idle(coordinator.queue)
         coordinator.tick(); try await idle(coordinator.queue)
         var keys = await loader.stats()
         try check(keys.contains(.fileList(root: .session("s0"), dirID: id("src"), includeIgnored: false)), "an expanded folder wasn't listed")
-        try check(keys.contains(.file(root: .session("s0"), fileID: id("src/a.txt"))), "the open file wasn't read")
-        try check(files.snapshot(.session("s0")).content?.content == "abc\n", "the open file wasn't published")
-        // The file every 3 s, folders every 5 s.
+        try check(!keys.contains { if case .file = $0 { return true }; return false }, "the Explorer read a file")
+        // Folders every 5 s, with the details pane hidden.
+        workspace.hideDetails()
         await loader.clear()
         let now = Date()
         coordinator.tick(now: now.addingTimeInterval(3.5)); try await idle(coordinator.queue)
         keys = await loader.stats()
-        try check(keys.filter(isFiles) == [.file(root: .session("s0"), fileID: id("src/a.txt"))], "at 3.5 s: \(keys.filter(isFiles))")
+        try check(!keys.contains(where: s0Listed), "at 3.5 s: \(keys.filter(isFiles))")
         await loader.clear()
         coordinator.tick(now: now.addingTimeInterval(9)); try await idle(coordinator.queue)
         keys = await loader.stats()
-        try check(Set(keys.filter(isFiles)) == [.file(root: .session("s0"), fileID: id("src/a.txt")),
-                                               .fileList(root: .session("s0"), dirID: "", includeIgnored: false),
-                                               .fileList(root: .session("s0"), dirID: id("src"), includeIgnored: false)], "at 9 s: \(keys.filter(isFiles))")
+        try check(Set(keys.filter(s0Listed)) == [.fileList(root: .session("s0"), dirID: "", includeIgnored: false),
+                                                .fileList(root: .session("s0"), dirID: id("src"), includeIgnored: false)], "at 9 s: \(keys.filter(isFiles))")
         // Show ignored files: listed again with include_ignored.
         files.showsIgnored = true; coordinator.syncSelection(); try await idle(coordinator.queue)
         keys = await loader.stats()
         try check(keys.contains(.fileList(root: .session("s0"), dirID: "", includeIgnored: true)), "Show Ignored Files didn't list again")
         try check(files.snapshot(.session("s0")).listings[""]?.includeIgnored == true, "the ignored listing wasn't published")
-        // Collapsing drops the folder's listing; leaving the tab stops the reads.
-        workspace.setDirectoryExpanded(id("src"), expanded: false, sessionID: "s0")
+        // Collapsing drops the folder's listing; another sidebar tab stops the reads.
+        workspace.setDirectoryExpanded(id("src"), expanded: false, root: .session("s0"))
         try check(files.snapshot(.session("s0")).listings[id("src")] == nil, "a collapsed folder's listing was kept")
-        workspace.setDetailTab(.terminal, sessionID: "s0")
+        workspace.setNavigatorTab(.agents)
         try await idle(coordinator.queue)
         await loader.clear()
         for step in 1...4 { coordinator.tick(now: now.addingTimeInterval(9 + Double(step) * 6)); try await idle(coordinator.queue) }
-        let onTerminal = await loader.stats()
-        try check(!onTerminal.contains(where: isFiles) && !coordinator.showsFiles, "Files reads continued on the Terminal tab")
-        // Another task's Files tab reads its own workspace; a removed task's data goes.
-        workspace.select(.session("s1")); workspace.setDetailTab(.files, sessionID: "s1")
+        let onTasks = await loader.stats()
+        try check(!onTasks.contains(where: isFiles), "Files reads continued on the Tasks tab")
+        try check(files.snapshot(.session("s0")).listings[""] != nil, "the hidden Explorer's listings were dropped")
+        // Another task, selected: its section opens and is read; a removed task's data goes.
+        workspace.setNavigatorTab(.explorer)
+        workspace.select(.session("s1"))
         try await idle(coordinator.queue)
         keys = await loader.stats()
-        try check(keys.contains(.fileList(root: .session("s1"), dirID: "", includeIgnored: true)) && !keys.contains(where: {
-            if case .fileList(.session("s0"), _, _) = $0 { return true }; if case .file(.session("s0"), _) = $0 { return true }; return false
-        }), "switching tasks read the wrong workspace")
+        try check(keys.contains(.fileList(root: .session("s1"), dirID: "", includeIgnored: true)), "the selected task's section wasn't read")
         workspace.update(projectIDs: ["p"], sessions: [sessions[1]]); coordinator.update(projectIDs: ["p"], sessions: [sessions[1]])
-        try check(files.snapshots[.session("s0")] == nil && workspace.state.selectedPathBySessionID["s0"] == nil, "a removed task's Files data stayed")
+        try check(files.snapshots[.session("s0")] == nil && workspace.state.selectedPathBySessionID["s0"] == nil
+                  && workspace.workbench.expandedDirs(.session("s0")).isEmpty, "a removed task's Files data stayed")
     }
-    print("PASS Files reads run only on a shown Files tab (folders every 5 s, the file every 3 s), with files_v1 only")
+    print("PASS the Explorer's open sections are listed only while it shows (folders every 5 s, details hidden or not), with files_v1 only; the Files tab reveals the Explorer")
 }
 
 private func changed(_ path: String, status: String, worktree: String? = nil) -> JSONValue {
@@ -440,7 +445,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     coordinator.tick(); try await idle(coordinator.queue)
     try check(workspace.state.selectedFileBySessionID["s0"] == id("src/a.txt"), "the first changed file wasn't selected")
     var keys = await loader.stats()
-    try check(!keys.contains(where: isFile) && !coordinator.showsFiles, "Diff mode read the file")
+    try check(!keys.contains(where: isFile) && coordinator.shownFileID == nil, "Diff mode read the file")
 
     reviews.previewMode = .file; coordinator.syncSelection(); try await idle(coordinator.queue)
     coordinator.tick(); try await idle(coordinator.queue)
@@ -476,7 +481,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     await loader.clear()
     for step in 1...3 { coordinator.tick(now: now.addingTimeInterval(4 + Double(step) * 4)); try await idle(coordinator.queue) }
     keys = await loader.stats()
-    try check(!coordinator.showsFiles && !keys.contains(where: isFile), "a deleted file was read: \(keys.filter(isFile))")
+    try check(coordinator.shownFileID == nil && !keys.contains(where: isFile), "a deleted file was read: \(keys.filter(isFile))")
     // Diff mode, and another tab, stop the reads.
     workspace.setSelectedFile(id("src/a.txt"), sessionID: "s0"); try await idle(coordinator.queue)
     try check(coordinator.shownFileID == id("src/a.txt"), "File mode didn't resume for a file in the workspace")
@@ -484,19 +489,19 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     await loader.clear()
     for step in 1...3 { coordinator.tick(now: now.addingTimeInterval(20 + Double(step) * 4)); try await idle(coordinator.queue) }
     keys = await loader.stats()
-    try check(!coordinator.showsFiles && !keys.contains(where: isFile), "Diff mode kept reading the file")
+    try check(coordinator.shownFileID == nil && !keys.contains(where: isFile), "Diff mode kept reading the file")
     reviews.previewMode = .file; coordinator.syncSelection(); try await idle(coordinator.queue)
-    try check(coordinator.showsFiles, "File mode didn't come back")
+    try check(coordinator.shownFileID != nil, "File mode didn't come back")
     workspace.setDetailTab(.terminal, sessionID: "s0"); try await idle(coordinator.queue)
     await loader.clear()
     for step in 1...3 { coordinator.tick(now: now.addingTimeInterval(40 + Double(step) * 4)); try await idle(coordinator.queue) }
     keys = await loader.stats()
-    try check(!coordinator.showsFiles && !keys.contains(where: isFile), "File mode reads continued on the Terminal tab")
+    try check(coordinator.shownFileID == nil && !keys.contains(where: isFile), "File mode reads continued on the Terminal tab")
     print("PASS Changes' File mode reads the selected file (not deleted ones, no folders), passes the diff's tints, and stops in Diff mode or off Changes")
 }
 
-/// A project's Files (FV3): `files.list` with `root: {project}`, published under the
-/// project's root and dropped with the project.
+/// A project's checkout in the Explorer (FV3; WB2): `files.list` with `root: {project}`,
+/// published under the project's root and dropped with the project.
 @MainActor private func projectFiles() async throws {
     let params = RuntimeInspectionLoader.fileListParams(root: .project("p"), dirID: "", includeIgnored: false)
     try check(params["root"]["project"] == .string("p") && params["root"]["session"] == .null && params["status"] == .bool(false),
@@ -506,12 +511,14 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     workspace.onPresentationChange = { coordinator.syncSelection() }
     let sessions = [try session("s0")]
     workspace.update(projectIDs: ["p"], sessions: sessions); coordinator.update(projectIDs: ["p"], sessions: sessions)
-    workspace.select(.project("p"))
-    try check(workspace.hasDetailSelection && workspace.detailsVisible, "selecting a project didn't show its details")
+    // Browse Files on a project: its section in the Explorer.
+    workspace.showProject("p", tab: .files)
+    try check(workspace.explorerVisible && workspace.state.selection == .none, "Browse Files didn't show the Explorer, or selected the project")
     try await idle(coordinator.queue)
     var keys = await loader.stats()
     try check(keys.contains(.fileList(root: .project("p"), dirID: "", includeIgnored: false)), "the project's root wasn't listed: \(keys)")
-    try check(!keys.contains(where: { if case .fileList(.session, _, _) = $0 { return true }; return false }), "a task's workspace was listed")
+    try check(!keys.contains(where: { if case .fileList(.session, _, _) = $0 { return true }; return false }),
+              "a running task's closed section was listed")
     try check(files.snapshot(.project("p")).listings[""] != nil && files.snapshot(.session("s0")).listings.isEmpty,
               "the project's listing wasn't kept under its root")
     workspace.showFile(projectID: "p", path: Array("src/a.txt".utf8)); try await idle(coordinator.queue)
@@ -519,15 +526,15 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     try check(keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false))
               && keys.contains(.file(root: .project("p"), fileID: id("src/a.txt"))), "showFile didn't list the folder and read the file")
     workspace.update(projectIDs: [], sessions: sessions); coordinator.update(projectIDs: [], sessions: sessions)
-    try check(workspace.state.selection == .none && files.snapshots[.project("p")] == nil && !coordinator.showsFiles,
-              "a removed project's selection or Files data stayed")
-    print("PASS a project's Files lists with root: {project}, keeps its data under the project, and drops it with the project")
+    try check(files.snapshots[.project("p")] == nil && !coordinator.listedFilesRoots.contains(.project("p")),
+              "a removed project's Files data stayed")
+    print("PASS a project's checkout in the Explorer lists with root: {project}, keeps its data under the project, and drops it with the project")
 }
 
 /// `showFile` opens the file in a document tab in the center and activates it (WB1),
-/// keeps the selection and the inspector's tab, marks the file in that root's Files
-/// tree with its folders expanded, gives the center back from Focus Details, and does
-/// nothing for a bad path.
+/// keeps the selection and the inspector's tab, marks the file in that root's Explorer
+/// section with its folders expanded (WB2, without switching the sidebar's tab), gives
+/// the center back from Focus Details, and does nothing for a bad path.
 @MainActor private func showFileLinks() throws {
     let workspace = WorkspaceModel()
     let sessions = [try session("s0")]
@@ -538,22 +545,23 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     try check(workspace.workbench.active == taskFile && workspace.workbench.state.files == [taskFile], "showFile didn't open a document tab")
     try check(workspace.state.selection == .session("s0") && workspace.state.detailTabBySessionID["s0"] == .changes,
               "showFile changed the selection or the inspector's tab")
-    try check(workspace.state.selectedPath(.session("s0")) == id("src/deep/a.txt"), "showFile didn't mark the file in the Files tree")
-    try check(workspace.state.expandedDirs(.session("s0")).isSuperset(of: [id("src"), id("src/deep")]), "showFile didn't expand its folders")
+    try check(workspace.state.selectedPath(.session("s0")) == id("src/deep/a.txt"), "showFile didn't mark the file in the Explorer")
+    try check(workspace.workbench.expandedDirs(.session("s0")).isSuperset(of: [id("src"), id("src/deep")]), "showFile didn't expand its folders")
+    try check(workspace.panes.preferences.navigatorTab == .projects, "showFile switched the sidebar's tab")
     workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
     let projectFile = WorkbenchDocument.file(.project("p"), fileID: id("lib/b.swift"))
     try check(workspace.workbench.active == projectFile && workspace.workbench.state.files == [taskFile, projectFile],
               "showFile didn't open the project's file beside the task's")
-    try check(workspace.state.selectedPath(.project("p")) == id("lib/b.swift") && workspace.state.expandedDirs(.project("p")) == [id("lib")],
-              "the project's Files tree doesn't mark the file")
+    try check(workspace.state.selectedPath(.project("p")) == id("lib/b.swift") && workspace.workbench.expandedDirs(.project("p")) == [id("lib")],
+              "the project's Explorer section doesn't mark the file")
     // Again: activates the open tab, opens nothing new.
     workspace.showFile(sessionID: "s0", path: Array("src/deep/a.txt".utf8))
     try check(workspace.workbench.active == taskFile && workspace.workbench.state.files.count == 2, "showFile opened a file twice")
     // Focus Details hides the center: a link brings it back so the tab shows.
     workspace.focusDetails()
-    try check(!workspace.panes.mapVisible(hasSelection: workspace.hasDetailSelection), "Focus Details kept the center")
+    try check(!workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent), "Focus Details kept the center")
     workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
-    try check(workspace.panes.mapVisible(hasSelection: workspace.hasDetailSelection) && workspace.workbench.active == projectFile,
+    try check(workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent) && workspace.workbench.active == projectFile,
               "showFile under Focus Details didn't show the document")
     for bad in [Array("/etc/passwd".utf8), [], [0x61, 0, 0x62]] {
         workspace.showFile(sessionID: "s0", path: bad)
@@ -562,7 +570,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     // A system selected elsewhere (Find, the inspector) brings the map's tab forward.
     workspace.select(.entity(projectID: "p", entityID: "e"))
     try check(workspace.workbench.active == .map && workspace.workbench.state.files.count == 2, "a map selection didn't show the map")
-    print("PASS showFile opens a document tab (selection and inspector tab kept, the Files tree marks it), for tasks and projects")
+    print("PASS showFile opens a document tab (selection and inspector tab kept, the Explorer marks it), for tasks and projects")
 }
 
 /// A 30,000-line diff's tints are parsed off the main actor, once per diff.

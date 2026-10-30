@@ -242,13 +242,6 @@ private func session(_ id: String) throws -> SessionRecord {
               "a removed task's documents stayed: \(workspace.workbench.state.files)")
     try check(workspace.workbench.active == .file(b.root, fileID: b.id), "the active document after removal: \(workspace.workbench.active)")
 
-    // A Files tab showing the same file shares the read.
-    workspace.select(.project("p")); workspace.setProjectTab(.files, projectID: "p")
-    workspace.setSelectedPath(b.id, root: .project("p")); try await idle(coordinator.queue)
-    await loader.clear()
-    coordinator.tick(now: Date().addingTimeInterval(3.5)); try await idle(coordinator.queue)
-    keys = await loader.stats(); try check(keys.filter(isFile) == [.file(root: .project("p"), fileID: b.id)], "one file was read twice")
-    try check(files.snapshot(.project("p")).content?.id == b.id && files.document(b).content?.id == b.id, "the shared read didn't reach both")
     print("PASS the active document is read at once and every 3 s while the center shows (inactive tabs, the map, Focus Details and a covered window read nothing); 8 contents kept")
 }
 
@@ -454,6 +447,279 @@ private struct DeckHost: View {
     print("PASS tabs save off the main thread through the coalescing writer, only when changed, read back at connect; an unreadable file waits for Reset Layout")
 }
 
+
+// MARK: The Explorer (WB2)
+
+private func record(_ id: String, project: String = "p", state: String = "running", created: Int = 1) throws -> SessionRecord {
+    try JSONValue.object(["id": .string(id), "project_id": .string(project), "title": .string("Task \(id)"), "provider": .string("Shell"),
+                          "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture/\(id)"),
+                          "branch": .string("atlas/\(id)"), "state": .string(state), "created_at": .number(Double(created)),
+                          "attention": .bool(false)]).decode(SessionRecord.self)
+}
+
+/// The sections: the scoped project, then running tasks and the selected (ended) one;
+/// a workspace Workspace Cleanup removed is never listed; with All projects one section
+/// per project. Status letters come from the task's Changes.
+@MainActor private func explorerSections() throws {
+    let workspace = WorkspaceModel()
+    let sessions = [try record("run1", created: 1), try record("ended", state: "stopped", created: 2),
+                    try record("run2", project: "q", created: 3), try record("gone", state: "stopped", created: 4)]
+    workspace.update(projectIDs: ["p", "q"], sessions: sessions, projectOrder: ["q", "p"])
+    // All projects: both projects (navigator order, closed: there are two), then the running tasks.
+    try check(workspace.explorerSections.map(\.root) == [.project("q"), .project("p"), .session("run1"), .session("run2")],
+              "All projects: \(workspace.explorerSections.map(\.root))")
+    try check(workspace.explorerReadRoots.isEmpty, "closed sections are read: \(workspace.explorerReadRoots)")
+    // A project scope and an ended task selected: that project (open), its running task,
+    // the selected one (open); the other project's running task isn't listed.
+    workspace.focus(.project("p")); workspace.select(.session("ended"))
+    try check(workspace.explorerSections.map(\.root) == [.project("p"), .session("run1"), .session("ended")],
+              "scoped: \(workspace.explorerSections.map(\.root))")
+    try check(workspace.explorerReadRoots == [.project("p"), .session("ended")], "open sections: \(workspace.explorerReadRoots)")
+    // A cleaned workspace is never a section, even selected.
+    workspace.select(.session("gone")); workspace.setCleanedWorkspaces(["gone"])
+    try check(!workspace.explorerSections.contains { $0.root == .session("gone") }, "a cleaned workspace is listed")
+    workspace.revealInExplorer(root: .session("gone"))
+    try check(!workspace.explorerSections.contains { $0.root == .session("gone") }, "a cleaned workspace was revealed")
+    // Opening and closing a section is the user's choice from then on.
+    workspace.setExplorerSectionOpen(.session("run1"), open: true); workspace.setExplorerSectionOpen(.project("p"), open: false)
+    try check(workspace.explorerReadRoots == [.session("run1")], "after opening run1 and closing p: \(workspace.explorerReadRoots)")
+
+    // Status letters from a task's Changes (the snapshot the coordinator polls).
+    let reviews = SessionReviewModel()
+    let changes = try JSONValue.object(["session_id": .string("run1"), "base_commit": .string("b"), "head_commit": .string("h"), "observed_at": .number(1),
+        "files": .array([.object(["id": .string(id("src/a.swift")), "path": .string("src/a.swift"), "status": .string("M"),
+                                  "worktree_status": .string("M"), "binary": .bool(false)]),
+                         .object(["id": .string("untracked:" + id("new.txt")), "path": .string("new.txt"), "status": .string("?"), "binary": .bool(false)])])])
+        .decode(WorkspaceChanges.self)
+    try reviews.publishChanges(changes, sessionID: "run1")
+    let entry = { (path: String, dir: Bool) in FileEntry(id: id(path), name: String(path.split(separator: "/").last!), path: path, kind: dir ? .dir : .file) }
+    var files = FilesSnapshot()
+    files.listings[""] = StoredFileListing(listing: FileListing(rootPath: "/fixture/run1", dir: "", entries: [entry("src", true), entry("new.txt", false), entry("z.txt", false)]),
+                                           includeIgnored: false, cost: 0)
+    files.listings[id("src")] = StoredFileListing(listing: FileListing(rootPath: "/fixture/run1", dir: id("src"), entries: [entry("src/a.swift", false)]),
+                                                  includeIgnored: false, cost: 0)
+    let rows = FileTreeView<EmptyView>.rows(files, expanded: [id("src")], filter: "", statuses: reviews.snapshot(sessionID: "run1").fileStatuses)
+    try check(rows.map(\.entry.path) == ["src", "src/a.swift", "new.txt", "z.txt"] && rows.map(\.status) == ["M", " M", "??", nil],
+              "status letters: \(rows.map { "\($0.entry.path)=\($0.status ?? "-")" })")
+    print("PASS Explorer sections: the scoped project, running tasks and the selected (ended) one; never a cleaned workspace; All projects lists every project; status letters from Changes")
+}
+
+/// Clicking a file opens its document tab and selects its row; Reveal in Explorer shows
+/// the Explorer, opens the section (closing the furthest open ones past six), expands
+/// the folders above the file, selects it and asks to scroll to it; ⌘3 reveals the
+/// selected task's section at its root; the retired Files tab and Browse Files reveal.
+@MainActor private func explorerReveal() throws {
+    let workspace = WorkspaceModel()
+    let sessions = try (1...8).map { try record("t\($0)", created: $0) }
+    workspace.update(projectIDs: ["p"], sessions: sessions)
+    // The Explorer's file row: the same call ContentView makes for a click.
+    let file = FileEntry(id: id("src/app/main.swift"), name: "main.swift", path: "src/app/main.swift", kind: .file)
+    workspace.showFile(root: .session("t1"), path: FilesNavigation.rawPath(fileID: file.id)!)
+    try check(workspace.workbench.active == .file(.session("t1"), fileID: file.id) && workspace.state.selectedPath(.session("t1")) == file.id,
+              "clicking a file didn't open its tab and select its row")
+    // Reveal: hidden sidebar, Focus Map, another tab: all give way to the Explorer.
+    workspace.focusMap()
+    let target = id("lib/deep/x.swift")
+    workspace.revealInExplorer(root: .session("t5"), fileID: target)
+    try check(workspace.panes.focusMode == .workspace && workspace.panes.navigatorVisible && workspace.explorerVisible, "reveal didn't show the Explorer")
+    try check(workspace.workbench.expandedDirs(.session("t5")).isSuperset(of: [id("lib"), id("lib/deep")]), "reveal didn't expand the parents")
+    try check(workspace.state.selectedPath(.session("t5")) == target, "reveal didn't select the file")
+    try check(workspace.explorerReveal?.root == .session("t5") && workspace.explorerReveal?.fileID == target, "reveal didn't ask to scroll to it")
+    try check(workspace.explorerReadRoots.contains(.session("t5")), "the revealed section isn't read")
+    // Seven open sections: revealing the last closes the furthest open one, so it's read.
+    for index in 1...8 { workspace.setExplorerSectionOpen(.session("t\(index)"), open: true) }
+    try check(workspace.explorerReadRoots.count == ExplorerSections.maximumRead && !workspace.explorerReadRoots.contains(.session("t8")),
+              "eight open sections: \(workspace.explorerReadRoots)")
+    let serial = workspace.explorerReveal?.serial ?? 0
+    workspace.revealInExplorer(root: .session("t8"), path: Array("a/b.txt".utf8))
+    try check(workspace.explorerReadRoots.contains(.session("t8")) && workspace.explorerReadRoots.count == ExplorerSections.maximumRead,
+              "revealing a seventh open section: \(workspace.explorerReadRoots)")
+    try check(workspace.explorerReveal?.serial == serial + 1, "the reveal's serial didn't move")
+    // A bad path reveals nothing.
+    workspace.revealInExplorer(root: .session("t8"), path: Array("/etc/passwd".utf8))
+    try check(workspace.explorerReveal?.serial == serial + 1, "a bad path was revealed")
+    // ⌘3: the selected task's section, open, at its root (no file).
+    workspace.setNavigatorTab(.agents)
+    workspace.select(.session("t2")); workspace.setExplorerSectionOpen(.session("t2"), open: false)
+    workspace.revealTaskInExplorer()
+    try check(workspace.explorerVisible && workspace.isExplorerSectionOpen(ExplorerRoot(root: .session("t2"), defaultOpen: false))
+              && workspace.explorerReveal?.root == .session("t2") && workspace.explorerReveal?.fileID == nil, "⌘3 didn't reveal the task's section")
+    // The retired Files tab and Browse Files reveal; the inspector's tab doesn't change.
+    workspace.setNavigatorTab(.projects); workspace.setDetailTab(.changes, sessionID: "t2"); workspace.setDetailTab(.files, sessionID: "t2")
+    try check(workspace.explorerVisible && workspace.state.detailTabBySessionID["t2"] == .changes, "the Files tab didn't reveal the Explorer")
+    workspace.setNavigatorTab(.projects); workspace.showProject("p", tab: .files)
+    try check(workspace.explorerVisible && workspace.explorerReveal?.root == .project("p"), "Browse Files didn't reveal the project")
+    // A project outside the scope is listed once revealed.
+    workspace.update(projectIDs: ["p", "q"], sessions: sessions)
+    workspace.focus(.project("p")); workspace.revealInExplorer(root: .project("q"))
+    try check(workspace.explorerSections.contains { $0.root == .project("q") } && workspace.explorerReadRoots.contains(.project("q")),
+              "a project outside the scope wasn't listed when revealed")
+    print("PASS a file click opens its tab; Reveal in Explorer shows the Explorer, opens the section (within six read), expands the parents, selects and scrolls; ⌘3, the Files tab and Browse Files reveal")
+}
+
+private actor ListingLoader: InspectionLoading {
+    var history: [InspectionKey] = []
+    func clear() { history.removeAll() }
+    func stats() -> [InspectionKey] { history }
+    func inspect(_ key: InspectionKey) async throws -> JSONValue {
+        history.append(key)
+        switch key {
+        case .changes(let id):
+            return .object(["session_id": .string(id), "base_commit": .string("b"), "head_commit": .string("h"),
+                            "observed_at": .number(1), "files": .array([])])
+        case .fileList(_, let dir, _):
+            return .object(["root_path": .string("/fixture"), "dir": .string(dir), "truncated": .bool(false),
+                            "observed_at": .number(Double(history.count)), "entries": .array([])])
+        case .file(_, let fileID):
+            return .object(["id": .string(fileID), "path": .string("f"), "size": .number(1), "kind": .string("text"),
+                            "observed_at": .number(Double(history.count)), "content": .string("x"), "line_count": .number(1)])
+        default: return .null
+        }
+    }
+}
+
+/// The coordinator lists the Explorer's open sections (root first, then expanded folders)
+/// only while the Explorer shows, every 5 s, not gated on the details pane; at most six
+/// sections; nothing when the sidebar is hidden, on another tab or the window covered.
+@MainActor private func explorerPolling() async throws {
+    let listed: (InspectionKey) -> FilesRoot? = { if case .fileList(let root, _, _) = $0 { return root }; return nil }
+    let loader = ListingLoader(), workspace = WorkspaceModel(), files = FilesModel()
+    let coordinator = InspectionCoordinator(workspace: workspace, reviews: SessionReviewModel(), loader: loader, files: files, filesAvailable: true)
+    workspace.onPresentationChange = { coordinator.syncSelection() }
+    var presented = true
+    coordinator.isPresented = { presented }
+    let sessions = try (1...8).map { try record("t\($0)", created: $0) }
+    workspace.update(projectIDs: ["p"], sessions: sessions); coordinator.update(projectIDs: ["p"], sessions: sessions)
+    try await idle(coordinator.queue); await loader.clear()
+    // The Explorer hidden (Projects tab): nothing listed, sections or not.
+    for index in 1...8 { workspace.setExplorerSectionOpen(.session("t\(index)"), open: true) }
+    workspace.setExplorerSectionOpen(.project("p"), open: true)
+    for step in 0..<3 { coordinator.tick(now: Date().addingTimeInterval(Double(step) * 6)); try await idle(coordinator.queue) }
+    var keys = await loader.stats()
+    try check(keys.compactMap(listed).isEmpty, "the hidden Explorer listed: \(keys.compactMap(listed))")
+    // Shown: six sections read (the project and the first five tasks), roots first.
+    workspace.setNavigatorTab(.explorer); try await idle(coordinator.queue)
+    workspace.hideDetails()
+    keys = await loader.stats()
+    let roots = Set(keys.compactMap(listed))
+    try check(roots == Set([.project("p")] + (1...5).map { FilesRoot.session("t\($0)") }), "listed roots: \(roots)")
+    try check(coordinator.listedFilesRoots.count == ExplorerSections.maximumRead, "listed: \(coordinator.listedFilesRoots)")
+    // An expanded folder joins its root's reads; every 5 s, with the details hidden.
+    workspace.setDirectoryExpanded(id("src"), expanded: true, root: .project("p")); try await idle(coordinator.queue)
+    keys = await loader.stats()
+    try check(keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false)), "an expanded folder wasn't listed")
+    await loader.clear()
+    let now = Date()
+    coordinator.tick(now: now.addingTimeInterval(3)); try await idle(coordinator.queue)
+    keys = await loader.stats(); try check(keys.compactMap(listed).isEmpty, "listed again within 5 s")
+    coordinator.tick(now: now.addingTimeInterval(5.5)); try await idle(coordinator.queue)
+    keys = await loader.stats()
+    try check(keys.filter { listed($0) == .project("p") }.count == 2 && Set(keys.compactMap(listed)).count == 6, "after 5 s: \(keys)")
+    // A covered window, a hidden sidebar or another tab: nothing.
+    for hide in [{ presented = false }, { presented = true; workspace.toggleNavigator() }, { workspace.toggleNavigator(); workspace.setNavigatorTab(.agents) }] {
+        hide(); await loader.clear()
+        coordinator.tick(now: now.addingTimeInterval(30)); try await idle(coordinator.queue)
+        keys = await loader.stats(); try check(keys.compactMap(listed).isEmpty, "listed while hidden: \(keys.compactMap(listed))")
+    }
+    try check(files.snapshot(.project("p")).listings[id("src")] != nil, "the hidden Explorer's listings were dropped")
+    print("PASS the Explorer's open sections (at most six) are listed only while it shows, roots and expanded folders every 5 s, details hidden or not")
+}
+
+private struct ExplorerHost: View {
+    let sections: [ExplorerSectionItem]
+    let tab: WorkspaceNavigatorTab
+    var body: some View {
+        VStack(spacing: 0) {
+            NavigatorTabPicker(tab: tab, runningTasks: 12, select: { _ in }).padding(12)
+            ExplorerView(sections: sections, showsIgnored: false, reveal: nil, actions: ExplorerActions(
+                setOpen: { _, _ in }, setExpanded: { _, _, _ in }, select: { _, _ in }, open: { _, _ in }, refresh: { _ in },
+                collapseAll: { _ in }, setShowsIgnored: { _ in }, revealInFinder: { _, _ in }, copyPath: { _, _ in }))
+        }
+    }
+}
+
+/// The sidebar at 200, 256 and 400 pt in a 720 pt window with many sections (some open
+/// with 300 rows, long names, deep folders): the picker fits, the Explorer stays inside
+/// the sidebar (one scroll view, bounded) and scrolls.
+@MainActor private func explorerLayout() throws {
+    func listing(_ root: String, count: Int) -> FilesSnapshot {
+        var files = FilesSnapshot()
+        let entries = (0..<count).map { index in
+            FileEntry(id: id("dir\(index)"), name: index % 7 == 0 ? "a-very-long-folder-name-that-will-not-fit-\(index)" : "file\(index).swift",
+                      path: "dir\(index)", kind: index % 7 == 0 ? .dir : .file, status: index % 5 == 0 ? "M" : nil)
+        }
+        files.listings[""] = StoredFileListing(listing: FileListing(rootPath: "/fixture/\(root)", dir: "", entries: entries), includeIgnored: false, cost: 0)
+        return files
+    }
+    let sections = (0..<14).map { index -> ExplorerSectionItem in
+        let root: FilesRoot = index < 2 ? .project("p\(index)") : .session("t\(index)")
+        let open = index % 3 == 0
+        return ExplorerSectionItem(root: root, title: index < 2 ? "Project · a project with a rather long name \(index)" : "Task · Agent \(index)",
+                                   color: index < 2 ? nil : .orange, help: "", open: open,
+                                   state: index == 9 ? .notRead : index == 12 ? .preparing : .tree,
+                                   files: open ? listing("r\(index)", count: 300) : FilesSnapshot(), expanded: [], selected: nil, statuses: .empty)
+    }
+    for width in [200.0, 256, 400] {
+        let host = NSHostingView(rootView: ExplorerHost(sections: sections, tab: .explorer))
+        let height = 720.0 - 52   // the window's content under its toolbar
+        let shown = window(host, width: width, height: height)
+        defer { shown.close() }
+        settle(host)
+        let scrolls = views(NSScrollView.self, in: host).filter { $0.documentView != nil && $0.frame.height > 100 }
+        let scroll = try scrolls.max { $0.frame.height < $1.frame.height }.unwrap("no Explorer scroll view at \(Int(width)) pt")
+        let frame = scroll.convert(scroll.bounds, to: host)
+        try check(frame.minX >= -0.5 && frame.maxX <= width + 0.5 && frame.minY >= -0.5 && frame.maxY <= height + 0.5,
+                  "the Explorer's scroll view \(frame) leaves the \(Int(width)) x \(Int(height)) sidebar")
+        let content = try scroll.documentView.unwrap("no Explorer content").frame
+        try check(content.height > scroll.contentView.bounds.height * 2, "14 sections (\(content.height) pt) don't scroll in \(scroll.contentView.bounds.height) pt")
+        try check(content.width <= scroll.contentView.bounds.width + 0.5, "the Explorer's content (\(content.width) pt) is wider than its \(Int(width)) pt sidebar")
+        // Nothing is laid out wider than the sidebar (long titles and names truncate).
+        let wide = views(NSView.self, in: host).filter { $0 !== host && $0.window != nil }
+            .map { $0.convert($0.bounds, to: host) }.filter { $0.minX < -0.5 || $0.maxX > width + 0.5 }
+        try check(wide.isEmpty, "\(wide.count) views leave the \(Int(width)) pt sidebar: \(wide.prefix(3))")
+        // The picker's three tabs fit inside the sidebar's padding.
+        let segmented = try views(NSSegmentedControl.self, in: host).first.unwrap("no sidebar picker at \(Int(width)) pt")
+        let pickerFrame = segmented.convert(segmented.bounds, to: host)
+        try check(segmented.segmentCount == 3 && pickerFrame.minX >= 11.5 && pickerFrame.maxX <= width - 11.5,
+                  "the picker \(pickerFrame) (\(segmented.segmentCount) tabs) leaves the \(Int(width)) pt sidebar")
+        print("  \(Int(width)) pt: picker \(Int(pickerFrame.width)) pt (\((0..<segmented.segmentCount).map { segmented.label(forSegment: $0) ?? "icon" })), Explorer \(Int(frame.width)) x \(Int(frame.height)) pt, content \(Int(content.height)) pt")
+    }
+    print("PASS the Explorer at 200, 256 and 400 pt in a 720 pt window: the picker fits, 14 sections stay inside one bounded scroll view and scroll")
+}
+
+/// With nothing selected the details pane shows the scoped (or only) project's
+/// Repository (WB2): `detailContent`, the panes' widths, Hide and Show Details; a map
+/// selection still reveals the pane; no project, or no Repository: no pane.
+@MainActor private func detailContentRepository() throws {
+    let workspace = WorkspaceModel()
+    workspace.update(projectIDs: ["p"], sessions: [])
+    try check(workspace.detailContent == nil && !workspace.detailsVisible, "a Repository without the capability")
+    workspace.setRepositoryAvailable(true)
+    try check(workspace.detailContent == .repository(projectID: "p") && workspace.detailsVisible && !workspace.hasDetailSelection,
+              "nothing selected, one project: \(String(describing: workspace.detailContent))")
+    let widths = WorkspacePaneWidths(available: 1120, state: workspace.panes, hasSelection: workspace.hasDetailContent)
+    try check(widths.details >= 340 && widths.map >= 300, "pane widths with the Repository: \(widths)")
+    workspace.hideDetails()
+    try check(!workspace.detailsVisible, "Hide Details didn't hide the Repository")
+    // A map selection reveals the pane as before; deselecting keeps the Repository.
+    workspace.select(.entity(projectID: "p", entityID: "e"))
+    try check(workspace.detailsVisible && workspace.detailContent == .selection(.entity(projectID: "p", entityID: "e")), "a map selection didn't reveal details")
+    workspace.select(.none)
+    try check(workspace.detailsVisible && workspace.detailContent == .repository(projectID: "p"), "deselecting closed the pane")
+    // Focus Details works on it too.
+    workspace.focusDetails()
+    try check(workspace.inspectorExpanded && !workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent), "Focus Details on the Repository")
+    workspace.restoreWorkspace()
+    // Two projects: the scoped one's, All projects none.
+    workspace.update(projectIDs: ["p", "q"], sessions: [])
+    try check(workspace.detailContent == nil && !workspace.detailsVisible, "two projects, All projects: \(String(describing: workspace.detailContent))")
+    workspace.focus(.project("q"))
+    try check(workspace.detailContent == .repository(projectID: "q") && workspace.detailsVisible, "the scoped project's Repository")
+    workspace.update(projectIDs: [], sessions: [])
+    try check(workspace.detailContent == nil && !workspace.detailsVisible, "no project still shows details")
+    print("PASS nothing selected shows the scoped or only project's Repository (Hide Details hides it, a selection reveals as before, Focus Details works); no project or capability: no pane")
+}
+
 @main struct WorkbenchFixture {
     @MainActor static func main() async {
         _ = NSApplication.shared
@@ -464,6 +730,11 @@ private struct DeckHost: View {
             try mapRequests()
             try hiddenMap()
             try saving()
+            try explorerSections()
+            try explorerReveal()
+            try await explorerPolling()
+            try explorerLayout()
+            try detailContentRepository()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

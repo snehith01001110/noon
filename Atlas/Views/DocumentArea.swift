@@ -27,6 +27,8 @@ struct DocumentTabBar: View {
     let activate: (WorkbenchDocument) -> Void
     let close: (WorkbenchDocument) -> Void
     let closeOthers: (WorkbenchDocument) -> Void
+    /// A file tab's "Reveal in Explorer" (WB2); none when nil.
+    var reveal: ((WorkbenchDocument) -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 0) {
@@ -38,7 +40,7 @@ struct DocumentTabBar: View {
                         ForEach(tabs) { tab in
                             DocumentTabView(tab: tab, active: tab.document == active, activate: { activate(tab.document) },
                                             close: { close(tab.document) }, closeOthers: { closeOthers(tab.document) },
-                                            hasOthers: tabs.count > 1)
+                                            hasOthers: tabs.count > 1, reveal: reveal.map { reveal in { reveal(tab.document) } })
                                 .id(tab.document)
                             Rectangle().fill(AtlasTheme.line).frame(width: 1)
                         }
@@ -89,6 +91,7 @@ private struct DocumentTabView: View {
     let close: () -> Void
     let closeOthers: () -> Void
     let hasOthers: Bool
+    let reveal: (() -> Void)?
     @State private var hovered = false
 
     var body: some View {
@@ -134,6 +137,10 @@ private struct DocumentTabView: View {
         .contextMenu {
             Button("Close Tab", action: close)
             Button("Close Other Tabs", action: closeOthers).disabled(!hasOthers)
+            if let reveal {
+                Divider()
+                Button("Reveal in Explorer", action: reveal)
+            }
         }
     }
 }

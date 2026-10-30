@@ -176,7 +176,7 @@ struct SessionChangesContent: View {
 
     private func statusColor(_ code: String) -> Color { AtlasTheme.statusColor(code) }
 
-    /// View File (the Files tab at it), Open in Editor, Reveal in Finder, Copy Path. A
+    /// View File (a document tab), Reveal in Explorer, Open in Editor, Reveal in Finder, Copy Path. A
     /// file deleted in the workspace can only have its path copied.
     @ViewBuilder private func rowMenu(_ item: ChangedFile, kind: WorkspaceChanges.Section.Kind) -> some View {
         let exists = FilesNavigation.existsInWorkingTree(item)
@@ -184,6 +184,9 @@ struct SessionChangesContent: View {
         Button("View File", systemImage: "doc.text.magnifyingglass") {
             if let raw { store.workspace.showFile(sessionID: sessionID, path: raw) }
         }.disabled(!exists || raw == nil || !store.inspections.filesAvailable || session?.state == .preparing)
+        Button("Reveal in Explorer", systemImage: "sidebar.left") {
+            if let raw { store.workspace.revealInExplorer(root: .session(sessionID), path: raw) }
+        }.disabled(!exists || raw == nil || !store.inspections.filesAvailable)
         Button("Open in Editor", systemImage: "arrow.up.forward.app") {
             if let url = url(item) { FileActions.open(url, with: FileActions.primaryEditor, store: store) }
         }.disabled(!exists)
@@ -245,7 +248,7 @@ struct SessionChangesContent: View {
         }.padding(12).background(AtlasTheme.background)
     }
 
-    /// File mode: the working-tree file, read like the Files tab's (`files.read`, every
+    /// File mode: the working-tree file, read like a document's (`files.read`, every
     /// 3 s while shown), tinted from the diff.
     private func filePreview(_ file: ChangedFile) -> some View {
         let filesID = FilesNavigation.fileID(changesID: file.id)

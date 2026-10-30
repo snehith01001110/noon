@@ -97,20 +97,22 @@ final class InspectionCoordinator: ObservableObject {
     }
     let queue: InspectionQueue
     let reviews: SessionReviewModel
-    /// The Files tabs' listings and open file (FV2), and Changes' File mode (FV3).
+    /// The Explorer's listings (WB2), Changes' File mode's file (FV3) and the documents'.
     let files: FilesModel
     /// The runtime lists and reads workspace files (`files_v1`).
     @Published private(set) var filesAvailable = false
-    /// What Files reads are on screen: a task's or a project's Files tab (its expanded
-    /// folders, "" first, and open file), or Changes' File mode (the selected changed
-    /// file only, no folders).
+    /// The Files reads of one root: the Explorer section's folders ("" first and every
+    /// expanded one, WB2) and Changes' File mode's file (the selected changed file, no
+    /// folders), merged when they name the same root.
     private struct FilesSelection: Equatable {
         let root: FilesRoot
-        let dirIDs: Set<String>
-        let fileID: String?
+        var dirIDs: Set<String>
+        var fileID: String?
         let includeIgnored: Bool
     }
-    private var selectedFiles: FilesSelection?
+    /// One per root, the Explorer's sections first (in their order).
+    private var selectedFiles: [FilesSelection] = []
+    private func filesSelection(_ root: FilesRoot) -> FilesSelection? { selectedFiles.first { $0.root == root } }
     /// The document area's active file (WB1): read every 3 s while the center shows,
     /// whatever the details pane shows. Inactive tabs aren't read.
     private var activeDocument: FilesKey?
@@ -173,6 +175,7 @@ final class InspectionCoordinator: ObservableObject {
         queue = InspectionQueue(loader: loader)
         queue.onResult = { [weak self] key, result in self?.receive(key, result: result) }
         self.repository.onOperationEnded = { [weak self] in self?.refreshRepository(projectID: $0) }
+        if self.repository.panelAvailable { workspace.setRepositoryAvailable(true) }
     }
 
     /// A view that shows legacy areas asks for its project's graph while it is visible.
@@ -408,10 +411,10 @@ final class InspectionCoordinator: ObservableObject {
         }
         // Both are no-ops when nothing changed; repeated here so a snapshot evicted or
         // reconciled away still knows which file it shows. Changes' File mode lists no
-        // folders, and keeps the Files tab's.
-        if let nextFiles {
-            files.prepareFile(root: nextFiles.root, fileID: nextFiles.fileID)
-            if !nextFiles.dirIDs.isEmpty { files.retainListings(root: nextFiles.root, dirIDs: nextFiles.dirIDs) }
+        // folders, and keeps the Explorer's.
+        for selection in nextFiles {
+            files.prepareFile(root: selection.root, fileID: selection.fileID)
+            if !selection.dirIDs.isEmpty { files.retainListings(root: selection.root, dirIDs: selection.dirIDs) }
         }
         let ordered = sessions.filter { $0.state != .preparing && ($0.state.isActive || $0.attention || $0.id == selectedSessionID || finalRefreshIDs.contains($0.id)) }.sorted {
             let left = preference($0), right = preference($1)
@@ -478,9 +481,9 @@ final class InspectionCoordinator: ObservableObject {
             queue.enqueue(.diff(sessionID: sessionID, fileID: selectedDiff.fileID), projectID: session.projectID, priority: .selected, force: true)
         }
     }
-    /// A Files tab's Refresh: every shown folder and the open file, now.
+    /// An Explorer section's Refresh: every shown folder (and Changes' file), now.
     func refreshFiles(root: FilesRoot) {
-        guard let selection = selectedFiles, selection.root == root, let projectID = queueProjectID(root) else { return }
+        guard let selection = filesSelection(root), let projectID = queueProjectID(root) else { return }
         for dir in selection.dirIDs.sorted() {
             queue.enqueue(.fileList(root: root, dirID: dir, includeIgnored: selection.includeIgnored),
                           projectID: projectID, priority: .selected, force: true)
@@ -492,6 +495,8 @@ final class InspectionCoordinator: ObservableObject {
     func setRepositoryAvailable(_ available: Bool) {
         repository.setPanelAvailable(available)
         if repositoryAvailable != available { repositoryAvailable = available }
+        // With nothing selected the details pane shows a Repository only with it (WB2).
+        workspace.setRepositoryAvailable(available)
         syncSelection()
     }
     /// Reads a project's repository status now: Refresh, an operation's end, a merge.
@@ -505,10 +510,10 @@ final class InspectionCoordinator: ObservableObject {
         guard repository.panelAvailable else { return (nil, []) }
         var shown: String?
         var background: [String] = []
-        if case .project(let id) = workspace.state.selection, projectIDs.contains(id) {
-            if workspace.state.projectTab(id, repositoryAvailable: true) == .repository { shown = id }
-            else { background.append(id) }
-        }
+        // The selected project's Repository, or (nothing selected, WB2) the scoped or
+        // only project's, which the details pane shows then.
+        if case .selection(.project(let id)) = workspace.detailContent, projectIDs.contains(id) { shown = id }
+        if case .repository(let id) = workspace.detailContent, projectIDs.contains(id) { shown = id }
         if let id = focusedProjectID, projectIDs.contains(id), id != shown, !background.contains(id) { background.append(id) }
         if let id = workspace.selectedSession?.projectID, projectIDs.contains(id), id != shown, !background.contains(id) {
             background.append(id)
@@ -520,33 +525,28 @@ final class InspectionCoordinator: ObservableObject {
     var shownRepositoryProjectID: String? { shownRepository }
     var backgroundRepositoryProjectIDs: [String] { backgroundRepositories }
 
-    /// What Files reads the window shows now: the selected task's Files tab, its Changes
-    /// in File mode (the selected changed file, while it is in the working tree), or the
-    /// selected project's Files.
-    private func wantedFiles() -> FilesSelection? {
-        guard filesAvailable else { return nil }
-        if let id = selectedSessionID {
-            let root = FilesRoot.session(id)
-            switch workspace.state.detailTabBySessionID[id] {
-            case .files:
-                return FilesSelection(root: root, dirIDs: Set([""]).union(workspace.state.expandedDirs(root)),
-                                      fileID: workspace.state.selectedPath(root), includeIgnored: files.showsIgnored)
-            case .changes where reviews.previewMode == .file:
-                guard let changesID = workspace.state.selectedFileBySessionID[id],
-                      let file = reviews.snapshot(sessionID: id).changes?.files.first(where: { $0.id == changesID }),
-                      FilesNavigation.existsInWorkingTree(file) else { return nil }
-                return FilesSelection(root: root, dirIDs: [], fileID: FilesNavigation.fileID(changesID: changesID),
-                                      includeIgnored: files.showsIgnored)
-            default: return nil
-            }
+    /// What Files reads the window may show: every open Explorer section read (at most
+    /// six, WB2: its root and expanded folders; listed whether or not the Explorer shows,
+    /// so its listings are kept while hidden, but read only while it shows), and the
+    /// selected task's Changes in File mode (the selected changed file, while it is in
+    /// the working tree; read while the details pane shows).
+    private func wantedFiles() -> [FilesSelection] {
+        guard filesAvailable else { return [] }
+        // A task still preparing has no workspace to list yet.
+        var result: [FilesSelection] = workspace.explorerReadRoots.compactMap { root in
+            guard queueProjectID(root) != nil else { return nil }
+            return FilesSelection(root: root, dirIDs: Set([""]).union(workspace.workbench.expandedDirs(root)), fileID: nil,
+                                  includeIgnored: files.showsIgnored)
         }
-        if case .project(let id) = workspace.state.selection, projectIDs.contains(id),
-           workspace.state.projectTab(id, repositoryAvailable: repository.panelAvailable) == .files {
-            let root = FilesRoot.project(id)
-            return FilesSelection(root: root, dirIDs: Set([""]).union(workspace.state.expandedDirs(root)),
-                                  fileID: workspace.state.selectedPath(root), includeIgnored: files.showsIgnored)
+        if let id = selectedSessionID, workspace.state.detailTabBySessionID[id] == .changes, reviews.previewMode == .file,
+           let changesID = workspace.state.selectedFileBySessionID[id],
+           let file = reviews.snapshot(sessionID: id).changes?.files.first(where: { $0.id == changesID }),
+           FilesNavigation.existsInWorkingTree(file) {
+            let root = FilesRoot.session(id), fileID = FilesNavigation.fileID(changesID: changesID)
+            if let index = result.firstIndex(where: { $0.root == root }) { result[index].fileID = fileID }
+            else { result.append(FilesSelection(root: root, dirIDs: [], fileID: fileID, includeIgnored: files.showsIgnored)) }
         }
-        return nil
+        return result
     }
     /// The project a Files read is queued under, or nil when its root can't be read
     /// (a task still preparing, a removed task or project).
@@ -560,25 +560,28 @@ final class InspectionCoordinator: ObservableObject {
     private func filesKeyWanted(_ key: InspectionKey) -> Bool {
         switch key {
         case .fileList(let root, let dir, let ignored):
-            guard let selection = selectedFiles else { return false }
-            return selection.root == root && selection.dirIDs.contains(dir) && selection.includeIgnored == ignored
+            guard let selection = filesSelection(root) else { return false }
+            return selection.dirIDs.contains(dir) && selection.includeIgnored == ignored
         case .file(let root, let fileID):
             return tabWantsFile(root, fileID) || activeDocument == FilesKey(root: root, id: fileID)
         default: return true
         }
     }
-    /// A Files tab or Changes' File mode shows this file.
+    /// Changes' File mode shows this file.
     private func tabWantsFile(_ root: FilesRoot, _ fileID: String) -> Bool {
-        selectedFiles?.root == root && selectedFiles?.fileID == fileID
+        filesSelection(root)?.fileID == fileID
     }
     /// Whether the window's center (the document area) shows: not under Focus Details.
-    private var documentAreaVisible: Bool { workspace.panes.mapVisible(hasSelection: workspace.hasDetailSelection) }
+    private var documentAreaVisible: Bool { workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent) }
     /// The document whose file is read every 3 s (fixtures).
     var shownDocument: FilesKey? { activeDocument }
-    /// Whether Files reads are scheduled, and for which root and file (fixtures).
-    var showsFiles: Bool { selectedFiles != nil }
-    var shownFilesRoot: FilesRoot? { selectedFiles?.root }
-    var shownFileID: String? { selectedFiles?.fileID }
+    /// Whether Files reads are scheduled, and for which roots and file (fixtures).
+    var showsFiles: Bool { !selectedFiles.isEmpty }
+    /// The roots whose folders are listed (the Explorer's sections read), in order.
+    var listedFilesRoots: [FilesRoot] { selectedFiles.filter { !$0.dirIDs.isEmpty }.map(\.root) }
+    /// Changes' File mode's root and file.
+    var shownFilesRoot: FilesRoot? { selectedFiles.first { $0.fileID != nil }?.root }
+    var shownFileID: String? { selectedFiles.first { $0.fileID != nil }?.fileID }
     /// On request, or once per (HEAD, target) pair from `scheduleMergeCheck`. Each check may
     /// add unreachable objects to the repository, so it never runs on an interval.
     func checkIntegration(sessionID: String) {
@@ -620,14 +623,19 @@ final class InspectionCoordinator: ObservableObject {
            session.state != .preparing {
             schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
-        // A Files tab or Changes' File mode: shown folders every 5 s, the open file
-        // every 3 s, so an agent's edits appear by themselves, like Changes.
-        if let selection = selectedFiles, presented, workspace.detailsVisible, let projectID = queueProjectID(selection.root) {
-            for dir in selection.dirIDs.sorted() {
-                schedule(.fileList(root: selection.root, dirID: dir, includeIgnored: selection.includeIgnored),
-                         projectID: projectID, priority: .selected, interval: 5, now: now)
+        // The Explorer's open sections while it shows (WB2): each one's folders every
+        // 5 s, root first, so an agent's edits appear by themselves; not gated on the
+        // details pane. Changes' File mode: its file every 3 s while the details show.
+        let explorerShown = presented && workspace.explorerVisible, detailsShown = presented && workspace.detailsVisible
+        for selection in selectedFiles {
+            guard let projectID = queueProjectID(selection.root) else { continue }
+            if explorerShown {
+                for dir in selection.dirIDs.sorted() {
+                    schedule(.fileList(root: selection.root, dirID: dir, includeIgnored: selection.includeIgnored),
+                             projectID: projectID, priority: .selected, interval: 5, now: now)
+                }
             }
-            if let fileID = selection.fileID {
+            if detailsShown, let fileID = selection.fileID {
                 schedule(.file(root: selection.root, fileID: fileID), projectID: projectID, priority: .selected, interval: 3, now: now)
             }
         }
@@ -722,7 +730,7 @@ final class InspectionCoordinator: ObservableObject {
         case .file(let root, let fileID):
             let document = FilesKey(root: root, id: fileID)
             let documentMissing = activeDocument == document && files.document(document).content == nil && files.document(document).error == nil
-            // A Files tab's own file, as before; it can't make a document's reads repeat.
+            // Changes' File mode's own file, as before; it can't make a document's reads repeat.
             let tabMissing = tabWantsFile(root, fileID) && files.snapshot(root).content == nil && files.snapshot(root).contentError == nil
             missingSelected = documentMissing || tabMissing
         case .repository(let id):
@@ -842,7 +850,7 @@ final class InspectionCoordinator: ObservableObject {
                 let value = try reply.file?.get() ?? json.decode(FileContent.self)
                 let stored = cost / 3
                 let tooLarge = RuntimeFailure("This file is too large to show here. Open it in an editor.")
-                // One read serves the active document and a Files tab showing the same file.
+                // One read serves the active document and Changes' File mode showing the same file.
                 let document = FilesKey(root: root, id: fileID)
                 if activeDocument == document {
                     // The active one may push others out (`trimCaches`), never itself.
@@ -1110,13 +1118,16 @@ final class InspectionCoordinator: ObservableObject {
             keptDocuments.removeLast()
             files.retainDocuments(keptDocuments)
         }
-        // Files data of roots not shown goes first, then reviews; never the shown Files
-        // tab's root or the active document's.
-        let shownFiles = selectedFiles?.root
-        for root in files.snapshots.keys.sorted(by: { $0.description < $1.description }) where root != shownFiles && root != activeDocument?.root {
-            guard files.snapshots.count > 1 || reviews.snapshots.values.reduce(0, { $0 + $1.estimatedCost })
+        // Files data of roots not shown goes first (one may stay, under the budget), then
+        // reviews; never an Explorer section's that is read, Changes' File mode's root
+        // or the active document's.
+        let shownFiles = Set(selectedFiles.map(\.root))
+        let unshown = files.snapshots.keys.filter { !shownFiles.contains($0) && $0 != activeDocument?.root }
+        var kept = unshown.count
+        for root in unshown.sorted(by: { $0.description < $1.description }) {
+            guard kept > 1 || reviews.snapshots.values.reduce(0, { $0 + $1.estimatedCost })
                     + files.snapshots.values.reduce(0, { $0 + $1.estimatedCost }) > reviewByteLimit else { break }
-            files.evictSnapshot(root)
+            files.evictSnapshot(root); kept -= 1
         }
         for id in reviewOrder where reviews.snapshots.count > maximumCachedSessions ||
             reviews.snapshots.values.reduce(0, { $0 + $1.estimatedCost })

@@ -121,3 +121,16 @@ private func presentationDirectory() throws -> URL {
     #expect(imported.detailsVisible && imported.relationshipCategories == Set(GraphRelationshipCategory.allCases))
     #expect(WorkspacePresentationPreferences.migrating(navigatorVisible: nil, navigatorTab: "missing", detailWidth: .nan) == .init())
 }
+
+@Test func workspacePresentationSavesTheExplorerTabByName() throws {
+    let directory = try presentationDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+    let storage = WorkspacePresentationStorage(dataDirectory: directory)
+    var preferences = WorkspacePresentationPreferences()
+    preferences.navigatorTab = .explorer
+    try storage.save(preferences)
+    #expect(try storage.load().navigatorTab == .explorer)
+    let object = try JSONSerialization.jsonObject(with: Data(contentsOf: storage.fileURL)) as! [String: Any]
+    #expect(object["navigatorTab"] as? String == "explorer")
+    #expect(Set(object.keys) == ["schemaVersion", "navigatorVisible", "detailsVisible", "navigatorTab", "navigatorWidth", "detailWidth", "relationshipCategories", "selectedAreaOnly"])
+    #expect(WorkspacePresentationPreferences.migrating(navigatorVisible: nil, navigatorTab: "explorer", detailWidth: nil).navigatorTab == .explorer)
+}

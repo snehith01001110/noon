@@ -202,11 +202,10 @@ private func repositoryKeys(_ keys: [InspectionKey], _ project: String = "p") ->
     let start = Date()
     coordinator.tick(now: start); try await idle(coordinator.queue)
     let reads1 = repositoryKeys(await loader.keys())
-    try check(reads1 == 0 && workspace.state.projectTab("p", repositoryAvailable: false) == .files,
-              "a status was read without the capability")
+    try check(reads1 == 0 && !workspace.repositoryAvailable, "a status was read without the capability")
     coordinator.setRepositoryAvailable(true)
-    try check(workspace.state.projectTab("p", repositoryAvailable: true) == .repository && coordinator.shownRepositoryProjectID == "p",
-              "the Repository tab isn't the default")
+    try check(workspace.repositoryAvailable && workspace.detailContent == .selection(.project("p")) && coordinator.shownRepositoryProjectID == "p",
+              "the selected project's Repository isn't shown")
     coordinator.tick(now: start); try await idle(coordinator.queue)
     let reads2 = repositoryKeys(await loader.keys())
     try check(reads2 == 1 && repository.status("p") != nil, "the shown tab wasn't read")
@@ -220,18 +219,13 @@ private func repositoryKeys(_ keys: [InspectionKey], _ project: String = "p") ->
         let count = try await ticked(after: offset)
         try check(count == expected, "\(offset) s after the last read: \(count) reads, expected \(expected)")
     }
-    // Files tab: the project stays polled every 30 s for the navigator, no faster.
-    workspace.setProjectTab(.files, projectID: "p")
-    try check(coordinator.shownRepositoryProjectID == nil && coordinator.backgroundRepositoryProjectIDs == ["p"],
-              "the Files tab kept the 5 s poll: \(String(describing: coordinator.shownRepositoryProjectID))")
-    for (offset, expected) in [(6.0, 3), (25.0, 3), (31.0, 4)] {
-        let count = try await ticked(after: offset)
-        try check(count == expected, "Files tab, \(offset) s after the last read: \(count) reads, expected \(expected)")
-    }
-    // Hidden details: 30 s even on the Repository tab.
-    workspace.setProjectTab(.repository, projectID: "p")
+    // Browse Files (WB2: the Explorer) keeps the project selected and its Repository shown.
+    workspace.showProject("p", tab: .files)
+    try check(workspace.explorerVisible && workspace.state.selection == .project("p") && coordinator.shownRepositoryProjectID == "p",
+              "Browse Files changed the Repository's poll: \(String(describing: coordinator.shownRepositoryProjectID))")
+    // Hidden details: 30 s.
     workspace.hideDetails()
-    for (offset, expected) in [(6.0, 4), (31.0, 5)] {
+    for (offset, expected) in [(6.0, 3), (25.0, 3), (31.0, 4)] {
         let count = try await ticked(after: offset)
         try check(count == expected, "hidden details, \(offset) s after the last read: \(count) reads, expected \(expected)")
     }
@@ -250,6 +244,19 @@ private func repositoryKeys(_ keys: [InspectionKey], _ project: String = "p") ->
     for offset in [0.0, 40.0] { _ = try await ticked(after: offset) }
     let none = await loader.keys().filter { if case .repository = $0 { return true }; return false }
     try check(none.isEmpty, "repository reads with nothing selected: \(none)")
+    // Nothing selected with a project scope (WB2): the details pane shows that project's
+    // Repository, read at once and every 5 s; All projects again: none.
+    workspace.focus(.project("r")); if !workspace.detailsVisible { workspace.toggleDetails() }
+    try check(workspace.detailContent == .repository(projectID: "r") && workspace.detailsVisible && coordinator.shownRepositoryProjectID == "r",
+              "the scoped project's Repository isn't shown with nothing selected: \(String(describing: workspace.detailContent))")
+    await loader.clear()
+    for (offset, expected) in [(0.0, 1), (5.2, 2)] {
+        let count = try await ticked(after: offset, "r")
+        try check(count == expected, "the scoped project, \(offset) s: \(count) reads, expected \(expected)")
+    }
+    workspace.focus(.allProjects)
+    try check(workspace.detailContent == nil && !workspace.detailsVisible && coordinator.shownRepositoryProjectID == nil,
+              "All projects with nothing selected still shows a Repository")
     // Late replies: an older observation never replaces a newer one.
     repository.publishStatus(status(observedAt: 500, operation: nil), projectID: "p", cost: 10)
     repository.publishStatus(status(branch: "stale", observedAt: 400), projectID: "p", cost: 10)

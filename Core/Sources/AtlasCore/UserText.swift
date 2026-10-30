@@ -260,7 +260,7 @@ public enum WorkspaceCleanupText {
     }
 }
 
-/// The Files tab's sentences (FV2).
+/// The file sentences of the Explorer (WB2), the document viewer and Changes' File mode (FV2).
 public enum FilesText {
     public static let emptyFolder = "This folder is empty."
     public static let tooLargeText = "This file is larger than 2 MiB; the first 2 MiB are shown."
@@ -276,6 +276,11 @@ public enum FilesText {
     public static let highlightsTruncated = "The diff is larger than 256 KiB; only lines in its first 256 KiB are tinted."
     public static let deletedNoFile = "This file was deleted in the workspace, so there’s no file to show. Diff shows what was removed."
     public static let fileModeHelp = "Diff shows the change; File shows the whole file with added lines green and changed lines amber."
+    /// The Explorer (WB2).
+    public static let explorerNoSections = "Add a project to browse its files here."
+    public static let explorerReadLimit = "Noon shows up to six open sections at once. Close another section to see this one."
+    public static let explorerPreparing = "Setting up the workspace…"
+    public static func explorerNoMatch(_ filter: String) -> String { "No loaded file matches “\(filter)”." }
 
     public static func size(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)

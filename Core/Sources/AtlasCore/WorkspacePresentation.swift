@@ -1,6 +1,8 @@
 import Foundation
 
-public enum WorkspaceNavigatorTab: String, Codable, Sendable { case projects, agents }
+/// The sidebar's tabs: Projects, Tasks (`agents`), and the Explorer's files (WB2).
+/// Saved by name, so the presentation file's keys are unchanged.
+public enum WorkspaceNavigatorTab: String, Codable, Sendable { case projects, agents, explorer }
 public enum WorkspaceFocusMode: Equatable, Sendable { case workspace, map, details }
 
 /// Ordinary presentation preferences contain no selected identities or process state.

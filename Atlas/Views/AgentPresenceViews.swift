@@ -294,13 +294,22 @@ struct AgentHoverCard: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Also changed by \(store.agentNames(Array(Set(shared.values.joined())))):")
-                        // Each name opens this task's Files tab at that file (FV3).
+                        // Each name opens that file of this task in a document tab (WB1); the
+                        // icon beside it reveals it in the Explorer (WB2).
                         ForEach(paths.prefix(Self.sharedFileLimit), id: \.self) { path in
-                            Button { store.workspace.showFile(sessionID: session.id, path: path) } label: {
-                                Text(ArchitectureHoverText.fileNames([path])).underline().lineLimit(1).truncationMode(.middle)
-                            }
-                            .buttonStyle(.plain).disabled(!store.inspections.filesAvailable)
-                            .help("Show \(String(decoding: path, as: UTF8.self)) in this task’s Files")
+                            HStack(spacing: 4) {
+                                Button { store.workspace.showFile(sessionID: session.id, path: path) } label: {
+                                    Text(ArchitectureHoverText.fileNames([path])).underline().lineLimit(1).truncationMode(.middle)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Open \(String(decoding: path, as: UTF8.self))")
+                                Button { store.workspace.revealInExplorer(root: .session(session.id), path: path) } label: {
+                                    Image(systemName: "sidebar.left").font(.system(size: 9))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Reveal \(String(decoding: path, as: UTF8.self)) in the Explorer")
+                                .accessibilityLabel("Reveal in Explorer")
+                            }.disabled(!store.inspections.filesAvailable)
                         }
                         if paths.count > Self.sharedFileLimit { Text("and \(paths.count - Self.sharedFileLimit) more") }
                     }

@@ -2,8 +2,8 @@ import AtlasCore
 import Foundation
 import SwiftUI
 
-/// The document area's tabs (WB1): the map and the open files, which is active, and
-/// their saved copy (`workbench-v1.json`). Owned by `WorkspaceModel`, which loads it
+/// The document area's tabs (WB1): the map and the open files, which is active, the
+/// Explorer's expanded folders (WB2), and their saved copy (`workbench-v1.json`). Owned by `WorkspaceModel`, which loads it
 /// with the presentation file and reconciles it with the snapshot's tasks and
 /// projects. Saves run off the main thread through the workspace's writer, and only
 /// when something changed; a file that couldn't be read is kept (with a banner) until
@@ -70,6 +70,13 @@ final class WorkbenchModel: ObservableObject {
     func activateNext() { apply { $0.activateNext() } }
     func activatePrevious() { apply { $0.activatePrevious() } }
     func move(_ document: WorkbenchDocument, to index: Int) { apply { $0.move(document, to: index) } }
+    // The Explorer's expanded folders (WB2), saved per root with the tabs.
+    func expandedDirs(_ root: FilesRoot) -> Set<String> { state.expandedDirs(root) }
+    func setExpanded(_ dirID: String, expanded: Bool, root: FilesRoot) {
+        apply { $0.setExpanded(dirID, expanded: expanded, root: root) }
+    }
+    func expandParents(of fileID: String, root: FilesRoot) { apply { $0.expandParents(of: fileID, root: root) } }
+    func collapseAll(_ root: FilesRoot) { apply { $0.collapseAll(root) } }
     /// Drops the documents of tasks and projects that are gone.
     func reconcile(projectIDs: Set<String>, sessionIDs: Set<String>) {
         apply { $0.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs) }

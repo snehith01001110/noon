@@ -53,7 +53,10 @@ final class AtlasStore: ObservableObject {
     /// The task Workspace Cleanup opens on, when opened from that task.
     @Published var workspaceCleanupSelection: String?
     /// Tasks whose workspace Workspace Cleanup removed: their Changes stop offering to free it.
-    @Published var cleanedWorkspaces: Set<String> = []
+    @Published var cleanedWorkspaces: Set<String> = [] {
+        // The Explorer never lists a removed workspace (WB2).
+        didSet { workspace.setCleanedWorkspaces(cleanedWorkspaces) }
+    }
     @Published var showRemoveAllData = false
     @Published private(set) var newTaskContext = TaskCreationContext(projectID: nil)
     var newTaskPrompt = ""
@@ -70,7 +73,7 @@ final class AtlasStore: ObservableObject {
     let workspace = WorkspaceModel()
     let terminalRegistry = TerminalRegistry()
     let sessionReviews = SessionReviewModel()
-    /// Each task's Files tab: listings and the open file (FV2).
+    /// The Explorer's listings (WB2), Changes' File mode's file and the documents' files.
     let workspaceFiles = FilesModel()
     /// Stage, discard and commit in a task's Changes (GP2). Not forwarded to the store's
     /// observers: Changes observes it directly, so a commit's progress redraws only that.
@@ -107,7 +110,7 @@ final class AtlasStore: ObservableObject {
     /// Shows the map and centers it on a task's agent, opening its project when the map
     /// shows another one.
     func locateAgent(_ session: SessionRecord) {
-        if !workspace.panes.mapVisible(hasSelection: workspace.hasDetailSelection) { workspace.restoreWorkspace() }
+        if !workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent) { workspace.restoreWorkspace() }
         workspace.workbench.activate(.map)
         let serial = (mapLocateRequest?.serial ?? 0) + 1
         if case .project(let shown) = workspace.state.canvasScope, shown != session.projectID {
@@ -170,7 +173,7 @@ final class AtlasStore: ObservableObject {
         let stored = UserDefaults.standard.double(forKey: "atlas.terminalFontSize.v1")
         return stored == 0 ? defaultFontSize : min(24, max(10, stored))
     }
-    /// The Files tab's "Show Ignored Files", for every task; remembered.
+    /// The Explorer's "Show Ignored Files" (WB2), for every section; remembered.
     func setShowsIgnoredFiles(_ shows: Bool) {
         guard workspaceFiles.showsIgnored != shows else { return }
         workspaceFiles.showsIgnored = shows
@@ -460,7 +463,8 @@ final class AtlasStore: ObservableObject {
         if !projectsLoaded { projectsLoaded = true }
         architectureMap.pruneStoredGeometry(keeping: Set(records.map { $0.id.uuidString.lowercased() }))
         if drafts != savedDrafts { drafts = savedDrafts }
-        workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
+        workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions,
+                         projectOrder: records.map { $0.id.uuidString.lowercased() })
         reconcileAgents(sessions)
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
         workspaceCommits.reconcile(sessionIDs: Set(sessions.map(\.id)))

@@ -67,9 +67,10 @@ Workspace Cleanup or when you remove a merged task.
 - **The Tasks list** shows running and recent tasks, and your saved drafts.
   To run another agent or your own command, save a draft and open it from
   Drafts.
-- **Opening a task:** its details pane has a **Terminal** tab (⌘1), a
-  **Changes** tab (⌘2) and a **Files** tab (⌘3). The Attention Inbox (⌘⇧I)
-  lists tasks that are waiting for you.
+- **Opening a task:** its details pane has a **Terminal** tab (⌘1) and a
+  **Changes** tab (⌘2); View → Reveal Task in Explorer (⌘3) shows its files
+  in the sidebar. The Attention Inbox (⌘⇧I) lists tasks that are waiting for
+  you.
 - **Text size:** View → Bigger Text (⌘= or ⌘+), Smaller Text (⌘−) and Default
   Text Size change the terminals and diffs. Noon remembers the size.
 - **Stop Task…** (in the task's actions menu) ends the agent; its workspace
@@ -106,11 +107,22 @@ Workspace Cleanup or when you remove a merged task.
   closes one. Files with the same name show the folder that tells them
   apart; point at a tab for its full path and task or project. Open tabs
   come back when you open Noon again.
-- **A task's Files tab** (⌘3) shows its workspace's folders and opens any
-  file read-only, with line numbers, ⌘F to find, and Wrap. Pictures show as
-  pictures. Files the agent changed carry their `git status` letters, and an
-  open file updates by itself while the agent edits it. Show Ignored Files
-  (at the bottom of the list) also lists files Git ignores.
+- **The Explorer** (the sidebar's third tab, beside Projects and Tasks)
+  shows files without starting a task: your project's own folder (with All
+  projects, one section per project), then the workspace of each running
+  task and of the selected task, named after its agent in its color. Click
+  a section's name to open or close it; Noon shows up to six open sections
+  at once. Click a folder to open it, a file to open it in a tab, read-only,
+  with line numbers, ⌘F to find, and Wrap. Pictures show as pictures. Files
+  an agent changed carry their `git status` letters, and the lists update
+  by themselves while agents work. The filter at the top finds loaded files
+  by name; each section's ⋯ menu has Show Ignored Files, Refresh and
+  Collapse All. Open folders come back when you open Noon again.
+- **Reveal in Explorer** shows a file in the Explorer, its folders opened:
+  right-click a changed file in Changes or a tab, use the button beside a
+  file's path above the file, the icon beside a file in an agent's hover
+  card, or Reveal beside a map system's source. ⌘3 shows the selected
+  task's workspace.
 - **Open in** opens the file in your editor (VS Code, Cursor, Zed, Xcode and
   others you have installed); Noon remembers your choice. Reveal in Finder
   and Copy Path are beside it. Noon itself never edits files.
@@ -118,8 +130,11 @@ Workspace Cleanup or when you remove a merged task.
   the whole file with its added lines in green and changed lines in amber.
   Right-click a changed file to view it, open it in your editor, reveal it
   or copy its path.
-- **A project's files:** click the project's name in the sidebar, then its
-  **Files** tab.
+- **A project's files and Git:** the Explorer lists the project's folder;
+  its **Repository** (branch, upstream, Fetch, Pull, Push, history) shows in
+  the details pane when you click the project's name, and also with nothing
+  selected (for the project you're focused on, or your only project). Hide
+  Details (⇧⌘W) hides it.
 - Noon shows text files up to 2 MiB (the first 2 MiB of a larger one) and
   pictures up to 4 MiB; other files open in another app.
 

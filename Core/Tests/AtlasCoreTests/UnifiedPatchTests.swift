@@ -144,28 +144,28 @@ index 1111111..2222222 100644
     var state = WorkspaceState()
     state.selection = .project("p")
     state.selectedPathByProjectID = ["p": "YQ==", "gone": "Yg=="]
-    state.expandedDirsByProjectID = ["p": ["c3Jj"], "gone": ["bGli"]]
     state.reconcile(projectIDs: ["p"], sessionIDs: [])
     #expect(state.selection == .project("p"))
     #expect(state.selectedPathByProjectID == ["p": "YQ=="])
-    #expect(state.expandedDirsByProjectID == ["p": ["c3Jj"]])
     #expect(state.selection.mapProjectID == nil && state.selection.sessionID == nil)
     // New Task from a selected project starts in it.
     #expect(TaskCreationContext.resolve(selection: .project("p"), canvasScope: .allProjects).projectID == "p")
     state.reconcile(projectIDs: [], sessionIDs: [])
     #expect(state.selection == .none)
-    #expect(state.selectedPathByProjectID.isEmpty && state.expandedDirsByProjectID.isEmpty)
+    #expect(state.selectedPathByProjectID.isEmpty)
 }
 
 @Test func filesRootAccessorsReadTheirOwnTables() {
     var state = WorkspaceState()
     state.setSelectedPath("YQ==", root: .session("s"))
     state.setSelectedPath("Yg==", root: .project("s"))
-    state.setExpandedDirs(["c3Jj"], root: .project("s"))
     #expect(state.selectedPath(.session("s")) == "YQ==" && state.selectedPath(.project("s")) == "Yg==")
-    #expect(state.expandedDirs(.session("s")).isEmpty && state.expandedDirs(.project("s")) == ["c3Jj"])
-    state.setExpandedDirs([], root: .project("s"))
-    #expect(state.expandedDirsByProjectID["s"] == nil)
+    // The Explorer's folders (WB2) are the workbench's, per root, in the same way.
+    var workbench = WorkbenchState()
+    workbench.setExpanded("c3Jj", expanded: true, root: .project("s"))
+    #expect(workbench.expandedDirs(.session("s")).isEmpty && workbench.expandedDirs(.project("s")) == ["c3Jj"])
+    workbench.collapseAll(.project("s"))
+    #expect(workbench.explorerExpanded["project:s"] == nil)
 }
 
 @Test func changesIDsMapToFilesIDsAndDeletedFilesHaveNoFile() throws {

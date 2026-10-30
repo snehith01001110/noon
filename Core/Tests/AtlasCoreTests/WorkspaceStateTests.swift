@@ -181,3 +181,64 @@ private func session(_ id: String, project: String, state: SessionState = .runni
     _ = acks.apply([other], serial: acks.beginRefresh())
     #expect(!acks.isPending("gone"))
 }
+
+// MARK: WB2: the details pane with nothing selected, and the Explorer's sections
+
+@Test func detailContentShowsTheSelectionElseTheScopedOrOnlyProjectsRepository() {
+    var state = WorkspaceState()
+    // Nothing selected: the only project's Repository, when the runtime shows repositories.
+    #expect(state.detailContent(projectIDs: ["p"], repositoryAvailable: true) == .repository(projectID: "p"))
+    #expect(state.detailContent(projectIDs: ["p"], repositoryAvailable: false) == nil)
+    #expect(state.detailContent(projectIDs: [], repositoryAvailable: true) == nil)
+    // Several projects: the scoped one's, else none.
+    #expect(state.detailContent(projectIDs: ["p", "q"], repositoryAvailable: true) == nil)
+    state.canvasScope = .project("q")
+    #expect(state.detailContent(projectIDs: ["p", "q"], repositoryAvailable: true) == .repository(projectID: "q"))
+    #expect(state.detailContent(projectIDs: ["p"], repositoryAvailable: true) == .repository(projectID: "p"),
+            "a scope naming a removed project falls back to the only project")
+    // A selection with details wins; a declared relationship has none.
+    for selection: WorkspaceSelection in [.session("s"), .project("p"), .entity(projectID: "p", entityID: "e"),
+                                          .mapEdge(projectID: "p", edgeID: "x"), .area(projectID: "p", areaID: "a"),
+                                          .dependency(projectID: "p", edgeID: "d")] {
+        state.selection = selection
+        #expect(state.detailContent(projectIDs: ["p", "q"], repositoryAvailable: false) == .selection(selection))
+    }
+    state.selection = .declaredRelationship("r")
+    #expect(state.detailContent(projectIDs: ["p", "q"], repositoryAvailable: true) == .repository(projectID: "q"))
+}
+
+@Test func explorerListsTheScopedProjectThenRunningAndSelectedTasks() throws {
+    let sessions = try [session("old-ended", project: "a", state: .stopped, created: 1),
+                        session("run-b", project: "b", created: 3), session("run-a", project: "a", created: 2),
+                        session("prep-a", project: "a", state: .preparing, created: 4),
+                        session("archived", project: "a", state: .running, created: 5, archived: true),
+                        session("cleaned", project: "a", state: .stopped, created: 6)]
+    func roots(_ scope: CanvasScope, selected: String? = nil, revealed: FilesRoot? = nil, projects: [String] = ["a", "b"]) -> [ExplorerRoot] {
+        ExplorerSections.roots(scope: scope, projectIDs: projects, sessions: sessions, selectedSessionID: selected,
+                               revealed: revealed, cleaned: ["cleaned"])
+    }
+    // All projects: one section per project (closed when there are several), then every
+    // running task, oldest first (closed unless selected).
+    #expect(roots(.allProjects) == [ExplorerRoot(root: .project("a"), defaultOpen: false), ExplorerRoot(root: .project("b"), defaultOpen: false),
+                                    ExplorerRoot(root: .session("run-a"), defaultOpen: false), ExplorerRoot(root: .session("run-b"), defaultOpen: false),
+                                    ExplorerRoot(root: .session("prep-a"), defaultOpen: false)])
+    #expect(roots(.allProjects, projects: ["a"]).first == ExplorerRoot(root: .project("a"), defaultOpen: true), "the only project starts open")
+    // A project scope: that project (open) and its running tasks; the selected task
+    // wherever it is, open; an ended selected task too.
+    #expect(roots(.project("a"), selected: "run-b").map(\.root) == [.project("a"), .session("run-a"), .session("prep-a"), .session("run-b")])
+    #expect(roots(.project("a"), selected: "run-b").last?.defaultOpen == true && roots(.project("a")).first?.defaultOpen == true)
+    #expect(roots(.project("a"), selected: "old-ended").last == ExplorerRoot(root: .session("old-ended"), defaultOpen: true))
+    // Never an archived task or a cleaned workspace, even selected or revealed.
+    #expect(!roots(.allProjects, selected: "cleaned", revealed: .session("archived")).contains { $0.root == .session("cleaned") || $0.root == .session("archived") })
+    // A revealed root no rule lists is added once, open; one already listed isn't repeated.
+    #expect(roots(.project("a"), revealed: .project("b")).map(\.root) == [.project("a"), .session("run-a"), .session("prep-a"), .project("b")])
+    #expect(roots(.project("a"), revealed: .session("old-ended")).last == ExplorerRoot(root: .session("old-ended"), defaultOpen: true))
+    #expect(roots(.project("a"), revealed: .project("a")).count == 3)
+    #expect(roots(.project("a"), revealed: .project("gone")).count == 3, "a revealed project that's gone isn't listed")
+    // Open: the user's choice, else the default; at most six open sections are read.
+    let many = (0..<8).map { ExplorerRoot(root: .session("s\($0)"), defaultOpen: true) }
+    #expect(ExplorerSections.readRoots(many, overrides: [:]).map(\.description) == (0..<6).map { "session:s\($0)" })
+    #expect(ExplorerSections.readRoots(many, overrides: [.session("s0"): false, .session("s1"): false]).count == 6)
+    #expect(ExplorerSections.readRoots(many, overrides: [.session("s0"): false]).last == .session("s6"))
+    #expect(!ExplorerSections.isOpen(many[0], overrides: [.session("s0"): false]))
+}

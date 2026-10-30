@@ -137,6 +137,46 @@ public struct WorkbenchState: Equatable, Sendable {
         activate(documents[(index + offset + documents.count) % documents.count])
     }
 
+    // MARK: The Explorer's folders (WB2)
+
+    /// At most this many expanded folders per root, so the saved file stays bounded:
+    /// past it, expanding another folder does nothing.
+    public static let maximumExpandedPerRoot = 512
+
+    /// A root's expanded folders, by `files.list` ID (the root itself is always listed).
+    public func expandedDirs(_ root: FilesRoot) -> Set<String> { explorerExpanded[root.description] ?? [] }
+
+    /// Expands or collapses one folder; collapsing a folder collapses what's inside it.
+    public mutating func setExpanded(_ dirID: String, expanded: Bool, root: FilesRoot) {
+        guard let raw = FilesNavigation.rawPath(fileID: dirID) else { return }
+        var dirs = expandedDirs(root)
+        if expanded {
+            guard !dirs.contains(dirID), dirs.count < Self.maximumExpandedPerRoot else { return }
+            dirs.insert(dirID)
+        } else {
+            let prefix = raw + [UInt8(ascii: "/")]
+            dirs = dirs.filter { id in
+                guard id != dirID else { return false }
+                guard let other = FilesNavigation.rawPath(fileID: id) else { return false }
+                return !other.starts(with: prefix)
+            }
+        }
+        setExpandedDirs(dirs, root: root)
+    }
+    /// Expands the folders above a file (Reveal in Explorer, opening a file).
+    public mutating func expandParents(of fileID: String, root: FilesRoot) {
+        let parents = FilesNavigation.parentDirIDs(of: fileID)
+        let dirs = expandedDirs(root)
+        guard !Set(parents).isSubset(of: dirs) else { return }
+        setExpandedDirs(dirs.union(parents.prefix(max(0, Self.maximumExpandedPerRoot - dirs.count))), root: root)
+    }
+    public mutating func collapseAll(_ root: FilesRoot) { setExpandedDirs([], root: root) }
+    private mutating func setExpandedDirs(_ dirs: Set<String>, root: FilesRoot) {
+        let key = root.description
+        let value = dirs.isEmpty ? nil : dirs
+        if explorerExpanded[key] != value { explorerExpanded[key] = value }
+    }
+
     /// Moves a file tab to a tab position (1 is the first after the map).
     public mutating func move(_ document: WorkbenchDocument, to index: Int) {
         guard document.isFile, let from = documents.firstIndex(of: document) else { return }
@@ -238,7 +278,7 @@ public struct WorkbenchStorage: Sendable {
               Set(object.keys) == Self.keys,
               let document = try? JSONDecoder().decode(Document.self, from: bytes),
               document.schemaVersion == 1, document.documents.first == .map,
-              document.explorerExpanded.count <= 256 else { throw WorkbenchStorageError.invalid }
+              document.explorerExpanded.count <= Self.maximumExpandedRoots else { throw WorkbenchStorageError.invalid }
         var expanded: [String: Set<String>] = [:]
         for (key, dirs) in document.explorerExpanded {
             guard FilesRoot(storageKey: key) != nil, dirs.allSatisfy({ FilesNavigation.rawPath(fileID: $0) != nil }),
@@ -250,11 +290,30 @@ public struct WorkbenchStorage: Sendable {
         return state
     }
 
+    /// The Explorer's folders are kept for at most this many roots (`load` refuses more).
+    public static let maximumExpandedRoots = 256
+
+    /// Saves the tabs and the Explorer's folders. Folders that would make the file
+    /// unloadable (more than 256 roots, or past 256 KiB) are left out, tasks' first,
+    /// so the tabs always save.
     public func save(_ state: WorkbenchState) throws {
-        let document = Document(schemaVersion: 1, documents: state.documents, active: state.active,
-                                explorerExpanded: state.explorerExpanded.mapValues { $0.sorted() })
+        // Projects before tasks, then by key: what's kept when roots are dropped.
+        let roots = state.explorerExpanded.keys.sorted { a, b in
+            let left = a.hasPrefix("project:"), right = b.hasPrefix("project:")
+            return left == right ? a < b : left
+        }
+        var kept = Array(roots.prefix(Self.maximumExpandedRoots))
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let bytes = try encoder.encode(document)
+        func encode(_ keys: [String]) throws -> Data {
+            var expanded: [String: [String]] = [:]
+            for key in keys { expanded[key] = state.explorerExpanded[key]?.sorted() }
+            return try encoder.encode(Document(schemaVersion: 1, documents: state.documents, active: state.active, explorerExpanded: expanded))
+        }
+        var bytes = try encode(kept)
+        while bytes.count > Self.byteLimit, !kept.isEmpty {
+            kept.removeLast(max(1, kept.count / 2))
+            bytes = try encode(kept)
+        }
         guard bytes.count <= Self.byteLimit else { throw WorkbenchStorageError.invalid }
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])

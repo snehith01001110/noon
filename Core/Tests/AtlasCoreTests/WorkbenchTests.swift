@@ -185,3 +185,65 @@ private func workbenchDirectory() throws -> URL {
     }
     #expect(WorkbenchStorageError.invalid.localizedDescription.contains("Reset Layout"))
 }
+
+// MARK: The Explorer's folders (WB2)
+
+@Test func explorerFoldersExpandCollapseWithTheirInsidesAndRevealParents() {
+    var state = WorkbenchState()
+    let root = FilesRoot.session("s")
+    state.setExpanded(fileID("src"), expanded: true, root: root)
+    state.setExpanded(fileID("src/a"), expanded: true, root: root)
+    state.setExpanded(fileID("src/a/b"), expanded: true, root: root)
+    state.setExpanded(fileID("srcx"), expanded: true, root: root)
+    state.setExpanded("%%%", expanded: true, root: root)
+    #expect(state.expandedDirs(root) == [fileID("src"), fileID("src/a"), fileID("src/a/b"), fileID("srcx")])
+    // Collapsing a folder collapses what's inside it, not a sibling sharing its prefix.
+    state.setExpanded(fileID("src"), expanded: false, root: root)
+    #expect(state.expandedDirs(root) == [fileID("srcx")])
+    // Revealing a file expands every folder above it, in its root only.
+    state.expandParents(of: fileID("lib/deep/x.swift"), root: root)
+    #expect(state.expandedDirs(root) == [fileID("srcx"), fileID("lib"), fileID("lib/deep")])
+    #expect(state.expandedDirs(.project("s")).isEmpty)
+    state.collapseAll(root)
+    #expect(state.expandedDirs(root).isEmpty && state.explorerExpanded.isEmpty)
+    // Bounded per root.
+    for index in 0..<(WorkbenchState.maximumExpandedPerRoot + 10) { state.setExpanded(fileID("d\(index)"), expanded: true, root: root) }
+    #expect(state.expandedDirs(root).count == WorkbenchState.maximumExpandedPerRoot)
+    state.expandParents(of: fileID("more/x"), root: root)
+    #expect(state.expandedDirs(root).count == WorkbenchState.maximumExpandedPerRoot)
+    // A removed task's folders go with it.
+    state.setExpanded(fileID("lib"), expanded: true, root: .project("p"))
+    state.reconcile(projectIDs: ["p"], sessionIDs: [])
+    #expect(Set(state.explorerExpanded.keys) == ["project:p"])
+}
+
+@Test func explorerFoldersRoundTripAndAnOversizedSetStillSavesTheTabs() throws {
+    let directory = try workbenchDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+    let storage = WorkbenchStorage(dataDirectory: directory)
+    var state = WorkbenchState()
+    state.open(doc("a.txt"))
+    state.setExpanded(fileID("src"), expanded: true, root: .session("s"))
+    state.expandParents(of: fileID("lib/x/y.swift"), root: .project("p"))
+    try storage.save(state)
+    let loaded = try storage.load()
+    #expect(loaded.explorerExpanded == ["session:s": [fileID("src")], "project:p": [fileID("lib"), fileID("lib/x")]])
+    #expect(loaded.expandedDirs(.project("p")) == [fileID("lib"), fileID("lib/x")])
+    // More than 256 roots: the file keeps 256 (projects first) and still loads.
+    var many = state
+    for index in 0..<300 { many.setExpanded(fileID("src"), expanded: true, root: .session("t\(index)")) }
+    try storage.save(many)
+    let trimmed = try storage.load()
+    #expect(trimmed.explorerExpanded.count == WorkbenchStorage.maximumExpandedRoots && trimmed.explorerExpanded["project:p"] != nil)
+    #expect(trimmed.documents == state.documents)
+    // Past the byte limit: folders are dropped until the tabs fit.
+    var huge = state
+    for index in 0..<40 {
+        for dir in 0..<WorkbenchState.maximumExpandedPerRoot {
+            huge.setExpanded(fileID(String(repeating: "x", count: 40) + "/\(dir)"), expanded: true, root: .session("h\(index)"))
+        }
+    }
+    try storage.save(huge)
+    let fitted = try storage.load()
+    #expect(fitted.documents == state.documents && fitted.explorerExpanded.count < huge.explorerExpanded.count)
+    #expect(try Data(contentsOf: storage.fileURL).count <= WorkbenchStorage.byteLimit)
+}

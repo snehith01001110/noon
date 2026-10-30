@@ -302,17 +302,13 @@ private let tracking = RepositoryStatus.Upstream(remote: "origin", branch: "main
     #expect(both.title == "2 Git operations are running" && both.detail.contains("hooks") && both.detail.contains("push"))
 }
 
-@Test func projectTabDefaultsToRepositoryWhenOffered() {
-    var state = WorkspaceState()
-    #expect(state.projectTab("p", repositoryAvailable: true) == .repository)
-    #expect(state.projectTab("p", repositoryAvailable: false) == .files)
-    state.detailTabByProjectID["p"] = .files
-    #expect(state.projectTab("p", repositoryAvailable: true) == .files)
-    state.detailTabByProjectID["p"] = .repository
-    #expect(state.projectTab("p", repositoryAvailable: false) == .files, "never Repository without the capability")
-    state.detailTabByProjectID["gone"] = .files
-    state.reconcile(projectIDs: ["p"], sessionIDs: [])
-    #expect(state.detailTabByProjectID == ["p": .repository])
+// WB2 retired the project's Files tab (the Explorer has the files): a project's details
+// are its Repository, and the old tab names still decode.
+@Test func projectDetailTabsStillDecodeAfterTheFilesTabRetired() throws {
+    #expect(try JSONDecoder().decode([ProjectDetailTab].self, from: Data(#"["repository","files"]"#.utf8)) == [.repository, .files])
+    #expect(try JSONDecoder().decode([SessionDetailTab].self, from: Data(#"["terminal","changes","files"]"#.utf8)) == [.terminal, .changes, .files])
+    #expect(SessionDetailTab.shown == [.terminal, .changes])
+    #expect(SessionDetailTab.files.shownTab == .terminal && SessionDetailTab.changes.shownTab == .changes)
 }
 
 // MARK: RuntimeClient's wrappers

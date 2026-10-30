@@ -736,10 +736,12 @@ struct ArchitectureInspector: View {
                         Text("\(item.path):\(item.lines.lowerBound)\(item.lines.upperBound > item.lines.lowerBound ? "–\(item.lines.upperBound)" : "")")
                             .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                         Spacer(minLength: 4)
-                        // The whole file in the project's Files (FV3).
+                        // The whole file in a document tab (WB1), or its place in the Explorer (WB2).
                         if let raw = item.rawPath, store.inspections.filesAvailable {
                             Button("Open File") { store.workspace.showFile(projectID: projectID, path: raw) }
-                                .buttonStyle(.link).font(.caption).help("Show \(item.path) in the project’s Files")
+                                .buttonStyle(.link).font(.caption).help("Open \(item.path)")
+                            Button("Reveal") { store.workspace.revealInExplorer(root: .project(projectID), path: raw) }
+                                .buttonStyle(.link).font(.caption).help("Reveal \(item.path) in the Explorer")
                         }
                     }
                     if let claim = item.claim { Text(claim).font(.caption).foregroundStyle(AtlasTheme.muted) }

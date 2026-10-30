@@ -19,7 +19,7 @@ struct SessionReviewSnapshot {
             fileStatuses = FileStatuses(changes: changes)
         }
     }
-    /// The Files tab's status letters, from this Changes result (FV2).
+    /// The Explorer's status letters, from this Changes result (FV2; WB2).
     private(set) var fileStatuses = FileStatuses.empty
     /// The changed files' raw paths, decoded once per new Changes result: the map
     /// reads them on every redraw (PF4).

@@ -13,14 +13,25 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var presentationError: String?
     @Published private(set) var layoutResetRevision = 0
     @Published private(set) var projectRemovalRevision = 0
+    /// A selection with details of its own. Selecting one reveals the details pane;
+    /// nothing selected doesn't (the pane may still show a Repository, `detailContent`).
     var hasDetailSelection: Bool {
         switch state.selection {
         case .session, .area, .dependency, .entity, .mapEdge, .project: true
         case .none, .declaredRelationship: false
         }
     }
-    var inspectorExpanded: Bool { panes.focusMode == .details && hasDetailSelection }
-    var detailsVisible: Bool { panes.detailsVisible(hasSelection: hasDetailSelection) }
+    /// The runtime shows repositories (`repository_panel_v1`), set by the coordinator.
+    @Published private(set) var repositoryAvailable = false
+    /// What the details pane shows (WB2): the selection's details, else the scoped (or
+    /// only) project's Repository. The panes' widths, Hide/Show Details and Focus
+    /// Details follow it; nil means no details pane.
+    var detailContent: WorkspaceDetailContent? {
+        state.detailContent(projectIDs: knownProjectIDs, repositoryAvailable: repositoryAvailable)
+    }
+    var hasDetailContent: Bool { detailContent != nil }
+    var inspectorExpanded: Bool { panes.focusMode == .details && hasDetailContent }
+    var detailsVisible: Bool { panes.detailsVisible(hasSelection: hasDetailContent) }
     @Published private var lastSelectedArea: GraphNodeID?
     var relationshipCategories: Set<GraphRelationshipCategory> {
         get { panes.preferences.relationshipCategories }
@@ -138,6 +149,80 @@ final class WorkspaceModel: ObservableObject {
         case .session, .project, .none: break
         }
     }
+    func setRepositoryAvailable(_ available: Bool) {
+        guard repositoryAvailable != available else { return }
+        repositoryAvailable = available
+        var next = panes
+        next.reconcile(hasSelection: hasDetailContent)
+        if next != panes { panes = next }
+    }
+
+    // MARK: The Explorer (WB2)
+
+    /// The projects in the navigator's order, for the Explorer's sections.
+    private(set) var projectOrder: [String] = []
+    /// Tasks whose workspace Workspace Cleanup removed: never an Explorer section.
+    @Published private(set) var cleanedWorkspaces: Set<String> = []
+    /// Sections the user opened or closed (in memory; the rest follow their default).
+    @Published private(set) var explorerOverrides: [FilesRoot: Bool] = [:]
+    /// A root Reveal in Explorer showed that no other rule lists (a project outside the
+    /// scope, an ended task that isn't selected), until another reveal.
+    @Published private(set) var explorerRevealed: FilesRoot?
+    /// The last Reveal in Explorer: the Explorer scrolls to its row (or its section).
+    struct ExplorerReveal: Equatable { let serial: Int; let root: FilesRoot; let fileID: String? }
+    @Published private(set) var explorerReveal: ExplorerReveal?
+    /// The last reveal the Explorer scrolled to, so showing it again doesn't repeat it.
+    var handledExplorerReveal = 0
+
+    func setCleanedWorkspaces(_ ids: Set<String>) { if cleanedWorkspaces != ids { cleanedWorkspaces = ids; onPresentationChange?() } }
+    /// The Explorer shows: the sidebar is visible on its Explorer tab.
+    var explorerVisible: Bool { panes.navigatorVisible && panes.preferences.navigatorTab == .explorer }
+    var explorerSections: [ExplorerRoot] {
+        ExplorerSections.roots(scope: state.canvasScope, projectIDs: projectOrder, sessions: sessions,
+                               selectedSessionID: state.selection.sessionID, revealed: explorerRevealed, cleaned: cleanedWorkspaces)
+    }
+    func isExplorerSectionOpen(_ section: ExplorerRoot) -> Bool { ExplorerSections.isOpen(section, overrides: explorerOverrides) }
+    /// The open sections whose folders are read (at most `ExplorerSections.maximumRead`).
+    var explorerReadRoots: [FilesRoot] { ExplorerSections.readRoots(explorerSections, overrides: explorerOverrides) }
+    func setExplorerSectionOpen(_ root: FilesRoot, open: Bool) {
+        guard explorerOverrides[root] != open else { return }
+        explorerOverrides[root] = open
+        onPresentationChange?()
+    }
+    /// Reveal in Explorer: shows the sidebar on its Explorer tab, opens the root's
+    /// section (listing it when no rule does, and closing the open sections furthest down
+    /// when more than six would be open), expands the folders above the file, selects it
+    /// and scrolls to it. Without a file, to the section itself (⌘3).
+    func revealInExplorer(root: FilesRoot, fileID: String? = nil) {
+        if !explorerSections.contains(where: { $0.root == root }) { explorerRevealed = root }
+        guard explorerSections.contains(where: { $0.root == root }) else { return }
+        var overrides = explorerOverrides
+        overrides[root] = true
+        // Make room among the sections read: close open ones below it, last first.
+        for section in explorerSections.reversed() where section.root != root {
+            if ExplorerSections.readRoots(explorerSections, overrides: overrides).contains(root) { break }
+            if ExplorerSections.isOpen(section, overrides: overrides) { overrides[section.root] = false }
+        }
+        if overrides != explorerOverrides { explorerOverrides = overrides }
+        panes.restore(); panes.preferences.navigatorVisible = true; panes.preferences.navigatorTab = .explorer
+        persistPresentation()
+        if let fileID, FilesNavigation.rawPath(fileID: fileID) != nil {
+            workbench.expandParents(of: fileID, root: root)
+            state.setSelectedPath(fileID, root: root)
+        }
+        explorerReveal = ExplorerReveal(serial: (explorerReveal?.serial ?? 0) &+ 1, root: root, fileID: fileID)
+        onPresentationChange?()
+    }
+    func revealInExplorer(root: FilesRoot, path: [UInt8]) {
+        guard !path.isEmpty, path.first != UInt8(ascii: "/"), !path.contains(0) else { return }
+        revealInExplorer(root: root, fileID: FilesNavigation.fileID(rawPath: path))
+    }
+    /// ⌘3: the selected task's workspace in the Explorer, its section open at the root.
+    func revealTaskInExplorer() {
+        guard let id = state.selection.sessionID, sessions.contains(where: { $0.id == id }) else { return }
+        revealInExplorer(root: .session(id))
+    }
+
     func select(_ selection: WorkspaceSelection) {
         state.selection = selection
         selectionRevision &+= 1
@@ -153,15 +238,16 @@ final class WorkspaceModel: ObservableObject {
         case .session, .none, .declaredRelationship, .entity, .mapEdge, .project: lastSelectedArea = nil
         }
         if hasDetailSelection { panes.revealDetails(); persistPresentation() }
-        panes.reconcile(hasSelection: hasDetailSelection)
+        panes.reconcile(hasSelection: hasDetailContent)
         onPresentationChange?()
     }
     func setInspectorExpanded(_ expanded: Bool) {
         if expanded { focusDetails() } else { restoreWorkspace() }
     }
     func hideDetails() { panes.hideDetails(); persistPresentation() }
-    func toggleDetails() { panes.toggleDetails(hasSelection: hasDetailSelection); persistPresentation() }
-    func toggleNavigator() { panes.toggleNavigator(); persistPresentation() }
+    func toggleDetails() { panes.toggleDetails(hasSelection: hasDetailContent); persistPresentation() }
+    /// Showing or hiding the sidebar starts or stops the Explorer's reads.
+    func toggleNavigator() { panes.toggleNavigator(); persistPresentation(); onPresentationChange?() }
     /// Focus Map names the map: its tab comes forward too (WB1).
     func focusMap() { workbench.activate(.map); panes.focusMap() }
     /// A project's "Show on Map" commands (the navigator's, with Focus Map; the Tasks
@@ -172,8 +258,8 @@ final class WorkspaceModel: ObservableObject {
         focus(.project(projectID))
         if focusMap { self.focusMap() }
     }
-    func focusDetails() { panes.focusDetails(hasSelection: hasDetailSelection) }
-    func restoreWorkspace() { panes.restore() }
+    func focusDetails() { panes.focusDetails(hasSelection: hasDetailContent); onPresentationChange?() }
+    func restoreWorkspace() { panes.restore(); onPresentationChange?() }
     func showTasks() {
         panes.restore(); panes.preferences.navigatorVisible = true; panes.preferences.navigatorTab = .agents
         persistPresentation()
@@ -183,6 +269,8 @@ final class WorkspaceModel: ObservableObject {
         // publishes nothing, so it can't start another redraw (PF6).
         guard panes.preferences.navigatorTab != tab else { return }
         panes.preferences.navigatorTab = tab; persistPresentation()
+        // The Explorer's reads start or stop with its tab.
+        onPresentationChange?()
     }
     func setNavigatorWidth(_ width: Double) {
         guard width.isFinite else { return }
@@ -222,17 +310,19 @@ final class WorkspaceModel: ObservableObject {
         workbench.allowReplacingSaved()
         layoutResetRevision += 1
     }
-    func setDetailTab(_ tab: SessionDetailTab, sessionID: String) { state.detailTabBySessionID[sessionID] = tab; onPresentationChange?() }
-    /// A project's inspector tab (GP4): Repository or Files.
-    func setProjectTab(_ tab: ProjectDetailTab, projectID: String) {
-        guard state.detailTabByProjectID[projectID] != tab else { return }
-        state.detailTabByProjectID[projectID] = tab
-        onPresentationChange?()
+    /// A task's inspector tab. The retired Files tab (WB2) reveals the task's workspace
+    /// in the Explorer instead; the tab stays as it was.
+    func setDetailTab(_ tab: SessionDetailTab, sessionID: String) {
+        guard tab != .files else { revealInExplorer(root: .session(sessionID)); return }
+        state.detailTabBySessionID[sessionID] = tab; onPresentationChange?()
     }
-    /// Selects a project and shows one of its tabs (⇧⌘R, Browse Files, Show Repository).
+    /// ⇧⌘R and Show Repository select the project (its Repository shows); Browse Files
+    /// reveals its checkout in the Explorer (WB2).
     func showProject(_ projectID: String, tab: ProjectDetailTab) {
-        state.detailTabByProjectID[projectID] = tab
-        select(.project(projectID))
+        switch tab {
+        case .repository: select(.project(projectID))
+        case .files: revealInExplorer(root: .project(projectID))
+        }
     }
     func setSelectedFile(_ fileID: String?, sessionID: String) {
         if state.selectedFileBySessionID[sessionID] != fileID {
@@ -240,50 +330,31 @@ final class WorkspaceModel: ObservableObject {
         }
         onPresentationChange?()
     }
-    /// The Files tab's open file (FV2). Revealing it expands the folders above it.
-    func setSelectedPath(_ fileID: String?, sessionID: String, reveal: Bool = false) {
-        setSelectedPath(fileID, root: .session(sessionID), reveal: reveal)
-    }
+    /// The Explorer's selected row in a root (WB2). Revealing it expands the folders
+    /// above it (saved with the workbench).
     func setSelectedPath(_ fileID: String?, root: FilesRoot, reveal: Bool = false) {
         var next = state
         next.setSelectedPath(fileID, root: root)
-        if reveal, let fileID {
-            let parents = Set(FilesNavigation.parentDirIDs(of: fileID))
-            let expanded = next.expandedDirs(root)
-            if !parents.isSubset(of: expanded) { next.setExpandedDirs(expanded.union(parents), root: root) }
-        }
         if next != state { state = next }
+        if reveal, let fileID { workbench.expandParents(of: fileID, root: root) }
         onPresentationChange?()
     }
-    func setDirectoryExpanded(_ dirID: String, expanded: Bool, sessionID: String) {
-        setDirectoryExpanded(dirID, expanded: expanded, root: .session(sessionID))
-    }
+    /// Expands or collapses an Explorer folder (collapsing one collapses what's inside).
     func setDirectoryExpanded(_ dirID: String, expanded: Bool, root: FilesRoot) {
-        var dirs = state.expandedDirs(root)
-        guard dirs.contains(dirID) != expanded else { return }
-        if expanded { dirs.insert(dirID) } else {
-            // Collapsing a folder collapses what's inside it too.
-            let prefix = FilesNavigation.rawPath(fileID: dirID).map { $0 + [UInt8(ascii: "/")] }
-            dirs = dirs.filter { id in
-                guard id != dirID else { return false }
-                guard let prefix, let raw = FilesNavigation.rawPath(fileID: id) else { return true }
-                return !raw.starts(with: prefix)
-            }
-        }
-        state.setExpandedDirs(dirs, root: root)
-        onPresentationChange?()
+        workbench.setExpanded(dirID, expanded: expanded, root: root)
     }
+    func collapseExplorer(_ root: FilesRoot) { workbench.collapseAll(root) }
     /// Opens a file in a document tab in the window's center and activates it (WB1).
     /// Every "show this file" link (Changes' View File, the map's hover card and
-    /// evidence) comes here. The selection and the inspector's tab stay; the inspector's
-    /// Files tree of that root, if shown, marks the file and expands the folders above
-    /// it. Focus Details gives the center back so the tab shows.
+    /// evidence, the Explorer) comes here. The selection and the inspector's tab stay;
+    /// the Explorer marks the file and expands the folders above it (without switching
+    /// the sidebar's tab). Focus Details gives the center back so the tab shows.
     func showFile(sessionID: String, path: [UInt8]) { showFile(root: .session(sessionID), path: path) }
     func showFile(projectID: String, path: [UInt8]) { showFile(root: .project(projectID), path: path) }
     func showFile(root: FilesRoot, path: [UInt8]) {
         guard !path.isEmpty, path.first != UInt8(ascii: "/"), !path.contains(0) else { return }
         let fileID = FilesNavigation.fileID(rawPath: path)
-        if !panes.mapVisible(hasSelection: hasDetailSelection) { panes.restore() }
+        if !panes.mapVisible(hasSelection: hasDetailContent) { panes.restore() }
         workbench.open(.file(root, fileID: fileID))
         setSelectedPath(fileID, root: root, reveal: true)
     }
@@ -328,8 +399,14 @@ final class WorkspaceModel: ObservableObject {
         sessions[index] = sessions[index].acknowledged()
     }
 
-    func update(projectIDs: Set<String>, sessions: [SessionRecord]) {
+    /// `projectOrder`: the projects as the navigator lists them (the Explorer's order);
+    /// by ID when not given.
+    func update(projectIDs: Set<String>, sessions: [SessionRecord], projectOrder: [String]? = nil) {
         if self.sessions != sessions { self.sessions = sessions }
+        let order = projectOrder?.filter { projectIDs.contains($0) } ?? projectIDs.sorted()
+        if self.projectOrder != order { self.projectOrder = order }
+        let removedProjects = !knownProjectIDs.subtracting(projectIDs).isEmpty
+        if knownProjectIDs != projectIDs { knownProjectIDs = projectIDs }
         if let focus = lastSelectedArea, !projectIDs.contains(focus.projectID) { lastSelectedArea = nil }
         let previous = state
         var nextState = state
@@ -337,11 +414,18 @@ final class WorkspaceModel: ObservableObject {
         nextState.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs)
         if nextState != state { state = nextState }
         workbench.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs)
+        let kept: (FilesRoot) -> Bool = {
+            switch $0 {
+            case .session(let id): sessionIDs.contains(id)
+            case .project(let id): projectIDs.contains(id)
+            }
+        }
+        if explorerOverrides.keys.contains(where: { !kept($0) }) { explorerOverrides = explorerOverrides.filter { kept($0.key) } }
+        if let revealed = explorerRevealed, !kept(revealed) { explorerRevealed = nil }
         var nextPanes = panes
-        nextPanes.reconcile(hasSelection: hasDetailSelection)
+        nextPanes.reconcile(hasSelection: hasDetailContent)
         if nextPanes != panes { panes = nextPanes }
-        if !knownProjectIDs.subtracting(projectIDs).isEmpty { projectRemovalRevision += 1 }
-        knownProjectIDs = projectIDs
+        if removedProjects { projectRemovalRevision += 1 }
         if previous.canvasScope != state.canvasScope || previous.viewportByScope != state.viewportByScope {
             persistLayout()
         }

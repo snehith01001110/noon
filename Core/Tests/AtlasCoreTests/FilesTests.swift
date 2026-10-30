@@ -155,11 +155,9 @@ private func entry(_ path: String, dir: Bool = false) -> FileEntry {
     var state = WorkspaceState()
     state.detailTabBySessionID = ["gone": .files, "kept": .files]
     state.selectedPathBySessionID = ["gone": id("a"), "kept": id("b")]
-    state.expandedDirsBySessionID = ["gone": [id("src")], "kept": [id("lib")]]
     state.reconcile(projectIDs: ["p"], sessionIDs: ["kept"])
     #expect(state.detailTabBySessionID == ["kept": .files])
     #expect(state.selectedPathBySessionID == ["kept": id("b")])
-    #expect(state.expandedDirsBySessionID == ["kept": [id("lib")]])
 }
 
 @Test func handshakeAdvertisesFilesOnlyWithItsCapability() async throws {

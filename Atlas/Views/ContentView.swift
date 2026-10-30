@@ -23,7 +23,8 @@ struct ContentView: View {
     @State private var agentRenameText = ""
     @FocusState private var focusedDivider: String?
     private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
-    private var hasDetail: Bool { store.workspace.hasDetailSelection }
+    /// The details pane has something to show: a selection, or a project's Repository (WB2).
+    private var hasDetail: Bool { store.workspace.hasDetailContent }
     private var paneState: WorkspacePaneState { store.workspace.panes }
     /// The panes as shown: the saved arrangement with any width being dragged.
     private var displayedPanes: WorkspacePaneState {
@@ -85,7 +86,7 @@ struct ContentView: View {
             showTerminal: { if let id = store.selectedLiveSessionID { store.focusTerminal(sessionID: id) } },
             showChanges: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.changes, sessionID: id) } },
             filesAvailable: store.inspections.filesAvailable,
-            showFiles: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.files, sessionID: id) } },
+            revealTaskInExplorer: store.workspace.revealTaskInExplorer,
             hasProject: browsableProjectID != nil,
             showProjectFiles: { if let id = browsableProjectID { store.workspace.showProject(id, tab: .files) } },
             repositoryAvailable: store.inspections.repositoryAvailable,
@@ -253,15 +254,74 @@ struct ContentView: View {
     }
     private var navigator: some View {
         VStack(spacing: 0) {
-            Picker("Sidebar", selection: Binding(get: { paneState.preferences.navigatorTab }, set: store.workspace.setNavigatorTab)) {
-                Label("Projects", systemImage: "folder").tag(WorkspaceNavigatorTab.projects)
-                // How many agents run, so the count shows from the Projects tab too.
-                Label(store.activeSessionCount > 0 ? "Tasks \(store.activeSessionCount)" : "Tasks", systemImage: "terminal")
-                    .tag(WorkspaceNavigatorTab.agents)
-            }.pickerStyle(.segmented).labelsHidden().padding(12)
-                .accessibilityValue(store.activeSessionCount > 0 ? "\(store.activeSessionCount) running" : "")
-            if paneState.preferences.navigatorTab == .agents { agentsRail } else { projectRail }
+            NavigatorTabPicker(tab: paneState.preferences.navigatorTab, runningTasks: store.activeSessionCount,
+                               select: store.workspace.setNavigatorTab)
+                .padding(12)
+            switch paneState.preferences.navigatorTab {
+            case .agents: agentsRail
+            case .projects: projectRail
+            case .explorer: explorerRail
+            }
         }.background(AtlasTheme.sidebar)
+    }
+    /// The Explorer (WB2): the sections' trees from the workspace's rules, the Files
+    /// model's listings and each task's Changes letters.
+    private var explorerRail: some View {
+        let workspace = store.workspace
+        let read = Set(workspace.explorerReadRoots)
+        let available = store.inspections.filesAvailable
+        let sections = workspace.explorerSections.map { section -> ExplorerSectionItem in
+            let root = section.root
+            let title: String, help: String, color: Color?, statuses: FileStatuses
+            var preparing = false
+            switch root {
+            case .project(let id):
+                let project = realProjects.first { $0.id.uuidString.lowercased() == id }
+                title = "Project · \(project?.name ?? "Project")"; help = project?.path ?? ""; color = nil; statuses = .empty
+            case .session(let id):
+                let session = store.liveSessions.first { $0.id == id }
+                let agent = store.agent(id)
+                title = "Task · \(agent?.displayName ?? "Task")"
+                help = [session?.headline, session.map { store.projectName(for: $0) }].compactMap { $0 }.joined(separator: "\n")
+                color = agent.map { AtlasTheme.agentColor(slot: $0.slot) }
+                statuses = store.sessionReviews.snapshot(sessionID: id).fileStatuses
+                preparing = session?.state == .preparing
+            }
+            let open = workspace.isExplorerSectionOpen(section)
+            let state: ExplorerSectionItem.State = !available ? .unavailable : preparing ? .preparing : read.contains(root) ? .tree : .notRead
+            return ExplorerSectionItem(root: root, title: title, color: color, help: help, open: open, state: state,
+                                       files: open ? store.workspaceFiles.snapshot(root) : FilesSnapshot(),
+                                       expanded: workspace.workbench.expandedDirs(root), selected: workspace.state.selectedPath(root),
+                                       statuses: statuses)
+        }
+        let reveal = workspace.explorerReveal.flatMap { reveal -> (serial: Int, target: String)? in
+            guard reveal.serial > workspace.handledExplorerReveal else { return nil }
+            let target = reveal.fileID.map { FileTreeView<EmptyView>.rowID(reveal.root, $0) } ?? ExplorerSectionItem.headerID(reveal.root)
+            return (reveal.serial, target)
+        }
+        return ExplorerView(sections: sections, showsIgnored: store.workspaceFiles.showsIgnored, reveal: reveal, actions: ExplorerActions(
+            setOpen: { workspace.setExplorerSectionOpen($0, open: $1) },
+            setExpanded: { root, dir, expanded in workspace.setDirectoryExpanded(dir, expanded: expanded, root: root) },
+            select: { root, id in workspace.setSelectedPath(id, root: root) },
+            open: { root, entry in
+                if let raw = FilesNavigation.rawPath(fileID: entry.id) { workspace.showFile(root: root, path: raw) }
+            },
+            refresh: { store.inspections.refreshFiles(root: $0) },
+            collapseAll: { workspace.collapseExplorer($0) },
+            setShowsIgnored: { store.setShowsIgnoredFiles($0) },
+            revealInFinder: { root, entry in if let url = explorerURL(root, entry) { FileActions.reveal(url) } },
+            copyPath: { root, entry in if let url = explorerURL(root, entry) { FileActions.copyPath(url) } }),
+            revealHandled: { workspace.handledExplorerReveal = max(workspace.handledExplorerReveal, $0) })
+    }
+    /// A listed entry's location on disk: its listing's root, else the task's workspace or the project's folder.
+    private func explorerURL(_ root: FilesRoot, _ entry: FileEntry) -> URL? {
+        let rootPath: String? = store.workspaceFiles.snapshot(root).rootPath ?? {
+            switch root {
+            case .session(let id): return store.liveSessions.first { $0.id == id }?.workspace
+            case .project(let id): return realProjects.first { $0.id.uuidString.lowercased() == id }?.path
+            }
+        }()
+        return rootPath.flatMap { FilesNavigation.url(rootPath: $0, fileID: entry.id) }
     }
     private var agentsRail: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -484,7 +544,7 @@ struct ContentView: View {
         Button("Show Tasks", systemImage: "terminal") { showProjectTasks(project) }
         Button("Show Repository", systemImage: "arrow.triangle.branch") { store.workspace.showProject(id, tab: .repository) }
             .disabled(!store.inspections.repositoryAvailable || !store.runtimeReady)
-        Button("Browse Files", systemImage: "folder") { store.workspace.showProject(id, tab: .files) }
+        Button("Reveal in Explorer", systemImage: "sidebar.left") { store.workspace.revealInExplorer(root: .project(id)) }
             .disabled(!store.inspections.filesAvailable || !store.runtimeReady)
         Button("Show on Map", systemImage: "map") {
             collapsed.remove(id); store.workspace.showProjectOnMap(id, focusMap: true)
@@ -541,7 +601,9 @@ struct ContentView: View {
         case .entity(let project, let entity): ArchitectureInspector(projectID: project, selection: .entity(entity)).id("\(project):e:\(entity)")
         case .mapEdge(let project, let edge): ArchitectureInspector(projectID: project, selection: .edge(edge)).id("\(project):x:\(edge)")
         case .project(let id): ProjectInspector(projectID: id).id("project:\(id)")
-        case .declaredRelationship, .none: EmptyView()
+        case .declaredRelationship, .none:
+            // Nothing selected: the scoped (or only) project's Repository (WB2).
+            if case .repository(let id) = store.workspace.detailContent { ProjectInspector(projectID: id).id("project:\(id)") }
         }
     }
     private var attentionInbox: some View { AttentionInboxView().environmentObject(store) }

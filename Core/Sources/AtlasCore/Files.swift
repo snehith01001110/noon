@@ -1,6 +1,6 @@
 import Foundation
 
-// FV2: the Files tab's data. Replies of the runtime's `files.list` and `files.read`
+// FV2: the Explorer's and documents' data (the Files tab's until WB2). Replies of the runtime's `files.list` and `files.read`
 // (FV1, docs/PROTOCOL.md "Files (FV1)"), the folder tree built from them, and the
 // editors a file can be opened in.
 
@@ -250,7 +250,7 @@ public enum LineHighlight: String, Sendable, Equatable {
 }
 
 /// The `git status --short` letters of a task's changed files, and "M" on every
-/// folder above one, by Files ID: what the Files tab shows beside its rows. Built
+/// folder above one, by Files ID: what the Explorer shows beside its rows. Built
 /// once per Changes result (the one the app polls for the selected task), so
 /// listing folders never runs a review of its own.
 public struct FileStatuses: Equatable, Sendable {
@@ -283,7 +283,7 @@ public struct FileStatuses: Equatable, Sendable {
     public func status(of entry: FileEntry) -> String? { byID[entry.id] ?? entry.status }
 }
 
-/// One visible row of the Files tab's tree.
+/// One visible row of an Explorer section's tree.
 public struct FileTreeRow: Identifiable, Equatable, Sendable {
     public let entry: FileEntry
     /// The entry's `git status --short` letters, from the task's Changes.

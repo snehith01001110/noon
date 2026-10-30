@@ -85,9 +85,10 @@ struct AtlasWorkspaceActions {
     let hasSession: Bool
     let showTerminal: () -> Void
     let showChanges: () -> Void
-    /// The runtime lists workspace files (FV2's Files tab).
+    /// The runtime lists workspace files (the Explorer, WB2).
     let filesAvailable: Bool
-    let showFiles: () -> Void
+    /// ⌘3: the selected task's workspace in the Explorer (WB2; was its Files tab).
+    let revealTaskInExplorer: () -> Void
     /// A project to browse (FV3): selected, the selected task's, focused, or the only one.
     let hasProject: Bool
     let showProjectFiles: () -> Void
@@ -195,7 +196,7 @@ struct AtlasWorkspaceCommands: Commands {
                 .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)
             Button("Task Changes") { actions?.showChanges() }
                 .keyboardShortcut("2", modifiers: .command).disabled(actions?.hasSession != true)
-            Button("Task Files") { actions?.showFiles() }
+            Button("Reveal Task in Explorer") { actions?.revealTaskInExplorer() }
                 .keyboardShortcut("3", modifiers: .command).disabled(actions?.hasSession != true || actions?.filesAvailable != true)
             Button("Browse Project Files") { actions?.showProjectFiles() }
                 .disabled(actions?.hasProject != true || actions?.filesAvailable != true)
@@ -269,7 +270,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     /// document area shows more than the map.
     private func switchDocumentTab(next: Bool, in window: NSWindow?) -> Bool {
         guard let store, let window, window.isMainWindow, window.canBecomeMain, window.attachedSheet == nil,
-              store.workspace.panes.mapVisible(hasSelection: store.workspace.hasDetailSelection),
+              store.workspace.panes.mapVisible(hasSelection: store.workspace.hasDetailContent),
               store.workspace.workbench.state.documents.count > 1 else { return false }
         if next { store.workspace.workbench.activateNext() } else { store.workspace.workbench.activatePrevious() }
         return true
