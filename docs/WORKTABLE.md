@@ -706,7 +706,21 @@ worktree with one fresh review:
   while Remove Project's cleanup runs leaves unsavable text; O(n) line
   shift per keystroke. Visual check pending (checklist "Editing (ED1)").
   Logs `build/ED1/`.
-- Next: **HL0** (runtime highlighting), then HL1 (document tabs in the center), WB2 (Explorer; Repository with
+- **HL0 done** (`c51e415`, `5e007be`): `Runtime/src/highlight.rs` colours
+  JS/JSX, TS/TSX, HTML, CSS, Swift, Python, Go and Rust with the linked
+  tree-sitter (no new crate; notices unchanged): text ≤ 512 KiB, a 2 s
+  stop, ≤ 100k spans; `files.read {highlight}` and `files.highlight`
+  (`files_highlight_v1`); spans packed as base64 of 9-byte records,
+  unpacked off the client queue. Also fixed: `LineFramer` rescanned the
+  whole pending line per 8 KiB read (quadratic): a plain 2 MiB read
+  framed in 1.36 s, now < 1 ms. Rust 444 + 1, test_files 15,
+  test_files_write 11, runtime 72, Core 425 (timing tests), Debug build
+  (exit 0); review: one major (a highlighted reply stalled the client
+  queue, terminals included, for seconds) repaired, confirmed PASS
+  (pathological inputs bounded at 2.2 s; 180k fuzz inputs well formed).
+  For HL1: request highlights only when the digest changed; one
+  `files.highlight` in flight, lowest priority. Logs `build/HL0/`.
+- Next: **HL1** (app colouring), then FC1 (document tabs in the center), WB2 (Explorer; Repository with
   nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
   (colouring), FC1 (file cards in a folder).
 
