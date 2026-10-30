@@ -628,7 +628,21 @@ worktree with one fresh review:
   the inspector); each page re-lists the checkout (measure lane occupancy
   on a large repository); `files.find` errors rather than truncates when
   Git is silent past its deadline. Logs `build/WB0/`.
-- Next: **WB1** (document tabs in the center), then WB2 (document tabs in the center), WB2 (Explorer; Repository with
+- **WB1 done** (`9526931`, `37a0b50`, `f0aafd4`): the center is a
+  document area (Map tab pinned + up to 20 file tabs, the map kept mounted
+  and drawing nothing while hidden, the Tasks list still live); every
+  "open this file" opens a tab; tabs persist in `workbench-v1.json`;
+  ⌘W / ⌥⌘W (Close All) / ⌃Tab / ⇧⌘[ ] (key monitor scoped to the main
+  window, no sheet, >1 document); ⌘S/⌥⌘S present but disabled. Every map
+  navigation (`WorkspaceModel.requestMap`, `showProjectOnMap`, Focus Map)
+  shows the Map tab; scope changes keep the file. Core 392,
+  `test_workbench.sh` 6 (in `verify.sh`), file viewer, architecture map,
+  session inspector, graph shell, commit controls, repository pane,
+  layout workspace, Debug build (exit 0); review: two majors (map
+  navigation happened behind a file tab, twice) repaired, confirmed PASS.
+  ⌥⌘S replaced SwiftUI's unused Toggle Sidebar. Visual check pending
+  (checklist "Document tabs (WB1)"). Logs `build/WB1/`.
+- Next: **WB2** (Explorer; Repository with nothing selected), then WB3 (document tabs in the center), WB2 (Explorer; Repository with
   nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
   (colouring), FC1 (file cards in a folder).
 
