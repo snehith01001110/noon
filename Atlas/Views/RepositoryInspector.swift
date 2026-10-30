@@ -69,8 +69,10 @@ struct RepositoryPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(item: $confirmation) { kind in
             if let status = model.status(projectID) {
-                RepositoryConfirmationSheet(kind: kind, status: status, projectName: projectName) {
-                    model.operate(projectID: projectID, operation: kind.kind)
+                // The request carries what this sheet shows (the same status), so the
+                // runtime refuses if the checkout moved meanwhile.
+                RepositoryConfirmationSheet(kind: kind, status: status, projectName: projectName, exact: model.exactOperations) { expected in
+                    model.operate(projectID: projectID, operation: kind.kind, expected: expected)
                 }
             }
         }
@@ -523,12 +525,22 @@ struct RepositoryConfirmationSheet: View {
     let kind: RepositoryConfirmation
     let status: RepositoryStatus
     let projectName: String
-    let confirm: () -> Void
+    /// The runtime pushes the confirmed commit by its id (`repository_operations_v2`).
+    var exact = false
+    /// Gets what the sheet showed: the request is refused if the checkout moved.
+    let confirm: (RepositoryExpectation) -> Void
+
+    /// What Push or Pull sends: the branch, commit and upstream this sheet shows.
+    var expectation: RepositoryExpectation { RepositoryExpectation(confirming: status) }
+    /// The command this sheet shows.
+    var command: String {
+        (kind == .push ? RepositoryCommandPreview.push(status, exact: exact) : RepositoryCommandPreview.pull(status)) ?? "git \(kind.rawValue)"
+    }
 
     var body: some View {
         let branch = status.branch ?? "this branch"
         let publish = kind == .push && status.upstream == nil
-        let command = (kind == .push ? RepositoryCommandPreview.push(status) : RepositoryCommandPreview.pull(status)) ?? "git \(kind.rawValue)"
+        let command = self.command
         VStack(alignment: .leading, spacing: 14) {
             Text(kind == .pull ? "Pull into \(branch)" : publish ? "Publish \(branch)" : "Push \(branch)")
                 .font(.title2.weight(.semibold)).lineLimit(2).truncationMode(.middle)
@@ -549,6 +561,10 @@ struct RepositoryConfirmationSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 if kind == .push {
                     Label("Pushes only \(branch); never forced.", systemImage: "arrow.up.to.line")
+                    if exact, let head = status.head {
+                        Label("Sends \(branch) as shown, at \(head.prefix(7)); if the branch moves before Noon starts, nothing is pushed.",
+                              systemImage: "lock")
+                    }
                     Label(RepositoryText.pushNote, systemImage: "info.circle")
                     if let behind = status.upstream?.behind, behind > 0, let ref = status.upstream?.ref {
                         Label("\(ref) has \(RepositoryText.count(behind, "commit")) \(branch) doesn’t, so the remote will likely refuse this push. Pull first.",
@@ -563,7 +579,7 @@ struct RepositoryConfirmationSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(kind == .pull ? "Pull" : publish ? "Publish" : "Push") { confirm(); dismiss() }
+                Button(kind == .pull ? "Pull" : publish ? "Publish" : "Push") { confirm(expectation); dismiss() }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }
@@ -625,9 +641,9 @@ struct MergePushOffer: View {
                 }
             }
             .sheet(item: $confirming) { kind in
-                RepositoryConfirmationSheet(kind: kind, status: status, projectName: projectName) {
+                RepositoryConfirmationSheet(kind: kind, status: status, projectName: projectName, exact: model.exactOperations) { expected in
                     pushed = true
-                    model.operate(projectID: projectID, operation: .push)
+                    model.operate(projectID: projectID, operation: .push, expected: expected)
                 }
             }
         }

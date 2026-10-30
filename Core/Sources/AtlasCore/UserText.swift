@@ -483,7 +483,10 @@ public enum RepositoryText {
         case "remote_unreachable": return "Noon couldn’t reach the remote: the host, the connection or the repository wasn’t found. Check your network and the remote’s address."
         case "diverged": return "This branch and its upstream both have new commits, so it can’t fast-forward. Nothing was changed; merge or rebase in Terminal."
         case "upstream_gone": return "The upstream branch no longer exists on the remote."
-        case "branch_changed": return "Another branch was checked out while the pull ran, so it stopped. Nothing was changed."
+        case "branch_changed": return "The project has another branch checked out than the one you confirmed, so nothing was changed. Look again, then confirm."
+        case "head_moved": return "The branch has moved since you confirmed (a new commit, or a reset), so nothing was changed. Look again, then confirm."
+        case "upstream_changed": return "The branch’s upstream changed since you confirmed, so nothing was changed. Look again, then confirm."
+        case "lost_after_restart": return "Noon’s task service restarted while this ran, so its outcome is unknown. Check the project in Terminal (git status, git log @{u})."
         case "timeout": return "Git didn’t finish in time and was stopped."
         case "cancelled": return "Cancelled."
         case "interrupted_update": return "The update stopped partway, so the project’s files may be partly updated."
@@ -503,6 +506,7 @@ public enum RepositoryText {
         guard let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty else { return nil }
         switch reason {
         case "checked_out_elsewhere", "interrupted_update", "unexpected_head", "cancelled", "no_remote", "no_upstream",
+             "branch_changed", "head_moved", "upstream_changed",
              "git_failed", "timeout", "upstream_gone", "exit_status", "tracking_not_updated", "finished_after_restart":
             return detail.hasSuffix(".") ? detail : detail + "."
         default: return nil
@@ -553,6 +557,9 @@ public enum RepositoryText {
         case .running, .runningDetached:
             headline = running(operation.operation, branch: operation.branch)
             tone = .notice
+        case .unknown where operation.reason == "lost_after_restart":
+            headline = "Noon’s task service restarted while this \(noun(operation.operation)) ran, so its outcome is unknown. Check the project in Terminal (git status, git log @{u})."
+            tone = .failure
         case .unknown:
             headline = "Noon doesn’t recognize how this \(noun(operation.operation)) ended. Check the project in Terminal."
             if let extra = operation.detail, !extra.isEmpty { details.append(extra) }

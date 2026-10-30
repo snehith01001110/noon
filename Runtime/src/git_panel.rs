@@ -30,6 +30,10 @@ use std::{
 
 pub const PANEL_CAPABILITY: &str = "repository_panel_v1";
 pub const OPERATIONS_CAPABILITY: &str = "repository_operations_v1";
+/// `operate` takes `expected_branch`, `expected_head` and `expected_upstream`
+/// for a pull or push (what the confirmation showed), and a push sends that
+/// exact commit (GP4 review).
+pub const OPERATIONS_V2_CAPABILITY: &str = "repository_operations_v2";
 
 /// Commits listed from HEAD.
 const COMMITS: usize = 60;
@@ -704,9 +708,29 @@ pub fn refused(reason: &str, detail: impl Into<String>) -> Value {
     git_ops::refused(reason, detail)
 }
 
-/// `project.repository.operate`'s parameters: the project and the operation,
-/// or a refusal (`not_confirmed`). Malformed parameters are errors.
-pub fn parse_operate(params: &Value) -> Result<(String, std::result::Result<Kind, Value>)> {
+/// What the user confirmed a pull or push against (`repository_operations_v2`):
+/// the checked-out branch, its commit and its upstream's short name (`""`
+/// for none: a push that publishes the branch). Each is checked when given;
+/// a v1 request gives none.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Expected {
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub upstream: Option<String>,
+}
+impl Expected {
+    fn is_empty(&self) -> bool {
+        self.branch.is_none() && self.head.is_none() && self.upstream.is_none()
+    }
+}
+
+/// An operation and what it was confirmed against, or a refusal.
+pub type Parsed = std::result::Result<(Kind, Expected), Value>;
+
+/// `project.repository.operate`'s parameters: the project, the operation and
+/// what it was confirmed against, or a refusal (`not_confirmed`). Malformed
+/// parameters are errors.
+pub fn parse_operate(params: &Value) -> Result<(String, Parsed)> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Operate {
@@ -716,9 +740,36 @@ pub fn parse_operate(params: &Value) -> Result<(String, std::result::Result<Kind
         branch: Option<String>,
         #[serde(default)]
         confirmed: bool,
+        #[serde(default)]
+        expected_branch: Option<String>,
+        #[serde(default)]
+        expected_head: Option<String>,
+        #[serde(default)]
+        expected_upstream: Option<String>,
     }
     let p: Operate = serde_json::from_value(params.clone())?;
     crate::protocol::nonempty(&p.id, "project id", 128)?;
+    let expected = Expected {
+        branch: p.expected_branch,
+        head: p.expected_head,
+        upstream: p.expected_upstream,
+    };
+    if let Some(head) = &expected.head {
+        if !(head.len() == 40 || head.len() == 64) || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+            bail!("expected_head must be a full commit id");
+        }
+    }
+    for name in [&expected.branch, &expected.upstream].into_iter().flatten() {
+        if name.len() > NAME_LIMIT || name.chars().any(|c| c.is_control()) {
+            bail!("expected names must be at most {NAME_LIMIT} bytes without control characters");
+        }
+    }
+    if expected.branch.as_deref() == Some("") {
+        bail!("expected_branch must name a branch");
+    }
+    if !expected.is_empty() && !matches!(p.operation.as_str(), "pull" | "push") {
+        bail!("only pull and push take expected_branch, expected_head and expected_upstream");
+    }
     let kind = match (p.operation.as_str(), p.branch) {
         ("fetch", None) => Kind::Fetch,
         ("pull", None) => Kind::Pull,
@@ -748,7 +799,7 @@ pub fn parse_operate(params: &Value) -> Result<(String, std::result::Result<Kind
             )),
         ));
     }
-    Ok((p.id, Ok(kind)))
+    Ok((p.id, Ok((kind, expected))))
 }
 
 /// The running or last operation of a project, shared between its worker
@@ -834,6 +885,8 @@ pub struct Job {
     /// Set by `project.repository.cancel` (only while the record is
     /// `cancellable`; see `cancel`) and at shutdown.
     pub cancel: Arc<AtomicBool>,
+    /// What a pull or push was confirmed against.
+    pub expected: Expected,
 }
 
 /// `project.repository.cancel`: stops the operation unless it is updating the
@@ -1041,6 +1094,9 @@ fn prepare(
     };
     let refuse = |reason: &str, detail: &str| Ok(Err(refused(reason, detail)));
     let current = before.status.branch.as_deref().map(display);
+    if let Some(refusal) = unexpected(&job.expected, &before) {
+        return Ok(Err(refusal));
+    }
     let plan = match kind {
         Kind::Fetch => match fetch_remote(&before) {
             Some(remote) => format!("git fetch --prune {}", display(&remote)),
@@ -1096,8 +1152,12 @@ fn prepare(
                         )
                     }
                     (Some(remote), Some(remote_ref)) => format!(
-                        "git push {} refs/heads/{branch}:{}",
+                        "git push {} {}:{}",
                         display(remote),
+                        job.expected
+                            .head
+                            .clone()
+                            .unwrap_or_else(|| format!("refs/heads/{branch}")),
                         display(remote_ref)
                     ),
                     _ => {
@@ -1107,9 +1167,12 @@ fn prepare(
                         )
                     }
                 },
-                None if before.remotes.iter().any(|r| r == "origin") => {
-                    format!("git push --set-upstream origin {branch}")
-                }
+                None if before.remotes.iter().any(|r| r == "origin") => match &job.expected.head {
+                    Some(head) => format!(
+                        "git push origin {head}:refs/heads/{branch}, then set origin/{branch} as its upstream"
+                    ),
+                    None => format!("git push --set-upstream origin {branch}"),
+                },
                 None => {
                     return refuse(
                         "no_remote",
@@ -1176,6 +1239,67 @@ fn prepare(
         }
     };
     Ok(Ok((reader, before, plan)))
+}
+
+/// A refusal when the checkout no longer matches what the pull or push was
+/// confirmed against: another branch (`branch_changed`), another commit on it
+/// (`head_moved`), or another upstream (`upstream_changed`). Nothing ran.
+fn unexpected(expected: &Expected, before: &Before) -> Option<Value> {
+    let short = |sha: &str| sha.chars().take(7).collect::<String>();
+    let current = if before.status.detached {
+        None
+    } else {
+        before.status.branch.as_deref().map(display)
+    };
+    if let Some(branch) = &expected.branch {
+        if current.as_deref() != Some(branch.as_str()) {
+            return Some(refused(
+                "branch_changed",
+                format!(
+                    "The project now has {} checked out, not {branch} as confirmed; nothing was changed. Look again, then confirm",
+                    current.as_deref().unwrap_or("no branch (detached HEAD)")
+                ),
+            ));
+        }
+    }
+    if let Some(head) = &expected.head {
+        if before.status.head.as_deref() != Some(head.as_str()) {
+            return Some(refused(
+                "head_moved",
+                format!(
+                    "{} is now at {}, not {} as confirmed; nothing was changed. Look again, then confirm",
+                    current.as_deref().unwrap_or("HEAD"),
+                    before.status.head.as_deref().map(short).unwrap_or_else(|| "no commit".into()),
+                    short(head)
+                ),
+            ));
+        }
+    }
+    if let Some(upstream) = &expected.upstream {
+        let now = before
+            .branch
+            .as_ref()
+            .and_then(|b| b.upstream_short())
+            .unwrap_or_default();
+        if &now != upstream {
+            let name = |u: &str| {
+                if u.is_empty() {
+                    "none".to_owned()
+                } else {
+                    u.to_owned()
+                }
+            };
+            return Some(refused(
+                "upstream_changed",
+                format!(
+                    "The branch's upstream is now {}, not {} as confirmed; nothing was changed. Look again, then confirm",
+                    name(&now),
+                    name(upstream)
+                ),
+            ));
+        }
+    }
+    None
 }
 
 /// The user's Git for an operation: `git_ops::user_git` (their config, hooks,
@@ -1800,6 +1924,17 @@ fn operate(
                 ));
             }
             let head = resolve(&reader, b"HEAD")?.context("HEAD can't be read")?;
+            if let Some(expected) = job.expected.head.as_deref().filter(|e| *e != head) {
+                return Ok(Outcome::new(
+                    "refused",
+                    "head_moved",
+                    format!(
+                        "The branch moved during the fetch (it was at {} when you confirmed); nothing was merged",
+                        &expected[..7]
+                    ),
+                    changes(&reader)?,
+                ));
+            }
             let Some(target) = resolve(&reader, upstream_ref)? else {
                 return Ok(Outcome::new(
                     "failed",
@@ -1893,12 +2028,20 @@ fn operate(
             let raw = before.status.branch.clone().context("no branch")?;
             let mut local = b"refs/heads/".to_vec();
             local.extend_from_slice(&raw);
+            // The confirmed commit (v2), else the branch: never HEAD, so a
+            // branch checked out in Terminal meanwhile is never pushed, and
+            // with v2 commits made after the confirmation never ride along.
+            let source = job
+                .expected
+                .head
+                .as_ref()
+                .map(|h| h.as_bytes().to_vec())
+                .unwrap_or_else(|| local.clone());
+            let mut published = None;
             let ran = match before.branch.as_ref().filter(|b| b.upstream_ref.is_some()) {
                 Some(branch) => {
                     let remote = branch.remote.as_deref().context("no remote")?;
-                    // The branch itself, not HEAD: a branch checked out in
-                    // Terminal meanwhile is never pushed to this upstream.
-                    let mut refspec = local.clone();
+                    let mut refspec = source.clone();
                     refspec.push(b':');
                     refspec.extend_from_slice(branch.remote_ref.as_deref().context("no upstream")?);
                     run(
@@ -1915,31 +2058,70 @@ fn operate(
                     )?
                 }
                 None => {
-                    let mut refspec = local.clone();
+                    let mut refspec = source.clone();
                     refspec.push(b':');
                     refspec.extend_from_slice(&local);
-                    run(
-                        vec![
-                            OsStr::new("push"),
-                            OsStr::new("--no-follow-tags"),
-                            OsStr::new("--recurse-submodules=no"),
-                            OsStr::new("--set-upstream"),
-                            OsStr::new("origin"),
-                            OsStr::from_bytes(&refspec),
-                        ],
-                        network,
-                        exit_code,
-                        false,
-                    )?
+                    if job.expected.head.is_some() {
+                        // `--set-upstream` sets nothing for a commit pushed by
+                        // its id: the upstream is set after the push instead.
+                        published = Some(raw.clone());
+                    }
+                    let mut args = vec![
+                        OsStr::new("push"),
+                        OsStr::new("--no-follow-tags"),
+                        OsStr::new("--recurse-submodules=no"),
+                    ];
+                    if published.is_none() {
+                        args.push(OsStr::new("--set-upstream"));
+                    }
+                    args.extend([OsStr::new("origin"), OsStr::from_bytes(&refspec)]);
+                    run(args, network, exit_code, false)?
                 }
             };
+            if ran.success() {
+                if let Some(raw) = &published {
+                    // What `--set-upstream` writes: branch.<name>.remote/merge.
+                    let mut remote_key = b"branch.".to_vec();
+                    remote_key.extend_from_slice(raw);
+                    let mut merge_key = remote_key.clone();
+                    remote_key.extend_from_slice(b".remote");
+                    merge_key.extend_from_slice(b".merge");
+                    for (key, value) in
+                        [(remote_key, b"origin".to_vec()), (merge_key, local.clone())]
+                    {
+                        let set = run(
+                            vec![
+                                OsStr::new("config"),
+                                OsStr::from_bytes(&key),
+                                OsStr::from_bytes(&value),
+                            ],
+                            Duration::from_secs(30),
+                            exit_code,
+                            false,
+                        )?;
+                        if !set.success() {
+                            let changed = changes(&after()?)?;
+                            let mut outcome = Outcome::new("succeeded", "", "", changed);
+                            outcome.reason = Some("exit_status".into());
+                            outcome.detail = Some(
+                                "Pushed, but Git couldn't set origin as the branch's upstream; see its output".into(),
+                            );
+                            return Ok(outcome);
+                        }
+                    }
+                }
+            }
             let reader = after()?;
             let changed = changes(&reader)?;
             if !ran.success() {
                 return Ok(unsuccessful(&ran, network, changed));
             }
             // Pushed: the remote-tracking branch now holds what was pushed.
-            if changed["upstream_after"] != json!(resolve(&reader, &local)?) {
+            let pushed = match &job.expected.head {
+                Some(head) => Some(head.clone()),
+                None => resolve(&reader, &local)?,
+            };
+            if changed["upstream_after"] != json!(pushed) {
                 let mut outcome = Outcome::new("succeeded", "", "", changed);
                 outcome.reason = Some("tracking_not_updated".into());
                 outcome.detail = Some(
@@ -2158,12 +2340,29 @@ garbage\n",
 
     #[test]
     fn operate_requests_are_checked_before_any_work() {
-        let ok = |params: Value| parse_operate(&params).unwrap().1;
+        let ok = |params: Value| parse_operate(&params).unwrap().1.map(|(kind, _)| kind);
         assert_eq!(ok(json!({"id":"p","operation":"fetch"})), Ok(Kind::Fetch));
         assert_eq!(ok(json!({"id":"p","operation":"pull"})), Ok(Kind::Pull));
         assert_eq!(
             ok(json!({"id":"p","operation":"push","confirmed":true})),
             Ok(Kind::Push)
+        );
+        // v2: what the confirmation showed comes along.
+        let head = "a".repeat(40);
+        assert_eq!(
+            parse_operate(&json!({"id":"p","operation":"push","confirmed":true,
+                "expected_branch":"main","expected_head":head,"expected_upstream":""}))
+            .unwrap()
+            .1
+            .unwrap(),
+            (
+                Kind::Push,
+                Expected {
+                    branch: Some("main".into()),
+                    head: Some(head.clone()),
+                    upstream: Some(String::new()),
+                }
+            )
         );
         assert_eq!(
             ok(json!({"id":"p","operation":"push"})).unwrap_err()["reason"],
@@ -2187,6 +2386,12 @@ garbage\n",
             json!({"id":"p","operation":"fetch","branch":"main"}),
             json!({"id":"p","operation":"push","confirmed":true,"force":true}),
             json!({"operation":"fetch"}),
+            json!({"id":"p","operation":"fetch","expected_branch":"main"}),
+            json!({"id":"p","operation":"switch","branch":"b","confirmed":true,"expected_head":"a".repeat(40)}),
+            json!({"id":"p","operation":"push","confirmed":true,"expected_head":"abc"}),
+            json!({"id":"p","operation":"push","confirmed":true,"expected_head":"g".repeat(40)}),
+            json!({"id":"p","operation":"pull","expected_branch":""}),
+            json!({"id":"p","operation":"pull","expected_branch":"a\nb"}),
         ] {
             assert!(parse_operate(&bad).is_err(), "{bad}");
         }
@@ -2250,6 +2455,7 @@ garbage\n",
             data: root.join(".git").join("gp3-test-markers"),
             record: Arc::clone(&record),
             cancel: Arc::new(AtomicBool::new(false)),
+            expected: Expected::default(),
         };
         let mut reply = None;
         run(job, |result| reply = Some(result.unwrap()));

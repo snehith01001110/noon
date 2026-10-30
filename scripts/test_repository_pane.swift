@@ -66,6 +66,7 @@ private func record(_ kind: RepositoryOperationKind = .pull, _ state: Repository
 /// of records (the last repeats). Holds `operate` while `hold` is set.
 private actor FakeRunner: RepositoryOperating {
     enum Call: Equatable { case operate(RepositoryOperationKind, String?), operation, cancel }
+    private(set) var expectations: [RepositoryExpectation?] = []
     private(set) var calls: [(call: Call, at: ContinuousClock.Instant)] = []
     var reply: RepositoryOperateReply = .started(operationID: "op", command: "git fetch --prune origin")
     var records: [RepositoryOperation?] = []
@@ -80,11 +81,14 @@ private actor FakeRunner: RepositoryOperating {
         if let hold { self.hold = hold }
     }
     func release() { hold = false; held.forEach { $0.resume() }; held.removeAll() }
-    func reset() { calls.removeAll() }
+    func reset() { calls.removeAll(); expectations.removeAll() }
     func callList() -> [Call] { calls.map(\.call) }
+    func sentExpectations() -> [RepositoryExpectation?] { expectations }
     func pollTimes() -> [ContinuousClock.Instant] { calls.filter { $0.call == .operation }.map(\.at) }
-    func operate(projectID: String, operation: RepositoryOperationKind, branch: String?) async throws -> RepositoryOperateReply {
+    func operate(projectID: String, operation: RepositoryOperationKind, branch: String?,
+                 expected: RepositoryExpectation?) async throws -> RepositoryOperateReply {
         calls.append((.operate(operation, branch), .now))
+        expectations.append(expected)
         if hold { await withCheckedContinuation { held.append($0) } }
         if let error { throw error }
         return reply
@@ -365,9 +369,60 @@ private func repositoryKeys(_ keys: [InspectionKey], _ project: String = "p") ->
     repository.publishStatus(status(observedAt: 3100, operation: detached), projectID: "p", cost: 1)
     try check(repository.operation("p")?.state == .succeeded, "an ended operation went back to running")
     try check(repository.running.isEmpty, "the quit check sees an ended operation")
+    // The review's probe: a push running when the task service restarts. The new
+    // runtime knows nothing of it (fetches and pushes leave no marker): its poll
+    // answers nothing, and the push ends with an unknown outcome instead of keeping
+    // the project busy (buttons disabled, Cancel, the quit check) until Noon relaunches.
+    let lost = RepositoryModel()
+    var lostEnded: [String] = []
+    lost.onOperationEnded = { lostEnded.append($0) }
+    let before = FakeRunner()
+    lost.connect(runner: before, available: true, exact: true)
+    await before.script(records: [record(.push, .running, id: "push-1", cancellable: true, startedAt: 700)])
+    lost.publishStatus(status(observedAt: 700, operation: record(.push, .running, id: "push-1", cancellable: true, startedAt: 700)), projectID: "p", cost: 1)
+    try check(lost.isBusy("p") && lost.running.count == 1, "the running push wasn't held")
+    lost.disconnect()
+    let restarted = FakeRunner()
+    await restarted.script(records: [nil])
+    lost.connect(runner: restarted, available: true, exact: true)
+    try await waitUntil("a push the new runtime doesn't know stayed running") { !(lost.operation("p")?.state.isRunning ?? true) }
+    try check(lost.operation("p")?.state == .unknown && !lost.isBusy("p") && lost.running.isEmpty
+              && !RepositoryHeader.showsCancel(lost.operation("p")), "the lost push: \(String(describing: lost.operation("p")))")
+    try check(RepositoryHeader.actions(lost.status("p")!, busy: lost.isBusy("p")).fetch.enabled, "Fetch stayed disabled")
+    try check(lost.banner("p")?.headline.contains("restarted while this push ran") == true
+              && lost.banner("p")?.headline.contains("git log @{u}") == true, "banner \(String(describing: lost.banner("p")))")
+    try check(RepositoryText.quitAlert(writes: [], operations: lost.running.map {
+        RepositoryOperationInProgress(project: "atlas", operation: $0.operation, updatingFiles: $0.updatingFiles) }) == nil,
+              "quitting still asks about the lost push")
+    try check(lostEnded == ["p"], "its end didn't refresh the status")
+    // Also when only a status (with no operation) arrives after the restart.
+    let second = RepositoryModel()
+    let secondRunner = FakeRunner()
+    await secondRunner.script(records: [record(.fetch, .running, id: "f-1", cancellable: true, startedAt: 800)])
+    second.connect(runner: secondRunner, available: true)
+    second.publishStatus(status(observedAt: 800, operation: record(.fetch, .running, id: "f-1", cancellable: true, startedAt: 800)), projectID: "p", cost: 1)
+    second.disconnect()
+    second.connect(runner: secondRunner, available: true)
+    await secondRunner.script(records: [nil])
+    second.publishStatus(status(observedAt: 900, operation: nil), projectID: "p", cost: 1)
+    try await waitUntil("a status without the fetch didn't end it") { second.operation("p")?.state == .unknown && !second.isBusy("p") }
+    second.disconnect(); lost.disconnect()
+
+    // What a confirmation sends reaches the runner.
+    await runner.reset()
+    let shown = RepositoryExpectation(branch: "main", head: String(repeating: "a", count: 40), upstream: "origin/main")
+    await runner.script(reply: .refused(reason: "head_moved", detail: "main is now at bbbbbbb, not aaaaaaa as confirmed", paths: [], path: nil))
+    repository.connect(runner: runner, available: true, exact: true)
+    repository.operate(projectID: "p", operation: .push, expected: shown)
+    try await waitUntil("the push wasn't sent") { await runner.sentExpectations().count == 1 }
+    let sentExpected = await runner.sentExpectations()
+    try check(sentExpected == [shown], "the push sent \(sentExpected)")
+    try await waitUntil("no refusal") { repository.banner("p")?.headline == RepositoryText.reasonText(reason: "head_moved", detail: nil) }
+    try check(repository.banner("p")?.details.first?.contains("bbbbbbb") == true, "the refusal's detail was dropped")
+
     repository.disconnect()
     try check(!repository.operationsAvailable, "disconnect left operations available")
-    print("PASS operations: one at a time, polled every 500 ms while running and not after, Cancel only while cancellable, refusals, late replies dropped, the quit check")
+    print("PASS operations: one at a time, polled every 500 ms while running and not after, Cancel only while cancellable, refusals, late replies dropped, the quit check, a push lost in a restart ends, confirmations reach the runner")
 }
 
 // MARK: Layout
@@ -536,10 +591,19 @@ private struct Hosted {
     ]
     for (kind, value, expected, _) in cases {
         for width in [CGFloat(500)] {
-            let shown = hosted(RepositoryConfirmationSheet(kind: kind, status: value, projectName: "atlas", confirm: {}), width: width, height: 520)
+            let shown = hosted(RepositoryConfirmationSheet(kind: kind, status: value, projectName: "atlas", exact: true, confirm: { _ in }), width: width, height: 520)
             defer { shown.window.close() }
-            let command = kind == .push ? RepositoryCommandPreview.push(value) : RepositoryCommandPreview.pull(value)
-            try check(command == expected[0], "\(kind) confirmation shows \(command ?? "nothing"), expected \(expected[0])")
+            let sheet = RepositoryConfirmationSheet(kind: kind, status: value, projectName: "atlas", confirm: { _ in })
+            try check(sheet.command == expected[0], "\(kind) confirmation shows \(sheet.command), expected \(expected[0])")
+            // Confirming sends what the sheet shows.
+            try check(sheet.expectation == RepositoryExpectation(branch: value.branch, head: value.head, upstream: value.upstream?.ref ?? ""),
+                      "\(kind) confirmation sends \(sheet.expectation)")
+            var confirmed: RepositoryExpectation?
+            RepositoryConfirmationSheet(kind: kind, status: value, projectName: "atlas", confirm: { confirmed = $0 }).confirm(sheet.expectation)
+            try check(confirmed == sheet.expectation, "the confirm closure got \(String(describing: confirmed))")
+            // A v2 runtime pushes the shown commit by its id.
+            let exact = RepositoryConfirmationSheet(kind: kind, status: value, projectName: "atlas", exact: true, confirm: { _ in }).command
+            if kind == .push { try check(exact.contains(value.head!) && !exact.contains("refs/heads/main:"), "exact push shows \(exact)") }
             try withinBounds(shown, width: width, height: 520, "\(kind) confirmation")
             try check(shown.needed.height <= 520, "\(kind) confirmation needs \(shown.needed.height) pt")
         }

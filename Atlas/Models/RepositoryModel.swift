@@ -24,6 +24,9 @@ import Foundation
     @Published private(set) var panelAvailable = false
     /// The runtime offers `repository_operations_v1`: Fetch, Pull, Push and Switch.
     @Published private(set) var operationsAvailable = false
+    /// The runtime binds a pull or push to what its confirmation showed and pushes the
+    /// confirmed commit by its id (`repository_operations_v2`).
+    @Published private(set) var exactOperations = false
     @Published private(set) var snapshots: [String: Snapshot] = [:]
     /// The newest operation known per project (with its output once polled).
     @Published private(set) var operations: [String: RepositoryOperation] = [:]
@@ -53,13 +56,16 @@ import Foundation
     func setPanelAvailable(_ available: Bool) {
         if panelAvailable != available { panelAvailable = available }
     }
-    func connect(runner: any RepositoryOperating, available: Bool) {
+    func connect(runner: any RepositoryOperating, available: Bool, exact: Bool = false) {
         connection += 1
         stopTracking()
         self.runner = available ? runner : nil
         if operationsAvailable != available { operationsAvailable = available }
+        if exactOperations != (available && exact) { exactOperations = available && exact }
         if !starting.isEmpty { starting.removeAll() }
-        // Operations running in the runtime are found again from their status.
+        // Operations that were running are asked about again: a runtime that still has
+        // them answers; one that doesn't (it restarted, and fetches and pushes leave no
+        // marker) answers nothing, and they're marked as ended with an unknown outcome.
         for (projectID, operation) in operations where operation.state.isRunning { track(projectID) }
     }
     func disconnect() {
@@ -67,6 +73,7 @@ import Foundation
         stopTracking()
         runner = nil
         if operationsAvailable { operationsAvailable = false }
+        if exactOperations { exactOperations = false }
         if !starting.isEmpty { starting.removeAll() }
     }
     private func stopTracking() {
@@ -129,6 +136,13 @@ import Foundation
         }
         // Adopted even when unchanged: a running one whose polls gave up is tracked again.
         if let operation = status.operation { adopt(operation, projectID: projectID) }
+        // A held running operation the status doesn't report (the runtime restarted, or
+        // a newer one replaced it): the operation poll decides, and ends it if the
+        // runtime doesn't know it.
+        if let held = operations[projectID], held.state.isRunning, starting[projectID] == nil,
+           status.operation?.operationID != held.operationID {
+            track(projectID)
+        }
     }
     func failStatus(projectID: String, error: String) {
         var snapshot = snapshots[projectID] ?? Snapshot()
@@ -163,7 +177,8 @@ import Foundation
 
     /// Starts an operation (push and switch only after the user confirmed). The reply
     /// says it started, and polling follows it; or it was refused, shown as a banner.
-    func operate(projectID: String, operation: RepositoryOperationKind, branch: String? = nil) {
+    func operate(projectID: String, operation: RepositoryOperationKind, branch: String? = nil,
+                 expected: RepositoryExpectation? = nil) {
         guard let runner, operationsAvailable, !isBusy(projectID), operation != .unknown else { return }
         starting[projectID] = operation
         notices[projectID] = nil
@@ -171,7 +186,7 @@ import Foundation
         let generation = connection
         Task { [weak self] in
             let reply: Result<RepositoryOperateReply, any Error>
-            do { reply = .success(try await runner.operate(projectID: projectID, operation: operation, branch: branch)) }
+            do { reply = .success(try await runner.operate(projectID: projectID, operation: operation, branch: branch, expected: expected)) }
             catch { reply = .failure(error) }
             guard let self, generation == self.connection else { return }
             self.starting[projectID] = nil
@@ -195,6 +210,19 @@ import Foundation
         }
     }
 
+    /// Ends a held running operation the runtime no longer knows (its task service
+    /// restarted): not running, so the buttons and the quit check let go, with a banner
+    /// saying its outcome is unknown.
+    private func abandon(_ projectID: String) {
+        guard var operation = operations[projectID], operation.state.isRunning else { return }
+        operation.state = .unknown
+        operation.reason = "lost_after_restart"
+        operation.cancellable = false
+        operation.finishedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        operations[projectID] = operation
+        dismissed.remove(operation.operationID)
+    }
+
     /// Asks the running operation to stop. The polls show how it ended.
     func cancel(projectID: String) {
         guard let runner, operations[projectID]?.cancellable == true else { return }
@@ -215,6 +243,12 @@ import Foundation
                 do {
                     let record = try await runner.operation(projectID: projectID)
                     guard let self, generation == self.connection, !Task.isCancelled else { return }
+                    // The runtime doesn't know the held running operation (none, or an
+                    // older one): it ended without Noon seeing how.
+                    if let held = self.operations[projectID], held.state.isRunning,
+                       record == nil || (record!.operationID != held.operationID && record!.startedAt < held.startedAt) {
+                        self.abandon(projectID)
+                    }
                     if let record {
                         self.adopt(record, projectID: projectID)
                         if !record.state.isRunning, self.notices[projectID]?.tone == .notice { self.notices[projectID] = nil }

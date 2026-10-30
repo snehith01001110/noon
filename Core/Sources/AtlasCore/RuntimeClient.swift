@@ -31,6 +31,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var workspaceCommitAvailable = false
     private var repositoryPanelAvailable = false
     private var repositoryOperationsAvailable = false
+    private var repositoryOperationsV2Available = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -429,6 +430,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 workspaceCommitAvailable = false
                 repositoryPanelAvailable = false
                 repositoryOperationsAvailable = false
+                repositoryOperationsV2Available = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -443,6 +445,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 workspaceCommitAvailable = advertised.contains("workspace_commit_v1")
                 repositoryPanelAvailable = advertised.contains("repository_panel_v1")
                 repositoryOperationsAvailable = advertised.contains("repository_operations_v1")
+                repositoryOperationsV2Available = repositoryOperationsAvailable && advertised.contains("repository_operations_v2")
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
@@ -611,6 +614,13 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in continuation.resume(returning: repositoryOperationsAvailable) }
         }
     }
+    /// Pull and push bound to what the confirmation showed (`repository_operations_v2`):
+    /// `expected_*` are sent, and a push sends the confirmed commit by its id.
+    public func supportsExactRepositoryOperations() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: repositoryOperationsV2Available) }
+        }
+    }
     public func supportsArchitectureMap() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: architectureMapAvailable) }
@@ -666,8 +676,11 @@ public final class RuntimeClient: @unchecked Sendable {
             .decode(RepositoryStatus.self)
     }
     /// Starts a fetch, pull, push or switch; returns once the runtime checked it can run.
-    /// Push and switch are sent confirmed: the app asks first.
+    /// Push and switch are sent confirmed: the app asks first. `expected` (a pull or a
+    /// push) is what the confirmation showed; a runtime without `repository_operations_v2`
+    /// doesn't take it, and gets the request without it.
     public func repositoryOperate(projectID: String, operation: RepositoryOperationKind, branch: String? = nil,
+                                  expected: RepositoryExpectation? = nil,
                                   timeout: TimeInterval = RepositoryLimits.operateTimeout) async throws -> RepositoryOperateReply {
         guard operation != .unknown else { throw RuntimeFailure("Unknown repository operation.") }
         var params: [String: JSONValue] = ["id": .string(projectID), "operation": .string(operation.rawValue)]
@@ -676,6 +689,9 @@ public final class RuntimeClient: @unchecked Sendable {
             params["branch"] = .string(branch)
         }
         if operation == .push || operation == .switch { params["confirmed"] = .bool(true) }
+        if let expected, operation == .pull || operation == .push, await supportsExactRepositoryOperations() {
+            params.merge(expected.params) { current, _ in current }
+        }
         return try RepositoryOperateReply(await request("project.repository.operate", params: .object(params), timeout: timeout))
     }
     /// The project's running or last operation, with its output; nil when none is known.
@@ -712,8 +728,9 @@ public final class RuntimeClient: @unchecked Sendable {
     }
 }
 extension RuntimeClient: RepositoryOperating {
-    public func operate(projectID: String, operation: RepositoryOperationKind, branch: String?) async throws -> RepositoryOperateReply {
-        try await repositoryOperate(projectID: projectID, operation: operation, branch: branch)
+    public func operate(projectID: String, operation: RepositoryOperationKind, branch: String?,
+                        expected: RepositoryExpectation?) async throws -> RepositoryOperateReply {
+        try await repositoryOperate(projectID: projectID, operation: operation, branch: branch, expected: expected)
     }
     public func operation(projectID: String) async throws -> RepositoryOperation? {
         try await repositoryOperation(projectID: projectID)

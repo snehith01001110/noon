@@ -182,7 +182,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1","workspace_commit_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1","workspace_commit_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -918,6 +918,7 @@ impl Server {
                     data: folder.clone(),
                     record: Arc::clone(&record),
                     cancel: Arc::clone(&cancel),
+                    expected: Default::default(),
                 };
                 let tx = self.tx.clone();
                 let project_id = project.clone();
@@ -954,8 +955,8 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         let (project, kind) = crate::git_panel::parse_operate(&request.params)?;
         self.db.require_visible_project(&project)?;
-        let kind = match kind {
-            Ok(kind) => kind,
+        let (kind, expected) = match kind {
+            Ok(found) => found,
             Err(refusal) => return Ok(Some(refusal)),
         };
         let refused =
@@ -998,6 +999,7 @@ impl Server {
             data,
             record: Arc::clone(&record),
             cancel: Arc::clone(&cancel),
+            expected,
         };
         let tx = self.tx.clone();
         let reply_id = request.id.clone();

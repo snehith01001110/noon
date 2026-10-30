@@ -372,10 +372,11 @@ final class AtlasStore: ObservableObject {
                 let merge = await client.supportsIntegrationMerge(), context = await client.supportsTaskContext()
                 let commits = await client.supportsWorkspaceCommit()
                 let repositoryOperations = await client.supportsRepositoryOperations()
+                let exactRepositoryOperations = await client.supportsExactRepositoryOperations()
                 guard current() else { return }
                 self.mergeAvailable = merge
                 self.workspaceCommits.connect(writer: client, available: commits)
-                self.inspections.repository.connect(runner: client, available: repositoryOperations)
+                self.inspections.repository.connect(runner: client, available: repositoryOperations, exact: exactRepositoryOperations)
                 self.taskContextAvailable = context
                 self.runtimeReady = true
                 self.connecting = false

@@ -314,10 +314,37 @@ public enum RepositoryOperateReply: Equatable, Sendable {
     }
 }
 
+/// What a pull or push was confirmed against (`repository_operations_v2`): the branch,
+/// its commit and its upstream's short name ("" for none) as the confirmation showed
+/// them. The runtime refuses (`branch_changed`, `head_moved`, `upstream_changed`) when
+/// the checkout differs, and a push sends exactly `head`.
+public struct RepositoryExpectation: Equatable, Sendable {
+    public let branch: String?
+    public let head: String?
+    public let upstream: String
+    public init(branch: String?, head: String?, upstream: String) {
+        self.branch = branch; self.head = head; self.upstream = upstream
+    }
+    /// From the status the confirmation was drawn from.
+    public init(confirming status: RepositoryStatus) {
+        branch = status.detached ? nil : status.branch
+        head = status.head
+        upstream = status.upstream?.ref ?? ""
+    }
+    /// The request's fields.
+    public var params: [String: JSONValue] {
+        var fields: [String: JSONValue] = ["expected_upstream": .string(upstream)]
+        if let branch { fields["expected_branch"] = .string(branch) }
+        if let head { fields["expected_head"] = .string(head) }
+        return fields
+    }
+}
+
 /// The runtime's repository operations (GP3); `RuntimeClient` is the real one, fixtures
 /// use fakes.
 public protocol RepositoryOperating: Sendable {
-    func operate(projectID: String, operation: RepositoryOperationKind, branch: String?) async throws -> RepositoryOperateReply
+    func operate(projectID: String, operation: RepositoryOperationKind, branch: String?,
+                 expected: RepositoryExpectation?) async throws -> RepositoryOperateReply
     func operation(projectID: String) async throws -> RepositoryOperation?
     func cancel(projectID: String) async throws -> Bool
 }
@@ -434,12 +461,19 @@ public enum RepositoryCommandPreview {
         if upstream.isLocal || upstream.remote == nil { return "git merge --ff-only \(ref)" }
         return "git fetch --prune \(upstream.remote ?? "origin") && git merge --ff-only \(ref)"
     }
-    public static func push(_ status: RepositoryStatus) -> String? {
+    /// `exact` (a `repository_operations_v2` runtime): the confirmed commit is pushed
+    /// by its id, so commits made after the confirmation never go with it.
+    public static func push(_ status: RepositoryStatus, exact: Bool = false) -> String? {
         guard let branch = status.branch, !status.detached else { return nil }
-        guard let upstream = status.upstream else { return status.hasOrigin ? "git push --set-upstream origin \(branch)" : nil }
-        guard !upstream.isLocal, let remote = upstream.remote, let target = upstream.branch else { return nil }
+        let source = exact ? status.head : "refs/heads/\(branch)"
+        guard let upstream = status.upstream else {
+            guard status.hasOrigin else { return nil }
+            guard exact else { return "git push --set-upstream origin \(branch)" }
+            return source.map { "git push origin \($0):refs/heads/\(branch), then set origin/\(branch) as its upstream" }
+        }
+        guard !upstream.isLocal, let remote = upstream.remote, let target = upstream.branch, let source else { return nil }
         let destination = target.hasPrefix("refs/") ? target : "refs/heads/" + target
-        return "git push \(remote) refs/heads/\(branch):\(destination)"
+        return "git push \(remote) \(source):\(destination)"
     }
     public static func switchTo(_ branch: String) -> String { "git switch \(branch)" }
 }

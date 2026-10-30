@@ -268,7 +268,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     refs/heads/main:refs/heads/main`, `git fetch --prune origin && git merge
     --ff-only origin/main`, `git push --set-upstream origin <branch>`),
     "Pushes only main; never forced", and Cancel / Push. Switch… asks in
-    an alert.
+    an alert. With the sheet open, commit on the branch (or `git switch`
+    another branch) in Terminal, then click Push: it is refused ("The
+    branch has moved since you confirmed…" / "…another branch checked out
+    than the one you confirmed…") and nothing is pushed.
   - While one runs: "Pushing…" with the command, Output… opens the live
     output, and Cancel stops it. While a pull's or switch's files are being
     updated: "Updating files… can't be cancelled" and no Cancel. After

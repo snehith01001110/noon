@@ -89,7 +89,8 @@ func repositoryOperationDecodesEveryState(raw: String, state: RepositoryOperatio
 private let knownReasons = ["busy", "merging", "workspace_operation", "not_confirmed", "repository_unavailable", "no_remote",
                             "detached", "no_commits", "no_upstream", "dirty", "would_overwrite", "index_locked", "already_current",
                             "branch_not_found", "checked_out_elsewhere", "auth_failed", "rejected", "remote_rejected",
-                            "remote_unreachable", "diverged", "upstream_gone", "branch_changed", "timeout", "cancelled",
+                            "remote_unreachable", "diverged", "upstream_gone", "branch_changed", "head_moved", "upstream_changed",
+                            "lost_after_restart", "timeout", "cancelled",
                             "interrupted_update", "unexpected_head", "git_failed"]
 
 @Test func everyRepositoryReasonHasItsOwnSentence() {
@@ -148,6 +149,30 @@ private func operation(_ kind: RepositoryOperationKind, _ state: RepositoryOpera
     // A refusal from operate itself names its path.
     let refusal = RepositoryText.refusal(reason: "checked_out_elsewhere", detail: "That branch is checked out in another worktree (/w)", paths: [], path: "/w")
     #expect(refusal.tone == .failure && refusal.details == ["That branch is checked out in another worktree (/w)."] && refusal.operationID == nil)
+}
+
+@Test func aRunningOperationTheRuntimeLostSaysSo() {
+    var lost = operation(.push, .running)
+    lost.state = .unknown; lost.reason = "lost_after_restart"
+    let banner = RepositoryText.banner(lost, status: nil)
+    #expect(banner.tone == .failure && banner.headline.contains("restarted while this push ran") && banner.headline.contains("git log @{u}"))
+    #expect(!lost.state.isRunning)
+    // Refusals of a moved checkout keep the runtime's detail (which names the branch or commit).
+    #expect(RepositoryText.extraDetail(reason: "head_moved", detail: "main is now at bbbbbbb, not aaaaaaa as confirmed") != nil)
+    #expect(RepositoryText.extraDetail(reason: "branch_changed", detail: "The project now has experiment checked out") != nil)
+}
+
+@Test func confirmationsBindTheShownCheckout() {
+    let shown = status(upstream: tracking)
+    let expectation = RepositoryExpectation(confirming: shown)
+    #expect(expectation == RepositoryExpectation(branch: "main", head: "c3", upstream: "origin/main"))
+    #expect(expectation.params == ["expected_branch": .string("main"), "expected_head": .string("c3"), "expected_upstream": .string("origin/main")])
+    // Publishing: no upstream shown; detached: no branch.
+    #expect(RepositoryExpectation(confirming: status()).upstream == "")
+    #expect(RepositoryExpectation(confirming: status(branch: nil, detached: true)).params["expected_branch"] == nil)
+    // A v2 runtime pushes the confirmed commit by its id.
+    #expect(RepositoryCommandPreview.push(shown, exact: true) == "git push origin c3:refs/heads/main")
+    #expect(RepositoryCommandPreview.push(status(), exact: true) == "git push origin c3:refs/heads/main, then set origin/main as its upstream")
 }
 
 @Test func operateRepliesDecodeOrFail() throws {
@@ -292,7 +317,7 @@ private let tracking = RepositoryStatus.Upstream(remote: "origin", branch: "main
 
 // MARK: RuntimeClient's wrappers
 
-private func withRepositoryRuntime(panel: Bool = true, operations: Bool = true,
+private func withRepositoryRuntime(panel: Bool = true, operations: Bool = true, exact: Bool = true,
                                    _ body: (RuntimeClient, URL) async throws -> Void) async throws {
     let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -337,7 +362,8 @@ private func withRepositoryRuntime(panel: Bool = true, operations: Bool = true,
         else:
             send(r, {})
             if m == 'shutdown': break
-    """#.replacingOccurrences(of: "CAPABILITIES", with: "[" + [panel ? "'repository_panel_v1'" : nil, operations ? "'repository_operations_v1'" : nil]
+    """#.replacingOccurrences(of: "CAPABILITIES", with: "[" + [panel ? "'repository_panel_v1'" : nil, operations ? "'repository_operations_v1'" : nil,
+                                                                 operations && exact ? "'repository_operations_v2'" : nil]
         .compactMap { $0 }.joined(separator: ", ") + "]")
     try Data((script + "\n").utf8).write(to: executable)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
@@ -363,8 +389,9 @@ private func recorded(_ url: URL) throws -> [JSONValue] {
         #expect(status.branch == "main" && status.observedAt == 7)
         #expect(try await client.repositoryOperate(projectID: "p", operation: .fetch) == .started(operationID: "op-fetch", command: "git fetch"))
         #expect(try await client.repositoryOperate(projectID: "p", operation: .pull) == .refused(reason: "dirty", detail: "uncommitted", paths: [], path: nil))
-        _ = try await client.repositoryOperate(projectID: "p", operation: .push)
-        _ = try await client.repositoryOperate(projectID: "p", operation: .switch, branch: "topic")
+        let shown = RepositoryExpectation(branch: "main", head: String(repeating: "a", count: 40), upstream: "origin/main")
+        _ = try await client.repositoryOperate(projectID: "p", operation: .push, expected: shown)
+        _ = try await client.repositoryOperate(projectID: "p", operation: .switch, branch: "topic", expected: shown)
         let running = try #require(try await client.repositoryOperation(projectID: "p"))
         #expect(running.state == .running && running.cancellable && running.output == "$ git push\n")
         #expect(try await client.repositoryOperation(projectID: "none") == nil)
@@ -378,7 +405,9 @@ private func recorded(_ url: URL) throws -> [JSONValue] {
         // Fetch and pull aren't confirmed; push and switch are (the app asked); only switch names a branch.
         #expect(requests[1]["params"] == .object(["id": .string("p"), "operation": .string("fetch")]))
         #expect(requests[2]["params"] == .object(["id": .string("p"), "operation": .string("pull")]))
-        #expect(requests[3]["params"] == .object(["id": .string("p"), "operation": .string("push"), "confirmed": .bool(true)]))
+        // What the confirmation showed goes with a push (v2), never with a switch.
+        #expect(requests[3]["params"] == .object(["id": .string("p"), "operation": .string("push"), "confirmed": .bool(true),
+            "expected_branch": .string("main"), "expected_head": .string(String(repeating: "a", count: 40)), "expected_upstream": .string("origin/main")]))
         #expect(requests[4]["params"] == .object(["id": .string("p"), "operation": .string("switch"), "branch": .string("topic"), "confirmed": .bool(true)]))
         #expect(requests[7]["params"] == .object(["id": .string("p")]))
         // A switch without a branch, and an unknown operation, never go out.
@@ -414,6 +443,15 @@ private func recorded(_ url: URL) throws -> [JSONValue] {
         }
         #expect(freed)
         #expect(try recorded(log).filter { $0["method"] == .string("project.repository.operate") && $0["params"]["id"] == .string("p") }.count == 2)
+    }
+}
+
+@Test func aRuntimeWithoutV2GetsNoExpectations() async throws {
+    try await withRepositoryRuntime(exact: false) { client, log in
+        #expect(!(await client.supportsExactRepositoryOperations()))
+        let shown = RepositoryExpectation(branch: "main", head: String(repeating: "a", count: 40), upstream: "origin/main")
+        _ = try await client.repositoryOperate(projectID: "p", operation: .push, expected: shown)
+        #expect(try recorded(log)[0]["params"] == .object(["id": .string("p"), "operation": .string("push"), "confirmed": .bool(true)]))
     }
 }
 

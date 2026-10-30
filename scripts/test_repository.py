@@ -140,6 +140,7 @@ class RepositoryTests(unittest.TestCase):
         capabilities = self.client.call('hello')['capabilities']
         self.assertIn('repository_panel_v1', capabilities)
         self.assertIn('repository_operations_v1', capabilities)
+        self.assertIn('repository_operations_v2', capabilities)
         self.assertIsNone(self.client.call('project.repository.operation', {'id': self.project}))
         status = self.status()
         head = self.git('rev-parse', 'HEAD')
@@ -361,6 +362,77 @@ class RepositoryTests(unittest.TestCase):
         record = self.run_operation('push', confirmed=True)
         self.assertEqual(record['state'], 'failed', record)
         self.assertIn('pre-push says no', record['output'])
+
+    def confirmed(self):
+        """What a confirmation showing the current status would send (v2)."""
+        status = self.status()
+        return dict(expected_branch=status['branch'], expected_head=status['head'],
+                    expected_upstream=(status['upstream'] or {}).get('ref') or '')
+
+    def test_push_and_pull_are_bound_to_what_was_confirmed(self):
+        main = self.local_commit('confirmed.txt')
+        origin_main = self.bare('rev-parse', 'refs/heads/main')
+        shown = self.confirmed()
+        self.assertEqual(shown, dict(expected_branch='main', expected_head=main, expected_upstream='origin/main'))
+        # Another branch checked out in Terminal after the sheet opened: refused,
+        # nothing pushed (that branch isn't published either).
+        self.git('switch', '-q', '-c', 'experiment')
+        self.local_commit('experiment.txt')
+        reply = self.operate('push', confirmed=True, **shown)
+        self.assertEqual((reply['result'], reply['reason']), ('refused', 'branch_changed'), reply)
+        self.assertIn('experiment', reply['detail'])
+        self.assertEqual(self.bare('rev-parse', 'refs/heads/main'), origin_main)
+        self.assertNotIn('experiment', self.bare('for-each-ref', '--format=%(refname)'))
+        self.assertEqual(self.client.call('project.repository.operation', {'id': self.project})['state'], 'refused')
+        # A commit added to the branch after the confirmation: refused, nothing pushed.
+        self.git('switch', '-q', 'main')
+        later = self.local_commit('later.txt')
+        reply = self.operate('push', confirmed=True, **shown)
+        self.assertEqual((reply['result'], reply['reason']), ('refused', 'head_moved'), reply)
+        self.assertEqual(self.bare('rev-parse', 'refs/heads/main'), origin_main)
+        reply = self.operate('pull', **shown)
+        self.assertEqual((reply['result'], reply['reason']), ('refused', 'head_moved'), reply)
+        # Another upstream than the one shown.
+        reply = self.operate('push', confirmed=True, **dict(self.confirmed(), expected_upstream='fork/main'))
+        self.assertEqual((reply['result'], reply['reason']), ('refused', 'upstream_changed'), reply)
+        # Confirmed as it is: exactly that commit goes, even if the branch moves
+        # while the push runs (a pre-push hook commits on it).
+        shown = self.confirmed()
+        self.assertEqual(shown['expected_head'], later)
+        self.hook('pre-push', f'git -C "{self.repo}" -c core.hooksPath=/dev/null commit -q --allow-empty -m during-push')
+        record = self.run_operation('push', confirmed=True, **shown)
+        self.assertEqual(record['state'], 'succeeded', record)
+        self.assertEqual(record['command'], f'git push origin {later}:refs/heads/main')
+        self.assertEqual(self.bare('rev-parse', 'refs/heads/main'), later, 'the confirmed commit, not the later one')
+        self.assertNotEqual(self.git('rev-parse', 'main'), later)
+        self.hook('pre-push', 'exit 0')
+        # Publishing a new branch by its commit still sets the upstream.
+        self.git('switch', '-q', '-c', 'feature')
+        feature = self.local_commit('feature.txt')
+        shown = self.confirmed()
+        self.assertEqual(shown['expected_upstream'], '')
+        record = self.run_operation('push', confirmed=True, **shown)
+        self.assertEqual(record['state'], 'succeeded', record)
+        self.assertEqual(self.bare('rev-parse', 'refs/heads/feature'), feature)
+        self.assertEqual(self.git('rev-parse', '--abbrev-ref', 'feature@{upstream}'), 'origin/feature')
+        self.assertIsNone(record['reason'], record)
+        # A pull confirmed as it is runs.
+        self.git('switch', '-q', 'main')
+        theirs_parent = self.git('rev-parse', 'main')
+        self.ogit('fetch', '-q')
+        self.ogit('reset', '-q', '--hard', theirs_parent)
+        (self.other / 'theirs.txt').write_text('theirs\n')
+        self.ogit('add', '-A'); self.ogit('commit', '-qm', 'theirs')
+        self.ogit('push', '-q', '-f', 'origin', 'HEAD:main')
+        theirs = self.ogit('rev-parse', 'HEAD')
+        record = self.run_operation('pull', **self.confirmed())
+        self.assertEqual(record['state'], 'succeeded', record)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), theirs)
+        # Malformed expectations are errors, and fetch takes none.
+        self.assertIn('expected', self.client.call('project.repository.operate', dict(
+            id=self.project, operation='fetch', expected_branch='main'), error=True))
+        self.assertIn('commit id', self.client.call('project.repository.operate', dict(
+            id=self.project, operation='push', confirmed=True, expected_head='abc'), error=True))
 
     def test_switch_only_to_free_local_branches(self):
         self.git('branch', 'topic')
