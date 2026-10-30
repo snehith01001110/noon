@@ -112,7 +112,7 @@ struct GraphInspector: View {
                     Text("\(session.provider) · \(session.statusLabel)")
                         .foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
                     if let activity = observed[session.id], activity.latest != nil {
-                        Text(activity.summary).foregroundStyle(AtlasTheme.accent)
+                        Text(activity.summary).foregroundStyle(AtlasTheme.working)
                     }
                     Text("\(attached[session.id]?.count ?? 0) changed files").foregroundStyle(AtlasTheme.muted)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(11).atlasPanel()
@@ -161,7 +161,7 @@ struct GraphInspector: View {
                         store.workspace.setSelectedFile(file.id, sessionID: session.id)
                         store.workspace.setDetailTab(.changes, sessionID: session.id)
                     } label: { Text("\(file.path) · \(store.agent(session.id)?.displayName ?? session.headline)").lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }
-                        .buttonStyle(.plain).foregroundStyle(AtlasTheme.blue)
+                        .buttonStyle(.plain).foregroundStyle(AtlasTheme.link)
                 }
             }
         } else if let area {
@@ -191,7 +191,7 @@ struct GraphInspector: View {
         return Button { store.workspace.select(.dependency(projectID: projectID, edgeID: relationship.id)) } label: {
             Label("\(source) → \(target) · \(relationship.typeLabel) · \(relationship.evidenceCount) \(relationship.evidenceCount == 1 ? "reference" : "references")", systemImage: "arrow.up.right")
                 .frame(maxWidth: .infinity, alignment: .leading)
-        }.buttonStyle(.plain).foregroundStyle(AtlasTheme.blue)
+        }.buttonStyle(.plain).foregroundStyle(AtlasTheme.link)
     }
     @ViewBuilder private func evidenceContent(_ edge: GraphEdge) -> some View {
         let value = store.inspections.evidence

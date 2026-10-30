@@ -241,16 +241,24 @@ struct ContentView: View {
                 }
                 Button("Noon Help") { store.openDocumentation() }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions")
-            Button { store.beginTask() } label: { AtlasToolbarLabel(title: "New Task", systemImage: "plus") }
-                .buttonStyle(.borderedProminent).controlSize(.regular).tint(AtlasTheme.blue)
-                .disabled(realProjects.isEmpty || !store.runtimeReady).help("Create a task (⌘N)")
         }
+        // On its own, without the toolbar's shared glass behind the amber.
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: .primaryAction) { newTaskButton }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .primaryAction) { newTaskButton }
+        }
+    }
+    private var newTaskButton: some View {
+        Button { store.beginTask() } label: { AtlasToolbarLabel(title: "New Task", systemImage: "plus") }
+            .buttonStyle(.atlasProminent).controlSize(.regular)
+            .disabled(realProjects.isEmpty || !store.runtimeReady).help("Create a task (⌘N)")
     }
     private func paneDivider(label: String, width: Double, preferred: Double, start: Binding<Double?>, live: Binding<Double?>,
                              reversed: Bool, defaultWidth: Double, setWidth: @escaping (Double) -> Void) -> some View {
         let active = focusedDivider == label || start.wrappedValue != nil
         return Rectangle().fill(AtlasTheme.line).frame(width: WorkspacePaneWidths.divider)
-            .overlay { Capsule().fill(active ? AtlasTheme.blue : AtlasTheme.muted.opacity(0.4)).frame(width: 2, height: 30) }
+            .overlay { Capsule().fill(active ? AtlasTheme.accent : AtlasTheme.muted.opacity(0.4)).frame(width: 2, height: 30) }
             .contentShape(Rectangle())
             .modifier(ColumnResizePointer())
             .focusable().focused($focusedDivider, equals: label)
@@ -551,7 +559,7 @@ struct ContentView: View {
                                             Spacer(minLength: 2)
                                         }.padding(.vertical, 6).padding(.leading, 26).padding(.trailing, 8)
                                             .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
+                                            .background(selected ? AtlasTheme.accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
                                     }.buttonStyle(.plain).accessibilityLabel("\(card.title), \(project.name)")
                                         .accessibilityAddTraits(selected ? .isSelected : []).help(card.basis.isEmpty ? card.title : card.basis)
                                 }
@@ -764,7 +772,7 @@ private struct QuickTaskComposer: View {
                     ProgressView().controlSize(.mini)
                 } else {
                     Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(canSendQuickTask ? Color.white : AtlasTheme.muted)
+                        .foregroundStyle(canSendQuickTask ? AtlasTheme.onAccent : AtlasTheme.muted)
                 }
             }.frame(width: 28, height: 28).contentShape(Circle())
         }
@@ -807,7 +815,7 @@ private struct TaskListWelcome: View {
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: "sparkles").font(.system(size: 20, weight: .light)).foregroundStyle(AtlasTheme.accent)
+            NoonMark().frame(width: 24, height: 24)
             Text("Your agents work here").font(.system(size: 13, weight: .semibold))
             if hasProjects {
                 Text("Each task runs in its own workspace: a fresh checkout of the project’s current commit, without uncommitted edits or ignored files like .env. Describe one below, or start from an idea:")
@@ -826,7 +834,7 @@ private struct TaskListWelcome: View {
                 }
             } else {
                 Text("Add a Git project to start a task.").font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
-                Button("Add Project…") { store.addProject() }.buttonStyle(.borderedProminent).disabled(!store.runtimeReady)
+                Button("Add Project…") { store.addProject() }.buttonStyle(.atlasProminent).disabled(!store.runtimeReady)
             }
         }.padding(.horizontal, 6).padding(.vertical, 14)
     }
@@ -870,7 +878,7 @@ private struct AttentionInboxView: View {
                                     Text(session.headline)
                                     Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)").foregroundStyle(session.awaitsUser ? AtlasTheme.amber : AtlasTheme.muted)
                                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(selectedID == session.id ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+                                    .background(selectedID == session.id ? AtlasTheme.accent.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
                             }.buttonStyle(.plain).id(session.id)
                                 .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.attention ? "new, " : "")\(session.headline), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
                                 .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
@@ -949,7 +957,7 @@ struct WorkspaceSearchView: View {
                                 Text(entry.title).lineLimit(2)
                                 Text(entry.subtitle).font(.caption).foregroundStyle(AtlasTheme.muted)
                             }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(selectedID == entry.id ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+                                .background(selectedID == entry.id ? AtlasTheme.accent.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
                         }.buttonStyle(.plain).id(entry.id).accessibilityLabel("\(entry.title), \(entry.subtitle)")
                             .accessibilityAddTraits(selectedID == entry.id ? .isSelected : [])
                     }
@@ -1157,7 +1165,7 @@ struct NewTaskView: View {
                 Button("Save Draft") { store.saveDraft(title: title, provider: store.taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
                     .disabled(!canSave)
                 Button("Run with \(store.taskAgent.name)") { submitTask() }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .buttonStyle(.atlasProminent).controlSize(.large)
                     .disabled(!canSubmit)
             }
         }.padding(28).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.accent).preferredColorScheme(.dark)

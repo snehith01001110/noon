@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -8 1431.8 256" role="img" aria-label="Noon">
-  <g transform="scale(0.4380) translate(-204 -224)">
-    <path d="M242 772V532A270 270 0 0 1 782 532V772" fill="none" stroke="#ebdbb2" stroke-width="76"/>
-    <circle cx="512" cy="470" r="124" fill="#d8a657"/>
-  </g>
-  <path transform="translate(365.8 0)" d="M20 240V114A94 94 0 0 1 208 114V240M288 120a105 105 0 1 0 210 0a105 105 0 1 0 -210 0M568 120a105 105 0 1 0 210 0a105 105 0 1 0 -210 0M858 240V114A94 94 0 0 1 1046 114V240" fill="none" stroke="#ebdbb2" stroke-width="40"/>
-</svg>

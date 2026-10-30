@@ -31,6 +31,7 @@ struct PromptEditor: NSViewRepresentable {
         editor.font = .systemFont(ofSize: 14)
         editor.textColor = NSColor(AtlasTheme.text)
         editor.insertionPointColor = NSColor(AtlasTheme.accent)
+        editor.selectedTextAttributes = [.backgroundColor: NSColor(AtlasTheme.accent).withAlphaComponent(0.2)]
         editor.textContainerInset = NSSize(width: 8, height: 10)
         editor.isVerticallyResizable = true
         editor.isHorizontallyResizable = false

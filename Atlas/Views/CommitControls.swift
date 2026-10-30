@@ -151,7 +151,7 @@ struct CommitForm: View {
     private var commitButton: some View {
         Button("Commit", systemImage: "checkmark.circle") { model.commit(sessionID: sessionID, message: draft) }
             .controlSize(.small).fixedSize()
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.atlasProminent)
             .disabled(!canCommit)
             // ⌘↩ only while the message field has focus: the composer keeps its own ⌘↩.
             .keyboardShortcut(messageFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
@@ -257,7 +257,7 @@ struct ReadOnlyOutputText: NSViewRepresentable {
             view.isSelectable = true
             view.isRichText = false
             view.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
-            view.textColor = .textColor
+            view.textColor = NSColor(AtlasTheme.text)
             view.drawsBackground = false
             view.string = text
         }

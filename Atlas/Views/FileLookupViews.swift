@@ -55,7 +55,7 @@ struct FileLookupRow: View {
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? AtlasTheme.blue.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .background(selected ? AtlasTheme.accent.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 4))
         .contentShape(Rectangle())
     }
 }

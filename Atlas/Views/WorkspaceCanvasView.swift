@@ -695,7 +695,7 @@ struct WorkspaceCanvasView: View {
             let groupRect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
             let selected = selectedEntity.map { $0.project == block.projectID && $0.entity == laidOut.scene.group?.entityID } ?? false
             context.fill(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(AtlasTheme.panel.opacity(0.45)))
-            context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? AtlasTheme.blue : AtlasTheme.line), lineWidth: selected ? 2 : 1)
+            context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
             if let group = laidOut.scene.group, viewport.scale >= 0.3 {
                 context.draw(Text(group.title).font(.system(size: 13 * viewport.scale, weight: .semibold)),
                              at: CGPoint(x: groupRect.minX + 12 * viewport.scale, y: groupRect.minY + 16 * viewport.scale), anchor: .leading)
@@ -719,7 +719,7 @@ struct WorkspaceCanvasView: View {
             // Dependencies are lighter and thinner than interactions (SM20), so both
             // read apart in the All view.
             let resting = edge.isDependency ? AtlasTheme.muted.opacity(0.38) : AtlasTheme.muted.opacity(0.55)
-            let color = selected || hovered ? AtlasTheme.blue : touchesSelection ? AtlasTheme.blue.opacity(0.7) : resting
+            let color = selected || hovered ? AtlasTheme.accent : touchesSelection ? AtlasTheme.accent.opacity(0.7) : resting
             let width = selected || hovered ? 2 : edge.isDependency ? 0.9 : 1.2
             let head = edge.isDependency ? 5.5 : 7.0
             // A hovered system's other connections step back.
@@ -748,7 +748,7 @@ struct WorkspaceCanvasView: View {
                 let origin = viewport.viewPoint(from: world.origin)
                 let rect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
                 context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(AtlasTheme.background.opacity(0.92)))
-                context.draw(Text(label).font(.system(size: SceneTypography.edgeLabelPointSize * viewport.scale)).foregroundColor(selected || hovered ? AtlasTheme.blue : AtlasTheme.muted),
+                context.draw(Text(label).font(.system(size: SceneTypography.edgeLabelPointSize * viewport.scale)).foregroundColor(selected || hovered ? AtlasTheme.accent : AtlasTheme.muted),
                              in: rect.insetBy(dx: 4 * viewport.scale, dy: 0))
             }
         }
@@ -1356,7 +1356,7 @@ struct FirstRunView: View {
             step(2, "Add a Git project", done: false) {
                 Text("Choose a folder that is a Git repository with at least one commit. Your working files aren’t touched until you merge a task’s changes.")
                     .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-                Button("Add Project…") { store.addProject() }.buttonStyle(.borderedProminent).disabled(!store.runtimeReady)
+                Button("Add Project…") { store.addProject() }.buttonStyle(.atlasProminent).disabled(!store.runtimeReady)
             }
             step(3, "Start a task", done: false) {
                 Text("Click New Task (⌘N), write your instructions and press Return. Answer the agent’s questions in its terminal, review its changes, and merge when you’re happy.")

@@ -1,0 +1,80 @@
+# Noon's brand
+
+Noon's look comes from one idea: the sun at its highest point, when nothing is
+in shadow. That's the product's promise too: you can see where every agent is
+working. The logo, the app and [thenoonlight.com](https://thenoonlight.com)
+share everything here.
+
+## The logo
+
+A lowercase **n** drawn as the sun's path across the sky, with the sun at the
+top of it. The two legs stand side by side, like the agents.
+
+- **Mark:** the arch and sun alone, [`brand/noon-mark.svg`](brand/noon-mark.svg).
+- **App icon:** the mark on a warm near-black tile lit from above,
+  [`brand/noon-icon-1024.png`](brand/noon-icon-1024.png). At 32 px and under the
+  arch is drawn heavier, so the gap around the sun stays open.
+- **Word:** [`brand/noon-wordmark.svg`](brand/noon-wordmark.svg): the arch without its
+  sun, and two rings. It reads the same from either end, as the word does.
+- **Lockup:** the mark and word together,
+  [`brand/noon-lockup.svg`](brand/noon-lockup.svg). Each has an `-on-light` version
+  with a dark arch and an orange sun.
+
+Keep the sun inside the arch and the arch's feet square: a disc above an arch
+reads as a person, and round feet as a magnet. Don't recolour the mark with
+agent colours, add a shadow, or use it smaller than 16 px.
+
+`scripts/render-brand.swift` draws all of this from one set of numbers; change
+the logo there. In the app, the `NoonMark` view repeats the display numbers.
+
+## Colours
+
+The colours are the **noonlight** theme
+([themes](https://github.com/snehith01001110/snehithnayak.github.io/tree/main/themes)):
+a warm near-black, cream text, and amber light. Names below are the theme's.
+
+| Role | Colour | Theme key |
+| --- | --- | --- |
+| Background | `#0f0e0c` | `editor.background` |
+| Sidebar, toolbar | `#0b0a08` | `panel.background` |
+| Panel, card | `#181511` | `elevated_surface.background` |
+| Raised, hover | `#211d18` | `element.hover` |
+| Line | `#332f29` | `border` |
+| Text | `#ebdbb2` | `text` |
+| Muted text | `#a89984` | `text.muted` |
+| Accent, attention | `#d8a657` | `text.accent`, `warning` |
+| Accent under the pointer | `#e78a4e` | `button.hoverBackground` |
+| On the accent | `#0f0e0c` | `button.foreground` |
+| Working, links | `#7daea3` | `info`, `link_text` |
+| Success, new files | `#a9b665` | `created` |
+| Error, deleted files | `#ea6962` | `error` |
+
+**What each colour means:**
+- **Amber** is what's selected or primary, and what's waiting for you. Waiting
+  always carries a symbol or a word, so the two don't blur.
+- **Aqua** is an agent at work. It's never amber, which would read as waiting.
+- **Agents** are aqua, pink, green, orange, amber, teal, in that order, here and
+  on the website. An agent's colour only marks it; it never fills a card.
+- **Red** is left to errors and deletions.
+
+**Text on amber is dark, never white.** White on amber has a contrast of 2.2:1;
+dark has 8.7:1. Use `AtlasProminentButtonStyle`, not the system's prominent
+button, which draws a white label and turns grey in an inactive window.
+
+**Where Noon differs from the theme,** in each case for legibility (the app
+keeps text at 4.5:1 or more; the tests check it):
+- Comments use `terminal.dim_foreground` (`#928374`, 5.3:1), as `comment`
+  (`#7f7567`) is 4.3:1.
+- ANSI bright black uses the same colour, as the theme's (`#665c54`) is 3.0:1
+  and agents print grey text with it.
+- The system accent colour, in the asset catalog, is `terminal.ansi.dim_yellow`
+  (`#a88754`). macOS draws white text on it in alerts, so it's darker than the
+  app's own accent (3.4:1, against 2.2:1).
+
+## Type
+
+- **App:** the system font, with SF Mono in terminals and the editor.
+- **Website:** the system font for text, JetBrains Mono for small labels and
+  code.
+- **The word:** in sentences it's "Noon". The lowercase form is only the
+  drawn logo. "Atlas" stays the codebase's name and is never shown to users.

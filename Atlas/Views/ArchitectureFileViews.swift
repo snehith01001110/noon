@@ -46,8 +46,8 @@ struct ArchitectureFileCardView: View, @MainActor Equatable {
         }
         .padding(.horizontal, 8 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(selected ? AtlasTheme.blue.opacity(0.16) : file.source ? AtlasTheme.panel : AtlasTheme.panel.opacity(0.55), in: shape)
-        .overlay(shape.stroke(selected ? AtlasTheme.blue : hovered ? AtlasTheme.blue.opacity(0.75) : AtlasTheme.line,
+        .background(selected ? AtlasTheme.accent.opacity(0.16) : file.source ? AtlasTheme.panel : AtlasTheme.panel.opacity(0.55), in: shape)
+        .overlay(shape.stroke(selected ? AtlasTheme.accent : hovered ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,
                               lineWidth: (selected ? 2 : hovered ? 1.5 : 1) * min(scale, 1)))
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
@@ -71,7 +71,7 @@ struct ArchitectureFileOverflowView: View {
             .lineLimit(1).padding(.horizontal, 8 * scale)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(AtlasTheme.raised.opacity(0.6), in: shape)
-            .overlay(shape.stroke(hovered ? AtlasTheme.blue.opacity(0.75) : AtlasTheme.line, style: StrokeStyle(lineWidth: min(scale, 1), dash: [4 * scale, 3 * scale])))
+            .overlay(shape.stroke(hovered ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line, style: StrokeStyle(lineWidth: min(scale, 1), dash: [4 * scale, 3 * scale])))
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore).accessibilityLabel(ArchitectureFileText.more(count))
             .accessibilityHint("Shows every file in the folder's details").accessibilityAddTraits(.isButton)

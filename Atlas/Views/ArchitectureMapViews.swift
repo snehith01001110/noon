@@ -48,7 +48,7 @@ struct ArchitectureCardView: View {
     /// Agent activity on this system (SM09); drawn over the card, never resizing it.
     var badge: ArchitectureNodeBadge? = nil
     /// The color of the agent whose touch lights the card.
-    var touchColor: Color = AtlasTheme.accent
+    var touchColor: Color = AtlasTheme.working
     let enter: () -> Void
     /// Dragging a card pans the map (cards never move).
     let pan: (GraphPoint) -> Void
@@ -105,9 +105,9 @@ struct ArchitectureCardView: View {
         .labelStyle(ArchitectureMapLabelStyle(scale: scale))
         .padding(.horizontal, 12 * scale).padding(.vertical, 10 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale))
+        .background(selected ? AtlasTheme.accent.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale))
         .overlay(RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale)
-            .stroke(selected ? AtlasTheme.blue : related ? AtlasTheme.blue.opacity(0.75) : AtlasTheme.line,
+            .stroke(selected ? AtlasTheme.accent : related ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,
                     style: StrokeStyle(lineWidth: (selected ? 2 : related ? 1.5 : 1) * min(scale, 1), dash: card.kind == .externalEndpoint ? [5 * scale, 3 * scale] : [])))
         .overlay {
             if touched {
@@ -200,7 +200,7 @@ struct ArchitectureAgentBadge: View {
         }
         .labelStyle(ArchitectureMapLabelStyle(scale: scale))
         .font(.system(size: 10 * scale, weight: .medium)).padding(.horizontal, 6 * scale).padding(.vertical, 2 * scale)
-        .foregroundStyle(badge.attention ? AtlasTheme.amber : AtlasTheme.accent)
+        .foregroundStyle(badge.attention ? AtlasTheme.amber : AtlasTheme.working)
         .background(AtlasTheme.background.opacity(0.9), in: Capsule())
         .help(Self.describe(badge, store: store)).accessibilityElement(children: .ignore).accessibilityLabel(Self.describe(badge, store: store))
     }
@@ -238,8 +238,8 @@ struct ArchitecturePortView: View {
                 .labelStyle(ArchitectureMapLabelStyle(scale: scale))
                 .font(.system(size: 12 * scale)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 8 * scale)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8 * scale))
-                .overlay(RoundedRectangle(cornerRadius: 8 * scale).stroke(selected ? AtlasTheme.blue : related ? AtlasTheme.blue.opacity(0.75) : AtlasTheme.line,
+                .background(selected ? AtlasTheme.accent.opacity(0.16) : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8 * scale))
+                .overlay(RoundedRectangle(cornerRadius: 8 * scale).stroke(selected ? AtlasTheme.accent : related ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,
                                                                           style: StrokeStyle(lineWidth: (related && !selected ? 1.5 : 1) * scale, dash: [4 * scale, 3 * scale])))
         }.buttonStyle(.plain).accessibilityLabel("Outside system \(port.title)").help("\(port.title), outside this view. Select for details.")
             .simultaneousGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))

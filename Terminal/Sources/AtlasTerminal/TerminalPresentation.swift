@@ -72,8 +72,18 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private var sentSize: Size?
     private struct Size: Equatable { let columns: Int; let rows: Int }
 
-    /// The emulator's background, also behind it in its host.
-    static let backgroundColor = NSColor(calibratedRed: 0.075, green: 0.082, blue: 0.098, alpha: 1)
+    /// A colour of the noonlight theme (docs/BRAND.md).
+    static func noonlight(_ hex: UInt32, alpha: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: alpha)
+    }
+    /// The emulator's background, also behind it in its host: the theme's terminal.background.
+    static let backgroundColor = noonlight(0x0c0a09)
+    /// The theme's terminal.ansi colours, 0–15. Bright black is the theme's dim foreground,
+    /// as its own (#665c54) is too faint for the grey text agents print.
+    static let ansiColors: [UInt32] = [
+        0x1d2021, 0xea6962, 0xa9b665, 0xd8a657, 0x7daea3, 0xd3869b, 0x89b482, 0xd4be98,
+        0x928374, 0xfb4934, 0xb8bb26, 0xfabd2f, 0x83a598, 0xd3869b, 0x8ec07c, 0xfbf1c7,
+    ]
 
     var isAttached: Bool { host != nil }
     var canEvict: Bool { !state.isActive && host == nil && inputTask == nil && outputTask == nil }
@@ -87,16 +97,13 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         terminalView = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: .monospacedSystemFont(ofSize: 13, weight: .regular))
         super.init()
         terminalView.nativeBackgroundColor = Self.backgroundColor
-        terminalView.nativeForegroundColor = NSColor(calibratedWhite: 0.94, alpha: 1)
-        // Keep ANSI color meanings while making blue/purple and dim output legible
-        // on Atlas's graphite background. True-color provider output stays provider-owned.
-        let palette: [(UInt16, UInt16, UInt16)] = [
-            (30, 34, 42), (244, 119, 129), (126, 207, 158), (232, 193, 120),
-            (123, 169, 255), (191, 157, 242), (119, 205, 219), (213, 220, 232),
-            (135, 146, 165), (255, 153, 161), (159, 228, 183), (250, 217, 152),
-            (162, 194, 255), (216, 186, 255), (158, 229, 238), (244, 247, 252)
-        ]
-        terminalView.installColors(palette.map { SwiftTerm.Color(red8: $0.0, green8: $0.1, blue8: $0.2) })
+        terminalView.nativeForegroundColor = Self.noonlight(0xd4be98)
+        terminalView.caretColor = Self.noonlight(0xd8a657)
+        terminalView.selectedTextBackgroundColor = Self.noonlight(0x3a2b16)
+        // True-color provider output stays provider-owned.
+        terminalView.installColors(Self.ansiColors.map {
+            SwiftTerm.Color(red8: UInt16($0 >> 16 & 255), green8: UInt16($0 >> 8 & 255), blue8: UInt16($0 & 255))
+        })
         // About 20 MiB per wide terminal, kept for every running task (10,000 lines was ~41 MiB).
         terminalView.changeScrollback(5_000)
         terminalView.terminalDelegate = self

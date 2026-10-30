@@ -79,15 +79,15 @@ public final class TerminalHostView: NSView {
         latestButton.isBordered = false
         latestButton.wantsLayer = true
         latestButton.layer?.cornerRadius = 11
-        latestButton.layer?.backgroundColor = NSColor(calibratedRed: 0.18, green: 0.196, blue: 0.227, alpha: 0.96).cgColor
-        latestButton.layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.14).cgColor
+        latestButton.layer?.backgroundColor = TerminalPresentation.noonlight(0x211d18, alpha: 0.96).cgColor
+        latestButton.layer?.borderColor = TerminalPresentation.noonlight(0xebdbb2, alpha: 0.14).cgColor
         latestButton.layer?.borderWidth = 1
         latestButton.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
         latestButton.imagePosition = .imageLeading
-        latestButton.contentTintColor = NSColor(calibratedWhite: 0.94, alpha: 1)
+        latestButton.contentTintColor = TerminalPresentation.noonlight(0xebdbb2)
         latestButton.attributedTitle = NSAttributedString(string: " Latest", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor(calibratedWhite: 0.94, alpha: 1)])
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: TerminalPresentation.noonlight(0xebdbb2)])
         latestButton.target = self
         latestButton.action = #selector(scrollToLatest)
         latestButton.toolTip = "Scroll to the latest output"
@@ -308,11 +308,11 @@ final class TerminalStartingNotice: NSView {
         spinner.isIndeterminate = true
         spinner.isDisplayedWhenStopped = false
         title.font = .systemFont(ofSize: 14, weight: .medium)
-        title.textColor = NSColor(calibratedWhite: 0.92, alpha: 1)
+        title.textColor = TerminalPresentation.noonlight(0xebdbb2)
         title.alignment = .center
         title.lineBreakMode = .byTruncatingTail
         detail.font = .systemFont(ofSize: 12)
-        detail.textColor = NSColor(calibratedWhite: 0.62, alpha: 1)
+        detail.textColor = TerminalPresentation.noonlight(0xa89984)
         detail.alignment = .center
         detail.maximumNumberOfLines = 2
         for view in [spinner, title, detail] { addSubview(view) }
@@ -357,11 +357,11 @@ final class TerminalSizeBadge: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 7
-        layer?.backgroundColor = NSColor(calibratedWhite: 0.16, alpha: 0.92).cgColor
-        layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.12).cgColor
+        layer?.backgroundColor = TerminalPresentation.noonlight(0x211d18, alpha: 0.92).cgColor
+        layer?.borderColor = TerminalPresentation.noonlight(0xebdbb2, alpha: 0.12).cgColor
         layer?.borderWidth = 1
         label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        label.textColor = NSColor(calibratedWhite: 0.94, alpha: 1)
+        label.textColor = TerminalPresentation.noonlight(0xebdbb2)
         addSubview(label)
         setAccessibilityElement(false)
     }

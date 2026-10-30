@@ -17,6 +17,19 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## First run and identity
 
+- [ ] **Noon's look (noonlight theme and logo):** visual check pending.
+  - The Dock, About, the update dialog and a Finder window show the arch and
+    sun, and at small sizes it still reads as an n with a sun.
+  - The window is a warm near-black with cream text, with no blue-grey left:
+    sidebar, toolbar, map, sheets and popovers.
+  - New Task, Merge, Commit and the composer's send button are amber with dark
+    text, in an inactive window too. New Task doesn't sit in a glass pill.
+  - A working agent reads aqua and one waiting for you reads amber, side by side.
+  - A terminal, an editor tab and a diff use the theme's colours; the caret is
+    amber and selected text has an amber tint.
+  - Grey text from Claude Code and Codex is readable in the terminal.
+  - Alerts: if the default button uses Noon's darker amber, its white label
+    is readable.
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;
@@ -153,7 +166,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - the map has no roster at the bottom left.
 - [ ] **The composer:**
   - the field grows as you type several lines and scrolls after about eight;
-  - the project and agent chips open their menus; the send button is blue
+  - the project and agent chips open their menus; the send button is amber
     only when the task can start;
   - Return sends, Shift-Return adds a line, and IME composition never sends;
   - with no tasks, the three ideas fill the composer without starting
@@ -325,8 +338,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     discard them first and its button is disabled.
 - [ ] **Syntax colours (HL1):** visual and hands-on check pending.
   - Open a Swift, TypeScript, Python, Go, Rust, HTML or CSS file: keywords
-    purple, strings green, comments grey, numbers amber, functions blue,
-    types teal, the rest the usual text colour; all easy to read on the dark
+    red, strings green, comments grey, numbers pink, functions yellow-green,
+    types amber, the rest the usual text colour; all easy to read on the dark
     background. A file with a byte order mark or emoji and accented letters
     colours the right characters (not shifted). A Markdown or plain text file
     has no colours.
@@ -542,7 +555,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   its outer box takes the card's place, then the view settles on the whole
   inside, in one continuous move. Do it from the card's chevron with nothing
   selected (the inspector opens as it zooms) and with the inspector hidden:
-  the view never snaps back out before the inside appears, and the blue
+  the view never snaps back out before the inside appears, and the amber
   outline stays on the box it belongs to. Back and ⌘[ zoom out the same way,
   onto the card. Fit glides. Dragging or zooming during a move stops it at
   once, and with Reduce Motion on the view jumps instead.
@@ -551,8 +564,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   under the pointer; its whole button takes the click. The mouse's side back
   button over the map goes back too. Breadcrumbs click anywhere on their name.
 - [ ] **Hover:**
-  - point at a card: its arrows turn blue and thicker, the cards at their
-    other ends get a blue outline, and its other arrows fade. A card without
+  - point at a card: its arrows turn amber and thicker, the cards at their
+    other ends get an amber outline, and its other arrows fade. A card without
     arrows fades nothing. Moving off the card, panning or zooming clears it;
   - rest on an arrow (bare canvas, not under a token or the controls) for
     about a third of a second: a card shows its two ends, its label, its kind

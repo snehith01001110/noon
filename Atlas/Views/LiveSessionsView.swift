@@ -98,7 +98,7 @@ struct LaunchSessionView: View {
                         guard program.hasPrefix("/") else { throw RuntimeFailure("Choose an absolute executable path.") }
                         store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation, submitCodexPrompt: usesCodexTerminal, onStarted: { dismiss() })
                     } catch { self.error = error.localizedDescription }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!store.runtimeReady || store.busy || program.isEmpty)
+                }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction).disabled(!store.runtimeReady || store.busy || program.isEmpty)
             }
         }.padding(28).frame(width: 540).tint(AtlasTheme.accent)
             .onAppear {
@@ -425,7 +425,7 @@ struct WorkspaceCleanupView: View {
                 // Available once every workspace is checked, so the confirmation
                 // shows the whole set it will clean.
                 Button(freeTitle) { confirmCleanup() }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .buttonStyle(.atlasProminent).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.working || model.checking || summary.count == 0 || store.client == nil)
             }

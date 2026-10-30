@@ -401,8 +401,8 @@ func agentStatus(_ session: SessionRecord, busy: Bool = false) -> (text: String,
     if session.awaitsUser { return (session.statusLabel, AtlasTheme.amber) }
     if session.state == .running && session.agentState == "error" { return (session.statusLabel, AtlasTheme.danger) }
     if session.state == .failed || session.state == .interrupted { return (session.statusLabel, AtlasTheme.danger) }
-    if session.isWorking { return (session.statusLabel, AtlasTheme.accent) }
-    if busy { return ("Working", AtlasTheme.accent) }
+    if session.isWorking { return (session.statusLabel, AtlasTheme.working) }
+    if busy { return ("Working", AtlasTheme.working) }
     return (session.statusLabel, AtlasTheme.muted)
 }
 
@@ -527,7 +527,7 @@ struct AgentTaskRow: View {
         // The agent's color: a wash from the left edge and a bar (dashed for hollow colors),
         // in front of the selected and hover fill (an earlier `.background` draws in front).
         .background(AgentRowMark(slot: store.agent(session.id)?.slot, working: busy))
-        .background(selected ? AtlasTheme.blue.opacity(0.16) : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
+        .background(selected ? AtlasTheme.accent.opacity(0.16) : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
                     in: RoundedRectangle(cornerRadius: 7))
         .onHover { hovering = $0 }
         .contextMenu {

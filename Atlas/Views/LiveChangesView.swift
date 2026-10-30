@@ -149,7 +149,7 @@ struct SessionChangesContent: View {
                     else if let added = item.additions, let deleted = item.deletions {
                         HStack(spacing: 4) {
                             Text("+\(added)").foregroundStyle(AtlasTheme.success)
-                            Text("−\(deleted)").foregroundStyle(.red)
+                            Text("−\(deleted)").foregroundStyle(AtlasTheme.danger)
                         }.font(.system(size: 10, design: .monospaced))
                     }
                 }
@@ -509,7 +509,7 @@ private struct MergeConfirmationSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Merge") { confirm(skipHooks); dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                Button("Merge") { confirm(skipHooks); dismiss() }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
             }
         }
         .padding(24).frame(width: 520)

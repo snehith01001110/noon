@@ -479,7 +479,7 @@ struct RepositorySections: View, Equatable {
                 HStack(spacing: 7) {
                     Text(copied == commit.sha ? "Copied" : commit.short)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(copied == commit.sha ? AtlasTheme.success : AtlasTheme.accent).lineLimit(1).fixedSize()
+                        .foregroundStyle(copied == commit.sha ? AtlasTheme.success : AtlasTheme.link).lineLimit(1).fixedSize()
                     Text(commit.subject.isEmpty ? "(no message)" : commit.subject).lineLimit(1).truncationMode(.tail)
                 }
                 HStack(spacing: 5) {
@@ -489,7 +489,7 @@ struct RepositorySections: View, Equatable {
                         Text(ref).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.middle)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(AtlasTheme.raised, in: Capsule())
-                            .foregroundStyle(ref.hasPrefix("tag:") ? AtlasTheme.amber : AtlasTheme.blue)
+                            .foregroundStyle(ref.hasPrefix("tag:") ? AtlasTheme.amber : AtlasTheme.link)
                     }
                     if commit.refs.count > 3 {
                         Text("+\(commit.refs.count - 3)").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize()
@@ -580,7 +580,7 @@ struct RepositoryConfirmationSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(kind == .pull ? "Pull" : publish ? "Publish" : "Push") { confirm(expectation); dismiss() }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
             }
         }
         .padding(24).frame(width: 500)

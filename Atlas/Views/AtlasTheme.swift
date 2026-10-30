@@ -2,65 +2,80 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
+/// The noonlight theme (docs/BRAND.md). The comment on each token names its theme key.
 enum AtlasTheme {
-    static let background = Color(red: 0.075, green: 0.082, blue: 0.098)
-    static let sidebar = Color(red: 0.106, green: 0.114, blue: 0.133)
-    static let panel = Color(red: 0.133, green: 0.145, blue: 0.169)
-    static let raised = Color(red: 0.18, green: 0.196, blue: 0.227)
-    static let line = Color.white.opacity(0.12)
-    static let text = Color(red: 0.92, green: 0.94, blue: 0.96)
-    static let muted = Color(red: 0.68, green: 0.72, blue: 0.79)
-    static let success = Color(red: 0.43, green: 0.85, blue: 0.68)
-    static let amber = Color(red: 0.94, green: 0.73, blue: 0.40)
-    static let blue = Color(red: 0.435, green: 0.643, blue: 1.0)
-    static let accent = blue
-    static let purple = Color(red: 0.68, green: 0.58, blue: 0.91)
-    static let danger = Color(red: 0.96, green: 0.47, blue: 0.51)
+    private static func hex(_ value: UInt32) -> Color {
+        Color(.sRGB, red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
+    }
+    static let background = hex(0x0f0e0c)   // editor.background
+    static let sidebar = hex(0x0b0a08)      // panel.background
+    static let panel = hex(0x181511)        // elevated_surface.background
+    static let raised = hex(0x211d18)       // element.hover
+    static let text = hex(0xebdbb2)         // text
+    static let muted = hex(0xa89984)        // text.muted
+    /// The theme's border (#332f29) over the editor background, and readable on raised surfaces too.
+    static let line = text.opacity(0.16)
+    static let success = hex(0xa9b665)      // created
+    static let danger = hex(0xea6962)       // error
+    /// Questions, approvals, warnings and modified files.
+    static let amber = hex(0xd8a657)        // warning, text.accent
+    /// What's selected, focused or primary. Amber is the brand's colour, and the theme's.
+    static let accent = amber
+    /// Text and symbols on `accent`.
+    static let onAccent = background        // button.foreground
+    /// Links, and what's quietly informative.
+    static let link = hex(0x7daea3)         // info, link_text
+    /// Amber under the pointer.
+    static let ember = hex(0xe78a4e)        // button.hoverBackground
+    /// An agent at work: never amber, which means it's waiting for you.
+    static let working = link
     /// A `git status --short` code's color, in Changes and Files.
     static func statusColor(_ code: String) -> Color {
         if code.contains("U") { return amber }
         if code.contains("?") { return muted }
         if code.contains("A") { return success }
-        if code.contains("D") { return .red }
+        if code.contains("D") { return danger }
         return text
     }
 
-    /// Agent colors, from the Noonlight theme's terminal palette: yellow, blue, green,
-    /// purple, orange, aqua. Its red is left to errors. An agent's color only marks it
-    /// (token, dot, highlight ring), never fills a card.
+    /// Agent colors, from the Noonlight theme's terminal palette: aqua, pink and green
+    /// first, as on the website, then orange, amber and teal. Its red is left to errors.
+    /// An agent's color only marks it (token, dot, highlight ring), never fills a card.
     static let agentPalette = [
-        Color(red: 216 / 255, green: 166 / 255, blue: 87 / 255),
-        Color(red: 125 / 255, green: 174 / 255, blue: 163 / 255),
-        Color(red: 169 / 255, green: 182 / 255, blue: 101 / 255),
-        Color(red: 211 / 255, green: 134 / 255, blue: 155 / 255),
-        Color(red: 231 / 255, green: 138 / 255, blue: 78 / 255),
-        Color(red: 137 / 255, green: 180 / 255, blue: 130 / 255),
+        hex(0x7daea3),
+        hex(0xd3869b),
+        hex(0xa9b665),
+        hex(0xe78a4e),
+        hex(0xd8a657),
+        hex(0x89b482),
     ]
     static func agentColor(slot: Int) -> Color { agentPalette[(max(1, slot) - 1) % agentPalette.count] }
     /// Slots 7–12 repeat the colors with a hollow dot, so Agent 1 and Agent 7 still
     /// differ; the cycle then repeats.
     static func agentHollow(slot: Int) -> Bool { ((max(1, slot) - 1) / agentPalette.count) % 2 == 1 }
 
-    /// HL1: a syntax class's text colour in the editor (dark only). Each is readable on
-    /// `background` (contrast 5:1 or more); plain classes are the text colour.
+    /// HL1: a syntax class's text colour in the editor (dark only), from the theme's syntax
+    /// section. Each is readable on `background` (contrast 4.5:1 or more): comments use
+    /// the theme's dim foreground, as its own comment colour falls short of that.
     static func syntax(_ kind: HighlightClass) -> NSColor { syntaxColors[syntaxIndex(kind)] ?? NSColor(text) }
     /// The colour a class is drawn with, or nil when it stays plain (variables and
     /// operators: colouring them would only add work). Indexed by the class's wire code.
     static let syntaxColors: [NSColor?] = HighlightClass.allCases.map { kind in
         switch kind {
-        case .keyword: NSColor(red: 0.78, green: 0.60, blue: 0.98, alpha: 1)       // purple
-        case .tag: NSColor(red: 0.78, green: 0.60, blue: 0.98, alpha: 1)           // purple, as keywords
-        case .string: NSColor(success)                                              // green
-        case .comment: NSColor(red: 0.50, green: 0.55, blue: 0.62, alpha: 1)       // grey, under muted
-        case .number, .constant: NSColor(amber)                                     // amber
-        case .function: NSColor(blue)                                               // blue
-        case .type: NSColor(red: 0.38, green: 0.80, blue: 0.84, alpha: 1)          // teal
-        case .property: NSColor(red: 0.74, green: 0.82, blue: 0.95, alpha: 1)      // text, tinted blue
-        case .attribute: NSColor(red: 0.90, green: 0.80, blue: 0.62, alpha: 1)     // text, tinted amber
-        case .punctuation: NSColor(red: 0.62, green: 0.66, blue: 0.73, alpha: 1)   // muted
-        case .embedded: NSColor(red: 0.86, green: 0.64, blue: 0.36, alpha: 1)      // dim amber (escapes)
+        case .keyword, .tag: syntaxColor(0xea6962)  // keyword, tag
+        case .string: syntaxColor(0x89b482)         // string
+        case .comment: syntaxColor(0x928374)        // terminal.dim_foreground
+        case .number, .constant: syntaxColor(0xd3869b)  // number, constant
+        case .function: syntaxColor(0xb8bb26)       // function
+        case .type, .attribute: syntaxColor(0xd8a657)   // type, attribute
+        case .property: syntaxColor(0x7daea3)       // property
+        case .punctuation: syntaxColor(0xa89984)    // punctuation
+        case .embedded: syntaxColor(0xe78a4e)       // string.escape
         case .operator, .variable: nil                                              // plain
         }
+    }
+    private static func syntaxColor(_ value: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
     }
     static func syntaxIndex(_ kind: HighlightClass) -> Int {
         switch kind {
@@ -117,7 +132,7 @@ struct EmptyState: View {
             Text(detail).font(.system(size: 13)).foregroundStyle(AtlasTheme.muted)
                 .multilineTextAlignment(.center).frame(maxWidth: 390)
             if let actionTitle, let action {
-                Button(actionTitle, action: action).buttonStyle(.borderedProminent)
+                Button(actionTitle, action: action).buttonStyle(.atlasProminent)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(30)
@@ -172,6 +187,62 @@ struct AtlasIconButtonStyle: ButtonStyle {
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(AtlasTheme.line))
             .contentShape(RoundedRectangle(cornerRadius: 7))
             .opacity(isEnabled ? 1 : 0.4)
+    }
+}
+
+/// The primary action: dark text on amber, as the theme's buttons. The system's prominent
+/// button can't do it: its label is white, and an inactive window draws it grey, which
+/// would hide a dark label.
+struct AtlasProminentButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+    @State private var hovering = false
+    func makeBody(configuration: Configuration) -> some View {
+        let large = controlSize == .large || controlSize == .extraLarge
+        configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(isEnabled ? AtlasTheme.onAccent : AtlasTheme.muted)
+            .padding(.horizontal, large ? 16 : 12).padding(.vertical, large ? 8 : 5)
+            .background(fill(pressed: configuration.isPressed), in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .onHover { hovering = $0 }
+    }
+    private func fill(pressed: Bool) -> Color {
+        guard isEnabled else { return AtlasTheme.raised }
+        if pressed { return AtlasTheme.amber.opacity(0.8) }
+        return hovering ? AtlasTheme.ember : AtlasTheme.accent
+    }
+}
+
+extension ButtonStyle where Self == AtlasProminentButtonStyle {
+    static var atlasProminent: AtlasProminentButtonStyle { AtlasProminentButtonStyle() }
+}
+
+/// Noon's logo: a lowercase n drawn as the sun's path, with the sun at the top of it.
+/// The numbers are `Mark.display` in scripts/render-brand.swift.
+struct NoonMark: View {
+    private struct Arch: Shape {
+        func path(in rect: CGRect) -> Path {
+            let scale = min(rect.width / 616, rect.height / 548)
+            let radius = 270 * scale, weight = 76 * scale, center = rect.midX
+            let spring = rect.minY + (radius + weight / 2)
+            let feet = rect.minY + 548 * scale
+            var path = Path()
+            path.move(to: CGPoint(x: center - radius, y: feet))
+            path.addLine(to: CGPoint(x: center - radius, y: spring))
+            path.addArc(center: CGPoint(x: center, y: spring), radius: radius, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+            path.addLine(to: CGPoint(x: center + radius, y: feet))
+            return path.strokedPath(StrokeStyle(lineWidth: weight))
+        }
+    }
+    var body: some View {
+        GeometryReader { geometry in
+            let scale = min(geometry.size.width / 616, geometry.size.height / 548)
+            ZStack(alignment: .top) {
+                Arch().fill(AtlasTheme.text)
+                Circle().fill(AtlasTheme.accent).frame(width: 248 * scale, height: 248 * scale).padding(.top, 122 * scale)
+            }
+        }.aspectRatio(616 / 548, contentMode: .fit).accessibilityHidden(true)
     }
 }
 

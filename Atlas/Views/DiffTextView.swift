@@ -35,6 +35,7 @@ final class DiffScrollView: NSScrollView {
         textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.backgroundColor = NSColor(AtlasTheme.background)
+        textView.selectedTextAttributes = [.backgroundColor: NSColor(AtlasTheme.accent).withAlphaComponent(0.2)]
         textView.textContainerInset = NSSize(width: 10, height: 10)
         documentView = textView
     }
@@ -53,7 +54,7 @@ final class DiffScrollView: NSScrollView {
         ])
         (text as NSString).enumerateSubstrings(in: NSRange(location: 0, length: value.length), options: .byLines) { line, range, _, _ in
             guard let line else { return }
-            let color: NSColor? = line.hasPrefix("+") ? NSColor(AtlasTheme.success) : line.hasPrefix("-") ? NSColor(AtlasTheme.danger) : line.hasPrefix("@@") ? NSColor(AtlasTheme.blue) : nil
+            let color: NSColor? = line.hasPrefix("+") ? NSColor(AtlasTheme.success) : line.hasPrefix("-") ? NSColor(AtlasTheme.danger) : line.hasPrefix("@@") ? NSColor(AtlasTheme.link) : nil
             if let color { value.addAttribute(.foregroundColor, value: color, range: range) }
         }
         textView.textStorage?.setAttributedString(value)

@@ -54,7 +54,7 @@ struct FileTreeView<RowMenu: View>: View {
                     } else { Color.clear }
                 }.frame(width: 9).foregroundStyle(AtlasTheme.muted)
                 Image(systemName: Self.icon(entry)).font(.system(size: 11))
-                    .foregroundStyle(entry.isDirectory ? AtlasTheme.accent : AtlasTheme.muted).frame(width: 14)
+                    .foregroundStyle(entry.isDirectory ? AtlasTheme.link : AtlasTheme.muted).frame(width: 14)
                 Text(row.showsPath ? entry.path : entry.name).font(.system(size: 11, design: .monospaced))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)

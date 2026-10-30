@@ -213,8 +213,8 @@ Workspace Cleanup or when you remove a merged task.
   Noon tells you where the other version was kept beside it.
 - **Syntax colours:** Swift, JavaScript (with JSX), TypeScript, TSX, HTML,
   CSS, Python, Go and Rust files are coloured by their file name's
-  extension: keywords purple, strings green, comments grey, numbers and
-  constants amber, functions blue, types teal. Colours follow your typing:
+  extension: keywords red, strings green, comments grey, numbers and
+  constants pink, functions yellow-green, types amber. Colours follow your typing:
   text you just changed shows plain for a moment, and the file is coloured
   again about half a second after you stop typing. Files over 512 KiB (and
   read-only files cut short or with invalid UTF-8) show without colours, as

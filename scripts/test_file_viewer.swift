@@ -1217,7 +1217,21 @@ private func colourPalette() throws {
         lowest = min(lowest, ratio)
         try check(ratio >= 4.5, "\(kind) has contrast \(ratio) on the background")
     }
-    print("PASS the syntax palette is in wire order, leaves variables and operators plain, and every colour has contrast ≥ \(String(format: "%.1f", lowest)) on the background")
+    // The rest of the theme, on the surfaces it's drawn on. White on amber is 2.2, which
+    // is why the primary button's label is `onAccent`.
+    func contrast(_ a: Color, _ b: Color) -> CGFloat {
+        let (x, y) = (luminance(NSColor(a)), luminance(NSColor(b)))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+    try check(contrast(AtlasTheme.onAccent, AtlasTheme.accent) >= 4.5, "the primary button's label is hard to read")
+    try check(contrast(AtlasTheme.onAccent, AtlasTheme.ember) >= 4.5, "the primary button's hover label is hard to read")
+    for surface in [AtlasTheme.background, AtlasTheme.sidebar, AtlasTheme.panel, AtlasTheme.raised] {
+        for ink in [AtlasTheme.text, AtlasTheme.muted, AtlasTheme.accent, AtlasTheme.working, AtlasTheme.link, AtlasTheme.success, AtlasTheme.danger] {
+            try check(contrast(ink, surface) >= 4.5, "a theme colour has contrast \(contrast(ink, surface)) on a surface")
+        }
+    }
+    try check(NSColor(AtlasTheme.working) != NSColor(AtlasTheme.amber), "Working looks like waiting for you")
+    print("PASS the syntax palette is in wire order, leaves variables and operators plain, and every colour has contrast ≥ \(String(format: "%.1f", lowest)) on the background; the theme's text and status colours read on every surface")
 }
 
 /// A read's spans colour the right characters (a byte order mark, é, emoji, CRLF), only

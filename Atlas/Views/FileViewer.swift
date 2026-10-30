@@ -572,6 +572,7 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         textView.usesFontPanel = false
         textView.importsGraphics = false
         textView.insertionPointColor = NSColor(AtlasTheme.accent)
+        textView.selectedTextAttributes = [.backgroundColor: NSColor(AtlasTheme.accent).withAlphaComponent(0.2)]
         documentView = textView
         ruler.scrollView = self
         verticalRulerView = ruler
