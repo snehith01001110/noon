@@ -16,7 +16,7 @@
 //! it, as current `tree-sitter-highlight` and Neovim resolve them); the
 //! earlier one for Go, whose query lists its catch-all `(identifier)
 //! @variable` last.
-use serde_json::{json, Value};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
     cell::Cell,
     ops::ControlFlow,
@@ -37,8 +37,9 @@ const TIME_BUDGET: Duration = Duration::from_secs(2);
 /// Captures collected before resolving them; past it, no spans (truncated).
 /// Far above what 512 KiB of real code captures.
 const CAPTURE_LIMIT: usize = 2_000_000;
-/// One span as JSON at most: `[524288,524288,"punctuation"],`.
-pub const SPAN_JSON_MAX: usize = 29;
+/// One packed span: `start` and `end` as little-endian u32, then the class
+/// code (docs/PROTOCOL.md "Highlighting (HL0)").
+pub const SPAN_BYTES: usize = 9;
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
 
 /// A highlighted language, chosen from a file's extension.
@@ -176,6 +177,27 @@ pub enum Class {
 }
 
 impl Class {
+    /// The wire code of a packed span; the order of `HighlightClass` in Core.
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Keyword => 0,
+            Self::String => 1,
+            Self::Comment => 2,
+            Self::Number => 3,
+            Self::Function => 4,
+            Self::Type => 5,
+            Self::Constant => 6,
+            Self::Property => 7,
+            Self::Punctuation => 8,
+            Self::Operator => 9,
+            Self::Tag => 10,
+            Self::Attribute => 11,
+            Self::Variable => 12,
+            Self::Embedded => 13,
+        }
+    }
+    /// The class's name in docs/PROTOCOL.md (tests and measurements).
+    #[cfg(test)]
     pub fn name(self) -> &'static str {
         match self {
             Self::Keyword => "keyword",
@@ -276,14 +298,17 @@ impl Highlights {
             truncated: true,
         }
     }
-    /// `[[start, end, "class"], …]`.
-    pub fn spans_json(&self) -> Value {
-        Value::Array(
-            self.spans
-                .iter()
-                .map(|(start, end, class)| json!([start, end, class.name()]))
-                .collect(),
-        )
+    /// The spans packed (`SPAN_BYTES` each) and base64-encoded: one JSON
+    /// string the app frames and parses cheaply, instead of 100,000 arrays.
+    pub fn spans_base64(&self) -> String {
+        let mut packed = Vec::with_capacity(self.spans.len() * SPAN_BYTES);
+        for (start, end, class) in &self.spans {
+            // Text is at most 512 KiB, so offsets fit a u32.
+            packed.extend_from_slice(&(*start as u32).to_le_bytes());
+            packed.extend_from_slice(&(*end as u32).to_le_bytes());
+            packed.push(class.code());
+        }
+        STANDARD.encode(packed)
     }
 }
 
@@ -549,6 +574,43 @@ mod tests {
         ] {
             assert_eq!(Class::of_capture(name), class, "{name}");
         }
+    }
+
+    #[test]
+    fn spans_pack_to_nine_bytes_each() {
+        let codes: Vec<u8> = [
+            Class::Keyword,
+            Class::String,
+            Class::Comment,
+            Class::Number,
+            Class::Function,
+            Class::Type,
+            Class::Constant,
+            Class::Property,
+            Class::Punctuation,
+            Class::Operator,
+            Class::Tag,
+            Class::Attribute,
+            Class::Variable,
+            Class::Embedded,
+        ]
+        .iter()
+        .map(|c| c.code())
+        .collect();
+        assert_eq!(codes, (0..14).collect::<Vec<u8>>());
+        let h = Highlights {
+            spans: vec![(3, 7, Class::Comment), (300, 70_000, Class::Embedded)],
+            truncated: false,
+        };
+        let packed = STANDARD.decode(h.spans_base64()).unwrap();
+        assert_eq!(
+            packed,
+            [
+                3, 0, 0, 0, 7, 0, 0, 0, 2, //
+                44, 1, 0, 0, 0x70, 0x11, 1, 0, 13,
+            ]
+        );
+        assert_eq!(Highlights::default().spans_base64(), "");
     }
 
     #[test]

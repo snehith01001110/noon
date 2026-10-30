@@ -224,7 +224,7 @@ cannot request this mode; discovery's `problem` says which. Generic/custom launc
 
 ## Frames
 
-A request frame is one line. The app's connection (the runtime's stdin) reads frames of up to 4 MiB including the newline; the runtime advertises this as capability `frames_v2` (ED0), and only then does the app send a request over 64 KiB, and only `files.write` and `files.highlight` (HL0) (every other request keeps its 64 KiB bound in the app, so behavior there is unchanged). A larger frame still ends the connection, as before: the runtime acts on nothing in it, stops reading, and shuts down as on a closed connection (tasks stopped, workspaces retained). An older runtime ends the connection at 64 KiB, which is why the app needs the capability before sending more. The runtime's other readers keep 64 KiB: supervisors' events and controls and the workspace helper (the supervisor's session specification stays at 1 MiB). Replies are bounded by the app's 8 MiB line limit.
+A request frame is one line. The app's connection (the runtime's stdin) reads frames of up to 4 MiB including the newline; the runtime advertises this as capability `frames_v2` (ED0), and only then does the app send a request over 64 KiB, and only `files.write` and `files.highlight` (HL0) (every other request keeps its 64 KiB bound in the app, so behavior there is unchanged). A larger frame still ends the connection, as before: the runtime acts on nothing in it, stops reading, and shuts down as on a closed connection (tasks stopped, workspaces retained). An older runtime ends the connection at 64 KiB, which is why the app needs the capability before sending more. The runtime's other readers keep 64 KiB: supervisors' events and controls and the workspace helper (the supervisor's session specification stays at 1 MiB). Replies are bounded by the app's 8 MiB line limit; the app frames them searching only the bytes each read adds, so framing stays linear in the reply's size (HL0 review: rescanning the pending line per 8 KiB read took over a second for a plain 2 MiB `files.read`).
 
 ## Files (FV1)
 
@@ -284,35 +284,37 @@ Two read-only methods on the two-slot inspection path, each with its own capabil
 Syntax spans for the app's editor, computed by the runtime with the tree-sitter grammars the map already uses (no other parser and no new dependency). Capability `files_highlight_v1`.
 
 **Requests.**
-- `files.read` with `highlight: true`: a `text` reply whose file name's extension names a language (below) also carries `language`, `highlights` and `highlights_truncated`. A file with no known language, and any other kind, carries none of them; without `highlight` the reply is as before. Spans need the exact file: a reply that is `truncated` or `lossy`, or text over 512 KiB, has `highlights: []` and `highlights_truncated: true`.
-- `files.highlight` `{language, content}` → `{language, highlights, highlights_truncated, observed_at}` for text the app holds (an edited buffer that differs from the file). `language` is one of the names below (else the error "Unknown highlight language"); `content` is a JSON string, so its UTF-8 is what is highlighted. Content over 512 KiB gets `highlights: []`, `highlights_truncated: true` (not an error); the app doesn't send it. It reads nothing on disk and runs on the inspection slots. Its request exceeds 64 KiB for content over about 64 KiB, so the app sends it only when the runtime also offers `frames_v2`; without that it doesn't offer re-highlighting, and a read's spans still work.
+- `files.read` with `highlight: true`: a `text` reply whose file name's extension names a language (below) also carries `language`, `highlights` and `highlights_truncated`. A file with no known language, and any other kind, carries none of them; without `highlight` the reply is as before. Spans need the exact file: a reply that is `truncated` or `lossy`, or text over 512 KiB, has `highlights: ""` (no spans) and `highlights_truncated: true`.
+- `files.highlight` `{language, content}` → `{language, highlights, highlights_truncated, observed_at}` for text the app holds (an edited buffer that differs from the file). `language` is one of the names below (else the error "Unknown highlight language"); `content` is a JSON string, so its UTF-8 is what is highlighted. Content over 512 KiB gets `highlights: ""`, `highlights_truncated: true` (not an error); the app doesn't send it. It reads nothing on disk and runs on the inspection slots. Its request exceeds 64 KiB for content over about 64 KiB, so the app sends it only when the runtime also offers `frames_v2`; without that it doesn't offer re-highlighting, and a read's spans still work.
 
 **Languages,** from the extension (ASCII case ignored): `javascript` (`js`, `mjs`, `cjs`, `jsx`), `typescript` (`ts`, `mts`, `cts`), `tsx`, `html` (`html`, `htm`), `css`, `swift`, `python` (`py`), `go`, `rust` (`rs`). Each language's query is its grammar crate's own highlights query: JavaScript's with its JSX patterns (the JavaScript grammar parses JSX); TypeScript's is JavaScript's followed by TypeScript's (as the TypeScript grammar's `tree-sitter.json` layers them); TSX's is JavaScript's, its JSX patterns, then TypeScript's. All compile against their grammar (a unit test checks every one). No injections (a `<script>` in HTML, a template in JS) and no locals in v1.
 
-**Spans.** `highlights` is `[[start, end, class], …]`: byte offsets, `start` inclusive, `end` exclusive, sorted and disjoint (a span starts at or after the previous one's end), with gaps where nothing is captured. Offsets count bytes of the file as read, which for an exact text reply are exactly the UTF-8 bytes of `content`; for `files.highlight` they count the UTF-8 bytes of `content`. A UTF-8 byte-order mark is not parsed but is counted: `content` starts with U+FEFF and the first span starts at byte 3 or later. Converting to UTF-16 (or lines) is the client's job. Adjacent spans of one class are merged.
+**Spans.** `highlights` is one string: standard base64 of packed 9-byte records, each `start` (u32, little-endian), `end` (u32, little-endian) and the class's code (u8, the table below). One string rather than 100,000 JSON arrays, so the app frames and parses a reply cheaply (the review measured about 3 s of framing and 0.4 s of parsing on the app's runtime queue for the array form of a maximal reply); the client unpacks it where it decodes the reply, not on that queue. A client skips a record whose code it doesn't know, whose range is empty or reversed, or that doesn't start at or after the previous record's end, and ignores a trailing partial record. Offsets are bytes, `start` inclusive, `end` exclusive, sorted and disjoint (a span starts at or after the previous one's end), with gaps where nothing is captured. Offsets count bytes of the file as read, which for an exact text reply are exactly the UTF-8 bytes of `content`; for `files.highlight` they count the UTF-8 bytes of `content`. A UTF-8 byte-order mark is not parsed but is counted: `content` starts with U+FEFF and the first span starts at byte 3 or later. Converting to UTF-16 (or lines) is the client's job. Adjacent spans of one class are merged.
 - **Nesting.** Captures nest (a string holding an escape, a template holding a substitution): the innermost wins its bytes and splits the outer one. One range captured by several patterns takes the class of the later pattern in the query, except for Go, where the earlier one wins. The JavaScript, TypeScript, Python and Swift queries list a generic `(identifier) @variable` (or `simple_identifier`) before the specific patterns, as current `tree-sitter-highlight` and Neovim resolve them; Rust's puts "uppercase names in paths are types" after "uppercase names are constructors", and CSS's puts a pseudo-element's or pseudo-class's name (`attribute`) after `tag_name`/`class_name`, which only the later-wins rule reaches (one CSS pattern meant the other way: a `--custom` property name colours as `property`, not `variable`). Go's query lists its catch-all `(identifier) @variable` last, so its specific patterns win only with the earlier-wins rule. HTML's patterns don't overlap.
 - **Predicates.** `#eq?`, `#match?`, `#any-of?` and their negated and `any-` forms are evaluated (by the tree-sitter crate). `#is-not? local` (JavaScript's builtins such as `console` and `require`) is taken as true, since there are no locals: a builtin's name colours as one even where a local variable shadows it, as `tree-sitter-highlight` does without a locals query. A pattern with any other predicate (`#is?`, `#is-not?` of another property, an unknown operator) is disabled, so it colours nothing rather than something wrong; none of the shipped queries has one.
 
-**Classes.** A capture name maps to one of 14 classes by its exact name, else its first component; a name that maps to none (`@spell`, `@label`, `@none`, anything unknown) colours nothing. A client skips a span whose class it doesn't know.
+**Classes.** A capture name maps to one of 14 classes by its exact name, else its first component; a name that maps to none (`@spell`, `@label`, `@none`, anything unknown) colours nothing. The code is the class's position in this table (0–13).
 
-| Class | Capture names |
-| --- | --- |
-| `keyword` | `keyword*`, `conditional`, `repeat`, `include`, `exception`, `variable.builtin` (`self`, `this`, `super`, JavaScript's `console`/`window`), `character.special` (Swift's `_`) |
-| `string` | `string*` (but `string.escape`), `character` |
-| `comment` | `comment*` |
-| `number` | `number*`, `float` |
-| `constant` | `constant*` (`constant.builtin`: `true`, `nil`, Rust's number literals), `boolean` |
-| `function` | `function*`, `method*`, `constructor` (JavaScript, Python and Rust capitalised calls, Swift's `init`) |
-| `type` | `type*`, `module`, `namespace` |
-| `property` | `property`, `field`, `variable.member` |
-| `attribute` | `attribute*` (HTML and JSX attributes, Swift and Rust attributes) |
-| `punctuation` | `punctuation*` |
-| `operator` | `operator*` |
-| `tag` | `tag*` |
-| `variable` | `variable*` (but the two above), e.g. `variable.parameter` |
-| `embedded` | `embedded`, `escape`, `string.escape` |
+| Code | Class | Capture names |
+| --- | --- | --- |
+| 0 | `keyword` | `keyword*`, `conditional`, `repeat`, `include`, `exception`, `variable.builtin` (`self`, `this`, `super`, JavaScript's `console`/`window`), `character.special` (Swift's `_`) |
+| 1 | `string` | `string*` (but `string.escape`), `character` |
+| 2 | `comment` | `comment*` |
+| 3 | `number` | `number*`, `float` |
+| 4 | `function` | `function*`, `method*`, `constructor` (JavaScript, Python and Rust capitalised calls, Swift's `init`) |
+| 5 | `type` | `type*`, `module`, `namespace` |
+| 6 | `constant` | `constant*` (`constant.builtin`: `true`, `nil`, Rust's number literals), `boolean` |
+| 7 | `property` | `property`, `field`, `variable.member` |
+| 8 | `punctuation` | `punctuation*` |
+| 9 | `operator` | `operator*` |
+| 10 | `tag` | `tag*` |
+| 11 | `attribute` | `attribute*` (HTML and JSX attributes, Swift and Rust attributes) |
+| 12 | `variable` | `variable*` (but the two above), e.g. `variable.parameter` |
+| 13 | `embedded` | `embedded`, `escape`, `string.escape` |
 
-**Bounds.** Text over 512 KiB gets no spans. Parsing and querying share a 2-second budget (and stop when the runtime shuts down); past it the reply has no spans and `highlights_truncated: true`, not an error. At most 100,000 spans are returned, the first ones in the text, with `highlights_truncated: true` past that (dense code reaches it near 450 KiB). A reply with 512 KiB of text and 100,000 spans stays under the app's 8 MiB line. Each language's query is compiled once per runtime process; each request parses afresh (no incremental parsing in v1). Measured on 512 KiB (a release runtime, best of 3): Swift from this repository 54 ms (68,180 spans), generated TypeScript 60 ms (cut at 100,000 spans, at byte 463,674); a debug runtime about 0.23 s and 0.33 s.
+**Bounds.** Text over 512 KiB gets no spans. Parsing and querying share a 2-second budget (and stop when the runtime shuts down); past it the reply has no spans and `highlights_truncated: true`, not an error. At most 100,000 spans are returned, the first ones in the text, with `highlights_truncated: true` past that (dense code reaches it near 450 KiB). A reply with 512 KiB of text (up to 3 MiB as JSON) and 100,000 spans (1.2 MB of base64) stays under the app's 8 MiB line: about 4.3 MB, framed in about 1 ms and its envelope parsed in 17–19 ms on the app's queue, the reply decoded with its spans unpacked in 30–63 ms off it (Core's Debug tests). Each language's query is compiled once per runtime process; each request parses afresh (no incremental parsing in v1). Measured on 512 KiB (a release runtime, best of 3): Swift from this repository 54 ms (68,180 spans), generated TypeScript 60 ms (cut at 100,000 spans, at byte 463,674); a debug runtime about 0.23 s and 0.33 s.
+
+**For the app (HL1).** Highlighting costs a parse per request and enlarges the reply, so a client asks for it sparingly: a poll of an open file sends `highlight: true` only when the file's `digest` (or `stamp`) changed since its last spans, never on every poll; `files.highlight` is sent for one buffer at a time (at most one in flight, a newer edit replacing a queued one), after the user pauses typing, and yields to every other inspection (Changes, Files, Go to File), since it shares their two slots.
 
 ## Committing in a task (GP1)
 

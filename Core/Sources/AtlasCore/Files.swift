@@ -251,7 +251,8 @@ public struct FileContent: Decodable, Equatable, Sendable {
     }
 }
 
-/// HL0: what a syntax span is drawn as (docs/PROTOCOL.md "Highlighting (HL0)").
+/// HL0: what a syntax span is drawn as (docs/PROTOCOL.md "Highlighting (HL0)"). The
+/// declaration order is the wire code (0–13): never reorder.
 public enum HighlightClass: String, Sendable, Equatable, CaseIterable {
     case keyword, string, comment, number, function, type, constant, property, punctuation
     case `operator`, tag, attribute, variable, embedded
@@ -265,29 +266,41 @@ public struct HighlightSpan: Equatable, Hashable, Sendable {
     public init(start: Int, end: Int, kind: HighlightClass) { self.start = start; self.end = end; self.kind = kind }
 }
 
-/// The wire form `[[start, end, "class"], …]`, failing closed: a span with an
-/// unknown class, a malformed one, or one not after the previous span is skipped,
-/// so the spans are always sorted and disjoint.
+/// The wire form: base64 of packed little-endian records `(u32 start, u32 end, u8 class)`,
+/// the class a `HighlightClass` code (its declaration order). Decoded by whoever decodes
+/// the reply (`FileContent`, `HighlightResult`), never on the runtime client's queue, which
+/// only frames the line and parses the envelope (one string). Fails closed: a span with an
+/// unknown class code, an empty or reversed range, or one not after the previous span is
+/// skipped; a trailing partial record is ignored; a value that isn't base64 is no spans.
 struct HighlightSpans: Decodable {
+    static let recordBytes = 9
     let spans: [HighlightSpan]
     init(from decoder: any Decoder) throws {
-        var list = try decoder.unkeyedContainer()
-        var spans: [HighlightSpan] = []
-        if let count = list.count { spans.reserveCapacity(count) }
-        var previousEnd = 0
-        while !list.isAtEnd {
-            guard var inner = try? list.nestedUnkeyedContainer() else {
-                _ = try list.decode(JSONValue.self) // Not an array: skipped.
-                continue
-            }
-            guard let start = try? inner.decode(Int.self), let end = try? inner.decode(Int.self),
-                  let name = try? inner.decode(String.self), inner.isAtEnd,
-                  let kind = HighlightClass(rawValue: name), start >= previousEnd, end > start
-            else { continue }
-            spans.append(HighlightSpan(start: start, end: end, kind: kind))
-            previousEnd = end
+        let text = try decoder.singleValueContainer().decode(String.self)
+        guard let packed = Data(base64Encoded: text) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Spans aren't base64"))
         }
-        self.spans = spans
+        spans = Self.unpack(packed)
+    }
+    static func unpack(_ packed: Data) -> [HighlightSpan] {
+        let classes = HighlightClass.allCases
+        return packed.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> [HighlightSpan] in
+            let count = bytes.count / recordBytes
+            var spans: [HighlightSpan] = []
+            spans.reserveCapacity(count)
+            var previousEnd = 0
+            func u32(_ at: Int) -> Int {
+                Int(bytes[at]) | Int(bytes[at + 1]) << 8 | Int(bytes[at + 2]) << 16 | Int(bytes[at + 3]) << 24
+            }
+            for record in 0..<count {
+                let at = record * recordBytes
+                let start = u32(at), end = u32(at + 4), code = Int(bytes[at + 8])
+                guard code < classes.count, start >= previousEnd, end > start else { continue }
+                spans.append(HighlightSpan(start: start, end: end, kind: classes[code]))
+                previousEnd = end
+            }
+            return spans
+        }
     }
 }
 

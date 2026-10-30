@@ -121,10 +121,11 @@ const ENTRY_OVERHEAD: usize = 160;
 // An image's base64 (4/3 of its bytes) fits the budget.
 const _: () = assert!(IMAGE_LIMIT.div_ceil(3) * 4 < REPLY_BUDGET);
 // A highlighted reply: its text (at most six bytes of JSON a byte) and its
-// spans stay under the app's 8 MiB line.
+// packed spans as base64 (4/3 of 9 bytes a span) stay under the app's 8 MiB
+// line.
 const _: () = assert!(
     crate::highlight::TEXT_LIMIT * 6
-        + crate::highlight::SPAN_LIMIT * crate::highlight::SPAN_JSON_MAX
+        + (crate::highlight::SPAN_LIMIT * crate::highlight::SPAN_BYTES).div_ceil(3) * 4
         + 64 * 1024
         < 8 * 1024 * 1024
 );
@@ -873,7 +874,7 @@ fn add_highlights(reply: &mut Value, raw: &[u8]) {
         _ => Highlights::incomplete(),
     };
     reply["language"] = json!(language.name());
-    reply["highlights"] = found.spans_json();
+    reply["highlights"] = json!(found.spans_base64());
     reply["highlights_truncated"] = json!(found.truncated);
 }
 
@@ -886,7 +887,7 @@ pub fn highlight(language: &str, content: &str) -> Result<Value> {
     let found = highlight::highlight(language, content.as_bytes()).map_err(anyhow::Error::msg)?;
     Ok(json!({
         "language": language.name(),
-        "highlights": found.spans_json(),
+        "highlights": found.spans_base64(),
         "highlights_truncated": found.truncated,
         "observed_at": crate::protocol::now(),
     }))

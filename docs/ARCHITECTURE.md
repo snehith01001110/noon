@@ -274,7 +274,8 @@ never credits it to the agent. Requests up to 4 MiB (`frames_v2`) carry the
 Syntax colouring (HL0) comes from the runtime too: `highlight.rs` runs each
 grammar's own highlights query (`tree_sitter::Query`, compiled once per
 language) over a fresh parse and turns the captures into sorted, disjoint
-byte spans of 14 classes. `files.read` adds them on request (`highlight`)
+byte spans of 14 classes, sent packed as one base64 string so the app's
+runtime queue frames and parses a reply cheaply. `files.read` adds them on request (`highlight`)
 for exact text up to 512 KiB, and `files.highlight` colours an edited
 buffer the app sends; both run on the inspection lane with a 2 s budget and
 at most 100,000 spans.

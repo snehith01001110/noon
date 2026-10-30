@@ -53,21 +53,37 @@ struct RPCResponse: Decodable {
 }
 
 /// Binary-safe newline framing. No UTF-8 conversion occurs until a whole frame exists.
+/// Each append searches only the bytes it added (HL0 review: rescanning the whole
+/// pending line per 8 KiB read made a multi-MiB reply quadratic, seconds on the
+/// client's queue).
 public struct LineFramer: Sendable {
     private var pending = Data()
+    /// Bytes at the start of `pending` already known to hold no newline.
+    private var scanned = 0
     public let limit: Int
     public init(limit: Int = 8 * 1024 * 1024) { self.limit = limit }
     public mutating func append(_ data: Data) throws -> [Data] {
         pending.append(data)
         var frames: [Data] = []
-        while let newline = pending.firstIndex(of: 10) {
-            let length = pending.distance(from: pending.startIndex, to: newline)
+        while let length = Self.newline(in: pending, from: scanned) {
             guard length <= limit else { throw RuntimeFailure("Runtime response exceeds framing limit") }
-            frames.append(Data(pending[..<newline]))
-            pending.removeSubrange(...newline)
+            let start = pending.startIndex
+            frames.append(Data(pending[start..<(start + length)]))
+            pending.removeSubrange(start...(start + length))
+            scanned = 0
         }
+        scanned = pending.count
         guard pending.count <= limit else { throw RuntimeFailure("Runtime response exceeds framing limit") }
         return frames
+    }
+    /// The offset of the first newline at or after `offset`, if any.
+    private static func newline(in data: Data, from offset: Int) -> Int? {
+        guard offset < data.count else { return nil }
+        return data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) -> Int? in
+            guard let base = buffer.baseAddress else { return nil }
+            guard let found = memchr(base + offset, 10, buffer.count - offset) else { return nil }
+            return base.distance(to: UnsafeRawPointer(found))
+        }
     }
 }
 

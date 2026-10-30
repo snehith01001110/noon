@@ -242,6 +242,16 @@ class FilesTests(unittest.TestCase):
 
     # HL0: highlighting.
 
+    CLASSES = ('keyword', 'string', 'comment', 'number', 'function', 'type', 'constant', 'property',
+               'punctuation', 'operator', 'tag', 'attribute', 'variable', 'embedded')
+
+    def spans(self, packed):
+        """`highlights`: base64 of little-endian (u32 start, u32 end, u8 class) records."""
+        raw = base64.b64decode(packed)
+        self.assertEqual(len(raw) % 9, 0)
+        return [(int.from_bytes(raw[i:i + 4], 'little'), int.from_bytes(raw[i + 4:i + 8], 'little'),
+                 self.CLASSES[raw[i + 8]]) for i in range(0, len(raw), 9)]
+
     def spans_by_text(self, content, spans):
         data = content.encode()
         return {data[start:end].decode(): kind for start, end, kind in spans}
@@ -258,18 +268,19 @@ class FilesTests(unittest.TestCase):
         (self.repo / 'a.swift').write_text(swift)
         read = self.read(root, 'a.swift', highlight=True)
         self.assertEqual((read['kind'], read['language'], read['highlights_truncated']), ('text', 'swift', False))
-        self.assert_sorted_disjoint(read['highlights'])
-        found = self.spans_by_text(swift, read['highlights'])
+        spans = self.spans(read['highlights'])
+        self.assert_sorted_disjoint(spans)
+        found = self.spans_by_text(swift, spans)
         for text, kind in [('func', 'keyword'), ('foo', 'function'), ('Int', 'type'), ('return', 'keyword'),
                            ('1', 'number'), ('// é🙂', 'comment')]:
             self.assertEqual(found.get(text), kind, text)
         # Byte offsets: the comment ends at the file's last byte before the newline.
-        self.assertEqual(read['highlights'][-1][1], len(swift.encode()) - 1)
+        self.assertEqual(spans[-1][1], len(swift.encode()) - 1)
         ts = 'interface P { name: string }\nconst p: P = { name: "n" };\n'
         (self.repo / 'b.ts').write_text(ts)
         read = self.read(root, 'b.ts', highlight=True)
         self.assertEqual(read['language'], 'typescript')
-        found = self.spans_by_text(ts, read['highlights'])
+        found = self.spans_by_text(ts, self.spans(read['highlights']))
         for text, kind in [('interface', 'keyword'), ('const', 'keyword'), ('string', 'type'), ('"n"', 'string')]:
             self.assertEqual(found.get(text), kind, text)
         # Not asked, or no known language: no highlighting fields.
@@ -283,7 +294,7 @@ class FilesTests(unittest.TestCase):
         (self.repo / 'latin.py').write_bytes(b'x = "caf\xe9"\n')
         lossy = self.read(root, 'latin.py', highlight=True)
         self.assertEqual((lossy['lossy'], lossy['language'], lossy['highlights'], lossy['highlights_truncated']),
-                         (True, 'python', [], True))
+                         (True, 'python', '', True))
 
     def test_files_highlight_round_trip_equals_the_read(self):
         root = self.project_root()
@@ -292,7 +303,7 @@ class FilesTests(unittest.TestCase):
         read = self.read(root, 'c.swift', highlight=True)
         self.assertEqual(read['content'], source)
         self.assertTrue(read['highlights'])
-        self.assertEqual(read['highlights'][0][0], 3, 'offsets count the byte-order mark')
+        self.assertEqual(self.spans(read['highlights'])[0][0], 3, 'offsets count the byte-order mark')
         again = self.client.call('files.highlight', dict(language='swift', content=read['content']))
         self.assertEqual((again['language'], again['highlights'], again['highlights_truncated']),
                          ('swift', read['highlights'], False))
@@ -307,14 +318,14 @@ class FilesTests(unittest.TestCase):
         (self.repo / 'big.swift').write_text(big)
         read = self.read(root, 'big.swift', highlight=True)
         self.assertEqual((read['kind'], read['truncated'], read['language'], read['highlights'], read['highlights_truncated']),
-                         ('text', False, 'swift', [], True))
+                         ('text', False, 'swift', '', True))
         reply = self.client.call('files.highlight', dict(language='swift', content=big))
-        self.assertEqual((reply['highlights'], reply['highlights_truncated']), ([], True))
+        self.assertEqual((reply['highlights'], reply['highlights_truncated']), ('', True))
         fits = big[:512 * 1024 - (512 * 1024) % len(line)]
         reply = self.client.call('files.highlight', dict(language='swift', content=fits))
         self.assertFalse(reply['highlights_truncated'])
         self.assertTrue(reply['highlights'])
-        self.assert_sorted_disjoint(reply['highlights'])
+        self.assert_sorted_disjoint(self.spans(reply['highlights']))
 
     def test_links_fifos_and_deleted_files_are_never_followed_or_opened(self):
         root = self.project_root()
