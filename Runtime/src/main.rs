@@ -16,6 +16,7 @@ mod background;
 mod code_map;
 mod codex;
 mod database;
+mod file_write;
 mod files;
 mod git_activity;
 mod git_ops;

@@ -34,6 +34,8 @@ public final class RuntimeClient: @unchecked Sendable {
     private var repositoryPanelAvailable = false
     private var repositoryOperationsAvailable = false
     private var repositoryOperationsV2Available = false
+    private var framesV2Available = false
+    private var filesWriteAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -76,6 +78,16 @@ public final class RuntimeClient: @unchecked Sendable {
     // while it may still be running.
     private static let gitWriteMethods: Set<String> = ["session.git.stage", "session.git.discard", "session.git.commit"]
     private var gitWriteRequests: [String: String] = [:]
+    // Saves (ED0, `files.write`): their own lane like Git writes. The timeout is local
+    // and never disconnects, and one per file keeps its slot until the wire reply, so
+    // a save past its timeout is never sent again while it may still be writing.
+    private var fileWriteRequests: [String: String] = [:]
+    /// Requests that may use the 4 MiB frame once the runtime offers `frames_v2`;
+    /// every other request keeps the 64 KiB bound it always had.
+    private static let largeRequestMethods: Set<String> = ["files.write"]
+    /// The request bound with `frames_v2`: the runtime's 4 MiB less room for the
+    /// line's end.
+    public static let largeRequestBytes = 4 * 1024 * 1024 - 1024
     // A project's fetch, pull, push or switch (GP3): the reply comes once the worker has
     // read the checkout, so its timeout is local and never disconnects; one per project
     // keeps its slot until the wire reply, so a timed-out start is never sent again
@@ -173,6 +185,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 inspectionRequests.removeValue(forKey: response.id)
                 architectureRequests.removeValue(forKey: response.id)
                 gitWriteRequests.removeValue(forKey: response.id)
+                fileWriteRequests.removeValue(forKey: response.id)
                 repositoryOperateRequests.removeValue(forKey: response.id)
                 let launch = launchRequests.removeValue(forKey: response.id) != nil
                 pollRequests.removeValue(forKey: response.id)
@@ -198,6 +211,7 @@ public final class RuntimeClient: @unchecked Sendable {
         inspectionRequests.removeAll()
         architectureRequests.removeAll()
         gitWriteRequests.removeAll()
+        fileWriteRequests.removeAll()
         repositoryOperateRequests.removeAll()
         launchRequests.removeAll()
         pollRequests.removeAll()
@@ -212,6 +226,11 @@ public final class RuntimeClient: @unchecked Sendable {
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
     }
+    /// A save's lane key: its root and file ID.
+    private static func fileWriteKey(_ params: JSONValue) -> String {
+        let root = params["root"]["session"].string.map { "session:\($0)" } ?? "project:\(params["root"]["project"].string ?? "")"
+        return root + "\u{0}" + (params["id"].string ?? "")
+    }
     public func request(_ method: String, params: JSONValue = .object([:]), timeout: TimeInterval = 15) async throws -> JSONValue {
         let workspaceOperation = WorkspaceRecoveryOperation(method: method)
         let cleanupPreview = method == "session.workspace.cleanup.preview"
@@ -221,6 +240,8 @@ public final class RuntimeClient: @unchecked Sendable {
         let admittedInspection = Self.inspectionMethods.contains(method)
         let admittedArchitecture = Self.architectureMethods.contains(method)
         let gitWriteSession = Self.gitWriteMethods.contains(method) ? (params["id"].string ?? "") : nil
+        // One save per root and file.
+        let fileWriteKey = method == "files.write" ? Self.fileWriteKey(params) : nil
         let repositoryProject = method == "project.repository.operate" ? (params["id"].string ?? "") : nil
         let launchKey = method == "session.start" ? (params["draft_id"].string ?? params["id"].string ?? "") : nil
         let pollKey: String? = switch method {
@@ -233,15 +254,21 @@ public final class RuntimeClient: @unchecked Sendable {
         // Inspections, map reads, workspace operations and activity have their own
         // lanes and timeouts; the handshake must answer or the runtime failed to start.
         let watched = !(admittedWorkspace || admittedInspection || admittedArchitecture || gitWriteSession != nil
-            || repositoryProject != nil || method == "activity.read" || method == "hello")
-        if admittedWorkspace || admittedInspection || admittedArchitecture || gitWriteSession != nil || repositoryProject != nil
-            || launchKey != nil || pollKey != nil, (!timeout.isFinite || timeout <= 0) {
+            || fileWriteKey != nil || repositoryProject != nil || method == "activity.read" || method == "hello")
+        if admittedWorkspace || admittedInspection || admittedArchitecture || gitWriteSession != nil || fileWriteKey != nil
+            || repositoryProject != nil || launchKey != nil || pollKey != nil, (!timeout.isFinite || timeout <= 0) {
             throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : launchKey != nil ? "Launch" : "Inspection") request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
         var bytes = try JSONEncoder().encode(RPCRequest(id: id, method: method, params: params))
         bytes.append(10)
-        guard bytes.count <= 65536 else { throw RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge) }
+        // Over 64 KiB only for a large-request method, once the runtime offers
+        // `frames_v2`: an older runtime ends the connection on a larger frame.
+        guard bytes.count <= Self.largeRequestBytes else { throw RuntimeFailure("Request exceeds 4 MiB", code: RuntimeFailure.requestTooLarge) }
+        let large = bytes.count > 65536
+        if large, !Self.largeRequestMethods.contains(method) {
+            throw RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge)
+        }
         let frame = bytes
         let inspection: InspectionRequest?
         if admittedInspection || admittedArchitecture {
@@ -252,6 +279,9 @@ public final class RuntimeClient: @unchecked Sendable {
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
                 guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return }
+                if large, !framesV2Available {
+                    continuation.resume(throwing: RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge)); return
+                }
                 if method == "activity.read", activityRequestID != nil {
                     continuation.resume(throwing: RuntimeFailure("Previous activity read is still pending.")); return
                 }
@@ -296,6 +326,14 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("A Git change is still running in this task’s workspace. Wait for it to finish.", code: "not_sent")); return
                     }
                 }
+                if let fileWriteKey {
+                    guard filesWriteAvailable else {
+                        continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t save files. Reinstall Noon from the download.", code: "not_sent")); return
+                    }
+                    guard !fileWriteRequests.values.contains(fileWriteKey) else {
+                        continuation.resume(throwing: RuntimeFailure("This file is still being saved. Wait for it to finish.", code: "not_sent")); return
+                    }
+                }
                 if let repositoryProject {
                     guard repositoryOperationsAvailable else {
                         continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t fetch, pull or push. Reinstall Noon from the download.", code: "not_sent")); return
@@ -337,7 +375,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 // Timed-out requests still on the wire count toward the bound.
                 var outstanding = Set(workspaceRequestSessions.keys).union(inspectionRequests.keys).union(architectureRequests.keys)
-                    .union(gitWriteRequests.keys).union(repositoryOperateRequests.keys).union(launchRequests.keys).union(pollRequests.keys).union(controlRequests.keys)
+                    .union(gitWriteRequests.keys).union(fileWriteRequests.keys).union(repositoryOperateRequests.keys).union(launchRequests.keys).union(pollRequests.keys).union(controlRequests.keys)
                 if let activityRequestID { outstanding.insert(activityRequestID) }
                 let expired = outstanding.filter { pending[$0] == nil }.count
                 guard pending.count + expired < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
@@ -348,6 +386,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if admittedArchitecture, let inspection { architectureRequests[id] = inspection }
                 if let launchKey { launchRequests[id] = launchKey }
                 if let gitWriteSession { gitWriteRequests[id] = gitWriteSession }
+                if let fileWriteKey { fileWriteRequests[id] = fileWriteKey }
                 if let repositoryProject { repositoryOperateRequests[id] = repositoryProject }
                 if let pollKey { pollRequests[id] = (pollKey, Date()) }
                 if watched { controlRequests[id] = Date() }
@@ -370,6 +409,8 @@ public final class RuntimeClient: @unchecked Sendable {
                             ? "The commit is taking longer than expected; its outcome is uncertain. Changes will show it once Git finishes."
                             : "The Git change is taking longer than expected; its outcome is uncertain. Changes will show it once Git finishes."
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message, code: "local_timeout"))
+                    } else if fileWriteKey != nil {
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Saving is taking longer than expected; its outcome is uncertain. Noon shows the file as it is once the save finishes.", code: "local_timeout"))
                     } else if repositoryProject != nil {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the operation is taking longer than expected; Noon shows it once Git starts.", code: "local_timeout"))
                     } else if admittedArchitecture {
@@ -436,6 +477,8 @@ public final class RuntimeClient: @unchecked Sendable {
                 repositoryPanelAvailable = false
                 repositoryOperationsAvailable = false
                 repositoryOperationsV2Available = false
+                framesV2Available = false
+                filesWriteAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -453,6 +496,9 @@ public final class RuntimeClient: @unchecked Sendable {
                 repositoryPanelAvailable = advertised.contains("repository_panel_v1")
                 repositoryOperationsAvailable = advertised.contains("repository_operations_v1")
                 repositoryOperationsV2Available = repositoryOperationsAvailable && advertised.contains("repository_operations_v2")
+                framesV2Available = advertised.contains("frames_v2")
+                // A save needs the large frame for anything but a small file.
+                filesWriteAvailable = framesV2Available && advertised.contains("files_write_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
@@ -606,6 +652,18 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsFilesFind() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: filesFindAvailable) }
+        }
+    }
+    /// Requests over 64 KiB (`frames_v2`, ED0): up to 4 MiB for a save.
+    public func supportsFramesV2() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: framesV2Available) }
+        }
+    }
+    /// `files.write` (ED0): saving a file in a task's workspace or a project's checkout.
+    public func supportsFilesWrite() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: filesWriteAvailable) }
         }
     }
     /// `project.architecture.files` (WB0): an entity's files from the map.

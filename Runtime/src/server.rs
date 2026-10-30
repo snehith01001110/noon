@@ -56,6 +56,12 @@ enum Message {
     Architecture(crate::architecture::jobs::Completion),
     /// A task's Git write (GP1) finished: its session and reply.
     GitWrite(String, Response),
+    /// A save (ED0) finished: its key and reply.
+    FileWrite(String, Response),
+    /// A save is about to give a task's file its new content: the task's
+    /// supervisor is told it is the user's (session, file id, until in ms
+    /// since the epoch), then the save goes on.
+    OwnWrite(String, String, i64, mpsc::SyncSender<()>),
     /// A project's repository operation (GP3): `operate`'s reply once its
     /// checks are done (Some), or the operation ended (None).
     Repository(String, Option<Response>),
@@ -66,6 +72,42 @@ struct RepositoryOperation {
     cancel: Arc<AtomicBool>,
     /// Some while it runs.
     thread: Option<std::thread::JoinHandle<()>>,
+}
+/// What a `files.*` request reads or writes: a task's workspace or a
+/// project's checkout.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+enum FilesRoot {
+    Session(String),
+    Project(String),
+}
+/// A save running on a worker of its own (ED0, `files.write`).
+struct FileWrite {
+    cancel: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+    /// The project it writes in, and the task when in a task's workspace.
+    project: String,
+    session: Option<String>,
+}
+/// Saves at once, over every root; more are `busy`.
+const FILE_WRITES: usize = 16;
+/// Why a task's agent rules out the user's own writes in its workspace (Git
+/// writes, GP1, and saves, ED0); None when it doesn't. A task without
+/// provider states (a terminal-only agent) never reports working.
+fn agent_working(session: &Session) -> Option<&'static str> {
+    match session.state.as_str() {
+        "preparing" => Some("The task's workspace is still being prepared"),
+        "stopping" => Some("The task is stopping; try again when it has stopped"),
+        "running"
+            if matches!(
+                session.agent_state.as_deref(),
+                Some("working" | "background")
+            ) =>
+        {
+            Some("The agent is working; wait until it finishes its turn, or stop the task")
+        }
+        _ => None,
+    }
 }
 /// A Git write running in a task's workspace (GP1).
 struct GitWrite {
@@ -135,6 +177,8 @@ struct Server {
     merging: bool,
     /// Stage, discard or commit in a task's workspace, one per task (GP1).
     git_writes: HashMap<String, GitWrite>,
+    /// Saves (ED0), one per root and path (ASCII case ignored).
+    file_writes: HashMap<String, FileWrite>,
     /// Fetch, pull, push or switch in a project's checkout, one per project
     /// at a time; the last one stays for `project.repository.operation` (GP3).
     repository_operations: HashMap<String, RepositoryOperation>,
@@ -182,7 +226,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1","files_find_v1","architecture_files_v1","workspace_commit_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1","files_find_v1","architecture_files_v1","workspace_commit_v1","frames_v2","files_write_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -581,6 +625,7 @@ impl Server {
                     || self.merging
                     || !self.reconciling.is_empty()
                     || !self.git_writes.is_empty()
+                    || !self.file_writes.is_empty()
                     || self
                         .repository_operations
                         .values()
@@ -733,6 +778,9 @@ impl Server {
         if self.git_writing(&request.id) {
             bail!("A Git change is running in this task's workspace; merge after it finishes");
         }
+        if self.saving_in_project(&session.project_id, true) {
+            bail!("A file is being saved in this project; merge after it finishes");
+        }
         if self.repository_operating(&session.project_id, true) {
             bail!("A pull, push or switch is running in this project; merge after it finishes");
         }
@@ -778,9 +826,9 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         let (id, operation) = crate::git_ops::Operation::parse(&request.method, &request.params)?;
         let session = self.db.session(&id)?;
-        if self.git_writes.contains_key(&id) {
+        if self.git_writing(&id) {
             return Err(protocol::Busy(
-                "A Git change is already running in this task's workspace; try again when it finishes",
+                "A Git change or a save is already running in this task's workspace; try again when it finishes",
             )
             .into());
         }
@@ -790,31 +838,8 @@ impl Server {
         };
         let refused =
             |reason: &str, detail: &str| Ok(Some(crate::git_ops::refused(reason, detail)));
-        match session.state.as_str() {
-            "preparing" => {
-                return refused(
-                    "agent_working",
-                    "The task's workspace is still being prepared",
-                )
-            }
-            "stopping" => {
-                return refused(
-                    "agent_working",
-                    "The task is stopping; try again when it has stopped",
-                )
-            }
-            "running"
-                if matches!(
-                    session.agent_state.as_deref(),
-                    Some("working" | "background")
-                ) =>
-            {
-                return refused(
-                    "agent_working",
-                    "The agent is working; wait until it finishes its turn, or stop the task",
-                )
-            }
-            _ => {}
+        if let Some(detail) = agent_working(&session) {
+            return refused("agent_working", detail);
         }
         if self.merging || self.reconciling.values().any(|pending| pending == &id) {
             return refused(
@@ -865,9 +890,240 @@ impl Server {
         self.git_writes.insert(id, GitWrite { cancel, thread });
         Ok(None)
     }
-    /// Whether a Git write (GP1) runs in this task's workspace.
+    /// Whether a Git write (GP1) or a save (ED0) runs in this task's
+    /// workspace: its merge, resume, cleanup, reconciliation and deletion wait.
     fn git_writing(&self, id: &str) -> bool {
         self.git_writes.contains_key(id)
+            || self
+                .file_writes
+                .values()
+                .any(|w| w.session.as_deref() == Some(id))
+    }
+    /// Whether a save (ED0) runs in this project's checkout, or with
+    /// `tasks`, in any of its tasks' workspaces too.
+    fn saving_in_project(&self, project: &str, tasks: bool) -> bool {
+        self.file_writes
+            .values()
+            .any(|w| w.project == project && (tasks || w.session.is_none()))
+    }
+    /// ED0: `files.write`. Checks what the control loop knows (the request,
+    /// another save of the same file, the task's agent, merges, repository
+    /// operations, cleanup, the content) and replies at once with a refusal,
+    /// or starts the save on a worker of its own and replies when it ends
+    /// (`Message::FileWrite`). Nothing on disk is read here.
+    fn file_write(&mut self, request: &Request) -> Result<Option<Value>> {
+        use crate::file_write::{refused, BASE64_LIMIT};
+        if request.version != protocol::VERSION {
+            bail!("unsupported protocol version");
+        }
+        protocol::nonempty(&request.id, "request id", 128)?;
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FilesWrite {
+            root: FilesRoot,
+            id: String,
+            base64: String,
+            expected_digest: String,
+            #[serde(default)]
+            mode: Option<u32>,
+        }
+        let p: FilesWrite = serde_json::from_value(request.params.clone())?;
+        if !p.expected_digest.is_empty() && !crate::file_write::valid_digest(&p.expected_digest) {
+            bail!(
+                "expected_digest must be a lowercase SHA-256 hex digest, or empty to create a file"
+            );
+        }
+        match p.mode {
+            None => {}
+            Some(0o644 | 0o755) if p.expected_digest.is_empty() => {}
+            Some(0o644 | 0o755) => bail!("mode applies only to a file being created"),
+            Some(_) => bail!("mode must be 0o644 or 0o755"),
+        }
+        let Ok(raw) = crate::files::decode_id(&p.id) else {
+            return Ok(Some(refused("path_invalid", "Invalid file path")));
+        };
+        let (key_root, session_id) = match &p.root {
+            FilesRoot::Session(id) => (format!("session:{id}"), Some(id.clone())),
+            FilesRoot::Project(id) => (format!("project:{id}"), None),
+        };
+        // One save per file: APFS ignores case, so `A.txt` and `a.txt` are one.
+        let key = format!(
+            "{key_root}\0{}",
+            String::from_utf8_lossy(&raw.to_ascii_lowercase())
+        );
+        if self.file_writes.contains_key(&key) {
+            return Err(protocol::Busy(
+                "This file is already being saved; try again when it finishes",
+            )
+            .into());
+        }
+        if self.file_writes.len() >= FILE_WRITES {
+            return Err(protocol::Busy("Too many files are being saved; try again shortly").into());
+        }
+        let root = self.files_root(p.root.clone())?;
+        let project_id = match &root {
+            crate::files::Root::Session { session, .. } => session.project_id.clone(),
+            crate::files::Root::Project { .. } => {
+                let FilesRoot::Project(project) = &p.root else {
+                    unreachable!()
+                };
+                project.clone()
+            }
+        };
+        match &root {
+            crate::files::Root::Session { session, .. } => {
+                if let Some(detail) = agent_working(session) {
+                    return Ok(Some(refused("agent_working", detail)));
+                }
+                if self.merging
+                    || self
+                        .reconciling
+                        .values()
+                        .any(|pending| *pending == session.id)
+                {
+                    return Ok(Some(refused(
+                        "merging",
+                        "A merge or workspace operation is in progress; try again when it finishes",
+                    )));
+                }
+                if self.git_writes.contains_key(&session.id) {
+                    return Err(protocol::Busy(
+                        "A Git change is running in this task's workspace; save when it finishes",
+                    )
+                    .into());
+                }
+                if session.base_commit.is_none() {
+                    return Ok(Some(refused(
+                        "workspace_unavailable",
+                        "This task's workspace was never created",
+                    )));
+                }
+                let cleanup = crate::workspace_cleanup_journal::status(&self.db.0, &session.id)?;
+                if !matches!(cleanup["kind"].as_str(), Some("not_requested" | "retained")) {
+                    return Ok(Some(refused(
+                        "workspace_unavailable",
+                        "This task's workspace was cleaned up or has a cleanup pending",
+                    )));
+                }
+            }
+            crate::files::Root::Project { .. } => {
+                let FilesRoot::Project(project) = &p.root else {
+                    unreachable!()
+                };
+                if self.merging {
+                    return Ok(Some(refused(
+                        "merging",
+                        "A merge is in progress; try again when it finishes",
+                    )));
+                }
+                if self.repository_operating(project, true) {
+                    return Ok(Some(refused(
+                        "repository_operating",
+                        "A pull, push or switch is running in this project; try again when it finishes",
+                    )));
+                }
+            }
+        }
+        if p.base64.len() > BASE64_LIMIT + 4 {
+            return Ok(Some(refused(
+                "read_only",
+                "Noon saves files up to 2 MiB; this content is larger",
+            )));
+        }
+        let content = base64::engine::general_purpose::STANDARD
+            .decode(p.base64.as_bytes())
+            .context("base64 must be standard base64")?;
+        if let Some(refusal) = crate::file_write::content_problem(&content) {
+            return Ok(Some(refusal));
+        }
+        let write = crate::file_write::Request {
+            raw,
+            content,
+            expected: (!p.expected_digest.is_empty()).then_some(p.expected_digest),
+            mode: p.mode,
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&cancel);
+        let tx = self.tx.clone();
+        let reply_id = request.id.clone();
+        let write_key = key.clone();
+        let file_id = p.id;
+        let session_task = session_id.clone();
+        let thread = std::thread::Builder::new()
+            .name("atlas-file-write".into())
+            .spawn(move || {
+                let deadline = Instant::now() + crate::file_write::DEADLINE;
+                let live = || -> Result<()> {
+                    if stop.load(Ordering::SeqCst) {
+                        bail!("Noon is shutting down; the file wasn't changed");
+                    }
+                    if Instant::now() >= deadline {
+                        bail!("Saving took too long; the file wasn't changed");
+                    }
+                    Ok(())
+                };
+                // A task's watcher is told the save is the user's just before
+                // the file takes its new content, and waits at most a second.
+                let mut announce = || {
+                    let Some(session) = &session_id else { return };
+                    let until = protocol::now() + crate::file_write::own_write_window_ms() as i64;
+                    let (ack, acked) = mpsc::sync_channel(1);
+                    if tx
+                        .send(Message::OwnWrite(
+                            session.clone(),
+                            file_id.clone(),
+                            until,
+                            ack,
+                        ))
+                        .is_ok()
+                    {
+                        let _ = acked.recv_timeout(Duration::from_secs(1));
+                    }
+                };
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let git = root.reader(deadline)?;
+                    live()?;
+                    crate::file_write::write_at(
+                        &git.root,
+                        &write,
+                        &live,
+                        crate::file_write::Hooks {
+                            before_check: &mut || {},
+                            before_swap: &mut announce,
+                        },
+                    )
+                }))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("Saving ended unexpectedly")));
+                let _ = tx.send(Message::FileWrite(
+                    write_key,
+                    Response::new(reply_id, result),
+                ));
+            })?;
+        self.file_writes.insert(
+            key,
+            FileWrite {
+                cancel,
+                thread,
+                project: project_id,
+                session: session_task,
+            },
+        );
+        Ok(None)
+    }
+    /// OwnWrite: tells a task's watcher a save is the user's. Nothing to tell
+    /// when the task's agent no longer runs (no watcher).
+    fn own_write(&mut self, session: &str, file_id: String, until: i64) {
+        if let Some(input) = self
+            .runners
+            .get(session)
+            .filter(|r| !r.preparing)
+            .and_then(|r| r.input.as_ref())
+        {
+            let _ = input.try_send(Control::OwnWrite {
+                path: file_id,
+                until,
+            });
+        }
     }
     /// Whether a repository operation (GP3) runs in this project; with
     /// `merge_conflicts`, only one that can't run beside a merge (any but fetch).
@@ -967,6 +1223,12 @@ impl Server {
                 "Another fetch, pull, push or switch is running in this project; wait for it or cancel it",
             );
         }
+        if self.saving_in_project(&project, false) {
+            return refused(
+                "busy",
+                "A file is being saved in this project's checkout; try again in a moment",
+            );
+        }
         if self.merging && kind.conflicts_with_merge() {
             return refused(
                 "merging",
@@ -1049,6 +1311,11 @@ impl Server {
         for write in self.git_writes.values() {
             write.cancel.store(true, Ordering::SeqCst);
         }
+        // Saves (ED0) stop before their file takes the new content, removing
+        // their temporary file; one already past that point finishes.
+        for write in self.file_writes.values() {
+            write.cancel.store(true, Ordering::SeqCst);
+        }
         // Repository operations (GP3) are stopped the same way.
         for operation in self.repository_operations.values() {
             operation.cancel.store(true, Ordering::SeqCst);
@@ -1060,6 +1327,7 @@ impl Server {
             .get_or_insert_with(|| Instant::now() + Duration::from_secs(10));
         let running = |server: &Self| {
             server.git_writes.values().any(|w| !w.thread.is_finished())
+                || server.file_writes.values().any(|w| !w.thread.is_finished())
                 || server
                     .repository_operations
                     .values()
@@ -1069,6 +1337,11 @@ impl Server {
             std::thread::sleep(Duration::from_millis(10));
         }
         for (_, write) in self.git_writes.drain() {
+            if write.thread.is_finished() {
+                let _ = write.thread.join();
+            }
+        }
+        for (_, write) in self.file_writes.drain() {
             if write.thread.is_finished() {
                 let _ = write.thread.join();
             }
@@ -2039,12 +2312,6 @@ impl Server {
     /// the job.
     fn inspect_files(&mut self, request: &Request) -> Result<()> {
         #[derive(Deserialize)]
-        #[serde(deny_unknown_fields, rename_all = "snake_case")]
-        enum FilesRoot {
-            Session(String),
-            Project(String),
-        }
-        #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct FilesList {
             root: FilesRoot,
@@ -2076,35 +2343,12 @@ impl Server {
             limit: Option<usize>,
         }
         let resolve = |server: &Self, root: FilesRoot| -> Result<crate::files::Root> {
-            let project = |id: &str| -> Result<(String, String)> {
-                Ok(server.db.0.query_row(
-                    "SELECT path,common_dir FROM projects WHERE id=?1",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )?)
-            };
-            match root {
-                FilesRoot::Session(id) => {
-                    let session = server.db.session(&id)?;
-                    if session.state == "preparing" {
-                        bail!("Workspace is still preparing");
-                    }
-                    let (path, common) = project(&session.project_id)?;
-                    Ok(crate::files::Root::Session {
-                        session: Box::new(session),
-                        common: PathBuf::from(common),
-                        project_root: PathBuf::from(path),
-                    })
-                }
-                FilesRoot::Project(id) => {
-                    server.db.require_visible_project(&id)?;
-                    let (path, common) = project(&id)?;
-                    Ok(crate::files::Root::Project {
-                        path: PathBuf::from(path),
-                        common: PathBuf::from(common),
-                    })
+            if let FilesRoot::Session(id) = &root {
+                if server.db.session(id)?.state == "preparing" {
+                    bail!("Workspace is still preparing");
                 }
             }
+            server.files_root(root)
         };
         let id = request.id.clone();
         if request.method == "files.list" {
@@ -2123,6 +2367,36 @@ impl Server {
             let p: FilesRead = serde_json::from_value(request.params.clone())?;
             let root = resolve(self, p.root)?;
             self.queue_inspection(id, move || crate::files::read(root, &p.id))
+        }
+    }
+    /// The root a `files.*` request names, from the database. Nothing on
+    /// disk is read here.
+    fn files_root(&self, root: FilesRoot) -> Result<crate::files::Root> {
+        let project = |id: &str| -> Result<(String, String)> {
+            Ok(self.db.0.query_row(
+                "SELECT path,common_dir FROM projects WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        };
+        match root {
+            FilesRoot::Session(id) => {
+                let session = self.db.session(&id)?;
+                let (path, common) = project(&session.project_id)?;
+                Ok(crate::files::Root::Session {
+                    session: Box::new(session),
+                    common: PathBuf::from(common),
+                    project_root: PathBuf::from(path),
+                })
+            }
+            FilesRoot::Project(id) => {
+                self.db.require_visible_project(&id)?;
+                let (path, common) = project(&id)?;
+                Ok(crate::files::Root::Project {
+                    path: PathBuf::from(path),
+                    common: PathBuf::from(common),
+                })
+            }
         }
     }
     fn queue_inspection(
@@ -2665,7 +2939,11 @@ pub fn run() -> Result<()> {
     let input_tx = tx.clone();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(std::io::stdin());
-        while let Ok(Some(frame)) = protocol::read_frame(&mut reader) {
+        // The app's requests: up to 4 MiB (`frames_v2`); a larger frame ends
+        // the connection before anything in it is acted on.
+        while let Ok(Some(frame)) =
+            protocol::read_frame_limited(&mut reader, protocol::REQUEST_FRAME)
+        {
             let message = match serde_json::from_slice::<Request>(&frame) {
                 Ok(request) => Message::Request(request),
                 Err(error) => Message::Invalid(error.to_string()),
@@ -2705,6 +2983,7 @@ pub fn run() -> Result<()> {
         reconciling: HashMap::new(),
         merging: false,
         git_writes: HashMap::new(),
+        file_writes: HashMap::new(),
         repository_operations: HashMap::new(),
         stop_deadline: None,
         pending_output: HashMap::new(),
@@ -2786,6 +3065,14 @@ pub fn run() -> Result<()> {
                             result.map(|reply| reply.unwrap_or_default()),
                         ))?,
                     }
+                } else if request.method == "files.write" {
+                    match server.file_write(&request) {
+                        Ok(None) => {}
+                        result => responses.try_send(Response::new(
+                            request.id,
+                            result.map(|reply| reply.unwrap_or_default()),
+                        ))?,
+                    }
                 } else if request.method.starts_with("session.git.") {
                     match server.git_write(&request) {
                         Ok(None) => {}
@@ -2819,6 +3106,18 @@ pub fn run() -> Result<()> {
                 responses
                     .try_send(response)
                     .context("client is not consuming responses; shutting down")?;
+            }
+            Ok(Message::FileWrite(key, response)) => {
+                if let Some(write) = server.file_writes.remove(&key) {
+                    let _ = write.thread.join();
+                }
+                responses
+                    .try_send(response)
+                    .context("client is not consuming responses; shutting down")?;
+            }
+            Ok(Message::OwnWrite(session, file_id, until, ack)) => {
+                server.own_write(&session, file_id, until);
+                let _ = ack.try_send(());
             }
             Ok(Message::Repository(_, Some(response))) => {
                 responses

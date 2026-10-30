@@ -5,6 +5,11 @@ use std::io::BufRead;
 
 pub const VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 64 * 1024;
+/// The app connection's request frame (`frames_v2`, ED0): a `files.write`
+/// carries up to 2 MiB as base64 (2.8 MiB) in one request. Only the app's
+/// connection reads with it; supervisors and the workspace helper keep
+/// [`MAX_FRAME`]. A larger frame still ends the connection.
+pub const REQUEST_FRAME: usize = 4 * 1024 * 1024;
 /// A task's instructions (its title), in bytes (RG2). With its requested scope
 /// and systems the launch request still fits a frame unless most of the text
 /// needs JSON escaping.

@@ -670,52 +670,26 @@ fn discard(
 /// workspace can be reached even if a folder is swapped for a link meanwhile.
 /// Folders and special files are kept.
 fn remove_entry(root: &Path, raw: &[u8]) -> std::result::Result<(), &'static str> {
-    struct Fd(i32);
-    impl Drop for Fd {
-        fn drop(&mut self) {
-            unsafe { libc::close(self.0) };
-        }
-    }
-    let open = |at: Option<&Fd>, name: &CString| -> std::result::Result<Fd, &'static str> {
-        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-        let fd = unsafe {
-            match at {
-                Some(dir) => libc::openat(dir.0, name.as_ptr(), flags),
-                None => libc::open(name.as_ptr(), flags),
-            }
-        };
-        if fd >= 0 {
-            return Ok(Fd(fd));
-        }
-        Err(match std::io::Error::last_os_error().raw_os_error() {
-            Some(libc::ENOENT) => "missing",
-            // macOS reports a link opened with O_DIRECTORY as ENOTDIR: look.
-            Some(libc::ELOOP | libc::ENOTDIR) => {
-                let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-                let at = at.map_or(libc::AT_FDCWD, |dir| dir.0);
-                let linked = unsafe {
-                    libc::fstatat(at, name.as_ptr(), &mut stat, libc::AT_SYMLINK_NOFOLLOW)
-                } == 0
-                    && stat.st_mode & libc::S_IFMT == libc::S_IFLNK;
-                if linked {
-                    "parent_link"
-                } else {
-                    "parent_not_folder"
-                }
-            }
-            _ => "unreadable",
-        })
-    };
+    use crate::files::open_folder_at;
+    use std::os::unix::io::AsRawFd;
     let cstring = |bytes: &[u8]| CString::new(bytes.to_vec()).map_err(|_| "path_invalid");
-    let mut dir = open(None, &cstring(root.as_os_str().as_bytes())?)?;
+    let mut dir = open_folder_at(None, &cstring(root.as_os_str().as_bytes())?)?;
     let parts: Vec<&[u8]> = raw.split(|b| *b == b'/').collect();
     let (last, parents) = parts.split_last().ok_or("path_invalid")?;
     for part in parents {
-        dir = open(Some(&dir), &cstring(part)?)?;
+        dir = open_folder_at(Some(&dir), &cstring(part)?)?;
     }
     let name = cstring(last)?;
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstatat(dir.0, name.as_ptr(), &mut stat, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+    if unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            &mut stat,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    } != 0
+    {
         return Err(
             if std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT) {
                 "missing"
@@ -730,7 +704,7 @@ fn remove_entry(root: &Path, raw: &[u8]) -> std::result::Result<(), &'static str
         _ => return Err("not_a_file"),
     }
     // Without AT_REMOVEDIR, unlinkat refuses a folder that replaced the file.
-    if unsafe { libc::unlinkat(dir.0, name.as_ptr(), 0) } != 0 {
+    if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
         return Err("unremovable");
     }
     Ok(())

@@ -41,6 +41,8 @@ const CLASSIFY_DEADLINE: Duration = Duration::from_secs(2);
 /// A refused query of at most this many paths is asked again path by path (each
 /// alone costs about 30 ms of Git, well inside [`CLASSIFY_DEADLINE`]).
 const MAX_SPLIT: usize = 16;
+/// Saves announced at once (ED0's OwnWrite); the oldest gives way.
+const MAX_OWN_WRITES: usize = 64;
 
 /// The vocabulary: `edit` (`write`, with a file), `observer_state` and `observer_gap`.
 pub fn valid(kind: &str, value: &str) -> bool {
@@ -116,9 +118,44 @@ pub struct Watcher {
     pressure: Arc<AtomicBool>,
     initial: VecDeque<Metadata>,
     next_poll: Instant,
+    /// The user's own saves (ED0): file id and until when its first edit is
+    /// theirs, not the agent's.
+    own_writes: VecDeque<(String, Instant)>,
 }
 
 impl Watcher {
+    /// ED0: the user saves `file_id` now. Its first edit seen before `until`
+    /// is dropped, so the save is never counted as the agent's write. An edit
+    /// reaches `poll` at least one window (250 ms) after the write, so an
+    /// announcement sent just before the write is always here first.
+    pub fn expect_own_write(&mut self, file_id: String, until: Instant) {
+        let now = Instant::now();
+        self.own_writes.retain(|(_, at)| *at > now);
+        if self.own_writes.len() >= MAX_OWN_WRITES {
+            self.own_writes.pop_front();
+        }
+        self.own_writes.push_back((file_id, until));
+    }
+
+    /// Whether `event` is an announced save's edit (and forgets the
+    /// announcement once it is).
+    fn own_write(&mut self, event: &Metadata) -> bool {
+        if self.own_writes.is_empty() || event.kind != "edit" {
+            return false;
+        }
+        let now = Instant::now();
+        self.own_writes.retain(|(_, at)| *at > now);
+        let Some(file) = &event.file_id else {
+            return false;
+        };
+        match self.own_writes.iter().position(|(id, _)| id == file) {
+            Some(index) => {
+                self.own_writes.remove(index);
+                true
+            }
+            None => false,
+        }
+    }
     /// Watches `workspace` (a canonical, non-symlink directory: the session's ISO
     /// worktree) whose common Git directory is `common`. An error means no
     /// observation; the caller reports it unavailable.
@@ -176,6 +213,7 @@ impl Watcher {
             pressure,
             initial: [metadata("observer_state", "available", None)].into(),
             next_poll: Instant::now(),
+            own_writes: VecDeque::new(),
         }
     }
 
@@ -194,7 +232,9 @@ impl Watcher {
             if let Some(event) = self.initial.pop_front() {
                 out.push(event);
             } else if let Ok(event) = self.events.try_recv() {
-                out.push(event);
+                if !self.own_write(&event) {
+                    out.push(event);
+                }
             } else {
                 break;
             }
@@ -244,6 +284,10 @@ fn observe(shared: &Shared, root: &Path, result: notify::Result<Event>) {
             };
             let raw = relative.as_os_str().as_bytes();
             if raw.is_empty() || raw == b".git" || raw.starts_with(b".git/") {
+                continue;
+            }
+            // A save's temporary file (ED0): never an edit of its own.
+            if file_name(raw).starts_with(crate::file_write::TEMP_PREFIX) {
                 continue;
             }
             if under_ignored(&state.ignored_dirs, raw) || below_any(&state.nested_dirs, raw) {
@@ -830,6 +874,37 @@ mod tests {
         let started = Instant::now();
         drop(watcher);
         assert!(started.elapsed() < Duration::from_millis(100));
+    }
+
+    #[test]
+    fn an_announced_save_is_not_an_edit_once_and_temporary_files_never_are() {
+        let (_dir, root) = repository();
+        std::fs::write(root.join(".noon-write-0123"), "x").unwrap();
+        let mut watcher = Watcher::detached(&root, &root.join(".git"));
+        let shared = Arc::clone(&watcher.shared);
+        let readme =
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"README.md");
+        watcher.expect_own_write(readme.clone(), Instant::now() + Duration::from_secs(5));
+        // An expired announcement is forgotten.
+        watcher.expect_own_write("eA==".into(), Instant::now());
+        observe(
+            &shared,
+            &root,
+            event(write(), &root, &["README.md", ".noon-write-0123"]),
+        );
+        std::thread::sleep(Duration::from_millis(600));
+        let first: Vec<Metadata> = collect(&mut watcher, 1, |_| false);
+        assert!(edits(&first).is_empty(), "{first:?}");
+        assert!(watcher.own_writes.is_empty());
+        // The next write is counted again.
+        observe(&shared, &root, event(write(), &root, &["README.md"]));
+        let again = collect(&mut watcher, 5, |e| !edits(e).is_empty());
+        assert_eq!(edits(&again), ["README.md"]);
+        // Bounded.
+        for index in 0..100 {
+            watcher.expect_own_write(format!("{index}"), Instant::now() + Duration::from_secs(5));
+        }
+        assert_eq!(watcher.own_writes.len(), MAX_OWN_WRITES);
     }
 
     #[test]

@@ -224,6 +224,24 @@ finish if the runtime exits, and leaves a marker in the data folder so the
 next runtime reports the outcome. Status (`project.repository.status`) is a
 bounded read on the inspection lane.
 
+`files.write` (ED0) is the user's own save of a text file, and the first
+thing Noon writes in the user's files. `files.read` gives each exact reply a
+SHA-256 `digest` and a `stamp`; a save carries the digest it started from
+(empty to create) and is refused, changing nothing, unless the file on disk
+still hashes to it. It runs on a worker thread of its own (one per file, at
+most 16, 20 s), checked first on the control loop: not while the task's
+agent works, a merge or workspace operation runs, or a pull or switch updates
+a project's checkout. The worker walks the parents from the root without
+following links (never creating a folder or crossing a volume), checks every
+name byte for byte (APFS ignores case), writes a `.noon-write-*` temporary
+file beside the original, flushes it, checks the open original again, and
+exchanges the two names atomically; the old file is removed only when it is
+exactly the one checked, else everything is swapped back. Just before the
+exchange, the task's supervisor is told the save is the user's
+(`Control::OwnWrite`), so its workspace watcher drops that edit and the map
+never credits it to the agent. Requests up to 4 MiB (`frames_v2`) carry the
+2 MiB content as base64; only the app's connection reads such frames.
+
 ## The systems map
 
 `project.architecture.refresh` runs `atlas-runtime analyze`, a separate

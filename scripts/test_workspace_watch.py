@@ -2,6 +2,7 @@
 """AM4: writes to a running task's workspace become `workspace_watch` edits for
 every integration: real runtime, real PTY sessions, real files."""
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,38 @@ class WorkspaceWatchTests(unittest.TestCase):
         time.sleep(1)
         burst = [e for e in self.edits(session, before) if e['file_id'] == file_id('src/app.js')]
         self.assertIn(len(burst), (1, 2), burst)
+
+    def save(self, session, path, data, previous):
+        """The user's own save through Noon (ED0)."""
+        reply = self.client.call('files.write', dict(
+            root={'session': session['id']}, id=file_id(path), base64=base64.b64encode(data).decode(),
+            expected_digest=hashlib.sha256(previous).hexdigest()), timeout=30)
+        self.assertEqual(reply['result'], 'written', reply)
+        return reply
+
+    def test_a_save_through_noon_is_not_an_edit(self):
+        session = self.start_shell()
+        workspace = Path(session['workspace'])
+        before = self.mark(session)
+        self.save(session, 'README.md', b'saved by the user\n', b'fixture\n')
+        (workspace/'control.txt').write_text('control\n')
+        self.wait_event(session, 'workspace_watch', 'edit', 'write', 'control.txt', after=before)
+        time.sleep(1)
+        files = {e['file_id'] for e in self.edits(session, before)}
+        self.assertEqual(files, {file_id('control.txt')}, 'neither the save nor its temporary file')
+        self.assertEqual((workspace/'README.md').read_text(), 'saved by the user\n')
+
+    def test_a_write_after_the_save_window_is_an_edit_again(self):
+        session = self.start_shell()
+        workspace = Path(session['workspace'])
+        before = self.mark(session)
+        self.save(session, 'README.md', b'saved by the user\n', b'fixture\n')
+        # The window is 2 s from the save.
+        time.sleep(2.5)
+        self.assertEqual(self.edits(session, before), [])
+        (workspace/'README.md').write_text('then the agent\n')
+        edit = self.wait_event(session, 'workspace_watch', 'edit', 'write', 'README.md', after=before)
+        self.assertEqual(edit['file_id'], file_id('README.md'))
 
     def test_ignored_symlinked_nested_internal_outside_and_deleted_paths_are_never_edits(self):
         session = self.start_shell()

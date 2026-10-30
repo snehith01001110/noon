@@ -20,10 +20,22 @@ const MERGED_OUTPUT: usize = 32 * 1024;
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Control {
-    Input { data: String },
-    Resize { rows: u16, cols: u16 },
+    Input {
+        data: String,
+    },
+    Resize {
+        rows: u16,
+        cols: u16,
+    },
     Interrupt,
     Stop,
+    /// ED0: the user saves this file (`path`: the id, base64 of its raw path
+    /// in the workspace) now; its first edit before `until` (ms since the
+    /// epoch) is the user's, not the agent's.
+    OwnWrite {
+        path: String,
+        until: i64,
+    },
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -591,6 +603,15 @@ fn run_owned() -> Result<()> {
                 Control::Stop if stopping.is_none() => {
                     owned.signal(libc::SIGTERM);
                     stopping = Some(Instant::now());
+                }
+                Control::OwnWrite { path, until } => {
+                    if let Some(watcher) = &mut workspace_watch {
+                        let left = (until - crate::protocol::now()).clamp(0, 60_000);
+                        watcher.expect_own_write(
+                            path,
+                            Instant::now() + Duration::from_millis(left as u64),
+                        );
+                    }
                 }
                 _ => {}
             }

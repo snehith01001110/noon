@@ -1,6 +1,7 @@
 //! FV1: read-only browsing of a task's workspace or a project's checkout
 //! (`files.list`, `files.read`). Never writes, never follows a link, never
-//! opens anything but a regular file, never reads inside `.git`.
+//! opens anything but a regular file, never reads inside `.git`. Writing is
+//! `file_write` (ED0); `files.read` gives it the digest and stamp it checks.
 use crate::{
     database::Session,
     review::{self, GitReader},
@@ -9,15 +10,100 @@ use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::{OsStr, OsString},
+    ffi::{CStr, OsStr, OsString},
     fs::{File, Metadata, OpenOptions},
     io::{self, Read},
-    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
+        io::FromRawFd,
+    },
     path::{Component, Path, PathBuf},
     time::{Duration, Instant},
 };
+
+/// What a file was when read (ED0): its identity, size, times and mode, as
+/// `files.read` and `files.write` report them. A write compares content by
+/// digest; the stamp is for the app to notice a change cheaply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct FileStamp {
+    pub dev: u64,
+    pub ino: u64,
+    pub size: u64,
+    pub mtime: (i64, i64),
+    pub ctime: (i64, i64),
+    pub mode: u32,
+}
+impl FileStamp {
+    pub(crate) fn of(m: &Metadata) -> Self {
+        Self {
+            dev: m.dev(),
+            ino: m.ino(),
+            size: m.len(),
+            mtime: (m.mtime(), m.mtime_nsec()),
+            ctime: (m.ctime(), m.ctime_nsec()),
+            mode: m.mode(),
+        }
+    }
+    pub(crate) fn of_stat(st: &libc::stat) -> Self {
+        Self {
+            dev: st.st_dev as u64,
+            ino: st.st_ino,
+            size: st.st_size as u64,
+            mtime: (st.st_mtime, st.st_mtime_nsec),
+            ctime: (st.st_ctime, st.st_ctime_nsec),
+            mode: u32::from(st.st_mode),
+        }
+    }
+}
+
+/// Lowercase hex SHA-256 of `bytes`: the digest `files.read` reports and
+/// `files.write` compares.
+pub(crate) fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Opens folder `name` inside `at` (or the absolute path `name` when `at` is
+/// None) with `O_DIRECTORY | O_NOFOLLOW`, so a link is never followed even if
+/// a folder is swapped for one meanwhile. The error names why: `missing`,
+/// `parent_link`, `parent_not_folder` or `unreadable`.
+pub(crate) fn open_folder_at(at: Option<&File>, name: &CStr) -> Result<File, &'static str> {
+    use std::os::unix::io::AsRawFd;
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let fd = unsafe {
+        match at {
+            Some(dir) => libc::openat(dir.as_raw_fd(), name.as_ptr(), flags),
+            None => libc::open(name.as_ptr(), flags),
+        }
+    };
+    if fd >= 0 {
+        return Ok(unsafe { File::from_raw_fd(fd) });
+    }
+    Err(match io::Error::last_os_error().raw_os_error() {
+        Some(libc::ENOENT) => "missing",
+        // macOS reports a link opened with O_DIRECTORY as ENOTDIR: look.
+        Some(libc::ELOOP | libc::ENOTDIR) => {
+            let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+            let at = at.map_or(libc::AT_FDCWD, |dir| dir.as_raw_fd());
+            let linked =
+                unsafe { libc::fstatat(at, name.as_ptr(), &mut stat, libc::AT_SYMLINK_NOFOLLOW) }
+                    == 0
+                    && stat.st_mode & libc::S_IFMT == libc::S_IFLNK;
+            if linked {
+                "parent_link"
+            } else {
+                "parent_not_folder"
+            }
+        }
+        _ => "unreadable",
+    })
+}
 
 /// The most entries one `files.list` reply holds, and its default.
 pub const LIST_LIMIT: usize = 2000;
@@ -137,7 +223,7 @@ pub enum Root {
 impl Root {
     /// A reader for the root's repository, verified to be its own top level and
     /// to share the registered common directory.
-    fn reader(&self, deadline: Instant) -> Result<GitReader> {
+    pub(crate) fn reader(&self, deadline: Instant) -> Result<GitReader> {
         let (path, common) = match self {
             Root::Session {
                 session, common, ..
@@ -771,6 +857,8 @@ fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {
         "lossy": false,
         "observed_at": crate::protocol::now(),
     });
+    reply["digest"] = Value::Null;
+    reply["stamp"] = json!(FileStamp::of(&metadata));
     let file_type = metadata.file_type();
     if file_type.is_symlink() {
         let target = std::fs::read_link(&path).map_err(|e| not_found(e.into()))?;
@@ -797,6 +885,7 @@ fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {
     }
     let size = opened.len();
     reply["size"] = json!(size);
+    reply["stamp"] = json!(FileStamp::of(&opened));
     if is_image(raw) {
         if size > IMAGE_LIMIT as u64 {
             reply["kind"] = json!("too_large");
@@ -809,6 +898,7 @@ fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {
             return Ok(reply);
         }
         reply["kind"] = json!("image");
+        reply["digest"] = json!(digest(&bytes));
         reply["base64"] = json!(STANDARD.encode(&bytes));
         return Ok(reply);
     }
@@ -820,6 +910,8 @@ fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {
         return Ok(reply);
     }
     let mut truncated = bytes.len() > TEXT_LIMIT;
+    // The digest of every byte the file held; only for an exact reply.
+    let whole = (!truncated).then(|| digest(&bytes));
     if truncated {
         cut_text(&mut bytes, TEXT_LIMIT);
     }
@@ -829,6 +921,11 @@ fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {
     };
     truncated |= fit_json(&mut text, REPLY_BUDGET);
     reply["kind"] = json!("text");
+    // Content that isn't exactly the file's bytes (cut, or with invalid UTF-8
+    // replaced) has no digest, so it can never be saved back over the file.
+    if !truncated && !lossy {
+        reply["digest"] = json!(whole);
+    }
     reply["truncated"] = json!(truncated);
     reply["lossy"] = json!(lossy);
     reply["line_count"] = json!(line_count(&text));

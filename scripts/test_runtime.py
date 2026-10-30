@@ -775,9 +775,45 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual((Path(second['workspace'])/'identity').read_text(),'second')
         self.assertFalse((self.repo/'identity').exists())
     def test_oversized_frame_disconnects_without_allocating_unbounded_input(self):
-        self.client.process.stdin.write(b'x'*65537+b'\n');self.client.process.stdin.flush()
+        # The app's connection reads frames of up to 4 MiB (frames_v2, ED0).
+        self.client.process.stdin.write(b'x'*(4*1024*1024+1)+b'\n');self.client.process.stdin.flush()
         self.client.process.wait(timeout=6)
         self.assertEqual(self.client.process.returncode,0)
+    def test_a_one_mib_request_is_accepted_with_frames_v2(self):
+        self.assertIn('frames_v2',self.client.call('hello')['capabilities'])
+        content=b'line of text\n'*(800*1024//13)
+        params=dict(root={'project':self.project},id=base64.b64encode(b'README.md').decode(),
+                    base64=base64.b64encode(content).decode(),expected_digest=hashlib.sha256(b'fixture\n').hexdigest())
+        self.assertGreater(len(json.dumps(params)),1024*1024)
+        reply=self.client.call('files.write',params,timeout=30)
+        self.assertEqual(reply['result'],'written',reply)
+        self.assertEqual((self.repo/'README.md').read_bytes(),content)
+        # A frame over 64 KiB that isn't JSON is answered, not a disconnect.
+        self.client.process.stdin.write(b'x'*(70*1024)+b'\n');self.client.process.stdin.flush()
+        self.assertIn('invalid request',self.client.messages.get(timeout=12)['error']['message'])
+        self.assertIn('frames_v2',self.client.call('hello')['capabilities'])
+    def test_a_five_mib_request_ends_the_connection_with_no_effect(self):
+        before=(self.repo/'README.md').stat()
+        content=b'y'*(3*1024*1024+800*1024)
+        params=dict(root={'project':self.project},id=base64.b64encode(b'README.md').decode(),
+                    base64=base64.b64encode(content).decode(),expected_digest=hashlib.sha256(b'fixture\n').hexdigest())
+        frame=json.dumps(dict(version=1,id='big',method='files.write',params=params)).encode()+b'\n'
+        self.assertGreater(len(frame),5*1024*1024)
+        try:
+            self.client.process.stdin.write(frame);self.client.process.stdin.flush()
+        except BrokenPipeError:
+            pass
+        self.client.process.wait(timeout=6)
+        self.assertEqual(self.client.process.returncode,0)
+        self.assertIsNone(self.client.messages.get(timeout=6),'no reply to the oversized request')
+        after=(self.repo/'README.md').stat()
+        self.assertEqual((self.repo/'README.md').read_bytes(),b'fixture\n')
+        self.assertEqual((before.st_ino,before.st_mtime_ns,before.st_ctime_ns),(after.st_ino,after.st_mtime_ns,after.st_ctime_ns))
+        self.assertEqual(list(self.repo.glob('.noon-write-*')),[])
+        # The data is intact for the next connection.
+        self.client.close()
+        self.client=Client(self.directory)
+        self.assertEqual(len(self.client.call('snapshot')['projects']),1)
     def test_legacy_import_is_atomic(self):
         legacy={'projects':[{'id':str(uuid.uuid4()),'name':'bad','path':str(self.root/'missing')}],'drafts':[]}
         self.client.call('legacy.import',legacy,error=True)

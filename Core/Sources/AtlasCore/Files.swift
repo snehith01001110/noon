@@ -134,6 +134,43 @@ public struct FileListing: Decodable, Equatable, Sendable {
     }
 }
 
+/// What a file was when read or written (ED0): its identity, size, times and
+/// mode (`stamp` of `files.read` and `files.write`). Two equal stamps mean the
+/// file is very likely unchanged; the digest decides.
+public struct FileStamp: Codable, Equatable, Hashable, Sendable {
+    public let dev: UInt64
+    public let ino: UInt64
+    public let size: UInt64
+    /// Seconds and nanoseconds since the epoch.
+    public let mtime: [Int64]
+    public let ctime: [Int64]
+    public let mode: UInt32
+
+    public init(dev: UInt64, ino: UInt64, size: UInt64, mtime: [Int64], ctime: [Int64], mode: UInt32) {
+        self.dev = dev; self.ino = ino; self.size = size; self.mtime = mtime; self.ctime = ctime; self.mode = mode
+    }
+    enum CodingKeys: String, CodingKey { case dev, ino, size, mtime, ctime, mode }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dev = try c.decode(UInt64.self, forKey: .dev)
+        ino = try c.decode(UInt64.self, forKey: .ino)
+        size = try c.decode(UInt64.self, forKey: .size)
+        mtime = try c.decode([Int64].self, forKey: .mtime)
+        ctime = try c.decode([Int64].self, forKey: .ctime)
+        mode = try c.decode(UInt32.self, forKey: .mode)
+        guard mtime.count == 2, ctime.count == 2 else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "A time is [seconds, nanoseconds]"))
+        }
+    }
+}
+
+/// The digests of `files.read` and `files.write`: lowercase SHA-256 hex.
+public enum FileDigest {
+    public static func isValid(_ text: String) -> Bool {
+        text.utf8.count == 64 && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+}
+
 /// One file (`files.read`). Text carries `content`, an image `base64`, a link its
 /// `target`; other kinds carry none.
 public struct FileContent: Decodable, Equatable, Sendable {
@@ -154,15 +191,23 @@ public struct FileContent: Decodable, Equatable, Sendable {
     public let lineCount: Int?
     public let base64: String?
     public let target: String?
+    /// SHA-256 of the file's bytes (ED0), only when `content` (or `base64`) is
+    /// exactly the whole file: nil when truncated, lossy, another kind, or from
+    /// an older runtime. A save sends it as `expected_digest`.
+    public let digest: String?
+    /// The file (or link, folder) when read (ED0); nil from an older runtime.
+    public let stamp: FileStamp?
 
     enum CodingKeys: String, CodingKey {
-        case id, path, size, kind, truncated, lossy, content, base64, target
+        case id, path, size, kind, truncated, lossy, content, base64, target, digest, stamp
         case observedAt = "observed_at", lineCount = "line_count"
     }
     public init(id: String, path: String, size: Int64?, kind: Kind, truncated: Bool = false, lossy: Bool = false,
-                observedAt: Int64 = 0, content: String? = nil, lineCount: Int? = nil, base64: String? = nil, target: String? = nil) {
+                observedAt: Int64 = 0, content: String? = nil, lineCount: Int? = nil, base64: String? = nil, target: String? = nil,
+                digest: String? = nil, stamp: FileStamp? = nil) {
         self.id = id; self.path = path; self.size = size; self.kind = kind; self.truncated = truncated; self.lossy = lossy
         self.observedAt = observedAt; self.content = content; self.lineCount = lineCount; self.base64 = base64; self.target = target
+        self.digest = digest; self.stamp = stamp
     }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -177,12 +222,15 @@ public struct FileContent: Decodable, Equatable, Sendable {
         lineCount = try c.decodeIfPresent(Int.self, forKey: .lineCount)
         base64 = try c.decodeIfPresent(String.self, forKey: .base64)
         target = try c.decodeIfPresent(String.self, forKey: .target)
+        // A digest that isn't one is no digest: a save can't use it.
+        digest = try c.decodeIfPresent(String.self, forKey: .digest).flatMap { FileDigest.isValid($0) ? $0 : nil }
+        stamp = try? c.decodeIfPresent(FileStamp.self, forKey: .stamp)
     }
-    /// Everything but the observation time: a poll that found nothing new.
+    /// Everything but the observation time and stamp: a poll that found nothing new.
     public func sameContent(as other: FileContent) -> Bool {
         id == other.id && path == other.path && size == other.size && kind == other.kind && truncated == other.truncated
             && lossy == other.lossy && lineCount == other.lineCount && target == other.target
-            && content == other.content && base64 == other.base64
+            && content == other.content && base64 == other.base64 && digest == other.digest
     }
 }
 
@@ -240,6 +288,99 @@ extension RuntimeClient {
     public func findFiles(root: FilesRoot, query: String, limit: Int = 20, timeout: TimeInterval = 15) async throws -> FileFindResult {
         try await request("files.find", params: .object(["root": root.param, "query": .string(query), "limit": .number(Double(limit))]),
                           timeout: timeout).decode(FileFindResult.self)
+    }
+}
+
+/// The reply of `files.write` (ED0, capability `files_write_v1`): `written` with the
+/// new file's digest, stamp and size, or `refused` (nothing changed) with a reason.
+/// A result or reason this app doesn't know reads as `unknown`, never as written; a
+/// `written` reply without a valid digest and stamp is `unknown` too.
+public struct FileWriteResult: Decodable, Equatable, Sendable {
+    public enum Outcome: String, Sendable { case written, refused, unknown }
+    public enum Reason: String, Sendable {
+        case pathInvalid = "path_invalid", agentWorking = "agent_working", merging
+        case repositoryOperating = "repository_operating", workspaceUnavailable = "workspace_unavailable"
+        case readOnly = "read_only", inTheWay = "in_the_way", caseConflict = "case_conflict"
+        case changedOnDisk = "changed_on_disk", unknown
+    }
+    public var outcome: Outcome
+    public var reason: Reason?
+    public var detail: String?
+    /// Written: the new content's digest. Changed on disk: what the file holds now
+    /// (absent when it is gone or can't be hashed); Overwrite resends it.
+    public var digest: String?
+    public var stamp: FileStamp?
+    public var size: Int64?
+    public var observedAt: Int64?
+
+    public var succeeded: Bool { outcome == .written }
+
+    enum CodingKeys: String, CodingKey {
+        case result, reason, detail, digest, stamp, size
+        case observedAt = "observed_at"
+    }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        outcome = Outcome(rawValue: try c.decode(String.self, forKey: .result)) ?? .unknown
+        reason = try c.decodeIfPresent(String.self, forKey: .reason).map { Reason(rawValue: $0) ?? .unknown }
+        detail = try c.decodeIfPresent(String.self, forKey: .detail)
+        digest = try c.decodeIfPresent(String.self, forKey: .digest).flatMap { FileDigest.isValid($0) ? $0 : nil }
+        stamp = try? c.decodeIfPresent(FileStamp.self, forKey: .stamp)
+        size = try c.decodeIfPresent(Int64.self, forKey: .size)
+        observedAt = try c.decodeIfPresent(Int64.self, forKey: .observedAt)
+        switch outcome {
+        case .written:
+            // A save claimed without what was saved is not a save.
+            if digest == nil || stamp == nil || size == nil || reason != nil { outcome = .unknown }
+        case .refused:
+            if reason == nil || reason == .unknown { outcome = .unknown }
+        case .unknown:
+            break
+        }
+    }
+    public init(outcome: Outcome, reason: Reason? = nil, detail: String? = nil, digest: String? = nil,
+                stamp: FileStamp? = nil, size: Int64? = nil, observedAt: Int64? = nil) {
+        self.outcome = outcome; self.reason = reason; self.detail = detail; self.digest = digest
+        self.stamp = stamp; self.size = size; self.observedAt = observedAt
+    }
+}
+
+/// The runtime's limits for saves (ED0).
+public enum FileWriteLimits {
+    /// The most bytes one save holds, and the largest file it replaces.
+    public static let contentBytes = 2 * 1024 * 1024
+    /// The runtime stops a save after 20 s; the app waits a little longer, so a
+    /// reply on its way is never reported as lost.
+    public static let timeout: TimeInterval = 30
+    /// A file created by a save: 0o644, or 0o755 for an executable one.
+    public static let modes: Set<Int> = [0o644, 0o755]
+}
+
+extension RuntimeClient {
+    /// Saves `data` as the file `fileID` of `root` (ED0): `expectedDigest` is the
+    /// digest of the content the user started from (`FileContent.digest`), or nil to
+    /// create a file that must not exist (with `mode`, 0o644 by default). Check
+    /// `supportsFilesWrite()` first. One save per file at a time; a save past its
+    /// local timeout keeps its slot until the runtime answers.
+    public func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int? = nil,
+                          timeout: TimeInterval = FileWriteLimits.timeout) async throws -> FileWriteResult {
+        guard data.count <= FileWriteLimits.contentBytes else {
+            throw RuntimeFailure("Noon saves files up to 2 MiB.", code: "not_sent")
+        }
+        if let expectedDigest, !FileDigest.isValid(expectedDigest) {
+            throw RuntimeFailure("This file can’t be saved: Noon didn’t read it whole.", code: "not_sent")
+        }
+        if let mode {
+            guard expectedDigest == nil, FileWriteLimits.modes.contains(mode) else {
+                throw RuntimeFailure("A mode applies only to a new file, 0o644 or 0o755.", code: "not_sent")
+            }
+        }
+        var params: [String: JSONValue] = [
+            "root": root.param, "id": .string(fileID), "base64": .string(data.base64EncodedString()),
+            "expected_digest": .string(expectedDigest ?? ""),
+        ]
+        if let mode { params["mode"] = .number(Double(mode)) }
+        return try await request("files.write", params: .object(params), timeout: timeout).decode(FileWriteResult.self)
     }
 }
 
