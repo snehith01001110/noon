@@ -588,7 +588,7 @@ worktree in `~/Developer`, one fresh review, then `main`:
   (checklist "Repository pane (GP4)"). Logs `build/GP4/`.
 - **GP5 docs: done** (`c802f59`). NOON_HELP: Browsing files, Committing in
   Changes, Your repository: fetch, pull, push; privacy updated (which
-  operations run hooks; Merge never pushes). ARCHITECTURE "Files and Git".
+  operations run hooks; Merge never pushes). ARCHITECTURE "Files, editing and Git".
   `verify.sh` runs `test_commit_controls.sh` (missing since GP2).
 - **RC11 (0.1.1, build 2), built and passing; notarization waits on the
   user's "go"** (`build/RC11`, from `31f01a9` in a temporary worktree
@@ -686,7 +686,27 @@ worktree with one fresh review:
   corrupt file). For ED1: treat any `files.write` error or local timeout
   as "outcome uncertain, re-read"; a kill can leave one `.noon-write-*`
   file (documented). Logs `build/ED0/`.
-- Next: **ED1** (the editor), then HL0 (document tabs in the center), WB2 (Explorer; Repository with
+- **ED1 done** (`7f83d34`, `1441e86`): editing in document tabs (undo per
+  document, ⌘S / ⌥⌘S, dirty dots, BOM and line endings preserved, an
+  incremental line index, ~2.3 ms per keystroke on 2 MiB), refusals
+  explained, Changed on disk → Reload / Keep Mine / Overwrite, uncertain
+  outcomes re-read and compared by digest, close and quit guards, a
+  removed root's dirty file kept as a read-only "(deleted)" tab, Open in
+  <editor> at the cursor's line. Remove All Data and Workspace Cleanup
+  refuse while Noon holds unsaved changes there. Core 419,
+  `test_file_viewer.sh` 16+, `test_workbench.sh` 14+, session inspector,
+  entity files, commit controls, graph shell, inspection coordinator,
+  layout workspace, repository pane, Debug build (exit 0), end-to-end
+  probe (BOM+CRLF round trip byte-identical); review: three majors (typed
+  text lost when Close → Save or Reload overlapped typing; Remove All
+  Data quit over unsaved files) repaired, confirmed PASS. Follow-ups:
+  Close → Save refused `changed_on_disk` re-asks in a loop until Cancel
+  (nothing lost); ⌃Return types U+2028; a BOM can't be removed in Noon;
+  undo back to saved still shows dirty; typing into another workspace
+  while Remove Project's cleanup runs leaves unsavable text; O(n) line
+  shift per keystroke. Visual check pending (checklist "Editing (ED1)").
+  Logs `build/ED1/`.
+- Next: **HL0** (runtime highlighting), then HL1 (document tabs in the center), WB2 (Explorer; Repository with
   nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
   (colouring), FC1 (file cards in a folder).
 
