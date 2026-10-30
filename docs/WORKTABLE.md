@@ -613,8 +613,22 @@ protocol, nine tickets WB0–WB3, ED0–ED1, HL0–HL1, FC1, checks). The user
 decides every release: none is scheduled; 0.1.1 (RC11) stays built and
 waits for "go"/"publish". Tickets, one at a time, each in a temporary
 worktree with one fresh review:
-- Next: **WB0** (runtime `project.architecture.files` and `files.find`),
-  then WB1 (document tabs in the center), WB2 (Explorer; Repository with
+- **WB0 done** (`92fca07`): `project.architecture.files`
+  (`architecture_files_v1`; an entity's files by the map's ownership rule,
+  regular files only, so a source group lists exactly its `file_count` on
+  both tiers; paged, cursor bound to publication and entity) and
+  `files.find` (`files_find_v1`; subsequence scoring). `count_files`
+  refactored onto `structure::Ownership` (old version kept as a test
+  oracle). Vectors, oracles and the coverage gate unchanged; Rust 421 + 1,
+  test_files 12, architecture protocol 8, worker 9, refresh 8, runtime 70,
+  Core 385, Debug build (exit 0); review PASS (probe: 300 root files, NFD,
+  `|` in names, case twins, gitlinks, FIFOs — every group matched).
+  Notes for WB3: send the first page's `publication_id` with later pages;
+  a source group lists files a full-tier owner holds on the map (say so in
+  the inspector); each page re-lists the checkout (measure lane occupancy
+  on a large repository); `files.find` errors rather than truncates when
+  Git is silent past its deadline. Logs `build/WB0/`.
+- Next: **WB1** (document tabs in the center), then WB2 (document tabs in the center), WB2 (Explorer; Repository with
   nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
   (colouring), FC1 (file cards in a folder).
 
