@@ -296,6 +296,33 @@ private func loneBox(system: SceneRect, route: [GraphPoint]) throws -> (SceneLay
     #expect(try #require(grown2.nodes.first { $0.id == "system" }).frame.y == 150, "right of the box: moved right only")
     #expect(ArchitectureFileGrid.reversals(grown2.edges[0].sections[0]) == 0 && ArchitectureFileGrid.keepsRoutes(belowRight, grown2, growth: growth))
 
+    // The third review's case (ELK taxonomy `config`): a system left of the box that
+    // reaches below the box's bottom; its edge leaves the west port, turns down past the
+    // box's bottom and runs left to it, its label just below that last segment (so
+    // wholly below the old box). The label stays beside its segment instead of moving
+    // down with the box.
+    let westInput = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus, direction: .right), nodes: [
+        SceneNode(id: "box", kind: .group, ports: [ScenePort(id: "box-port", side: .west)]),
+        SceneNode(id: "system", kind: .port, sizeBin: .port),
+    ], edges: [SceneEdge(id: "edge", source: "box", target: "system", sourcePort: "box-port", labelBin: .l80)]).canonicalized()
+    let westLabel = SceneRect(x: 190, y: 109, width: 80, height: 18)
+    let west = SceneGeometry(viewKey: try NativeSceneLayout.layout(westInput).viewKey, width: 420, height: 200, nodes: [
+        SceneNodeFrame(id: "box", frame: SceneRect(x: 300, y: 16, width: 48, height: 80),
+                       ports: [ScenePortFrame(id: "box-port", frame: SceneRect(x: 296, y: 52, width: 8, height: 8))]),
+        SceneNodeFrame(id: "system", frame: SceneRect(x: 16, y: 84, width: 160, height: 40)),
+    ], edges: [SceneEdgeRoute(id: "edge", sections: [[GraphPoint(x: 300, y: 56), GraphPoint(x: 240, y: 56), GraphPoint(x: 240, y: 104),
+                                                      GraphPoint(x: 176, y: 104)]], label: westLabel)])
+    try SceneValidator.validate(west, for: westInput)
+    let grownWest = try #require(ArchitectureFileGrid.grownInPlace(west, input: westInput, group: "box", to: target))
+    try SceneValidator.validate(grownWest, for: westInput)
+    #expect(grownWest.edges[0].sections[0] == west.edges[0].sections[0] && grownWest.edges[0].label == westLabel,
+            "the edge and its label stay where they were: \(String(describing: grownWest.edges[0].label))")
+    #expect(ArchitectureFileGrid.keepsLabels(west, grownWest) && ArchitectureFileGrid.keepsRoutes(west, grownWest, growth: growth))
+    // The backstop: a label moved away from its edge is refused, as is one moved onto another's.
+    var drifted = grownWest
+    drifted.edges[0].label = SceneRect(x: 190, y: 109 + 128, width: 80, height: 18)
+    #expect(!ArchitectureFileGrid.keepsLabels(west, drifted))
+
     // The backstop: the old code's loop down and back is refused.
     var looped = grown
     looped.edges[0].sections[0] = [GraphPoint(x: 64 + dx, y: 56), GraphPoint(x: 80 + dx, y: 56), GraphPoint(x: 80 + dx, y: 324),

@@ -264,7 +264,8 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
         }
         let growth = max(0, target.width - old.width) + max(0, target.height - old.height)
         if let grown = grownInPlace(laidOut.geometry, input: input, group: groupNode, to: target),
-           keepsRoutes(laidOut.geometry, grown, growth: growth), let accepted = accepted(grown) { return (accepted, .grown) }
+           keepsRoutes(laidOut.geometry, grown, growth: growth), keepsLabels(laidOut.geometry, grown),
+           let accepted = accepted(grown) { return (accepted, .grown) }
         if let columns = accepted(columns(input, group: groupNode, viewKey: laidOut.geometry.viewKey, size: target)) { return (columns, .columns) }
         return (laidOut, .engine)
     }
@@ -291,6 +292,49 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
         return (0..<(steps.count - 2)).filter { i in
             steps[i].axis < 2 && steps[i].axis == steps[i + 2].axis && steps[i + 1].axis != steps[i].axis && steps[i].sign != steps[i + 2].sign
         }.count
+    }
+    /// How far a label is from a segment (0 when they touch).
+    static func distance(_ r: SceneRect, _ a: GraphPoint, _ b: GraphPoint) -> Double {
+        func gap(_ x: Double, _ y: Double) -> Double {
+            let dx = max(r.minX - x, 0, x - r.maxX), dy = max(r.minY - y, 0, y - r.maxY)
+            return (dx * dx + dy * dy).squareRoot()
+        }
+        if a.x == b.x || a.y == b.y {
+            // Orthogonal: the gap between two axis-aligned boxes.
+            let dx = max(r.minX - max(a.x, b.x), 0, min(a.x, b.x) - r.maxX), dy = max(r.minY - max(a.y, b.y), 0, min(a.y, b.y) - r.maxY)
+            return (dx * dx + dy * dy).squareRoot()
+        }
+        return (0...64).map { t in gap(a.x + (b.x - a.x) * Double(t) / 64, a.y + (b.y - a.y) * Double(t) / 64) }.min()!
+    }
+    /// How far a label is from its edge's line.
+    static func distance(_ r: SceneRect, _ points: [GraphPoint]) -> Double {
+        zip(points, points.dropFirst()).map { distance(r, $0, $1) }.min() ?? .infinity
+    }
+    /// Every label stays as close to its own edge as it was (4 pt of slack), and none
+    /// newly overlaps another label or is newly crossed by another edge.
+    static func keepsLabels(_ before: SceneGeometry, _ after: SceneGeometry) -> Bool {
+        let old = Dictionary(before.edges.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for route in after.edges {
+            guard let label = route.label else { continue }
+            guard let was = old[route.id], let wasLabel = was.label else { return false }
+            if distance(label, route.sections.flatMap { $0 }) > distance(wasLabel, was.sections.flatMap { $0 }) + 4 { return false }
+        }
+        return labelClashes(after).isSubset(of: labelClashes(before))
+    }
+    /// Pairs of a label and another edge's label it overlaps or another edge crossing it.
+    static func labelClashes(_ geometry: SceneGeometry) -> Set<String> {
+        var clashes = Set<String>()
+        for route in geometry.edges {
+            guard let label = route.label else { continue }
+            let inner = label.insetBy(1)
+            for other in geometry.edges where other.id != route.id {
+                if let theirs = other.label, theirs.intersects(label) { clashes.insert("l|" + min(route.id, other.id) + "|" + max(route.id, other.id)) }
+                for section in other.sections {
+                    for (a, b) in zip(section, section.dropFirst()) where crosses(a, b, inner) { clashes.insert("e|" + route.id + "|" + other.id) }
+                }
+            }
+        }
+        return clashes
     }
     static func length(_ points: [GraphPoint]) -> Double {
         zip(points, points.dropFirst()).reduce(0) { $0 + abs($1.1.x - $1.0.x) + abs($1.1.y - $1.0.y) }
@@ -333,8 +377,9 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
     /// The box's own ports move with the side they're on. Each edge's ends move with the
     /// node or port they attach to, and the bend next to an end moves with it across
     /// their segment, so that segment keeps its direction; any other segment the move
-    /// bent gets an elbow halfway. `fit` rejects the result if an edge turns back, grows
-    /// by more than the box did, or runs where the box now is.
+    /// bent gets an elbow halfway. A label moves with the nearest bend of the segment it
+    /// sits beside. `fit` rejects the result if an edge turns back, grows by more than
+    /// the box did, runs where the box now is, or a label ends up farther from its edge.
     static func grownInPlace(_ original: SceneGeometry, input: SceneLayoutInput, group: String, to target: GraphSize) -> SceneGeometry? {
         guard let index = original.nodes.firstIndex(where: { $0.id == group }) else { return nil }
         let old = original.nodes[index].frame
@@ -402,7 +447,18 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
             }
             points = repaired
             guard points.count <= SceneLayoutLimits.maxPointsPerSection else { return nil }
-            edges.append(SceneEdgeRoute(id: route.id, sections: [points], label: route.label.map { moved($0, shift($0)) }))
+            // A label moves with its own edge: by the shift of the bend (or end) of the
+            // segment it sits beside that is nearest to it, so it stays where it was
+            // beside its line.
+            let label = route.label.map { label -> SceneRect in
+                let segments = Array(zip(section.indices, section.indices.dropFirst()))
+                guard let (i, j) = segments.min(by: { distance(label, section[$0.0], section[$0.1]) < distance(label, section[$1.0], section[$1.1]) })
+                else { return label }
+                let centre = GraphPoint(x: label.x + label.width / 2, y: label.y + label.height / 2)
+                func far(_ p: GraphPoint) -> Double { abs(p.x - centre.x) + abs(p.y - centre.y) }
+                return moved(label, far(section[i]) <= far(section[j]) ? shifts[i] : shifts[j])
+            }
+            edges.append(SceneEdgeRoute(id: route.id, sections: [points], label: label))
         }
         geometry.edges = edges
         geometry.width += dx; geometry.height += dy
