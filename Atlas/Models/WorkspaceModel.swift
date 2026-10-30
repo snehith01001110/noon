@@ -217,6 +217,32 @@ final class WorkspaceModel: ObservableObject {
         guard !path.isEmpty, path.first != UInt8(ascii: "/"), !path.contains(0) else { return }
         revealInExplorer(root: root, fileID: FilesNavigation.fileID(rawPath: path))
     }
+    // Which folders the Explorer has rows of on screen, so only those are read again
+    // (the coordinator; WB2). Rows report as the lazy list makes and drops them; not
+    // published (a scroll redraws nothing). A folder counts while one of its rows or its
+    // own row shows, and for `explorerRecentlyShown` seconds after.
+    private struct ShownFolder { var rows = 0; var seen = Date.distantPast }
+    private var explorerShownFolders: [FilesKey: ShownFolder] = [:]
+    static let explorerRecentlyShown: TimeInterval = 15
+    func explorerRowShown(root: FilesRoot, entryID: String, shown: Bool, now: Date = Date()) {
+        let parent = FilesNavigation.parentDirIDs(of: entryID).last ?? ""
+        for dir in Set([parent, entryID]) {
+            let key = FilesKey(root: root, id: dir)
+            var folder = explorerShownFolders[key] ?? ShownFolder()
+            folder.rows = max(0, folder.rows + (shown ? 1 : -1)); folder.seen = now
+            explorerShownFolders[key] = folder
+        }
+        if explorerShownFolders.count > 4096 {
+            explorerShownFolders = explorerShownFolders.filter { $0.value.rows > 0 || now.timeIntervalSince($0.value.seen) < Self.explorerRecentlyShown }
+        }
+    }
+    /// The folders of a root with rows on screen now or lately.
+    func explorerVisibleFolders(_ root: FilesRoot, now: Date = Date()) -> Set<String> {
+        Set(explorerShownFolders.compactMap { key, folder in
+            key.root == root && (folder.rows > 0 || now.timeIntervalSince(folder.seen) < Self.explorerRecentlyShown) ? key.id : nil
+        })
+    }
+
     /// ⌘3: the selected task's workspace in the Explorer, its section open at the root.
     func revealTaskInExplorer() {
         guard let id = state.selection.sessionID, sessions.contains(where: { $0.id == id }) else { return }
@@ -238,7 +264,9 @@ final class WorkspaceModel: ObservableObject {
         case .session, .none, .declaredRelationship, .entity, .mapEdge, .project: lastSelectedArea = nil
         }
         if hasDetailSelection { panes.revealDetails(); persistPresentation() }
-        panes.reconcile(hasSelection: hasDetailContent)
+        // Clearing the selection under Focus Details restores the panes, as before,
+        // rather than showing the fallback Repository full width.
+        panes.reconcile(hasSelection: hasDetailSelection)
         onPresentationChange?()
     }
     func setInspectorExpanded(_ expanded: Bool) {
@@ -331,7 +359,7 @@ final class WorkspaceModel: ObservableObject {
         onPresentationChange?()
     }
     /// The Explorer's selected row in a root (WB2). Revealing it expands the folders
-    /// above it (saved with the workbench).
+    /// above it, in memory only (`WorkbenchModel.expandParents`).
     func setSelectedPath(_ fileID: String?, root: FilesRoot, reveal: Bool = false) {
         var next = state
         next.setSelectedPath(fileID, root: root)
@@ -347,8 +375,9 @@ final class WorkspaceModel: ObservableObject {
     /// Opens a file in a document tab in the window's center and activates it (WB1).
     /// Every "show this file" link (Changes' View File, the map's hover card and
     /// evidence, the Explorer) comes here. The selection and the inspector's tab stay;
-    /// the Explorer marks the file and expands the folders above it (without switching
-    /// the sidebar's tab). Focus Details gives the center back so the tab shows.
+    /// the Explorer marks the file's row (expanding nothing and leaving the sidebar's
+    /// tab as it is; Reveal in Explorer shows it there). Focus Details gives the center
+    /// back so the tab shows.
     func showFile(sessionID: String, path: [UInt8]) { showFile(root: .session(sessionID), path: path) }
     func showFile(projectID: String, path: [UInt8]) { showFile(root: .project(projectID), path: path) }
     func showFile(root: FilesRoot, path: [UInt8]) {
@@ -356,7 +385,7 @@ final class WorkspaceModel: ObservableObject {
         let fileID = FilesNavigation.fileID(rawPath: path)
         if !panes.mapVisible(hasSelection: hasDetailContent) { panes.restore() }
         workbench.open(.file(root, fileID: fileID))
-        setSelectedPath(fileID, root: root, reveal: true)
+        setSelectedPath(fileID, root: root)
     }
     func setViewport(_ viewport: WorkspaceViewport, scope: CanvasScope) {
         state.viewportByScope[scope] = viewport.normalized
@@ -422,6 +451,7 @@ final class WorkspaceModel: ObservableObject {
         }
         if explorerOverrides.keys.contains(where: { !kept($0) }) { explorerOverrides = explorerOverrides.filter { kept($0.key) } }
         if let revealed = explorerRevealed, !kept(revealed) { explorerRevealed = nil }
+        if explorerShownFolders.keys.contains(where: { !kept($0.root) }) { explorerShownFolders = explorerShownFolders.filter { kept($0.key.root) } }
         var nextPanes = panes
         nextPanes.reconcile(hasSelection: hasDetailContent)
         if nextPanes != panes { panes = nextPanes }

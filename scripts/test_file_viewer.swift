@@ -379,7 +379,8 @@ private func session(_ id: String) throws -> SessionRecord {
         var keys = await loader.stats()
         try check(keys.contains(.fileList(root: .session("s0"), dirID: id("src"), includeIgnored: false)), "an expanded folder wasn't listed")
         try check(!keys.contains { if case .file = $0 { return true }; return false }, "the Explorer read a file")
-        // Folders every 5 s, with the details pane hidden.
+        // Folders with rows on screen every 5 s, with the details pane hidden.
+        workspace.explorerRowShown(root: .session("s0"), entryID: id("src/a.txt"), shown: true)
         workspace.hideDetails()
         await loader.clear()
         let now = Date()
@@ -523,8 +524,11 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
               "the project's listing wasn't kept under its root")
     workspace.showFile(projectID: "p", path: Array("src/a.txt".utf8)); try await idle(coordinator.queue)
     keys = await loader.stats()
-    try check(keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false))
-              && keys.contains(.file(root: .project("p"), fileID: id("src/a.txt"))), "showFile didn't list the folder and read the file")
+    try check(keys.contains(.file(root: .project("p"), fileID: id("src/a.txt")))
+              && !keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false)), "showFile didn't read the file, or listed its folder")
+    workspace.revealInExplorer(root: .project("p"), path: Array("src/a.txt".utf8)); try await idle(coordinator.queue)
+    keys = await loader.stats()
+    try check(keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false)), "Reveal in Explorer didn't list the file's folder")
     workspace.update(projectIDs: [], sessions: sessions); coordinator.update(projectIDs: [], sessions: sessions)
     try check(files.snapshots[.project("p")] == nil && !coordinator.listedFilesRoots.contains(.project("p")),
               "a removed project's Files data stayed")
@@ -533,7 +537,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
 
 /// `showFile` opens the file in a document tab in the center and activates it (WB1),
 /// keeps the selection and the inspector's tab, marks the file in that root's Explorer
-/// section with its folders expanded (WB2, without switching the sidebar's tab), gives
+/// section (WB2: no folders expanded, the sidebar's tab unchanged), gives
 /// the center back from Focus Details, and does nothing for a bad path.
 @MainActor private func showFileLinks() throws {
     let workspace = WorkspaceModel()
@@ -546,14 +550,14 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     try check(workspace.state.selection == .session("s0") && workspace.state.detailTabBySessionID["s0"] == .changes,
               "showFile changed the selection or the inspector's tab")
     try check(workspace.state.selectedPath(.session("s0")) == id("src/deep/a.txt"), "showFile didn't mark the file in the Explorer")
-    try check(workspace.workbench.expandedDirs(.session("s0")).isSuperset(of: [id("src"), id("src/deep")]), "showFile didn't expand its folders")
+    try check(workspace.workbench.expandedDirs(.session("s0")).isEmpty, "showFile expanded folders (only Reveal in Explorer does)")
     try check(workspace.panes.preferences.navigatorTab == .projects, "showFile switched the sidebar's tab")
     workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
     let projectFile = WorkbenchDocument.file(.project("p"), fileID: id("lib/b.swift"))
     try check(workspace.workbench.active == projectFile && workspace.workbench.state.files == [taskFile, projectFile],
               "showFile didn't open the project's file beside the task's")
-    try check(workspace.state.selectedPath(.project("p")) == id("lib/b.swift") && workspace.workbench.expandedDirs(.project("p")) == [id("lib")],
-              "the project's Explorer section doesn't mark the file")
+    try check(workspace.state.selectedPath(.project("p")) == id("lib/b.swift") && workspace.workbench.expandedDirs(.project("p")).isEmpty,
+              "the project's Explorer section doesn't mark the file, or expanded its folders")
     // Again: activates the open tab, opens nothing new.
     workspace.showFile(sessionID: "s0", path: Array("src/deep/a.txt".utf8))
     try check(workspace.workbench.active == taskFile && workspace.workbench.state.files.count == 2, "showFile opened a file twice")
@@ -570,7 +574,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     // A system selected elsewhere (Find, the inspector) brings the map's tab forward.
     workspace.select(.entity(projectID: "p", entityID: "e"))
     try check(workspace.workbench.active == .map && workspace.workbench.state.files.count == 2, "a map selection didn't show the map")
-    print("PASS showFile opens a document tab (selection and inspector tab kept, the Explorer marks it), for tasks and projects")
+    print("PASS showFile opens a document tab (selection and inspector tab kept, the Explorer marks it without expanding), for tasks and projects")
 }
 
 /// A 30,000-line diff's tints are parsed off the main actor, once per diff.

@@ -294,10 +294,8 @@ struct ContentView: View {
                                        expanded: workspace.workbench.expandedDirs(root), selected: workspace.state.selectedPath(root),
                                        statuses: statuses)
         }
-        let reveal = workspace.explorerReveal.flatMap { reveal -> (serial: Int, target: String)? in
-            guard reveal.serial > workspace.handledExplorerReveal else { return nil }
-            let target = reveal.fileID.map { FileTreeView<EmptyView>.rowID(reveal.root, $0) } ?? ExplorerSectionItem.headerID(reveal.root)
-            return (reveal.serial, target)
+        let reveal = workspace.explorerReveal.flatMap { reveal -> (serial: Int, root: FilesRoot, fileID: String?)? in
+            reveal.serial > workspace.handledExplorerReveal ? (reveal.serial, reveal.root, reveal.fileID) : nil
         }
         return ExplorerView(sections: sections, showsIgnored: store.workspaceFiles.showsIgnored, reveal: reveal, actions: ExplorerActions(
             setOpen: { workspace.setExplorerSectionOpen($0, open: $1) },
@@ -310,7 +308,8 @@ struct ContentView: View {
             collapseAll: { workspace.collapseExplorer($0) },
             setShowsIgnored: { store.setShowsIgnoredFiles($0) },
             revealInFinder: { root, entry in if let url = explorerURL(root, entry) { FileActions.reveal(url) } },
-            copyPath: { root, entry in if let url = explorerURL(root, entry) { FileActions.copyPath(url) } }),
+            copyPath: { root, entry in if let url = explorerURL(root, entry) { FileActions.copyPath(url) } },
+            rowShown: { root, id, shown in workspace.explorerRowShown(root: root, entryID: id, shown: shown) }),
             revealHandled: { workspace.handledExplorerReveal = max(workspace.handledExplorerReveal, $0) })
     }
     /// A listed entry's location on disk: its listing's root, else the task's workspace or the project's folder.

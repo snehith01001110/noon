@@ -23,6 +23,8 @@ struct FileTreeView<RowMenu: View>: View {
     let onOpen: (FileEntry) -> Void
     /// A folder's row was clicked: expand or collapse it.
     let onToggle: (FileTreeRow) -> Void
+    /// A row came on screen (true) or left it (false): which folders get read again.
+    var onShown: (String, Bool) -> Void = { _, _ in }
     /// A row's context menu (Open, Reveal in Finder, Copy Path).
     @ViewBuilder let menu: (FileEntry) -> RowMenu
 
@@ -68,6 +70,8 @@ struct FileTreeView<RowMenu: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).id(Self.rowID(root, entry.id))
+        .onAppear { onShown(entry.id, true) }
+        .onDisappear { onShown(entry.id, false) }
         .help(entry.path)
         .contextMenu { menu(entry) }
         .accessibilityLabel(Self.accessibilityLabel(row))

@@ -523,6 +523,13 @@ private func record(_ id: String, project: String = "p", state: String = "runnin
     workspace.revealInExplorer(root: .session("t5"), fileID: target)
     try check(workspace.panes.focusMode == .workspace && workspace.panes.navigatorVisible && workspace.explorerVisible, "reveal didn't show the Explorer")
     try check(workspace.workbench.expandedDirs(.session("t5")).isSuperset(of: [id("lib"), id("lib/deep")]), "reveal didn't expand the parents")
+    try check(workspace.workbench.state.expandedDirs(.session("t5")).isEmpty, "a reveal's folders were saved")
+    // Collapsing a revealed folder collapses it (and what's inside); one the user opens is saved.
+    workspace.setDirectoryExpanded(id("lib"), expanded: false, root: .session("t5"))
+    try check(workspace.workbench.expandedDirs(.session("t5")).isEmpty, "a revealed folder didn't collapse")
+    workspace.revealInExplorer(root: .session("t5"), fileID: target)
+    workspace.setDirectoryExpanded(id("src"), expanded: true, root: .session("t5"))
+    try check(workspace.workbench.state.expandedDirs(.session("t5")) == [id("src")], "a folder the user opened wasn't saved")
     try check(workspace.state.selectedPath(.session("t5")) == target, "reveal didn't select the file")
     try check(workspace.explorerReveal?.root == .session("t5") && workspace.explorerReveal?.fileID == target, "reveal didn't ask to scroll to it")
     try check(workspace.explorerReadRoots.contains(.session("t5")), "the revealed section isn't read")
@@ -608,13 +615,18 @@ private actor ListingLoader: InspectionLoading {
     workspace.setDirectoryExpanded(id("src"), expanded: true, root: .project("p")); try await idle(coordinator.queue)
     keys = await loader.stats()
     try check(keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false)), "an expanded folder wasn't listed")
+    // Listed, it's read again only while its rows are on screen (or were lately).
+    workspace.setDirectoryExpanded(id("lib"), expanded: true, root: .project("p")); try await idle(coordinator.queue)
+    workspace.explorerRowShown(root: .project("p"), entryID: id("src/a.swift"), shown: true)
     await loader.clear()
     let now = Date()
     coordinator.tick(now: now.addingTimeInterval(3)); try await idle(coordinator.queue)
     keys = await loader.stats(); try check(keys.compactMap(listed).isEmpty, "listed again within 5 s")
     coordinator.tick(now: now.addingTimeInterval(5.5)); try await idle(coordinator.queue)
     keys = await loader.stats()
-    try check(keys.filter { listed($0) == .project("p") }.count == 2 && Set(keys.compactMap(listed)).count == 6, "after 5 s: \(keys)")
+    try check(Set(keys.filter { listed($0) == .project("p") }) == [.fileList(root: .project("p"), dirID: "", includeIgnored: false),
+                                                                .fileList(root: .project("p"), dirID: id("src"), includeIgnored: false)]
+              && Set(keys.compactMap(listed)).count == 6, "after 5 s (lib off screen): \(keys)")
     // A covered window, a hidden sidebar or another tab: nothing.
     for hide in [{ presented = false }, { presented = true; workspace.toggleNavigator() }, { workspace.toggleNavigator(); workspace.setNavigatorTab(.agents) }] {
         hide(); await loader.clear()
@@ -710,6 +722,11 @@ private struct ExplorerHost: View {
     workspace.focusDetails()
     try check(workspace.inspectorExpanded && !workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent), "Focus Details on the Repository")
     workspace.restoreWorkspace()
+    // Clearing a selection under Focus Details restores the panes (no full-width Repository).
+    workspace.select(.entity(projectID: "p", entityID: "e")); workspace.focusDetails()
+    workspace.select(.none)
+    try check(workspace.panes.focusMode == .workspace && workspace.detailContent == .repository(projectID: "p"),
+              "clearing the selection under Focus Details kept the details full width")
     // Two projects: the scoped one's, All projects none.
     workspace.update(projectIDs: ["p", "q"], sessions: [])
     try check(workspace.detailContent == nil && !workspace.detailsVisible, "two projects, All projects: \(String(describing: workspace.detailContent))")
@@ -718,6 +735,127 @@ private struct ExplorerHost: View {
     workspace.update(projectIDs: [], sessions: [])
     try check(workspace.detailContent == nil && !workspace.detailsVisible, "no project still shows details")
     print("PASS nothing selected shows the scoped or only project's Repository (Hide Details hides it, a selection reveals as before, Focus Details works); no project or capability: no pane")
+}
+
+
+private actor SlowListingLoader: InspectionLoading {
+    var selectedChanges: [Date] = []
+    var listings = 0
+    func inspect(_ key: InspectionKey) async throws -> JSONValue {
+        switch key {
+        case .changes(let id):
+            try await Task.sleep(for: .milliseconds(40))
+            if id == "t1" { selectedChanges.append(Date()) }
+            return .object(["session_id": .string(id), "base_commit": .string("b"), "head_commit": .string("h"),
+                            "observed_at": .number(Date().timeIntervalSince1970), "files": .array([])])
+        case .fileList(_, let dir, _):
+            try await Task.sleep(for: .milliseconds(150))
+            listings += 1
+            return .object(["root_path": .string("/fixture"), "dir": .string(dir), "truncated": .bool(false),
+                            "observed_at": .number(Date().timeIntervalSince1970), "entries": .array([])])
+        default:
+            try await Task.sleep(for: .milliseconds(20))
+            return .null
+        }
+    }
+    func stats() -> ([Date], Int) { (selectedChanges, listings) }
+}
+
+/// Six sections with 40 expanded folders each, every folder on screen, listings taking
+/// 150 ms on the two-slot lane: the selected task's Changes still refresh about every
+/// 3 s, a forced Changes refresh is always accepted, at most eight Explorer listings
+/// wait, and the queue keeps its headroom (real time, about 11 s).
+@MainActor private func explorerLoad() async throws {
+    let loader = SlowListingLoader(), workspace = WorkspaceModel(), files = FilesModel()
+    let coordinator = InspectionCoordinator(workspace: workspace, reviews: SessionReviewModel(), loader: loader, files: files, filesAvailable: true)
+    workspace.onPresentationChange = { coordinator.syncSelection() }
+    coordinator.isPresented = { true }
+    let sessions = try (1...5).map { try record("t\($0)", created: $0) }
+    workspace.update(projectIDs: ["p"], sessions: sessions); coordinator.update(projectIDs: ["p"], sessions: sessions)
+    workspace.focus(.project("p")); workspace.select(.session("t1")); workspace.setDetailTab(.changes, sessionID: "t1")
+    let roots: [FilesRoot] = [.project("p")] + (1...5).map { .session("t\($0)") }
+    for root in roots {
+        workspace.setExplorerSectionOpen(root, open: true)
+        for folder in 0..<40 {
+            workspace.setDirectoryExpanded(id("dir\(folder)"), expanded: true, root: root)
+            workspace.explorerRowShown(root: root, entryID: id("dir\(folder)/x"), shown: true)
+        }
+    }
+    workspace.setNavigatorTab(.explorer)
+    let isListing: (InspectionKey) -> Bool = { if case .fileList = $0 { return true }; return false }
+    let start = Date()
+    var refused = 0, refreshes = 0, mostListings = 0, mostPending = 0
+    while Date().timeIntervalSince(start) < 11 {
+        coordinator.tick()
+        mostListings = max(mostListings, coordinator.queue.pendingCount(where: isListing))
+        mostPending = max(mostPending, coordinator.queue.pendingCount)
+        if Int(Date().timeIntervalSince(start) * 2) % 5 == 2 {
+            refreshes += 1
+            coordinator.refreshReview(sessionID: "t1")
+            if !coordinator.queue.contains(.changes("t1")) { refused += 1 }
+        }
+        try await Task.sleep(for: .milliseconds(500))
+    }
+    let (done, listings) = await loader.stats()
+    var gaps: [Double] = [], last = start
+    for date in done { gaps.append(date.timeIntervalSince(last)); last = date }
+    gaps.append(Date().timeIntervalSince(last))
+    coordinator.shutdown()
+    print("  Changes \(done.count) in 11 s, longest gap \(String(format: "%.1f", gaps.max() ?? 0)) s, listings \(listings), refreshes \(refreshes) (\(refused) refused), most waiting listings \(mostListings), most pending \(mostPending)")
+    try check(done.count >= 3 && (gaps.max() ?? 99) <= 4.5, "the selected task's Changes: \(done.count) in 11 s, gaps \(gaps)")
+    try check(refreshes > 0 && refused == 0, "\(refused) of \(refreshes) forced Changes refreshes were refused")
+    try check(mostListings <= InspectionCoordinator.explorerPendingLimit, "\(mostListings) Explorer listings waited at once")
+    try check(mostPending <= coordinator.queue.maximumPending - InspectionCoordinator.queueHeadroom, "the queue lost its headroom: \(mostPending)")
+    try check(listings > 40, "the Explorer barely listed: \(listings)")
+    print("PASS 6 sections x 40 folders on a slow lane: Changes still every ~3 s, forced refreshes accepted, at most 8 listings waiting, the queue's headroom kept")
+}
+
+/// ↑ / ↓ through 30 files move the selection and open nothing; Return opens one tab.
+/// A reveal waiting for a file that its listed folder doesn't hold (ignored, cut
+/// short) stops waiting.
+@MainActor private func explorerKeys() throws {
+    let workspace = WorkspaceModel()
+    workspace.update(projectIDs: ["p"], sessions: [])
+    let root = FilesRoot.project("p")
+    let entries = (0..<30).map { FileEntry(id: id("f\($0).txt"), name: "f\($0).txt", path: "f\($0).txt", kind: .file) }
+    var files = FilesSnapshot()
+    files.listings[""] = StoredFileListing(listing: FileListing(rootPath: "/fixture", dir: "", entries: entries), includeIgnored: false, cost: 0)
+    let rows = FileTreeView<EmptyView>.rows(files, expanded: [], filter: "", statuses: .empty).map { FileTreeKeyboard.Row(root: root, row: $0) }
+    let actions = ExplorerActions(
+        setOpen: { workspace.setExplorerSectionOpen($0, open: $1) },
+        setExpanded: { root, dir, expanded in workspace.setDirectoryExpanded(dir, expanded: expanded, root: root) },
+        select: { root, id in workspace.setSelectedPath(id, root: root) },
+        open: { root, entry in workspace.showFile(root: root, path: FilesNavigation.rawPath(fileID: entry.id)!) },
+        refresh: { _ in }, collapseAll: { _ in }, setShowsIgnored: { _ in }, revealInFinder: { _, _ in }, copyPath: { _, _ in })
+    var cursor: (root: FilesRoot, id: String)?
+    for _ in 0..<35 {
+        let action = try FileTreeKeyboard.action(for: .downArrow, rows: rows, cursor: cursor).unwrap("↓ did nothing")
+        cursor = actions.perform(action, toggle: { _, _ in }).cursor ?? cursor
+    }
+    try check(workspace.workbench.state.files.isEmpty && workspace.workbench.active == .map, "↓ opened \(workspace.workbench.state.files.count) tabs")
+    try check(workspace.state.selectedPath(root) == id("f29.txt") && cursor?.id == id("f29.txt"), "↓ didn't move the selection to the last file")
+    let up = try FileTreeKeyboard.action(for: .upArrow, rows: rows, cursor: cursor).unwrap("↑ did nothing")
+    cursor = actions.perform(up, toggle: { _, _ in }).cursor ?? cursor
+    let open = try FileTreeKeyboard.action(for: .return, rows: rows, cursor: cursor).unwrap("Return did nothing")
+    _ = actions.perform(open, toggle: { _, _ in })
+    try check(workspace.workbench.state.files == [.file(root, fileID: id("f28.txt"))] && workspace.workbench.active == .file(root, fileID: id("f28.txt")),
+              "Return didn't open exactly the selected file: \(workspace.workbench.state.files)")
+
+    // A reveal's outcome: listed, still coming, or not coming.
+    func section(_ files: FilesSnapshot, expanded: Set<String> = []) -> ExplorerSectionItem {
+        ExplorerSectionItem(root: root, title: "Project · p", color: nil, help: "", open: true, state: .tree, files: files,
+                            expanded: expanded, selected: nil, statuses: .empty)
+    }
+    try check(ExplorerView.revealOutcome([section(files)], filter: "", root: root, fileID: id("f3.txt")) == .present(FileTreeView<EmptyView>.rowID(root, id("f3.txt"))),
+              "a listed file isn't found")
+    try check(ExplorerView.revealOutcome([section(files)], filter: "", root: root, fileID: id(".env")) == .missing, "an ignored file is still awaited")
+    try check(ExplorerView.revealOutcome([section(files, expanded: [id("src")])], filter: "", root: root, fileID: id("src/a.txt")) == .waiting,
+              "a file whose folder isn't listed yet was given up")
+    try check(ExplorerView.revealOutcome([section(FilesSnapshot())], filter: "", root: root, fileID: id("f3.txt")) == .waiting, "an unlisted root was given up")
+    try check(ExplorerView.revealOutcome([], filter: "", root: root, fileID: nil) == .missing
+              && ExplorerView.revealOutcome([section(files)], filter: "", root: root, fileID: nil) == .present(ExplorerSectionItem.headerID(root)),
+              "a section reveal's outcome")
+    print("PASS ↑/↓ through 30 files open no tab (Return opens one); a reveal stops waiting for a file its folder doesn't list")
 }
 
 @main struct WorkbenchFixture {
@@ -735,6 +873,8 @@ private struct ExplorerHost: View {
             try await explorerPolling()
             try explorerLayout()
             try detailContentRepository()
+            try explorerKeys()
+            try await explorerLoad()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

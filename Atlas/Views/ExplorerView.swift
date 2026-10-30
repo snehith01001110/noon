@@ -49,6 +49,30 @@ struct ExplorerActions {
     var setShowsIgnored: @MainActor (Bool) -> Void
     var revealInFinder: (FilesRoot, FileEntry) -> Void
     var copyPath: (FilesRoot, FileEntry) -> Void
+    /// A row came on screen or left it (`WorkspaceModel.explorerRowShown`).
+    var rowShown: (FilesRoot, String, Bool) -> Void = { _, _, _ in }
+
+    /// What an arrow key or Return does: the arrows only move the cursor and the
+    /// selected row (opening nothing); Return opens a file or toggles a folder (as a
+    /// click). Returns the new cursor, and the row to scroll to.
+    @MainActor
+    func perform(_ action: FileTreeKeyboard.Action, toggle: (FilesRoot, FileTreeRow) -> Void) -> (cursor: (root: FilesRoot, id: String)?, scrollTo: String?) {
+        switch action {
+        case .move(let root, let row):
+            select(root, row.id)
+            return ((root, row.id), FileTreeView<EmptyView>.rowID(root, row.id))
+        case .setExpanded(let root, let id, let expanded):
+            setExpanded(root, id, expanded)
+            return (nil, nil)
+        case .cursor(let root, let id):
+            select(root, id)
+            return ((root, id), FileTreeView<EmptyView>.rowID(root, id))
+        case .activate(let root, let row):
+            if row.entry.isDirectory { toggle(root, row); return ((root, row.id), nil) }
+            open(root, row.entry)
+            return ((root, row.id), nil)
+        }
+    }
 }
 
 /// The Explorer: a filter for loaded files, then the sections in one scroll view, so
@@ -57,15 +81,15 @@ struct ExplorerActions {
 struct ExplorerView: View {
     let sections: [ExplorerSectionItem]
     let showsIgnored: Bool
-    /// A Reveal in Explorer not yet scrolled to: a row's or a header's identity, with a
-    /// serial so the same target scrolls again.
-    let reveal: (serial: Int, target: String)?
+    /// A Reveal in Explorer not yet scrolled to: a file's row (or, without a file, its
+    /// section's header), with a serial so the same target scrolls again.
+    let reveal: (serial: Int, root: FilesRoot, fileID: String?)?
     let actions: ExplorerActions
     /// The reveal was taken (so showing the Explorer again doesn't scroll back to it).
     var revealHandled: (Int) -> Void = { _ in }
     @State private var filter = ""
     @State private var cursor: (root: FilesRoot, id: String)?
-    @State private var pendingScroll: String?
+    @State private var pendingReveal: (root: FilesRoot, fileID: String?)?
     @FocusState private var focused: Bool
 
     /// Every open section's rows, in order: what the arrow keys walk.
@@ -75,10 +99,27 @@ struct ExplorerView: View {
                 .map { FileTreeKeyboard.Row(root: section.root, row: $0) }
         }
     }
-    private var scrollTargets: Set<String> {
-        var ids = Set(sections.map { ExplorerSectionItem.headerID($0.root) })
-        for item in keyboardRows { ids.insert(FileTreeView<EmptyView>.rowID(item.root, item.row.id)) }
-        return ids
+
+    /// Where a reveal stands: its row (or header) is listed; it's still coming (the
+    /// folders above it aren't listed yet); or it won't come (the section isn't shown,
+    /// or the file's folder is listed without it: an ignored file, a listing cut short,
+    /// the filter), so nothing waits for it any more.
+    enum RevealOutcome: Equatable { case waiting, present(String), missing }
+    static func revealOutcome(_ sections: [ExplorerSectionItem], filter: String, root: FilesRoot, fileID: String?) -> RevealOutcome {
+        guard let section = sections.first(where: { $0.root == root }) else { return .missing }
+        guard let fileID else { return .present(ExplorerSectionItem.headerID(root)) }
+        guard section.open, section.state == .tree else { return .missing }
+        let rows = FileTreeView<EmptyView>.rows(section.files, expanded: section.expanded, filter: filter, statuses: section.statuses)
+        if rows.contains(where: { $0.id == fileID }) { return .present(FileTreeView<EmptyView>.rowID(root, fileID)) }
+        let listings = section.files.listings
+        let folders = [""] + FilesNavigation.parentDirIDs(of: fileID)
+        // Every folder above it listed (or failed): it isn't coming.
+        let settled = folders.allSatisfy { listings[$0] != nil || section.files.listingErrors[$0] != nil }
+        return settled ? .missing : .waiting
+    }
+    private var pendingOutcome: RevealOutcome {
+        guard let pendingReveal else { return .waiting }
+        return Self.revealOutcome(sections, filter: filter, root: pendingReveal.root, fileID: pendingReveal.fileID)
     }
 
     var body: some View {
@@ -116,23 +157,25 @@ struct ExplorerView: View {
                 .onChange(of: reveal?.serial, initial: true) { _, _ in
                     guard let reveal else { return }
                     revealHandled(reveal.serial)
-                    pendingScroll = reveal.target
-                    scrollIfPresent(proxy)
+                    pendingReveal = (reveal.root, reveal.fileID)
+                    settleReveal(pendingOutcome, proxy)
                 }
-                // The revealed row appears once its folders are listed.
-                .onChange(of: pendingScroll.map { scrollTargets.contains($0) } ?? false) { _, present in
-                    if present { scrollIfPresent(proxy) }
-                }
+                // The revealed row appears once its folders are listed, or never.
+                .onChange(of: pendingReveal == nil ? .waiting : pendingOutcome) { _, outcome in settleReveal(outcome, proxy) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .clipped()
     }
 
-    private func scrollIfPresent(_ proxy: ScrollViewProxy) {
-        guard let target = pendingScroll, scrollTargets.contains(target) else { return }
-        pendingScroll = nil
-        withAnimation(nil) { proxy.scrollTo(target, anchor: .center) }
+    private func settleReveal(_ outcome: RevealOutcome, _ proxy: ScrollViewProxy) {
+        switch outcome {
+        case .waiting: return
+        case .missing: pendingReveal = nil
+        case .present(let target):
+            pendingReveal = nil
+            withAnimation(nil) { proxy.scrollTo(target, anchor: .center) }
+        }
     }
 
     private func header(_ section: ExplorerSectionItem) -> some View {
@@ -181,7 +224,8 @@ struct ExplorerView: View {
                          statuses: section.statuses, filter: filter,
                          cursor: cursor?.root == section.root && focused ? cursor?.id : nil,
                          onOpen: { entry in cursor = (section.root, entry.id); actions.open(section.root, entry) },
-                         onToggle: { row in toggle(section.root, row) }) { entry in
+                         onToggle: { row in toggle(section.root, row) },
+                         onShown: { id, shown in actions.rowShown(section.root, id, shown) }) { entry in
                 if !entry.isDirectory { Button("Open") { actions.open(section.root, entry) } }
                 Button("Reveal in Finder") { actions.revealInFinder(section.root, entry) }
                 Button("Copy Path") { actions.copyPath(section.root, entry) }
@@ -210,19 +254,9 @@ struct ExplorerView: View {
     private func handleKey(_ key: KeyEquivalent, proxy: ScrollViewProxy) -> Bool {
         let rows = keyboardRows
         guard let action = FileTreeKeyboard.action(for: key, rows: rows, cursor: cursor) else { return false }
-        switch action {
-        case .move(let root, let row):
-            cursor = (root, row.id)
-            if row.entry.isDirectory { actions.select(root, row.id) } else { actions.open(root, row.entry) }
-            proxy.scrollTo(FileTreeView<EmptyView>.rowID(root, row.id))
-        case .setExpanded(let root, let id, let expanded):
-            actions.setExpanded(root, id, expanded)
-        case .cursor(let root, let id):
-            cursor = (root, id); actions.select(root, id)
-            proxy.scrollTo(FileTreeView<EmptyView>.rowID(root, id))
-        case .activate(let root, let row):
-            if row.entry.isDirectory { toggle(root, row) } else { cursor = (root, row.id); actions.open(root, row.entry) }
-        }
+        let result = actions.perform(action, toggle: toggle)
+        if let next = result.cursor { cursor = next }
+        if let target = result.scrollTo { proxy.scrollTo(target) }
         return true
     }
 }

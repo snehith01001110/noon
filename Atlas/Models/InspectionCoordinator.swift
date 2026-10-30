@@ -481,12 +481,17 @@ final class InspectionCoordinator: ObservableObject {
             queue.enqueue(.diff(sessionID: sessionID, fileID: selectedDiff.fileID), projectID: session.projectID, priority: .selected, force: true)
         }
     }
-    /// An Explorer section's Refresh: every shown folder (and Changes' file), now.
+    /// An Explorer section's Refresh: its root and the expanded folders with rows on
+    /// screen (or not listed yet), now, within the Explorer's share of the queue; and
+    /// Changes' file.
     func refreshFiles(root: FilesRoot) {
         guard let selection = filesSelection(root), let projectID = queueProjectID(root) else { return }
-        for dir in selection.dirIDs.sorted() {
-            queue.enqueue(.fileList(root: root, dirID: dir, includeIgnored: selection.includeIgnored),
-                          projectID: projectID, priority: .selected, force: true)
+        if !selection.dirIDs.isEmpty {
+            var room = Self.explorerPendingLimit
+            for dir in explorerFolders(selection, now: Date()).due where room > 0 && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+                if queue.enqueue(.fileList(root: root, dirID: dir, includeIgnored: selection.includeIgnored),
+                                 projectID: projectID, priority: .selected, force: true) { room -= 1 }
+            }
         }
         if let fileID = selection.fileID {
             queue.enqueue(.file(root: root, fileID: fileID), projectID: projectID, priority: .selected, force: true)
@@ -623,18 +628,11 @@ final class InspectionCoordinator: ObservableObject {
            session.state != .preparing {
             schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
-        // The Explorer's open sections while it shows (WB2): each one's folders every
-        // 5 s, root first, so an agent's edits appear by themselves; not gated on the
-        // details pane. Changes' File mode: its file every 3 s while the details show.
-        let explorerShown = presented && workspace.explorerVisible, detailsShown = presented && workspace.detailsVisible
+        // Changes' File mode: its file every 3 s while the details show. (The Explorer's
+        // listings come after the other reads on screen: `scheduleExplorer`.)
+        let detailsShown = presented && workspace.detailsVisible
         for selection in selectedFiles {
             guard let projectID = queueProjectID(selection.root) else { continue }
-            if explorerShown {
-                for dir in selection.dirIDs.sorted() {
-                    schedule(.fileList(root: selection.root, dirID: dir, includeIgnored: selection.includeIgnored),
-                             projectID: projectID, priority: .selected, interval: 5, now: now)
-                }
-            }
             if detailsShown, let fileID = selection.fileID {
                 schedule(.file(root: selection.root, fileID: fileID), projectID: projectID, priority: .selected, interval: 3, now: now)
             }
@@ -656,6 +654,7 @@ final class InspectionCoordinator: ObservableObject {
                 schedule(.repository(id), projectID: id, priority: .background, interval: RepositoryLimits.backgroundStatusInterval, now: now)
             }
         }
+        if presented, workspace.explorerVisible { scheduleExplorer(now: now) }
         if let id = focusedProjectID, projectIDs.contains(id) {
             if graphDemand == nil { schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now) }
             if architectureAvailable, polledArchitecture(id) {
@@ -692,6 +691,72 @@ final class InspectionCoordinator: ObservableObject {
             if queue.pendingCount >= queue.maximumPending { projectCursor = (index + 1) % projectIDs.count; return }
         }
         projectCursor = (projectCursor + 1) % projectIDs.count
+    }
+
+    // MARK: The Explorer's listings (WB2)
+
+    /// At most this many Explorer listings wait in the queue at once.
+    static let explorerPendingLimit = 8
+    /// Queue places the Explorer never takes, so Changes, diffs, the active document,
+    /// Repository statuses and forced refreshes are always accepted.
+    static let queueHeadroom = 16
+    /// The section to start from on the next tick (round robin).
+    private var explorerCursor = 0
+
+    /// One section's folders to list: its root, folders expanded but not listed yet
+    /// (just opened, or Show Ignored changed), and expanded folders with rows on
+    /// screen now or lately (`WorkspaceModel.explorerVisibleFolders`). Expanded folders
+    /// scrolled away aren't read; they're read again when they come back into view.
+    private func explorerFolders(_ selection: FilesSelection, now: Date) -> (due: [String], missing: Set<String>) {
+        let snapshot = files.snapshot(selection.root)
+        let missing = Set(selection.dirIDs.filter {
+            snapshot.listingErrors[$0] == nil && snapshot.listings[$0]?.includeIgnored != selection.includeIgnored
+        })
+        let visible = workspace.explorerVisibleFolders(selection.root, now: now)
+        let shown = selection.dirIDs.filter { $0 != "" && visible.contains($0) && !missing.contains($0) }
+        return ([""] + missing.subtracting([""]).sorted() + shown.sorted(), missing)
+    }
+
+    /// The Explorer's listings while it shows: each section's root, new folders at
+    /// once, and folders on screen every 5 s (slower when many are on screen: 5 s per
+    /// 16), taken round robin across sections, at most `explorerPendingLimit` waiting
+    /// and never into the queue's last `queueHeadroom` places. Refreshes are background
+    /// reads, behind every read the user is looking at; a folder not listed yet is a
+    /// selected one.
+    private func scheduleExplorer(now: Date) {
+        let sections = selectedFiles.filter { !$0.dirIDs.isEmpty }
+        guard !sections.isEmpty else { return }
+        let isListing: (InspectionKey) -> Bool = { if case .fileList = $0 { return true }; return false }
+        var waiting = queue.pendingCount(where: isListing)
+        guard waiting < Self.explorerPendingLimit else { return }
+        var lanes: [[(key: InspectionKey, projectID: String, missing: Bool)]] = []
+        var shownCount = 0
+        for selection in sections {
+            guard let projectID = queueProjectID(selection.root) else { continue }
+            let folders = explorerFolders(selection, now: now)
+            shownCount += folders.due.count - 1 - folders.missing.subtracting([""]).count
+            lanes.append(folders.due.map { dir in
+                (InspectionKey.fileList(root: selection.root, dirID: dir, includeIgnored: selection.includeIgnored), projectID, folders.missing.contains(dir))
+            })
+        }
+        let interval = 5.0 * Double(max(1, (shownCount + 15) / 16))
+        guard !lanes.isEmpty else { return }
+        let start = explorerCursor % lanes.count
+        explorerCursor &+= 1
+        let longest = lanes.map(\.count).max() ?? 0
+        for depth in 0..<longest {
+            for offset in 0..<lanes.count {
+                let lane = lanes[(start + offset) % lanes.count]
+                guard depth < lane.count else { continue }
+                let item = lane[depth]
+                guard waiting < Self.explorerPendingLimit, queue.pendingCount < queue.maximumPending - Self.queueHeadroom else { return }
+                guard !queue.contains(item.key) else { continue }
+                // Roots every 5 s; folders on screen at the interval for their number.
+                let due = item.missing || now.timeIntervalSince(finishedAt[item.key] ?? .distantPast) >= (depth == 0 ? 5 : interval)
+                guard due else { continue }
+                if queue.enqueue(item.key, projectID: item.projectID, priority: item.missing ? .selected : .background) { waiting += 1 }
+            }
+        }
     }
 
     /// While the Changes tab shows a task whose branch is ahead of the project's branch, the

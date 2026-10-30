@@ -164,14 +164,20 @@ base64, links are never followed, `.git` is refused, and replies stay under
 6 MiB serialized. The sidebar's Explorer (WB2) lists the scoped project's
 checkout (with All projects, each project) and the workspace of each running
 task and the selected task (never one Workspace Cleanup removed), one section
-per root (`ExplorerSections`). The coordinator lists the open sections' root
-and expanded folders every 5 s only while the Explorer shows, whatever the
-details pane shows, at most six sections at once (more open ones say so);
-their listings stay cached while it is hidden. The Changes File mode reads
+per root (`ExplorerSections`). While the Explorer shows (whatever the
+details pane shows), the coordinator lists at most six open sections: each
+root every 5 s, a newly expanded folder at once, and expanded folders with
+rows on screen (or shown in the last 15 s; rows report as the lazy list
+makes them) every 5 s per 16 of them; folders scrolled away aren't read
+until they come back. These are background reads (a folder not listed yet is
+a selected one), taken round robin across sections, at most 8 waiting, and
+never into the inspection queue's last 16 places, so Changes, diffs, the
+active document, Repository statuses and forced refreshes keep their turn.
+Listings stay cached while the Explorer is hidden. The Changes File mode reads
 its file only while shown. Status letters come from each task's Changes, so
 listings run no review. The expanded folders are saved per root in
-`workbench-v1.json` (`explorerExpanded`); which sections are open is kept in
-memory. With nothing selected, the details pane shows the scoped (or only)
+`workbench-v1.json` (`explorerExpanded`); folders a Reveal in Explorer opened
+above its file, and which sections are open, are kept in memory only. With nothing selected, the details pane shows the scoped (or only)
 project's Repository (`WorkspaceState.detailContent`); a selection still
 reveals the pane as before.
 

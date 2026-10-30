@@ -70,15 +70,42 @@ final class WorkbenchModel: ObservableObject {
     func activateNext() { apply { $0.activateNext() } }
     func activatePrevious() { apply { $0.activatePrevious() } }
     func move(_ document: WorkbenchDocument, to index: Int) { apply { $0.move(document, to: index) } }
-    // The Explorer's expanded folders (WB2), saved per root with the tabs.
-    func expandedDirs(_ root: FilesRoot) -> Set<String> { state.expandedDirs(root) }
+    // The Explorer's expanded folders (WB2): the ones the user opened, saved per root
+    // with the tabs, and the ones a Reveal in Explorer opened above its file, kept only
+    // in memory (so revealing files doesn't grow the saved state); shown together.
+    @Published private(set) var revealedExpanded: [FilesRoot: Set<String>] = [:]
+    func expandedDirs(_ root: FilesRoot) -> Set<String> { state.expandedDirs(root).union(revealedExpanded[root] ?? []) }
+    /// The user expands (saved) or collapses (both kinds, with what's inside) a folder.
     func setExpanded(_ dirID: String, expanded: Bool, root: FilesRoot) {
+        if !expanded, let revealed = revealedExpanded[root] {
+            let left = WorkbenchState.collapsing(dirID, in: revealed)
+            if left != revealed { revealedExpanded[root] = left.isEmpty ? nil : left; onChange?() }
+        }
         apply { $0.setExpanded(dirID, expanded: expanded, root: root) }
     }
-    func expandParents(of fileID: String, root: FilesRoot) { apply { $0.expandParents(of: fileID, root: root) } }
-    func collapseAll(_ root: FilesRoot) { apply { $0.collapseAll(root) } }
+    /// Reveal in Explorer: the folders above a file, unsaved.
+    func expandParents(of fileID: String, root: FilesRoot) {
+        let shown = expandedDirs(root)
+        let missing = FilesNavigation.parentDirIDs(of: fileID).filter { !shown.contains($0) }
+        guard !missing.isEmpty else { return }
+        var revealed = revealedExpanded[root] ?? []
+        for dir in missing where revealed.count < WorkbenchState.maximumExpandedPerRoot { revealed.insert(dir) }
+        revealedExpanded[root] = revealed
+        onChange?()
+    }
+    func collapseAll(_ root: FilesRoot) {
+        if revealedExpanded[root] != nil { revealedExpanded[root] = nil; onChange?() }
+        apply { $0.collapseAll(root) }
+    }
     /// Drops the documents of tasks and projects that are gone.
     func reconcile(projectIDs: Set<String>, sessionIDs: Set<String>) {
+        let kept: (FilesRoot) -> Bool = {
+            switch $0 {
+            case .session(let id): sessionIDs.contains(id)
+            case .project(let id): projectIDs.contains(id)
+            }
+        }
+        if revealedExpanded.keys.contains(where: { !kept($0) }) { revealedExpanded = revealedExpanded.filter { kept($0.key) } }
         apply { $0.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs) }
     }
 

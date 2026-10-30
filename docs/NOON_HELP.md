@@ -117,7 +117,8 @@ Workspace Cleanup or when you remove a merged task.
   an agent changed carry their `git status` letters, and the lists update
   by themselves while agents work. The filter at the top finds loaded files
   by name; each section's ⋯ menu has Show Ignored Files, Refresh and
-  Collapse All. Open folders come back when you open Noon again.
+  Collapse All. The arrow keys move through the list; Return opens the
+  file. Folders you open come back when you open Noon again.
 - **Reveal in Explorer** shows a file in the Explorer, its folders opened:
   right-click a changed file in Changes or a tab, use the button beside a
   file's path above the file, the icon beside a file in an agent's hover

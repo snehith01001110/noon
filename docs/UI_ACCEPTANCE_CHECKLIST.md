@@ -241,9 +241,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     it, "Task · Agent N" in the agent's color for each running task (closed
     until opened) and for the selected task (open), ended ones only while
     selected; a task whose workspace Workspace Cleanup removed never shows.
-  - Folders open on click and with → / ←; ↑ / ↓ move between rows (across
-    sections) and open files; Return opens or toggles. A file click opens
-    its tab (WB1) and marks the row. Changed files show their `git status`
+  - Folders open on click and with → / ←; ↑ / ↓ move the selection between
+    rows (across sections) without opening anything; Return opens the file
+    or toggles the folder. A file click opens its tab (WB1) and marks the
+    row; View File and other links mark it without opening folders. Changed files show their `git status`
     letters in the Changes colors; the filter narrows the loaded names; each
     section's ⋯ has Show Ignored Files (ignored files dimmed), Refresh and
     Collapse All; right-click a row for Open, Reveal in Finder and Copy
@@ -252,7 +253,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Opening a seventh section says Noon shows up to six at once.
   - 200, 256 and 400 pt sidebars, a 720 pt tall window, many sections:
     nothing overflows the sidebar; the list scrolls; long names truncate.
-  - Quit and reopen: the open folders come back.
+  - Quit and reopen: the folders you opened come back (not the ones a
+    Reveal opened).
+  - With many folders open in several sections, Changes and an open file
+    still update every ~3 seconds; folders scrolled out of view update
+    when they come back.
 - [ ] **Reveal in Explorer (WB2):** right-click a changed file in Changes, a
   document tab, the button above a file, the icon beside a file in the agent
   hover card, and Reveal beside a map system's source: each switches the

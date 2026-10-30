@@ -195,6 +195,7 @@ final class InspectionQueue {
     }
     var inFlightCount: Int { running.count }
     var pendingCount: Int { pending.count }
+    func pendingCount(where predicate: (InspectionKey) -> Bool) -> Int { pending.keys.reduce(0) { $0 + (predicate($1) ? 1 : 0) } }
     func contains(_ key: InspectionKey) -> Bool { running[key] != nil || pending[key] != nil }
     func isPending(_ key: InspectionKey) -> Bool { pending[key] != nil }
     func configure(loader: any InspectionLoading) { self.loader = loader; pump() }

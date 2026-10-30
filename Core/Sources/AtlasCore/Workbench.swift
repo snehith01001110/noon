@@ -148,22 +148,28 @@ public struct WorkbenchState: Equatable, Sendable {
 
     /// Expands or collapses one folder; collapsing a folder collapses what's inside it.
     public mutating func setExpanded(_ dirID: String, expanded: Bool, root: FilesRoot) {
-        guard let raw = FilesNavigation.rawPath(fileID: dirID) else { return }
+        guard FilesNavigation.rawPath(fileID: dirID) != nil else { return }
         var dirs = expandedDirs(root)
         if expanded {
             guard !dirs.contains(dirID), dirs.count < Self.maximumExpandedPerRoot else { return }
             dirs.insert(dirID)
         } else {
-            let prefix = raw + [UInt8(ascii: "/")]
-            dirs = dirs.filter { id in
-                guard id != dirID else { return false }
-                guard let other = FilesNavigation.rawPath(fileID: id) else { return false }
-                return !other.starts(with: prefix)
-            }
+            dirs = Self.collapsing(dirID, in: dirs)
         }
         setExpandedDirs(dirs, root: root)
     }
-    /// Expands the folders above a file (Reveal in Explorer, opening a file).
+    /// The folders left when one is collapsed: it and every folder inside it go.
+    public static func collapsing(_ dirID: String, in dirs: Set<String>) -> Set<String> {
+        guard let raw = FilesNavigation.rawPath(fileID: dirID) else { return dirs }
+        let prefix = raw + [UInt8(ascii: "/")]
+        return dirs.filter { id in
+            guard id != dirID else { return false }
+            guard let other = FilesNavigation.rawPath(fileID: id) else { return false }
+            return !other.starts(with: prefix)
+        }
+    }
+    /// Expands the folders above a file, saved (the app keeps a Reveal's expansions
+    /// apart, unsaved: `WorkbenchModel.expandParents`).
     public mutating func expandParents(of fileID: String, root: FilesRoot) {
         let parents = FilesNavigation.parentDirIDs(of: fileID)
         let dirs = expandedDirs(root)
