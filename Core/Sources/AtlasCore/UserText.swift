@@ -362,6 +362,30 @@ public enum FileWriteText {
     public static let quitDetail = "Noon never saves edits by itself. Discard Changes quits and loses them."
     public static let quitSaveAll = "Save All"
     public static let quitDiscard = "Discard Changes"
+    /// A 21st tab when every open file has unsaved changes.
+    public static let tabLimit = "Noon keeps up to 20 files open, and every open file has unsaved changes. Save or close one, then open this file."
+    /// Remove All Noon Data with unsaved documents (its quit doesn't ask).
+    public static func eraseUnsaved(_ count: Int) -> String {
+        "Save or discard your unsaved files first: \(count == 1 ? "1 open file has" : "\(count) open files have") unsaved changes."
+    }
+    /// Workspace Cleanup keeps a workspace holding files with unsaved changes in Noon.
+    public static func cleanupUnsaved(_ names: [String]) -> String {
+        let shown = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
+        return "Kept: Noon has unsaved changes to \(shown) in this workspace. Save or close \(names.count == 1 ? "it" : "them") first, then check again."
+    }
+    /// A save that found another version taking the name while it saved: both kept.
+    public static func keptOtherVersion(_ name: String?) -> String {
+        "The file changed on disk while saving. Your text has the file’s name; the other version is kept beside it"
+            + (name.map { " as \($0)" } ?? "") + ". Compare them and delete the one you don’t need."
+    }
+    /// The name of the kept other version in the runtime's message, if it names one.
+    public static func keptVersionName(in message: String) -> String? {
+        guard let start = message.range(of: ".noon-write-") else { return nil }
+        let stops = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ":,;)\"'"))
+        var end = start.upperBound
+        while end < message.endIndex, message[end].unicodeScalars.allSatisfy({ !stops.contains($0) }) { end = message.index(after: end) }
+        return String(message[start.lowerBound..<end])
+    }
 }
 
 /// A map system's files in its inspector (WB3, `project.architecture.files`).

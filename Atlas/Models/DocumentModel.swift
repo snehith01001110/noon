@@ -74,7 +74,10 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     /// Keeps what the input method composed so far as typed text.
     func commitMarkedText() {
         for manager in storage.layoutManagers {
-            if let view = manager.firstTextView, view.hasMarkedText() { view.unmarkText() }
+            guard let view = manager.firstTextView, view.hasMarkedText() else { continue }
+            view.unmarkText()
+            // The input method forgets its composition too, so it can't type it again.
+            view.inputContext?.discardMarkedText()
         }
     }
 
@@ -119,6 +122,9 @@ final class DocumentModel: ObservableObject {
     /// Keep Mine hid the poll's banner (the next save asks again).
     @Published private(set) var conflictHidden = false
     @Published private(set) var saveState: SaveState = .idle
+    /// Something the user should know beyond the save's outcome (another version kept
+    /// beside the file), until dismissed.
+    @Published private(set) var notice: String?
     /// Its task or project was removed while it had unsaved text (ED1): kept, read-only.
     @Published private(set) var detached = false
     @Published private(set) var writesAvailable = false
@@ -271,8 +277,14 @@ final class DocumentModel: ObservableObject {
             saveState = .failed(failure.code == "busy" ? FileWriteText.busy : failure.message)
             return false
         } catch {
-            // A timeout or a lost connection: the save may have landed.
-            return await verify(using: io)
+            // A timeout or a lost connection: the save may have landed. A save that
+            // found another version taking the name kept both: say where.
+            let message = error.localizedDescription
+            let landed = await verify(using: io)
+            if message.contains(".noon-write-") {
+                notice = FileWriteText.keptOtherVersion(FileWriteText.keptVersionName(in: message))
+            }
+            return landed
         }
         switch result.outcome {
         case .written where result.digest == digest:
@@ -335,9 +347,16 @@ final class DocumentModel: ObservableObject {
     func reload(using io: (any DocumentFileIO)?) async -> Bool {
         guard let io, !isBusy, !detached else { return false }
         buffer?.commitMarkedText()
+        let edits = buffer?.changeCount
         do {
             let read = try await io.readFile(root: key.root, fileID: key.id)
             guard read.id == key.id else { throw RuntimeFailure("File read returned a different file.") }
+            // Typed (or saving) while the read was on its way: that text is never
+            // replaced; the file as read stays a choice (Changed on disk).
+            if buffer?.changeCount != edits || isBusy || detached {
+                if read.digest != diskDigest { conflict = DiskConflict(digest: read.digest, fromSave: false); conflictHidden = false }
+                return false
+            }
             load(read)
             return true
         } catch {
@@ -349,4 +368,5 @@ final class DocumentModel: ObservableObject {
     /// Keep Mine: hides a poll's Changed on disk; saving later asks again.
     func keepMine() { if conflict != nil { conflictHidden = true } }
     func dismissFailure() { if case .failed = saveState { saveState = .idle } }
+    func dismissNotice() { notice = nil }
 }

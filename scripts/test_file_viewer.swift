@@ -713,7 +713,7 @@ private extension Optional {
 /// A file on a fake runtime: `files.write` checks the expected digest like the runtime
 /// (or refuses, or loses its reply), `files.read` returns what the "disk" holds.
 private actor FakeFileIO: DocumentFileIO {
-    enum Mode: Sendable { case write, refuse(FileWriteResult.Reason, String?), lose(landed: Bool), notSent, busy }
+    enum Mode: Sendable { case write, refuse(FileWriteResult.Reason, String?), lose(landed: Bool), notSent, busy, keptOther }
     private(set) var disk: Data
     private(set) var mode: Mode = .write
     private(set) var sent: [(base64: String, expected: String?)] = []
@@ -721,6 +721,8 @@ private actor FakeFileIO: DocumentFileIO {
     private var clock: Int64 = 100
     init(_ disk: Data) { self.disk = disk }
     func setMode(_ mode: Mode) { self.mode = mode }
+    private var readDelay: Duration?
+    func setReadDelay(_ delay: Duration?) { readDelay = delay }
     func setDisk(_ data: Data) { disk = data; clock += 1 }
     func now() -> Int64 { clock }
     func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?,
@@ -729,6 +731,10 @@ private actor FakeFileIO: DocumentFileIO {
         switch self.mode {
         case .notSent: throw RuntimeFailure("This file is still being saved. Wait for it to finish.", code: "not_sent")
         case .busy: throw RuntimeFailure("busy", code: "busy")
+        case .keptOther:
+            // ED0: another file took the name in the last instant; the swap back failed.
+            disk = data
+            throw RuntimeFailure("The file changed while saving; your version took its name and the other version is kept in the same folder as .noon-write-7f3a9c: Resource busy")
         case .refuse(let reason, let detail):
             return FileWriteResult(outcome: .refused, reason: reason, detail: detail,
                                    digest: reason == .changedOnDisk ? TextFileFormat.digest(disk) : nil)
@@ -747,7 +753,9 @@ private actor FakeFileIO: DocumentFileIO {
     }
     func readFile(root: FilesRoot, fileID: String) async throws -> FileContent {
         reads += 1; clock += 1
-        return fileRead(disk, path: "a.txt", observedAt: clock)
+        let observed = clock, data = disk
+        if let readDelay { try await Task.sleep(for: readDelay) }
+        return fileRead(data, path: "a.txt", observedAt: observed)
     }
     private func stamp(_ data: Data) -> FileStamp {
         FileStamp(dev: 1, ino: 2, size: UInt64(data.count), mtime: [clock, 0], ctime: [clock, 0], mode: 0o644)
@@ -981,6 +989,26 @@ private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -
     editor.update()
     try check(editor.text == "reloaded\n" && !model.isDirty && editor.scroll.textView.undoManager?.canUndo == false, "Reload didn't replace the text")
 
+    // Reload whose read is on its way while the user types: the typed text stays, the
+    // file as read becomes Changed on disk (never a replacement).
+    editor.type("k", at: 0)
+    await io.setDisk(Data("from disk\n".utf8))
+    await io.setReadDelay(.milliseconds(150))
+    let reloading = Task { await model.reload(using: io) }
+    try await Task.sleep(for: .milliseconds(30))
+    editor.type("typed meanwhile ", at: 0)
+    let reloadedOver = await reloading.value
+    await io.setReadDelay(nil)
+    editor.update()
+    try check(!reloadedOver && editor.text.hasPrefix("typed meanwhile k") && model.isDirty
+              && model.conflict?.digest == TextFileFormat.digest(Data("from disk\n".utf8)),
+              "Reload replaced text typed while its read was on its way: \(editor.text.prefix(30).debugDescription)")
+    try check(editor.scroll.textView.undoManager?.canUndo == true, "the kept text lost its undo")
+    // Reload as asked (nothing typed meanwhile) then goes ahead.
+    let reloadedNow = await model.reload(using: io)
+    editor.update()
+    try check(reloadedNow && editor.text == "from disk\n" && !model.isDirty, "a plain Reload didn't load")
+
     // Refusals: a sentence, the text kept and dirty, nothing read back.
     let readsAtRefusals = await io.reads
     for (reason, sentence) in [(FileWriteResult.Reason.agentWorking, "The agent is working; wait until it stops, or stop the task."),
@@ -1036,6 +1064,15 @@ private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -
     let finalDisk = await io.disk
     try check(after && !model.isDirty && model.conflict == nil && finalDisk == model.format.bytes(of: editor.text),
               "an earlier save that landed late showed as changed on disk: \(model.saveState) \(String(describing: model.conflict))")
+    // Another version took the name while saving (ED0 kept both): saved, and the
+    // user is told where the other version is.
+    editor.type("v", at: 0)
+    await io.setMode(.keptOther)
+    let keptSaved = await model.save(using: io)
+    try check(keptSaved && !model.isDirty && model.notice == FileWriteText.keptOtherVersion(".noon-write-7f3a9c"),
+              "the kept other version wasn't reported: \(String(describing: model.notice))")
+    model.dismissNotice()
+    await io.setMode(.write)
     // Typing while a save runs keeps the document dirty after it.
     editor.type("t", at: 0)
     let saving = Task { await model.save(using: io) }

@@ -868,6 +868,8 @@ private actor DiskFixture: InspectionLoading, DocumentFileIO {
     var refuse: FileWriteResult.Reason?
     private(set) var writes: [String] = []
     private var clock: Int64 = 1000
+    private var writeDelay: Duration?
+    func setWriteDelay(_ delay: Duration?) { writeDelay = delay }
     func put(_ path: String, _ text: String) { files[id(path)] = Data(text.utf8); clock += 1 }
     func setRefusal(_ reason: FileWriteResult.Reason?) { refuse = reason }
     func text(_ path: String) -> String? { files[id(path)].map { String(decoding: $0, as: UTF8.self) } }
@@ -897,6 +899,7 @@ private actor DiskFixture: InspectionLoading, DocumentFileIO {
     func writeFile(root: FilesRoot, fileID: String, data: Data, expectedDigest: String?, mode: Int?,
                    timeout: TimeInterval) async throws -> FileWriteResult {
         clock += 1
+        if let writeDelay { try await Task.sleep(for: writeDelay) }
         if let refuse { return FileWriteResult(outcome: .refused, reason: refuse) }
         let current = files[fileID].map(TextFileFormat.digest)
         guard current == expectedDigest else { return FileWriteResult(outcome: .refused, reason: .changedOnDisk, digest: current) }
@@ -961,6 +964,26 @@ private actor DiskFixture: InspectionLoading, DocumentFileIO {
     try check(workbench.pendingClose == nil && !workbench.state.contains(.file(a.root, fileID: a.id)) && workbench.existingDocument(a) == nil,
               "a clean tab asked, or its model stayed")
 
+    // Close → Save while the user types during the write: the tab stays (asked again),
+    // nothing typed is lost.
+    workspace.showFile(sessionID: "s0", path: Array("a.txt".utf8)); try await idle(coordinator.queue)
+    let reopened = workbench.document(a)
+    reopened.buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "1 ")
+    workbench.close(.file(a.root, fileID: a.id))
+    await disk.setWriteDelay(.milliseconds(200))
+    let closing = Task { await workbench.resolveClose(.save) }
+    while reopened.saveState != .saving { await Task.yield() }
+    reopened.buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "2 ")
+    await closing.value
+    await disk.setWriteDelay(nil)
+    let firstPart = await disk.text("a.txt")
+    try check(workbench.state.contains(.file(a.root, fileID: a.id)) && reopened.isDirty && reopened.buffer?.string == "2 1 my alpha\n"
+              && firstPart == "1 my alpha\n" && workbench.pendingClose == a,
+              "Close → Save closed a tab with text typed during the save")
+    await workbench.resolveClose(.save)
+    let whole = await disk.text("a.txt")
+    try check(!workbench.state.contains(.file(a.root, fileID: a.id)) && whole == "2 1 my alpha\n", "the second Save didn't close the tab")
+
     // Don't Save drops the text; nothing is written.
     workspace.showFile(sessionID: "s0", path: Array("b.txt".utf8)); try await idle(coordinator.queue)
     let b = FilesKey(root: .session("s0"), id: id("b.txt"))
@@ -988,6 +1011,15 @@ private actor DiskFixture: InspectionLoading, DocumentFileIO {
     let bText = await disk.text("b.txt"), cText = await disk.text("c.txt")
     try check(savedAll && workbench.dirtyDocuments.isEmpty && bText == "B beta\n" && cText == "C gamma\n", "Save All didn't save both")
 
+    // Workspace Cleanup and Remove All Noon Data wait for unsaved files.
+    workbench.document(b).buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "u ")
+    try check(workbench.cleanupRefusal(sessionID: "s0") == FileWriteText.cleanupUnsaved(["b.txt"]) && workbench.cleanupRefusal(sessionID: "s1") == nil,
+              "cleanup didn't keep the workspace with unsaved files: \(String(describing: workbench.cleanupRefusal(sessionID: "s0")))")
+    try check(workbench.eraseRefusal == FileWriteText.eraseUnsaved(1), "Remove All Noon Data didn't wait for unsaved files")
+    workbench.document(b).buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 2), with: "")
+    _ = await workbench.saveAll()
+    try check(workbench.cleanupRefusal(sessionID: "s0") == nil && workbench.eraseRefusal == nil, "saved files still block cleanup")
+
     // A removed task keeps a dirty document as a deleted, read-only tab; clean ones go.
     workbench.document(b).buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "keep ")
     workspace.showFile(sessionID: "s0", path: Array("a.txt".utf8)); try await idle(coordinator.queue)
@@ -1009,7 +1041,10 @@ private actor DiskFixture: InspectionLoading, DocumentFileIO {
     let dirtyKey = FilesKey(root: .project("p"), id: id("c.txt"))
     workbench.activate(.file(dirtyKey.root, fileID: dirtyKey.id))
     workbench.document(dirtyKey).buffer?.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "x")
+    var notices: [String] = []
+    workbench.onNotice = { notices.append($0) }
     for index in 0..<WorkbenchState.maximumFiles { workbench.open(.file(.project("p"), fileID: id("f\(index).txt"))) }
+    try check(notices.isEmpty, "opening within the limit gave a notice")
     try check(workbench.state.contains(.file(dirtyKey.root, fileID: dirtyKey.id)) && workbench.state.files.count == WorkbenchState.maximumFiles,
               "the tab limit closed a dirty document")
     // (f0, the least recent clean one, made room for f19.)
@@ -1017,6 +1052,18 @@ private actor DiskFixture: InspectionLoading, DocumentFileIO {
     workbench.closeOthers(.file(.project("p"), fileID: id("f19.txt")))
     try check(workbench.state.files == [.file(dirtyKey.root, fileID: dirtyKey.id), .file(.project("p"), fileID: id("f19.txt"))],
               "Close Others closed a dirty tab: \(workbench.state.files.count)")
+    // Twenty files all with unsaved changes: a 21st says why it doesn't open.
+    for index in 0..<19 {
+        await disk.put("g\(index).txt", "g\n")
+        workspace.showFile(projectID: "p", path: Array("g\(index).txt".utf8)); try await idle(coordinator.queue)
+        workbench.document(FilesKey(root: .project("p"), id: id("g\(index).txt"))).buffer?.storage
+            .replaceCharacters(in: NSRange(location: 0, length: 0), with: "d")
+    }
+    try check(workbench.dirtyDocuments.count == WorkbenchState.maximumFiles && workbench.state.files.count == WorkbenchState.maximumFiles,
+              "the fixture didn't fill 20 dirty tabs: \(workbench.dirtyDocuments.count)")
+    workbench.open(.file(.project("p"), fileID: id("h.txt")))
+    try check(notices == [FileWriteText.tabLimit] && !workbench.state.contains(.file(.project("p"), fileID: id("h.txt"))),
+              "a 21st file with every tab dirty failed silently: \(notices)")
     // Without a runtime that saves, nothing can be saved, and the text stays.
     workbench.disconnectFiles()
     try check(!workbench.canSaveAll && workbench.document(dirtyKey).isDirty && workbench.document(dirtyKey).canEdit,

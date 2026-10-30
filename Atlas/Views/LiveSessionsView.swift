@@ -130,6 +130,9 @@ final class WorkspaceCleanupModel: ObservableObject {
     @Published private(set) var canFinish = false
     private var generation = UUID()
     private var loading: Task<Void, Never>?
+    /// Why a task's workspace must be kept although it could be cleaned: Noon holds
+    /// unsaved text for files in it (ED1). Set by the window.
+    var refusal: (String) -> String? = { _ in nil }
 
     /// Whether any workspace is still being checked.
     var checking: Bool { items.contains { $0.state == .checking } }
@@ -174,6 +177,7 @@ final class WorkspaceCleanupModel: ObservableObject {
 
     /// Checks one workspace, against `target` or the branch Atlas finds.
     func check(_ id: String, target: String?, client: RuntimeClient) async {
+        if let reason = refusal(id) { set(id, .attention(reason)); return }
         set(id, .checking)
         do {
             let status = try await retrying { try await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)])) }
@@ -219,6 +223,7 @@ final class WorkspaceCleanupModel: ObservableObject {
         var freed: UInt64 = 0, cleaned = 0
         for (index, item) in pending.enumerated() {
             progress = "Cleaning up \(index + 1) of \(pending.count)…"
+            if let reason = refusal(item.id) { set(item.id, .attention(reason)); continue }
             let request: JSONValue
             switch item.state {
             case .ready(let preview):
@@ -353,6 +358,8 @@ struct WorkspaceCleanupView: View {
         .interactiveDismissDisabled(model.working)
         .onAppear {
             selectedID = store.workspaceCleanupSelection; store.workspaceCleanupSelection = nil
+            let workbench = store.workspace.workbench
+            model.refusal = { [weak workbench] in workbench?.cleanupRefusal(sessionID: $0) }
             model.load(sessions: store.liveSessions, client: store.client)
         }
         .onDisappear { model.stop() }
@@ -701,6 +708,9 @@ struct RemoveAtlasDataView: View {
                 Toggle("Editors and terminals using Noon’s workspaces are closed", isOn: $editorsClosed).disabled(erasing)
             }
             if let progress = model.progress { ProgressView(progress).controlSize(.small) }
+            if let unsaved = store.workspace.workbench.eraseRefusal {
+                Text(unsaved).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+            }
             if let problem { Text(problem).foregroundStyle(AtlasTheme.danger).textSelection(.enabled) }
             HStack {
                 if !blocking.isEmpty {
@@ -709,7 +719,8 @@ struct RemoveAtlasDataView: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(erasing)
                 Button("Remove All Data and Quit…", role: .destructive) { pendingErase = model.cleanable }
-                    .disabled(checking || erasing || !blocking.isEmpty || !editorsClosed || store.client == nil)
+                    .disabled(checking || erasing || !blocking.isEmpty || !editorsClosed || store.client == nil
+                              || store.workspace.workbench.eraseRefusal != nil)
             }
         }
         .padding(20).frame(width: 620)
@@ -728,6 +739,8 @@ struct RemoveAtlasDataView: View {
 
     private func refresh() {
         pending = nil
+        let workbench = store.workspace.workbench
+        model.refusal = { [weak workbench] in workbench?.cleanupRefusal(sessionID: $0) }
         model.load(sessions: store.liveSessions, client: store.client)
         guard let client = store.client else { return }
         Task {
@@ -756,6 +769,8 @@ struct RemoveAtlasDataView: View {
 
     private func erase(_ selected: [WorkspaceCleanupItem]) async {
         guard let client = store.client else { return }
+        // Its quit doesn't ask about unsaved files (ED1): checked before anything is removed.
+        if let unsaved = store.workspace.workbench.eraseRefusal { problem = unsaved; return }
         erasing = true; problem = nil
         await model.cleanAll(selected, client: client)
         do {

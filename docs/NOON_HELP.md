@@ -199,7 +199,11 @@ Workspace Cleanup or when you remove a merged task.
   and shows why), Discard Changes quits without saving, Cancel keeps Noon
   open. If a task or project is removed while one of its files has unsaved
   changes, the tab stays, marked (deleted) and read-only, so you can copy
-  your text before closing it.
+  your text before closing it. Workspace Cleanup keeps a task's workspace
+  while Noon has unsaved changes to its files, and Remove All Noon Data
+  waits until you save or discard them. If another program replaced the
+  file at the very moment you saved, your text keeps the file's name and
+  Noon tells you where the other version was kept beside it.
 
 ## Reviewing and merging
 

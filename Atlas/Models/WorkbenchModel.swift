@@ -131,7 +131,13 @@ final class WorkbenchModel: ObservableObject {
         switch choice {
         case .cancel: return
         case .discard: closeNow(document)
-        case .save: if await save(key) { closeNow(document) }
+        case .save:
+            await save(key)
+            // Closed only when nothing is left unsaved: text typed while it saved
+            // asks again; a refused save stays open with its reason.
+            guard let model = models[key] else { return }
+            if !model.isDirty { closeNow(document) }
+            else if model.saveState == .idle, state.contains(document) { activate(document); pendingClose = key }
         }
     }
     /// Closes without asking (Don't Save, or a clean document); the text is dropped.
@@ -177,11 +183,30 @@ final class WorkbenchModel: ObservableObject {
     func open(_ document: WorkbenchDocument, activate: Bool = true) {
         // At the limit, a document with unsaved text is never the one closed.
         let dirty = dirtyDocuments
-        apply { $0.open(document, activate: activate, isDirty: { document in
+        var opened = true
+        apply { opened = $0.open(document, activate: activate, isDirty: { document in
             guard case .file(let root, let id) = document else { return false }
             return dirty.contains(FilesKey(root: root, id: id))
         }) }
+        if !opened { onNotice?(FileWriteText.tabLimit) }
     }
+    /// A sentence for the user (the app shows it as an error alert).
+    var onNotice: ((String) -> Void)?
+
+    /// The names of a root's files with unsaved changes.
+    func unsavedFileNames(_ root: FilesRoot) -> [String] {
+        dirtyDocuments.filter { $0.root == root }.compactMap { key in
+            WorkbenchDocument.file(key.root, fileID: key.id).displayPath.map { $0.split(separator: "/").last.map(String.init) ?? $0 }
+        }.sorted()
+    }
+    /// Why Workspace Cleanup must keep a task's workspace: Noon holds unsaved text
+    /// for files in it (deleting the folder would leave nothing to save to).
+    func cleanupRefusal(sessionID: String) -> String? {
+        let names = unsavedFileNames(.session(sessionID))
+        return names.isEmpty ? nil : FileWriteText.cleanupUnsaved(names)
+    }
+    /// Why Remove All Noon Data must wait: its quit doesn't ask about unsaved files.
+    var eraseRefusal: String? { dirtyDocuments.isEmpty ? nil : FileWriteText.eraseUnsaved(dirtyDocuments.count) }
     func activate(_ document: WorkbenchDocument) { apply { $0.activate(document) } }
     /// Closes a tab; one with unsaved text asks first (`pendingClose`).
     func close(_ document: WorkbenchDocument) {

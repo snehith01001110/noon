@@ -152,3 +152,12 @@ import Testing
     state.reconcile(projectIDs: ["p"], sessionIDs: [], keeping: [doc("a.txt", .session("gone"))])
     #expect(state.files == [doc("a.txt", .session("gone")), doc("c.txt", .project("p"))])
 }
+
+@Test func keptOtherVersionNamesTheFile() {
+    let message = "The file changed while saving; your version took its name and the other version is kept in the same folder as .noon-write-7f3a9c: Resource busy"
+    #expect(FileWriteText.keptVersionName(in: message) == ".noon-write-7f3a9c")
+    #expect(FileWriteText.keptVersionName(in: "timed out") == nil)
+    #expect(FileWriteText.keptOtherVersion(".noon-write-7f3a9c").contains("as .noon-write-7f3a9c."))
+    #expect(FileWriteText.eraseUnsaved(2).hasPrefix("Save or discard your unsaved files first"))
+    #expect(FileWriteText.cleanupUnsaved(["a", "b", "c", "d", "e"]).contains("a, b, c and 2 more"))
+}

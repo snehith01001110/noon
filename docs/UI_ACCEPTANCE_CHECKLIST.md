@@ -318,6 +318,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     editor opens at line 40.
   - Remove a task while one of its files has unsaved changes: the tab stays
     as "(deleted)", read-only; closing it asks Don't Save / Cancel.
+  - Close → Save, then type before it finishes: the tab stays open and asks
+    again. Reload, then type before the file arrives: your text stays.
+  - With unsaved changes: Workspace Cleanup keeps that task's workspace
+    with a sentence naming the files; Remove All Noon Data says to save or
+    discard them first and its button is disabled.
 - [ ] **Project Repository (FV3, GP4, WB2):** clicking a project's name in
   the navigator focuses the map on it, as before, and shows its Repository
   in the details (name, folder, Reveal in Explorer, Reveal in Finder; no

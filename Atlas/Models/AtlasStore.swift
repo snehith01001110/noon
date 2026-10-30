@@ -238,6 +238,7 @@ final class AtlasStore: ObservableObject {
         workspace.workbench.onSaved = { [weak self] key in
             if let id = key.root.sessionID { self?.inspections.refreshReview(sessionID: id) }
         }
+        workspace.workbench.onNotice = { [weak self] in self?.runtimeError = $0 }
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         workbenchObservation = workspace.workbench.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -921,7 +922,8 @@ final class AtlasStore: ObservableObject {
                     guard status?["kind"].string == "not_requested" else { continue }
                     let preview = await checking.run { try? await client.previewWorkspaceCleanup(sessionID: session.id, targetRef: nil, timeout: 30) }
                     if checking.skipped { unchecked += 1; continue }
-                    if let preview, preview.eligible { ready.append(preview) }
+                    // A workspace holding unsaved text in Noon is kept (ED1).
+                    if let preview, preview.eligible, self.workspace.workbench.cleanupRefusal(sessionID: session.id) == nil { ready.append(preview) }
                 }
                 checking.dismiss()
             }
@@ -1049,7 +1051,8 @@ final class AtlasStore: ObservableObject {
                 preview = await checking.run { try? await client.previewWorkspaceCleanup(sessionID: session.id, targetRef: nil, timeout: 30) }
                 checking.dismiss()
             }
-            let eligible = preview?.eligible == true
+            // A workspace holding unsaved text in Noon is kept (ED1).
+            let eligible = preview?.eligible == true && self.workspace.workbench.cleanupRefusal(sessionID: session.id) == nil
             var deleteWorkspace = false
             if eligible, let preview {
                 let alert = NSAlert()

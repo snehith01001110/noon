@@ -310,6 +310,9 @@ struct DocumentEditorBody: View {
                 }
             }
         }
+        if let message = document.notice {
+            notice(message, icon: "doc.on.doc") { Button("Dismiss") { document.dismissNotice() } }
+        }
         switch document.saveState {
         case .idle: EmptyView()
         case .saving:
