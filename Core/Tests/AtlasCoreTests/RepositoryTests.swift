@@ -287,6 +287,32 @@ private let tracking = RepositoryStatus.Upstream(remote: "origin", branch: "main
     #expect(RepositoryText.running(.switch, branch: "topic") == "Switching to topic…" && RepositoryText.running(.push) == "Pushing…")
 }
 
+@Test func branchesGroupByWhetherTheirTaskIsStillInNoon() {
+    let branches = [RepositoryStatus.Branch(name: "main", current: true),
+                    RepositoryStatus.Branch(name: "topic"),
+                    RepositoryStatus.Branch(name: "atlas/live", taskID: "live"),
+                    RepositoryStatus.Branch(name: "atlas/gone", taskID: "gone"),
+                    RepositoryStatus.Branch(name: "atlas/here", current: true, taskID: "gone")]
+    let groups = RepositoryBranchGroups(branches, liveTasks: ["live"])
+    #expect(groups.own.map(\.name) == ["main", "topic", "atlas/here"])
+    #expect(groups.tasks.map(\.name) == ["atlas/live"])
+    #expect(groups.removed.map(\.name) == ["atlas/gone"])
+}
+
+@Test func theBranchListSaysLess() {
+    #expect(RepositoryText.syncSummary(ahead: 0, behind: 0) == nil)
+    #expect(RepositoryText.syncSummary(ahead: nil, behind: nil) == nil)
+    #expect(RepositoryText.syncSummary(ahead: 2, behind: 0) == "⇡2")
+    #expect(RepositoryText.syncSummary(ahead: 0, behind: 1) == "⇣1")
+    #expect(RepositoryText.syncSummary(ahead: 2, behind: 1) == "⇡2 ⇣1")
+    #expect(RepositoryText.branchLabel("atlas/7dc8c1d9-481d-4ee6-b013-078f6a506b1f") == "atlas/7dc8c1d9")
+    #expect(RepositoryText.branchLabel("atlas/not-a-task") == "atlas/not-a-task")
+    #expect(RepositoryText.branchLabel("map/zoom-drill") == "map/zoom-drill")
+    #expect(RepositoryText.commitPills(["HEAD -> main", "origin/main", "origin/HEAD"]) == ["main", "origin/main"])
+    #expect(RepositoryText.commitPills(["HEAD", "tag: v0.1.0"]) == ["tag: v0.1.0"])
+    #expect(RepositoryText.commitPills(["HEAD -> main", "main"]) == ["main"])
+}
+
 @Test func quittingDuringARepositoryOperationAsksFirst() throws {
     #expect(RepositoryText.quitAlert(writes: [], operations: []) == nil)
     // Without repository operations, GP2's alert as it was.

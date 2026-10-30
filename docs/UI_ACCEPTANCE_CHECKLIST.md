@@ -437,19 +437,26 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   beside it); View → Project Repository (⇧⌘R) and Show Repository in the
   project's context menu open the same.
   - The header shows the branch (or "Detached at <7 letters>"), ⇡ahead
-    ⇣behind with a tooltip, "origin/main · Fetched 3 min ago", the working
-    tree ("2 staged · 1 changed · 4 untracked", amber with tracked
-    changes), and Fetch, Pull…, Push… (Publish… for a branch without an
-    upstream). Each disabled button's tooltip says why (no upstream,
+    ⇣behind in amber only when there's something to push or pull, "origin/main
+    · Fetched 3 min ago", the working tree ("2 staged · 1 changed · 4
+    untracked", amber with tracked changes; on one line when the pane is wide
+    enough), and an equal-width bar of Fetch, Pull…, Push… (Publish… for a
+    branch without an upstream). The one action the status calls for is
+    amber: Pull when only behind, Push when only ahead. Each disabled button's tooltip says why (no upstream,
     detached, uncommitted changes for Pull, nothing to push, another
     operation running).
-  - Below it, scrolling: Branches (current first; a task's `atlas/…` branch
-    shows its agent's dot and name and Show Task, which selects the task;
-    Switch… is disabled with a tooltip for the current branch, a branch
-    checked out in a task's workspace, or while the project has uncommitted
-    changes), History (60 commits: short sha, subject, author, relative
-    time, ref pills; clicking a row copies the full sha and shows
-    "Copied"), Remotes (URLs without passwords).
+  - Below it, scrolling: Branches (the current one first, your other
+    branches, then Tasks: a task's branch shows its agent's dot and name and a
+    short `atlas/7dc8c1d9`). Removed tasks is collapsed with a count; opening
+    it lists their branches, greyed, without Show Task. No buttons show until
+    you point at a row: Show Task selects the task and stays open, and Switch…
+    is disabled with a tooltip for a branch checked out in a task's workspace
+    or while the project has uncommitted changes. A row's context menu has the
+    same actions plus Copy Branch Name and Copy Commit; with keyboard
+    navigation on, Tab shows them too. History (60 commits: subject, then
+    short sha, author, relative time and up to two ref pills, no `origin/HEAD`;
+    clicking a row copies the full sha and shows "Copied"), Remotes (URLs
+    without passwords).
   - Pull… and Push… open a sheet with the exact command (`git push origin
     refs/heads/main:refs/heads/main`, `git fetch --prune origin && git merge
     --ff-only origin/main`, `git push --set-upstream origin <branch>`),
@@ -465,7 +472,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - The result stays under the header until dismissed: "Pulled 3 commits.",
     "Pushed main to origin/main.", "Switched to feature.", or the reason in
     plain words; files it names are listed one per line (the first five,
-    then "Show All N Files…"), with "Show Git Output…". In a 720 pt tall
+    then "Show All N Files…"), with "Output…", beside a one-line result. In a 720 pt tall
     window a long failure scrolls inside its block and the history still
     scrolls below it; at the narrowest inspector width nothing is clipped.
   - The navigator's project row shows "⇡n ⇣m" after the name while the

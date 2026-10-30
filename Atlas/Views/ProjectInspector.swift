@@ -20,6 +20,7 @@ struct ProjectInspector: View {
                 if store.inspections.repositoryAvailable {
                     RepositoryPane(projectID: projectID, model: store.inspections.repository, projectName: project.name,
                                    agent: { task in store.agent(task).map { RepositoryAgentLabel(slot: $0.slot, name: $0.displayName) } },
+                                   taskIsLive: { task in store.liveSessions.contains { $0.id == task && !$0.isArchived } },
                                    showTask: { task in store.workspace.select(.session(task)) },
                                    refresh: { store.inspections.refreshRepository(projectID: projectID) })
                         .id(projectID)

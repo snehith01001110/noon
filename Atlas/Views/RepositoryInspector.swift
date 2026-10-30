@@ -25,6 +25,9 @@ struct RepositoryPane: View {
     @ObservedObject var model: RepositoryModel
     var projectName: String = "this project"
     var agent: (String) -> RepositoryAgentLabel? = { _ in nil }
+    /// Whether a branch's task is still in Noon. A removed task can't be shown: selecting
+    /// it opens the details, and the next snapshot clears them.
+    var taskIsLive: (String) -> Bool = { _ in false }
     var showTask: ((String) -> Void)? = nil
     var refresh: () -> Void = {}
     @State private var confirmation: RepositoryConfirmation?
@@ -46,7 +49,8 @@ struct RepositoryPane: View {
                                         operation: model.operation(projectID), banner: model.banner(projectID), model: model)
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 RepositorySections(status: status, busy: busy, operationsAvailable: model.operationsAvailable,
-                                   agents: agentLabels(status), showTask: showTask,
+                                   agents: agentLabels(status), liveTasks: Set(status.branches.compactMap(\.taskID).filter(taskIsLive)),
+                                   showTask: showTask,
                                    requestSwitch: { switchTarget = $0 })
                     .equatable()
                     // The list keeps room to scroll; a long banner gives way first.
@@ -116,15 +120,25 @@ struct RepositoryHeader: View {
         operation?.state == .running && operation?.cancellable == true
     }
 
+    /// The one action this status asks for, drawn in amber: Pull when only behind, else
+    /// Push when ahead. A branch that's both needs a decision, so neither stands out.
+    static func recommended(_ status: RepositoryStatus, busy: Bool) -> RepositoryConfirmation? {
+        guard let upstream = status.upstream, let ahead = upstream.ahead, let behind = upstream.behind else { return nil }
+        let actions = Self.actions(status, busy: busy)
+        if behind > 0, ahead == 0, actions.pull.enabled { return .pull }
+        if ahead > 0, behind == 0, actions.push.enabled { return .push }
+        return nil
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
                 Image(systemName: status.detached ? "exclamationmark.triangle" : "arrow.triangle.branch")
                     .foregroundStyle(status.detached ? AtlasTheme.amber : AtlasTheme.muted)
                 Text(branchTitle).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                     .help(branchTitle).textSelection(.enabled)
-                if let upstream = status.upstream, let counts = RepositoryText.aheadBehind(ahead: upstream.ahead, behind: upstream.behind) {
-                    Text(counts).font(.system(size: 12, design: .monospaced)).foregroundStyle(AtlasTheme.muted).fixedSize()
+                if let upstream = status.upstream, let counts = RepositoryText.syncSummary(ahead: upstream.ahead, behind: upstream.behind) {
+                    Text(counts).font(.system(size: 12, design: .monospaced)).foregroundStyle(AtlasTheme.accent).fixedSize()
                         .help(RepositoryText.aheadBehindHelp(ahead: upstream.ahead ?? 0, behind: upstream.behind ?? 0))
                 }
                 Spacer(minLength: 4)
@@ -132,29 +146,36 @@ struct RepositoryHeader: View {
                     .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Refresh repository").help("Read the repository again")
             }
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                Text(upstreamLine(now: context.date)).lineLimit(1).truncationMode(.middle).help(upstreamLine(now: context.date))
+                let upstream = upstreamLine(now: context.date)
+                let dirty = RepositoryText.dirtySummary(status.dirty)
+                let tone = status.dirty.trackedChanges > 0 ? AtlasTheme.amber : AtlasTheme.muted
+                // One line when it fits, as most panes are wide enough; two when not.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) { Text(upstream); Text("·"); Text(dirty).foregroundStyle(tone) }.lineLimit(1).fixedSize()
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(upstream).lineLimit(1).truncationMode(.middle).help(upstream)
+                        Text(dirty).foregroundStyle(tone).lineLimit(1)
+                    }
+                }
             }
             .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
-            Text(RepositoryText.dirtySummary(status.dirty)).font(.system(size: 11))
-                .foregroundStyle(status.dirty.trackedChanges > 0 ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(1)
             if let error {
                 Text("Couldn’t refresh: \(AtlasIssue(error).message)").font(.system(size: 11)).foregroundStyle(AtlasTheme.amber)
                     .lineLimit(2).help(error)
             }
             if operationsAvailable {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { fetchButton; pullButton; pushButton; Spacer(minLength: 0); cancelButton }
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) { fetchButton; pullButton; Spacer(minLength: 0) }
-                        HStack(spacing: 8) { pushButton; Spacer(minLength: 0); cancelButton }
+                    HStack(spacing: 6) { fetchButton; pullButton; pushButton; cancelButton }
+                    VStack(spacing: 6) {
+                        HStack(spacing: 6) { fetchButton; pullButton; pushButton }
+                        cancelButton
                     }
                 }
-                .padding(.top, 3)
             } else {
                 Text(RepositoryText.operationsUnavailable).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(2)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12)
     }
 
     private var branchTitle: String {
@@ -175,23 +196,48 @@ struct RepositoryHeader: View {
     private var fetchButton: some View {
         let action = Self.actions(status, busy: busy).fetch
         return Button(action.title, systemImage: "arrow.down.circle", action: fetch)
-            .controlSize(.small).fixedSize().disabled(!action.enabled).help(action.help)
+            .buttonStyle(RepositoryActionButtonStyle()).disabled(!action.enabled).help(action.help)
     }
     private var pullButton: some View {
         let action = Self.actions(status, busy: busy).pull
         return Button(action.title, systemImage: "arrow.down.to.line") { confirm(.pull) }
-            .controlSize(.small).fixedSize().disabled(!action.enabled).help(action.help)
+            .buttonStyle(RepositoryActionButtonStyle(prominent: Self.recommended(status, busy: busy) == .pull))
+            .disabled(!action.enabled).help(action.help)
     }
     private var pushButton: some View {
         let action = Self.actions(status, busy: busy).push
         return Button(action.title, systemImage: "arrow.up.to.line") { confirm(.push) }
-            .controlSize(.small).fixedSize().disabled(!action.enabled).help(action.help)
+            .buttonStyle(RepositoryActionButtonStyle(prominent: Self.recommended(status, busy: busy) == .push))
+            .disabled(!action.enabled).help(action.help)
     }
     @ViewBuilder private var cancelButton: some View {
         if cancellable {
             Button("Cancel", systemImage: "stop.circle", action: cancel)
-                .controlSize(.small).fixedSize().help("Stop Git (Ctrl-C first, so it cleans up)")
+                .buttonStyle(RepositoryActionButtonStyle()).help("Stop Git (Ctrl-C first, so it cleans up)")
         }
+    }
+}
+
+/// Fetch, Pull and Push: equal widths in one bar, amber for the action the status asks for.
+struct RepositoryActionButtonStyle: ButtonStyle {
+    var prominent = false
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .medium)).lineLimit(1)
+            .foregroundStyle(!isEnabled ? AtlasTheme.muted : prominent ? AtlasTheme.onAccent : AtlasTheme.text)
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(fill(pressed: configuration.isPressed), in: RoundedRectangle(cornerRadius: 7))
+            .opacity(isEnabled ? 1 : 0.5)
+            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .onHover { hovering = $0 }
+    }
+    private func fill(pressed: Bool) -> Color {
+        if !isEnabled { return AtlasTheme.raised }
+        if prominent { return pressed ? AtlasTheme.amber.opacity(0.8) : hovering ? AtlasTheme.ember : AtlasTheme.accent }
+        return pressed ? AtlasTheme.panel : hovering ? AtlasTheme.line : AtlasTheme.raised
     }
 }
 
@@ -290,6 +336,7 @@ struct RepositoryBannerView: View, Equatable {
                 Label(banner.headline, systemImage: symbol).foregroundStyle(color)
                     .lineLimit(3).help(banner.headline).textSelection(.enabled)
                 Spacer(minLength: 4)
+                if brief { outputButton }
                 Button { model.dismissBanner(projectID) } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless).controlSize(.small).help("Dismiss").accessibilityLabel("Dismiss")
             }
@@ -300,23 +347,30 @@ struct RepositoryBannerView: View, Equatable {
                 Text(path).font(.system(size: 11, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
                     .lineLimit(1).truncationMode(.middle).help(path)
             }
-            HStack(spacing: 12) {
-                if banner.paths.count > Self.shownPaths {
-                    Button("Show All \(banner.paths.count) Files…") { showsPaths = true }
-                        .buttonStyle(.link).fixedSize()
-                        .popover(isPresented: $showsPaths, arrowEdge: .bottom) { RepositoryPathsPopover(paths: banner.paths) }
-                }
-                if let output = banner.output, !output.isEmpty {
-                    Button("Show Git Output…") { showsOutput = true }
-                        .buttonStyle(.link).fixedSize()
-                        .popover(isPresented: $showsOutput, arrowEdge: .bottom) {
-                            GitOutputPopover(title: "Git output", output: output, truncated: banner.outputTruncated)
-                        }
+            if !brief {
+                HStack(spacing: 12) {
+                    if banner.paths.count > Self.shownPaths {
+                        Button("Show All \(banner.paths.count) Files…") { showsPaths = true }
+                            .buttonStyle(.plain).foregroundStyle(AtlasTheme.link).fixedSize()
+                            .popover(isPresented: $showsPaths, arrowEdge: .bottom) { RepositoryPathsPopover(paths: banner.paths) }
+                    }
+                    outputButton
                 }
             }
         }
         .font(.system(size: 12))
         .accessibilityElement(children: .contain)
+    }
+    /// A headline alone, as after a success: one row, with Output beside it.
+    private var brief: Bool { banner.details.isEmpty && banner.paths.isEmpty }
+    @ViewBuilder private var outputButton: some View {
+        if let output = banner.output, !output.isEmpty {
+            Button("Output…") { showsOutput = true }
+                .buttonStyle(.plain).foregroundStyle(AtlasTheme.link).fixedSize()
+                .popover(isPresented: $showsOutput, arrowEdge: .bottom) {
+                    GitOutputPopover(title: "Git output", output: output, truncated: banner.outputTruncated)
+                }
+        }
     }
     private var symbol: String {
         switch banner.tone {
@@ -368,9 +422,12 @@ struct RepositorySections: View, Equatable {
     let busy: Bool
     let operationsAvailable: Bool
     let agents: [String: RepositoryAgentLabel]
+    let liveTasks: Set<String>
     let showTask: ((String) -> Void)?
     let requestSwitch: (String) -> Void
     @State private var copied: String?
+    /// Removed tasks' branches stay out of the way until asked for.
+    @State private var showsRemoved = false
 
     /// History shows at most this many commits (the runtime reads 60).
     static let historyLimit = 60
@@ -384,19 +441,39 @@ struct RepositorySections: View, Equatable {
             && lhs.status.branchesTruncated == rhs.status.branchesTruncated && lhs.status.commitsTruncated == rhs.status.commitsTruncated
             && lhs.status.remoteBranches == rhs.status.remoteBranches
             && lhs.busy == rhs.busy && lhs.operationsAvailable == rhs.operationsAvailable && lhs.agents == rhs.agents
+            && lhs.liveTasks == rhs.liveTasks
     }
 
     var body: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 0) {
-                header("Branches", count: status.branches.count, more: status.branchesTruncated ? "more not shown" : nil)
+                let groups = RepositoryBranchGroups(status.branches, liveTasks: liveTasks)
+                header("Branches", count: status.branches.count, more: branchesNote)
                 if status.branches.isEmpty {
                     Text("No local branches yet.").foregroundStyle(AtlasTheme.muted).padding(.horizontal, 14).padding(.vertical, 4)
                 }
-                ForEach(status.branches) { branch in branchRow(branch) }
-                if let remote = status.remoteBranches, remote > 0 {
-                    Text("\(RepositoryText.count(remote, "remote-tracking branch")) not listed")
-                        .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).padding(.horizontal, 14).padding(.vertical, 3)
+                ForEach(groups.own) { branch in row(branch) }
+                if !groups.tasks.isEmpty {
+                    Text("Tasks").font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 2)
+                    ForEach(groups.tasks) { branch in row(branch) }
+                }
+                if !groups.removed.isEmpty {
+                    Button { showsRemoved.toggle() } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                                .rotationEffect(.degrees(showsRemoved ? 90 : 0)).frame(width: 14)
+                            Text("Removed tasks").font(.system(size: 11, weight: .medium))
+                            Text("\(groups.removed.count)").font(.system(size: 11))
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(AtlasTheme.muted)
+                        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help(RepositoryText.removedTaskHelp)
+                    .accessibilityLabel("Removed tasks, \(groups.removed.count)")
+                    .accessibilityValue(showsRemoved ? "Shown" : "Hidden")
+                    if showsRemoved { ForEach(groups.removed) { branch in row(branch) } }
                 }
                 header("History", count: min(status.commits.count, Self.historyLimit),
                        more: status.commitsTruncated || status.commits.count >= Self.historyLimit ? "newest only" : nil)
@@ -418,7 +495,7 @@ struct RepositorySections: View, Equatable {
                     }
                     .padding(.horizontal, 14).padding(.vertical, 4)
                 }
-                Color.clear.frame(height: 12)
+                Color.clear.frame(height: 16)
             }
             .font(.system(size: 12))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -432,72 +509,54 @@ struct RepositorySections: View, Equatable {
             Text("\(count)\(more.map { " · \($0)" } ?? "")").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 5)
+        .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6)
     }
 
-    private func branchRow(_ branch: RepositoryStatus.Branch) -> some View {
-        let action = RepositoryActions.switchTo(branch, status: status, busy: busy)
-        return HStack(spacing: 6) {
-            Image(systemName: branch.current ? "checkmark.circle.fill" : "arrow.triangle.branch")
-                .foregroundStyle(branch.current ? AtlasTheme.success : AtlasTheme.muted).frame(width: 14)
-            Text(branch.name).fontWeight(branch.current ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
-                .help(branch.upstream.map { "\(branch.name) → \($0)" } ?? branch.name)
-            if let counts = RepositoryText.aheadBehind(ahead: branch.ahead, behind: branch.behind) {
-                Text(counts).font(.system(size: 11, design: .monospaced)).foregroundStyle(AtlasTheme.muted).lineLimit(1).fixedSize()
-                    .help(RepositoryText.aheadBehindHelp(ahead: branch.ahead ?? 0, behind: branch.behind ?? 0))
-            } else if branch.upstreamGone {
-                Text("upstream gone").font(.system(size: 11)).foregroundStyle(AtlasTheme.amber).lineLimit(1).fixedSize()
-            }
-            Spacer(minLength: 4)
-            if let task = branch.taskID {
-                if let label = agents[task] {
-                    HStack(spacing: 4) {
-                        Circle().fill(AtlasTheme.agentColor(slot: label.slot)).frame(width: 7, height: 7)
-                        Text(label.name).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                    }
-                    .help("\(label.name)’s task branch")
-                }
-                if let showTask {
-                    Button("Show Task") { showTask(task) }.controlSize(.small).fixedSize()
-                }
-            }
-            if !branch.current, operationsAvailable {
-                Button(action.title) { requestSwitch(branch.name) }
-                    .controlSize(.small).fixedSize().disabled(!action.enabled).help(action.help)
-            }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 3)
-        .contextMenu {
-            Button("Copy Branch Name") { copy(branch.name) }
-            if let sha = branch.sha { Button("Copy Commit") { copy(sha) } }
-        }
+    private var branchesNote: String? {
+        let notes = [status.branchesTruncated ? "more not shown" : nil,
+                     (status.remoteBranches ?? 0) > 0 ? "\(status.remoteBranches ?? 0) on remotes" : nil].compactMap { $0 }
+        return notes.isEmpty ? nil : notes.joined(separator: " · ")
+    }
+
+    /// The task a branch's row can show: none for a removed task, whose details the next
+    /// snapshot would close.
+    static func taskToShow(_ branch: RepositoryStatus.Branch, liveTasks: Set<String>) -> String? {
+        branch.taskID.flatMap { liveTasks.contains($0) ? $0 : nil }
+    }
+
+    private func row(_ branch: RepositoryStatus.Branch) -> some View {
+        let task = Self.taskToShow(branch, liveTasks: liveTasks)
+        return RepositoryBranchRow(branch: branch, action: RepositoryActions.switchTo(branch, status: status, busy: busy),
+                                   operationsAvailable: operationsAvailable, agent: branch.taskID.flatMap { agents[$0] },
+                                   removed: branch.taskID != nil && task == nil,
+                                   showTask: task.flatMap { task in showTask.map { show in { show(task) } } },
+                                   requestSwitch: { requestSwitch(branch.name) }, copy: copy)
     }
 
     private func commitRow(_ commit: RepositoryStatus.Commit) -> some View {
         Button { copy(commit.sha); markCopied(commit.sha) } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 7) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(commit.subject.isEmpty ? "(no message)" : commit.subject).lineLimit(1).truncationMode(.tail)
+                HStack(spacing: 5) {
                     Text(copied == commit.sha ? "Copied" : commit.short)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(copied == commit.sha ? AtlasTheme.success : AtlasTheme.link).lineLimit(1).fixedSize()
-                    Text(commit.subject.isEmpty ? "(no message)" : commit.subject).lineLimit(1).truncationMode(.tail)
-                }
-                HStack(spacing: 5) {
+                        .foregroundStyle(copied == commit.sha ? AtlasTheme.success : AtlasTheme.muted).lineLimit(1).fixedSize()
                     Text("\(commit.author) · \(RepositoryText.relative(seconds: commit.time))")
                         .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
-                    ForEach(Array(commit.refs.prefix(3).enumerated()), id: \.offset) { _, ref in
+                    let pills = RepositoryText.commitPills(commit.refs)
+                    ForEach(Array(pills.prefix(2).enumerated()), id: \.offset) { _, ref in
                         Text(ref).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.middle)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(AtlasTheme.raised, in: Capsule())
                             .foregroundStyle(ref.hasPrefix("tag:") ? AtlasTheme.amber : AtlasTheme.link)
                     }
-                    if commit.refs.count > 3 {
-                        Text("+\(commit.refs.count - 3)").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize()
+                    if pills.count > 2 {
+                        Text("+\(pills.count - 2)").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize()
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14).padding(.vertical, 4)
+            .padding(.horizontal, 14).padding(.vertical, 5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -515,6 +574,107 @@ struct RepositorySections: View, Equatable {
             try? await Task.sleep(for: .seconds(1.5))
             if copied == sha { copied = nil }
         }
+    }
+}
+
+/// One branch. Its actions show under the pointer or with keyboard focus, so a long list
+/// stays a list of names; the context menu and VoiceOver have them too.
+struct RepositoryBranchRow: View {
+    let branch: RepositoryStatus.Branch
+    let action: RepositoryAction
+    let operationsAvailable: Bool
+    let agent: RepositoryAgentLabel?
+    let removed: Bool
+    let showTask: (() -> Void)?
+    let requestSwitch: () -> Void
+    let copy: (String) -> Void
+    private enum Control { case showTask, switchBranch }
+    @State private var hovering = false
+    @FocusState private var focus: Control?
+
+    private var switchable: Bool { !branch.current && operationsAvailable }
+    private var actionsShown: Bool { hovering || focus != nil }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            marker
+            if let agent {
+                Text(agent.name).lineLimit(1).fixedSize()
+                Text(RepositoryText.branchLabel(branch.name)).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
+                    .lineLimit(1).truncationMode(.middle)
+            } else {
+                Text(RepositoryText.branchLabel(branch.name)).fontWeight(branch.current ? .semibold : .regular)
+                    .foregroundStyle(removed ? AtlasTheme.muted : AtlasTheme.text).lineLimit(1).truncationMode(.middle)
+            }
+            if let counts = RepositoryText.syncSummary(ahead: branch.ahead, behind: branch.behind) {
+                Text(counts).font(.system(size: 11, design: .monospaced)).foregroundStyle(AtlasTheme.muted).lineLimit(1).fixedSize()
+                    .help(RepositoryText.aheadBehindHelp(ahead: branch.ahead ?? 0, behind: branch.behind ?? 0))
+            } else if branch.upstreamGone {
+                Text("upstream gone").font(.system(size: 11)).foregroundStyle(AtlasTheme.amber).lineLimit(1).fixedSize()
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(help)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityName)
+        .accessibilityActions {
+            if let showTask { Button("Show Task", action: showTask) }
+            if switchable, action.enabled { Button(action.title, action: requestSwitch) }
+        }
+        .background(actionsShown ? AtlasTheme.raised : .clear)
+        .overlay(alignment: .trailing) { actions }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .contextMenu {
+            if let showTask { Button("Show Task", action: showTask) }
+            if switchable { Button(action.title, action: requestSwitch).disabled(!action.enabled) }
+            Divider()
+            Button("Copy Branch Name") { copy(branch.name) }
+            if let sha = branch.sha { Button("Copy Commit") { copy(sha) } }
+        }
+    }
+
+    @ViewBuilder private var marker: some View {
+        if branch.current {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(AtlasTheme.success).frame(width: 14)
+        } else if let agent {
+            Circle().fill(AtlasTheme.agentColor(slot: agent.slot)).frame(width: 7, height: 7).frame(width: 14)
+        } else {
+            Image(systemName: "arrow.triangle.branch").foregroundStyle(AtlasTheme.muted).frame(width: 14)
+        }
+    }
+
+    /// Kept in the view while hidden, so the keyboard can reach them.
+    @ViewBuilder private var actions: some View {
+        if showTask != nil || switchable {
+            HStack(spacing: 6) {
+                if let showTask {
+                    Button("Show Task", action: showTask).controlSize(.small).fixedSize().focused($focus, equals: .showTask)
+                }
+                if switchable {
+                    Button(action.title, action: requestSwitch).controlSize(.small).fixedSize()
+                        .disabled(!action.enabled).help(action.help).focused($focus, equals: .switchBranch)
+                }
+            }
+            .padding(.leading, 10).padding(.trailing, 12).frame(maxHeight: .infinity)
+            .background(AtlasTheme.raised)
+            .opacity(actionsShown ? 1 : 0)
+            .allowsHitTesting(actionsShown)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var help: String {
+        let name = branch.upstream.map { "\(branch.name) → \($0)" } ?? branch.name
+        return removed ? "\(name)\n\(RepositoryText.removedTaskHelp)" : name
+    }
+    private var accessibilityName: String {
+        let name = RepositoryText.branchLabel(branch.name)
+        if branch.current { return "\(name), checked out" }
+        if let agent { return "\(agent.name), \(name)" }
+        return removed ? "\(name), removed task" : name
     }
 }
 

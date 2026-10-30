@@ -792,6 +792,26 @@ public enum RepositoryText {
         guard let ahead, let behind else { return nil }
         return "⇡\(ahead) ⇣\(behind)"
     }
+    /// "⇡2", "⇣1" or "⇡2 ⇣1"; nil in step with the upstream, or without one.
+    public static func syncSummary(ahead: Int?, behind: Int?) -> String? {
+        let parts = [(ahead ?? 0) > 0 ? "⇡\(ahead ?? 0)" : nil, (behind ?? 0) > 0 ? "⇣\(behind ?? 0)" : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+    /// A task's `atlas/<uuid>` branch with its id cut to eight letters; others unchanged.
+    public static func branchLabel(_ name: String) -> String {
+        guard name.hasPrefix("atlas/"), UUID(uuidString: String(name.dropFirst(6))) != nil else { return name }
+        return String(name.prefix(14))
+    }
+    /// A commit's refs as pills: "HEAD -> main" is "main", and a remote's HEAD says nothing.
+    public static func commitPills(_ refs: [String]) -> [String] {
+        var pills: [String] = []
+        for ref in refs {
+            let name = ref.hasPrefix("HEAD -> ") ? String(ref.dropFirst(8)) : ref
+            if name != "HEAD", !name.hasSuffix("/HEAD"), !pills.contains(name) { pills.append(name) }
+        }
+        return pills
+    }
+    public static let removedTaskHelp = "This task was removed from Noon. Its branch is still in the repository."
     /// "2 commits to push, 1 to pull".
     public static func aheadBehindHelp(ahead: Int, behind: Int) -> String {
         "\(count(ahead, "commit")) to push, \(behind) to pull"

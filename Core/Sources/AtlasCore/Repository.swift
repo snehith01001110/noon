@@ -507,3 +507,24 @@ public struct RepositoryOperationInProgress: Equatable, Sendable {
         self.project = project; self.operation = operation; self.updatingFiles = updatingFiles
     }
 }
+
+/// The branch list's groups. A removed task's branch stays in the repository, but there's
+/// no task left to show: `taskID` only says the branch was Noon's.
+public struct RepositoryBranchGroups: Equatable, Sendable {
+    /// Branches that aren't a task's, and whichever is checked out.
+    public let own: [RepositoryStatus.Branch]
+    /// Branches of tasks still in Noon.
+    public let tasks: [RepositoryStatus.Branch]
+    /// Branches of tasks removed from Noon.
+    public let removed: [RepositoryStatus.Branch]
+
+    public init(_ branches: [RepositoryStatus.Branch], liveTasks: Set<String>) {
+        var own: [RepositoryStatus.Branch] = [], tasks: [RepositoryStatus.Branch] = [], removed: [RepositoryStatus.Branch] = []
+        for branch in branches {
+            if let task = branch.taskID, !branch.current {
+                if liveTasks.contains(task) { tasks.append(branch) } else { removed.append(branch) }
+            } else { own.append(branch) }
+        }
+        self.own = own; self.tasks = tasks; self.removed = removed
+    }
+}

@@ -175,11 +175,11 @@ private struct EncodableStatus: Encodable {
         try await Task.sleep(for: .milliseconds(5))
     }
 }
-private func session(_ id: String, project: String) throws -> SessionRecord {
+private func session(_ id: String, project: String, archived: Bool = false) throws -> SessionRecord {
     try JSONValue.object(["id": .string(id), "project_id": .string(project), "title": .string("Task"), "provider": .string("Shell"),
                           "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture/\(id)"),
                           "branch": .string("atlas/\(id)"), "state": .string("running"), "created_at": .number(1),
-                          "attention": .bool(false)]).decode(SessionRecord.self)
+                          "attention": .bool(false), "archived": .bool(archived)]).decode(SessionRecord.self)
 }
 private func repositoryKeys(_ keys: [InspectionKey], _ project: String = "p") -> Int {
     keys.filter { $0 == .repository(project) }.count
@@ -473,7 +473,8 @@ private struct Hosted {
 
 @MainActor private func pane(_ repository: RepositoryModel) -> some View {
     RepositoryPane(projectID: "p", model: repository, projectName: "atlas",
-                   agent: { $0 == "t1" ? RepositoryAgentLabel(slot: 2, name: "Agent 2") : nil }, showTask: { _ in })
+                   agent: { $0 == "t1" ? RepositoryAgentLabel(slot: 2, name: "Agent 2") : nil },
+                   taskIsLive: { $0 == "t1" }, showTask: { _ in })
 }
 
 /// Each state at 340, 500 and 900 pt: what shows, which buttons are enabled, no overflow.
@@ -505,7 +506,7 @@ private struct Hosted {
         ("updating", status(), record(.pull, .running, cancellable: false), ["Fetch": false, "Pull…": false], ["Pulling…", "can’t be cancelled"]),
         ("running_detached", status(), record(.switch, .runningDetached, branch: "topic"), ["Fetch": false], ["Switching to topic…", "Finishing after Noon restarted"]),
         ("failed with paths", status(), record(.switch, .refused, reason: "would_overwrite", detail: longDetail, paths: paths, output: String(repeating: "x\n", count: 5000), branch: "topic"),
-         ["Fetch": true, "Show All 200 Files…": true, "Show Git Output…": true], ["would be overwritten"]),
+         ["Fetch": true, "Show All 200 Files…": true, "Output…": true], ["would be overwritten"]),
         ("succeeded", status(), record(.push, .succeeded), ["Fetch": true], ["Pushed main to origin/main."]),
     ]
     for (name, value, operation, expectedButtons, expectedTexts) in cases {
@@ -521,7 +522,7 @@ private struct Hosted {
             if RepositoryHeader.showsCancel(repository.operation("p")) { found["Cancel"] = true }
             if let banner = repository.banner("p") {
                 if banner.paths.count > RepositoryBannerView.shownPaths { found["Show All \(banner.paths.count) Files…"] = true }
-                if banner.output != nil { found["Show Git Output…"] = true }
+                if banner.output != nil { found["Output…"] = true }
             }
             for (label, enabled) in expectedButtons {
                 let state = try found[label].unwrap("\(name): no \(label) button in \(found.keys.sorted())")
@@ -552,6 +553,45 @@ private struct Hosted {
     try check(!readOnly.operationsAvailable && shown.needed.width <= 500.5, "read-only pane offered operations")
     shown.window.close()
     print("PASS states: idle, dirty, unpublished, detached, running (Cancel), updating (no Cancel), running_detached, failed with 200 files, succeeded at 340/500/900 pt")
+}
+
+/// A removed task's branch stays in the repository, but its details can't stay open: the
+/// next snapshot clears the selection (the panel opened and closed at once), so its
+/// row offers no Show Task. A task still in Noon keeps it, and its selection holds.
+@MainActor private func taskRows() async throws {
+    let workspace = WorkspaceModel()
+    let sessions = [try session("t1", project: "p"), try session("t2", project: "p", archived: true)]
+    workspace.update(projectIDs: ["p"], sessions: sessions)
+    workspace.select(.session("t2"))
+    workspace.update(projectIDs: ["p"], sessions: sessions)
+    try check(workspace.state.selection == .none, "a removed task's selection stayed: this test no longer shows the cause")
+    workspace.select(.session("t1"))
+    workspace.update(projectIDs: ["p"], sessions: sessions)
+    try check(workspace.state.selection == .session("t1"), "a live task's selection was cleared")
+
+    let id = "11111111-2222-3333-4444-555555555555"
+    let list = [RepositoryStatus.Branch(name: "main", sha: "1", current: true),
+                RepositoryStatus.Branch(name: "topic", sha: "2"),
+                RepositoryStatus.Branch(name: "atlas/\(id)", sha: "3", taskID: "t1"),
+                RepositoryStatus.Branch(name: "atlas/aaaaaaaa-2222-3333-4444-555555555555", sha: "4", taskID: "t2")]
+    let repository = RepositoryModel()
+    repository.setPanelAvailable(true)
+    repository.connect(runner: FakeRunner(), available: true)
+    let base = status()
+    repository.publishStatus(RepositoryStatus(head: base.head, branch: base.branch, detached: base.detached, upstream: base.upstream,
+                                              remotes: base.remotes, dirty: base.dirty, commits: base.commits, branches: list,
+                                              remoteBranches: base.remoteBranches, lastFetch: base.lastFetch, observedAt: base.observedAt),
+                             projectID: "p", cost: 1)
+    try check(RepositorySections.taskToShow(list[2], liveTasks: ["t1"]) == "t1", "a live task's row has no Show Task")
+    try check(RepositorySections.taskToShow(list[3], liveTasks: ["t1"]) == nil, "a removed task's row offers Show Task")
+    try check(RepositorySections.taskToShow(list[1], liveTasks: ["t1"]) == nil, "a plain branch offers Show Task")
+    for width in [CGFloat(340), 500] {
+        let shown = hosted(pane(repository), width: width, height: 700)
+        defer { shown.window.close() }
+        try withinBounds(shown, width: width, height: 700, "task rows at \(Int(width))")
+    }
+    repository.disconnect()
+    print("PASS a removed task's row offers no Show Task (its selection can't hold); a live task's does, and holds")
 }
 
 /// The narrow pane in a short window (≈520 pt): a long failure with 200 files stays
@@ -641,6 +681,7 @@ private struct Hosted {
             try await statusPolls()
             try await operations()
             try await states()
+            try await taskRows()
             try await shortPane()
             try confirmations()
             try navigatorBadge()
