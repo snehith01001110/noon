@@ -69,15 +69,19 @@ final class WorkbenchModel: ObservableObject {
             if model.isDirty { dirtyDocuments.insert(key) } else { dirtyDocuments.remove(key) }
         }
         model.onSaved = { [weak self] in self?.onSaved?(key) }
+        model.onWantsHighlight = { [weak self] in self?.onHighlightWanted?() }
         models[key] = model
         return model
     }
     func existingDocument(_ key: FilesKey) -> DocumentModel? { models[key] }
-    /// A read of an open file (the coordinator's polls).
-    func receive(_ read: FileContent, for key: FilesKey) {
+    /// A read of an open file (the coordinator's polls); `highlighted`: it asked for
+    /// syntax spans (HL1).
+    func receive(_ read: FileContent, for key: FilesKey, highlighted: Bool = false) {
         guard state.contains(.file(key.root, fileID: key.id)) else { return }
-        document(key).receive(read)
+        document(key).receive(read, highlighted: highlighted)
     }
+    /// A document's typing pause ended: its buffer can be highlighted (HL1).
+    var onHighlightWanted: (() -> Void)?
     /// Clean documents past the most recent few drop their text (read again when shown).
     func retainDocumentBuffers(_ keys: [FilesKey]) {
         let kept = Set(keys)

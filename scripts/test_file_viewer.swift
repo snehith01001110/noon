@@ -1117,6 +1117,442 @@ private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -
     print("PASS a keystroke in a 2 MiB file: \(average) on average, worst \(worst), with its redraw; the line index updated around each edit, no rebuild")
 }
 
+// MARK: HL1 — syntax colours
+
+/// HL0's wire form of spans: base64 of (u32 start, u32 end, u8 class) records.
+private func packed(_ spans: [HighlightSpan]) -> String {
+    var data = Data()
+    for span in spans {
+        for value in [span.start, span.end] { withUnsafeBytes(of: UInt32(value).littleEndian) { data.append(contentsOf: $0) } }
+        data.append(UInt8(HighlightClass.allCases.firstIndex(of: span.kind)!))
+    }
+    return data.base64EncodedString()
+}
+
+/// A toy highlighter over UTF-8 bytes standing in for the runtime: `let`/`func`
+/// keywords, "strings", // comments, numbers and calls (`name(`), at byte offsets.
+private func toySpans(_ text: String, limit: Int = .max) -> [HighlightSpan] {
+    let bytes = Array(text.utf8)
+    var spans: [HighlightSpan] = []
+    var index = 0
+    func isWord(_ byte: UInt8) -> Bool { (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90) || byte == 95 || (byte >= 48 && byte <= 57) }
+    while index < bytes.count, spans.count < limit {
+        let byte = bytes[index]
+        if byte == 0x2F, index + 1 < bytes.count, bytes[index + 1] == 0x2F {
+            var end = index
+            while end < bytes.count, bytes[end] != 0x0A, bytes[end] != 0x0D { end += 1 }
+            spans.append(HighlightSpan(start: index, end: end, kind: .comment)); index = end
+        } else if byte == 0x22 {
+            var end = index + 1
+            while end < bytes.count, bytes[end] != 0x22 { end += 1 }
+            end = min(bytes.count, end + 1)
+            spans.append(HighlightSpan(start: index, end: end, kind: .string)); index = end
+        } else if byte >= 48, byte <= 57 {
+            var end = index
+            while end < bytes.count, bytes[end] >= 48, bytes[end] <= 57 { end += 1 }
+            spans.append(HighlightSpan(start: index, end: end, kind: .number)); index = end
+        } else if isWord(byte) {
+            var end = index
+            while end < bytes.count, isWord(bytes[end]) { end += 1 }
+            let word = String(decoding: bytes[index..<end], as: UTF8.self)
+            if word == "let" || word == "func" { spans.append(HighlightSpan(start: index, end: end, kind: .keyword)) }
+            else if end < bytes.count, bytes[end] == 0x28 { spans.append(HighlightSpan(start: index, end: end, kind: .function)) }
+            index = end
+        } else { index += 1 }
+    }
+    return spans
+}
+
+/// A whole-file read with HL0's spans (asked with `highlight`).
+private func highlightedRead(_ text: String, path: String = "a.swift", observedAt: Int64 = 2, spans: [HighlightSpan]? = nil) -> FileContent {
+    let data = Data(text.utf8)
+    return FileContent(id: id(path), path: path, size: Int64(data.count), kind: .text, observedAt: observedAt, content: text,
+                       digest: TextFileFormat.digest(data), language: "swift", highlights: spans ?? toySpans(text))
+}
+
+/// Draws what the editor shows (an off-screen window's `display()` draws nothing).
+@MainActor private func render(_ editor: EditorHarness) {
+    let view = editor.scroll.textView
+    let rect = view.visibleRect
+    guard !rect.isEmpty, let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return }
+    view.cacheDisplay(in: rect, to: rep)
+}
+
+/// The temporary colour drawn at a character (nil: plain).
+@MainActor private func colour(_ editor: EditorHarness, at index: Int) -> NSColor? {
+    editor.scroll.textView.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+}
+@MainActor private func colour(_ editor: EditorHarness, of needle: String, occurrence: Int = 0) -> NSColor? {
+    let text = editor.text as NSString
+    var range = NSRange(location: 0, length: text.length)
+    var found = NSRange(location: NSNotFound, length: 0)
+    for _ in 0...occurrence {
+        found = text.range(of: needle, options: [], range: range)
+        guard found.location != NSNotFound else { return nil }
+        range = NSRange(location: NSMaxRange(found), length: text.length - NSMaxRange(found))
+    }
+    // The whole needle has one colour, or none.
+    let first = colour(editor, at: found.location)
+    for index in found.location..<NSMaxRange(found) where colour(editor, at: index) != first { return NSColor.black }
+    return first
+}
+private func palette(_ kind: HighlightClass) -> NSColor? { AtlasTheme.syntaxColors[AtlasTheme.syntaxIndex(kind)] }
+
+/// The palette: one colour per class in wire order, plain for variables and operators,
+/// each readable on the editor's background (WCAG contrast at least 4.5).
+private func colourPalette() throws {
+    for (code, kind) in HighlightClass.allCases.enumerated() { try check(AtlasTheme.syntaxIndex(kind) == code, "\(kind) isn't at its wire code") }
+    try check(palette(.variable) == nil && palette(.operator) == nil, "variables or operators are coloured")
+    func luminance(_ colour: NSColor) -> CGFloat {
+        let rgb = colour.usingColorSpace(.sRGB)!
+        func linear(_ value: CGFloat) -> CGFloat { value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+    }
+    let background = luminance(NSColor(AtlasTheme.background))
+    var lowest = CGFloat.infinity
+    for kind in HighlightClass.allCases {
+        let ratio = (luminance(AtlasTheme.syntax(kind)) + 0.05) / (background + 0.05)
+        lowest = min(lowest, ratio)
+        try check(ratio >= 4.5, "\(kind) has contrast \(ratio) on the background")
+    }
+    print("PASS the syntax palette is in wire order, leaves variables and operators plain, and every colour has contrast ≥ \(String(format: "%.1f", lowest)) on the background")
+}
+
+/// A read's spans colour the right characters (a byte order mark, é, emoji, CRLF), only
+/// as temporary attributes (the storage and undo untouched); edits move them: text
+/// after an edit keeps its colour, a span the edit touched goes plain, and only the
+/// edited line is coloured again.
+@MainActor private func colourMapping() throws {
+    let text = "\u{FEFF}let s = \"é😀\" // 👍🏽 ok\r\nfunc f() { g(1) }\r\nlet t = 22\r\n"
+    let editor = EditorHarness(fileRead(Data(text.utf8), path: "a.swift", observedAt: 1))
+    defer { editor.close() }
+    let model = editor.model
+    try check(model.wantsReadHighlights, "a clean document without spans doesn't ask a read for them")
+    let spans = toySpans(text)
+    try check(spans.first?.start == 3, "the toy spans don't count the byte order mark")
+    model.receive(highlightedRead(text, observedAt: 2), highlighted: true)
+    editor.update()
+    try check(!model.wantsReadHighlights && model.language == "swift", "the read's spans weren't taken")
+    render(editor)
+    try check(colour(editor, of: "let") == palette(.keyword) && colour(editor, of: "\"é😀\"") == palette(.string)
+              && colour(editor, of: "// 👍🏽 ok") == palette(.comment) && colour(editor, of: "func") == palette(.keyword)
+              && colour(editor, of: "g") == palette(.function) && colour(editor, of: "1") == palette(.number)
+              && colour(editor, of: "22") == palette(.number), "colours at the wrong characters")
+    try check(colour(editor, of: " = ") == nil && colour(editor, of: "s =") == nil && colour(editor, of: " ok") == palette(.comment),
+              "plain text was coloured, or a span only partly")
+    // Colours are temporary attributes only: the storage keeps one colour, no undo.
+    var storageColours = Set<NSColor>()
+    editor.model.buffer!.storage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: editor.model.buffer!.length)) { value, _, _ in
+        if let value = value as? NSColor { storageColours.insert(value) }
+    }
+    try check(storageColours.count == 1 && !editor.model.buffer!.undoManager.canUndo, "colours went into the text storage or its undo")
+
+    // Typing inside `let` drops its span (plain); later text keeps its colours.
+    let applied = editor.scroll.textView.colourApplications
+    editor.type("z", at: 1)
+    try check(colour(editor, of: "func") == palette(.keyword), "a later line lost its colour after an edit")
+    render(editor)
+    try check(colour(editor, of: "lzet") == nil && colour(editor, of: "\"é😀\"") == palette(.string), "an edited span stayed coloured, or its neighbour lost colour")
+    try check(editor.scroll.textView.colourApplications - applied <= 3, "an edit coloured more than its line: \(editor.scroll.textView.colourApplications - applied)")
+    // A multibyte insertion before a span on the next line: the span moves by 2 bytes, 1 unit.
+    let line2 = (editor.text as NSString).range(of: "func").location
+    editor.type("é", at: line2)
+    render(editor)
+    try check(colour(editor, of: "func") == palette(.keyword) && colour(editor, of: "é", occurrence: 1) == nil
+              && colour(editor, of: "g") == palette(.function), "spans after a multibyte insertion are off")
+    // Deleting across a line break: the touched spans go, the rest stays.
+    let comment = (editor.text as NSString).range(of: "ok\r\néfunc")
+    editor.scroll.textView.insertText("", replacementRange: comment)
+    render(editor)
+    try check(colour(editor, of: "// 👍🏽") == nil && colour(editor, of: "g") == palette(.function)
+              && colour(editor, of: "22") == palette(.number), "a deletion across lines coloured the wrong text")
+    // Undo puts the text back; the dropped spans stay plain until highlighted again.
+    editor.scroll.textView.undoManager?.undo()
+    render(editor)
+    try check(editor.text.contains("ok\r\n") && colour(editor, of: "22") == palette(.number), "undo broke the colours")
+    let buffer = editor.model.buffer!
+    try check(buffer.byteIndex?.byteLength == editor.text.utf8.count, "the byte index drifted from the text")
+    try check(!buffer.spansAreCurrent && model.isDirty, "edited spans count as current")
+    print("PASS a read's spans colour the right characters (BOM, é, emoji, CRLF) as temporary attributes only; edits move them, touched spans go plain, only the edited line is redone")
+}
+
+/// Only the text being drawn is coloured: a 20,000-line file colours the screen, then
+/// the screen scrolled to; never the whole file. A file's colours go with a new read.
+@MainActor private func colourVisibleOnly() throws {
+    let text = (1...20_000).map { "let v\($0) = call(\($0)) // line \($0)" }.joined(separator: "\n") + "\n"
+    let editor = EditorHarness(fileRead(Data(text.utf8), path: "a.swift", observedAt: 1))
+    defer { editor.close() }
+    editor.model.receive(highlightedRead(text, observedAt: 2), highlighted: true)
+    editor.update()
+    render(editor)
+    let view = editor.scroll.textView
+    let visibleLines = Int(view.visibleRect.height / 14) + 2
+    let lineLength = 40
+    try check(view.coloured.count > 0 && view.coloured.count <= visibleLines * 3 * lineLength && view.coloured.first == 0,
+              "the top coloured \(view.coloured.count) characters for about \(visibleLines) lines")
+    try check(view.colourApplications <= visibleLines * 3 * 4, "\(view.colourApplications) spans applied for one screen")
+    // Scroll to the middle: that screen is coloured, the end isn't.
+    let middle = (editor.text as NSString).range(of: "let v10000 ")
+    view.scrollRangeToVisible(middle)
+    render(editor)
+    try check(view.coloured.contains(middle.location) && !view.coloured.contains((editor.text as NSString).length - 5)
+              && view.coloured.count <= 2 * visibleLines * 3 * lineLength, "scrolling coloured \(view.coloured.count) characters")
+    try check(colour(editor, of: "let v10000 ") == NSColor.black || colour(editor, at: middle.location) == palette(.keyword),
+              "the scrolled-to line isn't coloured")
+    // A new read without spans (the file changed): no colours remain.
+    let other = text.replacingOccurrences(of: "line 1\n", with: "line one\n")
+    editor.model.receive(fileRead(Data(other.utf8), path: "a.swift", observedAt: 3))
+    editor.update()
+    render(editor)
+    try check(colour(editor, at: middle.location) == nil && view.coloured.isEmpty && editor.model.wantsReadHighlights,
+              "a reloaded text kept the old colours, or doesn't ask for new ones")
+    print("PASS only the screen drawn is coloured (\(view.colourApplications) spans for the top and the middle of 20,000 lines), never the whole file; a reloaded text drops its colours")
+}
+
+/// The runtime stand-in for colour requests: `files.read` with or without spans,
+/// `files.highlight` (optionally slow).
+private actor ColourLoader: InspectionLoading {
+    var history: [InspectionKey] = []
+    var text = "let a = 1\n"
+    var highlightDelay: Duration = .zero
+    var clock = 10.0
+    func clear() { history.removeAll() }
+    func stats() -> [InspectionKey] { history }
+    func setText(_ text: String) { self.text = text }
+    func setHighlightDelay(_ delay: Duration) { highlightDelay = delay }
+    func inspect(_ key: InspectionKey) async throws -> JSONValue {
+        history.append(key); clock += 1
+        await Task.yield()
+        switch key {
+        case .changes(let id):
+            return .object(["session_id": .string(id), "base_commit": .string("b"), "head_commit": .string("h"),
+                            "observed_at": .number(1), "files": .array([])])
+        case .file(_, let fileID), .highlightedFile(_, let fileID):
+            let data = Data(text.utf8)
+            var fields: [String: JSONValue] = ["id": .string(fileID), "path": .string("src/a.swift"), "size": .number(Double(data.count)),
+                                               "kind": .string("text"), "truncated": .bool(false), "lossy": .bool(false),
+                                               "observed_at": .number(clock), "content": .string(text),
+                                               "digest": .string(TextFileFormat.digest(data))]
+            if case .highlightedFile = key {
+                fields["language"] = .string("swift"); fields["highlights"] = .string(packed(toySpans(text)))
+                fields["highlights_truncated"] = .bool(false)
+            }
+            return .object(fields)
+        case .highlight(let request):
+            if highlightDelay > .zero { try await Task.sleep(for: highlightDelay) }
+            return .object(["language": .string(request.language), "highlights": .string(packed(toySpans(request.content))),
+                            "highlights_truncated": .bool(false), "observed_at": .number(clock)])
+        default: return .null
+        }
+    }
+}
+
+/// Requests: the first read asks for spans, plain polls don't, a changed file's next
+/// read does (at once); a runtime without HL0 never does. Typing: one `files.highlight`
+/// after a burst (the pause), one at a time, a stale reply dropped, the newest edit
+/// sent next; its spans replace the buffer's.
+@MainActor private func colourRequests() async throws {
+    let isRead: (InspectionKey) -> Bool = { switch $0 { case .file, .highlightedFile: true; default: false } }
+    let isHighlight: (InspectionKey) -> Bool = { if case .highlight = $0 { return true }; return false }
+    DocumentModel.highlightDelay = 0.15
+    defer { DocumentModel.highlightDelay = 0.5 }
+    for available in [true, false] {
+        let loader = ColourLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel(), files = FilesModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, files: files, filesAvailable: true,
+                                                readHighlightsAvailable: available, bufferHighlightsAvailable: available)
+        workspace.onPresentationChange = { coordinator.syncSelection() }
+        let sessions = [try session("s0")]
+        workspace.update(projectIDs: ["p"], sessions: sessions); coordinator.update(projectIDs: ["p"], sessions: sessions)
+        try await idle(coordinator.queue)
+        await loader.clear()
+        workspace.showFile(sessionID: "s0", path: Array("src/a.swift".utf8)); try await idle(coordinator.queue)
+        let key = FilesKey(root: .session("s0"), id: id("src/a.swift"))
+        let plain = InspectionKey.file(root: key.root, fileID: key.id), spans = InspectionKey.highlightedFile(root: key.root, fileID: key.id)
+        var keys = await loader.stats().filter(isRead)
+        guard available else {
+            try check(keys == [plain], "without files_highlight_v1 the first read was \(keys)")
+            coordinator.tick(now: Date().addingTimeInterval(3.5)); try await idle(coordinator.queue)
+            keys = await loader.stats().filter(isRead)
+            try check(keys == [plain, plain] && workspace.workbench.existingDocument(key)?.language == nil, "without files_highlight_v1: \(keys)")
+            continue
+        }
+        try check(keys == [spans], "the first read didn't ask for spans: \(keys)")
+        guard let model = workspace.workbench.existingDocument(key), let buffer = model.buffer else { throw FixtureFailure(message: "no document") }
+        try check(model.language == "swift" && buffer.spansAreCurrent && buffer.spans.spans == toySpans("let a = 1\n"), "the read's spans weren't kept")
+        // Plain polls while the file is unchanged.
+        await loader.clear()
+        let start = Date()
+        for step in 1...3 { coordinator.tick(now: start.addingTimeInterval(3.5 * Double(step))); try await idle(coordinator.queue) }
+        keys = await loader.stats().filter(isRead)
+        try check(keys == [plain, plain, plain], "unchanged polls: \(keys)")
+        // The file changes: the poll that finds it is plain, the next read asks at once.
+        await loader.setText("let b = 22\nlet c = 3\n"); await loader.clear()
+        coordinator.tick(now: start.addingTimeInterval(14)); try await idle(coordinator.queue)
+        coordinator.tick(now: start.addingTimeInterval(14.5)); try await idle(coordinator.queue)
+        keys = await loader.stats().filter(isRead)
+        try check(keys == [plain, spans] && model.buffer!.spans.spans == toySpans("let b = 22\nlet c = 3\n"), "after a change on disk: \(keys)")
+        coordinator.tick(now: start.addingTimeInterval(18)); try await idle(coordinator.queue)
+        keys = await loader.stats().filter(isRead)
+        try check(keys.count == 3 && keys[2] == plain, "spans were asked again for the same file: \(keys)")
+
+        // A burst of typing: one files.highlight after the pause, with the last text.
+        await loader.clear()
+        let typed = model.buffer!
+        for step in 0..<8 {
+            typed.storage.replaceCharacters(in: NSRange(location: typed.length, length: 0), with: step == 7 ? "let d = 4\n" : "x")
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        let whileTyping = await loader.stats().filter(isHighlight)
+        try check(whileTyping.isEmpty, "files.highlight went out while typing")
+        try await Task.sleep(for: .milliseconds(300)); try await idle(coordinator.queue)
+        keys = await loader.stats().filter(isHighlight)
+        guard keys.count == 1, case .highlight(let sent) = keys[0] else { throw FixtureFailure(message: "a burst sent \(keys.count) highlights") }
+        try check(sent.version == typed.editVersion && sent.content == typed.string && typed.spansAreCurrent
+                  && typed.spans.spans == toySpans(typed.string), "the reply's spans didn't replace the buffer's")
+        // Polls of a document with unsaved text stay plain.
+        await loader.clear()
+        coordinator.tick(now: start.addingTimeInterval(20)); try await idle(coordinator.queue)
+        keys = await loader.stats().filter(isRead)
+        try check(keys == [plain], "a dirty document's poll asked for spans: \(keys)")
+
+        // A slow reply, typed over: dropped; the newest text goes next, one at a time.
+        await loader.setHighlightDelay(.milliseconds(400)); await loader.clear()
+        typed.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "// a\n")
+        try await Task.sleep(for: .milliseconds(250))
+        try check(coordinator.queue.inFlightCount == 1, "the first highlight isn't in flight")
+        let before = typed.spans.spans
+        typed.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "let e = 5\n")
+        try await Task.sleep(for: .milliseconds(200))
+        let sentSoFar = await loader.stats().filter(isHighlight).count
+        try check(coordinator.queue.contains(where: isHighlight) && sentSoFar == 1, "a second highlight went out while one was in flight")
+        try await Task.sleep(for: .milliseconds(150))
+        try check(!typed.spansAreCurrent && typed.spans.spans.count >= before.count - 2, "a stale reply replaced the spans")
+        try await Task.sleep(for: .milliseconds(600)); try await idle(coordinator.queue)
+        keys = await loader.stats().filter(isHighlight)
+        try check(keys.count == 2 && typed.spansAreCurrent && typed.spans.spans == toySpans(typed.string), "the newest text wasn't highlighted after the stale reply: \(keys.count)")
+        await loader.setHighlightDelay(.zero)
+    }
+    print("PASS the first read and a changed file's next read ask for spans, plain polls and dirty documents don't, nor without files_highlight_v1; typing sends one files.highlight after the pause, one at a time; a stale reply is dropped and the newest text goes next")
+}
+
+/// `files.highlight` is the lowest priority on the inspection lane: it starts only
+/// when nothing else waits, and isn't queued when the queue's headroom is short.
+@MainActor private func colourPriority() async throws {
+    actor Recorder: InspectionLoading {
+        var started: [InspectionKey] = []
+        func order() -> [InspectionKey] { started }
+        func inspect(_ key: InspectionKey) async throws -> JSONValue {
+            started.append(key)
+            try await Task.sleep(for: .milliseconds(40))
+            return .null
+        }
+    }
+    let recorder = Recorder()
+    let queue = InspectionQueue(loader: recorder)
+    let request = BufferHighlightRequest(document: FilesKey(root: .session("s"), id: "a"), version: 1, language: "swift", content: "let a")
+    queue.enqueue(.graph("busy1"), projectID: "p", priority: .selected)
+    queue.enqueue(.graph("busy2"), projectID: "p", priority: .selected)
+    queue.enqueue(.highlight(request), projectID: "p", priority: .idle)
+    queue.enqueue(.graph("background"), projectID: "q", priority: .background)
+    queue.enqueue(.changes("selected"), projectID: "p", priority: .selected)
+    try await idle(queue)
+    let order = await recorder.order()
+    try check(order.last == .highlight(request) && order.count == 5, "the highlight didn't start last: \(order)")
+
+    // Headroom: with the queue nearly full of other reads, no highlight is queued.
+    let loader = ColourLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel(), files = FilesModel()
+    let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, files: files, filesAvailable: true,
+                                            readHighlightsAvailable: true, bufferHighlightsAvailable: true)
+    workspace.onPresentationChange = { coordinator.syncSelection() }
+    let sessions = [try session("s0")]
+    workspace.update(projectIDs: ["p"], sessions: sessions); coordinator.update(projectIDs: ["p"], sessions: sessions)
+    workspace.showFile(sessionID: "s0", path: Array("src/a.swift".utf8)); try await idle(coordinator.queue)
+    let key = FilesKey(root: .session("s0"), id: id("src/a.swift"))
+    guard let buffer = workspace.workbench.existingDocument(key)?.buffer else { throw FixtureFailure(message: "no document") }
+    DocumentModel.highlightDelay = 0.05
+    defer { DocumentModel.highlightDelay = 0.5 }
+    await loader.setHighlightDelay(.milliseconds(300))
+    // Hold both slots, then fill the queue to its headroom.
+    coordinator.queue.enqueue(.highlight(BufferHighlightRequest(document: FilesKey(root: .session("x"), id: "x"), version: 0,
+                                                                 language: "swift", content: "a")), projectID: "p", priority: .selected)
+    let room = coordinator.queue.maximumPending - InspectionCoordinator.queueHeadroom
+    for index in 0..<(room + 1) { coordinator.queue.enqueue(.graph("g\(index)"), projectID: "p", priority: .background) }
+    buffer.storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "x")
+    try await Task.sleep(for: .milliseconds(150))
+    let queued = coordinator.queue.contains { if case .highlight(let request) = $0 { return request.document == key }; return false }
+    try check(!queued, "a highlight took the queue's headroom")
+    try await idle(coordinator.queue)
+    print("PASS files.highlight starts only when nothing else waits (after background reads) and isn't queued into the headroom kept for Changes and forced refreshes")
+}
+
+/// A 2 MiB file with 100,000 spans: opening adds no full-file attribute pass (the
+/// spans and byte index only, then the screen), a scroll frame colours one screen in a
+/// few milliseconds, and a keystroke with colours on stays far under a frame (unoptimised).
+@MainActor private func colourCost() throws {
+    let line = "let value = compute(input, factor) // comment\n"
+    let text = String(repeating: line, count: (2 * 1024 * 1024 - 1024) / line.utf8.count)
+    let spans = toySpans(text, limit: 100_000)
+    let editor = EditorHarness(fileRead(Data(text.utf8), path: "a.swift", observedAt: 1))
+    defer { editor.close() }
+    render(editor)
+    let clock = ContinuousClock()
+    // Typing with its redraw before colours, for comparison.
+    func typeKeys(_ count: Int) -> (average: Duration, worst: Duration) {
+        var worst: Duration = .zero, total: Duration = .zero
+        for step in 0..<count {
+            let elapsed = clock.measure {
+                if step % 15 == 14 { editor.scroll.textView.insertNewline(nil) } else { editor.type("x") }
+                render(editor)
+            }
+            worst = max(worst, elapsed); total += elapsed
+        }
+        return (total / count, worst)
+    }
+    let start = (editor.text as NSString).length / 3
+    editor.scroll.textView.setSelectedRange(NSRange(location: start, length: 0))
+    editor.scroll.textView.scrollRangeToVisible(NSRange(location: start, length: 0))
+    render(editor)
+    let plainKeys = typeKeys(30)
+    // The read with spans, for the text as it is now (the file was saved meanwhile).
+    let typedText = editor.text
+    editor.model.load(fileRead(Data(typedText.utf8), path: "a.swift", observedAt: 2))
+    editor.update()
+    editor.scroll.contentView.scroll(to: .zero)
+    editor.scroll.reflectScrolledClipView(editor.scroll.contentView)
+    render(editor)
+    let read = highlightedRead(typedText, observedAt: 3, spans: toySpans(typedText, limit: 100_000))
+    let take = clock.measure { editor.model.receive(read, highlighted: true); editor.update() }
+    let view = editor.scroll.textView
+    let first = clock.measure { render(editor) }
+    try check(editor.model.buffer!.spans.count == 100_000 && view.coloured.count < 20_000, "opening coloured \(view.coloured.count) characters")
+    // Scrolling a screen at a time through the coloured part.
+    var worstColour: Duration = .zero, worstFrame: Duration = .zero, totalColour: Duration = .zero
+    let frames = 40
+    let height = view.visibleRect.height
+    for step in 1...frames {
+        let y = CGFloat(step) * height * 3
+        editor.scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        editor.scroll.reflectScrolledClipView(editor.scroll.contentView)
+        let colourTime = clock.measure { view.applyColours(in: view.colourRect) }
+        let frame = clock.measure { render(editor) }
+        worstColour = max(worstColour, colourTime); worstFrame = max(worstFrame, frame + colourTime); totalColour += colourTime
+    }
+    let top = view.lines(in: view.visibleRect).map { editor.model.buffer!.lines.starts[$0.lowerBound] } ?? 0
+    try check(colour(editor, at: top) == palette(.keyword) && colour(editor, at: top + 12) == palette(.function), "the last screen isn't coloured")
+    try check(worstColour < .milliseconds(4), "colouring a scrolled screen took up to \(worstColour)")
+    // Typing with colours on, in the middle (the spans there are the read's).
+    let middle = (editor.text as NSString).length / 3
+    editor.scroll.textView.setSelectedRange(NSRange(location: middle, length: 0))
+    editor.scroll.textView.scrollRangeToVisible(NSRange(location: middle, length: 0))
+    render(editor)
+    let applied = view.colourApplications
+    let (averageKey, worstKey) = typeKeys(60)
+    try check(view.colourApplications - applied <= 60 * 4, "typing coloured \(view.colourApplications - applied) spans for 60 keys")
+    try check(editor.model.buffer!.byteIndex?.byteLength == editor.text.utf8.count, "the byte index drifted while typing")
+    try check(averageKey < .milliseconds(16), "a keystroke with colours took \(averageKey) on average (worst \(worstKey))")
+    print("PASS 2 MiB with 100,000 spans: taking the read's spans \(take), first screen \(first); scroll frames colour in \(totalColour / frames) on average (worst \(worstColour), worst frame with drawing \(worstFrame)); a keystroke with its redraw \(averageKey) on average (worst \(worstKey)) with colours, \(plainKeys.average) (worst \(plainKeys.worst)) without")
+}
+
 @main struct FileViewerFixture {
     @MainActor static func main() async {
         _ = NSApplication.shared
@@ -1138,6 +1574,12 @@ private func fileRead(_ data: Data, path: String = "a.txt", observedAt: Int64) -
             try editingKinds()
             try await editingSaves()
             try editingCost()
+            try colourPalette()
+            try colourMapping()
+            try colourVisibleOnly()
+            try await colourRequests()
+            try await colourPriority()
+            try colourCost()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

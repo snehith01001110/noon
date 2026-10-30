@@ -1,3 +1,4 @@
+import AppKit
 import AtlasCore
 import SwiftUI
 
@@ -39,6 +40,46 @@ enum AtlasTheme {
     /// Slots 7–12 repeat the colors with a hollow dot, so Agent 1 and Agent 7 still
     /// differ; the cycle then repeats.
     static func agentHollow(slot: Int) -> Bool { ((max(1, slot) - 1) / agentPalette.count) % 2 == 1 }
+
+    /// HL1: a syntax class's text colour in the editor (dark only). Each is readable on
+    /// `background` (contrast 5:1 or more); plain classes are the text colour.
+    static func syntax(_ kind: HighlightClass) -> NSColor { syntaxColors[syntaxIndex(kind)] ?? NSColor(text) }
+    /// The colour a class is drawn with, or nil when it stays plain (variables and
+    /// operators: colouring them would only add work). Indexed by the class's wire code.
+    static let syntaxColors: [NSColor?] = HighlightClass.allCases.map { kind in
+        switch kind {
+        case .keyword: NSColor(red: 0.78, green: 0.60, blue: 0.98, alpha: 1)       // purple
+        case .tag: NSColor(red: 0.78, green: 0.60, blue: 0.98, alpha: 1)           // purple, as keywords
+        case .string: NSColor(success)                                              // green
+        case .comment: NSColor(red: 0.50, green: 0.55, blue: 0.62, alpha: 1)       // grey, under muted
+        case .number, .constant: NSColor(amber)                                     // amber
+        case .function: NSColor(blue)                                               // blue
+        case .type: NSColor(red: 0.38, green: 0.80, blue: 0.84, alpha: 1)          // teal
+        case .property: NSColor(red: 0.74, green: 0.82, blue: 0.95, alpha: 1)      // text, tinted blue
+        case .attribute: NSColor(red: 0.90, green: 0.80, blue: 0.62, alpha: 1)     // text, tinted amber
+        case .punctuation: NSColor(red: 0.62, green: 0.66, blue: 0.73, alpha: 1)   // muted
+        case .embedded: NSColor(red: 0.86, green: 0.64, blue: 0.36, alpha: 1)      // dim amber (escapes)
+        case .operator, .variable: nil                                              // plain
+        }
+    }
+    static func syntaxIndex(_ kind: HighlightClass) -> Int {
+        switch kind {
+        case .keyword: 0
+        case .string: 1
+        case .comment: 2
+        case .number: 3
+        case .function: 4
+        case .type: 5
+        case .constant: 6
+        case .property: 7
+        case .punctuation: 8
+        case .operator: 9
+        case .tag: 10
+        case .attribute: 11
+        case .variable: 12
+        case .embedded: 13
+        }
+    }
 }
 
 struct StatusBadge: View {

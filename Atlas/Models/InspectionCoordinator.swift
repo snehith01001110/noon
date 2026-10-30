@@ -131,6 +131,10 @@ final class InspectionCoordinator: ObservableObject {
     @Published private(set) var entityFilesAvailable = false
     /// The runtime searches files (`files_find_v1`): Go to File.
     @Published private(set) var goToFileAvailable = false
+    /// HL1: the runtime sends syntax spans with a read (`files_highlight_v1`), and for an
+    /// edited buffer (`files.highlight`, which also needs `frames_v2`).
+    private(set) var readHighlightsAvailable = false
+    private(set) var bufferHighlightsAvailable = false
     /// The project whose Repository tab is on screen (polled every 5 s), and the
     /// selected or focused projects polled every 30 s for the navigator's ⇡⇣.
     private var shownRepository: String?
@@ -169,10 +173,12 @@ final class InspectionCoordinator: ObservableObject {
          activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false, architectureAvailable: Bool = false,
          legacyGraphsOnDemand: Bool = false, files: FilesModel? = nil, filesAvailable: Bool = false,
          repository: RepositoryModel? = nil, repositoryByteLimit: Int = 8 * 1024 * 1024,
-         documentByteLimit: Int = 16 * 1024 * 1024, entityFilesAvailable: Bool = false, goToFileAvailable: Bool = false) {
+         documentByteLimit: Int = 16 * 1024 * 1024, entityFilesAvailable: Bool = false, goToFileAvailable: Bool = false,
+         readHighlightsAvailable: Bool = false, bufferHighlightsAvailable: Bool = false) {
         self.workspace = workspace; self.reviews = reviews
         self.entityFiles = EntityFilesModel(); self.goToFile = GoToFileModel()
         self.entityFilesAvailable = entityFilesAvailable; self.goToFileAvailable = goToFileAvailable
+        self.readHighlightsAvailable = readHighlightsAvailable; self.bufferHighlightsAvailable = bufferHighlightsAvailable
         self.documentByteLimit = documentByteLimit
         self.files = files ?? FilesModel(); self.filesAvailable = filesAvailable
         self.repository = repository ?? RepositoryModel(); self.repositoryByteLimit = repositoryByteLimit
@@ -189,6 +195,7 @@ final class InspectionCoordinator: ObservableObject {
         entityFiles.onWant = { [weak self] in self?.scheduleLookups() }
         goToFile.onWant = { [weak self] in self?.scheduleLookups() }
         goToFile.recents = { [weak workspace] in workspace?.workbench.state.recentFiles ?? [] }
+        workspace.workbench.onHighlightWanted = { [weak self] in self?.scheduleBufferHighlight() }
     }
 
     /// A view that shows legacy areas asks for its project's graph while it is visible.
@@ -225,6 +232,8 @@ final class InspectionCoordinator: ObservableObject {
             if await client.supportsRepositoryPanel() { self?.setRepositoryAvailable(true) }
             if await client.supportsArchitectureFiles() { self?.entityFilesAvailable = true }
             if await client.supportsFilesFind() { self?.goToFileAvailable = true }
+            if await client.supportsReadHighlights() { self?.readHighlightsAvailable = true }
+            if await client.supportsFilesHighlight() { self?.bufferHighlightsAvailable = true }
             while !Task.isCancelled {
                 self?.tick()
                 await self?.pollActivity()
@@ -427,7 +436,9 @@ final class InspectionCoordinator: ObservableObject {
             queue.invalidate { !filesKeyWanted($0) }
             // A document shown again starts from its kept read while the next one comes.
             if let key = nextDocument, workspace.workbench.existingDocument(key)?.content == nil,
-               let cached = files.document(key).content { workspace.workbench.receive(cached, for: key) }
+               let cached = files.document(key).content {
+                workspace.workbench.receive(cached, for: key, highlighted: cached.highlights != nil)
+            }
         }
         files.retainDocuments(workspace.workbench.retainedFiles)
         workspace.workbench.retainDocumentBuffers(workspace.workbench.retainedFiles)
@@ -460,10 +471,11 @@ final class InspectionCoordinator: ObservableObject {
             case .evidence(let page): !evidenceMatches(page)
             case .files(let page): !knownProjects.contains(page.projectID) || graphs[page.projectID]?.snapshot?.revision != page.revision
             case .architecture(let id): !knownProjects.contains(id)
-            case .fileList, .file: !filesKeyWanted($0)
+            case .fileList, .file, .highlightedFile: !filesKeyWanted($0)
             case .repository(let id): !knownProjects.contains(id)
-            // Managed by `scheduleLookups`: a reply in flight is dropped there, not here.
-            case .entityFiles, .fileFind: false
+            // Managed by `scheduleLookups` (and `scheduleBufferHighlight`): a reply in
+            // flight is dropped there, not here.
+            case .entityFiles, .fileFind, .highlight: false
             }
         }
         finishedAt = finishedAt.filter {
@@ -474,9 +486,9 @@ final class InspectionCoordinator: ObservableObject {
             case .evidence, .integration: false
             case .files(let page): graphs[page.projectID]?.snapshot?.revision == page.revision
             case .architecture(let id): knownProjects.contains(id)
-            case .fileList, .file: filesKeyWanted($0.key)
+            case .fileList, .file, .highlightedFile: filesKeyWanted($0.key)
             case .repository(let id): knownProjects.contains(id)
-            case .entityFiles, .fileFind: false
+            case .entityFiles, .fileFind, .highlight: false
             }
         }
         recency = recency.filter {
@@ -486,8 +498,8 @@ final class InspectionCoordinator: ObservableObject {
             case .diff, .integration: false
             case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
-            case .fileList, .file: false
-            case .repository, .entityFiles, .fileFind: false
+            case .fileList, .file, .highlightedFile: false
+            case .repository, .entityFiles, .fileFind, .highlight: false
             }
         }
         syncEvidence()
@@ -599,6 +611,10 @@ final class InspectionCoordinator: ObservableObject {
             return selection.dirIDs.contains(dir) && selection.includeIgnored == ignored
         case .file(let root, let fileID):
             return tabWantsFile(root, fileID) || activeDocument == FilesKey(root: root, id: fileID)
+        case .highlightedFile(let root, let fileID):
+            return activeDocument == FilesKey(root: root, id: fileID)
+        case .highlight(let request):
+            return activeDocument == request.document
         default: return true
         }
     }
@@ -668,10 +684,15 @@ final class InspectionCoordinator: ObservableObject {
                 schedule(.file(root: selection.root, fileID: fileID), projectID: projectID, priority: .selected, interval: 3, now: now)
             }
         }
-        // The active document every 3 s while the center shows it (WB1).
+        // The active document every 3 s while the center shows it (WB1), asking for
+        // syntax spans only when it needs them (HL1): its first read, or after the file
+        // changed; other polls stay plain reads.
         if let document = activeDocument, presented, documentAreaVisible, let projectID = queueProjectID(document.root) {
-            schedule(.file(root: document.root, fileID: document.id), projectID: projectID, priority: .selected, interval: 3, now: now)
+            let key: InspectionKey = documentWantsSpans(document)
+                ? .highlightedFile(root: document.root, fileID: document.id) : .file(root: document.root, fileID: document.id)
+            schedule(key, projectID: projectID, priority: .selected, interval: 3, now: now)
         }
+        scheduleBufferHighlight()
         if presented { scheduleMergeCheck(now: now) }
         // The Repository tab every 5 s while shown; the navigator's ⇡⇣ of the selected
         // and focused projects every 30 s (one status each; nothing for other projects).
@@ -757,6 +778,35 @@ final class InspectionCoordinator: ObservableObject {
            queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
             queue.enqueue(.fileFind(search), projectID: projectID, priority: .selected)
         }
+    }
+
+    // MARK: Syntax colours (HL1)
+
+    /// The active document's next read asks for spans: the runtime sends them, and the
+    /// document has no read yet or its file changed since its spans (never on every poll).
+    private func documentWantsSpans(_ key: FilesKey) -> Bool {
+        guard readHighlightsAvailable else { return false }
+        return workspace.workbench.existingDocument(key)?.wantsReadHighlights ?? true
+    }
+
+    /// Sends the active document's buffer to `files.highlight` once its typing pause has
+    /// passed: one request at a time (a newer edit waits for the one in flight, and
+    /// replaces one still queued), behind every other inspection (`Priority.idle`), and
+    /// never into the queue's last `queueHeadroom` places, so Changes, the active
+    /// document and forced refreshes are always accepted. Called when a pause ends,
+    /// on each tick and after each reply.
+    func scheduleBufferHighlight() {
+        let model = activeDocument.flatMap { workspace.workbench.existingDocument($0) }
+        let isHighlight: (InspectionKey) -> Bool = { if case .highlight = $0 { return true }; return false }
+        // A queued one for another document or an older text is dropped.
+        queue.cancelPending {
+            guard case .highlight(let request) = $0 else { return false }
+            return request.document != activeDocument || model?.wantsBufferHighlight(version: request.version) != true
+        }
+        guard bufferHighlightsAvailable, let key = activeDocument, let model, let projectID = queueProjectID(key.root),
+              !queue.contains(where: isHighlight), queue.pendingCount < queue.maximumPending - Self.queueHeadroom,
+              let request = model.bufferHighlightRequest() else { return }
+        queue.enqueue(.highlight(request), projectID: projectID, priority: .idle)
     }
 
     // MARK: The Explorer's listings (WB2)
@@ -854,7 +904,14 @@ final class InspectionCoordinator: ObservableObject {
         case .graph(let id): missingSelected = priority == .selected && graphs[id]?.snapshot == nil && graphs[id]?.error == nil
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
-        case .files, .evidence, .integration, .entityFiles, .fileFind: missingSelected = false
+        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight: missingSelected = false
+        case .highlightedFile(let root, let fileID):
+            // A changed file's spans are due at once; a first read as `.file`'s (a failed
+            // one waits for the interval).
+            let document = FilesKey(root: root, id: fileID)
+            let shown = workspace.workbench.existingDocument(document)?.content != nil
+            missingSelected = activeDocument == document
+                && (shown || (files.document(document).content == nil && files.document(document).error == nil))
         case .fileList(let root, let dir, let ignored):
             let snapshot = files.snapshot(root)
             missingSelected = snapshot.listingErrors[dir] == nil && snapshot.listings[dir]?.includeIgnored != ignored
@@ -911,6 +968,10 @@ final class InspectionCoordinator: ObservableObject {
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
         case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind: break
+        case .highlightedFile(let root, let fileID):
+            // It serves as the document's poll too.
+            finishedAt[.file(root: root, fileID: fileID)] = finishedAt[key]
+        case .highlight: finishedAt[key] = nil
         default: recency[key] = serial
         }
         do {
@@ -1008,6 +1069,23 @@ final class InspectionCoordinator: ObservableObject {
                 entityFiles.apply(try reply.entityFiles?.get() ?? json.decode(ArchitectureEntityFiles.self), for: request)
             case .fileFind(let request):
                 goToFile.publish(try reply.found?.get() ?? json.decode(FileFindResult.self), for: request)
+            case .highlightedFile(let root, let fileID):
+                let document = FilesKey(root: root, id: fileID)
+                guard activeDocument == document else { break }
+                let value = try reply.file?.get() ?? json.decode(FileContent.self)
+                let stored = cost / 3
+                if stored <= documentByteLimit - min(12288, documentByteLimit / 8) {
+                    if try files.publishDocument(value, key: document, cost: stored) {
+                        workspace.workbench.receive(value, for: document, highlighted: true)
+                    }
+                } else { files.failDocument(key: document, error: RuntimeFailure("This file is too large to show here. Open it in an editor.")) }
+            case .highlight(let request):
+                // Dropped when the document or its text moved on (an edit since it was sent).
+                if let model = workspace.workbench.existingDocument(request.document) {
+                    let value = try reply.highlight?.get() ?? json.decode(HighlightResult.self)
+                    model.applyBufferHighlight(value, version: request.version)
+                }
+                scheduleBufferHighlight()
             case .architecture(let id):
                 let read = try ArchitectureRead(json)
                 let previous = architecture[id]
@@ -1210,6 +1288,17 @@ final class InspectionCoordinator: ObservableObject {
             if projectIDs.contains(id) { repository.failStatus(projectID: id, error: message) }
         case .entityFiles(let request): entityFiles.fail(error, for: request)
         case .fileFind(let request): goToFile.fail(error, for: request)
+        case .highlightedFile(let root, let fileID):
+            // The document's read failed: as a poll's, and its spans aren't asked again
+            // until the file changes (the text shows plain).
+            let document = FilesKey(root: root, id: fileID)
+            if activeDocument == document {
+                if let model = workspace.workbench.existingDocument(document), model.content != nil { model.readHighlightsFailed() }
+                else { files.failDocument(key: document, error: RuntimeFailure(message)) }
+            }
+        case .highlight(let request):
+            // No colours for this text; the next edit asks again.
+            workspace.workbench.existingDocument(request.document)?.bufferHighlightFailed(version: request.version)
         }
     }
 

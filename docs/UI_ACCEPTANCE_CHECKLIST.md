@@ -323,6 +323,24 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - With unsaved changes: Workspace Cleanup keeps that task's workspace
     with a sentence naming the files; Remove All Noon Data says to save or
     discard them first and its button is disabled.
+- [ ] **Syntax colours (HL1):** visual and hands-on check pending.
+  - Open a Swift, TypeScript, Python, Go, Rust, HTML or CSS file: keywords
+    purple, strings green, comments grey, numbers amber, functions blue,
+    types teal, the rest the usual text colour; all easy to read on the dark
+    background. A file with a byte order mark or emoji and accented letters
+    colours the right characters (not shifted). A Markdown or plain text file
+    has no colours.
+  - Type inside a keyword or a string: that piece shows plain, everything
+    after it keeps its colour, and about half a second after you stop typing
+    the line is coloured correctly again. Typing stays smooth, undo and the
+    input method (Japanese, Chinese) still work.
+  - Scroll quickly through a 400 KiB file: colours are there as lines appear,
+    no stutter. A file over 512 KiB, or a 2 MiB one, opens without colours
+    and without delay.
+  - Another program changes the open file (no unsaved text in Noon): the tab
+    follows and is coloured again within a few seconds.
+  - With several agents working, Changes keep updating while you type in a
+    coloured file.
 - [ ] **Project Repository (FV3, GP4, WB2):** clicking a project's name in
   the navigator focuses the map on it, as before, and shows its Repository
   in the details (name, folder, Reveal in Explorer, Reveal in Finder; no

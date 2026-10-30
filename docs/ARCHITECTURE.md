@@ -280,6 +280,22 @@ for exact text up to 512 KiB, and `files.highlight` colours an edited
 buffer the app sends; both run on the inspection lane with a 2 s budget and
 at most 100,000 spans.
 
+The app draws them lazily (HL1). The active document's read asks for spans
+(`InspectionKey.highlightedFile`) only on its first read or after its digest
+changed; other polls stay plain. The spans live on the document's
+`TextBuffer` in bytes (`SyntaxSpanStore`, a gap buffer, so typing in one
+place shifts nothing), beside a `UTF8OffsetIndex` (a byte checkpoint every
+4,096 UTF-16 units, recounted around each edit from the storage's exact
+pre-fixing range); an edit shifts later spans by its byte delta and drops
+the ones it touches. `FileTextView` turns them into layout-manager temporary
+colours only for the text about to be drawn (`viewWillDraw`, and `draw` as a
+fallback), mapping bytes to UTF-16 per 4 Ki-unit chunk (ASCII directly),
+within a per-pass budget, and recolours only the edited lines; nothing goes
+into the storage or its undo. About 0.5 s after the last keystroke the
+coordinator sends one `files.highlight` for the buffer (at most one queued
+or in flight, at the queue's new `idle` priority behind every other read and
+outside its headroom); a reply for an older edit version is dropped.
+
 ## The systems map
 
 `project.architecture.refresh` runs `atlas-runtime analyze`, a separate

@@ -226,6 +226,117 @@ final class FileTextView: NSTextView {
         }
     }
 
+    // MARK: Syntax colours (HL1)
+
+    /// Character ranges whose temporary colours match the buffer's spans. Colours are
+    /// layout-manager temporary attributes, never the storage's (no undo, no full-file
+    /// pass), set only for text about to be drawn and redone around each edit.
+    private(set) var coloured = IndexSet()
+    /// A temporary colour may be set somewhere (removed before a range is coloured again).
+    private var hasTemporaryColours = false
+    /// Work per drawing pass: the rest is coloured on the next pass (a minified file's
+    /// one long line, a huge window).
+    static let colourUnitsPerPass = 65_536
+    static let colourSpansPerPass = 6_000
+    /// Spans applied and units coloured, in total (fixtures).
+    private(set) var colourApplications = 0
+    private(set) var colouredUnits = 0
+    private var colourContinues = false
+
+    /// The spans were replaced (or the text): every range is coloured again when drawn.
+    func resetColours() {
+        coloured = IndexSet()
+        if hasTemporaryColours, let manager = layoutManager, buffer.length > 0 {
+            manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: buffer.length))
+        }
+        hasTemporaryColours = false
+        needsDisplay = true
+    }
+
+    /// After an edit (the buffer's spans already moved): ranges after it keep their
+    /// colours (the layout manager moves temporary attributes with the text); the edited
+    /// lines are coloured again from the moved spans, so text the edit touched is plain.
+    func coloursEdited(_ range: NSRange, changeInLength delta: Int) {
+        guard !coloured.isEmpty else { return }
+        let oldEnd = NSMaxRange(range) - delta
+        if oldEnd > range.location { coloured.remove(integersIn: range.location..<oldEnd) }
+        coloured.shift(startingAt: max(range.location, oldEnd), by: delta)
+        let lines = buffer.lines
+        let first = lines.lineNumber(atCharacter: range.location), last = lines.lineNumber(atCharacter: NSMaxRange(range))
+        let lower = lines.starts[first - 1], upper = last < lines.starts.count ? lines.starts[last] : buffer.length
+        if upper > lower { coloured.remove(integersIn: lower..<upper) }
+    }
+
+    /// Colours the text in `rect` (this view's coordinates) that isn't yet, within the
+    /// per-pass budget.
+    func applyColours(in rect: NSRect) {
+        guard !buffer.spans.isEmpty, buffer.length > 0, let manager = layoutManager, let container = textContainer,
+              !rect.isEmpty else { return }
+        let origin = textContainerOrigin
+        let band = NSRect(x: rect.minX - origin.x, y: rect.minY - origin.y, width: max(1, rect.width), height: rect.height)
+        let glyphs = manager.glyphRange(forBoundingRect: band, in: container)
+        guard glyphs.length > 0 else { return }
+        let characters = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        guard characters.length > 0 else { return }
+        var missing = IndexSet(integersIn: characters.location..<NSMaxRange(characters))
+        missing.subtract(coloured)
+        guard !missing.isEmpty else { return }
+        let text = buffer.storage.string as NSString
+        let spans = buffer.spans
+        let palette = AtlasTheme.syntaxColors
+        var units = 0, applied = 0, unfinished = false
+        passes: for range in missing.rangeView {
+            var start = range.lowerBound
+            guard var byte = buffer.byteOffset(ofUnit: start) else { return }
+            while start < range.upperBound {
+                guard units < Self.colourUnitsPerPass, applied < Self.colourSpansPerPass else { unfinished = true; break passes }
+                var end = min(range.upperBound, start + 4096)
+                // Never between a surrogate pair's halves.
+                if end < range.upperBound, (0xD800...0xDBFF).contains(text.character(at: end - 1)) { end += 1 }
+                let chunk = NSRange(location: start, length: end - start)
+                if hasTemporaryColours { manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: chunk) }
+                byte = SyntaxSpanMapping.ranges(in: text, range: chunk, byteStart: byte, spans: spans) { part, kind in
+                    guard let colour = palette[AtlasTheme.syntaxIndex(kind)] else { return }
+                    manager.addTemporaryAttribute(.foregroundColor, value: colour, forCharacterRange: part)
+                    applied += 1
+                }
+                hasTemporaryColours = true
+                coloured.insert(integersIn: start..<end)
+                units += end - start
+                start = end
+            }
+        }
+        colourApplications += applied; colouredUnits += units
+        if unfinished, !colourContinues {
+            colourContinues = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                colourContinues = false
+                setNeedsDisplay(visibleRect)
+            }
+        }
+    }
+
+    /// What the next drawing will show: the visible text and what AppKit prepared
+    /// around it for scrolling (at most a screen above and below).
+    var colourRect: NSRect {
+        let visible = visibleRect
+        guard !visible.isEmpty else { return visible }
+        let around = visible.insetBy(dx: 0, dy: -visible.height)
+        return visible.union(preparedContentRect.intersection(around))
+    }
+
+    override func viewWillDraw() {
+        if !buffer.spans.isEmpty { applyColours(in: colourRect) }
+        super.viewWillDraw()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Usually done in viewWillDraw; a tile drawn without it is coloured here.
+        if !buffer.spans.isEmpty { applyColours(in: dirtyRect) }
+        super.draw(dirtyRect)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "f", hasKeyboardFocus {
@@ -486,6 +597,8 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         next.view = self
         shownGeneration = -1
         reloadSelection = nil
+        // Another text: no colours of the last one stay (HL1).
+        textView.resetColours()
     }
 
     private var fitPending = false
@@ -501,6 +614,11 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
             ruler.fit(lineCount: buffer.lines.lineCount)
         }
     }
+    /// HL1: colours follow the edit, or start over with new spans.
+    func bufferEdited(_ editedRange: NSRange, changeInLength delta: Int) {
+        textView.coloursEdited(editedRange, changeInLength: delta)
+    }
+    func bufferSpansReplaced() { textView.resetColours() }
     /// The model is about to replace the text: keep where the user was.
     func bufferWillReload() {
         guard buffer !== ownBuffer else { return }

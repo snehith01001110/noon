@@ -204,6 +204,16 @@ Workspace Cleanup or when you remove a merged task.
   waits until you save or discard them. If another program replaced the
   file at the very moment you saved, your text keeps the file's name and
   Noon tells you where the other version was kept beside it.
+- **Syntax colours:** Swift, JavaScript (with JSX), TypeScript, TSX, HTML,
+  CSS, Python, Go and Rust files are coloured by their file name's
+  extension: keywords purple, strings green, comments grey, numbers and
+  constants amber, functions blue, types teal. Colours follow your typing:
+  text you just changed shows plain for a moment, and the file is coloured
+  again about half a second after you stop typing. Files over 512 KiB (and
+  read-only files cut short or with invalid UTF-8) show without colours, as
+  does text past the first 100,000 coloured pieces or a parse that takes over
+  2 seconds; other languages and Changes' File preview stay plain. Colouring
+  never delays Changes or other reads: it waits for them.
 
 ## Reviewing and merging
 

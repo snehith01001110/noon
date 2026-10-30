@@ -38,6 +38,12 @@ enum InspectionKey: Hashable, Sendable {
     case entityFiles(EntityFilesRequest)
     /// One Go to File search (`files.find`, WB3). On demand only, one at a time.
     case fileFind(FileFindRequest)
+    /// The active document's `files.read` with syntax spans (HL1): the first read, or a
+    /// poll after the file changed; other polls are `.file`.
+    case highlightedFile(root: FilesRoot, fileID: String)
+    /// Syntax spans for an edited buffer (`files.highlight`, HL1): one at a time, after
+    /// a typing pause, behind every other inspection (`Priority.idle`).
+    case highlight(BufferHighlightRequest)
 }
 
 protocol InspectionLoading: Sendable {
@@ -78,6 +84,19 @@ struct RuntimeInspectionLoader: InspectionLoading {
             method = "files.list"; params = Self.fileListParams(root: root, dirID: dirID, includeIgnored: includeIgnored)
         case .file(let root, let fileID):
             method = "files.read"; params = .object(["root": Self.rootParam(root), "id": .string(fileID)])
+        case .highlightedFile(let root, let fileID):
+            method = "files.read"
+            var fields: [String: JSONValue] = ["root": Self.rootParam(root), "id": .string(fileID)]
+            // An older runtime refuses the parameter: it reads as `.file` there.
+            if await client.supportsReadHighlights() { fields["highlight"] = .bool(true) }
+            params = .object(fields)
+        case .highlight(let request):
+            guard await client.supportsFilesHighlight(), HighlightLimits.languages.contains(request.language),
+                  request.content.utf8.count <= HighlightLimits.contentBytes else {
+                throw RuntimeFailure("This text can’t be coloured.", code: "not_sent")
+            }
+            method = "files.highlight"
+            params = .object(["language": .string(request.language), "content": .string(request.content)])
         case .repository(let id):
             guard await client.supportsRepositoryPanel() else { throw RuntimeFailure(RepositoryText.unavailable) }
             method = "project.repository.status"; params = .object(["id": .string(id)])
@@ -159,6 +178,8 @@ struct InspectionReply: Sendable {
     var repository: Result<RepositoryStatus, any Error>? = nil
     var entityFiles: Result<ArchitectureEntityFiles, any Error>? = nil
     var found: Result<FileFindResult, any Error>? = nil
+    /// `files.highlight`'s spans (HL1), unpacked here, off the main actor.
+    var highlight: Result<HighlightResult, any Error>? = nil
 
     static func prepare(_ key: InspectionKey, _ json: JSONValue) async throws -> InspectionReply {
         try await Task.detached(priority: .userInitiated) {
@@ -168,6 +189,7 @@ struct InspectionReply: Sendable {
             var highlights: [Int: LineHighlight]?
             var repository: Result<RepositoryStatus, any Error>?
             var entityFiles: Result<ArchitectureEntityFiles, any Error>?, found: Result<FileFindResult, any Error>?
+            var highlight: Result<HighlightResult, any Error>?
             switch key {
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
             case .diff:
@@ -175,7 +197,9 @@ struct InspectionReply: Sendable {
                 if case .success(let value) = diff { highlights = value.binary ? [:] : UnifiedPatch.highlights(value.patch) }
             // A 2 MiB file decodes in milliseconds; never on the main actor.
             case .fileList: fileList = Result { try json.decode(FileListing.self) }
-            case .file: file = Result { try json.decode(FileContent.self) }
+            case .file, .highlightedFile: file = Result { try json.decode(FileContent.self) }
+            // Up to 100,000 spans (HL0's limit).
+            case .highlight: highlight = Result { try json.decode(HighlightResult.self) }
             // Up to 1 MiB of branches and history, every 5 s while shown.
             case .repository: repository = Result { try json.decode(RepositoryStatus.self) }
             // 200 files, or 20 matches (WB3).
@@ -184,7 +208,8 @@ struct InspectionReply: Sendable {
             default: break
             }
             return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
-                                   fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found)
+                                   fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found,
+                                   highlight: highlight)
         }.value
     }
 }
@@ -193,7 +218,8 @@ struct InspectionReply: Sendable {
 /// that ignores task cancellation is still executing in the runtime.
 @MainActor
 final class InspectionQueue {
-    enum Priority: Int { case background, selected }
+    /// `idle` (HL1's `files.highlight`) starts only when nothing else waits.
+    enum Priority: Int { case idle = -1, background, selected }
     private struct Job {
         let key: InspectionKey
         let projectID: String
@@ -275,6 +301,9 @@ final class InspectionQueue {
             if !selected.isEmpty, selectedStreak < 3 || background.isEmpty {
                 job = selected.min { $0.order < $1.order }
                 selectedStreak += 1
+            } else if background.isEmpty {
+                // Idle work yields to every other read.
+                job = available.filter { $0.priority == .idle }.min { $0.order < $1.order }
             } else {
                 job = background.min {
                     let left = lastProjectStart[$0.projectID] ?? 0, right = lastProjectStart[$1.projectID] ?? 0

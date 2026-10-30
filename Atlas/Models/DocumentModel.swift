@@ -9,12 +9,16 @@ import SwiftUI
 // found something the user must decide on. Nothing here writes on its own: only Save,
 // Save All, Overwrite and a close or quit the user confirms send `files.write`.
 
-/// The view showing a buffer: told when its lines change (the gutter) and just before
-/// the model replaces its text (so it can keep the position and selection).
+/// The view showing a buffer: told when its lines change (the gutter), just before
+/// the model replaces its text (so it can keep the position and selection), after each
+/// edit of the characters (the colours around it are redone, HL1), and when its syntax
+/// spans are replaced.
 @MainActor
 protocol TextBufferView: AnyObject {
     func bufferLinesChanged()
     func bufferWillReload()
+    func bufferEdited(_ editedRange: NSRange, changeInLength delta: Int)
+    func bufferSpansReplaced()
 }
 
 /// The text of one document (or of a read-only viewer): an `NSTextStorage` the text
@@ -39,6 +43,22 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     /// The text view showing this buffer, if any.
     weak var view: (any TextBufferView)?
     private var loading = false
+
+    // HL1: syntax colours. The spans (bytes of the text's UTF-8) move with each edit;
+    // the byte index exists only while there are spans, so typing in a file without
+    // colours costs nothing more.
+    private(set) var spans = SyntaxSpanStore()
+    private(set) var byteIndex: UTF8OffsetIndex?
+    /// Changed on every change of the characters (a load included): what a
+    /// `files.highlight` reply is checked against. Unique across buffers, so a reply
+    /// for a released buffer never matches its replacement.
+    private(set) var editVersion = TextBuffer.nextVersion()
+    private static var versions = 0
+    private static func nextVersion() -> Int { versions += 1; return versions }
+    /// The `editVersion` the spans were exact for; another means some text is plain
+    /// until it is highlighted again.
+    private(set) var spansVersion = -1
+    var spansAreCurrent: Bool { spansVersion == editVersion }
 
     override init() {
         super.init()
@@ -81,14 +101,55 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
         }
     }
 
+    /// Replaces the spans (HL1): offsets into this text's UTF-8 after skipping `skip`
+    /// bytes (a file's byte order mark, which the buffer doesn't hold). Exact for the
+    /// text as it is now.
+    func setSpans(_ spans: [HighlightSpan], skippingBytes skip: Int = 0) {
+        self.spans = SyntaxSpanStore(spans, skippingBytes: skip)
+        if self.spans.isEmpty { byteIndex = nil }
+        else if byteIndex == nil { byteIndex = UTF8OffsetIndex(storage.string as NSString) }
+        spansVersion = editVersion
+        view?.bufferSpansReplaced()
+    }
+    /// The text's size in UTF-8 bytes (what `files.highlight` would send).
+    var utf8Length: Int {
+        byteIndex?.byteLength ?? UTF8Count.bytes(in: storage.string as NSString, range: NSRange(location: 0, length: storage.length))
+    }
+    /// The byte offset of a UTF-16 offset, while there are spans.
+    func byteOffset(ofUnit unit: Int) -> Int? { byteIndex?.byteOffset(ofUnit: unit, in: storage.string as NSString) }
+
+    /// The characters an edit changed, as the storage reported them before fixing
+    /// attributes (after that the range covers whole paragraphs, HL1).
+    private var characterEdit: (range: NSRange, delta: Int)?
+
+    nonisolated func textStorage(_ textStorage: NSTextStorage, willProcessEditing editedMask: NSTextStorageEditActions,
+                                 range editedRange: NSRange, changeInLength delta: Int) {
+        guard editedMask.contains(.editedCharacters) else { return }
+        MainActor.assumeIsolated { characterEdit = (editedRange, delta) }
+    }
+
     nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
                                  range editedRange: NSRange, changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
         // Only this buffer's own storage calls (it is its delegate).
         MainActor.assumeIsolated {
-            lines.update(in: storage.string as NSString, editedRange: editedRange, changeInLength: delta)
+            let text = storage.string as NSString
+            lines.update(in: text, editedRange: editedRange, changeInLength: delta)
+            // The exact edit (a paragraph-wide range would drop every span on the line).
+            let exact = characterEdit.flatMap { $0.delta == delta && NSMaxRange($0.range) <= text.length ? $0.range : nil } ?? editedRange
+            characterEdit = nil
+            editVersion = Self.nextVersion()
+            if loading {
+                // New text: the old spans mean nothing (the model sets the read's).
+                if !spans.isEmpty || byteIndex != nil { spans = SyntaxSpanStore(); byteIndex = nil; view?.bufferSpansReplaced() }
+            } else if byteIndex != nil {
+                // The spans move with the text; ones the edit touched are dropped.
+                if let edit = byteIndex?.update(in: text, editedRange: exact, changeInLength: delta) { spans.apply(edit) }
+                else { spans = SyntaxSpanStore(); byteIndex = nil }
+            }
             if !loading { changeCount += 1; onEdit?() }
             view?.bufferLinesChanged()
+            if !loading { view?.bufferEdited(exact, changeInLength: delta) }
         }
     }
 }
@@ -149,7 +210,86 @@ final class DocumentModel: ObservableObject {
     /// After a save landed.
     var onSaved: (() -> Void)?
 
+    // MARK: Colours (HL1)
+
+    /// The text's language from a read with spans ("swift", …); nil: no colours.
+    private(set) var language: String?
+    /// The last spans don't cover the whole text (HL0's limits): the rest is plain.
+    private(set) var highlightsTruncated = false
+    /// The file digest the spans were asked for with a read (or the buffer's spans
+    /// already stand for): a read asks again only when the file changed.
+    private var highlightedDigest: String?
+    /// The pause after typing before the buffer is highlighted again.
+    static var highlightDelay: TimeInterval = 0.5
+    /// The pause after the last edit has passed.
+    private(set) var highlightDue = false
+    private var highlightTimer: DispatchWorkItem?
+    /// The buffer version a `files.highlight` failed for: not asked again until an edit.
+    private var failedHighlightVersion: Int?
+    /// When a highlight of the buffer becomes due (the coordinator sends it).
+    var onWantsHighlight: (() -> Void)?
+
     init(key: FilesKey) { self.key = key }
+
+    /// A poll should ask `files.read` for spans: the text shown is the file's (clean),
+    /// and no read asked for this file content yet. The first read always asks.
+    var wantsReadHighlights: Bool {
+        guard !detached, !isDirty, !isBusy else { return false }
+        guard let content else { return true }
+        guard content.kind == .text, buffer != nil, let diskDigest else { return false }
+        return diskDigest != highlightedDigest
+    }
+
+    /// The buffer's text to highlight (`files.highlight`): it was edited since its spans
+    /// were exact, the user paused, its language is one HL0 colours, and it fits HL0's
+    /// 512 KiB. Nil otherwise (nothing to send).
+    func bufferHighlightRequest() -> BufferHighlightRequest? {
+        guard highlightDue, !detached, let language, HighlightLimits.languages.contains(language), let buffer,
+              !buffer.spansAreCurrent, failedHighlightVersion != buffer.editVersion else { return nil }
+        // Too large for HL0: plain past the spans it has, until an edit (counted once).
+        guard buffer.utf8Length <= HighlightLimits.contentBytes else { failedHighlightVersion = buffer.editVersion; return nil }
+        return BufferHighlightRequest(document: key, version: buffer.editVersion, language: language, content: buffer.string)
+    }
+    /// Whether a highlight sent for this version still matches the buffer.
+    func wantsBufferHighlight(version: Int) -> Bool {
+        guard let buffer, !detached else { return false }
+        return version == buffer.editVersion
+    }
+    /// A `files.highlight` reply: its spans replace the buffer's when the text is still
+    /// the one sent (a newer edit makes it stale: dropped). True when applied.
+    @discardableResult
+    func applyBufferHighlight(_ result: HighlightResult, version: Int) -> Bool {
+        guard let buffer, !detached, version == buffer.editVersion, result.language == language else { return false }
+        buffer.setSpans(result.highlights)
+        highlightsTruncated = result.highlightsTruncated
+        return true
+    }
+    func bufferHighlightFailed(version: Int) { failedHighlightVersion = version }
+
+    /// A read asked for spans (HL1): they colour the buffer when it shows exactly that
+    /// file (byte offsets move back past a byte order mark, which the buffer doesn't hold).
+    private func takeReadSpans(_ read: FileContent) {
+        highlightedDigest = read.digest
+        guard read.kind == .text, let buffer, !isDirty, read.digest == diskDigest else { return }
+        language = read.language
+        highlightsTruncated = read.highlightsTruncated
+        buffer.setSpans(read.highlights ?? [], skippingBytes: format.hasBOM ? 3 : 0)
+    }
+    /// A highlighted read failed: polls don't ask again until the file changes.
+    func readHighlightsFailed() { highlightedDigest = diskDigest }
+
+    private func scheduleHighlight() {
+        highlightDue = false
+        highlightTimer?.cancel()
+        guard language != nil else { return }
+        let timer = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            highlightDue = true
+            onWantsHighlight?()
+        }
+        highlightTimer = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.highlightDelay, execute: timer)
+    }
 
     /// The read is the whole file as UTF-8 text with a digest: it can be edited and saved.
     var isEditableRead: Bool {
@@ -171,10 +311,11 @@ final class DocumentModel: ObservableObject {
 
     // MARK: Reads
 
-    /// A read of the file (a poll, or the cached one on activation).
-    func receive(_ read: FileContent) {
+    /// A read of the file (a poll, or the cached one on activation); `highlighted`: it
+    /// asked for spans (HL1).
+    func receive(_ read: FileContent, highlighted: Bool = false) {
         guard read.id == key.id, !detached else { return }
-        guard let current = content else { load(read); return }
+        guard let current = content else { load(read); if highlighted { takeReadSpans(read) }; return }
         // A save's own outcome decides while it runs.
         guard !isBusy, read.observedAt >= observedFloor else { return }
         let mine = unconfirmed.last { $0.digest == read.digest }
@@ -187,6 +328,7 @@ final class DocumentModel: ObservableObject {
             if let stamp = read.stamp { diskStamp = stamp }
             // The file is back to what the buffer started from.
             if let conflict, !conflict.fromSave { self.conflict = nil; conflictHidden = false }
+            if highlighted { takeReadSpans(read) }
         case .adoptSave:
             if let mine, let digest = read.digest {
                 saved(digest: digest, stamp: read.stamp, size: read.size, observedAt: read.observedAt, changeCount: mine.changeCount)
@@ -195,6 +337,7 @@ final class DocumentModel: ObservableObject {
             // Never under an input method's composition (marked text makes it dirty anyway).
             guard buffer?.hasMarkedText != true else { return }
             load(read)
+            if highlighted { takeReadSpans(read) }
         case .conflict:
             if conflict?.digest != read.digest || conflict == nil {
                 conflict = DiskConflict(digest: read.digest, fromSave: false); conflictHidden = false
@@ -207,6 +350,8 @@ final class DocumentModel: ObservableObject {
         observedFloor = max(observedFloor, read.observedAt)
         content = read; diskDigest = read.digest; diskStamp = read.stamp
         conflict = nil; conflictHidden = false; unconfirmed = []; saveState = .idle
+        // New text: its colours come with a read that asks for them (HL1).
+        highlightTimer?.cancel(); highlightDue = false
         if read.kind == .text, let text = read.content {
             format = TextFileFormat.detect(text)
             let buffer = self.buffer ?? makeBuffer()
@@ -230,6 +375,7 @@ final class DocumentModel: ObservableObject {
         buffer?.onEdit = nil; buffer = nil
         conflict = nil; unconfirmed = []; saveState = .idle
         observedFloor = .min
+        highlightedDigest = nil; highlightTimer?.cancel(); highlightDue = false
         generation += 1
     }
 
@@ -239,7 +385,10 @@ final class DocumentModel: ObservableObject {
         self.buffer = buffer
         return buffer
     }
-    private func edited() { if !isDirty { setDirty(true) } }
+    private func edited() {
+        if !isDirty { setDirty(true) }
+        scheduleHighlight()
+    }
     private func setDirty(_ dirty: Bool) {
         guard dirty != isDirty else { return }
         isDirty = dirty
@@ -338,6 +487,9 @@ final class DocumentModel: ObservableObject {
         }
         cleanChangeCount = changeCount
         unconfirmed = []; conflict = nil; conflictHidden = false; saveState = .idle
+        // The file holds the buffer's text: its colours come from `files.highlight`
+        // (a document never asked yet still asks its next read).
+        if highlightedDigest != nil { highlightedDigest = digest }
         setDirty((buffer?.changeCount ?? changeCount) != changeCount)
         onSaved?()
     }
@@ -369,4 +521,15 @@ final class DocumentModel: ObservableObject {
     func keepMine() { if conflict != nil { conflictHidden = true } }
     func dismissFailure() { if case .failed = saveState { saveState = .idle } }
     func dismissNotice() { notice = nil }
+}
+
+/// One `files.highlight` of a document's buffer (HL1). The same document and version is
+/// the same request: the text isn't compared (or hashed).
+struct BufferHighlightRequest: Hashable, Sendable {
+    let document: FilesKey
+    let version: Int
+    let language: String
+    let content: String
+    static func == (left: Self, right: Self) -> Bool { left.document == right.document && left.version == right.version }
+    func hash(into hasher: inout Hasher) { hasher.combine(document); hasher.combine(version) }
 }
