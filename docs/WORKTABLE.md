@@ -738,8 +738,27 @@ worktree with one fresh review:
   plain until the re-highlight (~0.5 s); spans held twice; a file changed
   elsewhere shows plain for one read round trip. Visual check pending
   (checklist "Syntax colours (HL1)"). Logs `build/HL1/`.
-- Next: **FC1** (file cards inside a leaf folder on the map), the last
-  workbench ticket (document tabs in the center), WB2 (Explorer; Repository with
+- **FC1 done** (`dbd2164`, `a496b6f`, `a9f4c2e`, `d444330`): a leaf
+  folder card opens to show file cards (≤ 120 + "and N more"; tokens on
+  the file an agent last touched; `.file` selection → FileInspector;
+  double-click opens a tab). The scene and both layout engines untouched;
+  the opened box grows after layout (`ArchitectureFileGrid.fit`: grow in
+  place moving whole-right/whole-below nodes and labels with their edges,
+  else a columns layout, else the engine's box with shrunk cards), each
+  accepted only if it validates, keeps edges clear of the box, adds no
+  U-turn or long detour, and keeps labels by their edges. AM6 corpus
+  (4,690 leaf scenes, 647 with ports), both engines: 0 problems; ELK
+  4,679 grown / 11 columns, native 4,534 / 156. Core 443, architecture
+  map, file cards (in `verify.sh`), projection (scenes byte-identical),
+  entity files, Debug build (exit 0); review: four rounds (detached edges
+  on grown boxes; U-turn detours; labels drifting from their edges) —
+  confirmed PASS. Visual check pending (checklist "File cards (FC1)").
+  Logs `build/FC1/`.
+
+**The workbench plan is complete** (WB0–WB3, ED0–ED1, HL0–HL1, FC1). No
+release is scheduled: the user decides (0.1.1 / RC11 still waits for
+"go"/"publish"; a new candidate would come from `main`). Waiting on the
+user: the visual and hands-on checks of every workbench checklist item. (document tabs in the center), WB2 (Explorer; Repository with
   nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
   (colouring), FC1 (file cards in a folder).
 
