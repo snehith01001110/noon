@@ -467,6 +467,66 @@ pub(crate) fn parent_of(root: &File, path: &[u8]) -> std::io::Result<(File, CStr
     Ok((dir, CString::new(last).map_err(std::io::Error::other)?))
 }
 
+/// [`parent_of`] for a run of paths in byte order (MD1): the folders opened for
+/// one path stay open for the next, so neighbours that share folders open only
+/// what differs. Each folder is still opened from its own parent with
+/// `O_NOFOLLOW`, once per `Parents`; a capture pass makes a new one, so the
+/// re-check opens every folder again and sees one replaced since the read.
+pub(crate) struct Parents<'a> {
+    root: &'a File,
+    /// The folders of the previous path, outermost first, with their names.
+    open: Vec<(Vec<u8>, File)>,
+}
+
+impl<'a> Parents<'a> {
+    pub(crate) fn new(root: &'a File) -> Self {
+        Self {
+            root,
+            open: Vec::new(),
+        }
+    }
+
+    /// The parent folder of `path` and its final component, failing as
+    /// [`parent_of`] does (`ENOTDIR`/`ELOOP` for a parent that is a file or a
+    /// link, `ENOENT` for one that is gone).
+    pub(crate) fn of(&mut self, path: &[u8]) -> std::io::Result<(&File, CString)> {
+        let mut parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
+        let last = parts.pop().unwrap_or_default();
+        let shared = self
+            .open
+            .iter()
+            .zip(&parts)
+            .take_while(|((name, _), part)| name.as_slice() == **part)
+            .count();
+        self.open.truncate(shared);
+        for part in &parts[shared..] {
+            let name = CString::new(*part).map_err(std::io::Error::other)?;
+            let parent = self.open.last().map_or(self.root, |(_, dir)| dir);
+            let fd = unsafe {
+                libc::openat(
+                    parent.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            self.open
+                .push((part.to_vec(), unsafe { File::from_raw_fd(fd) }));
+        }
+        let name = CString::new(last).map_err(std::io::Error::other)?;
+        Ok((self.open.last().map_or(self.root, |(_, dir)| dir), name))
+    }
+}
+
+/// Threads that read and hash files during capture (MD1). Reading is mostly
+/// waiting on the file system, one small file at a time; a few threads keep
+/// it busy without crowding out agents. The result doesn't depend on it.
+fn read_threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 4))
+}
+
 fn lstat_at(dir: &File, name: &CString) -> std::io::Result<libc::stat> {
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe {
@@ -498,6 +558,118 @@ pub fn capture_pause() {
     }
 }
 
+/// Entries per run a read thread takes (MD1).
+const READ_RUN: usize = 64;
+
+/// What one read thread found: kept content, files with long lines, and its
+/// first error with the entry's index.
+#[derive(Default)]
+struct ReadOut {
+    kept: Vec<(Vec<u8>, Vec<u8>)>,
+    long_lines: Vec<Vec<u8>>,
+    error: Option<(usize, anyhow::Error)>,
+}
+
+/// Reads one classified entry in place: a regular file's digest (its content,
+/// or its size when oversized), or a link's target. Returns the content when
+/// `keep`, and whether its lines are long (code that isn't the project's own).
+fn read_entry(
+    parents: &mut Parents,
+    buffer: &mut [u8],
+    path: &[u8],
+    stamp_before: Option<Stamp>,
+    kind: &mut Kind,
+    keep: bool,
+    limits: Limits,
+) -> Result<(Option<Vec<u8>>, bool)> {
+    let changing = |what: &str| anyhow::Error::new(Changing(what.to_owned()));
+    match kind {
+        Kind::Regular {
+            digest,
+            size,
+            oversized,
+            ..
+        } => {
+            if *size > limits.max_hashed_file_bytes {
+                *oversized = true;
+                let mut hasher = Sha256::new();
+                hasher.update(b"atlas.architecture.oversized.v1\0");
+                hasher.update(size.to_be_bytes());
+                digest.copy_from_slice(&hasher.finalize());
+                return Ok((None, false));
+            }
+            let (dir, name) = parents
+                .of(path)
+                .map_err(|_| changing("a parent directory changed"))?;
+            let fd = unsafe {
+                libc::openat(
+                    dir.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+                )
+            };
+            if fd < 0 {
+                return Err(changing("a file could not be reopened"));
+            }
+            let file = unsafe { File::from_raw_fd(fd) };
+            let metadata = file.metadata()?;
+            let expected = stamp_before.expect("regular files carry a stamp");
+            if !metadata.is_file()
+                || metadata.dev() != expected.dev
+                || metadata.ino() != expected.ino
+            {
+                return Err(changing("a file was replaced"));
+            }
+            let mut hasher = Sha256::new();
+            let mut content = Vec::new();
+            let (mut total, mut lines) = (0u64, 1u64);
+            let mut reader = file.take(*size + 1);
+            loop {
+                let n = reader.read(buffer)?;
+                if n == 0 {
+                    break;
+                }
+                total += n as u64;
+                hasher.update(&buffer[..n]);
+                lines += buffer[..n].iter().filter(|b| **b == b'\n').count() as u64;
+                if keep {
+                    content.extend_from_slice(&buffer[..n]);
+                }
+            }
+            if total != *size {
+                return Err(changing("a file changed size while it was read"));
+            }
+            digest.copy_from_slice(&hasher.finalize());
+            Ok((keep.then_some(content), total / lines > LONG_LINE_BYTES))
+        }
+        Kind::Symlink { target } => {
+            let (dir, name) = parents
+                .of(path)
+                .map_err(|_| changing("a parent directory changed"))?;
+            let mut link = vec![0u8; 4097];
+            let n = unsafe {
+                libc::readlinkat(
+                    dir.as_raw_fd(),
+                    name.as_ptr(),
+                    link.as_mut_ptr().cast(),
+                    link.len(),
+                )
+            };
+            if n < 0 {
+                return Err(changing("a symbolic link changed"));
+            }
+            let n = n as usize;
+            if n > 4096 {
+                bail!("a symbolic link target is longer than 4,096 bytes");
+            }
+            link.truncate(n);
+            *target = link;
+            Ok((None, false))
+        }
+        Kind::Gitlink { .. } | Kind::Other => Ok((None, false)),
+    }
+}
+
 /// Captures the repository at `root`. `Err` with a [`Changing`] cause means retry.
 /// `after_read` runs between reading and the re-check (a test seam).
 pub fn capture(
@@ -505,6 +677,17 @@ pub fn capture(
     root: &Path,
     limits: Limits,
     after_read: &mut dyn FnMut(),
+) -> Result<Inventory> {
+    capture_threads(git, root, limits, after_read, read_threads())
+}
+
+/// [`capture`], reading files on `threads` threads.
+pub(crate) fn capture_threads(
+    git: &GitReader,
+    root: &Path,
+    limits: Limits,
+    after_read: &mut dyn FnMut(),
+    threads: usize,
 ) -> Result<Inventory> {
     let before = list(git, limits)?;
     let root_dir = std::fs::OpenOptions::new()
@@ -519,6 +702,7 @@ pub fn capture(
         Vec::with_capacity(before.paths.len());
     // Entries under a parent that is a symlink or file, re-checked after reading.
     let mut blocked: Vec<Vec<u8>> = Vec::new();
+    let mut parents = Parents::new(&root_dir);
     for listed in &before.paths {
         if let Some(path) = listed.strip_suffix(b"/") {
             // `ls-files --others` lists an untracked nested repository as `dir/`.
@@ -540,7 +724,7 @@ pub fn capture(
         // A parent replaced by a symlink or a file is a stable state Git still
         // lists (as `git status` shows): exclude the entry without reading it,
         // and confirm the same state in the re-check.
-        let (dir, name) = match parent_of(&root_dir, listed) {
+        let (dir, name) = match parents.of(listed) {
             Ok(parent) => parent,
             Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
                 blocked.push(listed.clone());
@@ -552,7 +736,7 @@ pub fn capture(
             }
             Err(error) => return Err(error.into()),
         };
-        let stat = match lstat_at(&dir, &name) {
+        let stat = match lstat_at(dir, &name) {
             Ok(stat) => stat,
             Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
                 return Err(changing("a listed path vanished"));
@@ -632,97 +816,77 @@ pub fn capture(
         }
     }
 
-    // Pass 2: read content once.
-    let mut kept = BTreeMap::new();
-    for (path, stamp_before, kind) in &mut classified {
-        match kind {
-            Kind::Regular {
-                digest,
-                size,
-                oversized,
-                ..
-            } => {
-                if *size > limits.max_hashed_file_bytes {
-                    *oversized = true;
-                    let mut hasher = Sha256::new();
-                    hasher.update(b"atlas.architecture.oversized.v1\0");
-                    hasher.update(size.to_be_bytes());
-                    digest.copy_from_slice(&hasher.finalize());
-                    continue;
-                }
-                let (dir, name) = parent_of(&root_dir, path)
-                    .map_err(|_| changing("a parent directory changed"))?;
-                let fd = unsafe {
-                    libc::openat(
-                        dir.as_raw_fd(),
-                        name.as_ptr(),
-                        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
-                    )
-                };
-                if fd < 0 {
-                    return Err(changing("a file could not be reopened"));
-                }
-                let file = unsafe { File::from_raw_fd(fd) };
-                let metadata = file.metadata()?;
-                let expected = stamp_before.expect("regular files carry a stamp");
-                if !metadata.is_file()
-                    || metadata.dev() != expected.dev
-                    || metadata.ino() != expected.ino
-                {
-                    return Err(changing("a file was replaced"));
-                }
-                let mut hasher = Sha256::new();
-                let mut content = Vec::new();
-                let mut buffer = vec![0u8; 64 * 1024];
-                let (mut total, mut lines) = (0u64, 1u64);
-                let mut reader = file.take(*size + 1);
-                loop {
-                    let n = reader.read(&mut buffer)?;
-                    if n == 0 {
-                        break;
+    // Pass 2: read content once, on a few threads (MD1). Each takes runs of
+    // neighbouring paths, so its folders stay open between them; results go to
+    // their own entries, and a thread finishes the run it took, so the error
+    // returned is the first in path order, as reading in order would find.
+    let runs = std::sync::Mutex::new(classified.chunks_mut(READ_RUN).enumerate());
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let read = || -> ReadOut {
+        let mut out = ReadOut::default();
+        let mut parents = Parents::new(&root_dir);
+        let mut buffer = vec![0u8; 64 * 1024];
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let next = runs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .next();
+            let Some((run, entries)) = next else {
+                break;
+            };
+            for (offset, (path, stamp_before, kind)) in entries.iter_mut().enumerate() {
+                let read = read_entry(
+                    &mut parents,
+                    &mut buffer,
+                    path,
+                    *stamp_before,
+                    kind,
+                    keep.contains(path.as_slice()),
+                    limits,
+                );
+                match read {
+                    Ok((content, long_lines)) => {
+                        if let Some(content) = content {
+                            out.kept.push((path.clone(), content));
+                        }
+                        if long_lines {
+                            out.long_lines.push(path.clone());
+                        }
                     }
-                    total += n as u64;
-                    hasher.update(&buffer[..n]);
-                    lines += buffer[..n].iter().filter(|b| **b == b'\n').count() as u64;
-                    if keep.contains(path.as_slice()) {
-                        content.extend_from_slice(&buffer[..n]);
+                    Err(error) => {
+                        out.error = Some((run * READ_RUN + offset, error));
+                        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                        return out;
                     }
                 }
-                if total != *size {
-                    return Err(changing("a file changed size while it was read"));
-                }
-                digest.copy_from_slice(&hasher.finalize());
-                if total / lines > LONG_LINE_BYTES {
-                    peripheral.insert(path.clone());
-                }
-                if keep.contains(path.as_slice()) {
-                    kept.insert(path.clone(), content);
-                }
             }
-            Kind::Symlink { target } => {
-                let (dir, name) = parent_of(&root_dir, path)
-                    .map_err(|_| changing("a parent directory changed"))?;
-                let mut buffer = vec![0u8; 4097];
-                let n = unsafe {
-                    libc::readlinkat(
-                        dir.as_raw_fd(),
-                        name.as_ptr(),
-                        buffer.as_mut_ptr().cast(),
-                        buffer.len(),
-                    )
-                };
-                if n < 0 {
-                    return Err(changing("a symbolic link changed"));
-                }
-                let n = n as usize;
-                if n > 4096 {
-                    bail!("a symbolic link target is longer than 4,096 bytes");
-                }
-                buffer.truncate(n);
-                *target = buffer;
-            }
-            Kind::Gitlink { .. } | Kind::Other => {}
         }
+        out
+    };
+    let outs: Vec<ReadOut> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads.max(1)).map(|_| scope.spawn(read)).collect();
+        workers
+            .into_iter()
+            .map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    });
+    let mut kept = BTreeMap::new();
+    let mut first_error: Option<(usize, anyhow::Error)> = None;
+    for out in outs {
+        kept.extend(out.kept);
+        peripheral.extend(out.long_lines);
+        if let Some((at, error)) = out.error {
+            if first_error.as_ref().is_none_or(|(first, _)| at < *first) {
+                first_error = Some((at, error));
+            }
+        }
+    }
+    if let Some((_, error)) = first_error {
+        return Err(error);
     }
 
     after_read();
@@ -735,21 +899,23 @@ pub fn capture(
     {
         return Err(changing("HEAD, the index or the path list changed"));
     }
+    // New folder caches: every folder is opened again after the reads.
+    let mut parents = Parents::new(&root_dir);
     for path in &blocked {
         let still = matches!(
-            parent_of(&root_dir, path)
-                .map(|_| ())
-                .map_err(|e| e.raw_os_error()),
+            parents.of(path).map(|_| ()).map_err(|e| e.raw_os_error()),
             Err(Some(libc::ENOTDIR | libc::ELOOP))
         );
         if !still {
             return Err(changing("a replaced parent directory changed"));
         }
     }
+    let mut parents = Parents::new(&root_dir);
     for (path, stamp_before, _) in &classified {
         if let Some(expected) = stamp_before {
-            let now = parent_of(&root_dir, path)
-                .and_then(|(dir, name)| lstat_at(&dir, &name))
+            let now = parents
+                .of(path)
+                .and_then(|(dir, name)| lstat_at(dir, &name))
                 .map(|s| stamp(&s));
             if now.ok() != Some(*expected) {
                 return Err(changing("a file changed during capture"));
@@ -858,6 +1024,53 @@ pub fn fingerprint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parents_open_the_folder_parent_of_opens_and_fail_alike() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        for dir in ["a/b/c", "a/b/d", "a/e", "f"] {
+            std::fs::create_dir_all(base.join(dir)).unwrap();
+        }
+        std::fs::write(base.join("a/file"), "x").unwrap();
+        std::os::unix::fs::symlink(base.join("a/b"), base.join("link")).unwrap();
+        let root = File::open(base).unwrap();
+        let folder = |dir: &File| {
+            let metadata = dir.metadata().unwrap();
+            (metadata.dev(), metadata.ino())
+        };
+        let mut parents = Parents::new(&root);
+        // Shared prefixes, back up and down, a link and a file as parents, a
+        // missing folder, then recovery.
+        for path in [
+            "top.txt",
+            "a/b/c/x",
+            "a/b/c/y",
+            "a/b/d/x",
+            "a/e/x",
+            "a/x",
+            "f/x",
+            "link/c/x",
+            "a/file/x",
+            "a/missing/x",
+            "a/b/c/z",
+            "a/b/c",
+            "top2",
+        ] {
+            let expected = parent_of(&root, path.as_bytes())
+                .map(|(dir, name)| (folder(&dir), name))
+                .map_err(|e| e.raw_os_error());
+            let got = parents
+                .of(path.as_bytes())
+                .map(|(dir, name)| (folder(dir), name))
+                .map_err(|e| e.raw_os_error());
+            assert_eq!(got, expected, "{path}");
+        }
+        assert!(
+            parents.of(b"link/c/x").is_err() && parents.of(b"a/file/x").is_err(),
+            "a link or a file is never a parent"
+        );
+    }
 
     #[test]
     fn mapped_content_is_build_files_sources_and_yaml_but_not_data_or_assets() {

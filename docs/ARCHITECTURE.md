@@ -336,7 +336,9 @@ outside its headroom); a reply for an older edit version is dropped.
 `project.architecture.refresh` runs `atlas-runtime analyze`, a separate
 process with a deadline. It captures the repository using only
 repository-local ignore rules, never follows links or enters submodules,
-reads each file once and checks that nothing changed while it read. Adapters
+reads each file once (on up to four threads, each keeping the folders it
+opened for neighbouring paths; MD1) and checks that nothing changed while it
+read. Adapters
 (`Runtime/src/architecture/`) turn manifests and source into facts:
 
 - **Structure tier:** source groups and declared packages (npm, Python,

@@ -1419,6 +1419,95 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_replaced_during_capture_is_changing() {
+        // MD1 keeps folders open between paths within a pass; the re-check must
+        // still open them again and see the swap, for a link and for a folder
+        // with the same names and content.
+        for link in [true, false] {
+            let (temp, root) = fixture();
+            fs::create_dir_all(root.join("docs/deep")).unwrap();
+            fs::write(root.join("docs/deep/a.txt"), "tracked\n").unwrap();
+            fs::write(root.join("docs/deep/b.txt"), "tracked too\n").unwrap();
+            git(&root, &["add", "docs"]);
+            git(&root, &["commit", "-qm", "docs"]);
+            let moved = temp.path().join("moved-docs");
+            let swap_root = root.clone();
+            let result = capture_with(&root, DEFAULT_LIMITS, &mut || {
+                fs::rename(swap_root.join("docs"), &moved).unwrap();
+                if link {
+                    std::os::unix::fs::symlink(&moved, swap_root.join("docs")).unwrap();
+                } else {
+                    fs::create_dir_all(swap_root.join("docs/deep")).unwrap();
+                    for name in ["a.txt", "b.txt"] {
+                        fs::copy(
+                            moved.join("deep").join(name),
+                            swap_root.join("docs/deep").join(name),
+                        )
+                        .unwrap();
+                    }
+                }
+            });
+            assert!(
+                result
+                    .err()
+                    .is_some_and(|e| e.downcast_ref::<inventory::Changing>().is_some()),
+                "a folder replaced by {} is reported as changing",
+                if link {
+                    "a link"
+                } else {
+                    "a look-alike folder"
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn reading_on_several_threads_gives_the_same_inventory() {
+        let (_temp, root) = fixture();
+        // Many read runs across nested folders, with empty, kept and long-line files.
+        for i in 0..700 {
+            let path = root.join(format!("pkg{}/src/g{}/m{i:03}.py", i % 3, i % 11));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let body = match i % 7 {
+                0 => String::new(),
+                1 => "x".repeat(3_000),
+                _ => format!("value = {i}\n"),
+            };
+            fs::write(path, body).unwrap();
+        }
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "many"]);
+        let common = root.join(".git").canonicalize().unwrap();
+        let capture = |threads| {
+            let git = inventory::reader(&root, &common, Instant::now() + Duration::from_secs(60))
+                .unwrap();
+            inventory::capture_threads(&git, &git.root, DEFAULT_LIMITS, &mut || {}, threads)
+                .unwrap()
+        };
+        let profile = Versioned {
+            id: DEFAULT_PROFILE.0.into(),
+            version: DEFAULT_PROFILE.1,
+        };
+        let one = capture(1);
+        assert!(
+            one.peripheral.iter().any(|p| p.ends_with(b"m001.py")),
+            "long lines are found"
+        );
+        assert!(one.kept.contains_key(b"pkg0/src/g0/m000.py".as_slice()));
+        for threads in [2, 7] {
+            let many = capture(threads);
+            assert_eq!(many.entries, one.entries, "{threads} threads");
+            assert_eq!(many.kept, one.kept, "{threads} threads");
+            assert_eq!(many.peripheral, one.peripheral, "{threads} threads");
+            assert_eq!(many.stats, one.stats, "{threads} threads");
+            assert_eq!(
+                inventory::fingerprint(&many, &profile, DEFAULT_LIMITS),
+                inventory::fingerprint(&one, &profile, DEFAULT_LIMITS),
+            );
+        }
+    }
+
+    #[test]
     fn unsafe_listed_paths_are_refused() {
         for bad in [
             &b"../outside"[..],

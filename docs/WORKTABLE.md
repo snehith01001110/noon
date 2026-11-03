@@ -564,10 +564,8 @@ worktree in `~/Developer`, one fresh review, then `main`:
   workspace commit 15, files 9 (exit 0); review: a blocker (pull/switch
   overwrote ignored files such as `.env`) and two majors (a cancelled or
   quit update left a half-updated tree reported as unchanged) repaired
-  over two rounds, confirmed PASS. Follow-up (minor): a marker evaluated
-  after the user kept working in Terminal could suggest a restore command
-  that discards their edits; check `unexpected_head` first. Logs
-  `build/GP3/`.
+  over two rounds, confirmed PASS (its restore-advice follow-up was fixed
+  in GP4 Part A). Logs `build/GP3/`.
 - **GP4 Repository pane: done** (`884330d`, `e64bdab`, `fdc60ae`). A
   project's Repository tab (default when supported; ⇧⌘R): branch, ⇡/⇣,
   last fetch, dirty summary, Fetch · Pull · Push with confirmation sheets
@@ -792,6 +790,25 @@ moves; Agent 4's orange sits near amber; OSC 112 resets the caret to SwiftTerm's
 colour; the app icon is still a PNG set, not an Icon Composer file. Visual check
 pending (checklist "Noon's look"). Logs `build/Brand/`. Model: Claude Opus 5.5.
 
+**MD1, large repositories map in seconds (the user's request, November 2):**
+the planned fix (publish the structure tier at the deadline) wouldn't have
+helped: the structure tier takes 64–98 % of a run, the most on the largest
+repositories (SM27's data). Sampling the worker on 250,000 files showed
+the time in the inventory's system calls: every file reopened each folder
+on its path three times, and files were read one at a time. Now each pass
+keeps the folders it opened for neighbouring paths (`Parents`; each still
+opened from its parent without following links, and again for the
+re-check) and files are read and hashed on up to four threads, the first
+error in path order returned. Full map, cold: 250,000 files 53 → 14 s,
+Linux 21.6 → 3.8 s, Kubernetes 8.8 → 1.5 s, cal.com 4.0 → 2.3 s. Checks
+(exit 0): byte-identical publications against `main`'s worker on 24
+repositories; new Rust tests (a folder replaced by a link or a look-alike
+during capture is `changing`, and fails without the re-check; 1, 2 and 7
+threads give the same inventory; `Parents` opens and fails as
+`parent_of`); Rust 447 + 1, fmt, clippy; vectors, oracles, worker 9,
+protocol 8, refresh 8, determinism 4, oracle runs 18, coverage gate, files
+15; Debug build. Logs `build/MapDeadline/`.
+
 **OS1, macOS 14 or later (the user's decision, November 2):** the Release
 target is 14.0 (Debug and every package already were), so Noon, its
 Info.plist and `atlas-runtime` (which inherits the target; cargo rebuilds it
@@ -900,7 +917,7 @@ release review fixes, so **release candidate 7** (`2ac639e`, built and
 passing) supersedes RC6, and **RC8** (`1c0be96`, notarized) supersedes
 RC7, and **RC9** (`eb2b11a`, Noon, notarized) supersedes RC8.
 Independent work while waiting: the follow-ups (LF3, merging LFS changes;
-the map's structure-tier promotion under Known limits). (IS4, publishing iso-code to crates.io, is optional
+ED1's editing follow-ups; the final review's minors). (IS4, publishing iso-code to crates.io, is optional
 and the user's to run.) A fix after RC9's commit means a new candidate and
 a rerun of its checks (`build/RC9/candidate.sh`, then
 `notarize.sh`).
@@ -1163,13 +1180,13 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
   lazy fetches) and it broke git-crypt, so the user chose to document it
   (Help, "Agents share your repository's Git settings"). The attempt is
   tag `archive/f2-creation-programs`.
-- **A map past its deadline publishes nothing:** the worker's structure
-  tier, finished at about half the time, is promoted only when the run
-  completes, so a repository whose full analysis can't finish in 120 s
-  (near the 250,000-file limit, or heavy in sub-16 MiB binaries) shows
-  `timeout` and no map; reruns now back off (release review). Follow-up:
-  read the worker's status lines as they arrive and promote the structure
-  tier at once.
+- **A map past its deadline publishes nothing:** a run that can't finish
+  in 120 s shows `timeout` and no map; reruns back off (release review).
+  Since MD1 the 250,000-file limit takes about 14 s on this Mac (was 53 s),
+  so it needs a much slower disk or a repository heavy in sub-16 MiB
+  binaries (all hashed; not measured). Promoting the structure tier at the
+  deadline would rarely help: it finishes at 64–98 % of a run's time (SM27,
+  MD1), the most on the largest repositories.
 - **Agent capsules:** names truncate between about 56 and 85 pt; the approval
   and error glyphs hide below 56 pt (the Tasks list still shows attention).
 - **Starting notice:** a slow runtime can briefly show "Starting…" over an

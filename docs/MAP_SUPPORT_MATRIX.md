@@ -133,6 +133,17 @@ during part of the runs, so treat the times as upper figures.
 - **Read everything:** it is opt-in, and Map coverage shows each map's time
   and memory. It stays within the 120 s deadline at its own caps.
 
+**MD1 (November 2):** almost all of a large repository's time went to the
+inventory opening every folder on a file's path again for each file, three
+times, then reading the files one at a time. The inventory now keeps the
+folders it opened for neighbouring paths (each folder still opened from its
+parent without following links, and again for the re-check) and reads files
+on up to four threads. Publications are byte-identical on 24 repositories.
+Full map, cold, the `everything` profile, on this Mac: 250,000 small files
+53 s → 14 s (structure tier 50 s → 11 s), Linux 21.6 s → 3.8 s, Kubernetes
+8.8 s → 1.5 s, cal.com 4.0 s → 2.3 s. Threads on 250,000 files: 1, 20 s; 2,
+14 s; 4, 11 s; 8, 9.5 s (structure tier). Logs: `build/MapDeadline/`.
+
 ## Drawn homes (AM1)
 
 An agent's token stands on the card drawn for the file it last touched: the
@@ -290,7 +301,7 @@ Checked against the real partial and failed states of the runs above:
 | An adapter version bump changes the publication and cache keys, not the facts or their IDs | Rust `an_adapter_version_bump_changes_the_publication_not_its_meaning` |
 | The same scenes from separate processes | `test_architecture_projection.sh` (860 files) |
 | The same geometry from separate helper processes | `helperLaysOutFixturesIdenticallyInSeparateProcesses` |
-| Shuffled completion | Not applicable: the worker is single-threaded over a sorted inventory |
+| Shuffled completion | Files are read on up to four threads (MD1); each result lands in its own entry and an error is the first in path order. Rust `reading_on_several_threads_gives_the_same_inventory` (1, 2 and 7 threads), and MD1's comparison with the single-threaded worker: byte-identical publications on 24 repositories (`build/MapDeadline/compare.log`) |
 | Geometry across JavaScriptCore versions | Only this host's JavaScriptCore is verified. Cached geometry is keyed by the engine environment, so another version recomputes instead of reusing. |
 
 ## User-owned checks (pending)
