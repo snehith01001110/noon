@@ -808,7 +808,9 @@ signatures timestamped; bundled help identical), check-minimum-os fails
 on RC11 (27.0), the runtime check across 14.0 → 27.0 → 14.0, `14` and a
 stale runtime (fails as it should), `test_make_appcast.sh`, Debug build,
 Markdown links, `git diff --check`; no Swift or Rust suites (no code
-changed). Xcode 27.2 (November 2) needed its Metal Toolchain
+changed). Review PASS (no blocker or major; it read the binaries' imports:
+everything strongly linked exists on 14, the weak ones are guarded; Git
+flags used are all in 2.39, Sonoma's, but untested there). Xcode 27.2 (November 2) needed its Metal Toolchain
 (`xcodebuild -downloadComponent MetalToolchain`, installed at the user's
 choice) before any build, Play included. Pending: the user's pass on a
 second Mac (checklist "Older macOS (14 and 15)"); the site, cask and
@@ -1020,8 +1022,10 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 ## Waiting on the user
 
 - **macOS 14 and 15 (OS1):** a Developer ID Release build on the second Mac
-  (the latest 14.x or 15.x), checklist "Older macOS (14 and 15)". Until it
-  passes, the docs say tested on 27.0.1 only.
+  (the latest 14.x or 15.x), checklist "Older macOS (14 and 15)", with its
+  `git --version`. Until it passes, the docs say tested on 27.0.1 only. A
+  build of `main` is still numbered 0.1.1 (2), like RC11 (27.0): the next
+  candidate raises the version first.
 - **Noon's brand:** the look in the app (press Play; checklist "Noon's look").
 - **The first real task with each provider.** No authenticated Claude Code
   or Codex task has ever run through Atlas; all provider evidence is from
