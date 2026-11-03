@@ -273,6 +273,48 @@ class ArchitectureWorkerTests(unittest.TestCase):
         for marker in markers:
             self.assertFalse(marker.exists(), marker.name)
 
+    def test_a_deep_repository_maps_with_a_finder_apps_descriptor_limit(self):
+        # MD1: an app opened from the Finder has a soft limit of 256 open files,
+        # which the runtime and its worker inherit. The worker keeps folders open
+        # between paths and reads on several threads; however deep the
+        # repository, it must stay within that and publish.
+        import resource
+        import uuid
+        repo = self.root / 'deep'
+        chain = repo.joinpath(*[f'level{i:02d}' for i in range(70)])
+        chain.mkdir(parents=True)
+        for i in range(300):
+            (chain / f'm{i:03d}.py').write_text(f'value = {i}\n')
+        for depth in (10, 30, 50):
+            middle = repo.joinpath(*[f'level{i:02d}' for i in range(depth)])
+            (middle / 'here.txt').write_text(f'{depth}\n')
+        git = lambda *args: subprocess.check_output(['/usr/bin/git', '-C', str(repo), *args], stderr=subprocess.STDOUT)
+        git('init', '-q', '-b', 'main')
+        git('add', '-A')
+        git('-c', 'user.email=t@example.invalid', '-c', 'user.name=T', 'commit', '-qm', 'deep')
+        identity = lambda path: {'path': str(path), 'device': path.stat().st_dev, 'inode': path.stat().st_ino}
+        output, cache = self.root / 'deep-output', self.root / 'deep-cache'
+        request = {
+            'project_id': str(uuid.uuid4()), 'generation': 1, 'run_id': str(uuid.uuid4()), 'name': 'deep',
+            'repository_identity': {'version': 1, 'root': identity(repo.resolve()), 'common': identity((repo / '.git').resolve())},
+            'profile': {'id': 'everything', 'version': 1}, 'output_dir': str(output), 'cache_dir': str(cache),
+            'deadline_ms': 60_000,
+        }
+        hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+        limit = lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))
+        environment = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        # Stdin stays open while it runs: its end is the worker's lifeline.
+        with subprocess.Popen([str(runtime.BINARY), 'analyze'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=environment, preexec_fn=limit) as process:
+            process.stdin.write((json.dumps(request) + '\n').encode())
+            process.stdin.flush()
+            lines = [json.loads(line) for line in process.stdout]
+            process.stdin.close()
+            diagnostic = process.stderr.read().decode(errors='replace')[-500:]
+            self.assertEqual(process.wait(timeout=60), 0, diagnostic)
+        self.assertEqual([(line['tier'], line['status']) for line in lines], [('structure', 'ok'), ('full', 'ok')], diagnostic)
+        self.assertEqual(lines[0]['stats']['files'], 303)
+
 
 if __name__ == '__main__':
     unittest.main()

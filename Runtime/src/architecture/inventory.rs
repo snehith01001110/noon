@@ -467,15 +467,41 @@ pub(crate) fn parent_of(root: &File, path: &[u8]) -> std::io::Result<(File, CStr
     Ok((dir, CString::new(last).map_err(std::io::Error::other)?))
 }
 
+/// Folders a [`Parents`] keeps open, outermost first (MD1). Deeper folders are
+/// walked one at a time as [`parent_of`] does, keeping only the deepest, so a
+/// pass holds at most this many plus two whatever the repository's depth (an
+/// app opened from the Finder has 256 descriptors). Real repositories' paths
+/// are shallower (the corpus's deepest has 15 folders).
+const KEPT_FOLDERS: usize = 16;
+
 /// [`parent_of`] for a run of paths in byte order (MD1): the folders opened for
 /// one path stay open for the next, so neighbours that share folders open only
 /// what differs. Each folder is still opened from its own parent with
-/// `O_NOFOLLOW`, once per `Parents`; a capture pass makes a new one, so the
-/// re-check opens every folder again and sees one replaced since the read.
+/// `O_NOFOLLOW`, once per `Parents`; each capture pass makes a new one and
+/// drops it before the next, so the re-check opens every folder again and
+/// sees one replaced since the read.
 pub(crate) struct Parents<'a> {
     root: &'a File,
-    /// The folders of the previous path, outermost first, with their names.
+    /// The previous path's first [`KEPT_FOLDERS`] folders, outermost first,
+    /// with their names.
     open: Vec<(Vec<u8>, File)>,
+    /// Past those: the previous path's remaining folder names and its parent.
+    deep: Option<(Vec<Vec<u8>>, File)>,
+}
+
+fn open_folder(parent: &File, part: &[u8]) -> std::io::Result<File> {
+    let name = CString::new(part).map_err(std::io::Error::other)?;
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { File::from_raw_fd(fd) })
 }
 
 impl<'a> Parents<'a> {
@@ -483,7 +509,14 @@ impl<'a> Parents<'a> {
         Self {
             root,
             open: Vec::new(),
+            deep: None,
         }
+    }
+
+    /// Descriptors held between calls: at most [`KEPT_FOLDERS`] + 1.
+    #[cfg(test)]
+    fn held(&self) -> usize {
+        self.open.len() + usize::from(self.deep.is_some())
     }
 
     /// The parent folder of `path` and its final component, failing as
@@ -492,32 +525,49 @@ impl<'a> Parents<'a> {
     pub(crate) fn of(&mut self, path: &[u8]) -> std::io::Result<(&File, CString)> {
         let mut parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
         let last = parts.pop().unwrap_or_default();
+        let name = CString::new(last).map_err(std::io::Error::other)?;
+        let (near, far) = parts.split_at(parts.len().min(KEPT_FOLDERS));
         let shared = self
             .open
             .iter()
-            .zip(&parts)
+            .zip(near)
             .take_while(|((name, _), part)| name.as_slice() == **part)
             .count();
-        self.open.truncate(shared);
-        for part in &parts[shared..] {
-            let name = CString::new(*part).map_err(std::io::Error::other)?;
-            let parent = self.open.last().map_or(self.root, |(_, dir)| dir);
-            let fd = unsafe {
-                libc::openat(
-                    parent.as_raw_fd(),
-                    name.as_ptr(),
-                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                )
-            };
-            if fd < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            self.open
-                .push((part.to_vec(), unsafe { File::from_raw_fd(fd) }));
+        if shared < self.open.len() || near.len() > shared {
+            // The kept folders change, so the deep part does too.
+            self.deep = None;
         }
-        let name = CString::new(last).map_err(std::io::Error::other)?;
-        Ok((self.open.last().map_or(self.root, |(_, dir)| dir), name))
+        self.open.truncate(shared);
+        for part in &near[shared..] {
+            let dir = open_folder(self.open.last().map_or(self.root, |(_, dir)| dir), part)?;
+            self.open.push((part.to_vec(), dir));
+        }
+        let top = self.open.last().map_or(self.root, |(_, dir)| dir);
+        if far.is_empty() {
+            self.deep = None;
+            return Ok((top, name));
+        }
+        let same = self
+            .deep
+            .as_ref()
+            .is_some_and(|(names, _)| names.iter().map(Vec::as_slice).eq(far.iter().copied()));
+        if !same {
+            self.deep = None;
+            let mut dir = open_folder(top, far[0])?;
+            for part in &far[1..] {
+                dir = open_folder(&dir, part)?;
+            }
+            self.deep = Some((far.iter().map(|part| part.to_vec()).collect(), dir));
+        }
+        let (_, dir) = self.deep.as_ref().expect("set above");
+        Ok((dir, name))
     }
+}
+
+/// Whether the process ran out of descriptors: an error to report, never a
+/// change in the repository (MD1).
+fn exhausted(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(libc::EMFILE | libc::ENFILE))
 }
 
 /// Threads that read and hash files during capture (MD1). Reading is mostly
@@ -598,9 +648,13 @@ fn read_entry(
                 digest.copy_from_slice(&hasher.finalize());
                 return Ok((None, false));
             }
-            let (dir, name) = parents
-                .of(path)
-                .map_err(|_| changing("a parent directory changed"))?;
+            let (dir, name) = parents.of(path).map_err(|error| {
+                if exhausted(&error) {
+                    error.into()
+                } else {
+                    changing("a parent directory changed")
+                }
+            })?;
             let fd = unsafe {
                 libc::openat(
                     dir.as_raw_fd(),
@@ -609,6 +663,10 @@ fn read_entry(
                 )
             };
             if fd < 0 {
+                let error = std::io::Error::last_os_error();
+                if exhausted(&error) {
+                    return Err(error.into());
+                }
                 return Err(changing("a file could not be reopened"));
             }
             let file = unsafe { File::from_raw_fd(fd) };
@@ -643,9 +701,13 @@ fn read_entry(
             Ok((keep.then_some(content), total / lines > LONG_LINE_BYTES))
         }
         Kind::Symlink { target } => {
-            let (dir, name) = parents
-                .of(path)
-                .map_err(|_| changing("a parent directory changed"))?;
+            let (dir, name) = parents.of(path).map_err(|error| {
+                if exhausted(&error) {
+                    error.into()
+                } else {
+                    changing("a parent directory changed")
+                }
+            })?;
             let mut link = vec![0u8; 4097];
             let n = unsafe {
                 libc::readlinkat(
@@ -757,6 +819,8 @@ pub(crate) fn capture_threads(
         };
         classified.push((listed.clone(), Some(stamp(&stat)), kind));
     }
+    // Pass 2's threads open their own folders.
+    drop(parents);
 
     // Code that isn't the project's own (SM21): by name or folder, and by the
     // repository's own linguist attributes, asked for the files that would
@@ -902,14 +966,13 @@ pub(crate) fn capture_threads(
     // New folder caches: every folder is opened again after the reads.
     let mut parents = Parents::new(&root_dir);
     for path in &blocked {
-        let still = matches!(
-            parents.of(path).map(|_| ()).map_err(|e| e.raw_os_error()),
-            Err(Some(libc::ENOTDIR | libc::ELOOP))
-        );
-        if !still {
-            return Err(changing("a replaced parent directory changed"));
+        match parents.of(path) {
+            Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {}
+            Err(error) if exhausted(&error) => return Err(error.into()),
+            _ => return Err(changing("a replaced parent directory changed")),
         }
     }
+    drop(parents);
     let mut parents = Parents::new(&root_dir);
     for (path, stamp_before, _) in &classified {
         if let Some(expected) = stamp_before {
@@ -917,6 +980,14 @@ pub(crate) fn capture_threads(
                 .of(path)
                 .and_then(|(dir, name)| lstat_at(dir, &name))
                 .map(|s| stamp(&s));
+            if let Err(error) = &now {
+                if exhausted(error) {
+                    return Err(std::io::Error::from_raw_os_error(
+                        error.raw_os_error().unwrap_or(libc::EMFILE),
+                    )
+                    .into());
+                }
+            }
             if now.ok() != Some(*expected) {
                 return Err(changing("a file changed during capture"));
             }
@@ -1070,6 +1141,51 @@ mod tests {
             parents.of(b"link/c/x").is_err() && parents.of(b"a/file/x").is_err(),
             "a link or a file is never a parent"
         );
+    }
+
+    #[test]
+    fn parents_hold_a_bounded_number_of_folders_at_any_depth() {
+        let temp = tempfile::tempdir().unwrap();
+        let chain: Vec<String> = (0..100).map(|i| format!("d{i}")).collect();
+        let deep = chain.join("/");
+        std::fs::create_dir_all(temp.path().join(&deep).join("x")).unwrap();
+        std::fs::create_dir_all(temp.path().join(&deep).join("y")).unwrap();
+        std::fs::create_dir_all(temp.path().join(chain[..40].join("/")).join("z")).unwrap();
+        let root = File::open(temp.path()).unwrap();
+        let folder = |dir: &File| {
+            let metadata = dir.metadata().unwrap();
+            (metadata.dev(), metadata.ino())
+        };
+        let mut parents = Parents::new(&root);
+        // The deep part shared, then different, then shorter, then a sibling
+        // past the kept folders, then back to the top.
+        for path in [
+            format!("{deep}/x/a"),
+            format!("{deep}/x/b"),
+            format!("{deep}/y/a"),
+            format!("{deep}/a"),
+            format!("{}/z/a", chain[..40].join("/")),
+            format!("{}/a", chain[..KEPT_FOLDERS].join("/")),
+            format!("{}/a", chain[..KEPT_FOLDERS + 1].join("/")),
+            format!("{deep}/x/c"),
+            "top".to_string(),
+            format!("{deep}/missing/a"),
+            format!("{deep}/x/d"),
+        ] {
+            let expected = parent_of(&root, path.as_bytes())
+                .map(|(dir, name)| (folder(&dir), name))
+                .map_err(|e| e.raw_os_error());
+            let got = parents
+                .of(path.as_bytes())
+                .map(|(dir, name)| (folder(dir), name))
+                .map_err(|e| e.raw_os_error());
+            assert_eq!(got, expected, "{path}");
+            assert!(
+                parents.held() <= KEPT_FOLDERS + 1,
+                "{} held",
+                parents.held()
+            );
+        }
     }
 
     #[test]

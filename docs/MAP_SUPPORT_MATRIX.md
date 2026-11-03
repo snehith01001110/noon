@@ -137,8 +137,10 @@ during part of the runs, so treat the times as upper figures.
 inventory opening every folder on a file's path again for each file, three
 times, then reading the files one at a time. The inventory now keeps the
 folders it opened for neighbouring paths (each folder still opened from its
-parent without following links, and again for the re-check) and reads files
-on up to four threads. Publications are byte-identical on 24 repositories.
+parent without following links, and again for the re-check; at most 16 per
+pass and thread, so a repository of any depth stays within the 256 open
+files an app opened from the Finder gets) and reads files on up to four
+threads. Publications are byte-identical on 24 repositories.
 Full map, cold, the `everything` profile, on this Mac: 250,000 small files
 53 s → 14 s (structure tier 50 s → 11 s), Linux 21.6 s → 3.8 s, Kubernetes
 8.8 s → 1.5 s, cal.com 4.0 s → 2.3 s. Threads on 250,000 files: 1, 20 s; 2,

@@ -807,7 +807,14 @@ during capture is `changing`, and fails without the re-check; 1, 2 and 7
 threads give the same inventory; `Parents` opens and fails as
 `parent_of`); Rust 447 + 1, fmt, clippy; vectors, oracles, worker 9,
 protocol 8, refresh 8, determinism 4, oracle runs 18, coverage gate, files
-15; Debug build. Logs `build/MapDeadline/`.
+15; Debug build. Review: one major (folders kept open grew with depth ×
+threads, so a repository about 50 folders deep hit the Finder's
+256-descriptor limit and failed as `repository_changing`): a pass keeps at
+most 16 folders, passes drop theirs, running out of descriptors is an
+error; a worker test under a 256 limit on 70 folders fails before the fix.
+Rerun (exit 0): 25 repositories byte-identical (with a 70-deep one), Rust
+448 + 1, clippy, map suites (worker 10), Debug build. Logs
+`build/MapDeadline/`.
 
 **OS1, macOS 14 or later (the user's decision, November 2):** the Release
 target is 14.0 (Debug and every package already were), so Noon, its
