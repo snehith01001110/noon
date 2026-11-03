@@ -11,7 +11,7 @@ settings allow, so review its approval requests.
 
 ## What you need
 
-- **An Apple Silicon Mac with macOS 27.0 or later.**
+- **An Apple Silicon Mac with macOS 14 (Sonoma) or later.**
 - **Git from Apple's Command Line Tools.** Noon uses `/usr/bin/git`, and the
   `git` first on your `PATH` to set up workspaces (the same Git when you open
   Noon from the Finder); you don't need the full Xcode app.

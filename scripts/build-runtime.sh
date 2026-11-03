@@ -16,8 +16,21 @@ for arch in ${ARCHS}; do
     x86_64) target=x86_64-apple-darwin ;;
     *) echo "error: Unsupported runtime architecture: $arch" >&2; exit 1 ;;
   esac
+  # The runtime's minimum macOS is the project's MACOSX_DEPLOYMENT_TARGET,
+  # which Xcode exports and rustc and the cc crate (bundled SQLite) read; cargo
+  # rebuilds both when it changes. Fail rather than ship a runtime that needs
+  # a different macOS than the app.
   cargo build --locked --target "$target" "${flags[@]}"
-  binaries+=("target/$target/$profile/atlas-runtime")
+  binary="target/$target/$profile/atlas-runtime"
+  if [[ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then
+    want="${MACOSX_DEPLOYMENT_TARGET}"; [[ "$want" == *.* ]] || want="$want.0"
+    built="$(/usr/bin/vtool -show-build "$binary" 2>/dev/null | awk '$1 == "minos" { print $2; exit }')"
+    if [[ "$built" != "$want" ]]; then
+      echo "error: atlas-runtime is built for macOS ${built:-unknown}, expected $want" >&2
+      exit 1
+    fi
+  fi
+  binaries+=("$binary")
 done
 output="${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/atlas-runtime"
 mkdir -p "$(dirname "$output")"

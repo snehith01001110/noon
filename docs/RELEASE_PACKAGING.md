@@ -22,8 +22,9 @@ Bundled notices and user documentation:
   documents (`NOON_HELP.md`, `MAP_GUIDE.md`, `THIRD_PARTY_NOTICES.md`), `elk/`
   and SwiftTerm's bundle, and nothing else.
 
-The public Release settings select arm64 and macOS 27.0 minimum; the current
-tested host is 27.0.1. They disable injected base debugging entitlements while
+The public Release settings select arm64 and macOS 14.0 minimum (the runtime
+inherits it, and `scripts/build-runtime.sh` fails if the runtime it linked
+needs a different macOS); the current tested host is 27.0.1. They disable injected base debugging entitlements while
 keeping hardened runtime enabled. This does not pre-verify future OS versions.
 Debug remains a local development build. Signing credentials are local, not
 committed; an ad-hoc default identity is not suitable for public distribution.
@@ -52,10 +53,12 @@ Verify the whole app with `codesign --verify --deep --strict --all-architectures
 Inspect the app and runtime signatures for Developer ID authority, matching team,
 hardened runtime and secure timestamps. Inspect entitlements in XML using
 `codesign -d --entitlements - --xml <app>`: `get-task-allow` must not be true.
-Check all three Mach-O executables (`Atlas`, `atlas-runtime` and `atlas-layout` in
+Check all three Mach-O executables (`Noon`, `atlas-runtime` and `atlas-layout` in
 `Contents/MacOS`) with `lipo -archs`; Sparkle's (below) ship as Sparkle builds
-them, arm64 and x86_64. Check the bundle minimum OS/version, and run
-the embedded runtime with disposable fixture data.
+them, arm64 and x86_64. Check the bundle minimum OS with
+`scripts/check-minimum-os.sh <app>` (exit 0: `LSMinimumSystemVersion`, Noon and
+`atlas-runtime` are 14.0, every other Mach-O file runs on 14.0 on arm64), check
+the version, and run the embedded runtime with disposable fixture data.
 
 The layout helper `atlas-layout` (the systems map's ELK host)
 is built by the second Run Script phase (`scripts/build-layout-helper.sh`). That phase

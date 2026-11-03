@@ -22,7 +22,7 @@ xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug \
 ```
 
 Debug builds use the active architecture. Release builds target arm64 and
-macOS 27.0, keep the hardened runtime and drop injected debugging
+macOS 14.0 (Debug too; the runtime takes the same minimum), keep the hardened runtime and drop injected debugging
 entitlements. Release Cargo profiles disable LLVM debug stripping to avoid
 [misaligned proc-macro dylibs with Xcode 27](https://github.com/rust-lang/rust/issues/157750).
 Signing identities stay in local settings, never in the repository. See
@@ -167,5 +167,5 @@ database to get past the error. Legacy preferences remain under
 
 Terminal output and arguments can contain sensitive text. Data stays local and
 private to the user; Atlas doesn't encrypt it, has no telemetry and copies no
-credentials. [Uninstalling Atlas](RELEASE_USER_GUIDE.md#uninstalling-atlas)
+credentials. [Uninstalling Noon](RELEASE_USER_GUIDE.md#uninstalling-noon)
 covers removal.

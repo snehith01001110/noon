@@ -6,7 +6,7 @@ local projects. Each task runs in its own Git workspace with a live terminal.
 A map of each project's systems shows where every agent is reading and editing.
 You review a task's changes and merge them when you're ready.
 
-Noon is pre-release. v1 targets Apple Silicon Macs on macOS 27.0 or later,
+Noon is pre-release. v1 targets Apple Silicon Macs on macOS 14 (Sonoma) or later,
 shipped as a signed, notarized direct download. See the
 [worktable](docs/WORKTABLE.md) for the remaining release gates.
 

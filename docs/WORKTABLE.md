@@ -14,7 +14,7 @@ below pass. No readiness percentage or date.
 | Topic | Decision |
 | --- | --- |
 | Audience | Public release; unfinished optional features wait. |
-| Hardware / OS | Apple Silicon only; macOS 27.0 or later (tested 27.0.1). Future macOS versions are maintained as they ship, never claimed in advance. Intel and older macOS are deferred. |
+| Hardware / OS | Apple Silicon only; macOS 14 (Sonoma) or later from the next release (the user's decision, November 2; 0.1.0 and 0.1.1 need 27.0). Tested on 27.0.1; 14 and 15 are tested by the user on a second Mac before a release claims them. Future macOS versions are maintained as they ship, never claimed in advance. Intel is deferred. |
 | Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
 | Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`. |
 | Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. |
@@ -792,6 +792,29 @@ moves; Agent 4's orange sits near amber; OSC 112 resets the caret to SwiftTerm's
 colour; the app icon is still a PNG set, not an Icon Composer file. Visual check
 pending (checklist "Noon's look"). Logs `build/Brand/`. Model: Claude Opus 5.5.
 
+**OS1, macOS 14 or later (the user's decision, November 2):** the Release
+target is 14.0 (Debug and every package already were), so Noon, its
+Info.plist and `atlas-runtime` (which inherits the target; cargo rebuilds it
+and the bundled SQLite when it changes) say 14.0; `atlas-layout` and
+Sparkle's (11.0) already ran there. No code changed: the compiler already
+checked availability at 14, and the three OS branches are guarded (the
+toolbar's glass at 26, the divider cursor at 15, SwiftTerm's mouse-moved
+workaround at 26). New `scripts/check-minimum-os.sh <app>`;
+`build-runtime.sh` fails if the runtime it linked needs a different macOS.
+Help, the user guide, README and the packaging docs say macOS 14 (Sonoma) or
+later, tested on 27.0.1. Checks (exit 0): a Developer ID Release build
+(check-minimum-os PASS, 8 Mach-O files; no "newer macOS" link warnings;
+signatures timestamped; bundled help identical), check-minimum-os fails
+on RC11 (27.0), the runtime check across 14.0 → 27.0 → 14.0, `14` and a
+stale runtime (fails as it should), `test_make_appcast.sh`, Debug build,
+Markdown links, `git diff --check`; no Swift or Rust suites (no code
+changed). Xcode 27.2 (November 2) needed its Metal Toolchain
+(`xcodebuild -downloadComponent MetalToolchain`, installed at the user's
+choice) before any build, Play included. Pending: the user's pass on a
+second Mac (checklist "Older macOS (14 and 15)"); the site, cask and
+releases README change at the next release (Next release). Logs
+`build/OS1/`.
+
 **Repository pane rework (the user's report, October 30; `04d8650`, `1fa56b2`):**
 Show Task on a removed task's branch opened the details and the next snapshot
 closed them (the task is archived, the branch stays, and reconcile clears an
@@ -839,7 +862,13 @@ regression, notarize, `scripts/make-appcast.sh` (its appcast holds one
 item, the new one), then a new GitHub release with `Noon.zip` and
 `appcast.xml` as its only assets, and the site's version and checksum
 (thenoonlight README). Installed copies find it through
-`releases/latest/download/appcast.xml`.
+`releases/latest/download/appcast.xml`. Run `scripts/check-minimum-os.sh
+<app>` on the candidate (exit 0 at 14.0). The first release with macOS 14
+(OS1) also changes, on the user's "publish": the site (`index.html`: the
+JSON-LD `operatingSystem`, the version line, the "Why macOS 27?" FAQ, the
+"macOS 27+" chip), the cask (`tools/homebrew-noon/Casks/noon.rb`
+`depends_on macos: ">= :sonoma"` and its README) and the `noon-releases`
+README; its release notes say macOS 14 or later.
 
 Open:
 1. **User acceptance** of the published build: the first real Claude
@@ -990,6 +1019,9 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 
 ## Waiting on the user
 
+- **macOS 14 and 15 (OS1):** a Developer ID Release build on the second Mac
+  (the latest 14.x or 15.x), checklist "Older macOS (14 and 15)". Until it
+  passes, the docs say tested on 27.0.1 only.
 - **Noon's brand:** the look in the app (press Play; checklist "Noon's look").
 - **The first real task with each provider.** No authenticated Claude Code
   or Codex task has ever run through Atlas; all provider evidence is from
@@ -1197,7 +1229,7 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 
 ## Deferred until after release
 
-- Intel, older macOS, the Mac App Store.
+- Intel, macOS 13 and older, the Mac App Store.
 - File-level Rust and Swift imports on the map (needs a new resolver on the
   Cargo/SwiftPM declarations); Python HTTP-client calls (`requests`, `httpx`).
 - Official Gemini CLI/OpenCode support, more adapters, provider conversation

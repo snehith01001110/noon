@@ -57,7 +57,7 @@ make_zip() { # <zip> <version> <build> <public key>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$2</string>
 <key>CFBundleVersion</key><string>$3</string>
-<key>LSMinimumSystemVersion</key><string>27.0</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>SUFeedURL</key><string>$feed</string>
 <key>SUPublicEDKey</key><string>$4</string>
 </dict></plist>

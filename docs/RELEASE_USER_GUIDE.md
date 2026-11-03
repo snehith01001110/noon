@@ -67,9 +67,11 @@ older macOS and automatic cleanup are deferred.
 
 ## Requirements and installation
 
-An Apple Silicon Mac with macOS 27.0 or later is required. The tested host is
-27.0.1; future macOS compatibility is maintained as versions become available.
-Intel and older macOS versions are outside this release's support scope.
+An Apple Silicon Mac with macOS 14 (Sonoma) or later is required (0.1.0 and
+0.1.1 required macOS 27.0). The tested host is 27.0.1; macOS 14 and 15 are
+checked by hand on a second Mac before a release claims them as tested. Future
+macOS compatibility is maintained as versions become available. Intel Macs are
+outside this release's support scope.
 
 Download the published ZIP and compare its SHA256 with the published checksum.
 Extract it, move Noon.app to Applications, then open it normally. The accepted

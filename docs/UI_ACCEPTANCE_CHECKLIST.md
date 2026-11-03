@@ -14,6 +14,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - `build/R1ManualFixtures/atlas-cleanup-demo`, for cleanup.
 - **Large repository:** cal.com or another one with many thousands of files,
   for the large-repository checks.
+- **Older macOS:** a second Apple Silicon Mac on the latest macOS 14.x or
+  15.x, for "Older macOS" below. Copy a Developer ID Release build to it (a
+  candidate; Sparkle doesn't load in an ad hoc copy). An unnotarized one opens
+  with right-click → Open.
 
 ## First run and identity
 
@@ -739,3 +743,31 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   reopen it. Changes are current within a few seconds.
 - [ ] **Adding bad folders:** a non-Git folder, then an empty repository.
   Each gets a plain message.
+
+## Older macOS (14 and 15)
+
+Noon runs on macOS 14 or later, but has only been used on 27. These run on
+the second Mac (Setup). On 14 and 15 the toolbar is flat rather than glass,
+and on 14 a pane divider shows no resize cursor; both are expected.
+
+- [ ] **Launch:** Noon opens to the Tasks welcome with no "runtime failed",
+  and `runtime.log` (Help → Reveal Logs) has no stall line from launch.
+- [ ] **Window and toolbar:** the toolbar is the sidebar's colour with no
+  clipped titles; New Task is amber with dark text, in an inactive window
+  too; the window shrinks to its 1120 × 720 minimum cleanly.
+- [ ] **Panes:** the sidebar and inspector dividers drag; on 15 the pointer
+  becomes a resize cursor over them.
+- [ ] **Keyboard:** ⌘N, ⌘P (Go to File), arrow keys in the Explorer, and
+  Return/Escape in sheets work as on 27.
+- [ ] **Terminal:** in a task's terminal, typing, smooth trackpad scrolling
+  and the caret behave as on 27; in a TUI with the mouse on (`htop`, or
+  `vim` with `:set mouse=a`), clicks land where you click and the pointer
+  isn't reported outside the terminal.
+- [ ] **Map:** a project's overview lays out; opening a card, Back and Fit
+  glide; hover cards appear; with Reduce Motion on, they jump instead.
+- [ ] **Files:** open a file tab, edit, save with ⌘S; syntax colours appear.
+- [ ] **Git:** a commit from Changes, a Fetch from the Repository pane, and a
+  merge from a task work; Workspace Cleanup opens.
+- [ ] **Agents:** Claude Code or Codex starts in a task and shows Working.
+- [ ] **Updates:** once a release that supports macOS 14 is published, Check
+  for Updates… on this Mac finds it or says Noon is up to date.
