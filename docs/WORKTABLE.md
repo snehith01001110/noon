@@ -813,7 +813,9 @@ threads, so a repository about 50 folders deep hit the Finder's
 most 16 folders, passes drop theirs, running out of descriptors is an
 error; a worker test under a 256 limit on 70 folders fails before the fix.
 Rerun (exit 0): 25 repositories byte-identical (with a 70-deep one), Rust
-448 + 1, clippy, map suites (worker 10), Debug build. Logs
+448 + 1, clippy, map suites (worker 10), Debug build. Repair confirmed
+PASS (depths 16–400 under 256 descriptors byte-identical to `main`; folder
+swaps in the kept and deep parts, 250 runs, never a mixed capture). Logs
 `build/MapDeadline/`.
 
 **OS1, macOS 14 or later (the user's decision, November 2):** the Release
