@@ -377,8 +377,17 @@ struct ArchitectureMapHeader: View {
                     .background(Self.chip, in: RoundedRectangle(cornerRadius: 6)).help(path)
             } else if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
                 HStack(spacing: 6) {
-                    if [.loading, .updating, .mappingConnections].contains(status) { ProgressView().controlSize(.mini) }
+                    if status.isBusy { ProgressView().controlSize(.mini) }
                     Text(message).font(.caption).foregroundStyle(status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(compact ? 1 : 2)
+                    if status.isBusy {
+                        // P0.8: what the run is doing, how long it has run, and Cancel.
+                        ArchitectureRunProgressView(projectID: projectID, model: store.inspections.architectureProgress)
+                            .lineLimit(1)
+                        if store.inspections.architectureCancelAvailable {
+                            Button("Cancel") { store.inspections.cancelArchitecture(projectID: projectID) }.controlSize(.small)
+                                .help("Stop mapping. The map shown stays, and no new map starts until you map again.")
+                        }
+                    }
                     if status.offersRetry {
                         Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
                     }
@@ -420,6 +429,23 @@ struct ArchitectureMapHeader: View {
 
 /// Back out of the system shown: a labeled button with a full-size target and a hover
 /// highlight, easy to hit with a mouse.
+/// A map run's progress beside the status line's message (P0.8): its phase, files
+/// read and elapsed time, ticking each second; or how many maps go first.
+struct ArchitectureRunProgressView: View {
+    let projectID: String
+    @ObservedObject var model: ArchitectureProgressModel
+
+    var body: some View {
+        if let run = model.runs[projectID] {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                if let detail = run.detail(now: context.date) {
+                    Text(detail).font(.caption.monospacedDigit()).foregroundStyle(AtlasTheme.muted)
+                }
+            }
+        }
+    }
+}
+
 struct MapBackButton: View {
     let action: () -> Void
     @State private var hovering = false

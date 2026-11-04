@@ -95,9 +95,85 @@ public struct ArchitectureJobStatus: Codable, Sendable, Equatable {
     /// The tier a running job is on (SF1): the structure tier is published while
     /// the full tier is mapped, so a change here means there's a map to read.
     public let tierRunning: String?
-    enum CodingKeys: String, CodingKey { case generation, state, tierRunning = "tier_running" }
-    public init(generation: UInt64, state: String, tierRunning: String? = nil) {
+    /// P0.8: a run's time so far and the worker's latest report, and how many runs
+    /// start before a waiting project's. For the status line only: `readKey` leaves
+    /// them out, so progress never reads the map again.
+    public let elapsedMs: UInt64?
+    public let progress: ArchitectureProgressReport?
+    public let ahead: Int?
+    enum CodingKeys: String, CodingKey {
+        case generation, state, tierRunning = "tier_running", elapsedMs = "elapsed_ms", progress, ahead
+    }
+    public init(generation: UInt64, state: String, tierRunning: String? = nil, elapsedMs: UInt64? = nil,
+                progress: ArchitectureProgressReport? = nil, ahead: Int? = nil) {
         self.generation = generation; self.state = state; self.tierRunning = tierRunning
+        self.elapsedMs = elapsedMs; self.progress = progress; self.ahead = ahead
+    }
+    /// What a change of reads the map again for: the job, not its progress.
+    public var readKey: ArchitectureJobStatus { ArchitectureJobStatus(generation: generation, state: state, tierRunning: tierRunning) }
+}
+
+/// The map worker's latest report (P0.8): `listing`, `reading` (`done` of `total`
+/// files), `structure` or `connections`.
+public struct ArchitectureProgressReport: Codable, Sendable, Equatable {
+    public let phase: String
+    public let done: Int?
+    public let total: Int?
+    public init(phase: String, done: Int? = nil, total: Int? = nil) { self.phase = phase; self.done = done; self.total = total }
+}
+
+/// A project's map run as the status line shows it (P0.8): what it's doing, how
+/// long it has run, or how many maps go first.
+public struct ArchitectureRunProgress: Equatable, Sendable {
+    public let generation: UInt64
+    public let state: String
+    public let report: ArchitectureProgressReport?
+    public let ahead: Int?
+    /// When the run started, by this Mac's clock: fixed per run, so elapsed time
+    /// ticks locally between pages.
+    public let startedAt: Date?
+
+    /// From a status page; `previous` keeps the run's start time steady.
+    public init?(status: ArchitectureJobStatus, previous: ArchitectureRunProgress?, now: Date) {
+        guard ["queued", "running", "retrying"].contains(status.state) else { return nil }
+        generation = status.generation; state = status.state; report = status.progress; ahead = status.ahead
+        if let elapsed = status.elapsedMs {
+            let estimate = now.addingTimeInterval(-Double(elapsed) / 1000)
+            startedAt = previous?.generation == status.generation ? previous?.startedAt ?? estimate : estimate
+        } else {
+            startedAt = nil
+        }
+    }
+
+    /// "Reading files: 12,345 of 250,000 · 0:42", "Waiting for 2 other maps to
+    /// finish.", or nil when there's nothing to add to the state's message.
+    public func detail(now: Date) -> String? {
+        if let ahead, state == "queued" {
+            return ahead == 0 ? "Waiting to start." : "Waiting for \(ahead) other map\(ahead == 1 ? "" : "s") to finish."
+        }
+        guard state == "running" || state == "queued", let report else { return nil }
+        var text: String
+        switch report.phase {
+        case "listing": text = "Listing files"
+        case "reading":
+            text = "Reading files"
+            if let done = report.done, let total = report.total, total > 0 {
+                text += ": \(ArchitectureMapStatus.grouped(min(done, total))) of \(ArchitectureMapStatus.grouped(total))"
+            }
+        case "structure": text = "Grouping folders and packages"
+        case "connections": text = "Mapping connections"
+        default: return nil
+        }
+        if let startedAt {
+            let seconds = Int(max(0, now.timeIntervalSince(startedAt)))
+            if seconds >= 2 {
+                let clock = seconds >= 3600
+                    ? String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                    : String(format: "%d:%02d", seconds / 60, seconds % 60)
+                text += " · \(clock)"
+            }
+        }
+        return text
     }
 }
 

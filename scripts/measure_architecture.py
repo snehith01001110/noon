@@ -84,6 +84,8 @@ def worker_run(repo, cache, output, profile=None, deadline_ms=120_000):
     tiers = {}
     for line in process.stdout:
         status = json.loads(line)
+        if 'progress' in status:  # P0.8: the worker's progress lines
+            continue
         tiers[status['tier']] = dict(status, seconds=round(time.monotonic() - started, 3))
     total = time.monotonic() - started
     process.stdin.close()

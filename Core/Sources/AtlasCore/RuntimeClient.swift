@@ -25,6 +25,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var integrationMergeAvailable = false
     private var architectureMapAvailable = false
     private var architectureSettingsAvailable = false
+    private var architectureCancelAvailable = false
     private var taskContextAvailable = false
     private var toolsCheckAvailable = false
     private var filesAvailable = false
@@ -517,6 +518,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
                     architectureMapAvailable = capabilities.contains(.string("architecture_map_v1"))
                     architectureSettingsAvailable = capabilities.contains(.string("architecture_settings_v1"))
+                    architectureCancelAvailable = capabilities.contains(.string("architecture_cancel_v1"))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
                     toolsCheckAvailable = capabilities.contains(.string("tools_check_v1"))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
@@ -649,6 +651,11 @@ public final class RuntimeClient: @unchecked Sendable {
         }
     }
     /// "Read everything" per project (SM27).
+    public func supportsArchitectureCancel() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: architectureCancelAvailable) }
+        }
+    }
     public func supportsArchitectureSettings() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: architectureSettingsAvailable) }

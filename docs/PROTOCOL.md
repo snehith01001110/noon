@@ -1065,6 +1065,7 @@ return fewer items to stay under the cap. A `cursor` is opaque and bound to its
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `project.architecture.refresh` | `id` | `{generation, job}`. Idempotent: while a generation is queued, a refresh returns it. |
+| `project.architecture.cancel` | `id` | P0.8, capability `architecture_cancel_v1`. `{generation, job}`. Stops the project's run (its process group is killed, its staging files removed, a structure tier it already published stays, SF1), or takes it out of the queue or its retry; the job ends `idle` with reason `cancelled`. No hint or reconciliation starts another run until the project is refreshed again (a refresh clears the reason). Nothing to cancel changes nothing. |
 | `project.architecture.read` | `id` | `{structure?, full?, job, settings, last_run?}`. Each present tier is a Publication header (every field except the record arrays). SM27: `settings` as below, and `last_run` `{generation, profile, milliseconds, peak_memory_bytes}`, the cost of the run behind the newest full tier. |
 | `project.architecture.settings` | `id`, optional `read_everything` (bool) | SM27, capability `architecture_settings_v1`. `{read_everything, limits: {default, everything}}`, each limit `{max_files, max_kept_file_bytes, max_kept_bytes}`. Compatibility method: always reports `read_everything: true`, with both limits set to the automatic larger budget. An optional boolean is accepted as a no-op; it neither changes limits nor starts a run. |
 | `project.architecture.records` | `id`, `publication_id`, `collection`, optional `cursor` | `{records, next_cursor?}`. `collection` is one of `entities`, `relations`, `evidence`, `contexts`, `coverage`, `occurrences`. Pages are canonical records in canonical order, cut at ≤ 768 KiB of canonical bytes and never empty. The client reassembles the publication, recomputes both hashes and checks them against the header. |
@@ -1126,9 +1127,11 @@ and `evidence` accept the `publication_id` of either retained tier.
     publishes the same `publication_id`.
     - `activity.read` replies carry `{generation, state, tier_running?}` for
       every project refreshed in this runtime and not removed; `tier_running`
-      is present while a run is active (SF1).
-    - The app reads a map only when that changes, so a structure tier
-      published mid-run is read when `tier_running` turns `full`.
+      is present while a run is active (SF1). From P0.8 they also carry the
+      job's `elapsed_ms`, `progress` and `ahead` (below).
+    - The app reads a map only when the first three change (never for
+      progress alone), so a structure tier published mid-run is read when
+      `tier_running` turns `full`.
     - Without that field, from an older runtime or after a failed activity
       read, the app polls as before.
 - **Extraction cache:** adapters (SM06+) use a per-project cache under
@@ -1141,13 +1144,25 @@ and `evidence` accept the `publication_id` of either retained tier.
   - The client reassembles a publication from `records` pages and validates it in
     full, hashes included.
 
-**Job:** `{generation, state, tier_running?, reason?}`.
+**Job:** `{generation, state, tier_running?, reason?, elapsed_ms?, progress?, ahead?}`.
 - `state` is one of `idle`, `queued`, `running`, `retrying`, `failed`.
 - `tier_running`, present while a run is active, is `structure` until the run's
   structure tier is published, then `full` while its full tier is mapped (SF1).
 - `reason` is one of `repository_changing`, `timeout`, `worker_failed`,
   `invalid_output`, `superseded`, `budget_exceeded`, `too_many_files` (SM17:
-  the repository lists more files than the profile admits; not retried).
+  the repository lists more files than the profile admits; not retried),
+  `cancelled` (P0.8, with `idle`).
+- **Progress (P0.8):** while a run is active, `elapsed_ms` since it started
+  and, once the worker reported, `progress` `{phase, done?, total?}`: `phase`
+  is `listing`, `reading` (`done` of `total` listed files read), `structure`
+  (folders, packages, the structure tier) or `connections` (the full tier).
+  A waiting project's `ahead` counts the runs that start before it (the one
+  running, then those queued first). The worker prints each report as a
+  stdout line `{"progress":{…}}` (at most 512 bytes) at each phase change and
+  at most once a second while reading, beside its two status lines; the
+  reader keeps the latest and doesn't count these lines against the 16 KiB
+  status budget, and a malformed or longer one fails the run as
+  `invalid_output`. Nothing here is part of a publication.
 - `generation` increases per project across restarts and is persisted with the
   publications.
 

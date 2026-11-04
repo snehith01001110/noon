@@ -47,6 +47,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     /// already starts a new run. `limit` comes from the active runtime profile;
     /// `everything` is retained for compatibility with older callers.
     case tooManyFiles(showingPrevious: Bool, limit: Int? = nil, everything: Int? = nil)
+    /// The user cancelled the run (P0.8); any earlier map stays shown. No run starts
+    /// on its own until the project is mapped again.
+    case cancelled(showingPrevious: Bool)
 
     public var message: String? {
         switch self {
@@ -67,6 +70,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .readFailed(let reason):
             AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Noon lost its connection to its task service. Showing the last map."
                 : "Couldn’t refresh the map. \(AtlasIssue(reason).message) Showing the last map."
+        case .cancelled(let previous): previous ? "Map update cancelled. Showing the previous map." : "Mapping was cancelled."
         case .tooManyFiles(let previous, let limit, _):
             "This repository is too large to map: it has more than \(Self.grouped(limit ?? 250_000)) files."
                 + (previous ? " Showing the last map." : "")
@@ -86,7 +90,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
 
     public var offersRetry: Bool {
         switch self {
-        case .notMapped, .unavailable, .interrupted, .connectionsFailed, .readFailed: true
+        case .notMapped, .unavailable, .interrupted, .connectionsFailed, .readFailed, .cancelled: true
         case .repositoryChanging(let retrying): !retrying
         default: false
         }
@@ -120,7 +124,16 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     }
 
     /// The action's title when `offersRetry`.
-    public var actionTitle: String { self == .notMapped ? "Map Project" : "Retry" }
+    public var actionTitle: String {
+        switch self {
+        case .notMapped: "Map Project"
+        case .cancelled: "Map Again"
+        default: "Retry"
+        }
+    }
+
+    /// A run is queued or running: the status line shows its progress and Cancel.
+    public var isBusy: Bool { [.loading, .updating, .mappingConnections].contains(self) }
 
     public static func from(read: ArchitectureRead?, publication: ArchitecturePublication?, error: String?) -> ArchitectureMapStatus {
         let job = read?.job
@@ -133,6 +146,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
             }
             return .tooManyFiles(showingPrevious: publication != nil, limit: limit, everything: everything)
         }
+        if job?.state == "idle", job?.reason == "cancelled", error == nil { return .cancelled(showingPrevious: publication != nil) }
         let busy = ["queued", "running", "retrying"].contains(job?.state ?? "")
         guard let publication else {
             if job?.state == "failed" { return .unavailable(Self.reasonText(job?.reason)) }

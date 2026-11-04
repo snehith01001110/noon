@@ -232,6 +232,12 @@ extension RuntimeClient {
         try ArchitectureJob(try await request("project.architecture.refresh", params: .object(["id": .string(projectID)]), timeout: timeout)["job"])
     }
 
+    /// P0.8: stops the project's map run, or takes it out of the queue; the maps
+    /// already made stay. Check `supportsArchitectureCancel()` first.
+    public func cancelArchitecture(projectID: String, timeout: TimeInterval = 15) async throws -> ArchitectureJob {
+        try ArchitectureJob(try await request("project.architecture.cancel", params: .object(["id": .string(projectID)]), timeout: timeout)["job"])
+    }
+
     /// Turns "Read everything" on or off for a project (SM27); a change starts a run.
     public func setArchitectureReadEverything(projectID: String, enabled: Bool, timeout: TimeInterval = 15) async throws -> ArchitectureSettings {
         let reply = try await request("project.architecture.settings",

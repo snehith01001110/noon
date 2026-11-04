@@ -210,6 +210,85 @@ class ArchitectureRefreshTests(unittest.TestCase):
         gaps, _ = failures(2, 10, last)
         self.assertLess(gaps[0], 1.5)
 
+    def workers(self):
+        rows = subprocess.check_output(['ps', '-axo', 'pid=,ppid=,command='], text=True).splitlines()
+        return [row for row in rows if (parts := row.split(None, 2)) and len(parts) == 3
+                and parts[1] == str(self.client.process.pid) and parts[2].endswith(' analyze')]
+
+    def job(self, project=None):
+        return self.client.call('project.architecture.read', {'id': project or self.project})['job']
+
+    def wait_job(self, predicate, message, timeout=15):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate(job := self.job()):
+                return job
+            time.sleep(.05)
+        self.fail(f'{message}: {self.job()}')
+
+    def test_a_run_reports_progress_and_cancel_keeps_the_previous_map(self):
+        # P0.8: a run's phase, files read and elapsed time; Cancel stops it, keeps
+        # the map and its files, and holds hints and reconciliation off until the
+        # next refresh.
+        self.restart({'ATLAS_ARCHITECTURE_CAPTURE_PAUSE_MS': '2500', 'ATLAS_ARCHITECTURE_RECONCILE_MS': '1500',
+                      'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1)
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        running = self.wait_job(lambda j: j['state'] == 'running' and j.get('progress', {}).get('phase') == 'reading'
+                                and j['progress'].get('total', 0) >= 1, 'a run reading its files')
+        self.assertEqual(running['progress']['done'], running['progress']['total'], 'the pause comes after reading')
+        later = self.wait_job(lambda j: j.get('elapsed_ms', 0) > running['elapsed_ms'], 'elapsed time moving')
+        status = self.client.call('activity.read', {'limit': 1})['architecture'][self.project]
+        self.assertEqual((status['state'], status['progress']['phase']), ('running', 'reading'), status)
+        self.assertIn('elapsed_ms', status)
+        self.assertTrue(self.workers(), 'a worker runs')
+        reply = self.client.call('project.architecture.cancel', {'id': self.project})
+        self.assertEqual((reply['job']['state'], reply['job'].get('reason')), ('idle', 'cancelled'), reply)
+        self.assertNotIn('progress', reply['job'])
+        self.assertFalse(self.workers(), 'the worker is stopped')
+        state = self.client.call('project.architecture.read', {'id': self.project})
+        self.assertEqual(state['full']['generation'], first, 'the previous map stays')
+        folder = self.directory / 'architecture-v1' / self.project / 'publications'
+        self.assertFalse([p.name for p in folder.iterdir() if f'{later["generation"]}.' in p.name and 'pending' in p.name],
+                         sorted(p.name for p in folder.iterdir()))
+        # Neither an edit nor reconciliation starts another run.
+        (self.repo / 'README.md').write_text('after cancel\n')
+        time.sleep(3)
+        job = self.job()
+        self.assertEqual((job['state'], job.get('reason')), ('idle', 'cancelled'), job)
+        self.assertFalse(self.workers())
+        # Cancelling again changes nothing; a refresh maps again.
+        self.assertEqual(self.client.call('project.architecture.cancel', {'id': self.project})['job'], job)
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.assertGreater(self.wait_generation(first + 1), first)
+        self.assertNotIn('reason', self.job())
+
+    def test_a_waiting_project_reports_its_place_and_leaves_the_queue_on_cancel(self):
+        self.restart({'ATLAS_ARCHITECTURE_CAPTURE_PAUSE_MS': '2500', 'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        other = self.root / 'other'
+        other.mkdir()
+        for args in (['init', '-q', '-b', 'main'], ['config', 'user.email', 'a@b'], ['config', 'user.name', 'a']):
+            subprocess.check_call(['/usr/bin/git', '-C', str(other), *args])
+        (other / 'README.md').write_text('other\n')
+        subprocess.check_call(['/usr/bin/git', '-C', str(other), 'add', '-A'])
+        subprocess.check_call(['/usr/bin/git', '-C', str(other), 'commit', '-qm', 'other'])
+        second = self.client.call('project.add', {'path': str(other)})['id']
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_job(lambda j: j['state'] == 'running', 'the first project running')
+        queued = self.client.call('project.architecture.refresh', {'id': second})['job']
+        self.assertEqual((queued['state'], queued.get('ahead')), ('queued', 1), queued)
+        self.assertEqual(self.client.call('activity.read', {'limit': 1})['architecture'][second].get('ahead'), 1)
+        cancelled = self.client.call('project.architecture.cancel', {'id': second})['job']
+        self.assertEqual((cancelled['state'], cancelled.get('reason')), ('idle', 'cancelled'), cancelled)
+        self.assertNotIn('ahead', cancelled)
+        # The first project's run is untouched, and the second never starts.
+        self.wait_generation(1)
+        time.sleep(1)
+        state = self.client.call('project.architecture.read', {'id': second})
+        self.assertNotIn('full', state)
+        self.assertEqual((state['job']['state'], state['job'].get('reason')), ('idle', 'cancelled'))
+
     def test_reconciliation_and_removal(self):
         self.restart({'ATLAS_ARCHITECTURE_RECONCILE_MS': '1500', 'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
         self.client.call('project.architecture.refresh', {'id': self.project})

@@ -163,6 +163,10 @@ a few seconds after files change.
   folders and packages."**: a real share of your code is in a language whose
   connections Noon doesn't draw yet; the line names up to four. Its folders
   and packages are on the map, and agents working there still show.
+- **While a map is made,** the status line says what Noon is doing ("Reading
+  files: 12,345 of 250,000 · 0:42"), or how many other projects' maps go
+  first, with **Cancel**. Cancelling keeps the map shown, and no new map
+  starts on its own until you choose **Map Again** (or reopen Noon).
 - **"Structure ready. Mapping supported connections…":** a project's first
   map shows its folders and packages as soon as they're found, while
   connections are still being worked out. When a project already has a map,

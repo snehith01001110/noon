@@ -273,6 +273,24 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await idle(coordinator.queue)
         let changed = await reads()
         try check(changed == first + 2, "status changes did not each read the map")
+        // P0.8: a run's progress moves without reading the map again; the progress
+        // model (the status line's) follows it, and an idle job clears it.
+        coordinator.adoptArchitectureStatuses(["a": ArchitectureJobStatus(generation: 3, state: "running", tierRunning: "structure", elapsedMs: 100,
+                                                                           progress: ArchitectureProgressReport(phase: "listing"))])
+        try await idle(coordinator.queue)
+        let started = await reads()
+        for done in [10, 20, 30] {
+            coordinator.adoptArchitectureStatuses(["a": ArchitectureJobStatus(generation: 3, state: "running", tierRunning: "structure", elapsedMs: UInt64(done * 100),
+                                                                               progress: ArchitectureProgressReport(phase: "reading", done: done, total: 40))])
+            try await idle(coordinator.queue)
+        }
+        let progressed = await reads()
+        try check(progressed == started && started == changed + 1, "progress read the map again")
+        try check(coordinator.architectureProgress.runs["a"]?.report == ArchitectureProgressReport(phase: "reading", done: 30, total: 40),
+                  "the progress model follows the statuses")
+        coordinator.adoptArchitectureStatuses(["a": ArchitectureJobStatus(generation: 3, state: "idle")])
+        try await idle(coordinator.queue)
+        try check(coordinator.architectureProgress.runs["a"] == nil, "an idle job keeps its progress")
         // A page without statuses (older runtime) falls back to polling.
         coordinator.adoptArchitectureStatuses(nil)
         try check(coordinator.architectureStatuses == nil, "statuses not cleared without a status page")

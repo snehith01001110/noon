@@ -250,7 +250,15 @@ pub fn run() -> Result<()> {
         input.repository_identity.common(),
         deadline,
     )?;
-    let mut stdout = std::io::stdout().lock();
+    // P0.8: progress lines go out beside the status lines, each written whole.
+    super::progress::start();
+    super::progress::set(super::progress::Phase::Listing);
+    let emit = |line: &str| -> Result<()> {
+        let mut stdout = std::io::stdout().lock();
+        writeln!(stdout, "{line}")?;
+        stdout.flush()?;
+        Ok(())
+    };
     let inventory = match inventory::capture(&git, &git.root, limits, &mut inventory::capture_pause)
     {
         Ok(inventory) => inventory,
@@ -274,11 +282,12 @@ pub fn run() -> Result<()> {
                 stats: None,
                 run: None,
             };
-            writeln!(stdout, "{}", serde_json::to_string(&status)?)?;
+            emit(&serde_json::to_string(&status)?)?;
             return Ok(());
         }
         Err(error) => return Err(error),
     };
+    super::progress::set(super::progress::Phase::Structure);
     let publication = structure_publication(&input, &inventory, limits)?;
     super::validate::validate(&publication)
         .map_err(|error| anyhow::anyhow!("worker produced an invalid publication: {error}"))?;
@@ -317,8 +326,8 @@ pub fn run() -> Result<()> {
     if line.len() >= STATUS_LIMIT / 2 {
         bail!("status line exceeds 8 KiB");
     }
-    writeln!(stdout, "{line}")?;
-    stdout.flush()?;
+    emit(&line)?;
+    super::progress::set(super::progress::Phase::Connections);
     hook("structure");
     // The full tier: the structure tier plus deployment declarations (SM10.1).
     let full = full_publication(&inventory, &publication)?;
@@ -335,7 +344,7 @@ pub fn run() -> Result<()> {
     if line.len() >= STATUS_LIMIT / 2 {
         bail!("status line exceeds 8 KiB");
     }
-    writeln!(stdout, "{line}")?;
+    emit(&line)?;
     Ok(())
 }
 

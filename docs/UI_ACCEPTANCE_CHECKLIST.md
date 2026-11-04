@@ -698,6 +698,14 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   them." and Map coverage (ⓘ) lists those limits. A repository whose only cut
   files are data or vendored code (Kubernetes' JSON test data) doesn't read
   partial.
+- [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
+  status line shows its step and elapsed time ("Reading files: 12,345 of
+  250,000 · 0:42", then "Grouping folders and packages", "Mapping
+  connections"), ticking each second; a second project added meanwhile says
+  "Waiting for 1 other map to finish." **Cancel** stops it at once: the map
+  shown stays ("Map update cancelled. Showing the previous map.", or
+  "Mapping was cancelled." with **Map Again** for a first map), saving files
+  doesn't start a new map, and **Map Again** maps it.
 - [ ] **A first map's connections fail (SF1):** on a large repository's
   first map, folders and packages appear while "Structure ready. Mapping
   supported connections…" shows; if mapping connections fails or takes too

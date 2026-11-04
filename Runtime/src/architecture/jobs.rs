@@ -75,6 +75,8 @@ pub struct Job {
     pub generation: u64,
     since: Instant,
     deadline: Duration,
+    /// The worker's latest progress report (P0.8), kept by its reader thread.
+    progress: Arc<std::sync::Mutex<Option<super::progress::Report>>>,
 }
 
 impl Drop for Job {
@@ -160,6 +162,9 @@ struct Project {
     /// Removed at least once in this runtime: any startup restore arriving
     /// later is stale (its folder is gone) and never shown.
     restores_stale: bool,
+    /// The user cancelled its run (P0.8): no hint or reconciliation starts
+    /// another until the project is refreshed again.
+    cancelled: bool,
 }
 
 /// A retained publication and its header, built once rather than on every `read`.
@@ -387,6 +392,7 @@ impl Jobs {
         project.forgotten = false;
         if explicit {
             project.failures = 0;
+            project.cancelled = false;
         }
         if project.next_generation.is_none() {
             let dir = publications(&self.data, &id)?;
@@ -411,14 +417,62 @@ impl Jobs {
             project.attempts = 0;
             Self::start(&self.data, &self.notify, project)?;
         }
-        Ok(Self::describe(&self.projects[&id]))
+        Ok(self.describe_id(&id))
+    }
+
+    /// P0.8: stops the project's run, or takes it out of the queue or its retry.
+    /// Published maps stay (a structure tier this run already published too,
+    /// SF1); the run's staging files go. It ends `idle` with reason
+    /// `cancelled`, and no hint or reconciliation starts another run until the
+    /// project is refreshed again. Nothing to cancel changes nothing.
+    pub fn cancel(&mut self, project_id: &str) -> Result<Value> {
+        if !super::text::is_uuid(project_id) {
+            bail!("invalid project ID");
+        }
+        self.waiting.retain(|id| id != project_id);
+        if let Some(project) = self.projects.get_mut(project_id) {
+            let active = project.job.is_some() || project.wanted || project.retry_at.is_some();
+            if let Some(job) = project.job.take() {
+                let generation = job.generation;
+                drop(job); // kills the process group
+                if let Ok(dir) = publications(&self.data, project_id) {
+                    let _ = files::remove_pending_generation(&dir, generation);
+                    let _ = files::prune(&dir, KEEP_GENERATIONS);
+                }
+            }
+            project.wanted = false;
+            project.retry_at = None;
+            project.attempts = 0;
+            if active {
+                project.finished = Some(Instant::now());
+                project.state = Some(State::Idle);
+                project.reason = Some("cancelled");
+                project.cancelled = true;
+            }
+        }
+        self.start_next();
+        Ok(self.describe_id(project_id))
+    }
+
+    /// `describe` with the project's place in the queue.
+    fn describe_id(&self, project_id: &str) -> Value {
+        let empty = Project::default();
+        let project = self.projects.get(project_id).unwrap_or(&empty);
+        Self::describe(project, self.ahead(project_id))
+    }
+
+    /// P0.8: how many runs start before a waiting project's (the one running,
+    /// then those queued before it); None when it isn't waiting.
+    fn ahead(&self, project_id: &str) -> Option<usize> {
+        let position = self.waiting.iter().position(|id| id == project_id)?;
+        Some(position + usize::from(self.busy()))
     }
 
     /// `{structure?, full?, job}` with publication headers.
     pub fn read(&self, project_id: &str) -> Value {
         let empty = Project::default();
         let project = self.projects.get(project_id).unwrap_or(&empty);
-        let mut reply = json!({"job": Self::describe(project)["job"]});
+        let mut reply = json!({"job": self.describe_id(project_id)["job"]});
         if let Some(retained) = &project.structure {
             reply["structure"] = retained.header.clone();
         }
@@ -486,7 +540,10 @@ impl Jobs {
             .ok_or(super::store::MethodError::StalePublication)
     }
 
-    fn describe(project: &Project) -> Value {
+    /// The job object: generation, state, reason, the tier a run is on and, from
+    /// P0.8, a run's `elapsed_ms` and `progress` (`{phase, done?, total?}`) and a
+    /// waiting project's `ahead`.
+    fn describe(project: &Project, ahead: Option<usize>) -> Value {
         let generation = project
             .job
             .as_ref()
@@ -509,6 +566,17 @@ impl Jobs {
                 Tier::Structure
             };
             job["tier_running"] = json!(tier.as_str());
+            job["elapsed_ms"] = json!(running.since.elapsed().as_millis() as u64);
+            if let Some(report) = running
+                .progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+            {
+                job["progress"] = json!(report);
+            }
+        } else if let Some(ahead) = ahead {
+            job["ahead"] = json!(ahead);
         }
         json!({"generation": generation, "job": job})
     }
@@ -823,7 +891,11 @@ impl Jobs {
             .projects
             .iter()
             .filter(|(_, p)| {
-                p.target.is_some() && p.job.is_none() && !p.wanted && p.retry_at.is_none()
+                p.target.is_some()
+                    && p.job.is_none()
+                    && !p.wanted
+                    && p.retry_at.is_none()
+                    && !p.cancelled
             })
             .filter_map(|(id, p)| {
                 let watch = p.watch.as_ref()?;
@@ -890,12 +962,19 @@ impl Jobs {
     pub fn statuses(&self) -> Value {
         let mut out = serde_json::Map::new();
         for (id, project) in self.projects.iter().filter(|(_, p)| p.target.is_some()) {
-            let job = &Self::describe(project)["job"];
+            let job = &Self::describe(project, self.ahead(id))["job"];
             let mut status = json!({"generation": job["generation"], "state": job["state"]});
             // SF1: the structure tier is promoted mid-run, so the tier a run is on
             // is part of the status; the app reads the map when it changes.
             if !job["tier_running"].is_null() {
                 status["tier_running"] = job["tier_running"].clone();
+            }
+            // P0.8: progress for the status line; the app reads the map only when
+            // the fields above change.
+            for key in ["elapsed_ms", "progress", "ahead"] {
+                if !job[key].is_null() {
+                    status[key] = job[key].clone();
+                }
             }
             out.insert(id.clone(), status);
         }
@@ -930,12 +1009,14 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
     let written = writeln!(stdin, "{}", serde_json::to_string(input)?).and_then(|()| stdin.flush());
     let stdout = child.stdout.take().expect("piped stdout");
     let mut stderr = child.stderr.take().expect("piped stderr");
+    let progress = Arc::new(std::sync::Mutex::new(None));
     let job = Job {
         child,
         lifeline: Some(stdin),
         generation: input.generation,
         since: Instant::now(),
         deadline,
+        progress: Arc::clone(&progress),
     };
     written?;
     let project_id = input.project_id.clone();
@@ -971,6 +1052,7 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
                 project_id: &project_id,
                 output_dir: &output_dir,
                 identity: &identity,
+                progress: &progress,
             };
             let outcome = run.read(std::io::BufReader::new(stdout), diagnostic, &mut |ready| {
                 notify(Completion {
@@ -998,6 +1080,7 @@ struct Run<'a> {
     project_id: &'a str,
     output_dir: &'a Path,
     identity: &'a Repository,
+    progress: &'a std::sync::Mutex<Option<super::progress::Report>>,
 }
 
 /// The structure status line, checked, kept for the full tier's line.
@@ -1032,18 +1115,34 @@ impl Run<'_> {
         // Whether the repository still matched when the structure line arrived.
         let mut structure_current: Option<Result<bool, String>> = None;
         loop {
+            // Each line is read whole up to the status budget, so a progress line
+            // (P0.8) never splits; only status lines spend the budget.
             let mut line = Vec::new();
-            let budget = (worker::STATUS_LIMIT + 1).saturating_sub(used) as u64;
-            match (&mut stdout).take(budget).read_until(b'\n', &mut line) {
+            let n = match (&mut stdout)
+                .take(worker::STATUS_LIMIT as u64 + 1)
+                .read_until(b'\n', &mut line)
+            {
                 Err(error) => return failed("worker_failed", error.to_string()),
                 Ok(0) => break,
-                Ok(n) => used += n,
-            }
-            if used > worker::STATUS_LIMIT {
-                return failed("invalid_output", "status output exceeds 16 KiB");
-            }
+                Ok(n) => n,
+            };
             if line.last() == Some(&b'\n') {
                 line.pop();
+            }
+            match super::progress::parse(&line) {
+                Some(Ok(report)) => {
+                    *self
+                        .progress
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(report);
+                    continue;
+                }
+                Some(Err(why)) => return failed("invalid_output", why),
+                None => {}
+            }
+            used += n;
+            if used > worker::STATUS_LIMIT {
+                return failed("invalid_output", "status output exceeds 16 KiB");
             }
             if line.is_empty() {
                 continue;

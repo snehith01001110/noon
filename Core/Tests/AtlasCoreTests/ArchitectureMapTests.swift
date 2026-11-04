@@ -374,3 +374,48 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     snapshots.retain(projectIDs: ["p"])
     #expect(snapshots.failure(projectID: "r", publicationID: "sha256:d") == nil)
 }
+
+@Test func aMapRunSaysWhatItIsDoingAndCanBeCancelled() throws {
+    // P0.8: progress rides on the activity statuses; only the job reads the map again.
+    let decoded = try JSONDecoder().decode([String: ArchitectureJobStatus].self, from: Data("""
+        {"a": {"generation": 4, "state": "running", "tier_running": "structure", "elapsed_ms": 42000,
+               "progress": {"phase": "reading", "done": 12345, "total": 250000}},
+         "b": {"generation": 2, "state": "queued", "ahead": 1}}
+        """.utf8))
+    let running = try #require(decoded["a"]), queued = try #require(decoded["b"])
+    #expect(running.progress == ArchitectureProgressReport(phase: "reading", done: 12345, total: 250000))
+    #expect(running.readKey == ArchitectureJobStatus(generation: 4, state: "running", tierRunning: "structure"))
+    #expect(running.readKey == ArchitectureJobStatus(generation: 4, state: "running", tierRunning: "structure", elapsedMs: 1,
+                                                     progress: ArchitectureProgressReport(phase: "listing")).readKey)
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    let run = try #require(ArchitectureRunProgress(status: running, previous: nil, now: now))
+    #expect(run.detail(now: now) == "Reading files: 12,345 of 250,000 · 0:42")
+    #expect(run.detail(now: now.addingTimeInterval(3600)) == "Reading files: 12,345 of 250,000 · 1:00:42")
+    // The start time holds across pages of one run, and a new run starts over.
+    let next = ArchitectureJobStatus(generation: 4, state: "running", elapsedMs: 43_900, progress: ArchitectureProgressReport(phase: "structure"))
+    let kept = try #require(ArchitectureRunProgress(status: next, previous: run, now: now.addingTimeInterval(2)))
+    #expect(kept.startedAt == run.startedAt)
+    #expect(kept.detail(now: now.addingTimeInterval(2)) == "Grouping folders and packages · 0:44")
+    let newer = ArchitectureJobStatus(generation: 5, state: "running", elapsedMs: 500, progress: ArchitectureProgressReport(phase: "listing"))
+    let restarted = try #require(ArchitectureRunProgress(status: newer, previous: run, now: now))
+    #expect(restarted.detail(now: now) == "Listing files")
+    let connections = ArchitectureJobStatus(generation: 5, state: "running", elapsedMs: 5000, progress: ArchitectureProgressReport(phase: "connections"))
+    #expect(ArchitectureRunProgress(status: connections, previous: nil, now: now)?.detail(now: now) == "Mapping connections · 0:05")
+    #expect(ArchitectureRunProgress(status: queued, previous: nil, now: now)?.detail(now: now) == "Waiting for 1 other map to finish.")
+    #expect(ArchitectureRunProgress(status: ArchitectureJobStatus(generation: 2, state: "queued", ahead: 3), previous: nil, now: now)?
+        .detail(now: now) == "Waiting for 3 other maps to finish.")
+    #expect(ArchitectureRunProgress(status: ArchitectureJobStatus(generation: 2, state: "queued", ahead: 0), previous: nil, now: now)?
+        .detail(now: now) == "Waiting to start.")
+    // An older runtime sends no progress: nothing is added.
+    #expect(ArchitectureRunProgress(status: ArchitectureJobStatus(generation: 2, state: "running"), previous: nil, now: now)?.detail(now: now) == nil)
+    #expect(ArchitectureRunProgress(status: ArchitectureJobStatus(generation: 2, state: "idle"), previous: nil, now: now) == nil)
+    // Cancelled: the previous map stays, and mapping again is offered.
+    let full = try fixture("fastapi-default.full")
+    let kept1 = ArchitectureMapStatus.from(read: try read("idle", reason: "cancelled"), publication: full, error: nil)
+    #expect(kept1 == .cancelled(showingPrevious: true) && kept1.offersRetry && kept1.actionTitle == "Map Again")
+    #expect(kept1.message == "Map update cancelled. Showing the previous map.")
+    let none = ArchitectureMapStatus.from(read: try read("idle", reason: "cancelled"), publication: nil, error: nil)
+    #expect(none == .cancelled(showingPrevious: false) && none.message == "Mapping was cancelled.")
+    #expect(ArchitectureMapStatus.from(read: try read("running", tierRunning: "structure"), publication: nil, error: nil).isBusy)
+    #expect(!kept1.isBusy)
+}

@@ -282,7 +282,11 @@ class ArchitectureWorkerTests(unittest.TestCase):
         state = self.client.call('project.architecture.read', {'id': self.project})
         self.assertEqual((state['structure']['generation'], state.get('full'), state['job']['state'], state['job']['tier_running']),
                          (1, None, 'running', 'full'))
-        self.assertEqual(self.status(), {'generation': 1, 'state': 'running', 'tier_running': 'full'})
+        # The job's fields (P0.8 adds a run's elapsed time and progress beside them).
+        status = self.status()
+        self.assertEqual({k: status.get(k) for k in ('generation', 'state', 'tier_running')},
+                         {'generation': 1, 'state': 'running', 'tier_running': 'full'})
+        self.assertIn('elapsed_ms', status)
         self.assertEqual(self.default_publication(), state['structure']['publication_id'], 'with no full map, the structure tier is shown')
         self.wait_for(lambda: '1.full.json' in self.publications() and not self.workers(), message='full tier 1')
         state = self.wait_for(lambda: (s := self.client.call('project.architecture.read', {'id': self.project}))['job']['state'] == 'idle' and s)
@@ -422,7 +426,8 @@ class ArchitectureWorkerTests(unittest.TestCase):
                               stderr=subprocess.PIPE, env=environment, preexec_fn=limit) as process:
             process.stdin.write((json.dumps(request) + '\n').encode())
             process.stdin.flush()
-            lines = [json.loads(line) for line in process.stdout]
+            # P0.8: progress lines go out beside the two status lines.
+            lines = [line for line in map(json.loads, process.stdout) if 'progress' not in line]
             process.stdin.close()
             diagnostic = process.stderr.read().decode(errors='replace')[-500:]
             self.assertEqual(process.wait(timeout=60), 0, diagnostic)

@@ -817,6 +817,7 @@ pub(crate) fn capture_threads(
     threads: usize,
 ) -> Result<Inventory> {
     let before = list(git, limits)?;
+    super::progress::reading(before.paths.len());
     let root_dir = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
@@ -989,6 +990,7 @@ pub(crate) fn capture_threads(
                     }
                 }
             }
+            super::progress::read(entries.len());
         }
         out
     };

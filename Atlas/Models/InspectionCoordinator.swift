@@ -42,6 +42,22 @@ struct ArchitectureProjectState: Sendable {
     var error: String?
 }
 
+/// Each project's map run for the status line (P0.8), from the activity pages'
+/// statuses. Its own object, observed only by the status line, so progress
+/// (about once a second while a map runs) never redraws the window.
+@MainActor
+final class ArchitectureProgressModel: ObservableObject {
+    @Published private(set) var runs: [String: ArchitectureRunProgress] = [:]
+
+    func adopt(_ statuses: [String: ArchitectureJobStatus]?, now: Date = Date()) {
+        var next: [String: ArchitectureRunProgress] = [:]
+        for (id, status) in statuses ?? [:] {
+            if let run = ArchitectureRunProgress(status: status, previous: runs[id], now: now) { next[id] = run }
+        }
+        if next != runs { runs = next }
+    }
+}
+
 /// All repository inspection work enters one queue. Snapshot, terminal I/O and
 /// control RPCs continue using the existing client directly.
 @MainActor
@@ -74,6 +90,9 @@ final class InspectionCoordinator: ObservableObject {
     private(set) var architectureAvailable = false
     /// The runtime takes "Read everything" per project (SM27).
     @Published private(set) var architectureSettingsAvailable = false
+    /// The runtime can cancel a map run (P0.8).
+    @Published private(set) var architectureCancelAvailable = false
+    let architectureProgress = ArchitectureProgressModel()
     /// The last architecture statuses from an activity page (SM13.1). While present,
     /// a read map is read again only when its status changes; nil falls back to polling.
     private(set) var architectureStatuses: [String: ArchitectureJobStatus]?
@@ -233,6 +252,7 @@ final class InspectionCoordinator: ObservableObject {
             if await client.supportsIntegrationPreflight() { self?.integrationAvailable = true }
             if await client.supportsArchitectureMap() { self?.architectureAvailable = true }
             if await client.supportsArchitectureSettings() { self?.architectureSettingsAvailable = true }
+            if await client.supportsArchitectureCancel() { self?.architectureCancelAvailable = true }
             if await client.supportsFiles() { self?.filesAvailable = true; self?.syncSelection() }
             if await client.supportsRepositoryPanel() { self?.setRepositoryAvailable(true) }
             if await client.supportsArchitectureFiles() { self?.entityFilesAvailable = true }
@@ -268,6 +288,17 @@ final class InspectionCoordinator: ObservableObject {
         guard architectureAvailable, let client, projectIDs.contains(projectID) else { return }
         Task { [weak self] in
             do { _ = try await client.refreshArchitecture(projectID: projectID) }
+            catch { self?.architecture[projectID, default: ArchitectureProjectState()].error = String(error.localizedDescription.prefix(2048)) }
+            self?.queue.enqueue(.architecture(projectID), projectID: projectID, priority: .selected, force: true)
+        }
+    }
+
+    /// P0.8: stops the project's map run, or takes it out of the queue; the map
+    /// shown stays.
+    func cancelArchitecture(projectID: String) {
+        guard architectureCancelAvailable, let client, projectIDs.contains(projectID) else { return }
+        Task { [weak self] in
+            do { _ = try await client.cancelArchitecture(projectID: projectID) }
             catch { self?.architecture[projectID, default: ArchitectureProjectState()].error = String(error.localizedDescription.prefix(2048)) }
             self?.queue.enqueue(.architecture(projectID), projectID: projectID, priority: .selected, force: true)
         }
@@ -320,10 +351,12 @@ final class InspectionCoordinator: ObservableObject {
     /// Reads each map whose job status changed since the last page: a run started,
     /// finished or failed. Unchanged maps are not read again.
     func adoptArchitectureStatuses(_ statuses: [String: ArchitectureJobStatus]?) {
+        architectureProgress.adopt(architectureAvailable ? statuses : nil)
         guard architectureAvailable, let statuses else { architectureStatuses = nil; return }
         let previous = architectureStatuses
         var adopted = statuses
-        for id in projectIDs where statuses[id] != nil && statuses[id] != previous?[id] {
+        // Progress alone (P0.8) never reads the map again.
+        for id in projectIDs where statuses[id] != nil && statuses[id]?.readKey != previous?[id]?.readKey {
             let full = queue.pendingCount >= queue.maximumPending
             // A read the full queue refused is retried on the next page.
             if !queue.enqueue(.architecture(id), projectID: id, priority: id == focusedProjectID ? .selected : .background, force: true), full {

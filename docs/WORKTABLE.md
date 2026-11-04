@@ -562,6 +562,16 @@ MCP trust-prompt spike. Done:
   `.DS_Store` and untracked clutter publish the clean repository's maps;
   fails on the old runtime), runtime 72, workspace watch, git activity,
   Core 448, harnesses, Debug build. Logs `build/P07/`.
+- **P0.8, map progress and Cancel** (branch `p08-map-progress`):
+  `project.architecture.cancel` (`architecture_cancel_v1`) stops or
+  dequeues a run, keeps the maps, removes its staging files, ends `idle` /
+  `cancelled` and holds hints and reconciliation until the next refresh.
+  The worker prints progress lines (`architecture::progress`: listing,
+  reading with counts, structure, connections); the job and the activity
+  statuses carry `elapsed_ms`, `progress` and a waiting project's `ahead`;
+  the app re-reads a map only on the job's fields (`readKey`), shows
+  progress from its own `ArchitectureProgressModel` (only the status line
+  observes it) and Cancel; `.cancelled` offers Map Again.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
