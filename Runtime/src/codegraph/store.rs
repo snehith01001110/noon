@@ -1053,12 +1053,22 @@ impl BaseBatch<'_> {
         Ok(())
     }
 
-    /// Drops parse results of files no longer stored (LM3b).
-    pub fn prune_parsed(&mut self) -> Result<()> {
+    /// Drops parse results of files no longer stored, and those of other
+    /// cache keys (another analyzer build) (LM3b).
+    pub fn prune_parsed(&mut self, keep: &[String]) -> Result<()> {
         self.tx.execute(
             "DELETE FROM parsed WHERE path NOT IN (SELECT path FROM files)",
             [],
         )?;
+        let mut statement = self.tx.prepare("SELECT DISTINCT analyzer FROM parsed")?;
+        let keys: Vec<String> = statement
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        drop(statement);
+        for key in keys.iter().filter(|k| !keep.contains(k)) {
+            self.tx
+                .execute("DELETE FROM parsed WHERE analyzer = ?1", [key])?;
+        }
         Ok(())
     }
 

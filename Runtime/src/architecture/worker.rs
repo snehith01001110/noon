@@ -793,7 +793,7 @@ fn full_tier_versions() -> [(&'static str, u64); 16] {
 /// code (including one that bumped no adapter version, or a dependency) makes
 /// a new key. The Mach-O LC_UUID the linker derives from the code, else a hash
 /// of the executable's bytes.
-fn build_id() -> String {
+pub(crate) fn build_id() -> String {
     static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     ID.get_or_init(|| {
         let Ok(path) = std::env::current_exe() else {

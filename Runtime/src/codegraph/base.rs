@@ -369,7 +369,10 @@ pub fn build(
     }
     // LM3b: import edges, written only where they changed.
     let rows = store.file_rows()?;
-    let extraction = super::extract::extract(&store, &mut parents, &rows)?;
+    let Some(extraction) = super::extract::extract(&mut store, &mut parents, &rows, between)?
+    else {
+        return Ok(None);
+    };
     let mut stored = store.edges_by_source()?;
     let mut changed: Vec<(Vec<u8>, Vec<Edge>)> = Vec::new();
     for (path, edges) in extraction.edges {
@@ -390,15 +393,8 @@ pub fn build(
         }
         batch.commit()?;
     }
-    for chunk in extraction.parsed.chunks(BATCH) {
-        let mut batch = store.base_batch()?;
-        for (path, analyzer, digest, data) in chunk {
-            batch.put_parsed(path, analyzer, digest, data)?;
-        }
-        batch.commit()?;
-    }
     let mut batch = store.base_batch()?;
-    batch.prune_parsed()?;
+    batch.prune_parsed(&super::extract::cache_keys())?;
     batch.commit()?;
     let mut notes: Vec<Note> = rebuilt
         .iter()

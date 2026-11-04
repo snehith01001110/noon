@@ -739,6 +739,16 @@ impl Analyzer {
             let scope = scope_for(source);
             let Some(configuration) = scopes[&scope].as_ref() else {
                 self.diagnostic_at(source, "python_configuration_unavailable");
+                // LM3b: the code graph keeps each of the file's imports, unresolved.
+                for import in &p.imports {
+                    unresolved.push(crate::js_index::Unresolved {
+                        source: source.clone(),
+                        line: import.location.line,
+                        specifier: import.module.clone(),
+                        kind: "import".into(),
+                        code: "python_configuration_unavailable",
+                    });
+                }
                 continue;
             };
             for import in &p.imports {

@@ -1,18 +1,31 @@
 //! LM3b: import edges of JavaScript/TypeScript and Python files, from the
 //! analyzers the map's import adapters use (`js_index`, `python_index`),
 //! resolved to repository files. An import that doesn't resolve is kept with
-//! its specifier and the resolver's reason. Only code imports count (the map's
-//! `webimports::CODE` kinds); stylesheets and assets don't.
+//! its specifier and the resolver's reason (a Python file in a `setup.py` or
+//! `setup.cfg` scope keeps every import so). Only code imports count (the
+//! map's `webimports::CODE` kinds); stylesheets and assets don't.
 //!
-//! Each file's parse result is cached by digest (the store's `parsed` table),
-//! so a build parses only the files that changed, and every import is resolved
-//! again against the current files: an unchanged file whose target appeared or
-//! went is right too. The analyzers' deterministic budgets apply (32 MiB of web
-//! source and 50,000 records per build, 1 MiB per file); reaching one makes the
-//! base partial, said in its notes.
+//! Two phases:
+//! 1. **Parse:** files whose parse result isn't cached for their digest are
+//!    read (without following links) and parsed in batches of at most
+//!    `PARSE_BATCH` files or `PARSE_BYTES`, each committed to the store's
+//!    `parsed` table with `between` checked before it, so a newer map, a
+//!    pause or a forget waits at most one batch and keeps the work done. A
+//!    result is cached only under the digest of the bytes parsed, and keyed by
+//!    the runtime's build (`worker::build_id`), so new code parses again.
+//! 2. **Resolve:** every import is resolved against the current files from the
+//!    cached results, so an unchanged importer whose target went or came back
+//!    is right. It is quick (zulip: 0.2 s) and runs whole.
+//!
+//! The analyzers' deterministic budgets apply (web: 32 MiB of source and
+//! 50,000 records per build; 1 MiB per file). One reached on the project's own
+//! code (JavaScript, TypeScript or Python, not bundled or vendored) makes the
+//! base partial, said in its notes; a lockfile, data or minified file past a
+//! limit doesn't, as on the map (SM21).
 
+use super::base::Step;
 use super::store::{Confidence, Edge, EdgeKind, FileStatus, Note, Store, Target};
-use crate::architecture::inventory::Parents;
+use crate::architecture::inventory::{self, Parents};
 use crate::architecture::webimports::CODE;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
@@ -22,11 +35,11 @@ use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Parse cache keys: a new value re-parses every file once.
-const JS: &str = "js.v1";
-const PYTHON: &str = "python.v1";
 /// The analyzers' per-file parsing limit.
 const MAX_SOURCE: i64 = 1024 * 1024;
+/// A parse batch: this many files or bytes, whichever comes first.
+const PARSE_BATCH: usize = 256;
+const PARSE_BYTES: usize = 16 * 1024 * 1024;
 /// Generous: the analyzers' time budgets only matter under extreme load.
 const DEADLINE: Duration = Duration::from_secs(120);
 const FILE_TIME: Duration = Duration::from_secs(5);
@@ -38,10 +51,26 @@ pub struct Extraction {
     /// Every analyzed file's outgoing edges (empty when it has none), in the
     /// store's order.
     pub edges: BTreeMap<Vec<u8>, Vec<Edge>>,
-    /// New parse results to cache: (path, analyzer, digest, data).
-    pub parsed: Vec<(Vec<u8>, &'static str, String, Vec<u8>)>,
-    /// The analyzers' budget limits reached, if any.
+    /// The analyzers' budget limits reached on the project's code, if any.
     pub notes: Vec<Note>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Language {
+    Web,
+    Python,
+}
+
+/// The parse cache keys of this build of the runtime.
+fn keys() -> (String, String) {
+    let build = crate::architecture::worker::build_id();
+    (format!("js.v1:{build}"), format!("python.v1:{build}"))
+}
+
+/// The cache keys this runtime uses; the rest are pruned.
+pub fn cache_keys() -> [String; 2] {
+    let (web, python) = keys();
+    [web, python]
 }
 
 /// A listed regular file's bytes, read without following links, up to `limit`.
@@ -169,13 +198,116 @@ impl Collect {
     }
 }
 
+/// The project's own code: what a budget limit on makes the base partial.
+fn own_code(path: &[u8]) -> bool {
+    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
+    let extension = name.rsplit(|b| *b == b'.').next().unwrap_or_default();
+    matches!(
+        extension,
+        b"js" | b"jsx" | b"mjs" | b"cjs" | b"ts" | b"tsx" | b"mts" | b"cts" | b"py"
+    ) && !inventory::is_bundled(path)
+}
+
+/// Parses `path` with a fresh analyzer of `language`: the result to cache, if
+/// it is cacheable and the bytes are those the base hashed.
+fn parse(language: Language, path: &[u8], content: &[u8], digest: &str) -> Result<Option<Vec<u8>>> {
+    let read_digest = digest_of(content);
+    let deadline = Instant::now() + DEADLINE;
+    let durable = match language {
+        Language::Web => crate::js_index::Analyzer::for_architecture(deadline, FILE_TIME)
+            .observe_cached(
+                path,
+                "regular",
+                read_digest.as_bytes(),
+                Some(content),
+                None,
+                Some(content.len()),
+            )?
+            .map(|p| serde_json::to_vec(&*p))
+            .transpose()?,
+        Language::Python => crate::python_index::Analyzer::for_architecture(deadline, FILE_TIME)
+            .observe(path, "regular", Some(content), None, Some(content.len()))?
+            .map(|p| serde_json::to_vec(&p))
+            .transpose()?,
+    };
+    Ok(durable.filter(|_| read_digest == digest))
+}
+
 /// Extracts the import edges of the stored files (`rows`: path, status,
-/// digest, size, in path order), reading through `parents`.
+/// digest, size, in path order), reading through `parents` and committing
+/// parse results batch by batch. None when `between` stopped it.
 pub fn extract(
-    store: &Store,
+    store: &mut Store,
     parents: &mut Parents<'_>,
     rows: &[super::store::StoredFile],
-) -> Result<Extraction> {
+    between: &mut dyn FnMut() -> Step,
+) -> Result<Option<Extraction>> {
+    let (web_key, python_key) = keys();
+    let mut web_cache = store.parsed(&web_key)?;
+    let mut python_cache = store.parsed(&python_key)?;
+    let readable = |status: FileStatus, digest: &str, size: i64| {
+        kind(status, digest) == "regular" && size <= MAX_SOURCE
+    };
+
+    // 1. Parse what isn't cached, in committed batches.
+    let mut todo: Vec<(&[u8], Language, &str)> = Vec::new();
+    for (path, status, digest, size) in rows {
+        if !readable(*status, digest, *size) {
+            continue;
+        }
+        if crate::js_index::supported(path)
+            && web_cache
+                .get(path)
+                .is_none_or(|(cached, _)| cached != digest)
+        {
+            todo.push((path, Language::Web, digest));
+        }
+        if crate::python_index::supported(path)
+            && python_cache
+                .get(path)
+                .is_none_or(|(cached, _)| cached != digest)
+        {
+            todo.push((path, Language::Python, digest));
+        }
+    }
+    let mut next = 0;
+    while next < todo.len() {
+        if let Step::Stop = between() {
+            return Ok(None);
+        }
+        let mut parsed: Vec<(&[u8], Language, &str, Vec<u8>)> = Vec::new();
+        let (mut files, mut bytes) = (0usize, 0usize);
+        while next < todo.len() && files < PARSE_BATCH && bytes < PARSE_BYTES {
+            let (path, language, digest) = todo[next];
+            next += 1;
+            files += 1;
+            let Some(content) = read(parents, path, MAX_SOURCE) else {
+                continue;
+            };
+            bytes += content.len();
+            if let Some(data) = parse(language, path, &content, digest)? {
+                parsed.push((path, language, digest, data));
+            }
+        }
+        let mut batch = store.base_batch()?;
+        for (path, language, digest, data) in &parsed {
+            let key = match language {
+                Language::Web => &web_key,
+                Language::Python => &python_key,
+            };
+            batch.put_parsed(path, key, digest, data)?;
+        }
+        batch.commit()?;
+        for (path, language, digest, data) in parsed {
+            let cache = match language {
+                Language::Web => &mut web_cache,
+                Language::Python => &mut python_cache,
+            };
+            cache.insert(path.to_vec(), (digest.to_owned(), data));
+        }
+    }
+
+    // 2. Resolve every import against the current files.
     let files: BTreeMap<Vec<u8>, &'static str> = rows
         .iter()
         .map(|(path, status, digest, _)| (path.clone(), kind(*status, digest)))
@@ -189,93 +321,74 @@ pub fn extract(
         .map(|path| (crate::graph::identity("file", PROJECT, path), path.clone()))
         .collect();
     let deadline = Instant::now() + DEADLINE;
-    let mut parsed = Vec::new();
     let mut analyzed: Vec<Vec<u8>> = Vec::new();
+    let mut collect = Collect::default();
 
-    // JavaScript and TypeScript (with their JSON configurations).
-    let cache = store.parsed(JS)?;
-    let mut js = crate::js_index::Analyzer::for_architecture(deadline, FILE_TIME);
-    for (path, _, digest, size) in rows.iter().filter(|r| crate::js_index::supported(&r.0)) {
+    let mut web = crate::js_index::Analyzer::for_architecture(deadline, FILE_TIME);
+    for (path, status, digest, size) in rows.iter().filter(|r| crate::js_index::supported(&r.0)) {
         analyzed.push(path.clone());
-        let kind = files[path];
-        if kind != "regular" || *size > MAX_SOURCE {
-            let _ = js.observe_cached(path, kind, digest.as_bytes(), None, None, None);
-            continue;
-        }
-        let retained = cache
+        let kind = kind(*status, digest);
+        let retained = web_cache
             .get(path)
             .filter(|(cached, _)| cached == digest)
             .and_then(|(_, data)| serde_json::from_slice::<crate::js_index::Parsed>(data).ok())
             .map(Arc::new);
-        if retained.is_some() {
-            let _ = js.observe_cached(
-                path,
-                kind,
-                digest.as_bytes(),
-                None,
-                retained,
-                Some(*size as usize),
-            );
-            continue;
-        }
-        let Some(content) = read(parents, path, MAX_SOURCE) else {
-            continue;
-        };
-        let read_digest = digest_of(&content);
-        if let Ok(Some(durable)) = js.observe_cached(
-            path,
-            kind,
-            read_digest.as_bytes(),
-            Some(&content),
-            None,
-            Some(content.len()),
-        ) {
-            // Cached only under the digest of the bytes parsed.
-            if read_digest == *digest {
-                parsed.push((
-                    path.clone(),
-                    JS,
-                    digest.clone(),
-                    serde_json::to_vec(&*durable)?,
-                ));
+        let length = readable(*status, digest, *size).then_some(*size as usize);
+        match (retained, length) {
+            (Some(retained), Some(length)) => {
+                let _ = web.observe_cached(
+                    path,
+                    kind,
+                    digest.as_bytes(),
+                    None,
+                    Some(retained),
+                    Some(length),
+                );
+            }
+            // Not cacheable, or changed since the base hashed it: parsed here.
+            (None, Some(_)) => {
+                let content = read(parents, path, MAX_SOURCE);
+                let length = content.as_ref().map(Vec::len);
+                let _ = web.observe_cached(
+                    path,
+                    kind,
+                    digest.as_bytes(),
+                    content.as_deref(),
+                    None,
+                    length,
+                );
+            }
+            // Over the per-file limit or not a regular file: the analyzer notes it.
+            (_, None) => {
+                let _ = web.observe_cached(path, kind, digest.as_bytes(), None, None, None);
             }
         }
     }
-    let (analysis, unresolved) = js.finish_collecting(PROJECT, &files, &membership);
-    let mut collect = Collect::default();
+    let (analysis, unresolved) = web.finish_collecting(PROJECT, &files, &membership);
     collect.add_analysis(&analysis, &unresolved, &by_id, |kind| CODE.contains(&kind));
     let mut notes = budget_notes(&analysis);
 
-    // Python (with pyproject.toml for package roots).
-    let cache = store.parsed(PYTHON)?;
     let mut python = crate::python_index::Analyzer::for_architecture(deadline, FILE_TIME);
-    for (path, _, digest, size) in rows.iter().filter(|r| crate::python_index::supported(&r.0)) {
+    for (path, status, digest, size) in rows.iter().filter(|r| crate::python_index::supported(&r.0))
+    {
         analyzed.push(path.clone());
-        let kind = files[path];
-        if kind != "regular" || *size > MAX_SOURCE {
-            continue;
-        }
-        let retained = cache
+        let kind = kind(*status, digest);
+        let retained = python_cache
             .get(path)
             .filter(|(cached, _)| cached == digest)
             .and_then(|(_, data)| serde_json::from_slice::<crate::python_index::Parsed>(data).ok());
-        if retained.is_some() {
-            let _ = python.observe(path, kind, None, retained, Some(*size as usize));
-            continue;
-        }
-        let Some(content) = read(parents, path, MAX_SOURCE) else {
-            continue;
-        };
-        if let Ok(Some(durable)) =
-            python.observe(path, kind, Some(&content), None, Some(content.len()))
-        {
-            if digest_of(&content) == *digest {
-                parsed.push((
-                    path.clone(),
-                    PYTHON,
-                    digest.clone(),
-                    serde_json::to_vec(&durable)?,
-                ));
+        let length = readable(*status, digest, *size).then_some(*size as usize);
+        match (retained, length) {
+            (Some(retained), Some(length)) => {
+                let _ = python.observe(path, kind, None, Some(retained), Some(length));
+            }
+            (None, Some(_)) => {
+                let content = read(parents, path, MAX_SOURCE);
+                let length = content.as_ref().map(Vec::len);
+                let _ = python.observe(path, kind, content.as_deref(), None, length);
+            }
+            (_, None) => {
+                let _ = python.observe(path, kind, None, None, None);
             }
         }
     }
@@ -283,8 +396,10 @@ pub fn extract(
     collect.add_analysis(&analysis, &unresolved, &by_id, |kind| kind == "import");
     notes.extend(budget_notes(&analysis));
 
-    let mut edges: BTreeMap<Vec<u8>, Vec<Edge>> =
-        analyzed.into_iter().map(|p| (p, Vec::new())).collect();
+    let mut edges: BTreeMap<Vec<u8>, Vec<Edge>> = analyzed
+        .into_iter()
+        .map(|path| (path, Vec::new()))
+        .collect();
     for (source, targets) in collect.by_source {
         let mut list: Vec<Edge> = targets.into_values().collect();
         sort(&mut list);
@@ -292,22 +407,43 @@ pub fn extract(
     }
     notes.sort_by(|a, b| (&a.code, &a.message).cmp(&(&b.code, &b.message)));
     notes.dedup();
-    Ok(Extraction {
-        edges,
-        parsed,
-        notes,
-    })
+    Ok(Some(Extraction { edges, notes }))
 }
 
-/// An analyzer's budget limits reached, as notes (`analysis_budget`).
+/// The analyzer's budget limits reached on the project's own code, as notes
+/// (`analysis_budget`). Past the analyzer's per-file record (4,096 paths), its
+/// totals count, whatever the files.
 fn budget_notes(analysis: &crate::js_index::Analysis) -> Vec<Note> {
-    analysis
-        .diagnostics
-        .iter()
-        .filter(|d| d.code.ends_with("_budget"))
-        .map(|d| Note {
-            code: "analysis_budget".into(),
-            message: format!("{} ({} files): {}", d.code, d.count, d.message),
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for (path, codes) in &analysis.observations.paths {
+        if !own_code(path) {
+            continue;
+        }
+        for (code, count) in codes.iter().filter(|(code, _)| code.ends_with("_budget")) {
+            *counts.entry(code.as_str()).or_default() += count;
+        }
+    }
+    if analysis.observations.incomplete {
+        for d in analysis
+            .diagnostics
+            .iter()
+            .filter(|d| d.code.ends_with("_budget"))
+        {
+            counts.entry(d.code.as_str()).or_insert(d.count);
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(code, count)| {
+            let message = analysis
+                .diagnostics
+                .iter()
+                .find(|d| d.code == code)
+                .map_or("", |d| d.message.as_str());
+            Note {
+                code: "analysis_budget".into(),
+                message: format!("{code} ({count} files): {message}"),
+            }
         })
         .collect()
 }
@@ -385,7 +521,9 @@ mod tests {
         let root = fs::File::open(&repo).unwrap();
         let mut parents = Parents::new(&root);
         let rows = store.file_rows().unwrap();
-        let extraction = extract(&store, &mut parents, &rows).unwrap();
+        let extraction = extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
+            .unwrap()
+            .unwrap();
         let targets = |source: &str| -> Vec<Target> {
             extraction.edges[source.as_bytes()]
                 .iter()
@@ -415,5 +553,184 @@ mod tests {
                 .map(|n| &n.message)
                 .collect::<Vec<_>>()
         );
+    }
+
+    /// A repository of `files` (path, content) with its stored base.
+    fn setup(files: &[(String, Vec<u8>)]) -> (tempfile::TempDir, std::path::PathBuf, Store) {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        for (path, content) in files {
+            let path = repo.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        let project = temp.path().join("project");
+        fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        store
+            .begin_base(
+                &BaseMeta {
+                    extractor: "test".into(),
+                    generation: 1,
+                    head: String::new(),
+                    index_sha256: String::new(),
+                    publication_id: "sha256:p".into(),
+                },
+                "sha256:listing",
+            )
+            .unwrap();
+        let mut batch = store.base_batch().unwrap();
+        for (path, content) in files {
+            batch
+                .put_file(
+                    &FileRow {
+                        path: path.as_bytes().to_vec(),
+                        owner: None,
+                        language: None,
+                        size: content.len() as i64,
+                        lines: None,
+                        digest: digest(content),
+                        flags: 0,
+                        status: FileStatus::Extracted,
+                        stamp: None,
+                    },
+                    &[],
+                )
+                .unwrap();
+        }
+        batch.commit().unwrap();
+        store.finish_base(Status::Complete, &[]).unwrap();
+        (temp, repo, store)
+    }
+
+    fn parsed_rows(store: &Store) -> i64 {
+        store
+            .conn
+            .query_row("SELECT count(*) FROM parsed", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn an_interrupted_extraction_keeps_the_batches_it_parsed() {
+        // LM3b review: one uninterrupted step lost all its parsing to a newer map.
+        let files: Vec<(String, Vec<u8>)> = (0..600)
+            .map(|n| {
+                (
+                    format!("src/f{n:03}.js"),
+                    format!("export const v = {n};\n").into_bytes(),
+                )
+            })
+            .collect();
+        let (_temp, repo, mut store) = setup(&files);
+        let root = fs::File::open(&repo).unwrap();
+        let rows = store.file_rows().unwrap();
+        let mut calls = 0;
+        let mut stop_second = || {
+            calls += 1;
+            if calls >= 2 {
+                Step::Stop
+            } else {
+                Step::Continue
+            }
+        };
+        let mut parents = Parents::new(&root);
+        assert!(extract(&mut store, &mut parents, &rows, &mut stop_second)
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            parsed_rows(&store),
+            PARSE_BATCH as i64,
+            "the first batch was kept"
+        );
+        // The next build parses only the rest.
+        let mut seen = 0;
+        let mut count = || {
+            seen += 1;
+            Step::Continue
+        };
+        let mut parents = Parents::new(&root);
+        let extraction = extract(&mut store, &mut parents, &rows, &mut count)
+            .unwrap()
+            .unwrap();
+        assert_eq!(seen, 2, "two more batches: 344 files");
+        assert_eq!(parsed_rows(&store), 600);
+        assert_eq!(extraction.edges.len(), 600);
+    }
+
+    #[test]
+    fn lost_imports_and_limits_on_own_code_are_said_and_data_files_are_not() {
+        let big_py = format!("import os\n{}", "x = 1\n".repeat(200_000)).into_bytes();
+        let big_json = format!("{{\"data\": \"{}\"}}\n", "x".repeat(1_100_000)).into_bytes();
+        let files = vec![
+            // A setup.py scope: Python resolution is withheld, every import kept.
+            (
+                "legacy/setup.py".to_owned(),
+                b"from setuptools import setup\n".to_vec(),
+            ),
+            ("legacy/pkg/__init__.py".to_owned(), Vec::new()),
+            (
+                "legacy/pkg/a.py".to_owned(),
+                b"from . import b\nimport json\n".to_vec(),
+            ),
+            ("data/big.json".to_owned(), big_json),
+        ];
+        let (_temp, repo, mut store) = setup(&files);
+        let root = fs::File::open(&repo).unwrap();
+        let rows = store.file_rows().unwrap();
+        let mut parents = Parents::new(&root);
+        let extraction = extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
+            .unwrap()
+            .unwrap();
+        let a = &extraction.edges[b"legacy/pkg/a.py".as_slice()];
+        assert_eq!(a.len(), 2, "{a:?}");
+        assert!(a.iter().all(|e| matches!(e.target, Target::Unresolved(_))
+            && e.reason.as_deref() == Some("python_configuration_unavailable")));
+        assert!(
+            extraction.notes.is_empty(),
+            "a big data file isn't a limit: {:?}",
+            extraction
+                .notes
+                .iter()
+                .map(|n| &n.message)
+                .collect::<Vec<_>>()
+        );
+        // A Python file over 1 MiB is: its imports are lost.
+        let files = vec![("big.py".to_owned(), big_py)];
+        let (_temp, repo, mut store) = setup(&files);
+        let root = fs::File::open(&repo).unwrap();
+        let rows = store.file_rows().unwrap();
+        let mut parents = Parents::new(&root);
+        let extraction = extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
+            .unwrap()
+            .unwrap();
+        assert!(
+            extraction
+                .notes
+                .iter()
+                .any(|n| n.message.starts_with("python_file_budget")),
+            "{:?}",
+            extraction
+                .notes
+                .iter()
+                .map(|n| &n.message)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn parse_results_of_another_runtime_build_are_pruned() {
+        let files = vec![("a.js".to_owned(), b"export const a = 1;\n".to_vec())];
+        let (_temp, _repo, mut store) = setup(&files);
+        let mut batch = store.base_batch().unwrap();
+        batch
+            .put_parsed(b"a.js", "js.v1:uuid:older", "sha256:x", b"{}")
+            .unwrap();
+        batch
+            .put_parsed(b"a.js", &cache_keys()[0], "sha256:x", b"{}")
+            .unwrap();
+        batch.prune_parsed(&cache_keys()).unwrap();
+        batch.commit().unwrap();
+        assert_eq!(parsed_rows(&store), 1);
+        assert!(store.parsed("js.v1:uuid:older").unwrap().is_empty());
     }
 }
