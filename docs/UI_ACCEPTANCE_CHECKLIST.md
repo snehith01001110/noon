@@ -802,6 +802,9 @@ and on 14 a pane divider shows no resize cursor; both are expected.
 - [ ] **Git:** a commit from Changes, a Fetch from the Repository pane, and a
   merge from a task work; Workspace Cleanup opens. Note `git --version`:
   Sonoma's Command Line Tools ship an older Git (2.39) than any tested so far.
+  In a project with Git LFS (or another clean filter) configured, Merge's
+  check answers (merges, or says the change uses filtered content) rather
+  than failing (OS2: Git 2.39 has no `check-attr --source`).
 - [ ] **Agents:** Claude Code or Codex starts in a task and shows Working.
 - [ ] **Updates:** once a release that supports macOS 14 is published, Check
   for Updates… on this Mac finds it or says Noon is up to date.

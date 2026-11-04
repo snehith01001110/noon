@@ -333,24 +333,50 @@ impl GitReader {
         }))
     }
     /// Each path's `filter` attribute value, in order (`check-attr -z --stdin
-    /// filter`); `paths` are NUL-terminated raw paths.
+    /// filter`); `paths` are NUL-terminated raw paths. With `source`, the
+    /// attributes are that commit's: `check-attr --source` from Git 2.40; on an
+    /// older Git (macOS 14's is 2.39.5, OS2) a private temporary index of the
+    /// commit's tree, asked with `--cached`, which reads `.gitattributes` from
+    /// the index only, as `--source` reads them from the tree.
     fn filter_values(
         &self,
         paths: Vec<u8>,
         source: Option<&str>,
     ) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        self.filter_values_with(paths, source, check_attr_has_source())
+    }
+    /// `filter_values`, told whether Git has `check-attr --source`.
+    fn filter_values_with(
+        &self,
+        paths: Vec<u8>,
+        source: Option<&str>,
+        has_source: bool,
+    ) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
         let mut args = vec!["check-attr".to_owned(), "-z".into()];
-        if let Some(source) = source {
-            args.push(format!("--source={source}"));
+        let tree_index = match source {
+            Some(source) if !has_source => Some(self.tree_index(source)?),
+            _ => None,
+        };
+        match (source, &tree_index) {
+            (Some(_), Some(_)) => args.push("--cached".into()),
+            (Some(source), None) => args.push(format!("--source={source}")),
+            (None, _) => {}
         }
         args.extend(["--stdin".into(), "filter".into()]);
-        let (raw, truncated) = self.command_with_config(
-            &args,
-            LIST_LIMIT,
-            false,
-            self.preserve_config,
-            Some(paths.clone()),
-        )?;
+        let env: Vec<(&str, &OsStr)> = tree_index
+            .iter()
+            .map(|(_, index)| ("GIT_INDEX_FILE", index.as_os_str()))
+            .collect();
+        let (raw, truncated) = self
+            .execute(
+                &args,
+                LIST_LIMIT,
+                false,
+                self.preserve_config,
+                Some(paths.clone()),
+                &env,
+            )
+            .map(|(_, output)| output)?;
         let body = raw
             .strip_suffix(&[0])
             .context("Incomplete Git filter attributes")?;
@@ -371,6 +397,25 @@ impl GitReader {
             values.push((path.to_vec(), fields[2].to_vec()));
         }
         Ok(values)
+    }
+    /// OS2: a private temporary index holding commit `source`'s tree, for Git
+    /// without `check-attr --source`. Only the temporary file is written; the
+    /// folder goes when the result is dropped.
+    fn tree_index(&self, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
+        if source.is_empty() || !source.bytes().all(|b| b.is_ascii_hexdigit()) {
+            bail!("Git attributes can only be read from a commit ID");
+        }
+        let folder = tempfile::Builder::new().prefix("atlas-attr-").tempdir()?;
+        let index = folder.path().join("index");
+        self.execute(
+            &["read-tree", source],
+            4096,
+            false,
+            self.preserve_config,
+            None,
+            &[("GIT_INDEX_FILE", index.as_os_str())],
+        )?;
+        Ok((folder, index))
     }
     /// The Git LFS pointers among the blobs `oids` (hex object IDs), by ID
     /// (LF1, LF2). A blob larger than a pointer, or not one in git-lfs's own
@@ -520,6 +565,7 @@ impl GitReader {
                 true,
                 self.preserve_config,
                 Some(paths),
+                &[],
             )
             .map(|(_, output)| output)
     }
@@ -625,7 +671,7 @@ impl GitReader {
         limit: usize,
     ) -> Result<(bool, Vec<u8>, bool)> {
         let (code, (bytes, truncated)) =
-            self.execute(args, limit, true, self.preserve_config, None)?;
+            self.execute(args, limit, true, self.preserve_config, None, &[])?;
         Ok((code == 1, bytes, truncated))
     }
     /// `bytes` with arguments that need not be UTF-8 (raw ref names).
@@ -652,7 +698,7 @@ impl GitReader {
         preserve_config: bool,
         input: Option<Vec<u8>>,
     ) -> Result<(Vec<u8>, bool)> {
-        self.execute(args, limit, allow_one, preserve_config, input)
+        self.execute(args, limit, allow_one, preserve_config, input, &[])
             .map(|(_, output)| output)
     }
     /// Git with this reader's sanitized environment and overrides, for `args`.
@@ -718,8 +764,13 @@ impl GitReader {
         allow_one: bool,
         preserve_config: bool,
         input: Option<Vec<u8>>,
+        env: &[(&str, &OsStr)],
     ) -> Result<(i32, (Vec<u8>, bool))> {
         let mut command = self.git_command(args, preserve_config);
+        // After the sanitized environment: only this reader's own variables.
+        for (key, value) in env {
+            command.env(key, value);
+        }
         command
             .stdin(if input.is_some() {
                 Stdio::piped()
@@ -784,6 +835,40 @@ impl GitReader {
         Ok((status.code().unwrap_or(-1), output))
     }
 }
+/// Whether `/usr/bin/git` has `check-attr --source` (Git 2.40; macOS 14's Git is
+/// 2.39.5). Asked once per process; an unreadable version takes the fallback,
+/// which works on every Git. Debug runtimes take it for
+/// `ATLAS_GIT_CHECK_ATTR_SOURCE=0` (OS2's tests).
+fn check_attr_has_source() -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var("ATLAS_GIT_CHECK_ATTR_SOURCE").as_deref() == Ok("0") {
+        return false;
+    }
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS.get_or_init(|| {
+        let mut command = Command::new("/usr/bin/git");
+        for (key, _) in std::env::vars_os() {
+            if key.as_bytes().starts_with(b"GIT_") {
+                command.env_remove(key);
+            }
+        }
+        command
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .and_then(|out| git_version(&String::from_utf8_lossy(&out.stdout)))
+            .is_some_and(|version| version >= (2, 40))
+    })
+}
+
+/// "git version 2.39.5 (Apple Git-154)" → (2, 39).
+fn git_version(text: &str) -> Option<(u32, u32)> {
+    let mut numbers = text.strip_prefix("git version ")?.split(['.', ' ']);
+    Some((numbers.next()?.parse().ok()?, numbers.next()?.parse().ok()?))
+}
+
 fn drain(pipe: &mut impl Read, limit: usize) -> Result<(Vec<u8>, bool)> {
     let mut bytes = Vec::new();
     let mut truncated = false;
@@ -1381,5 +1466,95 @@ fn changed(path: &[u8], status: &str) -> ChangedFile {
         index_status: None,
         worktree_status: None,
         lfs_checked: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(root: &Path, args: &[&str]) -> String {
+        let out = Command::new("/usr/bin/git")
+            .current_dir(root)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    #[test]
+    fn a_commits_filter_attributes_read_the_same_without_check_attr_source() {
+        // OS2: Merge's check reads each tip's filter attributes. Git 2.40's
+        // `check-attr --source` and the temporary-index fallback for older Git
+        // (macOS 14's 2.39.5) agree, and both read the commit, not the work tree.
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        std::fs::create_dir(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        for (key, value) in [
+            ("user.email", "a@b"),
+            ("user.name", "a"),
+            ("filter.lfs.clean", "cat"),
+            ("filter.lfs.smudge", "cat"),
+        ] {
+            git(&root, &["config", key, value]);
+        }
+        std::fs::write(root.join(".gitattributes"), "*.bin filter=lfs\n").unwrap();
+        std::fs::write(root.join("a.bin"), "x").unwrap();
+        std::fs::write(root.join("a.txt"), "y").unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "marked"]);
+        let marked = git(&root, &["rev-parse", "HEAD"]);
+        std::fs::write(root.join(".gitattributes"), "").unwrap();
+        git(&root, &["commit", "-qam", "unmarked"]);
+        let unmarked = git(&root, &["rev-parse", "HEAD"]);
+        // The work tree marks both, uncommitted: only reads without a commit see it.
+        std::fs::write(
+            root.join(".gitattributes"),
+            "*.bin filter=lfs\n*.txt filter=lfs\n",
+        )
+        .unwrap();
+        let index = std::fs::read(root.join(".git/index")).unwrap();
+        let reader = GitReader::until(&root, Instant::now() + Duration::from_secs(60)).unwrap();
+        assert!(reader.disabled_filters.contains("lfs"));
+        let paths = b"a.bin\0a.txt\0".to_vec();
+        let pair = |path: &str, value: &str| (path.as_bytes().to_vec(), value.as_bytes().to_vec());
+        for has_source in [true, false] {
+            let values = |source: &str| {
+                reader
+                    .filter_values_with(paths.clone(), Some(source), has_source)
+                    .unwrap()
+            };
+            assert_eq!(
+                values(&marked),
+                vec![pair("a.bin", "lfs"), pair("a.txt", "unspecified")],
+                "has_source {has_source}"
+            );
+            assert_eq!(
+                values(&unmarked),
+                vec![pair("a.bin", "unspecified"), pair("a.txt", "unspecified")],
+                "has_source {has_source}"
+            );
+        }
+        assert_eq!(
+            reader
+                .filter_values_with(paths.clone(), None, false)
+                .unwrap(),
+            vec![pair("a.bin", "lfs"), pair("a.txt", "lfs")]
+        );
+        // The repository's own index is untouched, and only a commit ID is read.
+        assert_eq!(std::fs::read(root.join(".git/index")).unwrap(), index);
+        assert!(reader
+            .filter_values_with(paths, Some("--output=x"), false)
+            .is_err());
+        assert_eq!(
+            git_version("git version 2.39.5 (Apple Git-154)"),
+            Some((2, 39))
+        );
+        assert_eq!(git_version("git version 2.54.0"), Some((2, 54)));
+        assert_eq!(git_version("not git"), None);
     }
 }

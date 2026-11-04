@@ -629,14 +629,16 @@ MCP trust-prompt spike. Done:
   limits (`workspace_watch.rs:880`, `login_env.rs:331`,
   `graph_index.rs:941/966`) and may flake on a 3-core runner.
   Logs `build/P10/`.
-- **OS2, Merge's filter check on Git 2.39 (found in P0.10's review):** the
-  merge check runs `git check-attr --source=<tip>` (`integration.rs:581`,
-  through `review.rs:344`) whenever a clean/process filter is configured,
-  including the global one `git lfs install` writes; `--source` arrived in
-  Git 2.40, and macOS 14's `/usr/bin/git` is 2.39.5, so Merge's check would
-  fail there, against OS1's "every flag is in 2.39". Next ticket: a
-  fallback without `--source`, a test that runs it, and the second Mac's
-  check.
+- **OS2, Merge's filter check on Git 2.39** (branch `os2-check-attr`;
+  found in P0.10's review): the merge check read each tip's filter
+  attributes with `git check-attr --source=<tip>` whenever a clean/process
+  filter is configured (Git LFS's global one included); `--source` arrived
+  in Git 2.40 and macOS 14's `/usr/bin/git` is 2.39.5, so Merge's check
+  failed there. On an older Git (`git --version`, asked once) the tip's
+  tree goes into a private temporary index (`read-tree` with
+  `GIT_INDEX_FILE`) and `check-attr --cached` reads it; the repository's
+  own index is never touched. The second Mac's checklist row still
+  confirms it on real 2.39.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
@@ -1067,7 +1069,8 @@ stale runtime (fails as it should), `test_make_appcast.sh`, Debug build,
 Markdown links, `git diff --check`; no Swift or Rust suites (no code
 changed). Review PASS (no blocker or major; it read the binaries' imports:
 everything strongly linked exists on 14, the weak ones are guarded; Git
-flags used are all in 2.39, Sonoma's, but untested there). Xcode 27.2 (November 2) needed its Metal Toolchain
+flags used are all in 2.39, Sonoma's, but untested there; P0.10's review
+found one that isn't, `check-attr --source`, fixed in OS2). Xcode 27.2 (November 2) needed its Metal Toolchain
 (`xcodebuild -downloadComponent MetalToolchain`, installed at the user's
 choice) before any build, Play included. Pending: the user's pass on a
 second Mac (checklist "Older macOS (14 and 15)"); the site, cask and
