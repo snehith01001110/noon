@@ -50,8 +50,13 @@ pub enum Outcome {
         full: Option<(String, Arc<Publication>)>,
         /// What the run took, from the full tier's status line (SM27).
         cost: Option<worker::RunCost>,
+        /// The capture's stamps digest (P0.13), for the next run's check.
+        stamps: Option<String>,
     },
     Changing,
+    /// P0.13: a run the runtime started on its own found nothing changed since
+    /// the last map; that map stays current.
+    Unchanged,
     Failed {
         reason: &'static str,
         detail: String,
@@ -165,6 +170,11 @@ struct Project {
     /// The user cancelled its run (P0.8): no hint or reconciliation starts
     /// another until the project is refreshed again.
     cancelled: bool,
+    /// P0.13: what the newest full map was made from (persisted beside it in
+    /// `verified.json`); a run the runtime starts on its own checks it first.
+    verified: Option<worker::Expected>,
+    /// The next run was asked for by the user, who always gets a full analysis.
+    explicit_run: bool,
 }
 
 /// A retained publication and its header, built once rather than on every `read`.
@@ -250,6 +260,9 @@ pub fn sweep(data: &Path, visible: &std::collections::BTreeSet<String>) {
 
 /// The last full map's run cost and profile (SM27).
 const LAST_RUN: &str = "last_run.json";
+/// What the newest full map was made from (P0.13): its generation, stamps
+/// digest and analysis key.
+const VERIFIED: &str = "verified.json";
 
 /// The last full map's run, as `last_run.json` holds it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -360,6 +373,16 @@ fn record_run(data: &Path, project_id: &str, record: Value) {
                 .collect()
         })
         .unwrap_or_default();
+    // Unchanged runs coalesce into one record (P0.13: reconciliation finds most
+    // repositories unchanged every few minutes), counting them.
+    let unchanged = |line: &[u8]| {
+        serde_json::from_slice::<Value>(line).is_ok_and(|v| v["outcome"] == "unchanged")
+    };
+    let mut record = record;
+    if record["outcome"] == "unchanged" && lines.last().is_some_and(|l| unchanged(l)) {
+        let previous: Value = serde_json::from_slice(&lines.pop().unwrap()).unwrap_or_default();
+        record["count"] = json!(previous["count"].as_u64().unwrap_or(1) + 1);
+    }
     lines.push(record.to_string().into_bytes());
     let mut body = Vec::new();
     for line in &lines[lines.len().saturating_sub(RUNS_KEPT)..] {
@@ -516,7 +539,9 @@ impl Jobs {
         {
             return Ok(self.describe_id(&target.project_id));
         }
-        self.schedule(target, true)
+        // P0.13: the app's own refresh checks the last map first; the user's
+        // analyzes in full.
+        self.schedule(target, !automatic)
     }
 
     /// `refresh`, or a rerun of the runtime's own (`explicit` false) that keeps
@@ -534,6 +559,7 @@ impl Jobs {
             project.failures = 0;
             project.cancelled = false;
         }
+        project.explicit_run |= explicit;
         if project.next_generation.is_none() {
             let dir = publications(&self.data, &id)?;
             // No run of this runtime exists for the project yet, so staging files are
@@ -772,7 +798,13 @@ impl Jobs {
             output_dir: directory.join("publications"),
             cache_dir: directory.join("cache"),
             deadline_ms: deadline.as_millis() as u64,
+            expected: if project.explicit_run {
+                None
+            } else {
+                project.verified.clone()
+            },
         };
+        project.explicit_run = false;
         match spawn(&input, deadline, Arc::clone(notify)) {
             Ok(job) => {
                 project.job = Some(job);
@@ -807,8 +839,22 @@ impl Jobs {
     /// longer running is stale: its files are removed and nothing else changes.
     pub fn complete(&mut self, completion: Completion) {
         if let Outcome::Restored(publication) = completion.outcome {
-            let project = self.projects.entry(completion.project_id).or_default();
+            let project = self
+                .projects
+                .entry(completion.project_id.clone())
+                .or_default();
             if !project.forgotten && !project.restores_stale {
+                // P0.13: a restored full map's record of what it was made from.
+                if publication.tier == Tier::Full {
+                    let record = read_project_file(&self.data, &completion.project_id, VERIFIED)
+                        .filter(|r| r["generation"].as_u64() == Some(publication.generation));
+                    project.verified = record.and_then(|r| {
+                        Some(worker::Expected {
+                            stamps_sha256: r["stamps_sha256"].as_str()?.to_owned(),
+                            analysis: r["analysis"].as_str()?.to_owned(),
+                        })
+                    });
+                }
                 project.retain(publication);
             }
             return;
@@ -872,6 +918,7 @@ impl Jobs {
                     publication,
                     full,
                     cost,
+                    stamps,
                 },
                 Ok(dir),
             ) => {
@@ -900,6 +947,7 @@ impl Jobs {
                             publication,
                             full,
                             cost,
+                            stamps,
                         }
                     }
                     Err(error) => Outcome::Failed {
@@ -971,6 +1019,15 @@ impl Jobs {
                 },
                 cost.as_ref().map(|c| c.peak_memory_bytes),
             ),
+            Outcome::Unchanged => run_record(
+                completion.generation,
+                duration,
+                "unchanged",
+                None,
+                None,
+                &[],
+                None,
+            ),
             Outcome::Changing => run_record(
                 completion.generation,
                 duration,
@@ -999,6 +1056,7 @@ impl Jobs {
                 publication,
                 full,
                 cost,
+                stamps,
                 ..
             } => {
                 project.state = Some(State::Idle);
@@ -1006,6 +1064,21 @@ impl Jobs {
                 project.attempts = 0;
                 project.failures = 0;
                 project.retain(publication);
+                if let (Some((_, full)), Some(stamps)) = (&full, stamps) {
+                    // P0.13: what this map was made from, for the next check.
+                    let verified = worker::Expected {
+                        stamps_sha256: stamps,
+                        analysis: worker::analysis_key(),
+                    };
+                    let record = json!({
+                        "generation": full.generation,
+                        "stamps_sha256": verified.stamps_sha256,
+                        "analysis": verified.analysis,
+                    });
+                    let _ =
+                        write_project_file(&self.data, &completion.project_id, VERIFIED, &record);
+                    project.verified = Some(verified);
+                }
                 if let Some((_, full)) = full {
                     // SM27: the cost of the run that produced this full map, with its
                     // profile, for Map coverage.
@@ -1021,6 +1094,12 @@ impl Jobs {
                     }
                     project.retain(full);
                 }
+            }
+            Outcome::Unchanged => {
+                project.state = Some(State::Idle);
+                project.reason = None;
+                project.attempts = 0;
+                project.failures = 0;
             }
             Outcome::Changing => {
                 project.attempts += 1;
@@ -1197,6 +1276,7 @@ impl Jobs {
         let project = self.projects.entry(project_id.to_owned()).or_default();
         project.structure = None;
         project.full = None;
+        project.verified = None;
         project.forgotten = true;
         project.restores_stale = true;
         if super::text::is_uuid(project_id) {
@@ -1337,6 +1417,7 @@ struct StructureLine {
     publication: Arc<Publication>,
     head: String,
     index_sha256: String,
+    stamps_sha256: Option<String>,
 }
 
 fn failed(reason: &'static str, detail: impl Into<String>) -> Outcome {
@@ -1485,6 +1566,7 @@ impl Run<'_> {
                 publication: structure.publication,
                 full: Some(full),
                 cost,
+                stamps: structure.stamps_sha256,
             },
             Ok(false) => Outcome::Changing,
             Err(error) => failed("worker_failed", error),
@@ -1501,6 +1583,7 @@ impl Run<'_> {
         }
         match status.status.as_str() {
             "repository_changing" => return Err(Outcome::Changing),
+            "unchanged" => return Err(Outcome::Unchanged),
             "too_many_files" => {
                 return Err(failed(
                     "too_many_files",
@@ -1540,6 +1623,7 @@ impl Run<'_> {
             publication: Arc::new(publication),
             head,
             index_sha256,
+            stamps_sha256: status.stamps_sha256,
         })
     }
 
@@ -1700,6 +1784,20 @@ mod tests {
             DETAIL_CHARS + 1,
             "clipped, with an ellipsis"
         );
+        // P0.13: unchanged runs coalesce into one counted record.
+        for _ in 0..3 {
+            record_run(
+                data,
+                project,
+                run_record(62, None, "unchanged", None, None, &[], None),
+            );
+        }
+        let kept = runs(data, project);
+        assert_eq!(
+            (kept[0]["outcome"].as_str(), kept[0]["count"].as_u64()),
+            (Some("unchanged"), Some(3))
+        );
+        assert_eq!(kept[1]["generation"], 61, "the record before them stays");
         assert_eq!(
             home_redacted("a /Users/ann/b /Users/anne '/Users/ann'", "/Users/ann"),
             "a ~/b /Users/anne '~'"

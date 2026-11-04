@@ -684,6 +684,21 @@ MCP trust-prompt spike. Done:
   matches). Checks (exit 0): Rust 465 + 1, map suites, runtime 72, task
   context, workspace watch, Core 450, Debug build, the corpus identical to
   `main`'s worker. Logs `build/P14/`.
+- **P0.13, unchanged maps are kept** (branch `p13-verify-at-launch`): every
+  launch analyzed every project again, and reconciliation re-analyzed each
+  one every five minutes even when nothing changed. Runs the runtime starts
+  on its own (the app's launch and task-end refreshes, hints,
+  reconciliation, retries) now check the newest full map first: the same
+  analysis key (schema, runtime and adapter versions, profile) and the same
+  listing and stamps (`quick_stamps`: listing and `lstat` only, the
+  capture's own first pass) end the run `unchanged`, the map kept. The
+  user's refresh always analyzes. The record persists in `verified.json`,
+  so a restart keeps it. Unchanged run records coalesce (`count`).
+- **Follow-up, the coordinator harness's flake:** its legacy-membership
+  case ("membership limit was hidden", a three-tick `settle`) failed in
+  most full chains since P0.4 and once in three runs alone during P0.13;
+  `main` fails it under load too. Make it wait for its condition rather
+  than a fixed number of ticks.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process

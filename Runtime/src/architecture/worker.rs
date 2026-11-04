@@ -51,6 +51,19 @@ pub struct Input {
     pub output_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub deadline_ms: u64,
+    /// P0.13: the last map's capture, for a run the runtime started on its own:
+    /// when the repository's stamps and the analysis are unchanged, the worker
+    /// stops at once with `unchanged`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<Expected>,
+}
+
+/// What the last map was made from (P0.13).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Expected {
+    pub stamps_sha256: String,
+    pub analysis: String,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq, Clone)]
@@ -67,8 +80,9 @@ pub struct StatusStats {
     pub other: usize,
 }
 
-/// One stdout line per tier. `status` is `ok` or `repository_changing`; the
-/// remaining fields are present only for `ok`.
+/// One stdout line per tier. `status` is `ok`, `repository_changing`,
+/// `too_many_files` or (P0.13, the only line) `unchanged`; the remaining
+/// fields are present only for `ok`.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Status {
@@ -82,6 +96,9 @@ pub struct Status {
     pub head: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_sha256: Option<String>,
+    /// P0.13: the capture's `stamps_sha256`, for the next run's check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamps_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<StatusStats>,
     /// The run's cost, on the full tier's line (SM27).
@@ -259,6 +276,31 @@ pub fn run() -> Result<()> {
         stdout.flush()?;
         Ok(())
     };
+    // P0.13: a run the runtime started on its own stops here when nothing the
+    // last map was made from changed: the listing and every stamp (no file
+    // read) and the analysis itself.
+    if let Some(expected) = &input.expected {
+        if expected.analysis == analysis_key()
+            && inventory::quick_stamps(&git, &git.root, limits)
+                .ok()
+                .as_deref()
+                == Some(expected.stamps_sha256.as_str())
+        {
+            let status = Status {
+                tier: Tier::Structure.as_str().into(),
+                status: "unchanged".into(),
+                output: None,
+                sha256: None,
+                head: None,
+                index_sha256: None,
+                stamps_sha256: None,
+                stats: None,
+                run: None,
+            };
+            emit(&serde_json::to_string(&status)?)?;
+            return Ok(());
+        }
+    }
     let inventory = match inventory::capture(&git, &git.root, limits, &mut inventory::capture_pause)
     {
         Ok(inventory) => inventory,
@@ -279,6 +321,7 @@ pub fn run() -> Result<()> {
                 sha256: None,
                 head: None,
                 index_sha256: None,
+                stamps_sha256: None,
                 stats: None,
                 run: None,
             };
@@ -308,6 +351,7 @@ pub fn run() -> Result<()> {
         sha256: Some(sha256),
         head: Some(inventory.head.clone()),
         index_sha256: Some(inventory.index_sha256.clone()),
+        stamps_sha256: Some(inventory.stamps_sha256.clone()),
         stats: Some(StatusStats {
             files: s.files,
             regular: s.regular,
@@ -714,14 +758,9 @@ fn sort_notes(notes: &mut Vec<Note>) {
 /// The structure publication as the full tier, with each set of declarations
 /// added under its adapters' coverage records, and an optional `(adapter,
 /// reason)` note for what was left out.
-fn extend(
-    structure: &Publication,
-    sets: Vec<super::packages::Declarations>,
-    omitted: Vec<(&'static str, String)>,
-) -> Publication {
-    let mut p = structure.clone();
-    p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 16] = [
+/// The full tier's adapters and their versions.
+fn full_tier_versions() -> [(&'static str, u64); 16] {
+    [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::kubernetes::ADAPTER, super::kubernetes::VERSION),
         (super::cloudflare::ADAPTER, super::cloudflare::VERSION),
@@ -738,7 +777,40 @@ fn extend(
         (super::swiftrefs::ADAPTER, super::swiftrefs::VERSION),
         (super::launch::ADAPTER, super::launch::VERSION),
         (super::grpc::ADAPTER, super::grpc::VERSION),
-    ];
+    ]
+}
+
+/// P0.13: names everything that decides what a map holds besides the
+/// repository (the schema, the profile, every adapter's version and the
+/// runtime's): a map made under another key is analyzed again, never kept as
+/// current.
+pub fn analysis_key() -> String {
+    let mut text = format!(
+        "schema {SCHEMA_VERSION}; runtime {}; profile {} {}; structure {}; xcode {}; catalog {}",
+        env!("CARGO_PKG_VERSION"),
+        EVERYTHING_PROFILE.0,
+        EVERYTHING_PROFILE.1,
+        super::structure::VERSION,
+        super::swift::XCODE_VERSION,
+        super::catalog::VERSION,
+    );
+    for (adapter, version) in full_tier_versions() {
+        text.push_str(&format!("; {adapter} {version}"));
+    }
+    format!(
+        "sha256:{:x}",
+        <sha2::Sha256 as sha2::Digest>::digest(text.as_bytes())
+    )
+}
+
+fn extend(
+    structure: &Publication,
+    sets: Vec<super::packages::Declarations>,
+    omitted: Vec<(&'static str, String)>,
+) -> Publication {
+    let mut p = structure.clone();
+    p.tier = Tier::Full;
+    let versions = full_tier_versions();
     let mut known: std::collections::BTreeSet<String> =
         p.evidence.iter().map(|e| e.id.clone()).collect();
     let mut technology = false;
@@ -1445,6 +1517,7 @@ mod tests {
             output_dir: PathBuf::from("/nonexistent/output"),
             cache_dir: PathBuf::from("/nonexistent/cache"),
             deadline_ms: 60_000,
+            expected: None,
         }
     }
 
@@ -1724,6 +1797,37 @@ mod tests {
             .expect("within the limit once sparse files are left out");
         assert!(inventory.stats.sparse >= 40);
         assert_eq!(inventory.stats.files, on_disk);
+    }
+
+    #[test]
+    fn the_quick_check_sees_what_a_capture_would() {
+        // P0.13: the stamps digest a capture records equals the quick check's
+        // (listing and stamps, no read); a write or a new untracked file moves
+        // it, clutter doesn't.
+        let (_temp, root) = fixture();
+        let quick = |root: &Path| {
+            let common = root.join(".git").canonicalize().unwrap();
+            let git =
+                inventory::reader(root, &common, Instant::now() + Duration::from_secs(60)).unwrap();
+            inventory::quick_stamps(&git, &git.root, DEFAULT_LIMITS).unwrap()
+        };
+        let captured = capture_with(&root, DEFAULT_LIMITS, &mut || {})
+            .unwrap()
+            .stamps_sha256;
+        assert_eq!(quick(&root), captured);
+        fs::write(root.join(".DS_Store"), "finder").unwrap();
+        assert_eq!(quick(&root), captured, "clutter");
+        fs::write(root.join("README.md"), "edited\n").unwrap();
+        let edited = quick(&root);
+        assert_ne!(edited, captured, "an edit");
+        assert_eq!(
+            capture_with(&root, DEFAULT_LIMITS, &mut || {})
+                .unwrap()
+                .stamps_sha256,
+            edited
+        );
+        fs::write(root.join("new.txt"), "new\n").unwrap();
+        assert_ne!(quick(&root), edited, "a new untracked file");
     }
 
     #[test]

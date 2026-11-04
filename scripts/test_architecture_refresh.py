@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """SM13.1: the map refreshes after repository changes without a request. A
 private runtime with a real Git fixture; debug intervals keep it fast."""
+import json
 import subprocess
 import time
 import unittest
@@ -335,12 +336,64 @@ class ArchitectureRefreshTests(unittest.TestCase):
         self.assertNotIn('full', state)
         self.assertEqual((state['job']['state'], state['job'].get('reason')), ('idle', 'cancelled'))
 
+    def test_an_unchanged_map_is_kept_at_launch_and_a_change_maps_again(self):
+        # P0.13: the app's refresh at launch (automatic) finds the restored map
+        # current and runs no analysis; a change made while Noon was closed, the
+        # user's own refresh, or another analysis maps again.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1)
+        folder = self.directory / 'architecture-v1' / self.project
+        files = lambda: sorted(p.name for p in (folder / 'publications').iterdir())
+        published = files()
+        def launch():
+            self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+            deadline = time.monotonic() + 10
+            while 'full' not in self.client.call('project.architecture.read', {'id': self.project}):
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(.05)
+            self.client.call('project.architecture.refresh', {'id': self.project, 'automatic': True})
+            deadline = time.monotonic() + 20
+            while (job := self.job())['state'] != 'idle':
+                self.assertLess(time.monotonic(), deadline, job)
+                time.sleep(.05)
+            return self.client.call('project.architecture.runs', {'id': self.project})['runs'][0]
+        record = launch()
+        self.assertEqual(record['outcome'], 'unchanged', record)
+        self.assertEqual((self.generation()[0], files()), (first, published), 'no analysis, no new map')
+        # Watched again: an edit now maps (a hint).
+        (self.repo / 'README.md').write_text('edited after launch\n')
+        second = self.wait_generation(first + 1)
+        # An edit while Noon is closed.
+        self.client.close()
+        (self.repo / 'README.md').write_text('edited while closed\n')
+        self.client = client_with(self.directory, {'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        self.client.call('hello')
+        self.client.call('project.architecture.refresh', {'id': self.project, 'automatic': True})
+        third = self.wait_generation(second + 1)
+        # The user's refresh always analyzes.
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        fourth = self.wait_generation(third + 1)
+        # A map made under another analysis (an updated Noon) is analyzed again.
+        verified = folder / 'verified.json'
+        record = json.loads(verified.read_text())
+        self.assertEqual(record['generation'], fourth)
+        verified.write_text(json.dumps(dict(record, analysis='sha256:' + '0' * 64)))
+        self.assertEqual(launch()['outcome'], 'complete')
+        self.assertGreater(self.generation()[0], fourth)
+
     def test_reconciliation_and_removal(self):
         self.restart({'ATLAS_ARCHITECTURE_RECONCILE_MS': '1500', 'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
         self.client.call('project.architecture.refresh', {'id': self.project})
         first = self.wait_generation(1)
-        # Without any change a reconciliation run still happens.
-        self.wait_generation(first + 1, timeout=10)
+        # Without any change a reconciliation run still happens; since P0.13 it
+        # finds the map current and publishes nothing new.
+        deadline = time.monotonic() + 10
+        while not (runs := self.client.call('project.architecture.runs', {'id': self.project})['runs']) \
+                or runs[0]['outcome'] != 'unchanged':
+            self.assertLess(time.monotonic(), deadline, runs)
+            time.sleep(.1)
+        self.assertEqual(self.generation()[0], first, 'no new map without a change')
         self.client.call('project.remove', {'id': self.project})
         self.assertNotIn(self.project, self.client.call('activity.read', {'limit': 1})['architecture'])
         (self.repo / 'README.md').write_text('after removal\n')

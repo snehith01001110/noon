@@ -1785,6 +1785,7 @@ public final class Client {
                 .collect(),
             head: String::new(),
             index_sha256: String::new(),
+            stamps_sha256: String::new(),
             stats: Stats::default(),
             peripheral: Default::default(),
             attributes_unread: false,

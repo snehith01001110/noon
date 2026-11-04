@@ -96,6 +96,8 @@ pub struct Inventory {
     pub head: String,
     /// SHA-256 (hex) of `git ls-files --stage -z`.
     pub index_sha256: String,
+    /// P0.13: `stamps_digest` of this capture's first pass.
+    pub stamps_sha256: String,
     pub stats: Stats,
     /// Regular files whose content isn't the project's own code (SM21): minified,
     /// bundled, vendored or generated, by name or folder (`is_bundled`), by the
@@ -878,29 +880,22 @@ pub fn capture(
 }
 
 /// [`capture`], reading files on `threads` threads.
-pub(crate) fn capture_threads(
-    git: &GitReader,
-    root: &Path,
-    limits: Limits,
-    after_read: &mut dyn FnMut(),
-    threads: usize,
-) -> Result<Inventory> {
-    let before = list(git, limits)?;
-    super::progress::reading(before.paths.len());
-    let root_dir = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
-        .open(root)
-        .context("repository root is unavailable")?;
+/// Pass 1 of a capture, shared with `quick_stamps` (P0.13): every listed path
+/// classified by `lstat` without reading content, the entries under a parent
+/// that is a link or a file, and the count of files outside a sparse checkout.
+#[allow(clippy::type_complexity)]
+fn first_pass(
+    before: &Listing,
+    root_dir: &File,
+) -> Result<(Vec<(Vec<u8>, Option<Stamp>, Kind)>, Vec<Vec<u8>>, usize)> {
     let changing = |what: &str| anyhow::Error::new(Changing(what.to_owned()));
-
     // Pass 1: classify every path without reading content.
     let mut classified: Vec<(Vec<u8>, Option<Stamp>, Kind)> =
         Vec::with_capacity(before.paths.len());
     // Entries under a parent that is a symlink or file, re-checked after reading.
     let mut blocked: Vec<Vec<u8>> = Vec::new();
     let mut sparse = before.sparse;
-    let mut parents = Parents::new(&root_dir);
+    let mut parents = Parents::new(root_dir);
     for listed in &before.paths {
         if let Some(path) = listed.strip_suffix(b"/") {
             // `ls-files --others` lists an untracked nested repository as `dir/`.
@@ -966,8 +961,90 @@ pub(crate) fn capture_threads(
         };
         classified.push((listed.clone(), Some(stamp(&stat)), kind));
     }
-    // Pass 2's threads open their own folders.
-    drop(parents);
+    Ok((classified, blocked, sparse))
+}
+
+/// P0.13: a digest of what a capture would find before reading anything: HEAD,
+/// the index, every listed path's kind and stamp (device, inode, mode, size,
+/// modification and change times) in path order, and the sparse count. Equal
+/// digests mean no listed file was added, removed, replaced or written since.
+fn stamps_digest(
+    before: &Listing,
+    classified: &[(Vec<u8>, Option<Stamp>, Kind)],
+    sparse: usize,
+) -> String {
+    let mut hasher = Sha256::new();
+    let mut field = |bytes: &[u8]| {
+        hasher.update((bytes.len() as u64).to_be_bytes());
+        hasher.update(bytes);
+    };
+    field(b"atlas.architecture.stamps.v1");
+    field(before.head.as_bytes());
+    field(before.index_sha256.as_bytes());
+    field(&(sparse as u64).to_be_bytes());
+    for (path, stamp, kind) in classified {
+        field(path);
+        let tag: &[u8] = match kind {
+            Kind::Regular { .. } => b"regular",
+            Kind::Symlink { .. } => b"symlink",
+            Kind::Gitlink {
+                commit: Some(commit),
+            } => commit.as_bytes(),
+            Kind::Gitlink { commit: None } => b"nested",
+            Kind::Other => b"other",
+        };
+        field(tag);
+        match stamp {
+            Some(s) => {
+                let mut bytes = Vec::with_capacity(64);
+                for n in [s.dev, s.ino, u64::from(s.mode), s.size] {
+                    bytes.extend_from_slice(&n.to_be_bytes());
+                }
+                for (secs, nanos) in [s.mtime, s.ctime] {
+                    bytes.extend_from_slice(&secs.to_be_bytes());
+                    bytes.extend_from_slice(&nanos.to_be_bytes());
+                }
+                field(&bytes);
+            }
+            None => field(b""),
+        }
+    }
+    format!("sha256:{:x}", hasher.finalize())
+}
+
+/// P0.13: `stamps_digest` without a capture: the listing and pass 1 only, no
+/// file read. A run the runtime starts on its own compares it with the last
+/// map's and stops when nothing changed.
+pub fn quick_stamps(git: &GitReader, root: &Path, limits: Limits) -> Result<String> {
+    let before = list(git, limits)?;
+    let root_dir = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
+        .open(root)
+        .context("repository root is unavailable")?;
+    let (classified, _, sparse) = first_pass(&before, &root_dir)?;
+    Ok(stamps_digest(&before, &classified, sparse))
+}
+
+pub(crate) fn capture_threads(
+    git: &GitReader,
+    root: &Path,
+    limits: Limits,
+    after_read: &mut dyn FnMut(),
+    threads: usize,
+) -> Result<Inventory> {
+    let before = list(git, limits)?;
+    super::progress::reading(before.paths.len());
+    let root_dir = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
+        .open(root)
+        .context("repository root is unavailable")?;
+    let changing = |what: &str| anyhow::Error::new(Changing(what.to_owned()));
+
+    // Pass 1: classify every path without reading content.
+    let (mut classified, blocked, sparse) = first_pass(&before, &root_dir)?;
+    let stamps_sha256 = stamps_digest(&before, &classified, sparse);
 
     // Code that isn't the project's own (SM21): by name or folder, and by the
     // repository's own linguist attributes, asked for the files that would
@@ -1172,6 +1249,7 @@ pub(crate) fn capture_threads(
         kept,
         head: before.head,
         index_sha256: before.index_sha256,
+        stamps_sha256,
         stats,
         peripheral,
         attributes_unread,
