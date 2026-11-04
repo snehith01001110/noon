@@ -76,15 +76,24 @@ below pass. No readiness percentage or date.
     under 6 MiB of JSON, by revision) and `project.map.edges` (by file
     index, linear in its owners); capability `whole_map_v1`; Swift
     decoders. The revision moves only when a file or its edges change.
+  - LM7a: the whole scene in Core (`level = .whole`): every overview card a
+    group of frames sized by their files (bins F0–F9), titles distinct by
+    path, packed by `WholeSceneLayout` (corpus ratios 0.95–1.35); other
+    scenes byte-identical.
 
 ## Next
 
 **Phase 1 of the map platform plan,** the live whole map. In flight:
-- **LM7a** (the whole scene in Core: `level = .whole`, groups of frames
-  sized by files, frame bins F0–F9): branch `lm7-whole-scene`, worktree
-  `~/Developer/atlas-lm7`, in its first review (`abdccd4`). LM7b (the app
-  shows it: a Whole map toggle, frame navigation, camera drilling,
-  breadcrumbs) follows.
+- **LM7b** next: the app shows the whole map. A Whole map toggle; the
+  controller asks `scene(_:fileCounts:)` with the code graph's per-owner
+  counts (`project.map.files` runs) and lays it out with
+  `WholeSceneLayout`; navigation steps that are frames
+  (`.frame(nodeID)`, keyed by node, since `own` and `more` frames name
+  their group's entity); camera drilling, Back, Fit and breadcrumbs.
+  Notes from LM7a's review: a full F3, F6 or F7 bin holds slightly fewer
+  than 4^k tiles at 24 pt, so LM8's tile fitting must shrink them; a
+  frame's file area is its bin minus the 24 pt title band, not
+  `ArchitectureFileGrid.content(of:)`.
 
 Order changed (November 4) to reach a visible whole map sooner: LM7 (the
 `.whole` scene level and frame navigation) and LM8 (tiles) come next,
