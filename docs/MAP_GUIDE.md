@@ -131,7 +131,11 @@ coverage with a reason.
 | A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout". |
 
 Symbolic links are never followed, and only the repository's own ignore rules
-apply. Your global Git excludes don't hide files from the map.
+apply. Your global Git excludes don't hide files from the map. Files the Mac
+and editors write as you work are never part of it, even when committed:
+Finder's `.DS_Store`, `._` files, Xcode's window state, and Vim, Emacs,
+JetBrains and Kate swap and backup files. Saving them never starts a new
+map.
 
 **Automatic reading:** every project uses the larger reading budget, including
 projects added in older Noon versions. No checkbox is needed. Repository ignore

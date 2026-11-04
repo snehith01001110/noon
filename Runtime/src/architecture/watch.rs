@@ -244,6 +244,11 @@ fn observe(shared: &Shared, places: &Places, result: notify::Result<Event>) {
         if raw.is_empty() || raw == b".git" || raw.starts_with(b".git/") {
             continue;
         }
+        // P0.7: the inventory never lists OS or editor clutter, so it never
+        // starts a run.
+        if super::inventory::is_clutter(raw) {
+            continue;
+        }
         if under_ignored(&state.ignored_dirs, raw) || below_any(&state.nested_dirs, raw) {
             continue;
         }
@@ -625,6 +630,35 @@ mod tests {
             assert!(Instant::now() < deadline, "classification did not finish");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn os_and_editor_clutter_is_never_a_change() {
+        // P0.7: with no ignore rules at all, Finder's and editors' files start no
+        // run, and a source file beside them still does.
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(temp.path().join("repo/src")).unwrap();
+        let root = temp.path().join("repo").canonicalize().unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        let common = root.join(".git").canonicalize().unwrap();
+        let watch = Watch::detached(&root, &common);
+        let places = Places::new(&root, &common);
+        for path in [
+            ".DS_Store",
+            "src/.DS_Store",
+            "src/._main.py",
+            "src/.main.py.swp",
+            "src/#main.py#",
+            "src/main.py~",
+        ] {
+            std::fs::write(root.join(path), "x").unwrap();
+            hint(&watch, &places, &root.join(path));
+        }
+        assert!(!changed(&watch));
+        assert!(watch.shared.lock().pending.is_empty() && watch.shared.lock().cache.is_empty());
+        std::fs::write(root.join("src/main.py"), "x").unwrap();
+        hint(&watch, &places, &root.join("src/main.py"));
+        assert!(changed(&watch));
     }
 
     #[test]

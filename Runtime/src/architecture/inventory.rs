@@ -259,6 +259,52 @@ struct Listing {
 
 const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
 
+/// P0.7: files the system and editors write beside a repository's own files,
+/// never part of a map, tracked or not: Finder's `.DS_Store` and folder
+/// `Icon\r`, AppleDouble `._*` files, a volume root's system folders, Xcode's
+/// window state, Vim swap files (`.name.swp` … `.name.swa`), Emacs
+/// auto-saves (`#name#`), locks (`.#name`) and backups (`name~`), JetBrains'
+/// safe-write files and Kate's swap files. They are written while a user
+/// works, so a capture that listed them could keep failing as "changing",
+/// and the map would read differently on another Mac. A fixed list, not the
+/// user's global excludes, so maps stay a function of the repository.
+pub fn is_clutter(path: &[u8]) -> bool {
+    const FOLDERS: [&[u8]; 6] = [
+        b".Spotlight-V100",
+        b".Trashes",
+        b".fseventsd",
+        b".TemporaryItems",
+        b".DocumentRevisions-V100",
+        b".AppleDouble",
+    ];
+    const NAMES: [&[u8]; 3] = [b".DS_Store", b"Icon\r", b"UserInterfaceState.xcuserstate"];
+    let path = path.strip_suffix(b"/").unwrap_or(path);
+    let mut components = path.split(|b| *b == b'/').peekable();
+    while let Some(component) = components.next() {
+        if FOLDERS.contains(&component) {
+            return true;
+        }
+        if components.peek().is_some() {
+            continue;
+        }
+        let name = component;
+        let vim_swap = name.len() > 5
+            && name.starts_with(b".")
+            && name[name.len() - 4..name.len() - 1] == *b".sw"
+            && (b'a'..=b'p').contains(&name[name.len() - 1]);
+        return NAMES.contains(&name)
+            || name.starts_with(b"._")
+            || vim_swap
+            || (name.len() > 2 && name.starts_with(b"#") && name.ends_with(b"#"))
+            || name.starts_with(b".#")
+            || (name.len() > 1 && name.ends_with(b"~"))
+            || name.ends_with(b"___jb_tmp___")
+            || name.ends_with(b"___jb_old___")
+            || name.ends_with(b".kate-swp");
+    }
+    false
+}
+
 /// The longest listing record accepted: a stage record's fields and a path.
 /// The longest listing record accepted: a stage record's fields and a path
 /// (the index's paths are refused past 4,096 bytes anyway).
@@ -336,7 +382,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
                 if !super::text::is_safe_relative(path) {
                     bail!("The Git index lists an unsafe path; the repository was not analyzed");
                 }
-                if !deleted.contains(path) {
+                if !deleted.contains(path) && !is_clutter(path) {
                     modes.entry(path.to_vec()).or_insert((mode, object));
                     paths.insert(path.to_vec());
                 }
@@ -378,7 +424,9 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
                 ));
                 return false;
             }
-            paths.insert(path.to_vec());
+            if !is_clutter(path) {
+                paths.insert(path.to_vec());
+            }
             paths.len() <= limits.max_files
         },
     )?;
@@ -1045,6 +1093,8 @@ pub fn fingerprint(
     field(profile.id.as_bytes());
     field(profile.version.to_string().as_bytes());
     field(b"ignore_rule:repository-local");
+    // P0.7: OS and editor clutter is never listed.
+    field(b"skipped:clutter.v1");
     for limit in [
         limits.max_files as u64,
         limits.max_kept_file_bytes,
@@ -1095,6 +1145,49 @@ pub fn fingerprint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn os_and_editor_clutter_is_recognized_by_name_only() {
+        for path in [
+            ".DS_Store",
+            "src/.DS_Store",
+            "art/Icon\r",
+            "src/._main.c",
+            ".Trashes/501/x",
+            ".Spotlight-V100",
+            "a/.fseventsd/x/y",
+            "App.xcodeproj/project.xcworkspace/xcuserdata/me.xcuserdatad/UserInterfaceState.xcuserstate",
+            "src/.main.c.swp",
+            "src/.main.c.swo",
+            "src/.main.c.swa",
+            "src/#main.c#",
+            "src/.#main.c",
+            "src/main.c~",
+            "src/main.c___jb_tmp___",
+            "src/main.c___jb_old___",
+            "src/main.c.kate-swp",
+        ] {
+            assert!(is_clutter(path.as_bytes()), "{path}");
+        }
+        for path in [
+            "README.md",
+            ".gitignore",
+            ".github/workflows/ci.yml",
+            "src/main.swp",
+            "src/.swp",
+            "src/.main.c.swq",
+            "src/swap.c",
+            "art/Icon.png",
+            "src/#",
+            "src/~",
+            "src/a#b#",
+            "docs/DS_Store.md",
+            "Trashes/x",
+            "App.xcodeproj/xcuserdata/me.xcuserdatad/xcschemes/App.xcscheme",
+        ] {
+            assert!(!is_clutter(path.as_bytes()), "{path}");
+        }
+    }
 
     #[test]
     fn parents_open_the_folder_parent_of_opens_and_fail_alike() {

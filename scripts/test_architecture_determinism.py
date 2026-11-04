@@ -266,6 +266,22 @@ class ArchitectureDeterminismTests(unittest.TestCase):
             self.client = original
             other.close()
 
+    def test_os_and_editor_clutter_changes_nothing(self):
+        # P0.7: Finder's and editors' files, committed or not, leave the map as it
+        # is: the same publications as the repository without them.
+        clean = self.ids(self.add(make_repo(self.root / 'clean' / 'repo', [FILES])))
+        clutter = {'.DS_Store': 'finder\n', 'backend/.DS_Store': 'finder\n'}
+        repo = make_repo(self.root / 'cluttered' / 'repo', [dict(FILES, **clutter)])
+        tracked = subprocess.check_output(['/usr/bin/git', '-C', str(repo), 'ls-files', '-z'], text=True).split('\0')
+        self.assertIn('backend/.DS_Store', tracked, 'the clutter is committed')
+        project = self.add(repo)
+        self.assertEqual(self.ids(project), clean, 'committed .DS_Store files')
+        for name in ('frontend/._index.ts', 'backend/.main.py.swp', 'backend/main.py~', '#notes#', '.#notes',
+                     'Icon\r', 'App.xcodeproj/project.xcworkspace/xcuserdata/me.xcuserdatad/UserInterfaceState.xcuserstate'):
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text('clutter\n')
+        self.assertEqual(self.ids(project), clean, 'untracked swap, backup and AppleDouble files')
+
     def test_an_older_runtimes_data_survives_the_upgrade_and_a_cache_wipe(self):
         archive = os.environ.get('ATLAS_PRE_SM13_RUNTIME') or str(ROOT / 'build/SM12/atlas-runtime-pre-sm12')
         if not Path(archive).is_file():

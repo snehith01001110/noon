@@ -544,6 +544,13 @@ MCP trust-prompt spike. Done:
   `ArchitectureError`s (children, evidence, files) say "send its log" but
   log nothing; no fallback to a readable structure tier on a fresh launch.
   Logs `build/P06/`.
+- **P0.7, OS and editor clutter skipped** (branch `p07-junk-files`): a fixed
+  list (`inventory::is_clutter`: `.DS_Store`, `Icon\r`, `._*`, volume
+  system folders, Xcode's `UserInterfaceState.xcuserstate`, Vim, Emacs,
+  JetBrains and Kate swap and backup files) is never listed, tracked or
+  not, and neither the map's watcher nor the task workspace watcher counts
+  it. `structure` version 7 (one re-map per project); the input
+  fingerprint names the rule.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

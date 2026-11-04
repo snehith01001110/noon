@@ -1098,7 +1098,8 @@ and `evidence` accept the `publication_id` of either retained tier.
     project is removed, the watch stops. Clients refresh each project they show
     once per runtime connection, and again after a re-add.
   - **Worktree paths.** A path counts unless the repository's own ignore rules
-    ignore it. These are the inventory's rules: `.gitignore` files and
+    ignore it, or it is OS or editor clutter (P0.7, the inventory's fixed
+    list). These are the inventory's rules: `.gitignore` files and
     `info/exclude`, never global excludes.
     - A thread outside the control loop asks `git check-ignore` about new paths
       and their parent directories, and caches each answer by path.
@@ -1202,6 +1203,19 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
 - **Listing:** `git -c core.excludesFile=/dev/null ls-files` (staged, plus
   untracked non-ignored, minus deleted), so only repository-local ignore rules
   apply.
+- **OS and editor clutter (P0.7, `structure` version 7):** a fixed list of
+  files the system and editors write while a user works is never listed,
+  tracked or not (`inventory::is_clutter`): `.DS_Store`, a folder's `Icon\r`,
+  AppleDouble `._*`, a path through `.Spotlight-V100`, `.Trashes`,
+  `.fseventsd`, `.TemporaryItems`, `.DocumentRevisions-V100` or
+  `.AppleDouble`, Xcode's `UserInterfaceState.xcuserstate`, Vim swap files
+  (`.name.swa` to `.name.swp`), Emacs `#name#`, `.#name` and `name~`,
+  JetBrains' `*___jb_tmp___` and `*___jb_old___`, and Kate's `*.kate-swp`.
+  So Finder or an editor writing them during a capture can't make it fail
+  as changing, and the map doesn't depend on them. A fixed list rather than
+  the user's global excludes, so maps stay a function of the repository.
+  The map's watcher and the task workspace watcher skip the same paths; the
+  input fingerprint names the rule (`skipped:clutter.v1`).
 - **Unsafe paths:** a listed path with an empty, `.`, `..` or `.git` component,
   or a leading `/`, fails the run before any filesystem access. A hand-written
   index can name such paths.

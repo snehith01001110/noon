@@ -286,8 +286,12 @@ fn observe(shared: &Shared, root: &Path, result: notify::Result<Event>) {
             if raw.is_empty() || raw == b".git" || raw.starts_with(b".git/") {
                 continue;
             }
-            // A save's temporary file (ED0): never an edit of its own.
-            if file_name(raw).starts_with(crate::file_write::TEMP_PREFIX) {
+            // A save's temporary file (ED0): never an edit of its own. Nor is OS or
+            // editor clutter (P0.7: Finder's `.DS_Store`, a swap file), which no
+            // map shows.
+            if file_name(raw).starts_with(crate::file_write::TEMP_PREFIX)
+                || crate::architecture::inventory::is_clutter(raw)
+            {
                 continue;
             }
             if under_ignored(&state.ignored_dirs, raw) || below_any(&state.nested_dirs, raw) {

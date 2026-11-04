@@ -21,8 +21,10 @@ pub const ADAPTER: &str = "structure";
 /// target owning several folders adopts each folder's group (AM3). 6: the
 /// coverage names the languages whose connections aren't mapped
 /// (`connections_unmapped`), and a declaration left out for size says why in
-/// a status-line sentence (P0.4).
-pub const VERSION: u64 = 6;
+/// a status-line sentence (P0.4). 7: OS and editor clutter (`.DS_Store`,
+/// swap files; `inventory::is_clutter`) is never listed, so folders don't
+/// count it (P0.7).
+pub const VERSION: u64 = 7;
 /// Discovery is deterministic and bounded by input size; its wall-clock guard is
 /// not a budget here.
 const NO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
