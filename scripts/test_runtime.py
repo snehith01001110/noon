@@ -58,7 +58,7 @@ def pre_context_runtime(variable='ATLAS_PRE_CONTEXT_RUNTIME'):
             if online.returncode != 0:
                 # Cargo's own words, since its folder goes with the temporary one.
                 raise RuntimeError(
-                    f'building the pre-SM12 runtime ({PRE_CONTEXT_COMMIT[:7]}) failed; set ATLAS_PRE_CONTEXT_RUNTIME '
+                    f'building the pre-SM12 runtime ({PRE_CONTEXT_COMMIT[:7]}) failed; set {variable} '
                     f'to a built one to skip the build.\n-- offline:\n{offline.stderr[-2000:]}\n-- online:\n{online.stderr[-2000:]}')
         built = Path(work) / 'target' / 'debug' / 'atlas-runtime'
         staged = Path(work) / 'atlas-runtime'

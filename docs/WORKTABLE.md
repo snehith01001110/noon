@@ -648,8 +648,8 @@ MCP trust-prompt spike. Done:
   PASS. Not run (they build, sign, upload or take 45 minutes): `build`,
   `upgrade`, `embedded-checks`, `notarize`, `verify-run`; the next
   candidate runs them.
-- **P0.17, the upgrade tests need no untracked binary** (branch
-  `p17-task-context-fixture`): `test_runtime.pre_context_runtime` builds
+- **P0.17, the upgrade tests need no untracked binary** (`9ea9f4d`,
+  `4bbe453`): `test_runtime.pre_context_runtime` builds
   the runtime of the last commit before SM12 (`24e1a53`, iso-code vendored,
   offline in about 12 s) into `build/upgrade-runtimes/` once, unless
   `ATLAS_PRE_CONTEXT_RUNTIME` (or `ATLAS_PRE_SM13_RUNTIME`) names one;
@@ -660,7 +660,8 @@ MCP trust-prompt spike. Done:
   the main checkout); it runs now. Review: one major (a failed build
   showed only `CalledProcessError`, cargo's message lost with its
   temporary folder): it raises with the end of both attempts' output and
-  how to skip the build.
+  how to skip the build (naming the suite's own variable); confirmed PASS.
+  Logs `build/P17/`.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process
