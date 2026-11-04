@@ -383,6 +383,19 @@ It goes with the project folder. `atlas-runtime codegraph export --canonical
 <database>` prints a dump sorted by bytes, without times or revisions, so the
 same content dumps the same whatever the order of writes.
 
+**The whole map (LM7).** A scene request's `level` can be `whole`:
+- Every overview card (system, loose folder, the repository) is a group, and
+  its frames are its children that hold files, plus its own files. They
+  are sized by file count in frame bins F0–F9, each holding up to 4^k tiles
+  of 24 pt, with titles distinct by path (`ArchitectureWholeScene.swift`).
+- `WholeSceneLayout` packs it: frames in rows inside each group, groups the
+  same, toward 1.6 : 1.
+- The app's map has a Whole map button (LM7b). Drilling is a camera move
+  onto a frame within the one scene: `ArchitectureMapNavigation.frames`
+  holds group then frame, and Back pops a frame before a scene.
+- Counts come from the publication's folders until the tiles (LM8) bring
+  the code graph's files.
+
 The **indexer child** (`atlas-runtime index --data-dir D`, LM2) writes it:
 one per runtime, started on the first base the runtime wants, at background
 priority (`PRIO_DARWIN_BG`), in its own process group with the clean Git

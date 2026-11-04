@@ -316,6 +316,8 @@ struct ArchitectureMapHeader: View {
     var compact = false
     let showCoverage: () -> Void
     let fitScene: () -> Void
+    /// LM7b: fits the camera now (a whole-map frame step changes no scene).
+    let glide: () -> Void
     /// Back out of the current system (the canvas zooms out of it).
     let goBack: () -> Void
 
@@ -341,6 +343,7 @@ struct ArchitectureMapHeader: View {
                     }.buttonStyle(.plain).help(collapsed.contains(projectID) ? "Show this project’s map" : "Collapse this project’s map")
                         .accessibilityLabel("\(collapsed.contains(projectID) ? "Expand" : "Collapse") \(projectName)")
                     breadcrumbs.layoutPriority(1)
+                    wholeMapToggle
                     // Coverage stays available even when the repository exceeds the reading limits.
                     if state?.publication != nil || state?.read?.settings != nil {
                         Button(action: showCoverage) { Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
@@ -399,13 +402,46 @@ struct ArchitectureMapHeader: View {
         }
     }
 
+    /// LM7b: the whole map, every system with its files, or the systems map.
+    @ViewBuilder private var wholeMapToggle: some View {
+        let whole = map.navigation[projectID]?.level == .whole
+        Button {
+            map.setLevel(projectID: projectID, whole ? .standard : .whole)
+            fitScene()
+        } label: {
+            Image(systemName: whole ? "square.grid.3x3.square.fill" : "square.grid.3x3.square")
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(whole ? AtlasTheme.accent : AtlasTheme.muted)
+                .frame(width: 24, height: 24).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .help(whole ? "Back to the systems map" : "Whole map: every system with the files it holds")
+            .accessibilityLabel(whole ? "Show the systems map" : "Show the whole map")
+    }
+
     @ViewBuilder private var breadcrumbs: some View {
         let scene = map.laidOut[projectID]?.scene
+        let path = map.navigation[projectID]?.frames ?? []
         HStack(spacing: 3) {
-            Button { store.workspace.focus(.project(projectID)); map.home(projectID: projectID) } label: {
+            Button {
+                store.workspace.focus(.project(projectID))
+                let onFrame = !path.isEmpty
+                map.home(projectID: projectID)
+                // The whole map's home is the same scene: the camera moves (LM7b).
+                if onFrame { glide() }
+            } label: {
                 Text(projectName).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                     .padding(.vertical, 4).contentShape(Rectangle())
             }.buttonStyle(.plain).help("Focus \(projectName) and show its overview")
+            // LM7b: on the whole map, the frames the camera went into.
+            ForEach(Array(path.enumerated()), id: \.offset) { index, node in
+                Image(systemName: "chevron.compact.right").foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
+                Button {
+                    map.enterFrame(projectID: projectID, nodeID: node)
+                    glide()
+                } label: {
+                    Text(map.frame(projectID: projectID, nodeID: node)?.title ?? "…").lineLimit(1).truncationMode(.middle)
+                        .padding(.vertical, 4).padding(.horizontal, 2).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(index == path.count - 1)
+            }
             ForEach(scene?.breadcrumbs ?? [], id: \.self) { id in
                 Image(systemName: "chevron.compact.right").foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
                 Button {

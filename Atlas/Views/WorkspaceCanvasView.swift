@@ -486,7 +486,7 @@ struct WorkspaceCanvasView: View {
                                               showsStatus: blocks.count == 1 || layout.scale >= 0.4,
                                               compact: layout.scale < 0.75,
                                               showCoverage: { coverageProjectID = block.projectID },
-                                              fitScene: { navigated() }, goBack: { back(block.projectID) })
+                                              fitScene: { navigated() }, glide: { glide() }, goBack: { back(block.projectID) })
                             .frame(width: placement.width, alignment: .leading)
                             .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
                                 ArchitectureCoverageView(projectID: block.projectID)
@@ -688,6 +688,7 @@ struct WorkspaceCanvasView: View {
         context.stroke(Path(roundedRect: rect, cornerRadius: 16), with: .color(AtlasTheme.line), lineWidth: 1)
         guard let laidOut = block.laidOut else { return }
         let kinds = Dictionary(laidOut.scene.input.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        let frameByNode = Dictionary(laidOut.scene.frames.map { ($0.nodeID, $0) }, uniquingKeysWith: { a, _ in a })
         // Focus groups under everything else.
         for node in laidOut.geometry.nodes where kinds[node.id] == .group {
             let world = block.world(node.frame)
@@ -700,12 +701,34 @@ struct WorkspaceCanvasView: View {
                 context.draw(Text(group.title).font(.system(size: 13 * viewport.scale, weight: .semibold)),
                              at: CGPoint(x: groupRect.minX + 12 * viewport.scale, y: groupRect.minY + 16 * viewport.scale), anchor: .leading)
             }
+            // LM7b: a whole-map group's title, at a readable size while its header fits.
+            if laidOut.scene.group == nil, let frame = frameByNode[node.id] {
+                drawFrameTitle(frame, in: groupRect, header: SceneBinTable.groupHeader * viewport.scale, size: 12, weight: .semibold,
+                               context: &context)
+            }
             for port in node.ports {
                 let p = block.world(port.frame)
                 let v = viewport.viewPoint(from: p.origin)
                 context.fill(Path(CGRect(x: v.x, y: v.y, width: p.size.width * viewport.scale, height: p.size.height * viewport.scale)),
                              with: .color(AtlasTheme.muted.opacity(0.7)))
             }
+        }
+        // LM7b: the whole map's frames that hold files, over their groups.
+        let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+        for frame in laidOut.scene.frames where frame.role != .group {
+            guard let rect = laidOut.frames[frame.nodeID] else { continue }
+            let world = block.world(rect)
+            let origin = viewport.viewPoint(from: world.origin)
+            let frameRect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
+            guard frameRect.intersects(view) else { continue }
+            let selected = frame.role == .entity
+                && (selectedEntity.map { $0.project == block.projectID && $0.entity == frame.entityID } ?? false)
+            let corner = min(6, 6 * viewport.scale * 2)
+            context.fill(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(AtlasTheme.panel.opacity(frame.files > 0 ? 0.75 : 0.35)))
+            context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line),
+                           lineWidth: selected ? 2 : 1)
+            drawFrameTitle(frame, in: frameRect, header: SceneBinTable.frameTitleBand * viewport.scale, size: 11, weight: .medium,
+                           context: &context)
         }
         let edges = Dictionary(laidOut.scene.edges.map { ($0.edgeID, $0) }, uniquingKeysWith: { a, _ in a })
         for route in laidOut.geometry.edges {
@@ -751,6 +774,23 @@ struct WorkspaceCanvasView: View {
                 context.draw(Text(label).font(.system(size: SceneTypography.edgeLabelPointSize * viewport.scale)).foregroundColor(selected || hovered ? AtlasTheme.accent : AtlasTheme.muted),
                              in: rect.insetBy(dx: 4 * viewport.scale, dy: 0))
             }
+        }
+    }
+
+    /// A whole-map frame's title and file count at a fixed, readable size, kept
+    /// inside its band; nothing when the frame is too small on screen to hold it.
+    private func drawFrameTitle(_ frame: ArchitectureFrame, in rect: CGRect, header: Double, size: Double, weight: Font.Weight,
+                                context: inout GraphicsContext) {
+        guard rect.width >= 48, rect.height >= size + 6 else { return }
+        var clipped = context
+        clipped.clip(to: Path(rect.insetBy(dx: 4, dy: 0)))
+        let y = rect.minY + min(max(header, size + 6), rect.height) / 2
+        let count = frame.files == 1 ? "1 file" : "\(frame.files.formatted()) files"
+        clipped.draw(Text(frame.title).font(.system(size: size, weight: weight)).foregroundColor(AtlasTheme.text),
+                     at: CGPoint(x: rect.minX + 8, y: y), anchor: .leading)
+        if rect.width >= 160 {
+            clipped.draw(Text(count).font(.system(size: size - 1)).foregroundColor(AtlasTheme.muted),
+                         at: CGPoint(x: rect.maxX - 8, y: y), anchor: .trailing)
         }
     }
 
@@ -817,9 +857,31 @@ struct WorkspaceCanvasView: View {
             if case .file(let project, _, let path) = map.selection(forFile: file) { store.workspace.showFile(projectID: project, path: path) }
             return
         }
-        guard let hit = map.hit(worldPoint, in: blocks, tolerance: 6 / max(viewport.scale, 0.01)),
-              case .entity(let project, let entity)? = map.selection(for: hit.hit, projectID: hit.projectID) else { return }
+        guard let hit = map.hit(worldPoint, in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) else { return }
+        // The whole map: a double-click puts the camera on the frame (LM7b).
+        if map.laidOut[hit.projectID]?.scene.frames.isEmpty == false {
+            switch hit.hit {
+            case .card(let node), .group(let node): drill(hit.projectID, node)
+            default: break
+            }
+            return
+        }
+        guard case .entity(let project, let entity)? = map.selection(for: hit.hit, projectID: hit.projectID) else { return }
         if case .card = hit.hit { enter(project, entity) }
+    }
+
+    /// LM7b: the camera glides onto a whole-map frame; Back returns.
+    private func drill(_ project: String, _ node: String) {
+        map.enterFrame(projectID: project, nodeID: node)
+        if let entity = map.frame(projectID: project, nodeID: node)?.entityID {
+            store.workspace.select(.entity(projectID: project, entityID: entity))
+        }
+        glide()
+    }
+
+    /// Fits the camera now to what it should show (a frame step changes no scene).
+    private func glide() {
+        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil; applyFit(animated: true)
     }
 
     // MARK: Hover
@@ -940,6 +1002,12 @@ struct WorkspaceCanvasView: View {
 
     private func back(_ project: String) {
         guard map.navigation[project]?.canGoBack == true else { return }
+        // Out of a whole-map frame: the same scene, the camera moves (LM7b).
+        if map.navigation[project]?.currentFrame != nil {
+            map.back(projectID: project)
+            glide()
+            return
+        }
         navigated()
         if let group = map.laidOut[project]?.scene.group?.entityID { beginHandoff(project, group, opening: false) } else { handoff = nil }
         map.back(projectID: project)
@@ -1115,7 +1183,9 @@ struct WorkspaceCanvasView: View {
         autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil; applyFit(animated: true)
     }
     private var fitted: WorkspaceViewport {
-        let fitted = WorkspaceViewport.fitting(worldBounds(blocks), in: GraphSize(width: size.width, height: size.height), padding: 56)
+        // On a whole-map frame, the frame (LM7b).
+        let frame = blocks.lazy.compactMap { block in map.currentFrame(projectID: block.projectID).map { block.world($0.rect) } }.first
+        let fitted = WorkspaceViewport.fitting(frame ?? worldBounds(blocks), in: GraphSize(width: size.width, height: size.height), padding: 56)
         return fitted.zoom(to: min(1, fitted.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
     }
     private func applyFit(animated: Bool = false) { move(to: fitted, animated: animated) }

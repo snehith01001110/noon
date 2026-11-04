@@ -218,6 +218,14 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
     /// True until the user navigates. Meanwhile the path is the overview, or the
     /// inside of its only system (SM19), decided again for each publication.
     public private(set) var opening = true
+    /// LM7b: on the whole map, the frames entered (group, then a frame in it):
+    /// drilling is a camera move within one scene, not a scene of its own.
+    public private(set) var frames: [String] = []
+
+    /// What the path shows: the systems map's scenes, or the whole map.
+    public var level: ArchitectureSceneLevel { stack[0].level }
+    /// The frame the camera is on, if any.
+    public var currentFrame: String? { frames.last }
 
     public init(overview: ArchitectureSceneRequest = ArchitectureSceneRequest()) {
         stack = [ArchitectureSceneRequest(contextID: overview.contextID, lens: overview.lens)]
@@ -232,13 +240,37 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
 
     private mutating func open(_ projection: ArchitectureProjection) {
         stack = [stack[0]]
+        frames = []
         if let focus = projection.openingFocus(stack[0]) {
             stack.append(ArchitectureSceneRequest(focus: focus, contextID: stack[0].contextID, lens: stack[0].lens))
         }
     }
 
     public var current: ArchitectureSceneRequest { stack[stack.count - 1] }
-    public var canGoBack: Bool { stack.count > 1 }
+    public var canGoBack: Bool { stack.count > 1 || !frames.isEmpty }
+
+    /// LM7b: shows the whole map, or the systems map again (its overview, or the
+    /// inside of its only system given the projection), keeping context and lens.
+    public mutating func setLevel(_ level: ArchitectureSceneLevel, opening projection: ArchitectureProjection? = nil) {
+        guard level != self.level else { return }
+        stack = [ArchitectureSceneRequest(contextID: stack[0].contextID, lens: current.lens, level: level)]
+        frames = []
+        opening = false
+        if level == .standard, let projection { open(projection) }
+    }
+
+    /// LM7b: on the whole map, puts the camera on a frame: `path` is the group,
+    /// then the frame in it (node IDs).
+    public mutating func enterFrame(_ path: [String]) {
+        guard level == .whole, !path.isEmpty, path != frames else { return }
+        frames = path
+        opening = false
+    }
+
+    /// Drops entered frames the whole scene no longer has (after a new map).
+    public mutating func keepFrames(_ existing: Set<String>) {
+        if let gone = frames.firstIndex(where: { !existing.contains($0) }) { frames.removeSubrange(gone...) }
+    }
 
     /// Enters an entity's focus scene with the current context and lens.
     public mutating func enter(_ entityID: String) {
@@ -249,25 +281,28 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
 
     @discardableResult public mutating func back() -> Bool {
         guard canGoBack else { return false }
-        stack.removeLast()
+        // A frame first: back out of the camera's frame before any scene.
+        if !frames.isEmpty { frames.removeLast() } else { stack.removeLast() }
         opening = false
         return true
     }
 
-    /// Returns to the overview.
-    public mutating func home() { stack = [stack[0]]; opening = false }
+    /// Returns to the overview (on the whole map, to all of it).
+    public mutating func home() { stack = [stack[0]]; frames = []; opening = false }
 
     /// A new lens keeps the path; every scene on it switches.
     public mutating func setLens(_ lens: ArchitectureLens) {
-        stack = stack.map { ArchitectureSceneRequest(focus: $0.focus, contextID: $0.contextID, lens: lens) }
+        stack = stack.map { ArchitectureSceneRequest(focus: $0.focus, contextID: $0.contextID, lens: lens, level: $0.level) }
     }
 
     /// A new context starts again from its overview, or, given the projection, from
     /// the inside of its only system.
     public mutating func setContext(_ contextID: String?, opening projection: ArchitectureProjection? = nil) {
-        stack = [ArchitectureSceneRequest(contextID: contextID, lens: current.lens)]
-        opening = projection != nil
-        if let projection { open(projection) }
+        let level = self.level
+        stack = [ArchitectureSceneRequest(contextID: contextID, lens: current.lens, level: level)]
+        frames = []
+        opening = projection != nil && level == .standard
+        if let projection, level == .standard { open(projection) }
     }
 
     /// Drops focus scenes whose entity is gone, and an unknown context, after a new
@@ -276,7 +311,8 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
         let entities = Set(publication.entities.map(\.id))
         if let context = stack[0].contextID, !publication.contexts.contains(where: { $0.id == context }) {
             let initial = ArchitectureSceneRequest.initialOverview(publication)
-            stack = [ArchitectureSceneRequest(contextID: initial.contextID, lens: current.lens)]
+            stack = [ArchitectureSceneRequest(contextID: initial.contextID, lens: current.lens, level: level)]
+            frames = []
             return
         }
         if let gone = stack.firstIndex(where: { $0.focus.map { !entities.contains($0) } ?? false }) {
@@ -289,7 +325,7 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
     /// one system may have several once connections are mapped).
     public mutating func reconcile(with projection: ArchitectureProjection) {
         reconcile(with: projection.publication)
-        if opening { open(projection) }
+        if opening && level == .standard { open(projection) }
     }
 }
 
@@ -322,6 +358,8 @@ extension ArchitectureScene {
         for card in cards { entities[card.nodeID] = card.entityID }
         for port in ports { entities[port.nodeID] = port.entityID }
         if let group { entities[group.nodeID] = group.entityID }
+        // LM7b: a whole scene's frames (an own or more frame stands for its group's entity).
+        for frame in frames { entities[frame.nodeID] = frame.entityID }
         return entities
     }
 }

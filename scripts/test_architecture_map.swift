@@ -272,6 +272,41 @@ struct ArchitectureMapFixtures {
         map.setFolderFilesAvailable(true)
         try check(wants == wanted + 1 && map.folderFileRequests == [request], "support back: the open folder reads its files")
         print("PASS FC1 file cards: a leaf folder opens, its box grows, one read per opening, cards hit-test to files, Back, retry, support")
+
+        // LM7b: the whole map. The toggle shows it, packed (no helper), with frames.
+        map.home(projectID: "p-fastapi")
+        await map.settle()
+        map.setLevel(projectID: "p-fastapi", .whole)
+        await map.settle()
+        var whole = try requireScene(map, "p-fastapi")
+        try check(whole.scene.request.level == .whole && !whole.scene.frames.isEmpty, "the whole map has frames")
+        try check(whole.geometry.viewKey.engineID == WholeSceneLayout.engineIdentity.id, "packed by the whole map's engine")
+        let frameLeaf = try unwrap(whole.scene.frames.first { $0.role == .entity || $0.role == .own }, "a frame with files")
+        // A hit on a frame selects its entity; drilling is a camera step on the same scene.
+        try check(map.selection(for: .card(frameLeaf.nodeID), projectID: "p-fastapi") == .entity(projectID: "p-fastapi", entityID: frameLeaf.entityID),
+                  "a frame selects its entity")
+        map.enterFrame(projectID: "p-fastapi", nodeID: frameLeaf.nodeID)
+        await map.settle()
+        let path = try unwrap(map.navigation["p-fastapi"], "a path")
+        try check(path.frames == [frameLeaf.groupNodeID!, frameLeaf.nodeID] && path.canGoBack, "the frame path: its group, then it")
+        try check(try requireScene(map, "p-fastapi").scene == whole.scene, "the same scene")
+        try check(map.currentFrame(projectID: "p-fastapi")?.rect == whole.geometry.nodes.first { $0.id == frameLeaf.nodeID }?.frame,
+                  "the camera's frame is laid out")
+        // Back pops the frame, then the group, before any scene.
+        map.back(projectID: "p-fastapi")
+        try check(map.navigation["p-fastapi"]?.frames == [frameLeaf.groupNodeID!], "Back: the group")
+        map.back(projectID: "p-fastapi")
+        try check(map.navigation["p-fastapi"]?.frames == [] && map.navigation["p-fastapi"]?.canGoBack == false, "Back: the whole map")
+        // A lens keeps the whole map; the toggle returns to the systems map.
+        map.setLens(projectID: "p-fastapi", .dependency)
+        await map.settle()
+        whole = try requireScene(map, "p-fastapi")
+        try check(whole.scene.request.level == .whole && whole.scene.request.lens == .dependency, "a lens keeps the whole map")
+        map.setLevel(projectID: "p-fastapi", .standard)
+        await map.settle()
+        try check(try requireScene(map, "p-fastapi").scene.frames.isEmpty && map.navigation["p-fastapi"]?.level == .standard,
+                  "back to the systems map")
+        print("PASS LM7b whole map: packed with frames, frames select and drill by camera, Back pops frames, a lens keeps it, the toggle returns")
     }
 
     @MainActor static func requireScene(_ map: ArchitectureMapController, _ project: String) throws -> ArchitectureLaidOutScene {

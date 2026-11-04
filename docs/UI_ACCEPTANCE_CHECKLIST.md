@@ -705,6 +705,20 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   repository's M files aren't on the map: it holds 250,000 files, build files
   and source code first." with that repository's counts. A card's file list
   shows the files on the map only.
+- [ ] **Whole map (LM7b):** the grid button beside a project's name on the
+  map shows the whole map:
+  - Every system the overview shows, with the repository, is a group of
+    frames. Each frame is a folder or package with the files under it,
+    sized by how many it holds, titled with its name and "N files", with
+    no repeated title.
+  - A double-click on a frame or group glides the camera onto it, and the
+    breadcrumbs show group › frame. Back returns one step at a time, then
+    to all of it, and the project's name also returns to all of it.
+  - A click selects the frame's folder or package in the inspector.
+  - Changing the lens keeps the whole map, and the button returns to the
+    systems map.
+  - The map looks about as wide as tall, not a tall column.
+  - No connections are drawn yet, and no files: tiles come with LM8.
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

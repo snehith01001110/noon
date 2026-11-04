@@ -182,6 +182,28 @@ final class ArchitectureMapController: ObservableObject {
         let projection = projections[projectID]
         navigate(projectID) { $0.setContext(contextID, opening: projection) }
     }
+    /// LM7b: shows the whole map, or the systems map again.
+    func setLevel(projectID: String, _ level: ArchitectureSceneLevel) {
+        let projection = projections[projectID]
+        navigate(projectID) { $0.setLevel(level, opening: projection) }
+    }
+    /// LM7b: puts the camera on a frame of the whole map (its group, then it).
+    func enterFrame(projectID: String, nodeID: String) {
+        guard let frame = frame(projectID: projectID, nodeID: nodeID) else { return }
+        let path = frame.groupNodeID.map { [$0, nodeID] } ?? [nodeID]
+        navigate(projectID) { $0.enterFrame(path) }
+    }
+    /// A frame of the project's whole scene.
+    func frame(projectID: String, nodeID: String) -> ArchitectureFrame? {
+        laidOut[projectID]?.scene.frames.first { $0.nodeID == nodeID }
+    }
+    /// The frame the camera is on, in the scene's coordinates.
+    func currentFrame(projectID: String) -> (frame: ArchitectureFrame, rect: SceneRect)? {
+        guard let node = navigation[projectID]?.currentFrame, let laidOut = laidOut[projectID],
+              let frame = laidOut.scene.frames.first(where: { $0.nodeID == node }),
+              let rect = laidOut.geometry.nodes.first(where: { $0.id == node })?.frame else { return nil }
+        return (frame, rect)
+    }
 
     private func navigate(_ projectID: String, _ change: (inout ArchitectureMapNavigation) -> Void) {
         guard var path = navigation[projectID] else { return }
@@ -189,7 +211,8 @@ final class ArchitectureMapController: ObservableObject {
         change(&path)
         guard path != before else { return }
         navigation[projectID] = path
-        relayout(projectID)
+        // A frame step is a camera move on the same scene (LM7b).
+        if path.current != before.current { relayout(projectID) }
     }
 
     /// Projects and lays out the current scene off the main actor. Only the latest
@@ -204,6 +227,14 @@ final class ArchitectureMapController: ObservableObject {
             let (result, rows, targets, counts) = await Task.detached(priority: .userInitiated) {
                 () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String], ArchitectureConnectionCounts) in
                 let scene = projection.scene(request)
+                // LM7b: the whole map packs in under a millisecond: no helper, no cache.
+                if request.level == .whole {
+                    let counts = projection.connectionCounts(request, scene: scene)
+                    do {
+                        let geometry = try WholeSceneLayout.layout(scene.input)
+                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), [], [:], counts)
+                    } catch { return (.failure(error), [], [:], counts) }
+                }
                 let counts = projection.connectionCounts(request, scene: scene)
                 let (rows, targets) = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
                 do {
@@ -220,6 +251,9 @@ final class ArchitectureMapController: ObservableObject {
             switch result {
             case .success(let scene):
                 self.laidOut[projectID] = scene; self.layoutErrors[projectID] = nil
+                if !scene.scene.frames.isEmpty {
+                    self.navigation[projectID]?.keepFrames(Set(scene.scene.frames.map(\.nodeID)))
+                }
                 self.outlineRows[projectID] = rows; self.outlineTargets[projectID] = targets
                 self.connectionCounts[projectID] = counts
                 self.updateFolderFiles(projectID)
@@ -390,6 +424,14 @@ final class ArchitectureMapController: ObservableObject {
     /// scene edge, a focus group the focused entity.
     func selection(for hit: ArchitectureSceneHit, projectID: String) -> WorkspaceSelection? {
         guard let scene = laidOut[projectID]?.scene else { return nil }
+        // The whole map: a frame selects the entity it stands for (LM7b).
+        if !scene.frames.isEmpty {
+            switch hit {
+            case .card(let node), .group(let node):
+                return scene.frames.first { $0.nodeID == node }.map { .entity(projectID: projectID, entityID: $0.entityID) }
+            default: return nil
+            }
+        }
         switch hit {
         case .card(let node): return scene.cards.first { $0.nodeID == node }.map { .entity(projectID: projectID, entityID: $0.entityID) }
         case .port(let node): return scene.ports.first { $0.nodeID == node }.map { .entity(projectID: projectID, entityID: $0.entityID) }

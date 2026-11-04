@@ -534,3 +534,25 @@ private final class TestClock: @unchecked Sendable {
     #expect(ArchitectureMapStatus.from(read: try read("running", tierRunning: "structure"), publication: nil, error: nil).isBusy)
     #expect(!kept1.isBusy)
 }
+
+@Test func theWholeMapNavigatesByFramesAndKeepsItsLevel() {
+    var path = ArchitectureMapNavigation(overview: ArchitectureSceneRequest(contextID: "c", lens: .interaction))
+    path.enterFrame(["g"])
+    #expect(path.frames.isEmpty, "frames only on the whole map")
+    path.setLevel(.whole)
+    #expect(path.level == .whole && path.current.contextID == "c" && path.current.lens == .interaction && !path.canGoBack)
+    path.enterFrame(["g", "f"])
+    #expect(path.currentFrame == "f" && path.canGoBack)
+    path.setLens(.dependency)
+    #expect(path.level == .whole && path.frames == ["g", "f"], "a lens keeps the level and the frames")
+    #expect(path.back() && path.frames == ["g"])
+    path.keepFrames(["x"])
+    #expect(path.frames.isEmpty, "a frame the scene lost goes")
+    path.enterFrame(["g", "f"])
+    path.home()
+    #expect(path.frames.isEmpty && path.level == .whole, "home is all of the whole map")
+    path.setContext(nil)
+    #expect(path.level == .whole && path.current.contextID == nil)
+    path.setLevel(.standard)
+    #expect(path.level == .standard && path.current.focus == nil && path.frames.isEmpty)
+}
