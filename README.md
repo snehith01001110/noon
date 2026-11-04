@@ -67,6 +67,7 @@ your real Noon, use a separate bundle identifier or, in Debug, an absolute
 ```sh
 cargo test --manifest-path Runtime/Cargo.toml   # runtime
 swift test --package-path Core                   # Swift model and protocol
+bash scripts/verify.sh fast                      # static checks and Rust (CI)
 bash scripts/verify.sh                           # full regression
 ```
 

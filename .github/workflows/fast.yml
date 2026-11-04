@@ -1,0 +1,28 @@
+name: Fast gate
+# P0.10: static checks and the Rust crate (fmt, clippy, tests, debug build) on
+# every push and pull request: `scripts/verify.sh fast`. The runtime and app
+# tiers need Git 2.54 and Xcode 27, which hosted runners don't have, so they
+# run on a Mac before merging (`scripts/verify.sh runtime`, `app` or `full`).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fast-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fast:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # The Rust that local builds use (stable 1.94.1 on November 4, 2026).
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          components: clippy, rustfmt
+      - name: Show the Git, Python and Rust the gate runs with
+        run: /usr/bin/git --version; python3 --version; rustc --version
+      - name: Fast tier
+        run: ./scripts/verify.sh fast

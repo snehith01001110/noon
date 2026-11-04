@@ -611,6 +611,16 @@ MCP trust-prompt spike. Done:
   run ended by removing its project or by shutdown; `job.json`'s
   `app_error` is an error message too (redacted). Hands-on pending
   (checklist "Save Diagnostics (P0.9)"). Logs `build/P09/`.
+- **P0.10, the fast gate** (branch `p10-fast-gate`): `verify.sh` runs in
+  tiers (`fast`, `runtime`, `app`, `full`, the default); `full` is the
+  same 80 steps in the same order (compared line by line). The hosted
+  workflow `.github/workflows/fast.yml` runs `verify.sh fast` on every
+  push and pull request (macos-15, Rust 1.94.1 as stable is here, 15 min
+  limit). Waiting on the user: a push to see it run (the hosted runner has
+  Git 2.39.5, so a Rust test that needs Git 2.54 would show there), and
+  whether to pin Rust locally with `rust-toolchain.toml` (rustup would
+  then download 1.94.1 beside `stable` before the next build, Play's
+  included).
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

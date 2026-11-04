@@ -39,8 +39,23 @@ hashes and a reversible macOS conceal-rendering patch.
 `scripts/verify.sh` is the full regression. It runs formatting and Clippy,
 the Atlas Rust tests, every Python runtime suite, the architecture
 oracles, the layout helper tests, the Core and Terminal Swift tests and the
-Swift harness scripts. The Terminal tests create AppKit windows. During
-development, run the suites the change affects:
+Swift harness scripts. The Terminal tests create AppKit windows. It runs in
+tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
+
+- `fast`: the static checks (vendored SwiftTerm, notices, architecture
+  vectors and oracle shapes) and the Rust crate (fmt, Clippy, tests, the
+  debug build); about a minute here. The hosted gate
+  (`.github/workflows/fast.yml`) runs it on every push and pull request.
+- `runtime`: every Python runtime suite against the debug runtime.
+- `app`: the layout helper, the Core and Terminal Swift tests and the
+  harness scripts.
+- `full` (the default): all three in that order, exactly the steps before
+  the tiers; the release checkpoint's regression.
+
+The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
+don't have, so they run on a Mac before merging. Alone, each builds the
+debug runtime first. During development, run the suites the change
+affects:
 
 | Area | Checks |
 | --- | --- |
