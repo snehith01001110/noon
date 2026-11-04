@@ -684,7 +684,7 @@ MCP trust-prompt spike. Done:
   matches). Checks (exit 0): Rust 465 + 1, map suites, runtime 72, task
   context, workspace watch, Core 450, Debug build, the corpus identical to
   `main`'s worker. Logs `build/P14/`.
-- **P0.13, unchanged maps are kept** (branch `p13-verify-at-launch`): every
+- **P0.13, unchanged maps are kept** (`cd4616f`, `f2ac3c6`): every
   launch analyzed every project again, and reconciliation re-analyzed each
   one every five minutes even when nothing changed. Runs the runtime starts
   on its own (the app's launch and task-end refreshes, hints,
@@ -702,7 +702,13 @@ MCP trust-prompt spike. Done:
   `repository_changing` could end `unchanged`: its retries stay the
   user's; at launch the first project was analyzed before its map was
   restored: runs wait for the restore. Also a map a time limit cut isn't
-  kept as current.
+  kept as current. Confirmed PASS (a reworded build re-maps, the same build
+  stays unchanged; three corpus copies all unchanged at two launches).
+  Checks (exit 0): Rust 467 + 1, refresh 15, map suites, runtime 72, Core
+  450, harnesses, Debug build. Minors: a linked or over-1 MiB
+  `info/attributes` hashes as "other"; budgets mixing time and counts
+  without `_time_budget` in their name still leave a map current. Logs
+  `build/P13/`.
 - **Follow-up, the coordinator harness's flake:** its legacy-membership
   case ("membership limit was hidden", a three-tick `settle`) failed in
   most full chains since P0.4 and once in three runs alone during P0.13;
