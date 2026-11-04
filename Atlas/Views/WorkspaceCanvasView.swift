@@ -19,7 +19,7 @@ struct WorkspaceCanvasView: View {
     @State private var autoFitScopes: Set<CanvasScope> = []
     /// LM7b: where the camera was last aimed onto a whole-map frame, to follow it
     /// when a new map moves it while the camera hasn't been moved away.
-    @State private var frameAim: WorkspaceViewport?
+    @State private var frameAim: (project: String, scope: CanvasScope, viewport: WorkspaceViewport)?
     @State private var pendingFit: Task<Void, Never>?
     @State private var coverageProjectID: String?
     @State private var showOutline = false
@@ -636,7 +636,8 @@ struct WorkspaceCanvasView: View {
             .onChange(of: store.workspace.layoutResetRevision) { _, _ in
                 fittedScopes.removeAll(); autoFitScopes.removeAll(); fitInitially()
             }
-            .onChange(of: frameSignature) { old, new in aimAtFrames(from: old, to: new) }
+            .onChange(of: map.frameStep) { _, step in frameStepped(step) }
+            .onChange(of: frameSignature) { old, new in framesMoved(from: old, to: new) }
             .onChange(of: sceneSignature) { _, _ in
                 if let handoff, completeHandoff(handoff) { return }
                 if fitPending { autoFitScopes.insert(scope) }
@@ -702,7 +703,9 @@ struct WorkspaceCanvasView: View {
             let groupRect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
             // Off screen: nothing to draw (LM7b review: the whole map has hundreds of groups).
             guard groupRect.intersects(view) else { continue }
-            let selected = selectedEntity.map { $0.project == block.projectID && $0.entity == laidOut.scene.group?.entityID } ?? false
+            // The whole map's group shows its entity selected too (Find, the navigator).
+            let groupEntity = laidOut.scene.group?.entityID ?? frameByNode[node.id]?.entityID
+            let selected = selectedEntity.map { $0.project == block.projectID && $0.entity == groupEntity } ?? false
             context.fill(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(AtlasTheme.panel.opacity(0.45)))
             context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
             if let group = laidOut.scene.group, viewport.scale >= 0.3 {
@@ -885,10 +888,7 @@ struct WorkspaceCanvasView: View {
         }
     }
 
-    /// LM7b review: each drawn project's entered frame and where it lies. When
-    /// one changes (a drill, Back, a breadcrumb, the outline, a new map moving
-    /// it), the camera glides onto that project's frame, or, once it has none,
-    /// back over everything. Fit always shows everything.
+    /// LM7b review: each drawn project's entered frame and where it lies.
     struct FrameAim: Equatable { let node: String; let rect: GraphRect }
     private var frameSignature: [String: FrameAim] {
         var out: [String: FrameAim] = [:]
@@ -900,25 +900,37 @@ struct WorkspaceCanvasView: View {
         return out
     }
 
-    private func aimAtFrames(from old: [String: FrameAim], to new: [String: FrameAim]) {
-        let changed = Set(old.keys).union(new.keys).filter { old[$0] != new[$0] }.sorted()
-        // A frame step (a drill, Back, a breadcrumb, the outline, a frame a new map
-        // dropped) takes the camera; a frame that only moved (a new map, a block
-        // above it resized) keeps it while the camera is still where it was aimed.
-        let stepped = changed.filter { old[$0]?.node != new[$0]?.node }
-        let onAim = frameAim.map { $0 == layoutViewport } ?? false
-        guard let project = stepped.first ?? (onAim ? changed.first : nil) else { return }
-        if let aim = new[project] {
+    /// LM7b review: a frame step the user took (a drill, Back, a breadcrumb, Home,
+    /// the outline) takes the camera onto that project's frame, or once it has
+    /// none, back over everything. Fit always shows everything.
+    private func frameStepped(_ step: ArchitectureMapController.FrameStep) {
+        guard blocks.contains(where: { $0.projectID == step.projectID }) else { return }
+        aim(at: step.projectID, frames: frameSignature, fitWhenNone: true)
+    }
+
+    /// Only the project the camera was aimed at is followed, and only while the
+    /// camera is still there and no navigation fit is on its way: a new map that
+    /// moves or drops its frame keeps the camera on what is left of the path.
+    /// Other projects' frames, blocks coming and going with the scope, and their
+    /// new maps never move it.
+    private func framesMoved(from old: [String: FrameAim], to new: [String: FrameAim]) {
+        guard let followed = frameAim, followed.scope == scope, old[followed.project] != new[followed.project],
+              followed.viewport == layoutViewport, !fitPending else { return }
+        aim(at: followed.project, frames: new, fitWhenNone: true)
+    }
+
+    private func aim(at project: String, frames: [String: FrameAim], fitWhenNone: Bool) {
+        if let aim = frames[project] {
             autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil
             let fitting = WorkspaceViewport.fitting(aim.rect, in: GraphSize(width: size.width, height: size.height), padding: 56)
             let target = fitting.zoom(to: min(1, fitting.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2)).normalized
             move(to: target, animated: true)
-            frameAim = target
+            frameAim = (project, scope, target)
         } else {
             frameAim = nil
             // Off the frames: a scene switch already on its way fits its scene;
             // otherwise the camera returns over everything and follows new content.
-            guard !fitPending else { return }
+            guard fitWhenNone, !fitPending else { return }
             pendingFit?.cancel(); handoff = nil; autoFitScopes.insert(scope)
             applyFit(animated: true)
         }
@@ -1042,6 +1054,7 @@ struct WorkspaceCanvasView: View {
 
     /// Navigation changed the scene: fit the one that arrives next.
     private func navigated() {
+        frameAim = nil
         fitPending = true
         autoFitScopes.insert(scope)
     }

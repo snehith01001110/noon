@@ -321,19 +321,30 @@ struct ArchitectureMapFixtures {
         try check(try requireScene(map, "p-atlas").scene == whole.scene, "the same scene")
         try check(map.currentFrame(projectID: "p-atlas")?.rect == whole.geometry.nodes.first { $0.id == frameLeaf.nodeID }?.frame,
                   "the camera's frame is laid out")
-        // Back pops the frame, then the group, before any scene.
+        // Back pops the frame, then the group, before any scene; each is a step.
+        let beforeBack = map.frameStep.serial
         map.back(projectID: "p-atlas")
+        try check(map.frameStep == .init(projectID: "p-atlas", serial: beforeBack + 1), "Back is a frame step")
         try check(map.navigation["p-atlas"]?.frames == [frameLeaf.groupNodeID!], "Back: the group")
         map.back(projectID: "p-atlas")
         try check(map.navigation["p-atlas"]?.frames == [] && map.navigation["p-atlas"]?.canGoBack == false, "Back: the whole map")
         // A new map keeps an entered frame it still has and drops one it lost.
         map.enterFrame(projectID: "p-atlas", nodeID: frameLeaf.nodeID)
-        map.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
+        let steps = map.frameStep.serial
+        map.enterFrame(projectID: "p-atlas", nodeID: frameLeaf.nodeID)
+        try check(map.frameStep == .init(projectID: "p-atlas", serial: steps + 1), "the frame it is on is aimed at again")
+        // A relayout of the same map (another lens) keeps the frame and takes no step.
+        let relayoutsNow = map.relayouts["p-atlas"] ?? 0
+        map.setLens(projectID: "p-atlas", .dependency)
         await map.settle()
-        try check(map.navigation["p-atlas"]?.currentFrame == frameLeaf.nodeID, "an unchanged map keeps the frame")
+        try check((map.relayouts["p-atlas"] ?? 0) > relayoutsNow && map.navigation["p-atlas"]?.currentFrame == frameLeaf.nodeID,
+                  "a relayout keeps the frame")
+        map.setLens(projectID: "p-atlas", .interaction)
+        await map.settle()
         map.update(publications: ["p-fastapi": fastapi, "p-atlas": fastapi])
         await map.settle()
         let kept = Set(try requireScene(map, "p-atlas").scene.frames.map(\.nodeID))
+        try check(map.frameStep.serial == steps + 1, "a new map dropping a frame is no step")
         try check(!kept.contains(frameLeaf.nodeID) && (map.navigation["p-atlas"]?.frames ?? []).allSatisfy(kept.contains)
                   && map.navigation["p-atlas"]?.currentFrame != frameLeaf.nodeID, "a new map drops frames it lost")
         map.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])

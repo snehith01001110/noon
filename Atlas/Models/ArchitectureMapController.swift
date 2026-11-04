@@ -215,12 +215,21 @@ final class ArchitectureMapController: ObservableObject {
         let projection = projections[projectID]
         navigate(projectID) { $0.setLevel(level, opening: projection) }
     }
-    /// LM7b: puts the camera on a frame of the whole map (its group, then it).
+    /// LM7b: puts the camera on a frame of the whole map (its group, then it);
+    /// the frame it is on already is aimed at again (a double-click after panning).
     func enterFrame(projectID: String, nodeID: String) {
         guard let frame = frame(projectID: projectID, nodeID: nodeID) else { return }
         let path = frame.groupNodeID.map { [$0, nodeID] } ?? [nodeID]
+        if navigation[projectID]?.frames == path { stepFrame(projectID); return }
         navigate(projectID) { $0.enterFrame(path) }
     }
+
+    /// LM7b review: a frame step the user took (a drill, Back, a breadcrumb, Home,
+    /// the outline), for the canvas to aim the camera; a new map dropping a frame
+    /// is none.
+    struct FrameStep: Equatable { let projectID: String; let serial: Int }
+    @Published private(set) var frameStep = FrameStep(projectID: "", serial: 0)
+    private func stepFrame(_ projectID: String) { frameStep = FrameStep(projectID: projectID, serial: frameStep.serial + 1) }
     /// A frame of the project's whole scene.
     func frame(projectID: String, nodeID: String) -> ArchitectureFrame? {
         laidOut[projectID]?.scene.frames.first { $0.nodeID == nodeID }
@@ -240,7 +249,7 @@ final class ArchitectureMapController: ObservableObject {
         guard path != before else { return }
         navigation[projectID] = path
         // A frame step is a camera move on the same scene (LM7b).
-        if path.current != before.current { relayout(projectID) }
+        if path.current != before.current { relayout(projectID) } else if path.frames != before.frames { stepFrame(projectID) }
     }
 
     /// Projects and lays out the current scene off the main actor. Only the latest
