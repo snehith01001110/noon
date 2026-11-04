@@ -352,11 +352,20 @@ impl GitReader {
         source: Option<&str>,
         has_source: bool,
     ) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-        let mut args = vec!["check-attr".to_owned(), "-z".into()];
         let tree_index = match source {
             Some(source) if !has_source => Some(self.tree_index(source)?),
             _ => None,
         };
+        // Git 2.39's `--cached` skips a nested `.gitattributes` outside a
+        // cone-mode sparse checkout's cone (the cone comes from the work tree,
+        // not the index); `--source` reads every one. check-attr never touches
+        // the work tree, so sparse checkout is off for it.
+        let mut args: Vec<String> = if tree_index.is_some() {
+            vec!["-c".into(), "core.sparseCheckout=false".into()]
+        } else {
+            Vec::new()
+        };
+        args.extend(["check-attr".to_owned(), "-z".into()]);
         match (source, &tree_index) {
             (Some(_), Some(_)) => args.push("--cached".into()),
             (Some(source), None) => args.push(format!("--source={source}")),
@@ -1547,6 +1556,28 @@ mod tests {
         );
         // The repository's own index is untouched, and only a commit ID is read.
         assert_eq!(std::fs::read(root.join(".git/index")).unwrap(), index);
+        // A nested `.gitattributes` outside a cone-mode sparse checkout's cone
+        // still counts (the review's case; Git 2.39's `--cached` alone skips it).
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(root.join(".gitattributes"), "").unwrap();
+        std::fs::write(root.join("assets/.gitattributes"), "*.psd filter=lfs\n").unwrap();
+        std::fs::write(root.join("assets/a.psd"), "p").unwrap();
+        std::fs::write(root.join("other/b.txt"), "b").unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "nested"]);
+        let nested = git(&root, &["rev-parse", "HEAD"]);
+        git(&root, &["sparse-checkout", "set", "--cone", "other"]);
+        let sparse = GitReader::until(&root, Instant::now() + Duration::from_secs(60)).unwrap();
+        for has_source in [true, false] {
+            assert_eq!(
+                sparse
+                    .filter_values_with(b"assets/a.psd\0".to_vec(), Some(&nested), has_source)
+                    .unwrap(),
+                vec![pair("assets/a.psd", "lfs")],
+                "sparse, has_source {has_source}"
+            );
+        }
         assert!(reader
             .filter_values_with(paths, Some("--output=x"), false)
             .is_err());

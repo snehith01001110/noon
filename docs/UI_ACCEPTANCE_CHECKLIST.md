@@ -804,7 +804,10 @@ and on 14 a pane divider shows no resize cursor; both are expected.
   Sonoma's Command Line Tools ship an older Git (2.39) than any tested so far.
   In a project with Git LFS (or another clean filter) configured, Merge's
   check answers (merges, or says the change uses filtered content) rather
-  than failing (OS2: Git 2.39 has no `check-attr --source`).
+  than failing (OS2: Git 2.39 has no `check-attr --source`), also when the
+  project is a sparse checkout (`git sparse-checkout set --cone <folder>`)
+  and the filtered file sits in a folder outside it with its own
+  `.gitattributes`: the check still says filtered content.
 - [ ] **Agents:** Claude Code or Codex starts in a task and shows Working.
 - [ ] **Updates:** once a release that supports macOS 14 is published, Check
   for Updates… on this Mac finds it or says Noon is up to date.

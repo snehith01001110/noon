@@ -637,8 +637,11 @@ MCP trust-prompt spike. Done:
   failed there. On an older Git (`git --version`, asked once) the tip's
   tree goes into a private temporary index (`read-tree` with
   `GIT_INDEX_FILE`) and `check-attr --cached` reads it; the repository's
-  own index is never touched. The second Mac's checklist row still
-  confirms it on real 2.39.
+  own index is never touched. Review: one major (Git 2.39's `--cached`
+  skips a nested `.gitattributes` outside a cone-mode sparse checkout's
+  cone, read from Git v2.39.5's `attr.c`): the fallback runs with
+  `core.sparseCheckout=false`. The second Mac's checklist row confirms it
+  on real 2.39, a sparse project included.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
