@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 pub const ADAPTER: &str = "web_imports";
-pub const VERSION: u64 = 1;
+/// 2: an `analysis_budget` note when a deterministic budget left imports out,
+/// so the map says it's partial (P0.4).
+pub const VERSION: u64 = 2;
 /// Import kinds that are code dependencies (`js_index` edge kinds).
 const CODE: [&str; 5] = [
     "import",
@@ -152,6 +154,31 @@ fn span(starts: &[usize], source: &[u8], line: usize, column: usize) -> Option<(
 
 /// Builds `imports` between the owners of the repository's JavaScript and
 /// TypeScript sources. `known` holds every entity of the publication so far.
+/// P0.4: one `analysis_budget` sentence, which makes the map read "Partial
+/// map", when any of an import analyzer's deterministic budgets (sizes and
+/// counts in `deterministic`) left imports out. Its time limits are safety
+/// limits that vary with the machine (until EN3 replaces them), so they leave
+/// their own note only. The detailed notes follow, one per budget.
+pub(super) fn note_import_limits<'a>(
+    b: &mut Builder,
+    adapter: &'static str,
+    diagnostics: impl IntoIterator<Item = (&'a str, usize)>,
+    deterministic: &[&str],
+    what: &str,
+) {
+    if diagnostics
+        .into_iter()
+        .any(|(code, count)| count > 0 && deterministic.contains(&code))
+    {
+        b.note(
+            adapter,
+            "analysis_budget",
+            format!("Some {what} aren't shown because the analysis reached its limits; Map coverage lists them."),
+            None,
+        );
+    }
+}
+
 pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> Declarations {
     let mut b = Builder::new(inventory, budget);
     for entity in known {
@@ -335,6 +362,23 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             }
         }
     }
+    note_import_limits(
+        &mut b,
+        ADAPTER,
+        analysis
+            .diagnostics
+            .iter()
+            .map(|d| (d.code.as_str(), d.count)),
+        &[
+            "javascript_file_budget",
+            "javascript_scan_budget",
+            "javascript_node_budget",
+            "dependency_record_budget",
+            "dependency_evidence_budget",
+            "dependency_overview_budget",
+        ],
+        "web imports",
+    );
     for diagnostic in analysis
         .diagnostics
         .iter()
@@ -499,6 +543,53 @@ mod tests {
             message("javascript_file_budget") == "1 × web source over 1 MiB isn't parsed: big.ts.",
             "{codes:?}"
         );
+        // P0.4: a deterministic budget that left imports out makes the map partial.
+        assert_eq!(
+            message("analysis_budget"),
+            "Some web imports aren't shown because the analysis reached its limits; Map coverage lists them.",
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn only_deterministic_import_limits_make_the_map_partial() {
+        let inventory = Inventory {
+            entries: Vec::new(),
+            kept: Default::default(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Default::default(),
+            peripheral: Default::default(),
+            attributes_unread: false,
+        };
+        let budget = Budget {
+            entities: 10,
+            relations: 10,
+            bytes: 1 << 20,
+        };
+        let deterministic = ["dependency_record_budget"];
+        let noted = |diagnostics: &[(&str, usize)]| {
+            let mut b = Builder::new(&inventory, budget);
+            note_import_limits(
+                &mut b,
+                ADAPTER,
+                diagnostics.iter().copied(),
+                &deterministic,
+                "web imports",
+            );
+            b.out
+                .notes
+                .values()
+                .flatten()
+                .any(|n| n.code == "analysis_budget")
+        };
+        assert!(noted(&[("dependency_record_budget", 3)]));
+        // A time limit varies with the machine: its own note only.
+        assert!(!noted(&[
+            ("javascript_time_budget", 2),
+            ("web_resolution_budget", 1)
+        ]));
+        assert!(!noted(&[("dependency_record_budget", 0)]));
     }
 
     #[test]

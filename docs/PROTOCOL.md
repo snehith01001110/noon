@@ -1263,7 +1263,8 @@ included.
     but whose connections the map doesn't draw: at least 3 regular files and a
     tenth of the code files by extension (JavaScript, TypeScript, Python and
     Swift connect; Go, Rust, Java, Kotlin, C#, C, C++, Objective-C, Ruby, PHP,
-    Dart, Elixir, Scala, Haskell, Lua and Zig don't yet), not counting
+    Dart, Elixir, Scala, Haskell, Lua and Zig don't yet; plain `.h` headers,
+    which may be C, C++ or Objective-C, aren't counted), not counting
     peripheral code, most files first, at most four named ("Connections
     between files in Go and Rust aren't mapped yet; the map shows their
     folders and packages."). A function of the inventory.
@@ -1302,6 +1303,13 @@ included.
     declarations. Every adapter that had declarations or notes in a layer that
     goes gets an `analysis_budget` note, a status-line sentence ("Imports aren't
     shown because the map would be too large (reason).", P0.4).
+  - **Import limits (P0.4, `web_imports`, `python_imports` and
+    `swift_references` version 2):** when one of the analyzer's deterministic
+    budgets left imports out (file and scan bytes, syntax nodes, records,
+    evidence bytes, configuration size, Swift module scope), the adapter adds
+    an `analysis_budget` sentence ("Some web imports aren't shown because the
+    analysis reached its limits; Map coverage lists them."). Its time limits,
+    which vary with the machine, leave only their own note.
   - **What the app calls partial (P0.4):** any `analysis_budget` note of any
     adapter. The structure adapter's sentences lead; other adapters' distinct
     sentences follow (the first, then "Also N other limits.").

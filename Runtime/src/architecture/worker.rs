@@ -1631,6 +1631,17 @@ mod tests {
             None,
             "vendored Go isn't the project's"
         );
+        // Plain headers (a Swift framework's umbrella headers, say) name no language.
+        for i in 0..20 {
+            write(&format!("Sources/Kit/include/Kit{i}.h"));
+        }
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "headers"]);
+        assert_eq!(
+            unmapped(&structure_notes(&root)),
+            None,
+            "headers follow their sources"
+        );
         for i in 0..20 {
             write(&format!("svc/f{i}.go"));
         }

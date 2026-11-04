@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 pub const ADAPTER: &str = "python_imports";
-pub const VERSION: u64 = 1;
+/// 2: an `analysis_budget` note when a deterministic budget left imports out,
+/// so the map says it's partial (P0.4).
+pub const VERSION: u64 = 2;
 /// Proof steps per relation, and notes kept.
 const MAX_PROOF: usize = 16;
 const MAX_NOTES: usize = 32;
@@ -245,6 +247,22 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             }
         }
     }
+    super::webimports::note_import_limits(
+        &mut b,
+        ADAPTER,
+        analysis
+            .diagnostics
+            .iter()
+            .map(|d| (d.code.as_str(), d.count)),
+        &[
+            "python_file_budget",
+            "python_scan_budget",
+            "python_record_budget",
+            "python_evidence_budget",
+            "python_configuration_budget",
+        ],
+        "Python imports",
+    );
     for diagnostic in analysis
         .diagnostics
         .iter()

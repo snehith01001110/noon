@@ -111,7 +111,7 @@ fn owner_of<'a>(file: &[u8], owned: &'a BTreeMap<Vec<u8>, Vec<&'a str>>) -> Opti
 /// The programming language of a file by its extension (P0.4), and whether the
 /// map draws connections between that language's files: imports for
 /// JavaScript, TypeScript and Python, type references for Swift. For the
-/// others it shows folders and packages only.
+/// others it shows folders and packages only. Plain `.h` headers have none.
 pub fn code_language(path: &[u8]) -> Option<(&'static str, bool)> {
     let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
     let extension = name
@@ -128,7 +128,9 @@ pub fn code_language(path: &[u8]) -> Option<(&'static str, bool)> {
         b"java" => ("Java", false),
         b"kt" | b"kts" => ("Kotlin", false),
         b"cs" => ("C#", false),
-        b"c" | b"h" => ("C", false),
+        // A `.h` header may be C, C++ or Objective-C (a Swift framework's umbrella
+        // header too), so headers follow their sources and aren't counted.
+        b"c" => ("C", false),
         b"cc" | b"cpp" | b"cxx" | b"hh" | b"hpp" | b"hxx" => ("C++", false),
         b"m" | b"mm" => ("Objective-C", false),
         b"rb" => ("Ruby", false),

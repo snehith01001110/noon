@@ -466,7 +466,25 @@ MCP trust-prompt spike. Done:
   drawn-homes checks sample owned paths without a file list, so a
   repository whose root holds only a package's manifest counts the
   repository's own `""` path as homeless (the fixtures carry a README).
-  Review pending. Logs `build/P04/`.
+  Review: two majors, repaired: plain `.h` headers were counted as C (a
+  Swift app's umbrella headers read "C isn't mapped"; wikipedia-ios named C
+  first); they're no longer counted. The import adapters' own budget cuts
+  (cal.com: about a quarter of its JS/TS imports not drawn) read as
+  complete: a deterministic budget now adds an `analysis_budget` sentence
+  ("Some web imports aren't shown…"; `web_imports`, `python_imports`,
+  `swift_references` version 2). Known limit until EN3: their time-based
+  limits (`*_time_budget`, the resolution budgets that mix time with
+  operation counts) leave their own note but don't make the map partial,
+  since they vary with the machine. Minor: committed CocoaPods `Pods/` isn't
+  peripheral, so its sources count in the census. Repair checks (exit 0):
+  Rust 453 + 1 (headers case; deterministic import limits only), fmt,
+  clippy, map suites, coverage gate, runtime 72, Core 447, map and
+  projection harnesses, Debug build. The inspection-coordinator harness
+  failed twice in the full chain, right after the runtime suite, on "membership
+  limit was hidden" (legacy graph memberships, untouched here; the case
+  waits only three ticks, `settle`), and passed three times out of three
+  alone on this branch and on `main`: a load-dependent flake, recorded.
+  Logs `build/P04/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

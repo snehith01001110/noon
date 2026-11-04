@@ -20,7 +20,9 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 pub const ADAPTER: &str = "swift_references";
-pub const VERSION: u64 = 1;
+/// 2: an `analysis_budget` note when a deterministic budget left imports out,
+/// so the map says it's partial (P0.4).
+pub const VERSION: u64 = 2;
 /// References cited per relation (each with its declaration), and notes kept.
 const MAX_PROOF: usize = 16;
 const MAX_NOTES: usize = 32;
@@ -273,6 +275,21 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             }
         }
     }
+    super::webimports::note_import_limits(
+        &mut b,
+        ADAPTER,
+        analysis
+            .diagnostics
+            .iter()
+            .map(|d| (d.code.as_str(), d.count)),
+        &[
+            "swift_file_budget",
+            "swift_scan_budget",
+            "swift_record_budget",
+            "swift_scope_budget",
+        ],
+        "Swift type references",
+    );
     for diagnostic in analysis
         .diagnostics
         .iter()
