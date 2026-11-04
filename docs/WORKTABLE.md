@@ -55,15 +55,17 @@ below pass. No readiness percentage or date.
   - P0.18: this file trimmed, its history in HISTORY.md.
   - P0.16: layout fallbacks logged; a helper failure retried, a scene's
     kept; saves coalesced and closed at shutdown; the visible project first.
+  - P0.12: over 250,000 files a map of the 250,000 that rank first (none
+    past 1,000,000); folder groups stop at a depth that fits.
   - OS2: Merge's filter check on Git 2.39; the coordinator harness's
     flake fixed.
 
 ## Next
 
-**Phase 0's last ticket:** P0.12 (over the file limit, a folders-only map
-with a note, and folder grouping truncated with `folder_budget` instead of
-vanishing). P0.1 waits on the user. Then Phase 1, the live whole map (LM1 the code graph's store, LM2 the
-indexer child, then LM3–LM11), as the plan orders them.
+**Phase 1 of the map platform plan,** the live whole map: LM1 (the code
+graph's store, `codegraph.sqlite3`), LM2 (the indexer child), then
+LM3–LM11, as the plan orders them. Phase 0 is done except P0.1, which waits
+on the user.
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
@@ -116,8 +118,9 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 - **The MCP trust spike (AG0, Phase 3):** run Claude Code and Codex once
   each with a stub server declared and report whether a prompt appears.
 - **New checklist rows:** "Map progress and Cancel (P0.8)", "Save
-  Diagnostics (P0.9)", the map status lines (P0.4, SF1), and on the second
-  Mac the Git row's LFS and sparse cases (OS2).
+  Diagnostics (P0.9)", the map status lines (P0.4, SF1, "Over the file
+  limit" P0.12), and on the second Mac the Git row's LFS and sparse cases
+  (OS2).
 
 - **macOS 14 and 15 (OS1):** a Developer ID Release build on the second Mac
   (the latest 14.x or 15.x), checklist "Older macOS (14 and 15)", with its
@@ -276,6 +279,15 @@ without that evidence.
   binaries (all hashed; not measured). Promoting the structure tier at the
   deadline would rarely help: it finishes at 64–98 % of a run's time (SM27,
   MD1), the most on the largest repositories.
+- **Past the file limit (P0.12):** every run and every page of a card's
+  file list lists the whole repository: at the 1,000,000-file ceiling about
+  5.5 s a listing on this Mac with a warm cache (a run 19 s, 25 s when the
+  runtime starts it), so a card's list (10 s per page) can time out on a
+  slow or cold disk (not measured). Files left off the map aren't in any
+  card's list. Folder discovery is budgeted, but ownership still walks each
+  file's folders: 250,000 files with paths near macOS's 1,024-byte limit
+  take up to about 18 s in the structure tier (1.7 × `main`, the review's
+  measurement).
 - **Agent capsules:** names truncate between about 56 and 85 pt; the approval
   and error glyphs hide below 56 pt (the Tasks list still shows attention).
 - **Starting notice:** a slow runtime can briefly show "Starting…" over an
