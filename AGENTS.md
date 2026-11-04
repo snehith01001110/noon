@@ -35,7 +35,10 @@ and contact them only when needed.
   Screenshots and app automation are denied here; don't build GUI test
   frameworks. Record manual acceptance as pending; never invent a pass.
 - **Small deliverables:** define one observable result and its checks before
-  implementing. One implementation task at a time. Put unrelated discoveries
+  implementing. One implementation task at a time, except that while a
+  task is in review the next may be implemented in its own worktree (the
+  user's decision, November 4); each still gets its own review, and merges
+  into `main` stay in order. Put unrelated discoveries
   in the worktable unless they threaten data, process ownership, security or
   the current result.
 - **Proportional verification:** run the affected unit and integration suites
