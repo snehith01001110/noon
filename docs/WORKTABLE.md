@@ -417,7 +417,7 @@ CI), Phase 2 the code graph (CG0–CG11), Phase 3 ecosystem breadth, Phase 4
 the control room. Waiting on the user: the stack order, moving the Sparkle
 key out of the tree (P0.1), the runtime size budget before grammar waves, the
 MCP trust-prompt spike. Done:
-- **SF1 (P0.2 + P0.3), structure first** (`<commit>`): the job reader drains
+- **SF1 (P0.2 + P0.3), structure first** (`8d7db54`, `81a9ebd`): the job reader drains
   stderr on its own thread and reads status lines as they arrive; the
   structure tier is published when its line verifies and the repository is
   unchanged, while the full tier is mapped (`tier_running` turns `full`, and
@@ -439,7 +439,11 @@ MCP trust-prompt spike. Done:
   as complete with no Retry and no backoff): such a run now fails
   (`worker_failed`, `Outcome::FullFailed`) and keeps its structure tier; the
   reviewer's probe reports `failed` and the previous full map; Rust 450 + 1,
-  map suites, runtime 72, Debug build rerun (exit 0). Logs `build/SF1/`.
+  map suites, runtime 72, Debug build rerun (exit 0); repair confirmed PASS
+  (first map shows `connectionsFailed`, a failed early promotion still
+  promotes from the staging name, no successful run reads as failed).
+  Visual check pending (checklist rows come with P0.8's status line). Logs
+  `build/SF1/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
