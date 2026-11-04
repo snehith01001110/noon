@@ -349,3 +349,23 @@ private func member(_ path: Data) throws -> GraphFile {
         #expect(timeline.cursor == cursor)
     }
 }
+
+@Test func codeGraphStatusesRideAlongWithoutCountingAgainstTheEventBudget() throws {
+    // A page of events at the budget, with statuses for many projects beside it (LM8a).
+    var fields: [String: JSONValue] = ["schema_version": .number(1), "stream_id": .string(stream),
+        "requested_cursor": .null, "next_cursor": .string("\(stream):1"),
+        "high_watermark": .number(1), "dropped_through": .number(0),
+        "gap": .bool(false), "reset": .bool(false), "has_more": .bool(false),
+        "events": .array([event(1)]), "retention_count": .number(4096), "retention_bytes": .number(8 * 1024 * 1024)]
+    var statuses: [String: JSONValue] = [:]
+    for k in 0..<400 {
+        statuses["project-\(k)"] = .object(["state": .string("complete"), "generation": .number(Double(k)),
+                                             "files_done": .number(100), "files_total": .number(100), "files_read": .number(3)])
+    }
+    fields["codegraph"] = .object(statuses)
+    let page = try JSONValue.object(fields).decode(ActivityPage.self)
+    #expect(page.codegraph?["project-7"] == CodeGraphStatus(state: "complete", generation: 7, filesDone: 100, filesTotal: 100, filesRead: 3))
+    #expect(page.codegraph?["project-7"]?.finished == true)
+    var timeline = ActivityTimeline()
+    try timeline.apply(page, requestedCursor: nil)
+}

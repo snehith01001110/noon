@@ -113,6 +113,27 @@ public struct ArchitectureJobStatus: Codable, Sendable, Equatable {
     public var readKey: ArchitectureJobStatus { ArchitectureJobStatus(generation: generation, state: state, tierRunning: tierRunning) }
 }
 
+/// LM8a: one project's code graph base, as activity pages carry it (LM2):
+/// `queued`, `building`, `paused`, `complete` or `failed`, for the map `generation`.
+public struct CodeGraphStatus: Codable, Sendable, Equatable {
+    public let state: String
+    public let generation: UInt64
+    public let filesDone: Int?
+    public let filesTotal: Int?
+    public let filesRead: Int?
+    public let reason: String?
+    enum CodingKeys: String, CodingKey {
+        case state, generation, reason, filesDone = "files_done", filesTotal = "files_total", filesRead = "files_read"
+    }
+    public init(state: String, generation: UInt64, filesDone: Int? = nil, filesTotal: Int? = nil, filesRead: Int? = nil,
+                reason: String? = nil) {
+        self.state = state; self.generation = generation; self.filesDone = filesDone; self.filesTotal = filesTotal
+        self.filesRead = filesRead; self.reason = reason
+    }
+    /// A finished build: its files can be read (a build in progress keeps the last).
+    public var finished: Bool { state == "complete" }
+}
+
 /// The map worker's latest report (P0.8): `listing`, `reading` (`done` of `total`
 /// files), `structure` or `connections`.
 public struct ArchitectureProgressReport: Codable, Sendable, Equatable {
@@ -193,8 +214,11 @@ public struct ActivityPage: Codable, Sendable {
     /// Every mapped project's job status, from runtimes that refresh maps on change
     /// (SM13.1); the app reads a map only when its status changes. Absent before.
     public let architecture: [String: ArchitectureJobStatus]?
+    /// LM8a: each followed project's code graph base (LM2); the whole map reads its
+    /// files again when a build finishes. Absent before.
+    public let codegraph: [String: CodeGraphStatus]?
     enum CodingKeys: String, CodingKey {
-        case gap, reset, events, architecture
+        case gap, reset, events, architecture, codegraph
         case schemaVersion = "schema_version", streamID = "stream_id", requestedCursor = "requested_cursor"
         case nextCursor = "next_cursor", highWatermark = "high_watermark", droppedThrough = "dropped_through"
         case hasMore = "has_more", retentionCount = "retention_count", retentionBytes = "retention_bytes"
@@ -219,7 +243,10 @@ public struct ActivityTimeline: Equatable, Sendable {
               page.schemaVersion == 1, page.events.count <= 128,
               page.retentionCount == 4096, page.retentionBytes == 8 * 1024 * 1024,
               page.highWatermark >= 0, page.droppedThrough >= 0, page.droppedThrough <= page.highWatermark,
-              try activityWireSize(page) <= 32 * 1024 else {
+              // The budget is the events' (the runtime keeps 2 KiB for the envelope):
+              // the statuses riding along grow with the projects (LM8a).
+              try activityWireSize(page) - (page.architecture.map(activityWireSize) ?? 0)
+                - (page.codegraph.map(activityWireSize) ?? 0) <= 32 * 1024 else {
             throw RuntimeFailure("Invalid or stale activity page")
         }
         let next = try Self.position(page.nextCursor)

@@ -65,6 +65,7 @@ private actor Loader: InspectionLoading {
         switch key {
         case .entityFiles(let request): "page:" + (request.cursor ?? "first")
         case .fileFind(let request): "find:" + request.query
+        case .wholeMapFiles(let request): "whole:" + (request.cursor ?? "first")
         case .diff: "diff"
         case .changes: "changes"
         default: "other"
@@ -93,6 +94,14 @@ private actor Loader: InspectionLoading {
             return .object(["root_path": .string("/fixture"), "matches": .array(paths.enumerated().map {
                 .object(["id": .string(id($0.element)), "path": .string($0.element), "kind": .string("file"), "score": .number(Double(100 - $0.offset))])
             }), "scanned": .number(10), "matched": .number(3), "truncated": .bool(false), "observed_at": .number(1)])
+        case .wholeMapFiles(let request):
+            let first = request.cursor == nil
+            return .object(["status": .string("complete"), "generation": .number(3), "publication_id": .string("pub"),
+                            "revision": .number(9), "files_total": .number(2), "first": .number(first ? 0 : 1),
+                            "owners": .array([.string("e")]), "folders": .array([.string("src")]), "languages": .array([]),
+                            "runs": .array([.array([.number(0), .number(first ? 0 : 1), .number(1)])]),
+                            "files": .array([.array([.number(0), .string(first ? "a.swift" : "b.swift"), .number(-1), .number(4), .number(-1)])]),
+                            "next_cursor": first ? .string("9:1") : .null])
         case .changes(let id):
             return .object(["session_id": .string(id), "base_commit": .string("b"), "head_commit": .string("h"),
                             "observed_at": .number(1), "files": .array([])])
@@ -504,6 +513,58 @@ private struct SectionHost: View {
     print("PASS FC1 folder pages: one read shared with the inspector (both get it), beside Load More, failures reach the folder, the queue's headroom kept, nothing read once closed")
 }
 
+/// LM8a: the whole map's pages go through the same queue, one read per request,
+/// decoded off the main actor; failures reach the map; a request no longer wanted
+/// before it starts is dropped.
+@MainActor private func wholeMapPages() async throws {
+    let harness = Harness(sessions: [try session("s0")])
+    let (loader, coordinator) = (harness.loader, harness.coordinator)
+    try await idle(coordinator.queue); await loader.clear()
+    var wanted: [WholeMapFilesRequest] = []
+    var replies: [(WholeMapFilesRequest, WholeMapFiles?)] = []
+    coordinator.wholeMapFileRequests = { wanted }
+    coordinator.onWholeMapFiles = { request, result in
+        replies.append((request, try? result.get()))
+        wanted.removeAll { $0 == request }
+    }
+    let isWhole: (InspectionKey) -> Bool = { if case .wholeMapFiles = $0 { return true }; return false }
+    let first = WholeMapFilesRequest(projectID: "p", cursor: nil, attempt: 1)
+    wanted = [first]
+    coordinator.scheduleLookups(); coordinator.scheduleLookups()
+    try await idle(coordinator.queue)
+    var keys = await loader.stats().filter(isWhole)
+    try check(keys == [.wholeMapFiles(first)], "one read per request: \(keys)")
+    try check(replies.count == 1 && replies[0].1?.files.count == 1 && replies[0].1?.nextCursor == "9:1", "the page reached the map, decoded")
+    // A failed page reaches the map.
+    await loader.clear(); replies.removeAll()
+    let next = WholeMapFilesRequest(projectID: "p", cursor: "9:1", attempt: 1)
+    await loader.fail("whole:9:1", RuntimeFailure("moved", code: "invalid_cursor"))
+    wanted = [next]
+    coordinator.scheduleLookups(); try await idle(coordinator.queue)
+    try check(replies.count == 1 && replies[0].0 == next && replies[0].1 == nil, "the failure reached the map")
+    await loader.fail("whole:9:1", nil)
+    // No longer wanted before it starts: dropped.
+    await loader.clear(); replies.removeAll()
+    await loader.hold("diff")
+    let limit = coordinator.queue.maximumPending - InspectionCoordinator.queueHeadroom
+    var index = 0
+    while coordinator.queue.pendingCount < limit - 1 {
+        coordinator.queue.enqueue(.diff(sessionID: "s0", fileID: "w\(index)"), projectID: "p", priority: .background); index += 1
+    }
+    let gone = WholeMapFilesRequest(projectID: "p", cursor: nil, attempt: 2)
+    wanted = [gone]
+    coordinator.scheduleLookups()
+    try check(coordinator.queue.contains(.wholeMapFiles(gone)), "the page waits in the queue")
+    wanted = []
+    coordinator.scheduleLookups()
+    try check(!coordinator.queue.contains(.wholeMapFiles(gone)), "a page no longer wanted is dropped before it starts")
+    await loader.release("diff"); try await idle(coordinator.queue)
+    keys = await loader.stats().filter(isWhole)
+    try check(keys.isEmpty, "a dropped page was read: \(keys)")
+    coordinator.wholeMapFileRequests = { [] }; coordinator.onWholeMapFiles = nil
+    print("PASS LM8a whole-map pages: one read per request, decoded, failures reach the map, an unwanted page is dropped before it starts")
+}
+
 /// Return before the search for the query typed is answered never opens a row of an
 /// older query's reply: it opens the first row of the new reply when it arrives (also
 /// on the first search); a keystroke, a failure or closing cancels it; meanwhile the
@@ -579,6 +640,7 @@ private struct SectionHost: View {
             try await goToFileLayout()
             try await headroom()
             try await folderFiles()
+            try await wholeMapPages()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

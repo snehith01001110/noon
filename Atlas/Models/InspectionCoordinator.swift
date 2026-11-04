@@ -153,6 +153,14 @@ final class InspectionCoordinator: ObservableObject {
     var onFolderFiles: ((EntityFilesRequest, Result<ArchitectureEntityFiles, any Error>) -> Void)?
     /// The runtime lists a map system's files (`architecture_files_v1`).
     @Published private(set) var entityFilesAvailable = false
+    /// LM8a: the whole map's pages of code graph files (the map controller's, set by
+    /// the store), where their replies go, and the code graph statuses each activity
+    /// page carries (nil when a page fails or none came).
+    var wholeMapFileRequests: () -> [WholeMapFilesRequest] = { [] }
+    var onWholeMapFiles: ((WholeMapFilesRequest, Result<WholeMapFiles, any Error>) -> Void)?
+    var onCodeGraph: (([String: CodeGraphStatus]?) -> Void)?
+    /// The runtime serves the whole map's files (`whole_map_v1`).
+    @Published private(set) var wholeMapAvailable = false
     /// The runtime searches files (`files_find_v1`): Go to File.
     @Published private(set) var goToFileAvailable = false
     /// HL1: the runtime sends syntax spans with a read (`files_highlight_v1`), and for an
@@ -256,6 +264,7 @@ final class InspectionCoordinator: ObservableObject {
             if await client.supportsFiles() { self?.filesAvailable = true; self?.syncSelection() }
             if await client.supportsRepositoryPanel() { self?.setRepositoryAvailable(true) }
             if await client.supportsArchitectureFiles() { self?.entityFilesAvailable = true }
+            if await client.supportsWholeMap() { self?.wholeMapAvailable = true }
             if await client.supportsFilesFind() { self?.goToFileAvailable = true }
             if await client.supportsReadHighlights() { self?.readHighlightsAvailable = true }
             if await client.supportsFilesHighlight() { self?.bufferHighlightsAvailable = true }
@@ -335,6 +344,7 @@ final class InspectionCoordinator: ObservableObject {
                 if changed { activity = next }
                 if activityError != nil { activityError = nil }
                 adoptArchitectureStatuses(page.architecture)
+                onCodeGraph?(page.codegraph)
                 if changed { rebuildActivityTargets() }
             }
         } catch {
@@ -343,6 +353,7 @@ final class InspectionCoordinator: ObservableObject {
             if activityError != message { activityError = message }
             architectureStatuses = nil
             architectureProgress.adopt(nil)
+            onCodeGraph?(nil)
         }
     }
 
@@ -517,7 +528,7 @@ final class InspectionCoordinator: ObservableObject {
             case .repository(let id): !knownProjects.contains(id)
             // Managed by `scheduleLookups` (and `scheduleBufferHighlight`): a reply in
             // flight is dropped there, not here.
-            case .entityFiles, .fileFind, .highlight: false
+            case .entityFiles, .fileFind, .highlight, .wholeMapFiles: false
             }
         }
         finishedAt = finishedAt.filter {
@@ -530,7 +541,7 @@ final class InspectionCoordinator: ObservableObject {
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: filesKeyWanted($0.key)
             case .repository(let id): knownProjects.contains(id)
-            case .entityFiles, .fileFind, .highlight: false
+            case .entityFiles, .fileFind, .highlight, .wholeMapFiles: false
             }
         }
         recency = recency.filter {
@@ -541,7 +552,7 @@ final class InspectionCoordinator: ObservableObject {
             case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: false
-            case .repository, .entityFiles, .fileFind, .highlight: false
+            case .repository, .entityFiles, .fileFind, .highlight, .wholeMapFiles: false
             }
         }
         syncEvidence()
@@ -819,6 +830,14 @@ final class InspectionCoordinator: ObservableObject {
         for request in folders where queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
             queue.enqueue(.entityFiles(request), projectID: request.projectID, priority: .selected)
         }
+        // The whole map's next page of files (LM8a), one per project: a request no
+        // longer wanted that hasn't started is dropped.
+        let wholePages = wholeMapFileRequests().filter { projectIDs.contains($0.projectID) }
+        queue.cancelPending { if case .wholeMapFiles(let request) = $0 { return !wholePages.contains(request) }; return false }
+        for request in wholePages where !queue.contains(.wholeMapFiles(request))
+            && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            queue.enqueue(.wholeMapFiles(request), projectID: request.projectID, priority: .selected)
+        }
         let search = goToFile.isOpen ? goToFile.wanted : nil
         let isSearch: (InspectionKey) -> Bool = { if case .fileFind = $0 { return true }; return false }
         queue.cancelPending { if case .fileFind(let request) = $0 { return request != search }; return false }
@@ -954,7 +973,7 @@ final class InspectionCoordinator: ObservableObject {
         case .graph(let id): missingSelected = priority == .selected && graphs[id]?.snapshot == nil && graphs[id]?.error == nil
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
-        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight: missingSelected = false
+        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles: missingSelected = false
         case .highlightedFile(let root, let fileID):
             // A changed file's spans are due at once; a first read as `.file`'s (a failed
             // one waits for the interval).
@@ -1017,7 +1036,7 @@ final class InspectionCoordinator: ObservableObject {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
-        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind: break
+        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles: break
         case .highlightedFile(let root, let fileID):
             // It serves as the document's poll too.
             finishedAt[.file(root: root, fileID: fileID)] = finishedAt[key]
@@ -1121,6 +1140,8 @@ final class InspectionCoordinator: ObservableObject {
                 onFolderFiles?(request, .success(page))
             case .fileFind(let request):
                 goToFile.publish(try reply.found?.get() ?? json.decode(FileFindResult.self), for: request)
+            case .wholeMapFiles(let request):
+                onWholeMapFiles?(request, Result { try reply.wholeMapFiles?.get() ?? WholeMapFiles(json) })
             case .highlightedFile(let root, let fileID):
                 let document = FilesKey(root: root, id: fileID)
                 guard activeDocument == document else { break }
@@ -1346,6 +1367,7 @@ final class InspectionCoordinator: ObservableObject {
             entityFiles.fail(error, for: request)
             onFolderFiles?(request, .failure(error))
         case .fileFind(let request): goToFile.fail(error, for: request)
+        case .wholeMapFiles(let request): onWholeMapFiles?(request, .failure(error))
         case .highlightedFile(let root, let fileID):
             // The document's read failed: as a poll's, and its spans aren't asked again
             // until the file changes (the text shows plain).

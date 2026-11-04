@@ -44,6 +44,9 @@ enum InspectionKey: Hashable, Sendable {
     /// Syntax spans for an edited buffer (`files.highlight`, HL1): one at a time, after
     /// a typing pause, behind every other inspection (`Priority.idle`).
     case highlight(BufferHighlightRequest)
+    /// One page of a project's code graph files for the whole map
+    /// (`project.map.files`, LM8a). On demand only, one per project at a time.
+    case wholeMapFiles(WholeMapFilesRequest)
 }
 
 protocol InspectionLoading: Sendable {
@@ -106,6 +109,12 @@ struct RuntimeInspectionLoader: InspectionLoading {
             var fields: [String: JSONValue] = ["id": .string(request.projectID), "entity_id": .string(request.entityID),
                                               "publication_id": .string(request.publicationID),
                                               "limit": .number(Double(EntityFilesListing.pageSize))]
+            if let cursor = request.cursor { fields["cursor"] = .string(cursor) }
+            params = .object(fields)
+        case .wholeMapFiles(let request):
+            guard await client.supportsWholeMap() else { throw RuntimeFailure("This copy of Noon can’t show the whole map.") }
+            method = "project.map.files"
+            var fields: [String: JSONValue] = ["id": .string(request.projectID)]
             if let cursor = request.cursor { fields["cursor"] = .string(cursor) }
             params = .object(fields)
         case .fileFind(let request):
@@ -184,6 +193,8 @@ struct InspectionReply: Sendable {
     var repository: Result<RepositoryStatus, any Error>? = nil
     var entityFiles: Result<ArchitectureEntityFiles, any Error>? = nil
     var found: Result<FileFindResult, any Error>? = nil
+    /// A page of code graph files (LM8a): up to 6 MiB, decoded off the main actor.
+    var wholeMapFiles: Result<WholeMapFiles, any Error>? = nil
     /// `files.highlight`'s spans (HL1), unpacked here, off the main actor.
     var highlight: Result<HighlightResult, any Error>? = nil
 
@@ -196,6 +207,7 @@ struct InspectionReply: Sendable {
             var repository: Result<RepositoryStatus, any Error>?
             var entityFiles: Result<ArchitectureEntityFiles, any Error>?, found: Result<FileFindResult, any Error>?
             var highlight: Result<HighlightResult, any Error>?
+            var wholeMapFiles: Result<WholeMapFiles, any Error>?
             switch key {
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
             case .diff:
@@ -211,11 +223,12 @@ struct InspectionReply: Sendable {
             // 200 files, or 20 matches (WB3).
             case .entityFiles: entityFiles = Result { try json.decode(ArchitectureEntityFiles.self) }
             case .fileFind: found = Result { try json.decode(FileFindResult.self) }
+            case .wholeMapFiles: wholeMapFiles = Result { try WholeMapFiles(json) }
             default: break
             }
             return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
                                    fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found,
-                                   highlight: highlight)
+                                   wholeMapFiles: wholeMapFiles, highlight: highlight)
         }.value
     }
 }

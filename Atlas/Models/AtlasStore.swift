@@ -137,6 +137,7 @@ final class AtlasStore: ObservableObject {
     private var mapObservation: AnyCancellable?
     private var architectureObservation: AnyCancellable?
     private var folderFilesObservation: AnyCancellable?
+    private var wholeMapObservation: AnyCancellable?
     /// Projects mapped automatically this session because they had no map yet.
     private var autoMapped: Set<String> = []
     lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true,
@@ -266,6 +267,22 @@ final class AtlasStore: ObservableObject {
             }
         }
         architectureMap.onFolderFilesWant = { [weak self] in self?.inspections.scheduleLookups() }
+        // The whole map's files (LM8a): the map asks, the coordinator reads.
+        inspections.wholeMapFileRequests = { [weak self] in self?.architectureMap.wholeFileRequests ?? [] }
+        inspections.onWholeMapFiles = { [weak self] request, result in
+            switch result {
+            case .success(let page): self?.architectureMap.applyWholeFiles(page, for: request)
+            case .failure(let error):
+                let failure = error as? RuntimeFailure
+                self?.architectureMap.failWholeFiles(code: failure?.code, detail: failure?.message ?? error.localizedDescription,
+                                                     for: request)
+            }
+        }
+        inspections.onCodeGraph = { [weak self] statuses in self?.architectureMap.adoptCodeGraph(statuses) }
+        architectureMap.onWholeFilesWant = { [weak self] in self?.inspections.scheduleLookups() }
+        wholeMapObservation = inspections.$wholeMapAvailable.removeDuplicates().sink { [weak self] available in
+            self?.architectureMap.setWholeMapAvailable(available)
+        }
         folderFilesObservation = inspections.$entityFilesAvailable.removeDuplicates().sink { [weak self] available in
             self?.architectureMap.setFolderFilesAvailable(available)
         }

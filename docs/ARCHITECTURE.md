@@ -402,8 +402,15 @@ same content dumps the same whatever the order of writes.
     pending.
   - A group's own and "+N more" frames claim no entity, so agents stand on
     the group.
-- Counts come from the publication's folders until the tiles (LM8) bring
-  the code graph's files.
+- Counts (LM8a) are the code graph's, once its files are read.
+  - While a whole map is shown, the controller reads `project.map.files`
+    page by page into a `WholeMapFileSet` and sizes the scene by its
+    per-owner counts.
+  - It reads again after each finished code graph build (activity's
+    `codegraph`). A build in progress keeps the last set.
+  - A base that moves under the pages starts the read over, three times
+    at most.
+  - With no code graph, the publication's folder counts are used.
 
 The **indexer child** (`atlas-runtime index --data-dir D`, LM2) writes it:
 one per runtime, started on the first base the runtime wants, at background

@@ -82,15 +82,15 @@ private actor FixtureLoader: InspectionLoading {
         case .architecture: .null
         case .evidence: .null
         case .integration(let id): preflight(id)
-        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight: .null
+        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles: .null
         }
     }
 }
 
 private let activityStream = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 private func activityPage(_ seq: Int, requested: String?, dropped: Int = 0, gap: Bool = false,
-                          reset: Bool = false, stream: String = activityStream) throws -> ActivityPage {
-    try JSONValue.object(["schema_version": .number(1), "stream_id": .string(stream),
+                          reset: Bool = false, stream: String = activityStream, codegraph: JSONValue = .null) throws -> ActivityPage {
+    try JSONValue.object(["schema_version": .number(1), "stream_id": .string(stream), "codegraph": codegraph,
         "requested_cursor": requested.map(JSONValue.string) ?? .null, "next_cursor": .string("\(stream):\(seq)"),
         "high_watermark": .number(Double(seq)), "dropped_through": .number(Double(dropped)),
         "gap": .bool(gap), "reset": .bool(reset), "has_more": .bool(false),
@@ -709,7 +709,10 @@ private actor FixtureActivityLoader: ActivityLoading {
         coordinator.update(projectIDs: ["a"], sessions: sessions)
         try await settle(coordinator)
         let selection = workspace.state.selection
-        await feed.configure(try activityPage(1, requested: nil), hold: true)
+        var codeGraphs: [[String: CodeGraphStatus]?] = []
+        coordinator.onCodeGraph = { codeGraphs.append($0) }
+        await feed.configure(try activityPage(1, requested: nil, codegraph: .object(["a": .object([
+            "state": .string("complete"), "generation": .number(4), "files_done": .number(9), "files_total": .number(9)])])), hold: true)
         let pending = Task { await coordinator.pollActivity() }
         while await feed.calls() < 1 { await Task.yield() }
         for _ in 0..<100 { await coordinator.pollActivity() }
@@ -720,7 +723,10 @@ private actor FixtureActivityLoader: ActivityLoading {
                   "complete exact membership did not attribute observed file")
         try check(workspace.state.selection == selection && workspace.sessions.first?.state == .running,
                   "activity publication changed topology or lifecycle")
-        print("PASS activity feed one in-flight request, exact file attribution and stable topology")
+        try check(codeGraphs == [["a": CodeGraphStatus(state: "complete", generation: 4, filesDone: 9, filesTotal: 9)]],
+                  "the page's code graph statuses reached the map (LM8a): \(codeGraphs)")
+        coordinator.onCodeGraph = nil
+        print("PASS activity feed one in-flight request, exact file attribution and stable topology; code graph statuses passed on")
 
         let newKey = InspectionKey.files(GraphPageKey(projectID: "a", revision: "r2", areaID: "new", cursor: nil))
         let oldKey = GraphPageKey(projectID: "a", revision: "r2", areaID: "old", cursor: nil)

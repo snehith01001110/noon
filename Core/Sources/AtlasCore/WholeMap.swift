@@ -25,6 +25,8 @@ public struct WholeMapFiles: Sendable, Equatable {
     /// `none` when the project has no code graph yet; otherwise the base's
     /// status (`building`, `complete`, `partial`, `stale`).
     public let status: String
+    /// The publication whose owners the files carry (nil from a reply without it).
+    public let publicationID: String?
     public let generation: Int
     public let revision: Int
     public let filesTotal: Int
@@ -51,6 +53,7 @@ public struct WholeMapFiles: Sendable, Equatable {
         let invalid = ArchitectureError(.invalidValue, "invalid code graph files")
         guard case .string(let status) = value["status"] else { throw invalid }
         self.status = status
+        if case .string(let id) = value["publication_id"] { publicationID = id } else { publicationID = nil }
         if status == "none" {
             (generation, revision, filesTotal, first) = (0, 0, 0, 0)
             (owners, folders, languages, runs, files, nextCursor) = ([], [], [], [], [], nil)
@@ -85,6 +88,116 @@ public struct WholeMapFiles: Sendable, Equatable {
 
     /// A file's path in this page (its folder, a `/`, its name).
     public func path(of file: File) -> String {
+        let folder = folders[file.folder]
+        return folder.isEmpty ? file.name : "\(folder)/\(file.name)"
+    }
+}
+
+/// LM8a: one page of a project's code graph files the whole map asks for. A new
+/// read (`attempt`) is a new request, so a stale reply is told apart.
+public struct WholeMapFilesRequest: Hashable, Sendable {
+    public let projectID: String
+    public let cursor: String?
+    public let attempt: Int
+    public init(projectID: String, cursor: String?, attempt: Int) {
+        self.projectID = projectID; self.cursor = cursor; self.attempt = attempt
+    }
+}
+
+/// LM8a: a project's code graph files read page by page into one set, in the
+/// pages' order (owner, folder, name): a file's position is its index. Each
+/// page's tables are merged into one, and a run split across pages is one run.
+public struct WholeMapFileSet: Sendable, Equatable {
+    public struct Run: Sendable, Equatable {
+        /// The owning entity, or nil for files without an owner.
+        public let owner: String?
+        public let first: Int
+        public let count: Int
+    }
+
+    public let status: String
+    public let publicationID: String?
+    public let generation: Int
+    public let revision: Int
+    public let filesTotal: Int
+    public private(set) var folders: [String] = []
+    public private(set) var languages: [String] = []
+    /// Files with `folder` and `language` indexing this set's tables.
+    public private(set) var files: [WholeMapFiles.File] = []
+    public private(set) var runs: [Run] = []
+    public private(set) var nextCursor: String?
+    private var folderIndex: [String: Int] = [:]
+    private var languageIndex: [String: Int] = [:]
+
+    /// From a first page (`first` 0); nil for any other, or for no code graph.
+    public init?(_ page: WholeMapFiles) {
+        guard page.status != "none", page.first == 0 else { return nil }
+        status = page.status
+        publicationID = page.publicationID
+        generation = page.generation
+        revision = page.revision
+        filesTotal = page.filesTotal
+        nextCursor = page.nextCursor
+        guard absorb(page) else { return nil }
+    }
+
+    /// Every file is in.
+    public var complete: Bool { nextCursor == nil && files.count == filesTotal }
+
+    /// Adds the next page: false (and nothing changes) unless it continues this
+    /// set at the same revision.
+    public mutating func append(_ page: WholeMapFiles) -> Bool {
+        guard nextCursor != nil, page.status != "none", page.revision == revision, page.generation == generation,
+              page.first == files.count else { return false }
+        var next = self
+        guard next.absorb(page) else { return false }
+        next.nextCursor = page.nextCursor
+        self = next
+        return true
+    }
+
+    private mutating func absorb(_ page: WholeMapFiles) -> Bool {
+        guard files.count + page.files.count <= filesTotal else { return false }
+        let folderMap = page.folders.map { folder -> Int in
+            if let known = folderIndex[folder] { return known }
+            folders.append(folder); folderIndex[folder] = folders.count - 1
+            return folders.count - 1
+        }
+        let languageMap = page.languages.map { language -> Int in
+            if let known = languageIndex[language] { return known }
+            languages.append(language); languageIndex[language] = languages.count - 1
+            return languages.count - 1
+        }
+        let base = files.count
+        files.reserveCapacity(base + page.files.count)
+        for file in page.files {
+            files.append(WholeMapFiles.File(folder: folderMap[file.folder], name: file.name,
+                                            language: file.language.map { languageMap[$0] }, size: file.size, lines: file.lines))
+        }
+        var at = base
+        for run in page.runs {
+            guard run.first == at else { return false }
+            let owner = run.owner.map { page.owners[$0] }
+            if let last = runs.last, last.owner == owner, last.first + last.count == at {
+                runs[runs.count - 1] = Run(owner: owner, first: last.first, count: last.count + run.count)
+            } else if run.count > 0 {
+                runs.append(Run(owner: owner, first: at, count: run.count))
+            }
+            at += run.count
+        }
+        return at == files.count
+    }
+
+    /// Files each owner holds (files without an owner aren't counted).
+    public var counts: [String: Int] {
+        var out: [String: Int] = [:]
+        for run in runs { if let owner = run.owner { out[owner, default: 0] += run.count } }
+        return out
+    }
+
+    /// A file's path (its folder, a `/`, its name).
+    public func path(of index: Int) -> String {
+        let file = files[index]
         let folder = folders[file.folder]
         return folder.isEmpty ? file.name : "\(folder)/\(file.name)"
     }

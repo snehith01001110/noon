@@ -722,7 +722,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Changing the lens keeps the whole map, and the button returns to the
     systems map.
   - The map looks about as wide as tall, not a tall column.
-  - No connections are drawn yet, and no files: tiles come with LM8.
+  - Once the project is indexed, frames are sized by every file it has,
+    packages and services included, not only its folders (LM8a).
+  - After a commit or a change that remaps the project, the sizes follow
+    within seconds of the new map.
+  - No connections are drawn yet, and no files: tiles come with LM8b.
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

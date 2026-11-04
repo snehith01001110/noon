@@ -126,6 +126,7 @@ struct ArchitectureMapFixtures {
         try check(map.request("p-fastapi")?.focus == backend.entityID, "an unchanged publication keeps navigation")
         try await fileCards(map, atlas: atlas, fixtures: fixtures)
         try await wholeMap(map, fastapi: fastapi, atlas: atlas)
+        try await wholeFiles(map)
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
                   && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
@@ -360,6 +361,143 @@ struct ArchitectureMapFixtures {
         try check(try requireScene(map, "p-atlas").scene.frames.isEmpty && map.navigation["p-atlas"]?.level == .standard,
                   "back to the systems map")
         print("PASS LM7b whole map: packed with frames, one node per entity, an outline, Open drills by frame without relayout, Back pops frames, a new map drops lost frames, a lens keeps it, the toggle returns")
+    }
+
+    /// A page of code graph files: `runs` are (owner index or -1, count), files named in order.
+    static func wholePage(status: String = "complete", generation: Int = 1, revision: Int = 5, total: Int, first: Int,
+                          owners: [String], runs: [(Int, Int)], next: String?) throws -> WholeMapFiles {
+        var at = first
+        var runRows: [JSONValue] = []
+        for (owner, count) in runs {
+            runRows.append(.array([.number(Double(owner)), .number(Double(at)), .number(Double(count))])); at += count
+        }
+        let files: [JSONValue] = (first..<at).map { .array([.number(0), .string("f\($0).swift"), .number(-1), .number(1), .number(-1)]) }
+        return try WholeMapFiles(.object([
+            "status": .string(status), "generation": .number(Double(generation)), "revision": .number(Double(revision)),
+            "files_total": .number(Double(total)), "first": .number(Double(first)), "owners": .array(owners.map(JSONValue.string)),
+            "folders": .array([.string("src")]), "languages": .array([]), "runs": .array(runRows), "files": .array(files),
+            "next_cursor": next.map(JSONValue.string) ?? .null]))
+    }
+
+    /// LM8a: the whole map reads the code graph's files page by page and is sized by them.
+    @MainActor static func wholeFiles(_ map: ArchitectureMapController) async throws {
+        let id = "p-atlas"
+        var wants = 0
+        map.onWholeFilesWant = { wants += 1 }
+        map.setLevel(projectID: id, .standard)
+        await map.settle()
+        map.setWholeMapAvailable(true)
+        try check(map.wholeFileRequests.isEmpty, "nothing is read for the systems map")
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        let first = WholeMapFilesRequest(projectID: id, cursor: nil, attempt: 1)
+        try check(map.wholeFileRequests == [first] && wants == 1, "the whole map asks for its first page")
+        let scene = try requireScene(map, id).scene
+        let entities = scene.frames.filter { $0.role == .entity }.prefix(2).map(\.entityID)
+        try check(entities.count == 2, "two frames of child entities")
+        // Two pages: a run split across them, then the set sizes the frames.
+        map.applyWholeFiles(try wholePage(total: 5, first: 0, owners: [entities[0]], runs: [(0, 3)], next: "5:3"), for: first)
+        let second = WholeMapFilesRequest(projectID: id, cursor: "5:3", attempt: 1)
+        try check(map.wholeFileRequests == [second] && wants == 2, "the next page is asked for")
+        let before = map.relayouts[id] ?? 0
+        map.applyWholeFiles(try wholePage(total: 5, first: 3, owners: [entities[0], entities[1]], runs: [(0, 1), (1, 1)], next: nil),
+                            for: second)
+        await map.settle()
+        try check(map.wholeFileRequests.isEmpty && map.wholeFiles[id]?.shown?.counts == [entities[0]: 4, entities[1]: 1],
+                  "a complete set is shown")
+        let sized = try requireScene(map, id).scene.frames
+        try check((map.relayouts[id] ?? 0) == before + 1
+                  && sized.first { $0.entityID == entities[0] && $0.role == .entity }?.files == 4
+                  && sized.first { $0.entityID == entities[1] && $0.role == .entity }?.files == 1,
+                  "the whole map is sized by the code graph's files")
+        // A late or repeated reply is dropped.
+        map.applyWholeFiles(try wholePage(total: 5, first: 3, owners: [entities[0]], runs: [(0, 2)], next: nil), for: second)
+        try check(map.wholeFiles[id]?.shown?.counts[entities[0]] == 4, "a reply nobody waits for is dropped")
+
+        // A build in progress keeps the set; a finished one reads again.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "building", generation: 2)])
+        try check(map.wholeFileRequests.isEmpty, "nothing is read while the code graph builds")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 2)])
+        let again = WholeMapFilesRequest(projectID: id, cursor: nil, attempt: 2)
+        try check(map.wholeFileRequests == [again], "a finished build reads the files again")
+        map.applyWholeFiles(try wholePage(status: "building", total: 1, first: 0, owners: [entities[1]], runs: [(0, 1)], next: nil),
+                            for: again)
+        try check(map.wholeFileRequests.isEmpty && map.wholeFiles[id]?.shown?.counts[entities[0]] == 4,
+                  "a base caught building keeps the last set")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 2)])
+        try check(map.wholeFileRequests.isEmpty, "the same status reads nothing more")
+        // The same set read again lays nothing out.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 3)])
+        let third = WholeMapFilesRequest(projectID: id, cursor: nil, attempt: 3)
+        let layoutsNow = map.relayouts[id] ?? 0
+        map.applyWholeFiles(try wholePage(total: 5, first: 0, owners: [entities[0]], runs: [(0, 3)], next: "5:3"), for: third)
+        map.applyWholeFiles(try wholePage(total: 5, first: 3, owners: [entities[0], entities[1]], runs: [(0, 1), (1, 1)], next: nil),
+                            for: WholeMapFilesRequest(projectID: id, cursor: "5:3", attempt: 3))
+        await map.settle()
+        try check((map.relayouts[id] ?? 0) == layoutsNow, "an unchanged set lays nothing out")
+
+        // The base moved under the pages: start over, three times at most.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 4)])
+        for attempt in 4...6 {
+            let request = WholeMapFilesRequest(projectID: id, cursor: nil, attempt: attempt)
+            try check(map.wholeFileRequests == [request], "attempt \(attempt) asks for the first page")
+            map.applyWholeFiles(try wholePage(revision: 6, total: 5, first: 0, owners: [entities[0]], runs: [(0, 3)], next: "6:3"),
+                                for: request)
+            map.failWholeFiles(code: "invalid_cursor", detail: "moved", for: WholeMapFilesRequest(projectID: id, cursor: "6:3", attempt: attempt))
+        }
+        let request = WholeMapFilesRequest(projectID: id, cursor: nil, attempt: 7)
+        try check(map.wholeFileRequests == [request], "a third restart")
+        map.applyWholeFiles(try wholePage(revision: 6, total: 5, first: 0, owners: [entities[0]], runs: [(0, 3)], next: "6:3"), for: request)
+        map.failWholeFiles(code: "invalid_cursor", detail: "moved", for: WholeMapFilesRequest(projectID: id, cursor: "6:3", attempt: 7))
+        try check(map.wholeFileRequests.isEmpty && map.wholeFiles[id]?.failure != nil && map.wholeFiles[id]?.shown != nil,
+                  "after three restarts the read fails and the last set stays")
+
+        // Statuses missing for a while (the activity feed failing) read nothing again.
+        let failedStatus = map.codeGraph
+        map.adoptCodeGraph(nil)
+        try check(map.wholeFileRequests.isEmpty, "no statuses: the set read stays")
+        map.adoptCodeGraph(failedStatus)
+        try check(map.wholeFileRequests.isEmpty, "the same status back: nothing read")
+        // A build finishing while a read runs is read right after it.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 6)])
+        let running = try unwrap(map.wholeFileRequests.first, "a read for generation 6")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 7)])
+        try check(map.wholeFileRequests == [running], "one read at a time")
+        map.applyWholeFiles(try wholePage(total: 5, first: 0, owners: [entities[0]], runs: [(0, 3)], next: "5:3"), for: running)
+        let runningNext = WholeMapFilesRequest(projectID: id, cursor: "5:3", attempt: running.attempt)
+        map.applyWholeFiles(try wholePage(total: 5, first: 3, owners: [entities[0], entities[1]], runs: [(0, 1), (1, 1)], next: nil),
+                            for: runningNext)
+        try check(map.wholeFileRequests == [WholeMapFilesRequest(projectID: id, cursor: nil, attempt: running.attempt + 1)],
+                  "the build that finished meanwhile is read next")
+        // Leaving mid-read stops it; coming back reads again.
+        map.setLevel(projectID: id, .standard)
+        await map.settle()
+        try check(map.wholeFileRequests.isEmpty, "leaving stops the read")
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        let resumed = try unwrap(map.wholeFileRequests.first, "coming back reads again")
+        map.applyWholeFiles(try wholePage(total: 5, first: 0, owners: [entities[0]], runs: [(0, 3)], next: "5:3"), for: resumed)
+        map.applyWholeFiles(try wholePage(total: 5, first: 3, owners: [entities[0], entities[1]], runs: [(0, 1), (1, 1)], next: nil),
+                            for: WholeMapFilesRequest(projectID: id, cursor: "5:3", attempt: resumed.attempt))
+        await map.settle()
+        try check(map.wholeFileRequests.isEmpty, "read once more, then done")
+        // Leaving the whole map keeps the set; coming back with the same status reads nothing.
+        map.setLevel(projectID: id, .standard)
+        await map.settle()
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        let back = try requireScene(map, id).scene.frames.first { $0.entityID == entities[0] && $0.role == .entity }?.files
+        try check(map.wholeFileRequests.isEmpty && back == 4, "coming back shows the last set without a read")
+        // No code graph: the publication's counts again.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 5)])
+        let fifth = try unwrap(map.wholeFileRequests.first, "a read after a new build")
+        map.applyWholeFiles(try WholeMapFiles(.object(["status": .string("none")])), for: fifth)
+        await map.settle()
+        let unsized = try requireScene(map, id).scene.frames.first { $0.entityID == entities[0] && $0.role == .entity }?.files
+        try check(map.wholeFiles[id]?.shown == nil && unsized != 4, "no code graph: sized by the publication again")
+        map.retain(projectIDs: ["p-fastapi"])
+        try check(map.wholeFiles[id] == nil, "a removed project's files go")
+        print("PASS LM8a whole-map files: read page by page while shown, sized by them, again after a finished build, kept while building, restarted when the base moves, dropped with the project")
     }
 
     @MainActor static func requireScene(_ map: ArchitectureMapController, _ project: String) throws -> ArchitectureLaidOutScene {

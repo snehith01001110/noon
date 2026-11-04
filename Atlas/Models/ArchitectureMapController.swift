@@ -19,6 +19,22 @@ struct ArchitectureMapBlock: Equatable {
     }
 }
 
+/// LM8a: a project's code graph files for the whole map: the last complete set
+/// (what the map is sized by), a read in progress, and what it was read for.
+struct WholeMapFilesListing: Equatable {
+    var shown: WholeMapFileSet?
+    var reading: WholeMapFileSet?
+    var requested: WholeMapFilesRequest?
+    var attempt = 0
+    /// The code graph status the last read started under: a new finished one reads again.
+    var readFor: CodeGraphStatus?
+    /// A read started since `readFor` changed; at most one per status.
+    var read = false
+    /// Reads started over because the base moved under their pages.
+    var restarts = 0
+    var failure: String?
+}
+
 /// One outline row: an entity (with its children and connections), or a connection.
 struct ArchitectureOutlineRow: Identifiable, Hashable, Sendable {
     let id: String
@@ -81,6 +97,12 @@ final class ArchitectureMapController: ObservableObject {
     @Published private(set) var folderFilesAvailable = false
     /// A folder's listing wants a page (`folderFileRequests`); the coordinator sends it.
     var onFolderFilesWant: (() -> Void)?
+    /// LM8a: the whole map's files per project, the runtime's support for them
+    /// (`whole_map_v1`), the code graph statuses, and the hook that sends a page.
+    @Published private(set) var wholeFiles: [String: WholeMapFilesListing] = [:]
+    @Published private(set) var wholeMapAvailable = false
+    private(set) var codeGraph: [String: CodeGraphStatus]?
+    var onWholeFilesWant: (() -> Void)?
     private var publicationIDs: [String: String] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
     private var tokens: [String: Int] = [:]
@@ -156,7 +178,7 @@ final class ArchitectureMapController: ObservableObject {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
-            fileGrids[id] = nil; folderFiles[id] = nil
+            fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
@@ -248,6 +270,7 @@ final class ArchitectureMapController: ObservableObject {
         change(&path)
         guard path != before else { return }
         navigation[projectID] = path
+        if path.level != before.level { updateWholeFiles(projectID) }
         // A frame step is a camera move on the same scene (LM7b).
         if path.current != before.current { relayout(projectID) } else if path.frames != before.frames { stepFrame(projectID) }
     }
@@ -256,6 +279,8 @@ final class ArchitectureMapController: ObservableObject {
     /// request per project is applied.
     private func relayout(_ projectID: String) {
         guard let projection = projections[projectID], let request = navigation[projectID]?.current else { return }
+        // LM8a: the whole map is sized by the code graph's files once a set is in.
+        let fileCounts = request.level == .whole ? wholeFiles[projectID]?.shown?.counts : nil
         tasks[projectID]?.cancel()
         relayouts[projectID, default: 0] += 1
         let token = (tokens[projectID] ?? 0) &+ 1
@@ -264,7 +289,7 @@ final class ArchitectureMapController: ObservableObject {
         tasks[projectID] = Task { [weak self] in
             let (result, rows, targets, counts) = await Task.detached(priority: .userInitiated) {
                 () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String], ArchitectureConnectionCounts) in
-                let scene = projection.scene(request)
+                let scene = request.level == .whole ? projection.scene(request, fileCounts: fileCounts) : projection.scene(request)
                 // LM7b: the whole map packs in under a millisecond: no helper, no cache.
                 if request.level == .whole {
                     let counts = projection.connectionCounts(request, scene: scene)
@@ -431,6 +456,131 @@ final class ArchitectureMapController: ObservableObject {
         guard folderFilesAvailable != available else { return }
         folderFilesAvailable = available
         for id in laidOut.keys { updateFolderFiles(id) }
+    }
+
+    // MARK: The whole map's files (LM8a)
+
+    /// The pages the whole map wants, for the coordinator to send.
+    var wholeFileRequests: [WholeMapFilesRequest] { wholeFiles.keys.sorted().compactMap { wholeFiles[$0]?.requested } }
+
+    /// The runtime's support arrived (or went): a whole map shown reads its files.
+    func setWholeMapAvailable(_ available: Bool) {
+        guard wholeMapAvailable != available else { return }
+        wholeMapAvailable = available
+        for id in navigation.keys.sorted() { updateWholeFiles(id) }
+    }
+
+    /// Each activity page's code graph statuses (nil: none came, or the page failed).
+    func adoptCodeGraph(_ statuses: [String: CodeGraphStatus]?) {
+        guard codeGraph != statuses else { return }
+        codeGraph = statuses
+        for id in navigation.keys.sorted() { updateWholeFiles(id) }
+    }
+
+    /// Reads a project's files while its whole map is shown: once, then again
+    /// after each finished build of its code graph. While a build runs (or is
+    /// queued or paused), the last set stays and nothing is read; with no status
+    /// at all (an older page, a failed one) the files are read once.
+    private func updateWholeFiles(_ projectID: String) {
+        var listing = wholeFiles[projectID] ?? WholeMapFilesListing()
+        defer { store(listing, projectID) }
+        guard wholeMapAvailable, projections[projectID] != nil, navigation[projectID]?.level == .whole else {
+            // Not shown: a read in progress stops, and is made again on coming back;
+            // the last complete set is kept.
+            if listing.requested != nil {
+                listing.requested = nil; listing.reading = nil; listing.readFor = nil; listing.read = false
+            }
+            return
+        }
+        guard listing.requested == nil else { return }
+        let status = codeGraph?[projectID]
+        if let status {
+            // Once per status; a build in progress (or queued, or paused) keeps the set.
+            guard status != listing.readFor || !listing.read, status.finished || status.state == "failed" else { return }
+            listing.failure = nil; listing.restarts = 0
+        } else {
+            // No status (an older page, or the activity feed failing): read once, and
+            // a set already read stays until a status says the base changed.
+            guard !listing.read else { return }
+        }
+        listing.readFor = status
+        listing.read = true
+        start(&listing, projectID)
+    }
+
+    private func start(_ listing: inout WholeMapFilesListing, _ projectID: String) {
+        listing.attempt += 1
+        listing.reading = nil
+        listing.requested = WholeMapFilesRequest(projectID: projectID, cursor: nil, attempt: listing.attempt)
+    }
+
+    /// Keeps a listing, then lets the coordinator send a page it now asks for.
+    private func store(_ listing: WholeMapFilesListing, _ projectID: String) {
+        let asked = wholeFiles[projectID]?.requested
+        if wholeFiles[projectID] != listing { wholeFiles[projectID] = listing }
+        if let wanted = listing.requested, wanted != asked { onWholeFilesWant?() }
+    }
+
+    /// A page's reply: the next page is asked for until the set is complete, which
+    /// then sizes the whole map. A reply nobody waits for is dropped; a base still
+    /// building keeps the last set (its status will finish and read again).
+    func applyWholeFiles(_ page: WholeMapFiles, for request: WholeMapFilesRequest) {
+        guard var listing = wholeFiles[request.projectID], listing.requested == request else { return }
+        var resize = false
+        // Stored first: the relayout sizes the map from the stored set.
+        defer {
+            store(listing, request.projectID)
+            if resize, navigation[request.projectID]?.level == .whole { relayout(request.projectID) }
+            // A build that finished while this read ran is read next.
+            if listing.requested == nil { updateWholeFiles(request.projectID) }
+        }
+        listing.requested = nil
+        if page.status == "none" {
+            resize = listing.shown != nil
+            listing.shown = nil; listing.reading = nil
+            return
+        }
+        guard page.status != "building" else { listing.reading = nil; return }
+        if request.cursor == nil {
+            listing.reading = WholeMapFileSet(page)
+        } else if var reading = listing.reading, reading.append(page) {
+            listing.reading = reading
+        } else {
+            listing.reading = nil
+        }
+        guard let reading = listing.reading else {
+            // A page that doesn't continue the set: the base moved; read it again.
+            restart(&listing, request.projectID)
+            return
+        }
+        if reading.complete {
+            resize = listing.shown != reading
+            listing.shown = reading; listing.reading = nil; listing.restarts = 0
+        } else if let cursor = reading.nextCursor {
+            listing.requested = WholeMapFilesRequest(projectID: request.projectID, cursor: cursor, attempt: request.attempt)
+        }
+    }
+
+    func failWholeFiles(code: String?, detail: String, for request: WholeMapFilesRequest) {
+        guard var listing = wholeFiles[request.projectID], listing.requested == request else { return }
+        defer {
+            store(listing, request.projectID)
+            if listing.requested == nil { updateWholeFiles(request.projectID) }
+        }
+        listing.requested = nil
+        listing.reading = nil
+        // A cursor the base moved past: start over (a few times a status at most).
+        if code == "invalid_cursor" || code == "stale_publication" { restart(&listing, request.projectID); return }
+        listing.failure = detail
+    }
+
+    private func restart(_ listing: inout WholeMapFilesListing, _ projectID: String) {
+        guard listing.restarts < 3 else {
+            listing.failure = "The project’s files kept changing while they were read."
+            return
+        }
+        listing.restarts += 1
+        start(&listing, projectID)
     }
 
     /// What a world point falls on among file cards.
