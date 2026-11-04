@@ -33,6 +33,15 @@ pub enum Outcome {
         pending: String,
         publication: Arc<Publication>,
     },
+    /// The structure tier verified and the repository was unchanged, then the full
+    /// tier failed (SF1): the worker stopped after the structure line, or its full
+    /// line or file didn't verify. The structure tier is kept; the run fails.
+    FullFailed {
+        pending: String,
+        publication: Arc<Publication>,
+        reason: &'static str,
+        detail: String,
+    },
     /// Verified under its staging name; the control loop promotes it if still current.
     Published {
         pending: String,
@@ -658,6 +667,29 @@ impl Jobs {
                 reason: "worker_failed",
                 detail: error.to_string(),
             },
+            // The structure tier stays published (promoted now if the early
+            // promotion didn't happen); the run fails with the full tier's reason.
+            (
+                Outcome::FullFailed {
+                    pending,
+                    publication,
+                    reason,
+                    detail,
+                },
+                Ok(dir),
+            ) => {
+                if !structure_done {
+                    let name = files::file_name(completion.generation, publication.tier);
+                    match files::promote(dir, &pending, &name) {
+                        Ok(()) => project.retain(publication),
+                        Err(error) => diag!("architecture structure tier not promoted: {error}"),
+                    }
+                }
+                Outcome::Failed { reason, detail }
+            }
+            (Outcome::FullFailed { reason, detail, .. }, Err(_)) => {
+                Outcome::Failed { reason, detail }
+            }
             (outcome, _) => outcome,
         };
         // No run of this project is current now, so any staging file is a leftover.
@@ -717,7 +749,7 @@ impl Jobs {
                 project.reason = Some(reason);
                 project.failures += 1;
             }
-            Outcome::Restored(_) | Outcome::StructureReady { .. } => {
+            Outcome::Restored(_) | Outcome::StructureReady { .. } | Outcome::FullFailed { .. } => {
                 unreachable!("handled above")
             }
         }
@@ -1063,17 +1095,30 @@ impl Run<'_> {
             Ok(false) => return Outcome::Changing,
             Err(error) => return failed("worker_failed", error),
         }
-        // The structure tier on its own (the worker stopped after it).
+        // A worker that succeeds always prints the full line, so ending after the
+        // structure line means the full tier failed (a crash, an invalid full
+        // publication, a full disk). The structure tier is kept; the run fails.
         let Some(full_line) = lines.get(1) else {
-            return Outcome::Published {
+            return Outcome::FullFailed {
                 pending: structure.output,
                 publication: structure.publication,
-                full: None,
-                cost: None,
+                reason: "worker_failed",
+                detail: format!(
+                    "the worker stopped after the structure tier: {}",
+                    String::from_utf8_lossy(&diagnostic)
+                ),
             };
         };
         let (full, cost) = match self.full(full_line, &structure) {
             Ok(full) => full,
+            Err(Outcome::Failed { reason, detail }) => {
+                return Outcome::FullFailed {
+                    pending: structure.output,
+                    publication: structure.publication,
+                    reason,
+                    detail,
+                }
+            }
             Err(outcome) => return outcome,
         };
         // The repository must still be what the worker captured.

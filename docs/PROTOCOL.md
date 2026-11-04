@@ -1329,10 +1329,11 @@ included.
     staging files are removed; a structure tier it already published stays
     (SF1), so a first map that times out while mapping connections still shows
     its folders and packages.
-  - A worker that ends after a valid structure line but before the full line
-    publishes the structure tier only; the retained full tier stays at its older
-    generation, and stays the default tier. A full line that is present but does
-    not verify fails the run, after its structure tier was published.
+  - A worker that succeeds always prints the full line. One that ends after a
+    valid structure line but before the full line, or whose full line or file
+    doesn't verify, fails the run (`worker_failed`, or the full tier's reason)
+    and keeps its structure tier; the retained full tier stays at its older
+    generation and stays the default tier.
   - A report for a generation that is no longer running is discarded, along
     with its staging files.
   - After each run the newest two generations are kept, and the newest

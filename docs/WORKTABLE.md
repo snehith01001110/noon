@@ -434,7 +434,12 @@ MCP trust-prompt spike. Done:
   previous full map), each failing on `main` with only the delay hook added;
   worker 13, protocol 8, refresh 8, determinism 4, oracles, coverage gate,
   files 15, runtime 72; Core 447 (two new); inspection coordinator and map
-  harnesses; Debug build. Review pending. Logs `build/SF1/`.
+  harnesses; Debug build. Review: one major (a worker that died after the
+  structure tier counted as a success, so a refresh showed the older full map
+  as complete with no Retry and no backoff): such a run now fails
+  (`worker_failed`, `Outcome::FullFailed`) and keeps its structure tier; the
+  reviewer's probe reports `failed` and the previous full map; Rust 450 + 1,
+  map suites, runtime 72, Debug build rerun (exit 0). Logs `build/SF1/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

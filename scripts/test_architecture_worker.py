@@ -252,8 +252,13 @@ class ArchitectureWorkerTests(unittest.TestCase):
         time.sleep(.2)
         # The complete structure tier counts; no full tier, and no staging file, remains.
         self.assertEqual(self.publications(), ['1.full.json', '1.structure.json', '2.structure.json'])
+        # SF1: a worker that succeeds always prints the full line, so stopping after
+        # the structure tier fails the run (the map says the update didn't finish,
+        # with Retry) while keeping that tier; the previous full map stays shown.
         state = self.client.call('project.architecture.read', {'id': self.project})
-        self.assertEqual((state['structure']['generation'], state['full']['generation'], state['job']['state']), (2, 1, 'idle'))
+        self.assertEqual((state['structure']['generation'], state['full']['generation'], state['job']['state'], state['job']['reason']),
+                         (2, 1, 'failed', 'worker_failed'))
+        self.assertEqual(self.default_publication(), state['full']['publication_id'])
         for _, identity in sessions:
             self.client.call('session.stop', {'id': identity})
             self.wait_state(identity, {'stopped'})
