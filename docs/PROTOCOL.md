@@ -1072,9 +1072,12 @@ return fewer items to stay under the cap. A `cursor` is opaque and bound to its
 | `project.architecture.evidence` | `id`, `publication_id`, exactly one of `relation_id`/`entity_id`, optional `cursor`, `limit` (1–30) | `{items: [{evidence, claim?, stale, excerpt?, truncated}], next_cursor?}`, in the record's proof order. |
 | `project.architecture.files` | `id`, `entity_id`, optional `publication_id`, optional `cursor`, optional `limit` (1–200, default 200) | WB0, capability `architecture_files_v1`, on the inspection lane like `evidence`. `{publication_id, entity_id, files, next_cursor?, truncated, observed_at}`: the files the entity stands for, from a fresh listing; a source group lists its `file_count`. Its reply can reach 6 MiB. See "Entity files and Go to File (WB0)". |
 
-**Default tier:** the default is `full` if its generation is at or above the
-structure tier's, and `structure` otherwise. `records`, `children` and `evidence`
-accept the `publication_id` of either retained tier.
+**Default tier:** the default is the newest `full` tier if there is one, and
+`structure` otherwise (SF1). A structure tier published before its run's full
+tier is therefore shown only while a project has no full map: a refresh keeps
+the previous full map until the new one arrives, and a run that stops after
+its structure tier leaves the previous full map shown. `records`, `children`
+and `evidence` accept the `publication_id` of either retained tier.
 
 **Method errors:** `no_publication`, `stale_publication`, `invalid_cursor`,
 `unknown_entity`, `unknown_relation`, `unknown_context`. Each is the reply's
@@ -1120,9 +1123,11 @@ accept the `publication_id` of either retained tier.
     publications. A re-add continues numbering and shows the last map at once.
   - **Statuses.** Changes decide only when to look; an unchanged repository
     publishes the same `publication_id`.
-    - `activity.read` replies carry `{generation, state}` for every project
-      refreshed in this runtime and not removed.
-    - The app reads a map only when that changes.
+    - `activity.read` replies carry `{generation, state, tier_running?}` for
+      every project refreshed in this runtime and not removed; `tier_running`
+      is present while a run is active (SF1).
+    - The app reads a map only when that changes, so a structure tier
+      published mid-run is read when `tier_running` turns `full`.
     - Without that field, from an older runtime or after a failed activity
       read, the app polls as before.
 - **Extraction cache:** adapters (SM06+) use a per-project cache under
@@ -1137,6 +1142,8 @@ accept the `publication_id` of either retained tier.
 
 **Job:** `{generation, state, tier_running?, reason?}`.
 - `state` is one of `idle`, `queued`, `running`, `retrying`, `failed`.
+- `tier_running`, present while a run is active, is `structure` until the run's
+  structure tier is published, then `full` while its full tier is mapped (SF1).
 - `reason` is one of `repository_changing`, `timeout`, `worker_failed`,
   `invalid_output`, `superseded`, `budget_exceeded`, `too_many_files` (SM17:
   the repository lists more files than the profile admits; not retried).
@@ -1298,7 +1305,9 @@ included.
   (SM27: the slowest measured run, 250,000 files read in full, takes about
   50 s).
   Shutdown kills every worker.
-- **Verification:** a reader thread verifies the output off the control loop:
+- **Verification:** a reader thread verifies the output off the control loop,
+  reading the status lines as the worker prints them (SF1; stderr is drained on
+  a thread of its own):
   - one well-formed structure status line, optionally followed by one full-tier
     line from the same capture (same HEAD and index digest, the full staging name,
     the same `input_fingerprint`);
@@ -1306,21 +1315,29 @@ included.
   - the checksum;
   - full validation;
   - a matching `generation` and `project_id`;
-  - HEAD and the index digest still equal to the status line.
+  - HEAD and the index digest still equal to the status line: checked when the
+    structure line arrives and again after the full line.
 
-  Workers never take an inspection-lane permit.
+  When the structure line verifies and the repository is unchanged, the
+  structure tier is published at once, while the worker goes on to the full
+  tier (`tier_running` turns `full`). Workers never take an inspection-lane
+  permit.
 - **Retries and generations:**
   - Every run, including a retry, takes a new generation.
   - `repository_changing` is retried up to 3 attempts, 250 ms apart.
-  - A crash, a malformed status, an invalid file or a timeout fails the run. Any
-    file of that generation is removed.
+  - A crash, a malformed status, an invalid file or a timeout fails the run. Its
+    staging files are removed; a structure tier it already published stays
+    (SF1), so a first map that times out while mapping connections still shows
+    its folders and packages.
   - A worker that ends after a valid structure line but before the full line
     publishes the structure tier only; the retained full tier stays at its older
-    generation, so `read`'s default tier is then `structure`. A full line that
-    is present but does not verify fails the whole run.
+    generation, and stays the default tier. A full line that is present but does
+    not verify fails the run, after its structure tier was published.
   - A report for a generation that is no longer running is discarded, along
-    with its files.
-  - The newest two generations are kept.
+    with its staging files.
+  - After each run the newest two generations are kept, and the newest
+    generation with a full tier, so runs that stop after the structure tier
+    never push the last full map out.
   - Staging files that are not the current run's are removed: on a project's
     first refresh after start, and after each completion.
 - **`project.architecture.refresh`** (`{id}` → `{generation, job}`) starts a

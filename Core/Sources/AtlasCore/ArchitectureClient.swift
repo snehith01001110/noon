@@ -119,13 +119,11 @@ public struct ArchitectureRead: Sendable, Equatable {
     public let settings: ArchitectureSettings?
     public let lastRun: ArchitectureRunCost?
 
-    /// The contract's default tier: `full` if its generation is at least the
-    /// structure tier's, otherwise `structure`.
-    public var preferred: ArchitectureHeader? {
-        guard let full else { return structure }
-        guard let structure else { return full }
-        return full.generation >= structure.generation ? full : structure
-    }
+    /// The contract's default tier: the newest full tier if there is one, else
+    /// the structure tier. A structure tier published before its run's full tier
+    /// (SF1) is shown only while no full map exists, so a refresh never trades a
+    /// map with connections for one without.
+    public var preferred: ArchitectureHeader? { full ?? structure }
 
     public init(_ value: JSONValue) throws {
         job = try ArchitectureJob(value["job"])

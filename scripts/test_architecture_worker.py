@@ -258,6 +258,75 @@ class ArchitectureWorkerTests(unittest.TestCase):
             self.client.call('session.stop', {'id': identity})
             self.wait_state(identity, {'stopped'})
 
+    def status(self):
+        return self.client.call('activity.read', {'limit': 1})['architecture'].get(self.project)
+
+    def default_publication(self):
+        # The default tier answers a files request without a publication.
+        reply = self.client.call('project.architecture.files', {'id': self.project, 'entity_id': 'structure:cmVwb3NpdG9yeQ'})
+        return reply['publication_id']
+
+    @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
+    def test_the_structure_tier_is_published_before_the_full_tier(self):
+        # SF1: the first map's folders and packages appear while connections are mapped.
+        self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': 'slow-full', 'ATLAS_ARCHITECTURE_FULL_DELAY_MS': '4000'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_for(lambda: '1.structure.json' in self.publications(), message='structure tier 1')
+        self.assertTrue(self.workers(), 'the run goes on to the full tier')
+        self.assertNotIn('1.full.json', self.publications())
+        state = self.client.call('project.architecture.read', {'id': self.project})
+        self.assertEqual((state['structure']['generation'], state.get('full'), state['job']['state'], state['job']['tier_running']),
+                         (1, None, 'running', 'full'))
+        self.assertEqual(self.status(), {'generation': 1, 'state': 'running', 'tier_running': 'full'})
+        self.assertEqual(self.default_publication(), state['structure']['publication_id'], 'with no full map, the structure tier is shown')
+        self.wait_for(lambda: '1.full.json' in self.publications() and not self.workers(), message='full tier 1')
+        state = self.wait_for(lambda: (s := self.client.call('project.architecture.read', {'id': self.project}))['job']['state'] == 'idle' and s)
+        self.assertEqual((state['structure']['generation'], state['full']['generation']), (1, 1))
+        self.assertNotIn('tier_running', state['job'])
+        self.assertEqual(self.status(), {'generation': 1, 'state': 'idle'})
+        self.assertEqual(self.publications(), ['1.full.json', '1.structure.json'], 'no staging file remains')
+
+    @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
+    def test_a_timeout_keeps_the_structure_tier_it_published(self):
+        self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': 'slow-full', 'ATLAS_ARCHITECTURE_FULL_DELAY_MS': '30000',
+                      'ATLAS_ARCHITECTURE_DEADLINE_MS': '2500'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        state = self.wait_for(lambda: (s := self.client.call('project.architecture.read', {'id': self.project}))['job']['state'] == 'failed' and s,
+                              timeout=20, message='the run times out')
+        self.assertEqual(state['job']['reason'], 'timeout')
+        self.assertEqual((state['structure']['generation'], state.get('full')), (1, None))
+        self.wait_for(lambda: not self.workers(), message='the worker is gone')
+        time.sleep(.3)
+        # The published structure tier stays; the staged full tier is gone.
+        self.assertEqual(self.publications(), ['1.structure.json'])
+        self.assertEqual(self.default_publication(), state['structure']['publication_id'])
+        # It is restored after a restart like any publication.
+        self.restart({})
+        restored = self.wait_for(lambda: (s := self.client.call('project.architecture.read', {'id': self.project})).get('structure') and s,
+                                 message='restored structure tier')
+        self.assertEqual(restored['structure']['publication_id'], state['structure']['publication_id'])
+
+    @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
+    def test_a_refresh_shows_the_previous_full_map_until_the_new_one(self):
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_for(lambda: self.publications() == ['1.full.json', '1.structure.json'] and not self.workers(), message='both tiers')
+        first = self.client.call('project.architecture.read', {'id': self.project})['full']['publication_id']
+        (self.repo / 'added.py').write_text('value = 1\n')
+        self.git('add', 'added.py')
+        self.git('commit', '-qm', 'added')
+        self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': 'slow-full', 'ATLAS_ARCHITECTURE_FULL_DELAY_MS': '4000'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_for(lambda: '2.structure.json' in self.publications(), message='structure tier 2')
+        state = self.client.call('project.architecture.read', {'id': self.project})
+        self.assertEqual((state['structure']['generation'], state['full']['generation'], state['job']['tier_running']), (2, 1, 'full'))
+        # A map with connections isn't traded for one without while they're mapped.
+        self.assertEqual(self.default_publication(), first)
+        self.wait_for(lambda: '2.full.json' in self.publications() and not self.workers(), message='full tier 2')
+        self.wait_for(lambda: self.default_publication() != first, message='the new full map')
+        state = self.client.call('project.architecture.read', {'id': self.project})
+        self.assertEqual(self.default_publication(), state['full']['publication_id'])
+        self.assertEqual(state['full']['generation'], 2)
+
     def test_repository_hooks_and_scripts_never_execute(self):
         markers = [self.root / name for name in ('hook-ran', 'postinstall-ran', 'build-rs-ran')]
         (self.repo / 'package.json').write_text(json.dumps({'name': 'sentinel', 'scripts': {'postinstall': f'touch "{markers[1]}"'}}))

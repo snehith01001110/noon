@@ -29,6 +29,10 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     case partial(String?)
     /// The last update failed; the previous map is shown.
     case interrupted
+    /// The first map's folders and packages are shown, but its connections
+    /// couldn't be mapped: the run failed or took too long after publishing the
+    /// structure tier (SF1). Carries the job's reason.
+    case connectionsFailed(String?)
     /// Files changed during analysis; the previous map is shown. While the runtime
     /// retries there is nothing to do; once it gives up, Retry is offered.
     case repositoryChanging(retrying: Bool)
@@ -51,6 +55,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .complete: nil
         case .partial(let reason): "Partial map: \(reason ?? "some of this repository wasn’t read.") See Map coverage (ⓘ)."
         case .interrupted: "Map update didn’t finish. Showing the previous map."
+        case .connectionsFailed(let reason):
+            reason == "timeout" ? "Mapping connections took too long. Showing folders and packages."
+                : "Couldn’t map connections. \(Self.reasonText(reason)) Showing folders and packages."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
         case .readFailed(let reason):
             AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Noon lost its connection to its task service. Showing the last map."
@@ -74,7 +81,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
 
     public var offersRetry: Bool {
         switch self {
-        case .notMapped, .unavailable, .interrupted, .readFailed: true
+        case .notMapped, .unavailable, .interrupted, .connectionsFailed, .readFailed: true
         case .repositoryChanging(let retrying): !retrying
         default: false
         }
@@ -122,7 +129,8 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         if let error { return .readFailed(error) }
         if job?.reason == "repository_changing", job?.state == "retrying" { return .repositoryChanging(retrying: true) }
         if job?.reason == "repository_changing", job?.state == "failed" { return .repositoryChanging(retrying: false) }
-        if job?.state == "failed" { return .interrupted }
+        // With no full map, the structure tier shown is this run's own (SF1).
+        if job?.state == "failed" { return publication.tier == .structure ? .connectionsFailed(job?.reason) : .interrupted }
         if busy { return job?.tierRunning == "full" && publication.tier == .structure ? .mappingConnections : .updating }
         guard publication.tier == .full else { return .structureOnly }
         let budget = publication.coverage.filter { $0.adapter == "structure" }.flatMap(\.notes).filter { $0.code == "analysis_budget" }

@@ -175,15 +175,38 @@ pub fn remove_generation(dir: &File, generation: u64) -> Result<()> {
     Ok(())
 }
 
-/// Keeps the `keep` newest generations of publication files and removes the rest.
+/// Removes the staging files of `generation` and nothing else: a tier the run
+/// already published stays (SF1: the structure tier is promoted before the run
+/// ends, so a run that fails or times out afterwards keeps it).
+pub fn remove_pending_generation(dir: &File, generation: u64) -> Result<()> {
+    for name in entries(dir)? {
+        if pending_generation(&name) == Some(generation) {
+            unlink(dir, &name)?;
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the `keep` newest generations of publication files, and the newest
+/// generation that has a full tier, and removes the rest. Runs that stop after
+/// the structure tier (SF1) would otherwise push the last full map out.
 pub fn prune(dir: &File, keep: usize) -> Result<()> {
-    let generations: std::collections::BTreeSet<u64> = entries(dir)?
+    let names = entries(dir)?;
+    let generations: std::collections::BTreeSet<u64> = names
         .iter()
         .filter_map(|n| parse_name(n))
         .map(|(g, _)| g)
         .collect();
+    let newest_full = names
+        .iter()
+        .filter_map(|n| parse_name(n))
+        .filter(|(_, tier)| *tier == Tier::Full)
+        .map(|(g, _)| g)
+        .max();
     for old in generations.iter().rev().skip(keep) {
-        remove_generation(dir, *old)?;
+        if Some(*old) != newest_full {
+            remove_generation(dir, *old)?;
+        }
     }
     Ok(())
 }
@@ -351,4 +374,82 @@ pub fn read(dir: &File, name: &str) -> Result<(Publication, String)> {
     let publication = super::validate::decode_publication(body)
         .map_err(|error| anyhow::anyhow!("publication {name} is invalid: {error}"))?;
     Ok((publication, checksum))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder() -> (tempfile::TempDir, File) {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = private_directory(&temp.path().join("publications")).unwrap();
+        (temp, dir)
+    }
+
+    fn touch(dir: &File, names: &[&str]) {
+        for name in names {
+            write_plain(dir, name, b"x").unwrap();
+        }
+    }
+
+    #[test]
+    fn a_failed_run_loses_only_its_staging_files() {
+        let (_temp, dir) = folder();
+        // SF1: generation 3 published its structure tier, then its run failed
+        // with the full tier still staged.
+        let run = "11111111-2222-4333-8444-555555555555";
+        touch(
+            &dir,
+            &[
+                "2.full.json",
+                "3.structure.json",
+                &pending_tier_name(3, run, Tier::Full),
+                &pending_name(4, run),
+            ],
+        );
+        remove_pending_generation(&dir, 3).unwrap();
+        assert_eq!(
+            entries(&dir).unwrap(),
+            vec![
+                pending_name(4, run),
+                "2.full.json".to_string(),
+                "3.structure.json".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn pruning_keeps_the_newest_full_tier() {
+        let (_temp, dir) = folder();
+        // Runs 3 to 5 stopped after their structure tier; run 2 has the last full map.
+        touch(
+            &dir,
+            &[
+                "1.full.json",
+                "1.structure.json",
+                "2.full.json",
+                "2.structure.json",
+                "3.structure.json",
+                "4.structure.json",
+                "5.structure.json",
+            ],
+        );
+        prune(&dir, 2).unwrap();
+        assert_eq!(
+            entries(&dir).unwrap(),
+            vec![
+                "2.full.json",
+                "2.structure.json",
+                "4.structure.json",
+                "5.structure.json"
+            ]
+        );
+        // Once a newer full tier exists, the older one goes.
+        touch(&dir, &["6.full.json", "6.structure.json"]);
+        prune(&dir, 2).unwrap();
+        assert_eq!(
+            entries(&dir).unwrap(),
+            vec!["5.structure.json", "6.full.json", "6.structure.json"]
+        );
+    }
 }

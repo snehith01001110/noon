@@ -407,6 +407,35 @@ Hands-on check from the Finder with the user's own profile pending.
 
 ## Next
 
+**The map platform plan (the user's request, approved November 3):**
+`~/.claude/plans/create-a-plan-to-fizzy-ocean.md`. A review of map building
+on import, the vision (the control room for agents; a graphify-like code
+graph beneath the systems cards, queried by agents, evidence-only and
+deterministic), and tickets: Phase 0 launch hardening (P0.1–P0.18), Phase 1
+platform (crate split, adapter registry, schema v2, `noon-map` CLI, corpus
+CI), Phase 2 the code graph (CG0–CG11), Phase 3 ecosystem breadth, Phase 4
+the control room. Waiting on the user: the stack order, moving the Sparkle
+key out of the tree (P0.1), the runtime size budget before grammar waves, the
+MCP trust-prompt spike. Done:
+- **SF1 (P0.2 + P0.3), structure first** (`<commit>`): the job reader drains
+  stderr on its own thread and reads status lines as they arrive; the
+  structure tier is published when its line verifies and the repository is
+  unchanged, while the full tier is mapped (`tier_running` turns `full`, and
+  activity statuses carry it so the app reads the map). The default tier is
+  now the newest full tier, else the structure tier (`Jobs::current`,
+  `ArchitectureRead.preferred`), so a first map shows folders and packages
+  at once and a refresh keeps the previous full map until the new one. A
+  failed or timed-out run removes only its staging files (the reader no
+  longer deletes anything; a stale report removes staging files only); a
+  first map whose connections failed says "Mapping connections took too
+  long. Showing folders and packages." with Retry; pruning keeps the newest
+  full tier too. Checks (exit 0): Rust 450 + 1, fmt, clippy; new worker
+  tests (structure before full, a timeout keeps it, a refresh shows the
+  previous full map), each failing on `main` with only the delay hook added;
+  worker 13, protocol 8, refresh 8, determinism 4, oracles, coverage gate,
+  files 15, runtime 72; Core 447 (two new); inspection coordinator and map
+  harnesses; Debug build. Review pending. Logs `build/SF1/`.
+
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed

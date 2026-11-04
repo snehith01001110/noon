@@ -172,6 +172,15 @@ fn hook(stage: &str) {
             ("partial", "written") => std::process::abort(),
             // Dies after the structure tier is complete, before the full tier.
             ("structure-only", "structure") => std::process::abort(),
+            // Holds the full tier back after the structure tier is out (SF1), for
+            // `ATLAS_ARCHITECTURE_FULL_DELAY_MS` (default 3 s).
+            ("slow-full", "structure") => {
+                let ms = std::env::var("ATLAS_ARCHITECTURE_FULL_DELAY_MS")
+                    .ok()
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(3_000);
+                std::thread::sleep(Duration::from_millis(ms.min(60_000)));
+            }
             ("malformed", "start") => {
                 println!("{{\"tier\":\"structure\",\"status\":");
                 std::process::exit(0);

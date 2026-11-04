@@ -12,7 +12,7 @@ use crate::repository_identity::Repository;
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -27,6 +27,12 @@ const KEEP_GENERATIONS: usize = 2;
 /// from disk at startup.
 #[derive(Debug, Clone)]
 pub enum Outcome {
+    /// The structure tier, verified while the run goes on to the full tier (SF1);
+    /// the control loop promotes it at once if the run is still current.
+    StructureReady {
+        pending: String,
+        publication: Arc<Publication>,
+    },
     /// Verified under its staging name; the control loop promotes it if still current.
     Published {
         pending: String,
@@ -131,6 +137,9 @@ struct Project {
     /// The last verified publication per tier; failures never replace these.
     structure: Option<Retained>,
     full: Option<Retained>,
+    /// The generation whose structure tier was promoted before its run ended (SF1);
+    /// that run's full tier is what remains, and its end doesn't promote it again.
+    structure_ready: Option<u64>,
     /// Hints from the repository (SM13.1), once the project has been refreshed.
     watch: Option<super::watch::Watch>,
     /// When the project's last run ended (completed, failed or timed out); hint
@@ -431,16 +440,15 @@ impl Jobs {
         Ok(settings_reply(&self.data, project_id))
     }
 
-    /// The default tier's publication (PROTOCOL "Default tier"): `full` when
-    /// its generation is at or above the structure tier's, else `structure`.
+    /// The default tier's publication (PROTOCOL "Default tier"): the newest full
+    /// tier if there is one, else the structure tier. A structure tier promoted
+    /// before its run's full tier (SF1) is shown only while no full map exists, so a
+    /// refresh never trades a map with connections for one without.
     pub fn current(&self, project_id: &str) -> Result<Arc<Publication>, super::store::MethodError> {
         let project = self.projects.get(project_id);
         let structure = project.and_then(|p| p.structure.as_ref());
         let full = project.and_then(|p| p.full.as_ref());
         match (structure, full) {
-            (Some(s), Some(f)) if f.publication.generation < s.publication.generation => {
-                Ok(s.publication.clone())
-            }
             (_, Some(f)) => Ok(f.publication.clone()),
             (Some(s), None) => Ok(s.publication.clone()),
             (None, None) => Err(super::store::MethodError::NoPublication),
@@ -485,8 +493,13 @@ impl Jobs {
         if let Some(reason) = project.reason {
             job["reason"] = json!(reason);
         }
-        if project.job.is_some() {
-            job["tier_running"] = json!(Tier::Structure.as_str());
+        if let Some(running) = &project.job {
+            let tier = if project.structure_ready == Some(running.generation) {
+                Tier::Full
+            } else {
+                Tier::Structure
+            };
+            job["tier_running"] = json!(tier.as_str());
         }
         json!({"generation": generation, "job": job})
     }
@@ -499,6 +512,7 @@ impl Jobs {
         let generation = project.next_generation.unwrap_or(1);
         project.next_generation = Some(generation + 1);
         project.retry_at = None;
+        project.structure_ready = None;
         // Hints so far are covered by this run; later ones start another.
         if let Some(watch) = &project.watch {
             watch.run_started();
@@ -560,13 +574,42 @@ impl Jobs {
             .is_some_and(|job| job.generation == completion.generation);
         let dir = publications(&self.data, &completion.project_id);
         if !current {
+            // Only staging files: a tier this run published before it stopped
+            // (SF1) stays a publication.
             if let Ok(dir) = &dir {
-                let _ = files::remove_generation(dir, completion.generation);
+                let _ = files::remove_pending_generation(dir, completion.generation);
+            }
+            return;
+        }
+        // SF1: the structure tier is published while the run goes on.
+        if let Outcome::StructureReady {
+            pending,
+            publication,
+        } = completion.outcome
+        {
+            let promoted = dir
+                .as_ref()
+                .map_err(|e| anyhow::anyhow!("{e}"))
+                .and_then(|dir| {
+                    files::promote(
+                        dir,
+                        &pending,
+                        &files::file_name(completion.generation, publication.tier),
+                    )
+                });
+            match promoted {
+                Ok(()) => {
+                    project.structure_ready = Some(completion.generation);
+                    project.retain(publication);
+                }
+                // The run's end promotes it instead, or reports why it can't.
+                Err(error) => diag!("architecture structure tier not promoted early: {error}"),
             }
             return;
         }
         project.job = None;
         project.finished = Some(Instant::now());
+        let structure_done = project.structure_ready == Some(completion.generation);
         // Only the current run's verified staging file becomes a publication.
         let outcome = match (completion.outcome, &dir) {
             (
@@ -579,7 +622,12 @@ impl Jobs {
                 Ok(dir),
             ) => {
                 let name = files::file_name(completion.generation, publication.tier);
-                match files::promote(dir, &pending, &name) {
+                let promoted = if structure_done {
+                    Ok(())
+                } else {
+                    files::promote(dir, &pending, &name)
+                };
+                match promoted {
                     Ok(()) => {
                         // The structure tier stands on its own; a full tier that
                         // cannot be promoted is dropped with a diagnostic.
@@ -613,8 +661,11 @@ impl Jobs {
             (outcome, _) => outcome,
         };
         // No run of this project is current now, so any staging file is a leftover.
+        // A run that stopped after its structure tier left a publication, so the
+        // folder is pruned whatever the outcome.
         if let Ok(dir) = &dir {
             let _ = files::sweep_pending(dir);
+            let _ = files::prune(dir, KEEP_GENERATIONS);
         }
         match outcome {
             Outcome::Published {
@@ -643,9 +694,6 @@ impl Jobs {
                     }
                     project.retain(full);
                 }
-                if let Ok(dir) = &dir {
-                    let _ = files::prune(dir, KEEP_GENERATIONS);
-                }
             }
             Outcome::Changing => {
                 project.attempts += 1;
@@ -669,7 +717,9 @@ impl Jobs {
                 project.reason = Some(reason);
                 project.failures += 1;
             }
-            Outcome::Restored(_) => unreachable!("handled above"),
+            Outcome::Restored(_) | Outcome::StructureReady { .. } => {
+                unreachable!("handled above")
+            }
         }
         if project.wanted {
             project.wanted = false;
@@ -709,8 +759,10 @@ impl Jobs {
                     project.state = Some(State::Failed);
                     project.reason = Some("timeout");
                     project.failures += 1;
+                    // A structure tier the run already published stays (SF1).
                     if let Ok(dir) = publications(&self.data, id) {
-                        let _ = files::remove_generation(&dir, generation);
+                        let _ = files::remove_pending_generation(&dir, generation);
+                        let _ = files::prune(&dir, KEEP_GENERATIONS);
                     }
                     if project.wanted {
                         project.wanted = false;
@@ -807,10 +859,13 @@ impl Jobs {
         let mut out = serde_json::Map::new();
         for (id, project) in self.projects.iter().filter(|(_, p)| p.target.is_some()) {
             let job = &Self::describe(project)["job"];
-            out.insert(
-                id.clone(),
-                json!({"generation": job["generation"], "state": job["state"]}),
-            );
+            let mut status = json!({"generation": job["generation"], "state": job["state"]});
+            // SF1: the structure tier is promoted mid-run, so the tier a run is on
+            // is part of the status; the app reads the map when it changes.
+            if !job["tier_running"].is_null() {
+                status["tier_running"] = job["tier_running"].clone();
+            }
+            out.insert(id.clone(), status);
         }
         Value::Object(out)
     }
@@ -857,10 +912,11 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
     let pending_full = files::pending_tier_name(input.generation, &input.run_id, Tier::Full);
     let output_dir = input.output_dir.clone();
     let identity = input.repository_identity.clone();
-    std::thread::Builder::new()
-        .name("atlas-architecture-job".into())
+    // stderr closes only when the worker exits. Its own thread keeps a bounded
+    // diagnostic, so stdout's status lines are read as they arrive (SF1).
+    let diagnostic = std::thread::Builder::new()
+        .name("atlas-architecture-stderr".into())
         .spawn(move || {
-            // stderr closes only when the worker exits; keep a bounded diagnostic.
             let mut diagnostic = Vec::new();
             let mut buffer = [0u8; 4096];
             while let Ok(n) = stderr.read(&mut buffer) {
@@ -871,32 +927,30 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
                     diagnostic.extend_from_slice(&buffer[..n.min(8192 - diagnostic.len())]);
                 }
             }
-            let mut status = Vec::new();
-            let read = stdout
-                .take(worker::STATUS_LIMIT as u64 + 1)
-                .read_to_end(&mut status);
-            let outcome = match read {
-                Ok(_) => verify(
-                    &status,
-                    &diagnostic,
-                    generation,
-                    (&pending, &pending_full),
-                    &project_id,
-                    &output_dir,
-                    &identity,
-                ),
-                Err(error) => Outcome::Failed {
-                    reason: "worker_failed",
-                    detail: error.to_string(),
-                },
+            diagnostic
+        })?;
+    std::thread::Builder::new()
+        .name("atlas-architecture-job".into())
+        .spawn(move || {
+            let run = Run {
+                generation,
+                pending: &pending,
+                pending_full: &pending_full,
+                project_id: &project_id,
+                output_dir: &output_dir,
+                identity: &identity,
             };
-            if !matches!(outcome, Outcome::Published { .. }) {
-                if let Ok(dir) = files::existing_directory(&output_dir) {
-                    let _ = files::remove_generation(&dir, generation);
-                }
-            }
+            let outcome = run.read(std::io::BufReader::new(stdout), diagnostic, &mut |ready| {
+                notify(Completion {
+                    project_id: project_id.clone(),
+                    generation,
+                    outcome: ready,
+                })
+            });
+            // Staging files are the control loop's to sweep: it may still be
+            // promoting the structure tier reported above.
             notify(Completion {
-                project_id,
+                project_id: project_id.clone(),
                 generation,
                 outcome,
             });
@@ -904,172 +958,268 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
     Ok(job)
 }
 
-/// Checks the status line, the written file and the repository it describes.
-fn verify(
-    status: &[u8],
-    diagnostic: &[u8],
+/// What one run's reader checks its status lines against.
+struct Run<'a> {
     generation: u64,
-    (pending, pending_full): (&str, &str),
-    project_id: &str,
-    output_dir: &Path,
-    identity: &Repository,
-) -> Outcome {
-    let failed = |reason: &'static str, detail: String| Outcome::Failed { reason, detail };
-    if status.len() > worker::STATUS_LIMIT {
-        return failed("invalid_output", "status output exceeds 16 KiB".into());
+    pending: &'a str,
+    pending_full: &'a str,
+    project_id: &'a str,
+    output_dir: &'a Path,
+    identity: &'a Repository,
+}
+
+/// The structure status line, checked, kept for the full tier's line.
+struct StructureLine {
+    output: String,
+    publication: Arc<Publication>,
+    head: String,
+    index_sha256: String,
+}
+
+fn failed(reason: &'static str, detail: impl Into<String>) -> Outcome {
+    Outcome::Failed {
+        reason,
+        detail: detail.into(),
     }
-    let lines: Vec<&[u8]> = status
-        .split(|b| *b == b'\n')
-        .filter(|l| !l.is_empty())
-        .collect();
-    // The structure line, then the full tier's when the worker completed it.
-    let (line, full_line) = match lines.as_slice() {
-        [line] => (*line, None),
-        [line, full] => (*line, Some(*full)),
-        [] => {
-            return failed(
-                "worker_failed",
-                format!(
-                    "worker ended without a status line: {}",
-                    String::from_utf8_lossy(diagnostic)
-                ),
-            )
-        }
-        _ => {
-            return failed(
-                "invalid_output",
-                "worker printed more than two status lines".into(),
-            )
-        }
-    };
-    let Ok(status) = serde_json::from_slice::<Status>(line) else {
-        return failed("invalid_output", "malformed status line".into());
-    };
-    if status.tier != Tier::Structure.as_str() {
-        return failed("invalid_output", "unexpected tier in status line".into());
-    }
-    match status.status.as_str() {
-        "repository_changing" if full_line.is_none() => return Outcome::Changing,
-        "too_many_files" if full_line.is_none() => {
-            return failed(
-                "too_many_files",
-                "the repository lists more files than the analysis admits".into(),
-            )
-        }
-        "ok" => {}
-        _ => return failed("invalid_output", "unknown status".into()),
-    }
-    let (Some(output), Some(sha256), Some(head), Some(index_sha256)) = (
-        status.output,
-        status.sha256,
-        status.head,
-        status.index_sha256,
-    ) else {
-        return failed("invalid_output", "incomplete status line".into());
-    };
-    if output != pending {
-        return failed("invalid_output", "status names an unexpected file".into());
-    }
-    let dir = match files::private_directory(output_dir) {
-        Ok(dir) => dir,
-        Err(error) => return failed("worker_failed", error.to_string()),
-    };
-    let (publication, checksum) = match files::read(&dir, &output) {
-        Ok(read) => read,
-        Err(error) => return failed("invalid_output", error.to_string()),
-    };
-    if checksum != sha256
-        || publication.generation != generation
-        || publication.project_id != project_id
-        || publication.tier != Tier::Structure
-    {
-        return failed(
-            "invalid_output",
-            "publication does not match its status line".into(),
-        );
-    }
-    // A full tier must come from the same capture as the structure tier.
-    let mut cost = None;
-    let full = match full_line {
-        None => None,
-        Some(line) => {
-            let Ok(full) = serde_json::from_slice::<Status>(line) else {
-                return failed("invalid_output", "malformed full status line".into());
-            };
-            let same_capture = full.tier == Tier::Full.as_str()
-                && full.status == "ok"
-                && full.output.as_deref() == Some(pending_full)
-                && full.head.as_ref() == Some(&head)
-                && full.index_sha256.as_ref() == Some(&index_sha256);
-            cost = full.run;
-            let Some(full_sha256) = full.sha256.filter(|_| same_capture) else {
-                return failed(
-                    "invalid_output",
-                    "full status line does not match the run".into(),
-                );
-            };
-            let (full_publication, full_checksum) = match files::read(&dir, pending_full) {
-                Ok(read) => read,
-                Err(error) => return failed("invalid_output", error.to_string()),
-            };
-            if full_checksum != full_sha256
-                || full_publication.generation != generation
-                || full_publication.project_id != project_id
-                || full_publication.tier != Tier::Full
-                || full_publication.input_fingerprint != publication.input_fingerprint
-            {
-                return failed(
-                    "invalid_output",
-                    "full publication does not match its status line".into(),
-                );
+}
+
+impl Run<'_> {
+    /// Reads the status lines as the worker prints them, at most `STATUS_LIMIT`
+    /// bytes in all. The structure line is checked when it arrives and, if the
+    /// repository is still what the worker captured, reported through `ready`;
+    /// the run's outcome is returned once stdout ends.
+    fn read(
+        &self,
+        mut stdout: impl std::io::BufRead,
+        diagnostic: std::thread::JoinHandle<Vec<u8>>,
+        ready: &mut dyn FnMut(Outcome),
+    ) -> Outcome {
+        let mut lines: Vec<Vec<u8>> = Vec::new();
+        let mut used = 0usize;
+        let mut structure: Option<Result<StructureLine, Outcome>> = None;
+        // Whether the repository still matched when the structure line arrived.
+        let mut structure_current: Option<Result<bool, String>> = None;
+        loop {
+            let mut line = Vec::new();
+            let budget = (worker::STATUS_LIMIT + 1).saturating_sub(used) as u64;
+            match (&mut stdout).take(budget).read_until(b'\n', &mut line) {
+                Err(error) => return failed("worker_failed", error.to_string()),
+                Ok(0) => break,
+                Ok(n) => used += n,
             }
-            Some((pending_full.to_owned(), Arc::new(full_publication)))
+            if used > worker::STATUS_LIMIT {
+                return failed("invalid_output", "status output exceeds 16 KiB");
+            }
+            if line.last() == Some(&b'\n') {
+                line.pop();
+            }
+            if line.is_empty() {
+                continue;
+            }
+            lines.push(line);
+            if lines.len() == 1 {
+                let checked = self.structure(&lines[0]);
+                if let Ok(s) = &checked {
+                    let still = self.unchanged(&s.head, &s.index_sha256);
+                    if still == Ok(true) {
+                        ready(Outcome::StructureReady {
+                            pending: s.output.clone(),
+                            publication: s.publication.clone(),
+                        });
+                    }
+                    structure_current = Some(still);
+                }
+                structure = Some(checked);
+            }
         }
-    };
-    // The repository must still be what the worker captured.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let current = (|| -> Result<(String, String)> {
-        identity.validate_until(deadline)?;
-        let git = super::inventory::reader(identity.root(), identity.common(), deadline)?;
-        let (unborn, head, _) =
-            git.status_bytes(&["rev-parse", "--verify", "--quiet", "HEAD"], 4096)?;
-        let head = if unborn {
-            String::new()
-        } else {
-            String::from_utf8(head)?.trim().to_owned()
+        let diagnostic = diagnostic.join().unwrap_or_default();
+        match lines.len() {
+            0 => {
+                return failed(
+                    "worker_failed",
+                    format!(
+                        "worker ended without a status line: {}",
+                        String::from_utf8_lossy(&diagnostic)
+                    ),
+                )
+            }
+            1 | 2 => {}
+            _ => {
+                return failed(
+                    "invalid_output",
+                    "worker printed more than two status lines",
+                )
+            }
+        }
+        let structure = match structure.expect("a first line was read") {
+            Ok(structure) => structure,
+            // Changing and too many files are only answers on their own.
+            Err(outcome) if lines.len() == 1 => return outcome,
+            Err(Outcome::Failed { reason, detail }) => return failed(reason, detail),
+            Err(_) => return failed("invalid_output", "unknown status"),
         };
-        // The index as the inventory hashes it: the streamed `ls-files --stage`
-        // output, so its length is no limit (SM27).
-        let mut digest = <sha2::Sha256 as sha2::Digest>::new();
-        git.records(
-            &[
-                "-c",
-                "core.excludesFile=/dev/null",
-                "ls-files",
-                "--stage",
-                "-z",
-            ],
-            None,
-            64 * 1024,
-            10,
-            &mut |record| {
-                sha2::Digest::update(&mut digest, record);
-                sha2::Digest::update(&mut digest, [0u8]);
-                true
-            },
-        )?;
-        Ok((head, format!("{:x}", sha2::Digest::finalize(digest))))
-    })();
-    match current {
-        Ok((now_head, now_index)) if now_head == head && now_index == index_sha256 => {
-            Outcome::Published {
-                pending: output,
-                publication: Arc::new(publication),
-                full,
-                cost,
-            }
+        match structure_current.expect("checked with the structure line") {
+            Ok(true) => {}
+            Ok(false) => return Outcome::Changing,
+            Err(error) => return failed("worker_failed", error),
         }
-        Ok(_) => Outcome::Changing,
-        Err(error) => failed("worker_failed", error.to_string()),
+        // The structure tier on its own (the worker stopped after it).
+        let Some(full_line) = lines.get(1) else {
+            return Outcome::Published {
+                pending: structure.output,
+                publication: structure.publication,
+                full: None,
+                cost: None,
+            };
+        };
+        let (full, cost) = match self.full(full_line, &structure) {
+            Ok(full) => full,
+            Err(outcome) => return outcome,
+        };
+        // The repository must still be what the worker captured.
+        match self.unchanged(&structure.head, &structure.index_sha256) {
+            Ok(true) => Outcome::Published {
+                pending: structure.output,
+                publication: structure.publication,
+                full: Some(full),
+                cost,
+            },
+            Ok(false) => Outcome::Changing,
+            Err(error) => failed("worker_failed", error),
+        }
+    }
+
+    /// Checks the structure status line and the file it names.
+    fn structure(&self, line: &[u8]) -> Result<StructureLine, Outcome> {
+        let Ok(status) = serde_json::from_slice::<Status>(line) else {
+            return Err(failed("invalid_output", "malformed status line"));
+        };
+        if status.tier != Tier::Structure.as_str() {
+            return Err(failed("invalid_output", "unexpected tier in status line"));
+        }
+        match status.status.as_str() {
+            "repository_changing" => return Err(Outcome::Changing),
+            "too_many_files" => {
+                return Err(failed(
+                    "too_many_files",
+                    "the repository lists more files than the analysis admits",
+                ))
+            }
+            "ok" => {}
+            _ => return Err(failed("invalid_output", "unknown status")),
+        }
+        let (Some(output), Some(sha256), Some(head), Some(index_sha256)) = (
+            status.output,
+            status.sha256,
+            status.head,
+            status.index_sha256,
+        ) else {
+            return Err(failed("invalid_output", "incomplete status line"));
+        };
+        if output != self.pending {
+            return Err(failed("invalid_output", "status names an unexpected file"));
+        }
+        let dir = files::private_directory(self.output_dir)
+            .map_err(|error| failed("worker_failed", error.to_string()))?;
+        let (publication, checksum) = files::read(&dir, &output)
+            .map_err(|error| failed("invalid_output", error.to_string()))?;
+        if checksum != sha256
+            || publication.generation != self.generation
+            || publication.project_id != self.project_id
+            || publication.tier != Tier::Structure
+        {
+            return Err(failed(
+                "invalid_output",
+                "publication does not match its status line",
+            ));
+        }
+        Ok(StructureLine {
+            output,
+            publication: Arc::new(publication),
+            head,
+            index_sha256,
+        })
+    }
+
+    /// Checks the full tier's status line: the same capture as the structure tier.
+    #[allow(clippy::type_complexity)]
+    fn full(
+        &self,
+        line: &[u8],
+        structure: &StructureLine,
+    ) -> Result<((String, Arc<Publication>), Option<worker::RunCost>), Outcome> {
+        let Ok(full) = serde_json::from_slice::<Status>(line) else {
+            return Err(failed("invalid_output", "malformed full status line"));
+        };
+        let same_capture = full.tier == Tier::Full.as_str()
+            && full.status == "ok"
+            && full.output.as_deref() == Some(self.pending_full)
+            && full.head.as_ref() == Some(&structure.head)
+            && full.index_sha256.as_ref() == Some(&structure.index_sha256);
+        let cost = full.run;
+        let Some(full_sha256) = full.sha256.filter(|_| same_capture) else {
+            return Err(failed(
+                "invalid_output",
+                "full status line does not match the run",
+            ));
+        };
+        let dir = files::private_directory(self.output_dir)
+            .map_err(|error| failed("worker_failed", error.to_string()))?;
+        let (publication, checksum) = files::read(&dir, self.pending_full)
+            .map_err(|error| failed("invalid_output", error.to_string()))?;
+        if checksum != full_sha256
+            || publication.generation != self.generation
+            || publication.project_id != self.project_id
+            || publication.tier != Tier::Full
+            || publication.input_fingerprint != structure.publication.input_fingerprint
+        {
+            return Err(failed(
+                "invalid_output",
+                "full publication does not match its status line",
+            ));
+        }
+        Ok(((self.pending_full.to_owned(), Arc::new(publication)), cost))
+    }
+
+    /// Whether HEAD and the index are still what the worker captured.
+    fn unchanged(&self, head: &str, index_sha256: &str) -> Result<bool, String> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let current = (|| -> Result<(String, String)> {
+            self.identity.validate_until(deadline)?;
+            let git =
+                super::inventory::reader(self.identity.root(), self.identity.common(), deadline)?;
+            let (unborn, head, _) =
+                git.status_bytes(&["rev-parse", "--verify", "--quiet", "HEAD"], 4096)?;
+            let head = if unborn {
+                String::new()
+            } else {
+                String::from_utf8(head)?.trim().to_owned()
+            };
+            // The index as the inventory hashes it: the streamed `ls-files --stage`
+            // output, so its length is no limit (SM27).
+            let mut digest = <sha2::Sha256 as sha2::Digest>::new();
+            git.records(
+                &[
+                    "-c",
+                    "core.excludesFile=/dev/null",
+                    "ls-files",
+                    "--stage",
+                    "-z",
+                ],
+                None,
+                64 * 1024,
+                10,
+                &mut |record| {
+                    sha2::Digest::update(&mut digest, record);
+                    sha2::Digest::update(&mut digest, [0u8]);
+                    true
+                },
+            )?;
+            Ok((head, format!("{:x}", sha2::Digest::finalize(digest))))
+        })();
+        match current {
+            Ok((now_head, now_index)) => Ok(now_head == head && now_index == index_sha256),
+            Err(error) => Err(error.to_string()),
+        }
     }
 }

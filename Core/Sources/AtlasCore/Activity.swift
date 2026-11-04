@@ -92,7 +92,13 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
 public struct ArchitectureJobStatus: Codable, Sendable, Equatable {
     public let generation: UInt64
     public let state: String
-    public init(generation: UInt64, state: String) { self.generation = generation; self.state = state }
+    /// The tier a running job is on (SF1): the structure tier is published while
+    /// the full tier is mapped, so a change here means there's a map to read.
+    public let tierRunning: String?
+    enum CodingKeys: String, CodingKey { case generation, state, tierRunning = "tier_running" }
+    public init(generation: UInt64, state: String, tierRunning: String? = nil) {
+        self.generation = generation; self.state = state; self.tierRunning = tierRunning
+    }
 }
 
 public struct ActivityPage: Codable, Sendable {

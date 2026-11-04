@@ -57,6 +57,12 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("partial-over-total.full"), error: nil).message
         == "Partial map: 2 files weren't read because the analysis reads at most 25 MiB in all. See Map coverage (ⓘ).")
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: full, error: nil) == .interrupted)
+    // SF1: a first map whose connections failed shows its own folders and packages.
+    let slow = ArchitectureMapStatus.from(read: try read("failed", reason: "timeout"), publication: structure, error: nil)
+    #expect(slow == .connectionsFailed("timeout") && slow.offersRetry)
+    #expect(slow.message == "Mapping connections took too long. Showing folders and packages.")
+    #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: structure, error: nil).message
+        == "Couldn’t map connections. The analysis stopped unexpectedly. Showing folders and packages.")
     #expect(ArchitectureMapStatus.from(read: try read("retrying", reason: "repository_changing"), publication: full, error: nil) == .repositoryChanging(retrying: true))
     // Every state without progress offers an action.
     let exhausted = ArchitectureMapStatus.from(read: try read("failed", reason: "repository_changing"), publication: full, error: nil)
@@ -277,4 +283,32 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     store.prune(keeping: [kept.uppercased()])
     let left = Set(try FileManager.default.contentsOfDirectory(atPath: store.directory.path))
     #expect(left == [kept + ".json", "notes.txt", "not-a-project.json"])
+}
+
+@Test func theDefaultTierIsTheNewestFullMap() throws {
+    // SF1: the structure tier is published before its run's full tier; a map with
+    // connections stays shown until the new one arrives.
+    func header(_ tier: String, _ generation: Double) -> JSONValue {
+        .object(["publication_id": .string("sha256:\(tier)\(Int(generation))"), "semantic_revision": .string("sha256:r"),
+                 "tier": .string(tier), "generation": .number(generation)])
+    }
+    func read(structure: JSONValue, full: JSONValue) throws -> ArchitectureRead {
+        try ArchitectureRead(.object(["job": .object(["generation": .number(2), "state": .string("running"),
+                                                      "tier_running": .string("full")]),
+                                      "structure": structure, "full": full]))
+    }
+    #expect(try read(structure: header("structure", 2), full: header("full", 1)).preferred?.generation == 1)
+    #expect(try read(structure: header("structure", 2), full: header("full", 2)).preferred?.tier == .full)
+    #expect(try read(structure: header("structure", 1), full: .null).preferred?.tier == .structure)
+    #expect(try read(structure: .null, full: .null).preferred == nil)
+}
+
+@Test func anArchitectureStatusCarriesTheTierItsRunIsOn() throws {
+    let decoded = try JSONDecoder().decode([String: ArchitectureJobStatus].self, from: Data("""
+        {"a": {"generation": 2, "state": "running", "tier_running": "full"}, "b": {"generation": 1, "state": "idle"}}
+        """.utf8))
+    #expect(decoded["a"] == ArchitectureJobStatus(generation: 2, state: "running", tierRunning: "full"))
+    #expect(decoded["b"] == ArchitectureJobStatus(generation: 1, state: "idle"))
+    // A structure tier published mid-run changes the status, so the map is read again.
+    #expect(decoded["a"] != ArchitectureJobStatus(generation: 2, state: "running", tierRunning: "structure"))
 }

@@ -127,7 +127,7 @@ coverage with a reason.
 | More than 250,000 files | No map is built. Noon says the repository is too large to map, and keeps any earlier map. |
 | More than 512 MiB of text, or files over 8 MiB | Noon reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. Individual analyzers may have smaller parsing limits, reported in coverage. |
 | Files over 16 MiB | Identified by size only, not read. |
-| An analysis taking over two minutes | The update stops, and the previous map stays. |
+| An analysis taking over two minutes | The update stops, and the previous map stays. On a first map, the folders and packages found before then stay, without connections. |
 | A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout". |
 
 Symbolic links are never followed, and only the repository's own ignore rules
@@ -149,8 +149,13 @@ a few seconds after files change.
 - **"Partial map":** some of your code wasn't read, either a file over 8 MiB
   (named) or files past the 512 MiB Noon reads in all. Coverage lists them
   and gives the reading order.
-- **"Structure ready. Mapping supported connections…":** the folder structure
-  is shown while connections are still being worked out.
+- **"Structure ready. Mapping supported connections…":** a project's first
+  map shows its folders and packages as soon as they're found, while
+  connections are still being worked out. When a project already has a map,
+  that map stays shown until the new one is complete.
+- **"Mapping connections took too long. Showing folders and packages."**, or
+  **"Couldn't map connections."**: a first map's connections didn't finish;
+  its folders and packages are shown. Retry maps them again.
 - **"Source structure ready. Connections for this stack aren't mapped
   yet."**: Noon doesn't recognize this project's technology beyond its
   folders and packages.
