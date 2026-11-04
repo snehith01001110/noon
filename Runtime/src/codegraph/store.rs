@@ -281,6 +281,9 @@ pub struct Store {
     pub(super) conn: Connection,
 }
 
+/// Stored files' stamps and owners by path.
+pub type Stamps = HashMap<Vec<u8>, (String, Option<String>)>;
+
 pub struct Opened {
     pub store: Store,
     /// Why an existing database was deleted and made again, if it was.
@@ -608,12 +611,12 @@ impl Store {
         Ok(resume.unwrap_or(0))
     }
 
-    /// Each stored file's stamp, where it has one (LM2).
-    pub fn stamps(&self) -> Result<HashMap<Vec<u8>, String>> {
+    /// Each stored file's stamp (where it has one, LM2) and owner (LM3).
+    pub fn stamps(&self) -> Result<Stamps> {
         let mut statement = self
             .conn
-            .prepare("SELECT path, stamp FROM files WHERE stamp IS NOT NULL")?;
-        let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            .prepare("SELECT path, stamp, owner FROM files WHERE stamp IS NOT NULL")?;
+        let rows = statement.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -915,6 +918,14 @@ impl BaseBatch<'_> {
         self.tx
             .prepare_cached("UPDATE meta SET resume = ?1 WHERE id = 1")?
             .execute([done])?;
+        Ok(())
+    }
+
+    /// A stored file's new owner (LM3: a new map can move an unchanged file).
+    pub fn set_owner(&mut self, path: &[u8], owner: Option<&str>) -> Result<()> {
+        self.tx
+            .prepare_cached("UPDATE files SET owner = ?2 WHERE path = ?1")?
+            .execute(params![path, owner])?;
         Ok(())
     }
 

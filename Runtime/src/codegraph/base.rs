@@ -3,8 +3,11 @@
 //! and each file is stored with its digest, `BATCH` files per transaction, so
 //! an interrupted build keeps what it committed and another order waits at
 //! most one batch. Files the listing no longer names are removed at the end.
-//! Owners, languages and edges come with extraction (LM3); until then every
-//! regular file is `pending`.
+//! Each file's owner is the map's: the entity of the build's full publication
+//! that owns its path (`structure::Ownership` over all its entities and
+//! relations), re-derived from every new map. A file that is read gets its
+//! language (`structure::code_language`) and line count (LM3a). Its imports
+//! come with LM3b and LM3c.
 //!
 //! A file whose `lstat` stamp (device, inode, mode, size, modification and
 //! change times) equals the one stored when it was read is kept without being
@@ -13,7 +16,9 @@
 //! isn't trusted by its stamp (it could change again within the same tick).
 
 use super::store::{BaseMeta, FileRow, FileStatus, Note, Status, Store};
-use crate::architecture::inventory;
+use crate::architecture::model::{Entity, Publication};
+use crate::architecture::structure::{code_language, Ownership};
+use crate::architecture::{files, inventory};
 use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -23,8 +28,9 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::path::{Path, PathBuf};
 
-/// What the base holds and how; a new value rebuilds every base once.
-pub const EXTRACTOR: &str = "noon.codegraph.base.digests.v1";
+/// What the base holds and how; a new value reads every base's files once.
+/// v2: owners, languages and lines (LM3a).
+pub const EXTRACTOR: &str = "noon.codegraph.base.v2";
 /// Files per transaction.
 pub const BATCH: usize = 256;
 /// Larger regular files are digested by size, as the map's capture does.
@@ -118,11 +124,12 @@ pub fn project_dir(data: &Path, project: &str) -> Result<PathBuf> {
 fn file_row(
     parents: &mut inventory::Parents<'_>,
     path: &[u8],
+    owner: Option<String>,
     started: std::time::SystemTime,
 ) -> Result<Option<FileRow>> {
     let skipped = |digest: &str| FileRow {
         path: path.to_vec(),
-        owner: None,
+        owner: owner.clone(),
         language: None,
         size: 0,
         lines: None,
@@ -171,31 +178,51 @@ fn file_row(
     // so the next build reads the file again.
     let stamp = stamp(&stat, started);
     let size = stat.st_size as u64;
-    let digest = if size > MAX_HASHED {
-        format!("size:{size}")
+    let (digest, lines) = if size > MAX_HASHED {
+        (format!("size:{size}"), None)
     } else {
         let mut hasher = Sha256::new();
         let mut buffer = vec![0u8; 64 * 1024];
+        let (mut newlines, mut last) = (0i64, None);
         loop {
             let n = file.read(&mut buffer)?;
             if n == 0 {
                 break;
             }
             hasher.update(&buffer[..n]);
+            newlines += buffer[..n].iter().filter(|b| **b == b'\n').count() as i64;
+            last = Some(buffer[n - 1]);
         }
-        format!("sha256:{:x}", hasher.finalize())
+        // A last line without its newline still counts.
+        let lines = newlines + i64::from(last.is_some_and(|b| b != b'\n'));
+        (format!("sha256:{:x}", hasher.finalize()), Some(lines))
     };
     Ok(Some(FileRow {
         path: path.to_vec(),
-        owner: None,
-        language: None,
+        owner,
+        language: code_language(path).map(|(language, _)| language.to_owned()),
         size: size as i64,
-        lines: None,
+        lines,
         digest,
         flags: 0,
-        status: FileStatus::Pending,
+        status: FileStatus::Extracted,
         stamp,
     }))
+}
+
+/// The build's map: its full publication, verified, which must be the one asked
+/// for (an older or pruned one fails; a newer map's order follows).
+fn publication(dir: &Path, request: &Request) -> Result<Publication> {
+    let folder = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(dir.join("publications"))
+        .context("the project's maps are unavailable")?;
+    let (publication, _) = files::read(&folder, &format!("{}.full.json", request.generation))?;
+    if publication.publication_id != request.publication_id {
+        bail!("map {} isn't the one asked for", request.generation);
+    }
+    Ok(publication)
 }
 
 fn stored_paths(store: &Store) -> Result<BTreeSet<Vec<u8>>> {
@@ -239,6 +266,10 @@ pub fn build(
             }));
         }
     }
+    let map = publication(&dir, request)?;
+    let entities: Vec<&Entity> = map.entities.iter().collect();
+    let ownership = Ownership::new(&entities, &map.relations);
+    let owner = |path: &[u8]| ownership.owner_of(path).map(|i| entities[i].id.clone());
     let git = inventory::reader(
         &request.root,
         &request.common,
@@ -281,13 +312,18 @@ pub fn build(
         }
         let mut batch = store.base_batch()?;
         for path in chunk {
-            if let Some(stored) = stamps.get(path) {
+            let owner = owner(path);
+            if let Some((stored, stored_owner)) = stamps.get(path) {
                 if current_stamp(&mut parents, path, started).as_ref() == Some(stored) {
+                    // Unchanged; a new map may still have moved it.
+                    if *stored_owner != owner {
+                        batch.set_owner(path, owner.as_deref())?;
+                    }
                     continue;
                 }
             }
             read += 1;
-            match file_row(&mut parents, path, started)? {
+            match file_row(&mut parents, path, owner, started)? {
                 Some(row) => batch.put_file(&row, &[])?,
                 // Gone since the listing: not part of the base.
                 None => batch.remove_file(path)?,

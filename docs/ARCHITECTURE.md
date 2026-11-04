@@ -364,7 +364,7 @@ coverage are in the [support matrix](MAP_SUPPORT_MATRIX.md).
 The older `project.graph`/`project.map` methods and their area configuration
 still exist for compatibility. The app reads them only on demand.
 
-**The code graph (map platform plan, Phase 1; LM1–LM2 so far).** One SQLite
+**The code graph (map platform plan, Phase 1; LM1–LM3a so far).** One SQLite
 database per project, `architecture-v1/<project>/codegraph.sqlite3`
 (`Runtime/src/codegraph/`), will hold the repository at file grain:
 - a base following the checkout's HEAD: `meta`, `folders`, `files`, and
@@ -402,8 +402,12 @@ environment.
     `stat` per file plus the changed files. A file changed in the two
     seconds before the build keeps no stamp and is read next time.
   - Files the listing no longer names are removed at the end.
-  - Until extraction (LM3) every regular file is `pending`, with no owner,
-    language or edges.
+  - Each file's owner is the map's (LM3a): the entity of the build's full
+    publication, read and verified from `publications/`, that owns its path
+    (`structure::Ownership` over all its entities and relations). It is
+    re-derived from every new map, so an unchanged file a new map regroups
+    moves without being read. A file that is read gets its language
+    (`structure::code_language`) and line count. Edges come with LM3b–LM3c.
 - Past 512 MiB of resident memory the child says `recycle` after a batch and
   exits.
 - The runtime's `codegraph::indexer::Indexer`, beside `Jobs`:

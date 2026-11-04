@@ -4,7 +4,9 @@ fixture: the base follows the newest map, a killed or recycled child resumes to
 the same dump, a map run pauses base work, a removed project's code graph goes,
 the child ends with its runtime, and a child that keeps crashing is left
 stopped. Debug knobs slow batches down."""
+import base64
 import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -113,6 +115,82 @@ class CodegraphJobTests(unittest.TestCase):
         self.assertNotIn('file /src/pkg000/mod00000.py ', dump)
         self.assertIn('file /src/new.py ', dump)
         self.assertIn(f"publication={full['publication_id']}", dump)
+
+    def published(self, generation):
+        data = (self.folder() / 'publications' / f'{generation}.full.json').read_bytes()
+        return json.loads(data[65:])
+
+    @staticmethod
+    def expected_owner(publication, path):
+        """The publication's ownership rule, independently: per claimed path the
+        declared kinds over source groups over the repository, then the smallest
+        id; a file goes to its longest claimed path."""
+        rank = lambda kind: {'repository': 0, 'source_group': 1}.get(kind, 2)
+        claims = {}
+        for entity in publication['entities']:
+            for owned in entity['owned_paths']:
+                raw = base64.urlsafe_b64decode(owned + '=' * (-len(owned) % 4)).decode()
+                current = claims.get(raw)
+                if current is None or (rank(entity['kind']), [-b for b in entity['id'].encode()]) > \
+                        (rank(current['kind']), [-b for b in current['id'].encode()]):
+                    claims[raw] = entity
+        cut = path
+        while True:
+            if cut in claims:
+                return claims[cut]['id']
+            if '/' not in cut:
+                return claims[''] ['id'] if '' in claims else None
+            cut = cut.rsplit('/', 1)[0]
+
+    def test_files_carry_the_map_s_owner_language_and_lines(self):
+        for name in ('web', 'api'):
+            folder = self.repo / 'apps' / name / 'src'
+            folder.mkdir(parents=True)
+            (self.repo / 'apps' / name / 'package.json').write_text(json.dumps({'name': name}) + '\n')
+            (folder / 'index.ts').write_text('export const a = 1;\nexport const b = 2;\n')
+        (self.repo / 'tools.py').write_text('print(1)')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'packages')
+        full = self.map()
+        self.complete(full['generation'])
+        publication = self.published(full['generation'])
+        rows = {line.split()[1][1:]: dict(f.split('=', 1) for f in line.split()[2:] if '=' in f)
+                for line in self.dump().splitlines() if line.startswith('file ')}
+        for path, row in rows.items():
+            self.assertEqual(row.get('owner'), self.expected_owner(publication, path), path)
+        web = rows['apps/web/src/index.ts']
+        self.assertEqual((web['language'], web['lines'], web['status']), ('TypeScript', '2', 'extracted'))
+        self.assertEqual((rows['tools.py']['language'], rows['tools.py']['lines']), ('Python', '1'))
+        self.assertNotIn('language', rows['README.md'])
+        # The two packages own their files, not the repository.
+        self.assertNotEqual(web['owner'], rows['README.md']['owner'])
+        self.assertNotEqual(web['owner'], rows['apps/api/src/index.ts']['owner'])
+        # A new map moves unchanged files to a new owner without reading them.
+        lib = self.repo / 'lib'
+        lib.mkdir()
+        for n in range(3):
+            (lib / f'm{n}.ts').write_text(f'export const m{n} = {n};\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'lib')
+        time.sleep(2.5)
+        full = self.map()
+        self.complete(full['generation'])
+        before = {l.split()[1]: l for l in self.dump().splitlines() if l.startswith('file /lib/')}
+        time.sleep(2.5)
+        (lib / 'package.json').write_text(json.dumps({'name': 'lib'}) + '\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'lib package')
+        time.sleep(2.5)
+        full = self.map()
+        status = self.complete(full['generation'])
+        self.assertEqual(status['files_read'], 1, 'only the new package.json')
+        publication = self.published(full['generation'])
+        after = {l.split()[1]: l for l in self.dump().splitlines() if l.startswith('file /lib/')}
+        for n in range(3):
+            path = f'lib/m{n}.ts'
+            owner = self.expected_owner(publication, path)
+            self.assertIn(f'owner={owner} ', after['/' + path])
+            self.assertNotEqual(before['/' + path], after['/' + path], 'the owner moved')
 
     def test_a_new_map_reads_only_the_files_that_changed(self):
         self.fixture(300)
