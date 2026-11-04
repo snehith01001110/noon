@@ -594,12 +594,16 @@ private actor FixtureActivityLoader: ActivityLoading {
         budgetWorkspace.select(.session("history-29"))
         budget.update(projectIDs: ["a", "b", "c"], sessions: history)
         try await settle(budget)
-        // The membership limit shows once enough memberships have loaded. Under
-        // load that took more than settle's three ticks (the flake since P0.4):
-        // wait for it, bounded.
+        // The membership limit shows once a cached review and a cached graph of one
+        // project meet. Under these tiny budgets two concurrent Changes replies
+        // race, and when project a's lands last no membership is wanted until the
+        // next reads (3 s for Changes, 5 s for graphs): the flake since P0.4. Each
+        // round moves the clock on so they're read again; bounded.
         var rounds = 0
         while !budget.memberships.values.contains(where: { $0.limitError != nil }) && rounds < 50 {
-            budget.tick(); try await idle(budget.queue); rounds += 1
+            rounds += 1
+            budget.tick(now: Date().addingTimeInterval(Double(rounds) * 6))
+            try await idle(budget.queue)
         }
         let budgetStats = await budgetLoader.stats()
         try check(!budgetStats.history.contains(.changes("history-0")) &&
