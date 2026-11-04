@@ -72,14 +72,14 @@ below pass. No readiness percentage or date.
   - LM3b: JavaScript/TypeScript and Python import edges, unresolved ones
     kept with their reason; parse results cached by digest and runtime
     build, in committed batches; partial only for limits on own code.
+  - LM6: `project.map.files` (columns in owner, folder, name order, paged
+    under 6 MiB of JSON, by revision) and `project.map.edges` (by file
+    index, linear in its owners); capability `whole_map_v1`; Swift
+    decoders. The revision moves only when a file or its edges change.
 
 ## Next
 
 **Phase 1 of the map platform plan,** the live whole map. In flight:
-- **LM6** (`project.map.files`, `project.map.edges`, `whole_map_v1`,
-  Swift decoders): branch `lm6-map-files`, worktree `~/Developer/atlas-lm6`.
-  Its review found three majors, repaired in `1009cd2`; confirmation
-  pending.
 - **LM7a** (the whole scene in Core: `level = .whole`, groups of frames
   sized by files, frame bins F0–F9): branch `lm7-whole-scene`, worktree
   `~/Developer/atlas-lm7`, in its first review (`abdccd4`). LM7b (the app
@@ -102,6 +102,10 @@ Notes from the reviews, for the next tickets:
   0.14 s at 250,000 files) or one 256-file batch.
 - An unchanged rebuild of 200,000 files takes about 6 s at background
   priority; an idle child keeps about 147 MB resident.
+- `project.map.edges` from a very large owner reads all of that owner's
+  edges even toward a small one (0.24 s from 200,000 files): LM8 should
+  ask for few such pairs. While a base is `building`, readers keep their
+  last complete pages (PROTOCOL).
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
