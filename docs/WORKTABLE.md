@@ -562,7 +562,7 @@ MCP trust-prompt spike. Done:
   `.DS_Store` and untracked clutter publish the clean repository's maps;
   fails on the old runtime), runtime 72, workspace watch, git activity,
   Core 448, harnesses, Debug build. Logs `build/P07/`.
-- **P0.8, map progress and Cancel** (branch `p08-map-progress`):
+- **P0.8, map progress and Cancel** (`cf6357b`, `cb721e4`, `1a8a437`):
   `project.architecture.cancel` (`architecture_cancel_v1`) stops or
   dequeues a run, keeps the maps, removes its staging files, ends `idle` /
   `cancelled` and holds hints and reconciliation until the next refresh.
@@ -578,7 +578,15 @@ MCP trust-prompt spike. Done:
   leave a cancelled map alone, and `.cancelled(showing:)` names the tier.
   The confirmation found the repair's own major (a cancelled project
   removed and added again stayed unmapped: removal kept the cancel):
-  removal forgets it.
+  removal forgets it; confirmed PASS (the real coordinator against a real
+  runtime: a task ending leaves a cancelled map alone; a 40-round
+  refresh/cancel race leaves no staging or temporary file). Checks (exit
+  0): Rust 459 + 1, refresh 12, worker 14, map suites, runtime 72, Core
+  449, app harnesses, Debug build; the coordinator harness's known load
+  flake once, 3/3 alone. Minors: `ahead` undercounts for ≤ 250 ms after a
+  `repository_changing` completion; progress adds a little to activity
+  pages (one running project). Visual check pending (checklist "Map
+  progress and Cancel (P0.8)"). Logs `build/P08/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
