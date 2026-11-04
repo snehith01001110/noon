@@ -693,7 +693,16 @@ MCP trust-prompt spike. Done:
   listing and stamps (`quick_stamps`: listing and `lstat` only, the
   capture's own first pass) end the run `unchanged`, the map kept. The
   user's refresh always analyzes. The record persists in `verified.json`,
-  so a restart keeps it. Unchanged run records coalesce (`count`).
+  so a restart keeps it. Unchanged run records coalesce (`count`). Review:
+  four majors, repaired: the analysis key didn't change with the code
+  (`CARGO_PKG_VERSION` is 0.1.0 forever; unversioned adapters): it now
+  names the build (the executable's LC_UUID), reported by the worker; the
+  repository's `info/attributes` (vendored and generated marks) wasn't
+  checked: its bytes are; a user's refresh that retried after
+  `repository_changing` could end `unchanged`: its retries stay the
+  user's; at launch the first project was analyzed before its map was
+  restored: runs wait for the restore. Also a map a time limit cut isn't
+  kept as current.
 - **Follow-up, the coordinator harness's flake:** its legacy-membership
   case ("membership limit was hidden", a three-tick `settle`) failed in
   most full chains since P0.4 and once in three runs alone during P0.13;

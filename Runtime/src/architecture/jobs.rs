@@ -50,8 +50,9 @@ pub enum Outcome {
         full: Option<(String, Arc<Publication>)>,
         /// What the run took, from the full tier's status line (SM27).
         cost: Option<worker::RunCost>,
-        /// The capture's stamps digest (P0.13), for the next run's check.
-        stamps: Option<String>,
+        /// The capture's checked digest and the worker's analysis key (P0.13),
+        /// for the next run's check.
+        stamps: Option<Box<worker::Expected>>,
     },
     Changing,
     /// P0.13: a run the runtime started on its own found nothing changed since
@@ -62,6 +63,9 @@ pub enum Outcome {
         detail: String,
     },
     Restored(Arc<Publication>),
+    /// Every publication of the previous runtime has been restored (P0.13): runs
+    /// may start, each checking the map it restored.
+    RestoreFinished,
 }
 
 #[derive(Debug, Clone)]
@@ -175,6 +179,8 @@ struct Project {
     verified: Option<worker::Expected>,
     /// The next run was asked for by the user, who always gets a full analysis.
     explicit_run: bool,
+    /// The running run was the user's (its `repository_changing` retries are too).
+    running_explicit: bool,
 }
 
 /// A retained publication and its header, built once rather than on every `read`.
@@ -221,6 +227,9 @@ pub struct Jobs {
     projects: BTreeMap<String, Project>,
     waiting: std::collections::VecDeque<String>,
     notify: Notify,
+    /// The previous runtime's publications are in (P0.13): until then refreshes
+    /// queue, so each run checks the map it restores rather than analyzing.
+    restored: bool,
 }
 
 pub fn project_directory(data: &Path, project_id: &str) -> PathBuf {
@@ -459,6 +468,7 @@ impl Jobs {
             projects: BTreeMap::new(),
             waiting: Default::default(),
             notify: Arc::new(notify),
+            restored: false,
         }
     }
 
@@ -467,9 +477,30 @@ impl Jobs {
     pub fn restore(&self) {
         let root = self.data.join("architecture-v1");
         let notify = Arc::clone(&self.notify);
-        let _ = std::thread::Builder::new()
+        let finished = Arc::clone(&self.notify);
+        let spawned = std::thread::Builder::new()
             .name("atlas-architecture-restore".into())
             .spawn(move || {
+                // However the restore ends, runs may start afterwards.
+                struct Finished(Notify);
+                impl Drop for Finished {
+                    fn drop(&mut self) {
+                        (self.0)(Completion {
+                            project_id: String::new(),
+                            generation: 0,
+                            outcome: Outcome::RestoreFinished,
+                        });
+                    }
+                }
+                let _finished = Finished(finished);
+                // Debug runtimes can hold the restore back (P0.13's launch test).
+                #[cfg(debug_assertions)]
+                if let Some(ms) = std::env::var("ATLAS_ARCHITECTURE_RESTORE_DELAY_MS")
+                    .ok()
+                    .and_then(|v| v.parse::<u64>().ok())
+                {
+                    std::thread::sleep(Duration::from_millis(ms.min(10_000)));
+                }
                 let Ok(projects) = std::fs::read_dir(&root) else {
                     return;
                 };
@@ -505,6 +536,13 @@ impl Jobs {
                     }
                 }
             });
+        if spawned.is_err() {
+            (self.notify)(Completion {
+                project_id: String::new(),
+                generation: 0,
+                outcome: Outcome::RestoreFinished,
+            });
+        }
     }
 
     fn deadline(profile: Duration) -> Duration {
@@ -574,7 +612,7 @@ impl Jobs {
             ));
         }
         project.target = Some(target);
-        if project.job.is_some() || project.retry_at.is_some() || busy {
+        if project.job.is_some() || project.retry_at.is_some() || busy || !self.restored {
             if !project.wanted && project.job.is_none() && project.retry_at.is_none() {
                 self.waiting.push_back(id.clone());
             }
@@ -804,9 +842,10 @@ impl Jobs {
                 project.verified.clone()
             },
         };
-        project.explicit_run = false;
         match spawn(&input, deadline, Arc::clone(notify)) {
             Ok(job) => {
+                // A request that couldn't start stays the user's until one does.
+                project.running_explicit = std::mem::take(&mut project.explicit_run);
                 project.job = Some(job);
                 project.state = Some(State::Running);
                 project.reason = None;
@@ -838,6 +877,11 @@ impl Jobs {
     /// Applies a reader thread's report. A report for a generation that is no
     /// longer running is stale: its files are removed and nothing else changes.
     pub fn complete(&mut self, completion: Completion) {
+        if let Outcome::RestoreFinished = completion.outcome {
+            self.restored = true;
+            self.start_next();
+            return;
+        }
         if let Outcome::Restored(publication) = completion.outcome {
             let project = self
                 .projects
@@ -1064,12 +1108,19 @@ impl Jobs {
                 project.attempts = 0;
                 project.failures = 0;
                 project.retain(publication);
-                if let (Some((_, full)), Some(stamps)) = (&full, stamps) {
-                    // P0.13: what this map was made from, for the next check.
-                    let verified = worker::Expected {
-                        stamps_sha256: stamps,
-                        analysis: worker::analysis_key(),
-                    };
+                // P0.13: what this map was made from, for the next check. A map a
+                // time limit cut (it depends on the machine's load) isn't kept as
+                // current: the next run analyzes again.
+                let timed = full.as_ref().is_some_and(|(_, full)| {
+                    full.coverage
+                        .iter()
+                        .any(|c| c.notes.iter().any(|n| n.code.ends_with("time_budget")))
+                });
+                if timed {
+                    project.verified = None;
+                }
+                if let (Some((_, full)), Some(verified), false) = (&full, stamps, timed) {
+                    let verified = *verified;
                     let record = json!({
                         "generation": full.generation,
                         "stamps_sha256": verified.stamps_sha256,
@@ -1102,6 +1153,8 @@ impl Jobs {
                 project.failures = 0;
             }
             Outcome::Changing => {
+                // The user's run retries as the user's: never `unchanged`.
+                project.explicit_run |= project.running_explicit;
                 project.attempts += 1;
                 if project.attempts < MAX_ATTEMPTS {
                     project.state = Some(State::Retrying);
@@ -1123,7 +1176,10 @@ impl Jobs {
                 project.reason = Some(reason);
                 project.failures += 1;
             }
-            Outcome::Restored(_) | Outcome::StructureReady { .. } | Outcome::FullFailed { .. } => {
+            Outcome::Restored(_)
+            | Outcome::RestoreFinished
+            | Outcome::StructureReady { .. }
+            | Outcome::FullFailed { .. } => {
                 unreachable!("handled above")
             }
         }
@@ -1136,7 +1192,7 @@ impl Jobs {
 
     /// Starts the next waiting project if the worker is free.
     fn start_next(&mut self) {
-        while !self.busy() {
+        while self.restored && !self.busy() {
             let Some(id) = self.waiting.pop_front() else {
                 return;
             };
@@ -1418,6 +1474,7 @@ struct StructureLine {
     head: String,
     index_sha256: String,
     stamps_sha256: Option<String>,
+    analysis: Option<String>,
 }
 
 fn failed(reason: &'static str, detail: impl Into<String>) -> Outcome {
@@ -1566,7 +1623,14 @@ impl Run<'_> {
                 publication: structure.publication,
                 full: Some(full),
                 cost,
-                stamps: structure.stamps_sha256,
+                stamps: structure.stamps_sha256.zip(structure.analysis).map(
+                    |(stamps_sha256, analysis)| {
+                        Box::new(worker::Expected {
+                            stamps_sha256,
+                            analysis,
+                        })
+                    },
+                ),
             },
             Ok(false) => Outcome::Changing,
             Err(error) => failed("worker_failed", error),
@@ -1624,6 +1688,7 @@ impl Run<'_> {
             head,
             index_sha256,
             stamps_sha256: status.stamps_sha256,
+            analysis: status.analysis,
         })
     }
 

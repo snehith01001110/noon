@@ -96,9 +96,12 @@ pub struct Status {
     pub head: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_sha256: Option<String>,
-    /// P0.13: the capture's `stamps_sha256`, for the next run's check.
+    /// P0.13: the capture's stamps and the repository's attributes file, and
+    /// the analysis key of the worker that made the map, for the next check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamps_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<StatusStats>,
     /// The run's cost, on the full tier's line (SM27).
@@ -279,12 +282,15 @@ pub fn run() -> Result<()> {
     // P0.13: a run the runtime started on its own stops here when nothing the
     // last map was made from changed: the listing and every stamp (no file
     // read) and the analysis itself.
+    // Read before the capture: an attributes change during it only makes the
+    // next check analyze again.
+    let attributes = attributes_digest(input.repository_identity.common());
     if let Some(expected) = &input.expected {
+        let current = inventory::quick_stamps(&git, &git.root, limits)
+            .ok()
+            .map(|stamps| checked_digest(&stamps, &attributes));
         if expected.analysis == analysis_key()
-            && inventory::quick_stamps(&git, &git.root, limits)
-                .ok()
-                .as_deref()
-                == Some(expected.stamps_sha256.as_str())
+            && current.as_deref() == Some(expected.stamps_sha256.as_str())
         {
             let status = Status {
                 tier: Tier::Structure.as_str().into(),
@@ -294,6 +300,7 @@ pub fn run() -> Result<()> {
                 head: None,
                 index_sha256: None,
                 stamps_sha256: None,
+                analysis: None,
                 stats: None,
                 run: None,
             };
@@ -322,6 +329,7 @@ pub fn run() -> Result<()> {
                 head: None,
                 index_sha256: None,
                 stamps_sha256: None,
+                analysis: None,
                 stats: None,
                 run: None,
             };
@@ -351,7 +359,8 @@ pub fn run() -> Result<()> {
         sha256: Some(sha256),
         head: Some(inventory.head.clone()),
         index_sha256: Some(inventory.index_sha256.clone()),
-        stamps_sha256: Some(inventory.stamps_sha256.clone()),
+        stamps_sha256: Some(checked_digest(&inventory.stamps_sha256, &attributes)),
+        analysis: Some(analysis_key()),
         stats: Some(StatusStats {
             files: s.files,
             regular: s.regular,
@@ -780,14 +789,103 @@ fn full_tier_versions() -> [(&'static str, u64); 16] {
     ]
 }
 
+/// P0.13 review: this executable's identity, so any change to the analysis
+/// code (including one that bumped no adapter version, or a dependency) makes
+/// a new key. The Mach-O LC_UUID the linker derives from the code, else a hash
+/// of the executable's bytes.
+fn build_id() -> String {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let Ok(path) = std::env::current_exe() else {
+            return "unknown".into();
+        };
+        let Ok(mut file) = std::fs::File::open(&path) else {
+            return "unknown".into();
+        };
+        let mut head = vec![0u8; 256 * 1024];
+        let n = std::io::Read::read(&mut file, &mut head).unwrap_or(0);
+        head.truncate(n);
+        if let Some(uuid) = macho_uuid(&head) {
+            return format!(
+                "uuid:{}",
+                uuid.iter().map(|b| format!("{b:02x}")).collect::<String>()
+            );
+        }
+        match std::fs::read(&path) {
+            Ok(bytes) => format!(
+                "sha256:{:x}",
+                <sha2::Sha256 as sha2::Digest>::digest(&bytes)
+            ),
+            Err(_) => "unknown".into(),
+        }
+    })
+    .clone()
+}
+
+/// The LC_UUID of a thin 64-bit Mach-O image, or of a universal binary's first
+/// slice, from its first bytes.
+fn macho_uuid(bytes: &[u8]) -> Option<[u8; 16]> {
+    let u32_le = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let u32_be = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    if u32_be(0)? == 0xcafe_babe {
+        // A universal binary: the first slice's offset (fat_arch: cpu, subtype, offset…).
+        let offset = u32_be(16)? as usize;
+        return macho_uuid(bytes.get(offset..)?);
+    }
+    if u32_le(0)? != 0xfeed_facf {
+        return None;
+    }
+    let commands = u32_le(16)? as usize;
+    let mut at = 32;
+    for _ in 0..commands.min(4096) {
+        let (command, size) = (u32_le(at)?, u32_le(at + 4)? as usize);
+        if command == 0x1b && size >= 24 {
+            return bytes.get(at + 8..at + 24)?.try_into().ok();
+        }
+        if size < 8 {
+            return None;
+        }
+        at += size;
+    }
+    None
+}
+
+/// P0.13 review: the repository's own `info/attributes` (it marks vendored and
+/// generated code, SM21) is part of what a map was made from: its bytes, or
+/// its absence.
+fn attributes_digest(common: &std::path::Path) -> String {
+    let path = common.join("info").join("attributes");
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() && meta.len() <= 1024 * 1024 => match std::fs::read(&path) {
+            Ok(bytes) => format!(
+                "sha256:{:x}",
+                <sha2::Sha256 as sha2::Digest>::digest(&bytes)
+            ),
+            Err(_) => "unreadable".into(),
+        },
+        Ok(_) => "other".into(),
+        Err(_) => "absent".into(),
+    }
+}
+
+/// What a check compares: the stamps and the repository's attributes file.
+fn checked_digest(stamps: &str, attributes: &str) -> String {
+    let text = format!("{stamps}\0{attributes}");
+    format!(
+        "sha256:{:x}",
+        <sha2::Sha256 as sha2::Digest>::digest(text.as_bytes())
+    )
+}
+
 /// P0.13: names everything that decides what a map holds besides the
 /// repository (the schema, the profile, every adapter's version and the
 /// runtime's): a map made under another key is analyzed again, never kept as
 /// current.
 pub fn analysis_key() -> String {
     let mut text = format!(
-        "schema {SCHEMA_VERSION}; runtime {}; profile {} {}; structure {}; xcode {}; catalog {}",
+        "schema {SCHEMA_VERSION}; runtime {} build {}; profile {} {}; structure {}; xcode {}; catalog {}",
         env!("CARGO_PKG_VERSION"),
+        build_id(),
         EVERYTHING_PROFILE.0,
         EVERYTHING_PROFILE.1,
         super::structure::VERSION,
@@ -1797,6 +1895,26 @@ mod tests {
             .expect("within the limit once sparse files are left out");
         assert!(inventory.stats.sparse >= 40);
         assert_eq!(inventory.stats.files, on_disk);
+    }
+
+    #[test]
+    fn the_analysis_key_names_this_build() {
+        // P0.13 review: the linker's LC_UUID of the running executable (here the
+        // test binary), so any rebuilt code makes a new key.
+        let bytes = fs::read(std::env::current_exe().unwrap()).unwrap();
+        assert!(macho_uuid(&bytes).is_some());
+        assert!(build_id().starts_with("uuid:"));
+        assert!(analysis_key().starts_with("sha256:"));
+        assert_eq!(macho_uuid(b"not a Mach-O file at all, just text"), None);
+        let temp = tempfile::tempdir().unwrap();
+        assert_eq!(attributes_digest(temp.path()), "absent");
+        fs::create_dir(temp.path().join("info")).unwrap();
+        fs::write(
+            temp.path().join("info/attributes"),
+            "*.go linguist-vendored\n",
+        )
+        .unwrap();
+        assert!(attributes_digest(temp.path()).starts_with("sha256:"));
     }
 
     #[test]

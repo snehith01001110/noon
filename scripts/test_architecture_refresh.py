@@ -380,7 +380,53 @@ class ArchitectureRefreshTests(unittest.TestCase):
         self.assertEqual(record['generation'], fourth)
         verified.write_text(json.dumps(dict(record, analysis='sha256:' + '0' * 64)))
         self.assertEqual(launch()['outcome'], 'complete')
-        self.assertGreater(self.generation()[0], fourth)
+        fifth = self.generation()[0]
+        self.assertGreater(fifth, fourth)
+        # The review's case: the repository's own info/attributes marks code as
+        # vendored; it decides what the map holds, so a change to it maps again.
+        self.assertEqual(launch()['outcome'], 'unchanged')
+        (self.repo / '.git' / 'info').mkdir(exist_ok=True)
+        (self.repo / '.git' / 'info' / 'attributes').write_text('*.md linguist-vendored\n')
+        self.assertEqual(launch()['outcome'], 'complete')
+        self.assertGreater(self.generation()[0], fifth)
+
+    def test_a_launch_refresh_before_the_restore_still_checks_the_map(self):
+        # The review's race: the app refreshes right after the handshake, before the
+        # restore (held back here) delivered the map; the run waits for it and
+        # finds the map current instead of analyzing.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1)
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200', 'ATLAS_ARCHITECTURE_RESTORE_DELAY_MS': '1500'})
+        self.client.call('project.architecture.refresh', {'id': self.project, 'automatic': True})
+        self.assertEqual(self.job()['state'], 'queued', 'held until the restore is in')
+        deadline = time.monotonic() + 20
+        while (job := self.job())['state'] != 'idle':
+            self.assertLess(time.monotonic(), deadline, job)
+            time.sleep(.05)
+        runs = self.client.call('project.architecture.runs', {'id': self.project})['runs']
+        self.assertEqual(runs[0]['outcome'], 'unchanged', runs[:2])
+        self.assertEqual(self.generation()[0], first)
+
+    def test_the_users_refresh_analyzes_even_through_a_retry(self):
+        # The review's case: a user's refresh meets a passing change and retries;
+        # the retry is still the user's, so it analyzes rather than ending unchanged.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '60000', 'ATLAS_ARCHITECTURE_CAPTURE_PAUSE_MS': '1500'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1, timeout=30)
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        time.sleep(.5)
+        passing = self.repo / 'passing.txt'
+        passing.write_text('appears during the capture\n')
+        deadline = time.monotonic() + 20
+        while self.job().get('reason') != 'repository_changing':
+            self.assertLess(time.monotonic(), deadline, self.job())
+            time.sleep(.05)
+        passing.unlink()
+        second = self.wait_generation(first + 1, timeout=30)
+        runs = self.client.call('project.architecture.runs', {'id': self.project})['runs']
+        self.assertEqual([r['outcome'] for r in runs[:2]], ['complete', 'changing'], runs[:3])
+        self.assertGreater(second, first)
 
     def test_reconciliation_and_removal(self):
         self.restart({'ATLAS_ARCHITECTURE_RECONCILE_MS': '1500', 'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
