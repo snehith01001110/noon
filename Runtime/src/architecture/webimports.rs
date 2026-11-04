@@ -18,7 +18,7 @@ pub const ADAPTER: &str = "web_imports";
 /// so the map says it's partial (P0.4).
 pub const VERSION: u64 = 2;
 /// Import kinds that are code dependencies (`js_index` edge kinds).
-const CODE: [&str; 5] = [
+pub(crate) const CODE: [&str; 5] = [
     "import",
     "type_import",
     "commonjs_require",

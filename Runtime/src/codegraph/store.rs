@@ -33,7 +33,8 @@ use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "codegraph.sqlite3";
 /// `PRAGMA user_version` of this schema. 2: a build's resume point (LM2).
-pub const SCHEMA: i64 = 2;
+/// 3: the parse cache (LM3b).
+pub const SCHEMA: i64 = 3;
 const SIDECARS: [&str; 2] = ["-wal", "-shm"];
 
 const SCHEMA_SQL: &str = "
@@ -113,6 +114,13 @@ CREATE TABLE overlays(
     CHECK ((status = 'deleted') = (digest IS NULL))
 ) WITHOUT ROWID;
 CREATE INDEX overlays_path ON overlays(path);
+CREATE TABLE parsed(
+    path BLOB NOT NULL,
+    analyzer TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (path, analyzer)
+) WITHOUT ROWID;
 CREATE TABLE overlay_edges(
     session TEXT NOT NULL,
     source BLOB NOT NULL,
@@ -283,6 +291,10 @@ pub struct Store {
 
 /// Stored files' stamps and owners by path.
 pub type Stamps = HashMap<Vec<u8>, (String, Option<String>)>;
+/// A stored file's path, status, digest and size (LM3b).
+pub type StoredFile = (Vec<u8>, FileStatus, String, i64);
+/// One analyzer's parse cache: path → (digest, data) (LM3b).
+pub type ParseCache = HashMap<Vec<u8>, (String, Vec<u8>)>;
 
 pub struct Opened {
     pub store: Store,
@@ -627,6 +639,70 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Every stored file's path, status, digest and size (LM3b).
+    pub fn file_rows(&self) -> Result<Vec<StoredFile>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT path, status, digest, size FROM files ORDER BY path")?;
+        let rows = statement.query_map([], |r| {
+            Ok((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?))
+        })?;
+        rows.map(|row| {
+            let (path, status, digest, size) = row?;
+            Ok((path, FileStatus::parse(&status)?, digest, size))
+        })
+        .collect()
+    }
+
+    /// Every stored file's outgoing edges, by source path (LM3b).
+    pub fn edges_by_source(&self) -> Result<std::collections::BTreeMap<Vec<u8>, Vec<Edge>>> {
+        let mut statement = self.conn.prepare(
+            "SELECT f.path, e.target, e.specifier, e.kind, e.count, e.confidence, e.resolver,
+                    e.reason, e.line
+             FROM file_edges e JOIN files f ON f.id = e.source
+             ORDER BY f.path, e.kind, e.target, e.specifier",
+        )?;
+        let rows = statement.query_map([], |r| {
+            Ok((
+                r.get::<_, Vec<u8>>(0)?,
+                r.get::<_, Option<Vec<u8>>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, u32>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, Option<String>>(7)?,
+                r.get::<_, Option<u32>>(8)?,
+            ))
+        })?;
+        let mut out: std::collections::BTreeMap<Vec<u8>, Vec<Edge>> = Default::default();
+        for row in rows {
+            let (source, target, specifier, kind, count, confidence, resolver, reason, line) = row?;
+            out.entry(source).or_default().push(Edge {
+                target: match target {
+                    Some(path) => Target::Path(path),
+                    None => Target::Unresolved(specifier.unwrap_or_default()),
+                },
+                kind: EdgeKind::parse(&kind)?,
+                count,
+                confidence: Confidence::parse(&confidence)?,
+                resolver,
+                reason,
+                line,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The parse cache of one analyzer: path → (digest, data) (LM3b).
+    pub fn parsed(&self, analyzer: &str) -> Result<ParseCache> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT path, digest, data FROM parsed WHERE analyzer = ?1")?;
+        let rows = statement.query_map([analyzer], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// One transaction of base writes (a batch commits as a whole).
     pub fn base_batch(&mut self) -> Result<BaseBatch<'_>> {
         Ok(BaseBatch {
@@ -933,6 +1009,56 @@ impl BaseBatch<'_> {
         self.tx
             .prepare_cached("UPDATE files SET owner = ?2 WHERE path = ?1")?
             .execute(params![path, owner])?;
+        Ok(())
+    }
+
+    /// Replaces a stored file's outgoing edges (LM3b), in a savepoint.
+    pub fn set_edges(&mut self, path: &[u8], edges: &[Edge]) -> Result<()> {
+        let tx = self.tx.savepoint()?;
+        let id: Option<i64> = tx
+            .query_row("SELECT id FROM files WHERE path = ?1", [path], |r| r.get(0))
+            .optional()?;
+        let Some(id) = id else {
+            bail!("no code graph file to give edges");
+        };
+        tx.prepare_cached("DELETE FROM file_edges WHERE source = ?1")?
+            .execute([id])?;
+        insert_edges(
+            &tx,
+            "INSERT INTO file_edges(source, target, specifier, kind, count, confidence, resolver,
+                                    reason, line)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            &[&id],
+            edges,
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Stores (or replaces) a file's parse result for one analyzer (LM3b).
+    pub fn put_parsed(
+        &mut self,
+        path: &[u8],
+        analyzer: &str,
+        digest: &str,
+        data: &[u8],
+    ) -> Result<()> {
+        self.tx
+            .prepare_cached(
+                "INSERT INTO parsed(path, analyzer, digest, data) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(path, analyzer) DO UPDATE SET digest = excluded.digest,
+                     data = excluded.data",
+            )?
+            .execute(params![path, analyzer, digest, data])?;
+        Ok(())
+    }
+
+    /// Drops parse results of files no longer stored (LM3b).
+    pub fn prune_parsed(&mut self) -> Result<()> {
+        self.tx.execute(
+            "DELETE FROM parsed WHERE path NOT IN (SELECT path FROM files)",
+            [],
+        )?;
         Ok(())
     }
 

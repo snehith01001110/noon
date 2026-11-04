@@ -354,11 +354,23 @@ impl Analyzer {
         self.finish_membership(project, files, &membership)
     }
     pub fn finish_membership(
-        mut self,
+        self,
         project: &str,
         files: &BTreeMap<Vec<u8>, &'static str>,
         membership: &BTreeMap<Vec<u8>, String>,
     ) -> Analysis {
+        self.finish_collecting(project, files, membership).0
+    }
+
+    /// `finish_membership`, with the imports that didn't resolve (LM3b: the
+    /// code graph keeps them; everything else is unchanged).
+    pub(crate) fn finish_collecting(
+        mut self,
+        project: &str,
+        files: &BTreeMap<Vec<u8>, &'static str>,
+        membership: &BTreeMap<Vec<u8>, String>,
+    ) -> (Analysis, Vec<Unresolved>) {
+        let mut unresolved = Vec::new();
         let mut evidence = BTreeMap::<String, Vec<Evidence>>::new();
         let mut endpoints = BTreeMap::new();
         let mut count = 0;
@@ -379,6 +391,13 @@ impl Analyzer {
                     Ok(target) => target,
                     Err(code) => {
                         self.diagnostic_at(source, code);
+                        unresolved.push(Unresolved {
+                            source: source.clone(),
+                            line: import.location.line,
+                            specifier: import.specifier.clone(),
+                            kind: edge_kind(&import.kind).to_owned(),
+                            code,
+                        });
                         continue;
                     }
                 };
@@ -472,7 +491,7 @@ impl Analyzer {
                 }
             })
             .collect();
-        Analysis {
+        let analysis = Analysis {
             observations: self.observations,
             coverage,
             diagnostics: self
@@ -482,8 +501,20 @@ impl Analyzer {
                 .collect(),
             edges,
             evidence,
-        }
+        };
+        (analysis, unresolved)
     }
+}
+
+/// LM3b: an import that didn't resolve: its file, line, specifier, edge kind
+/// (as `Edge.kind`) and the resolver's reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Unresolved {
+    pub source: Vec<u8>,
+    pub line: usize,
+    pub specifier: String,
+    pub kind: String,
+    pub code: &'static str,
 }
 
 pub fn diagnostic(code: &str, count: usize) -> Diagnostic {

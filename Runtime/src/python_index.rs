@@ -626,11 +626,23 @@ impl Analyzer {
         Ok(durable)
     }
     pub fn finish(
-        mut self,
+        self,
         project: &str,
         files: &BTreeMap<Vec<u8>, &'static str>,
         membership: &BTreeMap<Vec<u8>, String>,
     ) -> Analysis {
+        self.finish_collecting(project, files, membership).0
+    }
+
+    /// `finish`, with the imports that didn't resolve (LM3b: the code graph
+    /// keeps them; everything else is unchanged).
+    pub(crate) fn finish_collecting(
+        mut self,
+        project: &str,
+        files: &BTreeMap<Vec<u8>, &'static str>,
+        membership: &BTreeMap<Vec<u8>, String>,
+    ) -> (Analysis, Vec<crate::js_index::Unresolved>) {
+        let mut unresolved = Vec::new();
         let manifests: Vec<_> = files
             .keys()
             .filter(|r| basename(r) == b"pyproject.toml")
@@ -642,7 +654,7 @@ impl Analyzer {
             .map(|r| parent(r))
             .collect();
         if boundaries.len() > 512 {
-            return Analysis {
+            return (Analysis {
             observations: self.observations,
                 coverage: if self.candidates == 0 {
                     "inventory_only"
@@ -658,7 +670,7 @@ impl Analyzer {
                 }],
                 edges: vec![],
                 evidence: BTreeMap::new(),
-            };
+            }, unresolved);
         }
         let mut scopes = BTreeMap::<Vec<u8>, Option<Scope>>::new();
         scopes.insert(
@@ -752,6 +764,13 @@ impl Analyzer {
                     Ok(r) => r,
                     Err(code) => {
                         self.diagnostic_at(source, code);
+                        unresolved.push(crate::js_index::Unresolved {
+                            source: source.clone(),
+                            line: import.location.line,
+                            specifier: import.module.clone(),
+                            kind: "import".into(),
+                            code,
+                        });
                         continue;
                     }
                 };
@@ -762,6 +781,13 @@ impl Analyzer {
                         .is_none_or(|p| p.unsafe_scope || !p.diagnostics.is_empty())
                 }) {
                     self.diagnostic_at(source, "python_package_scope_unavailable");
+                    unresolved.push(crate::js_index::Unresolved {
+                        source: source.clone(),
+                        line: import.location.line,
+                        specifier: import.module.clone(),
+                        kind: "import".into(),
+                        code: "python_package_scope_unavailable",
+                    });
                     continue;
                 }
                 if !configuration.manifest.is_empty() {
@@ -836,7 +862,7 @@ impl Analyzer {
                 evidence_sample: items.iter().take(3).cloned().collect(),
             })
             .collect();
-        Analysis {
+        let analysis = Analysis {
             observations: self.observations,
             coverage: if self.candidates == 0 {
                 "inventory_only"
@@ -854,7 +880,8 @@ impl Analyzer {
                 .collect(),
             edges,
             evidence,
-        }
+        };
+        (analysis, unresolved)
     }
 }
 type Resolution = std::result::Result<(Vec<u8>, Vec<Vec<u8>>), &'static str>;

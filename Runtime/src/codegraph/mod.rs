@@ -10,6 +10,7 @@
 
 pub mod base;
 pub mod export;
+pub mod extract;
 pub mod ids;
 pub mod index_main;
 pub mod indexer;

@@ -15,7 +15,7 @@
 //! files that changed. A file changed within `RACY` of the build's start
 //! isn't trusted by its stamp (it could change again within the same tick).
 
-use super::store::{BaseMeta, FileRow, FileStatus, Note, Status, Store};
+use super::store::{BaseMeta, Edge, FileRow, FileStatus, Note, Status, Store};
 use crate::architecture::model::{Entity, Publication};
 use crate::architecture::structure::{code_language, Ownership};
 use crate::architecture::{files, inventory};
@@ -29,8 +29,9 @@ use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::path::{Path, PathBuf};
 
 /// What the base holds and how; a new value reads every base's files once.
-/// v2: owners, languages and lines (LM3a).
-pub const EXTRACTOR: &str = "noon.codegraph.base.v2";
+/// v2: owners, languages and lines (LM3a). v3: JavaScript, TypeScript and
+/// Python imports (LM3b).
+pub const EXTRACTOR: &str = "noon.codegraph.base.v3";
 /// Files per transaction.
 pub const BATCH: usize = 256;
 /// Larger regular files are digested by size, as the map's capture does.
@@ -261,7 +262,7 @@ pub fn build(
         if meta.base.publication_id == request.publication_id
             && meta.base.generation == request.generation as i64
             && meta.base.extractor == EXTRACTOR
-            && meta.status == Status::Complete
+            && matches!(meta.status, Status::Complete | Status::Partial)
         {
             return Ok(Some(Done {
                 files: meta.files,
@@ -366,14 +367,54 @@ pub fn build(
         }
         batch.commit()?;
     }
-    let notes: Vec<Note> = rebuilt
+    // LM3b: import edges, written only where they changed.
+    let rows = store.file_rows()?;
+    let extraction = super::extract::extract(&store, &mut parents, &rows)?;
+    let mut stored = store.edges_by_source()?;
+    let mut changed: Vec<(Vec<u8>, Vec<Edge>)> = Vec::new();
+    for (path, edges) in extraction.edges {
+        let before = stored.remove(&path).unwrap_or_default();
+        if before != edges {
+            changed.push((path, edges));
+        }
+    }
+    // Files that had edges and no longer have an analyzer.
+    changed.extend(stored.into_keys().map(|path| (path, Vec::new())));
+    for chunk in changed.chunks(BATCH) {
+        if let Step::Stop = between() {
+            return Ok(None);
+        }
+        let mut batch = store.base_batch()?;
+        for (path, edges) in chunk {
+            batch.set_edges(path, edges)?;
+        }
+        batch.commit()?;
+    }
+    for chunk in extraction.parsed.chunks(BATCH) {
+        let mut batch = store.base_batch()?;
+        for (path, analyzer, digest, data) in chunk {
+            batch.put_parsed(path, analyzer, digest, data)?;
+        }
+        batch.commit()?;
+    }
+    let mut batch = store.base_batch()?;
+    batch.prune_parsed()?;
+    batch.commit()?;
+    let mut notes: Vec<Note> = rebuilt
         .iter()
         .map(|why| Note {
             code: "rebuilt".into(),
             message: format!("The code graph was made again: {why}"),
         })
         .collect();
-    let meta = store.finish_base(Status::Complete, &notes)?;
+    let partial = !extraction.notes.is_empty();
+    notes.extend(extraction.notes);
+    let status = if partial {
+        Status::Partial
+    } else {
+        Status::Complete
+    };
+    let meta = store.finish_base(status, &notes)?;
     Ok(Some(Done {
         files: meta.files,
         edges: meta.edges,

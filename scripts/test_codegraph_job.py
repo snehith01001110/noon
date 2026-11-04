@@ -192,6 +192,60 @@ class CodegraphJobTests(unittest.TestCase):
             self.assertIn(f'owner={owner} ', after['/' + path])
             self.assertNotEqual(before['/' + path], after['/' + path], 'the owner moved')
 
+    def edges(self):
+        return sorted(line for line in self.dump().splitlines() if line.startswith('edge '))
+
+    def test_imports_become_file_edges_and_follow_their_targets(self):
+        web = self.repo / 'web' / 'src'
+        web.mkdir(parents=True)
+        (self.repo / 'web' / 'package.json').write_text(json.dumps({'name': 'web'}) + '\n')
+        # Extensionless imports resolve as the project's configuration says.
+        (self.repo / 'web' / 'tsconfig.json').write_text(json.dumps({'compilerOptions': {'moduleResolution': 'bundler'}}) + '\n')
+        (web / 'a.ts').write_text("import { b } from './b';\nimport React from 'react';\n")
+        (web / 'b.ts').write_text('export const b = 1;\n')
+        (web / 'style.css').write_text('a { color: red; }\n')
+        pkg = self.repo / 'pkg'
+        pkg.mkdir(parents=True)
+        (pkg / '__init__.py').write_text('')
+        (pkg / 'mod.py').write_text('from .other import x\nimport os\n')
+        (pkg / 'other.py').write_text('x = 1\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'imports')
+        time.sleep(2.5)  # stamps are trusted 2 s after a change
+        full = self.map()
+        status = self.complete(full['generation'])
+        edges = self.edges()
+        def edge(source, target):
+            return next((l for l in edges if l.startswith(f'edge /{source} imports {target} ')), None)
+        self.assertIsNotNone(edge('web/src/a.ts', '/web/src/b.ts'), edges)
+        self.assertIn('line=1', edge('web/src/a.ts', '/web/src/b.ts'))
+        unresolved = edge('web/src/a.ts', '?react')
+        self.assertIsNotNone(unresolved, edges)
+        self.assertIn('line=2', unresolved)
+        self.assertIn('reason=', unresolved)
+        self.assertIsNotNone(edge('pkg/mod.py', '/pkg/other.py'), edges)
+        self.assertIsNotNone(edge('pkg/mod.py', '?os'), edges)
+        self.assertEqual(sum(1 for l in edges if l.startswith('edge /web/src/style.css')), 0, 'no code imports')
+        # The target goes: the unchanged importer's edge no longer resolves.
+        (web / 'b.ts').unlink()
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'no b')
+        full = self.map()
+        self.assertEqual(self.complete(full['generation'])['files_read'], 0)
+        edges = self.edges()
+        self.assertIsNone(edge('web/src/a.ts', '/web/src/b.ts'), edges)
+        self.assertIsNotNone(edge('web/src/a.ts', '?./b'), edges)
+        # It comes back: resolved again.
+        (web / 'b.ts').write_text('export const b = 2;\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'b again')
+        full = self.map()
+        self.complete(full['generation'])
+        edges = self.edges()
+        self.assertIsNotNone(edge('web/src/a.ts', '/web/src/b.ts'), edges)
+        self.assertIsNone(edge('web/src/a.ts', '?./b'), edges)
+        self.assertEqual(status['state'], 'complete')
+
     def test_a_new_map_reads_only_the_files_that_changed(self):
         self.fixture(300)
         # Files changed in the two seconds before a build aren't trusted by stamp.
