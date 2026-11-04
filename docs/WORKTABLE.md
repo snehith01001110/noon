@@ -629,7 +629,7 @@ MCP trust-prompt spike. Done:
   limits (`workspace_watch.rs:880`, `login_env.rs:331`,
   `graph_index.rs:941/966`) and may flake on a 3-core runner.
   Logs `build/P10/`.
-- **P0.11, release scripts tracked** (branch `p11-release-scripts`):
+- **P0.11, release scripts tracked** (`a6df180`, `c4497c5`):
   RC10/RC11's untracked `build/RC*/` scripts are `scripts/release/`
   (`build`, `inspect`, `package`, `upgrade`, `embedded-checks`,
   `candidate`, `notarize`, `verify-run`, `upgrade_probe.py`; `--rc N
@@ -644,7 +644,10 @@ MCP trust-prompt spike. Done:
   caller's folder and removed its `extract/`; a relative `--app` was read
   against `--out`): `common.sh` refuses an unusable `--out` (exit 2) and
   a script outside a checkout, makes `--app` absolute, and the steps that
-  need an app refuse a missing one before writing anything.
+  need an app refuse a missing one before writing anything. Confirmed
+  PASS. Not run (they build, sign, upload or take 45 minutes): `build`,
+  `upgrade`, `embedded-checks`, `notarize`, `verify-run`; the next
+  candidate runs them.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process
