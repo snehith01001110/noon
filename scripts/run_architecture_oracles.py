@@ -129,6 +129,11 @@ def publish(client, repo):
                     break
             publication[name] = records
         tiers[tier] = publication
+    # P0.5: an adapter's caught panic still publishes a map; here it fails the case.
+    failed = sorted({c['adapter'] for p in tiers.values() for c in p.get('coverage', [])
+                     for n in c['notes'] if n['code'] == 'adapter_failed'})
+    if failed and 'ATLAS_ARCHITECTURE_WORKER_HOOK' not in os.environ:
+        raise RuntimeError(f"adapters stopped unexpectedly: {', '.join(failed)}")
     return tiers
 
 

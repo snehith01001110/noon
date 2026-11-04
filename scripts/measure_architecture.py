@@ -58,6 +58,11 @@ def percentile(values, q):
     return ordered[min(len(ordered) - 1, int(round(q / 100 * (len(ordered) - 1))))]
 
 
+def body_of(data):
+    """A publication file's JSON body (after its header line, if any)."""
+    return data.split(b'\n', 1)[1] if not data.lstrip().startswith(b'{"version"') and b'\n' in data else data
+
+
 def worker_run(repo, cache, output, profile=None, deadline_ms=120_000):
     """One `atlas-runtime analyze` run, as the runtime would start it (SM27: or
     with another profile, such as `measure` with explicit limits)."""
@@ -94,7 +99,7 @@ def worker_run(repo, cache, output, profile=None, deadline_ms=120_000):
         entry = {'status': status['status'], 'seconds': status['seconds'], 'stats': status.get('stats')}
         if status.get('output'):
             data = (Path(output) / status['output']).read_bytes()
-            body = json.loads(data.split(b'\n', 1)[1] if not data.lstrip().startswith(b'{"version"') and b'\n' in data else data)
+            body = json.loads(body_of(data))
             # SM21: the budget note may name two causes ("1 file over 1 MiB ... 3 files weren't read because ...").
             unread = {}
             for c in body.get('coverage', []):
@@ -108,6 +113,14 @@ def worker_run(repo, cache, output, profile=None, deadline_ms=120_000):
                          unread_mapped=unread.get('analysis_budget', 0), unread_other=unread.get('unread_other', 0),
                          file=str(Path(output) / status['output']))
         result['tiers'][tier] = entry
+    # P0.5: an adapter's caught panic still publishes a map; for a measurement it
+    # is a failure, unless a debug hook asked for it.
+    failed = sorted({c['adapter'] for t in result['tiers'].values() if t.get('file')
+                     for c in json.loads(body_of(Path(t['file']).read_bytes())).get('coverage', [])
+                     for n in c['notes'] if n['code'] == 'adapter_failed'})
+    if failed and 'ATLAS_ARCHITECTURE_WORKER_HOOK' not in os.environ:
+        result['exit'] = result['exit'] or 70
+        result['diagnostic'] = f"adapters stopped unexpectedly: {', '.join(failed)}\n{diagnostic[-2000:]}"
     return result
 
 

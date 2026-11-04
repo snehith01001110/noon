@@ -1322,11 +1322,23 @@ included.
     `adapter_failed` note to each of its coverage records ("The web import
     analysis stopped unexpectedly, so its part of the map isn't shown."); the
     run and every other adapter carry on. In the structure tier the package
-    declarations (npm, Python, Cargo, SwiftPM, Xcode) run as one. The worker's
+    declarations (npm, Python, Cargo, SwiftPM, Xcode) run as one, and the
+    structure adapter's own steps are guarded one by one, each with its own
+    `adapter_failed` sentence on the structure coverage: folder grouping (no
+    folders), the language census (no `connections_unmapped`), placing folders
+    inside packages (no packages) and file counts (none). Adapters that use an
+    adapter's results get its empty result and claim nothing from it. Not
+    covered: the inventory capture and each tier's assembly and validation; a
+    panic there fails the run as before (a full-tier one keeps the structure
+    map, SF1). The worker's
     panic hook writes only where it happened (`analysis panicked at
     <file>:<line>`, never the message, which can quote the repository's text)
     to stderr, and the runtime logs a finished worker's stderr. Debug runtimes
-    panic on purpose for `ATLAS_ARCHITECTURE_WORKER_HOOK=panic:<adapter id>`.
+    panic on purpose for `ATLAS_ARCHITECTURE_WORKER_HOOK=panic:<id>` (an
+    adapter id, or `structure:groups`, `structure:languages`,
+    `structure:packages`, `structure:counts`). The map measurements, the
+    oracle runs and the determinism suite fail on any `adapter_failed` note
+    unless that variable is set.
   - **What the app calls partial (P0.4, P0.5):** any `analysis_budget` or
     `adapter_failed` note of any adapter. The structure adapter's sentences
     lead; other adapters' distinct sentences follow (the first, then "Also N

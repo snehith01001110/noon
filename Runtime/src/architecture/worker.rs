@@ -362,42 +362,51 @@ fn spent(set: &super::packages::Declarations) -> usize {
         .sum()
 }
 
-/// P0.5: runs one adapter; a panic inside it leaves that adapter's
-/// declarations out, with an `adapter_failed` note on each of its coverage
-/// records (`ids`), instead of failing the whole run: one analyzer's bug
-/// costs its part of the map, not the map. Adapters only read the inventory
-/// and what earlier adapters returned, so nothing shared is left half
+/// P0.5: runs one step of the analysis; `None` when it panicked, so the
+/// caller leaves that step's part of the map out instead of failing the run.
+/// Adapters only read the inventory and what earlier steps returned (callers
+/// hand fallible in-place steps a copy), so nothing shared is left half
 /// updated (the web parse cache recovers a poisoned lock). The worker's panic
 /// hook writes where it happened to stderr, which the runtime logs. Debug
-/// runtimes panic on purpose for `ATLAS_ARCHITECTURE_WORKER_HOOK=panic:<id>`.
-fn guarded(
-    ids: &[&'static str],
-    label: &str,
-    run: impl FnOnce() -> super::packages::Declarations,
-) -> super::packages::Declarations {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+/// runtimes panic on purpose for `ATLAS_ARCHITECTURE_WORKER_HOOK=panic:<id>`
+/// when `id` is one of `ids`.
+fn caught<T>(ids: &[&str], run: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         #[cfg(debug_assertions)]
         if std::env::var("ATLAS_ARCHITECTURE_WORKER_HOOK")
             .ok()
             .and_then(|hook| hook.strip_prefix("panic:").map(str::to_owned))
             .is_some_and(|id| ids.contains(&id.as_str()))
         {
-            panic!("a test panic in the {label} analysis");
+            panic!("a test panic");
         }
         run()
-    }));
-    result.unwrap_or_else(|_| {
-        let mut failed = super::packages::Declarations::default();
-        for id in ids {
-            failed.notes.entry(id).or_default().push(note(
-                "adapter_failed",
-                format!(
-                    "The {label} analysis stopped unexpectedly, so its part of the map isn't shown."
-                ),
-            ));
-        }
-        failed
-    })
+    }))
+    .ok()
+}
+
+/// An adapter's declarations after it panicked: none, and an `adapter_failed`
+/// note on each of its coverage records (`ids`).
+fn failed_declarations(ids: &[&'static str], label: &str) -> super::packages::Declarations {
+    let mut failed = super::packages::Declarations::default();
+    for id in ids {
+        failed.notes.entry(id).or_default().push(note(
+            "adapter_failed",
+            format!(
+                "The {label} analysis stopped unexpectedly, so its part of the map isn't shown."
+            ),
+        ));
+    }
+    failed
+}
+
+/// P0.5: runs one adapter (`caught`); a panic costs its part of the map.
+fn guarded(
+    ids: &[&'static str],
+    label: &str,
+    run: impl FnOnce() -> super::packages::Declarations,
+) -> super::packages::Declarations {
+    caught(ids, run).unwrap_or_else(|| failed_declarations(ids, label))
 }
 
 pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Result<Publication> {
@@ -1087,8 +1096,15 @@ fn assemble(
             ),
         ));
     }
-    if let Some(sentence) = unmapped_languages(inventory) {
-        notes.push(note("connections_unmapped", sentence));
+    // P0.5: the structure adapter's own steps are guarded too; a panic leaves
+    // that step's part out with an `adapter_failed` sentence (status-line text).
+    match caught(&["structure:languages"], || unmapped_languages(inventory)) {
+        Some(Some(sentence)) => notes.push(note("connections_unmapped", sentence)),
+        Some(None) => {}
+        None => notes.push(note(
+            "adapter_failed",
+            "Counting the code's languages stopped unexpectedly, so languages whose connections aren't mapped aren't named.".into(),
+        )),
     }
     if inventory.attributes_unread {
         notes.push(note(
@@ -1105,7 +1121,22 @@ fn assemble(
         ));
     }
     let paths: Vec<Vec<u8>> = inventory.entries.iter().map(|e| e.path.clone()).collect();
-    let groups = super::structure::source_groups(&input.project_id, REPOSITORY_ID, &paths)?;
+    let groups = match caught(&["structure:groups"], || {
+        super::structure::source_groups(&input.project_id, REPOSITORY_ID, &paths)
+    }) {
+        Some(groups) => groups?,
+        None => {
+            notes.push(note(
+                "adapter_failed",
+                "Grouping files by folder stopped unexpectedly, so folders aren't shown.".into(),
+            ));
+            super::structure::SourceGroups {
+                entities: Vec::new(),
+                relations: Vec::new(),
+                notes: Vec::new(),
+            }
+        }
+    };
     // Declarations get what the source groups leave of the decode limits and the
     // byte budget, minus a margin for the envelope and coverage.
     let declarations = if with_declarations {
@@ -1144,7 +1175,55 @@ fn assemble(
             ),
         ));
     }
+    let (group_entities, group_relations) =
+        (groups.entities.len() as u64, groups.relations.len() as u64);
     notes.extend(groups.notes);
+    // Declarations (SM06.1+): records, each adapter's coverage and its version.
+    // Packages take the folders they own; on a panic the folders stay under the
+    // repository and the packages are left out.
+    let mut declarations = declarations;
+    let mut entities = groups.entities;
+    entities.push(repository);
+    let mut relations = groups.relations;
+    let placed = caught(&["structure:packages"], || {
+        let mut entities = entities.clone();
+        entities.extend(declarations.entities.iter().cloned());
+        let mut relations = relations.clone();
+        relations.extend(declarations.relations.iter().cloned());
+        super::packages::reparent_groups(&entities, &mut relations, REPOSITORY_ID);
+        (entities, relations)
+    });
+    match placed {
+        Some((placed_entities, placed_relations)) => {
+            entities = placed_entities;
+            relations = placed_relations;
+        }
+        None => {
+            declarations = Default::default();
+            notes.push(note(
+                "adapter_failed",
+                "Placing folders inside their packages stopped unexpectedly, so packages aren't shown.".into(),
+            ));
+        }
+    }
+    let regular: Vec<&[u8]> = inventory
+        .entries
+        .iter()
+        .filter(|e| matches!(e.kind, inventory::Kind::Regular { .. }))
+        .map(|e| e.path.as_slice())
+        .collect();
+    match caught(&["structure:counts"], || {
+        let mut counted = entities.clone();
+        super::structure::count_files(&mut counted, &relations, &regular);
+        counted
+    }) {
+        Some(counted) => entities = counted,
+        None => notes.push(note(
+            "adapter_failed",
+            "Counting each folder's files stopped unexpectedly, so file counts aren't shown."
+                .into(),
+        )),
+    }
     // Canonical note order: (code, message, path, subject_id), absent first; at most 64.
     notes.sort_by(|a, b| {
         let key = |n: &Note| {
@@ -1170,8 +1249,8 @@ fn assemble(
         entity_id: REPOSITORY_ID.into(),
         adapter: "structure".into(),
         status,
-        declarations: groups.entities.len() as u64,
-        relations: groups.relations.len() as u64,
+        declarations: group_entities,
+        relations: group_relations,
         notes,
         omitted_notes,
     };
@@ -1203,20 +1282,6 @@ fn assemble(
         coverage: vec![coverage],
         occurrences: Vec::new(),
     };
-    // Declarations (SM06.1+): records, each adapter's coverage and its version.
-    let mut entities = groups.entities;
-    entities.push(repository);
-    entities.extend(declarations.entities);
-    let mut relations = groups.relations;
-    relations.extend(declarations.relations);
-    super::packages::reparent_groups(&entities, &mut relations, REPOSITORY_ID);
-    let regular: Vec<&[u8]> = inventory
-        .entries
-        .iter()
-        .filter(|e| matches!(e.kind, inventory::Kind::Regular { .. }))
-        .map(|e| e.path.as_slice())
-        .collect();
-    super::structure::count_files(&mut entities, &relations, &regular);
     for adapter in DECLARATION_ADAPTERS {
         let notes = declarations.notes.get(adapter).cloned().unwrap_or_default();
         let counts = declarations.counts.get(adapter).copied();

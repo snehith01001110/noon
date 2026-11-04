@@ -334,17 +334,26 @@ class ArchitectureWorkerTests(unittest.TestCase):
 
     @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
     def test_a_panicking_adapter_costs_only_its_part_of_the_map(self):
-        # P0.5: a full-tier adapter (web imports) and the structure tier's
-        # package declarations panic on purpose; each run still publishes both
-        # tiers, with the adapter's coverage saying it stopped, and the folders
-        # are on the map.
+        # P0.5: a full-tier adapter (web imports), the structure tier's package
+        # declarations and each of the structure adapter's own steps panic on
+        # purpose; each run still publishes both tiers, with the coverage of
+        # what stopped saying so, and only that part left out.
         (self.repo / 'package.json').write_text('{"name": "web", "private": true}\n')
         (self.repo / 'src').mkdir()
         (self.repo / 'src' / 'app.js').write_text('import "./util.js";\n')
         (self.repo / 'src' / 'util.js').write_text('export const util = 1;\n')
         self.git('add', '-A')
         self.git('commit', '-qm', 'web')
-        for generation, (hook, adapter) in enumerate((('panic:web_imports', 'web_imports'), ('panic:npm', 'npm')), start=1):
+        kinds = lambda p: {e['kind'] for e in p['entities']}
+        cases = (
+            ('panic:web_imports', 'web_imports', lambda p: 'source_group' in kinds(p) and 'library' in kinds(p)),
+            ('panic:npm', 'npm', lambda p: 'source_group' in kinds(p) and 'library' not in kinds(p)),
+            ('panic:structure:groups', 'structure', lambda p: 'source_group' not in kinds(p) and 'library' in kinds(p)),
+            ('panic:structure:languages', 'structure', lambda p: 'source_group' in kinds(p) and 'library' in kinds(p)),
+            ('panic:structure:packages', 'structure', lambda p: 'source_group' in kinds(p) and 'library' not in kinds(p)),
+            ('panic:structure:counts', 'structure', lambda p: 'source_group' in kinds(p) and not any('file_count' in e for e in p['entities'])),
+        )
+        for generation, (hook, adapter, kept) in enumerate(cases, start=1):
             with self.subTest(hook=hook):
                 self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': hook})
                 self.client.call('project.architecture.refresh', {'id': self.project})
@@ -355,9 +364,7 @@ class ArchitectureWorkerTests(unittest.TestCase):
                 notes = [n for c in full['coverage'] if c['adapter'] == adapter for n in c['notes'] if n['code'] == 'adapter_failed']
                 self.assertEqual(len(notes), 1, full['coverage'])
                 self.assertIn('stopped unexpectedly', notes[0]['message'])
-                self.assertIn('source_group', {e['kind'] for e in full['entities']}, 'the folders are still mapped')
-                if adapter == 'npm':
-                    self.assertNotIn('library', {e['kind'] for e in full['entities']}, 'the packages are left out')
+                self.assertTrue(kept(full), sorted(kinds(full)))
                 # The runtime's log says where, never the panic's message (it can
                 # quote the repository's text).
                 logged = self.wait_for(lambda: [l for l in self.client.diagnostics if b'analysis panicked at ' in l],

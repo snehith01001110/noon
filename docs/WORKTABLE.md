@@ -504,11 +504,17 @@ MCP trust-prompt spike. Done:
   recorded. Logs `build/P04/`.
 - **P0.5, an analyzer's crash costs only its part** (branch
   `p05-adapter-panics`): every adapter call in both tiers runs under
-  `catch_unwind` (`guarded` in `worker.rs`); a panic leaves its declarations
-  out with an `adapter_failed` note per coverage record, which the app reads
-  as "Partial map" (`partialCodes`). The worker's panic hook prints only the
-  place, and the runtime logs a finished worker's stderr. Debug hook
+  `catch_unwind` (`caught`/`guarded` in `worker.rs`), and so does each of
+  the structure adapter's own steps (folder groups, language census,
+  placing folders in packages, file counts); a panic leaves that part out
+  with an `adapter_failed` note, which the app reads as "Partial map"
+  (`partialCodes`). The worker's panic hook prints only the place, and the
+  runtime logs a finished worker's stderr. Debug hook
   `ATLAS_ARCHITECTURE_WORKER_HOOK=panic:<id>`; fixture `adapter-failed`.
+  The map measurements, oracle runs and determinism suite fail on an
+  `adapter_failed` note unless the hook is set. Review: two majors (the
+  structure adapter's own steps unguarded; the gates passing a caught
+  panic) repaired.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

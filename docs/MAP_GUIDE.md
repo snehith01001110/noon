@@ -153,7 +153,7 @@ a few seconds after files change.
   connection was left out because the map would be too large. Coverage lists
   every limit and gives the reading order. If one of Noon's analyzers stops
   unexpectedly, the line says which ("The web import analysis stopped
-  unexpectedly…"); the rest of the map is still shown. That is a bug in Noon:
+  unexpectedly…"); what doesn't depend on it is still shown. That is a bug in Noon:
   Help → Reveal Logs has where it happened, without your files' contents.
 - **"Connections between files in Go aren't mapped yet; the map shows their
   folders and packages."**: a real share of your code is in a language whose

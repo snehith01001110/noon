@@ -150,7 +150,23 @@ class ArchitectureDeterminismTests(unittest.TestCase):
             if state['job']['state'] == 'failed':
                 self.fail(f'analysis failed: {state["job"]}')
             if state['job']['state'] == 'idle' and state.get('full', {}).get('generation', 0) >= target:
-                return {tier: state[tier] for tier in ('structure', 'full')}
+                headers = {tier: state[tier] for tier in ('structure', 'full')}
+                # P0.5: a caught adapter panic is deterministic too; it fails here.
+                # The full tier carries every coverage record, the structure
+                # adapter's included; asked of the runtime (some cases run a
+                # second one with its own data folder).
+                coverage, cursor = [], None
+                while True:
+                    params = {'id': project, 'publication_id': headers['full']['publication_id'], 'collection': 'coverage'}
+                    if cursor:
+                        params['cursor'] = cursor
+                    page = self.client.call('project.architecture.records', params)
+                    coverage += page['records']
+                    if not (cursor := page.get('next_cursor')):
+                        break
+                failed = [c['adapter'] for c in coverage for n in c['notes'] if n['code'] == 'adapter_failed']
+                self.assertFalse(failed, f'adapters stopped unexpectedly: {failed}')
+                return headers
             time.sleep(.05)
         self.fail(f'no publication for generation {target}: {state}')
 
