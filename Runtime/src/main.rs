@@ -14,6 +14,7 @@ mod activity;
 mod architecture;
 mod background;
 mod code_map;
+mod codegraph;
 mod codex;
 mod database;
 mod file_write;
@@ -72,6 +73,7 @@ fn main() {
         Some("workspace-create") => workspace::create(),
         Some("analyze") => architecture::worker::run(),
         Some("merge-output") => merge::collect_output(),
+        Some("codegraph") => codegraph::cli(),
         Some("claude-event") => {
             let _ = provider::forward_hook();
             Ok(())

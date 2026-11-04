@@ -1214,7 +1214,9 @@ KiB:
   value cannot reduce coverage. The last run's cost remains in `last_run.json`.
 
 The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
-`publications/` and `cache/`, both private (0700).
+`publications/` and `cache/`, both private (0700). From LM1 the same folder
+can hold the code graph, `codegraph.sqlite3` (with its `-wal` and `-shm`),
+removed with the folder; [ARCHITECTURE](ARCHITECTURE.md) describes it.
 
 **Inventory** (`architecture::inventory`):
 - **Listing:** `git -c core.excludesFile=/dev/null ls-files` (staged, plus

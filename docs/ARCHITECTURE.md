@@ -362,3 +362,23 @@ coverage are in the [support matrix](MAP_SUPPORT_MATRIX.md).
 
 The older `project.graph`/`project.map` methods and their area configuration
 still exist for compatibility. The app reads them only on demand.
+
+**The code graph (map platform plan, Phase 1; LM1 so far).** One SQLite
+database per project, `architecture-v1/<project>/codegraph.sqlite3`
+(`Runtime/src/codegraph/`), will hold the repository at file grain:
+- a base following the checkout's HEAD: `meta`, `folders`, `files`, and
+  `file_edges`, whose targets are repository paths or an unresolved
+  specifier;
+- an overlay per task: `overlay_sessions`, `overlays`, `overlay_edges`.
+
+A session's view is the base without what its overlay deleted, plus what it
+added or changed. Every file write is a savepoint in a batch transaction, and
+an overlay batch sets the session's digest (`codegraph::ids`) and revision.
+The database is derived data: one that isn't a database, is damaged or has
+another schema is deleted and made again, never repaired. It opens only in a
+real folder: the folder is opened `O_NOFOLLOW`, SQLite opens without following
+links, the sidecars must be regular files and the entry must be the folder's.
+It goes with the project folder. `atlas-runtime codegraph export --canonical
+<database>` prints a dump sorted by bytes, without times or revisions, so the
+same content dumps the same whatever the order of writes. Nothing writes it
+yet: the indexer child (LM2) will.

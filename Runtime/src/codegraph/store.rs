@@ -1,0 +1,909 @@
+//! LM1: the code graph's database, `architecture-v1/<project>/codegraph.sqlite3`.
+//!
+//! Two layers:
+//! - the **base** follows the project checkout's HEAD and is a function of its
+//!   bytes: `meta` (one row), `folders`, `files` and `file_edges`;
+//! - an **overlay** per task holds what its worktree changed:
+//!   `overlay_sessions`, `overlays` and `overlay_edges`.
+//!
+//! A session's view is the base without the files its overlay deleted, with
+//! the files it added or changed (`view`). Edge targets are repository paths
+//! (or the specifier that didn't resolve), so base and overlay edges share one
+//! shape and survive a target's removal and return.
+//!
+//! The database is derived data: one that isn't a database, is damaged, or has
+//! another schema is deleted and made again (`Opened::rebuilt` says why), never
+//! repaired. It opens only inside a real directory, never through a link: the
+//! folder is opened `O_NOFOLLOW`, the database with SQLite's no-follow flag,
+//! its sidecars must be regular files, and the opened entry must be the one in
+//! that folder. The project folder's removal (`Jobs::forget`, Remove All Data)
+//! removes it.
+
+use super::ids;
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction};
+use std::collections::HashMap;
+use std::ffi::CString;
+use std::fs::File;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::io::AsRawFd;
+use std::path::{Path, PathBuf};
+
+pub const FILE_NAME: &str = "codegraph.sqlite3";
+/// `PRAGMA user_version` of this schema.
+pub const SCHEMA: i64 = 1;
+const SIDECARS: [&str; 2] = ["-wal", "-shm"];
+
+const SCHEMA_SQL: &str = "
+CREATE TABLE meta(
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    extractor TEXT NOT NULL,
+    generation INTEGER NOT NULL,
+    head TEXT NOT NULL,
+    index_sha256 TEXT NOT NULL,
+    publication_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('building', 'complete', 'partial', 'stale')),
+    files INTEGER NOT NULL,
+    edges INTEGER NOT NULL,
+    notes TEXT NOT NULL
+);
+CREATE TABLE folders(
+    id INTEGER PRIMARY KEY,
+    path BLOB NOT NULL UNIQUE,
+    parent INTEGER REFERENCES folders(id)
+);
+CREATE TABLE files(
+    id INTEGER PRIMARY KEY,
+    file_id TEXT NOT NULL UNIQUE,
+    path BLOB NOT NULL UNIQUE,
+    folder INTEGER NOT NULL REFERENCES folders(id),
+    owner TEXT,
+    language TEXT,
+    size INTEGER NOT NULL,
+    lines INTEGER,
+    digest TEXT NOT NULL,
+    flags INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('extracted', 'pending', 'skipped', 'failed'))
+);
+CREATE INDEX files_folder ON files(folder);
+CREATE TABLE file_edges(
+    source INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    target BLOB,
+    specifier TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('imports', 'calls')),
+    count INTEGER NOT NULL CHECK (count > 0),
+    confidence TEXT NOT NULL CHECK (confidence IN ('exact', 'likely')),
+    resolver TEXT NOT NULL,
+    reason TEXT,
+    line INTEGER,
+    CHECK ((target IS NULL) != (specifier IS NULL))
+);
+CREATE UNIQUE INDEX file_edges_key
+    ON file_edges(source, kind, coalesce(target, x''), coalesce(specifier, ''));
+CREATE INDEX file_edges_target ON file_edges(target) WHERE target IS NOT NULL;
+CREATE TABLE overlay_sessions(
+    session TEXT PRIMARY KEY,
+    worktree BLOB NOT NULL,
+    head TEXT,
+    merge_base TEXT,
+    live INTEGER NOT NULL CHECK (live IN (0, 1)),
+    listed_at INTEGER,
+    tracking_limited INTEGER NOT NULL CHECK (tracking_limited IN (0, 1)),
+    overlay_digest TEXT NOT NULL,
+    revision INTEGER NOT NULL
+);
+CREATE TABLE overlays(
+    session TEXT NOT NULL REFERENCES overlay_sessions(session) ON DELETE CASCADE,
+    path BLOB NOT NULL,
+    base_digest TEXT,
+    digest TEXT,
+    status TEXT NOT NULL CHECK (status IN ('added', 'modified', 'deleted')),
+    size INTEGER,
+    language TEXT,
+    observed_at INTEGER NOT NULL,
+    extracted_at INTEGER,
+    stale INTEGER NOT NULL CHECK (stale IN (0, 1)),
+    PRIMARY KEY (session, path),
+    CHECK ((status = 'deleted') = (digest IS NULL))
+) WITHOUT ROWID;
+CREATE INDEX overlays_path ON overlays(path);
+CREATE TABLE overlay_edges(
+    session TEXT NOT NULL,
+    source BLOB NOT NULL,
+    target BLOB,
+    specifier TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('imports', 'calls')),
+    count INTEGER NOT NULL CHECK (count > 0),
+    confidence TEXT NOT NULL CHECK (confidence IN ('exact', 'likely')),
+    resolver TEXT NOT NULL,
+    reason TEXT,
+    line INTEGER,
+    CHECK ((target IS NULL) != (specifier IS NULL)),
+    FOREIGN KEY (session, source) REFERENCES overlays(session, path) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX overlay_edges_key
+    ON overlay_edges(session, source, kind, coalesce(target, x''), coalesce(specifier, ''));
+CREATE INDEX overlay_edges_target ON overlay_edges(target) WHERE target IS NOT NULL;
+";
+
+/// A closed set of values stored as text.
+macro_rules! text_enum {
+    ($(#[$doc:meta])* $name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum $name { $($variant),+ }
+        impl $name {
+            pub fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $text),+ }
+            }
+            pub fn parse(text: &str) -> Result<Self> {
+                match text {
+                    $($text => Ok(Self::$variant),)+
+                    _ => bail!("unknown {} {text:?} in the code graph", stringify!($name)),
+                }
+            }
+        }
+    };
+}
+
+text_enum!(
+    /// The base's state: being built, complete, partial (some files weren't
+    /// extracted, said in its notes) or stale (HEAD moved since).
+    Status { Building => "building", Complete => "complete", Partial => "partial", Stale => "stale" }
+);
+text_enum!(
+    /// A base file's extraction state.
+    FileStatus { Extracted => "extracted", Pending => "pending", Skipped => "skipped", Failed => "failed" }
+);
+text_enum!(EdgeKind { Imports => "imports", Calls => "calls" });
+text_enum!(Confidence { Exact => "exact", Likely => "likely" });
+text_enum!(
+    /// What a task's worktree did to a file, against the base.
+    OverlayStatus { Added => "added", Modified => "modified", Deleted => "deleted" }
+);
+
+/// What the base follows: the publication it was built from and its input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BaseMeta {
+    pub extractor: String,
+    pub generation: i64,
+    pub head: String,
+    pub index_sha256: String,
+    pub publication_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Meta {
+    pub base: BaseMeta,
+    pub status: Status,
+    pub files: i64,
+    pub edges: i64,
+    pub notes: Vec<Note>,
+}
+
+/// One base file. Its folder is its path's parent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileRow {
+    pub path: Vec<u8>,
+    pub owner: Option<String>,
+    pub language: Option<String>,
+    pub size: i64,
+    pub lines: Option<i64>,
+    pub digest: String,
+    pub flags: u32,
+    pub status: FileStatus,
+}
+
+/// An edge's other end: a repository path, or what the source named that
+/// didn't resolve.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Target {
+    Path(Vec<u8>),
+    Unresolved(String),
+}
+
+/// One outgoing edge of a file; a file's edges are replaced whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edge {
+    pub target: Target,
+    pub kind: EdgeKind,
+    pub count: u32,
+    pub confidence: Confidence,
+    pub resolver: String,
+    pub reason: Option<String>,
+    pub line: Option<u32>,
+}
+
+/// A task whose worktree is overlaid on the base.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionRow {
+    pub session: String,
+    pub worktree: Vec<u8>,
+    pub head: Option<String>,
+    pub merge_base: Option<String>,
+    pub live: bool,
+    pub listed_at: Option<i64>,
+    pub tracking_limited: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub row: SessionRow,
+    pub overlay_digest: String,
+    pub revision: i64,
+}
+
+/// One file a task's worktree changed. A deleted file has no digest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverlayRow {
+    pub path: Vec<u8>,
+    pub base_digest: Option<String>,
+    pub digest: Option<String>,
+    pub status: OverlayStatus,
+    pub size: Option<i64>,
+    pub language: Option<String>,
+    pub observed_at: i64,
+    pub extracted_at: Option<i64>,
+    pub stale: bool,
+}
+
+/// Where a file of a session's view comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Base,
+    Overlay(OverlayStatus),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewFile {
+    pub path: Vec<u8>,
+    pub digest: String,
+    pub origin: Origin,
+}
+
+pub struct Store {
+    pub(super) conn: Connection,
+}
+
+pub struct Opened {
+    pub store: Store,
+    /// Why an existing database was deleted and made again, if it was.
+    pub rebuilt: Option<String>,
+}
+
+/// A database the store doesn't trust: deleted and made again.
+#[derive(Debug)]
+struct Untrusted(String);
+
+impl std::fmt::Display for Untrusted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Untrusted {}
+
+fn untrusted(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
+    )
+}
+
+fn c_name(name: &str) -> CString {
+    CString::new(name).expect("code graph file names have no NUL")
+}
+
+/// `fstatat(dir, name, AT_SYMLINK_NOFOLLOW)`: None when absent.
+fn stat_at(dir: &File, name: &str) -> Result<Option<libc::stat>> {
+    let name = c_name(name);
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    let result = unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            &mut stat,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if result == 0 {
+        return Ok(Some(stat));
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ENOENT) {
+        Ok(None)
+    } else {
+        Err(error).context("inspect the code graph database")
+    }
+}
+
+fn is_regular(stat: &libc::stat) -> bool {
+    stat.st_mode & libc::S_IFMT == libc::S_IFREG
+}
+
+/// The project folder, never through a link.
+fn open_folder(path: &Path) -> Result<File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+        .with_context(|| format!("open the code graph folder {}", path.display()))
+}
+
+/// The database and its sidecars must be absent or regular files.
+fn check_family(dir: &File) -> Result<()> {
+    for suffix in std::iter::once("").chain(SIDECARS) {
+        let name = format!("{FILE_NAME}{suffix}");
+        if stat_at(dir, &name)?.is_some_and(|stat| !is_regular(&stat)) {
+            bail!("the code graph's {name} is not a regular file; it was left alone");
+        }
+    }
+    Ok(())
+}
+
+/// Removes the database and its sidecars (`unlinkat`, which never follows).
+fn remove_family(dir: &File) -> Result<()> {
+    for suffix in std::iter::once("").chain(SIDECARS) {
+        let name = c_name(&format!("{FILE_NAME}{suffix}"));
+        if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ENOENT) {
+                return Err(error).context("remove the code graph database");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `path` with its parent folder's links resolved (SQLite's no-follow flag
+/// refuses a link anywhere in a path, and macOS's `/var` is one); its last
+/// component is kept, so it is still never followed.
+fn resolved(path: &Path) -> Result<PathBuf> {
+    let name = path.file_name().context("a code graph path needs a name")?;
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    Ok(std::fs::canonicalize(parent)
+        .with_context(|| format!("open the code graph folder {}", parent.display()))?
+        .join(name))
+}
+
+/// The opened path names the entry in `dir` (the folder wasn't swapped).
+fn same_entry(dir: &File, path: &Path) -> Result<()> {
+    let opened = std::fs::symlink_metadata(path).context("inspect the code graph database")?;
+    let held = stat_at(dir, FILE_NAME)?.context("the code graph database vanished")?;
+    if opened.dev() != held.st_dev as u64 || opened.ino() != held.st_ino {
+        bail!("the code graph folder changed while opening its database");
+    }
+    Ok(())
+}
+
+impl Store {
+    /// Opens (or makes) the project's code graph in `project_dir`, which must
+    /// exist. A database it doesn't trust is deleted and made again.
+    pub fn open(project_dir: &Path) -> Result<Opened> {
+        let dir = open_folder(project_dir)?;
+        check_family(&dir)?;
+        let path = resolved(project_dir)?.join(FILE_NAME);
+        match Self::open_writable(&dir, &path) {
+            Ok(store) => Ok(Opened {
+                store,
+                rebuilt: None,
+            }),
+            Err(error) if error.downcast_ref::<Untrusted>().is_some() => {
+                remove_family(&dir)?;
+                let store = Self::open_writable(&dir, &path)?;
+                Ok(Opened {
+                    store,
+                    rebuilt: Some(error.to_string()),
+                })
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn open_writable(dir: &File, path: &Path) -> Result<Store> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, flags).context("open the code graph")?;
+        same_entry(dir, path)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let version: i64 = match conn.pragma_query_value(None, "user_version", |r| r.get(0)) {
+            Ok(version) => version,
+            Err(error) if untrusted(&error) => return Err(Untrusted(error.to_string()).into()),
+            Err(error) => return Err(error).context("read the code graph's schema"),
+        };
+        let mut conn = conn;
+        match version {
+            0 => {
+                let tables: i64 =
+                    conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+                if tables != 0 {
+                    return Err(Untrusted("a database without a code graph schema".into()).into());
+                }
+                conn.pragma_update(None, "journal_mode", "WAL")?;
+                let tx = conn.transaction()?;
+                tx.execute_batch(SCHEMA_SQL)?;
+                tx.pragma_update(None, "user_version", SCHEMA)?;
+                tx.commit()?;
+            }
+            SCHEMA => {}
+            other => return Err(Untrusted(format!("code graph schema {other}")).into()),
+        }
+        // Derived data: a crash may lose the last batches, never consistency.
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        Ok(Store { conn })
+    }
+
+    /// A read-only connection to an existing database (queries, the export).
+    pub fn open_read_only(path: &Path) -> Result<Store> {
+        let path = &resolved(path)?;
+        let metadata = std::fs::symlink_metadata(path)
+            .with_context(|| format!("open the code graph {}", path.display()))?;
+        if !metadata.is_file() {
+            bail!("the code graph {} is not a regular file", path.display());
+        }
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, flags).context("open the code graph")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version != SCHEMA {
+            bail!("the code graph has schema {version}, not {SCHEMA}");
+        }
+        Ok(Store { conn })
+    }
+
+    pub fn meta(&self) -> Result<Option<Meta>> {
+        self.conn
+            .query_row(
+                "SELECT extractor, generation, head, index_sha256, publication_id, status,
+                        files, edges, notes FROM meta WHERE id = 1",
+                [],
+                |r| {
+                    Ok((
+                        BaseMeta {
+                            extractor: r.get(0)?,
+                            generation: r.get(1)?,
+                            head: r.get(2)?,
+                            index_sha256: r.get(3)?,
+                            publication_id: r.get(4)?,
+                        },
+                        r.get::<_, String>(5)?,
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, i64>(7)?,
+                        r.get::<_, String>(8)?,
+                    ))
+                },
+            )
+            .optional()?
+            .map(|(base, status, files, edges, notes)| {
+                Ok(Meta {
+                    base,
+                    status: Status::parse(&status)?,
+                    files,
+                    edges,
+                    notes: decode_notes(&notes)?,
+                })
+            })
+            .transpose()
+    }
+
+    /// Starts (or restarts) building the base for `base`: its status is
+    /// `building` until `finish_base`. Files already stored are kept, so an
+    /// interrupted build resumes and an unchanged file needn't be extracted.
+    pub fn begin_base(&mut self, base: &BaseMeta) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO meta(id, extractor, generation, head, index_sha256, publication_id,
+                              status, files, edges, notes)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, 'building', 0, 0, '[]')
+             ON CONFLICT(id) DO UPDATE SET extractor = excluded.extractor,
+                 generation = excluded.generation, head = excluded.head,
+                 index_sha256 = excluded.index_sha256, publication_id = excluded.publication_id,
+                 status = 'building'",
+            params![
+                base.extractor,
+                base.generation,
+                base.head,
+                base.index_sha256,
+                base.publication_id
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// One transaction of base writes (a batch commits as a whole).
+    pub fn base_batch(&mut self) -> Result<BaseBatch<'_>> {
+        Ok(BaseBatch {
+            tx: self.conn.transaction()?,
+            folders: HashMap::new(),
+        })
+    }
+
+    /// Ends a build: folders no file needs are removed, counts are taken and
+    /// the status and notes set.
+    pub fn finish_base(&mut self, status: Status, notes: &[Note]) -> Result<Meta> {
+        if status == Status::Building {
+            bail!("a finished base can't be building");
+        }
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "WITH RECURSIVE needed(id) AS (
+                 SELECT folder FROM files
+                 UNION SELECT folders.parent FROM folders JOIN needed ON folders.id = needed.id
+                       WHERE folders.parent IS NOT NULL)
+             DELETE FROM folders WHERE id NOT IN (SELECT id FROM needed)",
+            [],
+        )?;
+        let updated = tx.execute(
+            "UPDATE meta SET status = ?1, notes = ?2,
+                 files = (SELECT count(*) FROM files),
+                 edges = (SELECT count(*) FROM file_edges)
+             WHERE id = 1",
+            params![status.as_str(), encode_notes(notes)],
+        )?;
+        if updated != 1 {
+            bail!("finish_base without begin_base");
+        }
+        tx.commit()?;
+        self.meta()?.context("the code graph's meta vanished")
+    }
+
+    /// Adds a session, or updates its row keeping its overlay.
+    pub fn put_session(&mut self, row: &SessionRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO overlay_sessions(session, worktree, head, merge_base, live, listed_at,
+                                          tracking_limited, overlay_digest, revision)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)
+             ON CONFLICT(session) DO UPDATE SET worktree = excluded.worktree,
+                 head = excluded.head, merge_base = excluded.merge_base, live = excluded.live,
+                 listed_at = excluded.listed_at, tracking_limited = excluded.tracking_limited",
+            params![
+                row.session,
+                row.worktree,
+                row.head,
+                row.merge_base,
+                row.live,
+                row.listed_at,
+                row.tracking_limited,
+                ids::overlay_digest([])
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Removes a session and its overlay.
+    pub fn drop_session(&mut self, session: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM overlay_sessions WHERE session = ?1", [session])?;
+        Ok(())
+    }
+
+    pub fn session(&self, session: &str) -> Result<Option<Session>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT session, worktree, head, merge_base, live, listed_at, tracking_limited,
+                        overlay_digest, revision FROM overlay_sessions WHERE session = ?1",
+                [session],
+                |r| {
+                    Ok(Session {
+                        row: SessionRow {
+                            session: r.get(0)?,
+                            worktree: r.get(1)?,
+                            head: r.get(2)?,
+                            merge_base: r.get(3)?,
+                            live: r.get(4)?,
+                            listed_at: r.get(5)?,
+                            tracking_limited: r.get(6)?,
+                        },
+                        overlay_digest: r.get(7)?,
+                        revision: r.get(8)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// One transaction of a session's overlay writes; its commit sets the
+    /// session's digest and, when anything changed, its next revision.
+    pub fn overlay_batch(&mut self, session: &str) -> Result<OverlayBatch<'_>> {
+        let tx = self.conn.transaction()?;
+        let known: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM overlay_sessions WHERE session = ?1)",
+            [session],
+            |r| r.get(0),
+        )?;
+        if !known {
+            bail!("no code graph session {session}");
+        }
+        Ok(OverlayBatch {
+            tx,
+            session: session.to_owned(),
+            changed: false,
+        })
+    }
+
+    /// The session's view: base files its overlay didn't delete or change, and
+    /// the files it added or changed, in path order.
+    pub fn view(&self, session: &str) -> Result<Vec<ViewFile>> {
+        let mut statement = self.conn.prepare(
+            "SELECT path, digest, NULL FROM files f
+                 WHERE NOT EXISTS (SELECT 1 FROM overlays o WHERE o.session = ?1 AND o.path = f.path)
+             UNION ALL
+             SELECT path, digest, status FROM overlays WHERE session = ?1 AND status != 'deleted'
+             ORDER BY 1",
+        )?;
+        let rows = statement.query_map([session], |r| {
+            Ok((
+                r.get::<_, Vec<u8>>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (path, digest, status) = row?;
+            Ok(ViewFile {
+                path,
+                digest,
+                origin: match status {
+                    None => Origin::Base,
+                    Some(status) => Origin::Overlay(OverlayStatus::parse(&status)?),
+                },
+            })
+        })
+        .collect()
+    }
+}
+
+fn encode_notes(notes: &[Note]) -> String {
+    serde_json::Value::Array(
+        notes
+            .iter()
+            .map(|n| serde_json::json!({"code": n.code, "message": n.message}))
+            .collect(),
+    )
+    .to_string()
+}
+
+fn decode_notes(text: &str) -> Result<Vec<Note>> {
+    let value: serde_json::Value = serde_json::from_str(text)?;
+    let notes = value.as_array().context("code graph notes aren't a list")?;
+    notes
+        .iter()
+        .map(|n| {
+            Ok(Note {
+                code: n["code"].as_str().context("a note's code")?.to_owned(),
+                message: n["message"]
+                    .as_str()
+                    .context("a note's message")?
+                    .to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// A path's folder: everything before its last `/`, the root for none.
+pub(super) fn parent_of(path: &[u8]) -> &[u8] {
+    path.iter()
+        .rposition(|b| *b == b'/')
+        .map_or(&path[..0], |end| &path[..end])
+}
+
+/// Inserts `edges` with `insert`, whose parameters are `keys` and then the
+/// edge's target, specifier, kind, count, confidence, resolver, reason and line.
+fn insert_edges(
+    tx: &Connection,
+    insert: &str,
+    keys: &[&dyn rusqlite::ToSql],
+    edges: &[Edge],
+) -> Result<()> {
+    let mut statement = tx.prepare_cached(insert)?;
+    for edge in edges {
+        let (target, specifier) = match &edge.target {
+            Target::Path(path) => (Some(path.as_slice()), None),
+            Target::Unresolved(specifier) => (None, Some(specifier.as_str())),
+        };
+        let (kind, confidence) = (edge.kind.as_str(), edge.confidence.as_str());
+        let mut values: Vec<&dyn rusqlite::ToSql> = keys.to_vec();
+        values.extend_from_slice(&[
+            &target,
+            &specifier,
+            &kind,
+            &edge.count,
+            &confidence,
+            &edge.resolver,
+            &edge.reason,
+            &edge.line,
+        ]);
+        statement
+            .execute(values.as_slice())
+            .context("store a code graph edge")?;
+    }
+    Ok(())
+}
+
+pub struct BaseBatch<'a> {
+    tx: Transaction<'a>,
+    folders: HashMap<Vec<u8>, i64>,
+}
+
+impl BaseBatch<'_> {
+    fn folder(&mut self, path: &[u8]) -> Result<i64> {
+        if let Some(id) = self.folders.get(path) {
+            return Ok(*id);
+        }
+        let parent = if path.is_empty() {
+            None
+        } else {
+            Some(self.folder(parent_of(path))?)
+        };
+        let id: i64 = self.tx.query_row(
+            "INSERT INTO folders(path, parent) VALUES (?1, ?2)
+             ON CONFLICT(path) DO UPDATE SET parent = excluded.parent RETURNING id",
+            params![path, parent],
+            |r| r.get(0),
+        )?;
+        self.folders.insert(path.to_vec(), id);
+        Ok(id)
+    }
+
+    /// Stores a file and replaces its outgoing edges.
+    pub fn put_file(&mut self, row: &FileRow, edges: &[Edge]) -> Result<()> {
+        if row.path.is_empty() {
+            bail!("a code graph file needs a path");
+        }
+        // Folders are made outside the file's savepoint: one a failed write made
+        // is harmless (`finish_base` removes unused folders) and stays cached.
+        let folder = self.folder(parent_of(&row.path))?;
+        // A failed write leaves nothing of the file in the batch.
+        let tx = self.tx.savepoint()?;
+        let id: i64 = tx.query_row(
+            "INSERT INTO files(file_id, path, folder, owner, language, size, lines, digest,
+                               flags, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(path) DO UPDATE SET folder = excluded.folder, owner = excluded.owner,
+                 language = excluded.language, size = excluded.size, lines = excluded.lines,
+                 digest = excluded.digest, flags = excluded.flags, status = excluded.status
+             RETURNING id",
+            params![
+                ids::file_id(&row.path),
+                row.path,
+                folder,
+                row.owner,
+                row.language,
+                row.size,
+                row.lines,
+                row.digest,
+                row.flags,
+                row.status.as_str()
+            ],
+            |r| r.get(0),
+        )?;
+        tx.prepare_cached("DELETE FROM file_edges WHERE source = ?1")?
+            .execute([id])?;
+        insert_edges(
+            &tx,
+            "INSERT INTO file_edges(source, target, specifier, kind, count, confidence, resolver,
+                                    reason, line)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            &[&id],
+            edges,
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Removes a file and its outgoing edges.
+    pub fn remove_file(&mut self, path: &[u8]) -> Result<()> {
+        self.tx
+            .prepare_cached("DELETE FROM files WHERE path = ?1")?
+            .execute([path])?;
+        Ok(())
+    }
+
+    pub fn commit(self) -> Result<()> {
+        self.tx.commit()?;
+        Ok(())
+    }
+}
+
+pub struct OverlayBatch<'a> {
+    tx: Transaction<'a>,
+    session: String,
+    changed: bool,
+}
+
+impl OverlayBatch<'_> {
+    /// Stores a changed file of the session and replaces its outgoing edges
+    /// (a deleted file has none).
+    pub fn put(&mut self, row: &OverlayRow, edges: &[Edge]) -> Result<()> {
+        if row.status == OverlayStatus::Deleted && !edges.is_empty() {
+            bail!("a deleted file has no edges");
+        }
+        // A failed write leaves nothing of the file in the batch.
+        let tx = self.tx.savepoint()?;
+        tx.prepare_cached(
+            "INSERT INTO overlays(session, path, base_digest, digest, status, size, language,
+                                      observed_at, extracted_at, stale)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 ON CONFLICT(session, path) DO UPDATE SET base_digest = excluded.base_digest,
+                     digest = excluded.digest, status = excluded.status, size = excluded.size,
+                     language = excluded.language, observed_at = excluded.observed_at,
+                     extracted_at = excluded.extracted_at, stale = excluded.stale",
+        )?
+        .execute(params![
+            self.session,
+            row.path,
+            row.base_digest,
+            row.digest,
+            row.status.as_str(),
+            row.size,
+            row.language,
+            row.observed_at,
+            row.extracted_at,
+            row.stale
+        ])
+        .context("store a code graph overlay")?;
+        tx.prepare_cached("DELETE FROM overlay_edges WHERE session = ?1 AND source = ?2")?
+            .execute(params![self.session, row.path])?;
+        insert_edges(
+            &tx,
+            "INSERT INTO overlay_edges(session, source, target, specifier, kind, count, confidence,
+                                       resolver, reason, line)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            &[&self.session, &row.path],
+            edges,
+        )?;
+        tx.commit()?;
+        self.changed = true;
+        Ok(())
+    }
+
+    /// Removes a file from the session's overlay (the worktree matches the
+    /// base again).
+    pub fn remove(&mut self, path: &[u8]) -> Result<()> {
+        let removed = self
+            .tx
+            .prepare_cached("DELETE FROM overlays WHERE session = ?1 AND path = ?2")?
+            .execute(params![self.session, path])?;
+        self.changed |= removed > 0;
+        Ok(())
+    }
+
+    /// Commits, and returns the session's revision and overlay digest.
+    pub fn commit(self) -> Result<(i64, String)> {
+        let rows: Vec<(Vec<u8>, Option<String>)> = {
+            let mut statement = self
+                .tx
+                .prepare("SELECT path, digest FROM overlays WHERE session = ?1")?;
+            let rows = statement.query_map([&self.session], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let digest = ids::overlay_digest(rows.iter().map(|(p, d)| (p.as_slice(), d.as_deref())));
+        let revision: i64 = self.tx.query_row(
+            "UPDATE overlay_sessions SET overlay_digest = ?2,
+                 revision = revision + ?3 WHERE session = ?1 RETURNING revision",
+            params![self.session, digest, self.changed as i64],
+            |r| r.get(0),
+        )?;
+        self.tx.commit()?;
+        Ok((revision, digest))
+    }
+}
+
+/// The database's path in a project folder.
+pub fn database_path(project_dir: &Path) -> PathBuf {
+    project_dir.join(FILE_NAME)
+}
