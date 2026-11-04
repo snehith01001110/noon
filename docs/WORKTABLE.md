@@ -662,8 +662,8 @@ MCP trust-prompt spike. Done:
   temporary folder): it raises with the end of both attempts' output and
   how to skip the build (naming the suite's own variable); confirmed PASS.
   Logs `build/P17/`.
-- **P0.14 + P0.15, sparse checkouts and bounded hashing** (branch
-  `p14-sparse-hashing`; `structure` version 8, one re-map per project):
+- **P0.14 + P0.15, sparse checkouts and bounded hashing** (`4e84886`,
+  `7414778`, `5a06f96`; `structure` version 8, one re-map per project):
   a sparse checkout failed every capture as "a listed path vanished" (its
   skip-worktree files aren't on disk); the listing now tags entries
   (`ls-files --stage -t`), and an `S` one missing from disk is counted in
@@ -679,6 +679,11 @@ MCP trust-prompt spike. Done:
   limit): with sparse checkout on they're counted, never stored; also code in unconnected languages
   is still read (its long lines mark generated code), the flag rides in the
   listing's map (no extra set), and the docs name the per-file limit.
+  Confirmed PASS (60,000 entries outside a cone map under the default
+  limit; a hand-marked file on disk is mapped; a sparse index's digest
+  matches). Checks (exit 0): Rust 465 + 1, map suites, runtime 72, task
+  context, workspace watch, Core 450, Debug build, the corpus identical to
+  `main`'s worker. Logs `build/P14/`.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process
