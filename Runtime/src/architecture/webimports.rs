@@ -160,9 +160,10 @@ fn span(starts: &[usize], source: &[u8], line: usize, column: usize) -> Option<(
 /// file that is the project's own source in one of `languages` (by
 /// `structure::code_language`; not JSON, CSS or HTML, and not minified,
 /// vendored or generated code, which never make a map partial, SM21), or it
-/// cut without naming a file (the code's count exceeds what the per-file
-/// records hold), or the per-file records overflowed so the cut files can't
-/// be told. Time limits are safety limits that vary with the machine (until
+/// cut without naming a file, or its per-file records were lost when the
+/// recorder overflowed: both show as the code's count exceeding what the
+/// per-file records hold, since every cut adds to the count whether or not
+/// its file is recorded. Time limits are safety limits that vary with the machine (until
 /// EN3 replaces them), so they leave their own note only. The detailed notes
 /// follow, one per budget.
 pub(super) fn note_import_limits(
@@ -192,7 +193,7 @@ pub(super) fn note_import_limits(
                     cut_own |= own(path);
                 }
             }
-            cut_own || d.count > on_paths || observed.incomplete
+            cut_own || d.count > on_paths
         });
     if limited {
         b.note(
@@ -655,9 +656,16 @@ mod tests {
             &[("javascript_time_budget", 2, &["src/app.ts"])],
             false
         ));
-        // The per-file records overflowed: the cut files can't be told.
+        // Records lost to an overflowing recorder still count: the code's count
+        // exceeds what the per-file records hold.
         assert!(noted(
             &[("javascript_scan_budget", 5000, &["data/a.json"])],
+            true
+        ));
+        // An overflowing recorder alone doesn't: a fully recorded cut of data
+        // stays complete (the review's `bigvendored` probe).
+        assert!(!noted(
+            &[("javascript_node_budget", 1, &["static/vendor/big.min.js"])],
             true
         ));
         assert!(!noted(&[("javascript_scan_budget", 0, &[])], false));
