@@ -24,5 +24,10 @@ jobs:
           components: clippy, rustfmt
       - name: Show the Git, Python and Rust the gate runs with
         run: /usr/bin/git --version; python3 --version; rustc --version
+      # The notices check reads every crate's sources offline (`cargo metadata
+      # --offline`), and a fresh runner has none, the iso-code Git dependency
+      # included.
+      - name: Fetch the locked crates
+        run: cargo fetch --locked --manifest-path Runtime/Cargo.toml
       - name: Fast tier
         run: ./scripts/verify.sh fast

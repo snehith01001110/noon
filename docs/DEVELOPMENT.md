@@ -45,7 +45,9 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
 - `fast`: the static checks (vendored SwiftTerm, notices, architecture
   vectors and oracle shapes) and the Rust crate (fmt, Clippy, tests, the
   debug build); about a minute here. The hosted gate
-  (`.github/workflows/fast.yml`) runs it on every push and pull request.
+  (`.github/workflows/fast.yml`) runs it on every push and pull request,
+  after `cargo fetch --locked` (the notices check reads the crates'
+  sources offline).
 - `runtime`: every Python runtime suite against the debug runtime.
 - `app`: the layout helper, the Core and Terminal Swift tests and the
   harness scripts.

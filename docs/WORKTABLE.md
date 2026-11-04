@@ -620,7 +620,18 @@ MCP trust-prompt spike. Done:
   Git 2.39.5, so a Rust test that needs Git 2.54 would show there), and
   whether to pin Rust locally with `rust-toolchain.toml` (rustup would
   then download 1.94.1 beside `stable` before the next build, Play's
-  included).
+  included). Review: one blocker (a fresh runner has no crate sources, so
+  the notices check's `cargo metadata --offline` failed at step 2): both
+  workflows `cargo fetch --locked` first; with an empty `CARGO_HOME` the
+  check fails before the fetch and the fast tier passes after it (48 s).
+- **OS2, Merge's filter check on Git 2.39 (found in P0.10's review):** the
+  merge check runs `git check-attr --source=<tip>` (`integration.rs:581`,
+  through `review.rs:344`) whenever a clean/process filter is configured,
+  including the global one `git lfs install` writes; `--source` arrived in
+  Git 2.40, and macOS 14's `/usr/bin/git` is 2.39.5, so Merge's check would
+  fail there, against OS1's "every flag is in 2.39". Next ticket: a
+  fallback without `--source`, a test that runs it, and the second Mac's
+  check.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
