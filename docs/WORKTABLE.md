@@ -629,8 +629,8 @@ MCP trust-prompt spike. Done:
   limits (`workspace_watch.rs:880`, `login_env.rs:331`,
   `graph_index.rs:941/966`) and may flake on a 3-core runner.
   Logs `build/P10/`.
-- **OS2, Merge's filter check on Git 2.39** (branch `os2-check-attr`;
-  found in P0.10's review): the merge check read each tip's filter
+- **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
+  in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process
   filter is configured (Git LFS's global one included); `--source` arrived
   in Git 2.40 and macOS 14's `/usr/bin/git` is 2.39.5, so Merge's check
@@ -640,8 +640,11 @@ MCP trust-prompt spike. Done:
   own index is never touched. Review: one major (Git 2.39's `--cached`
   skips a nested `.gitattributes` outside a cone-mode sparse checkout's
   cone, read from Git v2.39.5's `attr.c`): the fallback runs with
-  `core.sparseCheckout=false`. The second Mac's checklist row confirms it
-  on real 2.39, a sparse project included.
+  `core.sparseCheckout=false`; confirmed PASS against Git v2.39.5's
+  source. Checks (exit 0): Rust 461 + 1, integration 43 also with the
+  fallback forced, cleanup preview and commit, runtime 72. Pending: the
+  second Mac's checklist row confirms it on real 2.39, a sparse project
+  included (no Git 2.39 here). Logs `build/OS2/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
