@@ -657,7 +657,10 @@ MCP trust-prompt spike. Done:
   determinism suite's upgrade case use it; `verify.sh` and the release
   regression no longer point at `build/SM12/`. The determinism upgrade
   case had been skipped in every worktree run (the binary lived only in
-  the main checkout); it runs now.
+  the main checkout); it runs now. Review: one major (a failed build
+  showed only `CalledProcessError`, cargo's message lost with its
+  temporary folder): it raises with the end of both attempts' output and
+  how to skip the build.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process

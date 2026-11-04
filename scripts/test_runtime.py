@@ -52,8 +52,14 @@ def pre_context_runtime(variable='ATLAS_PRE_CONTEXT_RUNTIME'):
         subprocess.run(['tar', '-x', '-C', str(source)], input=archive, check=True)
         build = ['cargo', 'build', '--locked', '--manifest-path', str(source / 'Runtime' / 'Cargo.toml')]
         target = dict(env, CARGO_TARGET_DIR=str(Path(work) / 'target'))
-        if subprocess.run(build + ['--offline'], env=target, capture_output=True).returncode != 0:
-            subprocess.run(build, env=target, capture_output=True, check=True)
+        offline = subprocess.run(build + ['--offline'], env=target, capture_output=True, text=True)
+        if offline.returncode != 0:
+            online = subprocess.run(build, env=target, capture_output=True, text=True)
+            if online.returncode != 0:
+                # Cargo's own words, since its folder goes with the temporary one.
+                raise RuntimeError(
+                    f'building the pre-SM12 runtime ({PRE_CONTEXT_COMMIT[:7]}) failed; set ATLAS_PRE_CONTEXT_RUNTIME '
+                    f'to a built one to skip the build.\n-- offline:\n{offline.stderr[-2000:]}\n-- online:\n{online.stderr[-2000:]}')
         built = Path(work) / 'target' / 'debug' / 'atlas-runtime'
         staged = Path(work) / 'atlas-runtime'
         shutil.copy2(built, staged)
