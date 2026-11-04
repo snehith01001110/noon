@@ -587,8 +587,8 @@ MCP trust-prompt spike. Done:
   `repository_changing` completion; progress adds a little to activity
   pages (one running project). Visual check pending (checklist "Map
   progress and Cancel (P0.8)"). Logs `build/P08/`.
-- **P0.9, map-run records and Save Diagnostics** (branch
-  `p09-diagnostics`): each run's end is recorded (`runs.jsonl`, newest 50:
+- **P0.9, map-run records and Save Diagnostics** (`5daf384`, `93c2d10`):
+  each run's end is recorded (`runs.jsonl`, newest 50:
   outcome, reason, clipped detail with `~` for the home folder, tiers,
   duration, peak memory) and served by `project.architecture.runs`
   (`architecture_runs_v1`). Help → Save Diagnostics… writes a zip
@@ -604,6 +604,13 @@ MCP trust-prompt spike. Done:
   Help say error messages in the log and runs can name a file involved;
   `job.json` redacted too; details lose control characters and the
   history's read cap is 256 KiB; the runs fetch waits 3 s per project.
+  Repair confirmed PASS (an unticked zip from a real publication holds no
+  repository name, base64 included; note codes can't carry names). Checks
+  (exit 0): Rust 460 + 1, refresh 12, map suites, runtime 72, runtime log,
+  Core 450, app harnesses, Debug build. Minors: runs aren't recorded for a
+  run ended by removing its project or by shutdown; `job.json`'s
+  `app_error` is an error message too (redacted). Hands-on pending
+  (checklist "Save Diagnostics (P0.9)"). Logs `build/P09/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
