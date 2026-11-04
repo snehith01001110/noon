@@ -174,11 +174,40 @@ pub(super) fn files_within(
     }))
 }
 
+/// One owner's files in folder, name order: their ids and paths (LM6: ranked
+/// from the owner's own index scan, once, so a request is linear in its
+/// owners' files and edges).
+/// One owner's file ids in order, and each path's offset among them.
+type Owned = (Vec<i64>, HashMap<Vec<u8>, i64>);
+
+fn owned(conn: &rusqlite::Connection, owner: &str) -> Result<Owned> {
+    let mut statement = conn.prepare_cached(
+        "SELECT f.id, f.path FROM files f JOIN folders d ON d.id = f.folder
+         WHERE f.owner = ?1 ORDER BY d.path, f.path",
+    )?;
+    let mut ids = Vec::new();
+    let mut offsets = HashMap::new();
+    let mut rows = statement.query([owner])?;
+    while let Some(row) = rows.next()? {
+        offsets.insert(row.get::<_, Vec<u8>>(1)?, ids.len() as i64);
+        ids.push(row.get::<_, i64>(0)?);
+    }
+    Ok((ids, offsets))
+}
+
+/// The index of an owner's first file: the files of owners before it (files
+/// without an owner come last).
+fn first_index(conn: &rusqlite::Connection, owner: &str) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT count(*) FROM files WHERE owner IS NOT NULL AND owner < ?1",
+        [owner],
+        |r| r.get(0),
+    )?)
+}
+
 /// The edges from `from`'s files to `to`'s (the same owner for edges within
-/// one), at `revision`, highest count first, at most `limit` (≤ `MAX_EDGES`).
-/// Each end is an offset within its owner's files (in folder, name order: the
-/// owner's run in `files` starts at its first index), so only those two owners'
-/// files are ranked.
+/// one), at `revision`, highest count first, at most `limit` (≤ `MAX_EDGES`),
+/// by file index (as `files` orders them).
 pub fn edges(
     project_dir: &Path,
     revision: i64,
@@ -195,31 +224,43 @@ pub fn edges(
         bail!("the code graph changed (revision {revision}, now {now}); read its files again");
     }
     let limit = limit.clamp(1, MAX_EDGES);
-    let mut statement = store.conn.prepare(
-        "WITH s AS (SELECT f.id, ROW_NUMBER() OVER (ORDER BY d.path, f.path) - 1 AS idx
-                    FROM files f JOIN folders d ON d.id = f.folder WHERE f.owner = ?1),
-              t AS (SELECT f.path, ROW_NUMBER() OVER (ORDER BY d.path, f.path) - 1 AS idx
-                    FROM files f JOIN folders d ON d.id = f.folder WHERE f.owner = ?2)
-         SELECT s.idx, t.idx, e.count, e.confidence
-         FROM file_edges e JOIN s ON s.id = e.source JOIN t ON t.path = e.target
-         WHERE e.target IS NOT NULL
-         ORDER BY e.count DESC, s.idx, t.idx
-         LIMIT ?3",
-    )?;
-    let mut out = Vec::new();
-    let mut rows = statement.query(rusqlite::params![from, to, (limit + 1) as i64])?;
-    while let Some(row) = rows.next()? {
-        out.push(json!([
-            row.get::<_, i64>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, String>(3)?
-        ]));
+    let (sources, _) = owned(&store.conn, from)?;
+    let source_offset: HashMap<i64, i64> = sources
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (*id, i as i64))
+        .collect();
+    let (_, targets) = owned(&store.conn, to)?;
+    let (from_first, to_first) = (
+        first_index(&store.conn, from)?,
+        first_index(&store.conn, to)?,
+    );
+    let mut found: Vec<(i64, i64, i64, String)> = Vec::new();
+    {
+        let mut statement = store.conn.prepare(
+            "SELECT e.source, e.target, e.count, e.confidence
+             FROM files f JOIN file_edges e ON e.source = f.id
+             WHERE f.owner = ?1 AND e.target IS NOT NULL",
+        )?;
+        let mut rows = statement.query([from])?;
+        while let Some(row) = rows.next()? {
+            let target: Vec<u8> = row.get(1)?;
+            let (Some(s), Some(t)) = (
+                source_offset.get(&row.get::<_, i64>(0)?),
+                targets.get(&target),
+            ) else {
+                continue;
+            };
+            found.push((from_first + s, to_first + t, row.get(2)?, row.get(3)?));
+        }
     }
-    drop(rows);
-    drop(statement);
     snapshot.finish()?;
-    let truncated = out.len() > limit;
-    out.truncate(limit);
+    found.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));
+    let truncated = found.len() > limit;
+    found.truncate(limit);
+    let out: Vec<Value> = found
+        .into_iter()
+        .map(|(s, t, count, confidence)| json!([s, t, count, confidence]))
+        .collect();
     Ok(json!({"revision": revision, "edges": out, "truncated": truncated}))
 }

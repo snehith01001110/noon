@@ -84,13 +84,11 @@ class WholeMapProtocolTests(unittest.TestCase):
         self.assertEqual(sum(c for _, _, c in page['runs']), len(paths))
         web_owner, api_owner = owner_of['web/src/a.ts'], owner_of['api/c.ts']
         self.assertNotEqual(web_owner, api_owner)
-        # Edge ends are offsets within each owner's files (its run starts at its first index).
-        first = {page['owners'][o]: f for o, f, _ in page['runs'] if o >= 0}
-        offset = lambda path: paths.index(path) - first[owner_of[path]]
+        index = {p: i for i, p in enumerate(paths)}
         within = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'], 'from': web_owner, 'to': web_owner})
-        self.assertIn([offset('web/src/a.ts'), offset('web/src/b.ts'), 1, 'exact'], within['edges'])
+        self.assertIn([index['web/src/a.ts'], index['web/src/b.ts'], 1, 'exact'], within['edges'])
         between = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'], 'from': web_owner, 'to': api_owner})
-        self.assertEqual(between['edges'], [[offset('web/src/a.ts'), offset('api/c.ts'), 1, 'exact']])
+        self.assertEqual(between['edges'], [[index['web/src/a.ts'], index['api/c.ts'], 1, 'exact']])
         # A map with nothing changed keeps the revision, so the indexes stay good.
         revision = page['revision']
         self.mapped()
@@ -98,6 +96,32 @@ class WholeMapProtocolTests(unittest.TestCase):
         # A stale revision is refused.
         with self.assertRaises(Exception):
             self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'] - 1, 'from': web_owner, 'to': api_owner})
+
+    def test_edges_of_a_large_dense_owner_come_quickly(self):
+        """LM6 re-review: one owner of thousands of files, each importing three."""
+        web = self.repo / 'web' / 'src'
+        web.mkdir(parents=True)
+        (self.repo / 'web' / 'package.json').write_text(json.dumps({'name': 'web'}) + '\n')
+        (self.repo / 'web' / 'tsconfig.json').write_text(json.dumps({'compilerOptions': {'moduleResolution': 'bundler'}}) + '\n')
+        count = 6000
+        for n in range(count):
+            imports = ''.join(f"import {{ v{k} }} from './f{(n + k) % count:05}';\n" for k in (1, 2, 3))
+            (web / f'f{n:05}.ts').write_text(imports + f'export const v0 = {n};\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'dense')
+        self.mapped()
+        pages = self.pages()
+        files = [f for p in pages for f in p['files']]
+        runs = [(p['owners'][o], first, c) for p in pages for o, first, c in p['runs'] if o >= 0]
+        owner = max(runs, key=lambda r: r[2])[0]
+        started = time.monotonic()
+        reply = self.client.call('project.map.edges', {'id': self.project, 'revision': pages[0]['revision'], 'from': owner, 'to': owner})
+        took = time.monotonic() - started
+        self.assertEqual(len(reply['edges']), 2000)
+        self.assertTrue(reply['truncated'])
+        self.assertLess(took, 10, f'{took:.1f}s')
+        self.assertTrue(all(0 <= s < len(files) and 0 <= t < len(files) for s, t, _, _ in reply['edges']))
+        print(f'\nedges of one owner of {count} files ({3 * count} imports): {took:.2f}s', file=sys.stderr)
 
     def test_a_large_repository_pages_under_six_mib(self):
         count = int(os.environ.get('WHOLE_MAP_SCALE', '100000'))

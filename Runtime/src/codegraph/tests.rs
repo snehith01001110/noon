@@ -917,14 +917,14 @@ fn map_edges_join_two_owners_files_by_index_highest_count_first() {
     let store = mapped(&project, &files, &edges);
     let revision = store.revision().unwrap();
     let between = super::query::edges(&project, revision, "pkg:web", "pkg:api", 10).unwrap();
-    // Offsets within each owner's files: api/a.py 0, api/b.py 1; web/x.ts 0, web/y.ts 1.
+    // File indexes: api/a.py 0, api/b.py 1, web/x.ts 2, web/y.ts 3.
     assert_eq!(
         between["edges"],
-        serde_json::json!([[1, 1, 5, "exact"], [0, 0, 1, "exact"]])
+        serde_json::json!([[3, 1, 5, "exact"], [2, 0, 1, "exact"]])
     );
     assert_eq!(between["truncated"], false);
     let within = super::query::edges(&project, revision, "pkg:web", "pkg:web", 10).unwrap();
-    assert_eq!(within["edges"], serde_json::json!([[0, 1, 2, "exact"]]));
+    assert_eq!(within["edges"], serde_json::json!([[2, 3, 2, "exact"]]));
     let limited = super::query::edges(&project, revision, "pkg:web", "pkg:api", 1).unwrap();
     assert_eq!(
         (
@@ -1067,4 +1067,29 @@ fn a_file_read_again_with_the_same_content_changes_nothing() {
         .edges_by_source()
         .unwrap()
         .contains_key(b"a.ts".as_slice()));
+}
+
+#[test]
+fn edges_of_a_large_owner_take_linear_time() {
+    // LM6 re-review: ranking inside the join made one owner's request grow
+    // with the square of its files (8,000 files: 68 s).
+    let (_temp, project) = folder();
+    let names: Vec<String> = (0..8_000).map(|n| format!("big/f{n:05}.ts")).collect();
+    let files: Vec<(&str, Option<&str>)> =
+        names.iter().map(|n| (n.as_str(), Some("pkg"))).collect();
+    let edges: Vec<(&str, &str, u32)> = (0..8_000)
+        .flat_map(|n| (1..=3).map(move |k| (n, (n + k) % 8_000)))
+        .map(|(s, t)| (names[s].as_str(), names[t].as_str(), 1))
+        .collect();
+    let store = mapped(&project, &files, &edges);
+    let started = std::time::Instant::now();
+    let reply =
+        super::query::edges(&project, store.revision().unwrap(), "pkg", "pkg", 2_000).unwrap();
+    assert_eq!(reply["edges"].as_array().unwrap().len(), 2_000);
+    assert_eq!(reply["truncated"], true);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
 }
