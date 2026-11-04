@@ -94,6 +94,9 @@ pub fn run() -> Result<()> {
         _ => bail!("usage: atlas-runtime index --data-dir PATH"),
     };
     background();
+    // Git children share this process group, so killing the group (the
+    // runtime's `Running::drop`) or the lifeline's exit ends them too.
+    crate::inspection::share_caller_group();
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("atlas-codegraph-input".into())

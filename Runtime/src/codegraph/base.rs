@@ -56,8 +56,12 @@ fn stamp(stat: &libc::stat, started: std::time::SystemTime) -> Option<String> {
 
 /// The stamp a listed path has now without reading it (`lstat` through
 /// no-follow parents), when it is a regular file.
-fn current_stamp(root: &File, path: &[u8], started: std::time::SystemTime) -> Option<String> {
-    let (dir, name) = inventory::parent_of(root, path).ok()?;
+fn current_stamp(
+    parents: &mut inventory::Parents<'_>,
+    path: &[u8],
+    started: std::time::SystemTime,
+) -> Option<String> {
+    let (dir, name) = parents.of(path).ok()?;
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
     let found = unsafe {
         libc::fstatat(
@@ -111,7 +115,11 @@ pub fn project_dir(data: &Path, project: &str) -> Result<PathBuf> {
 
 /// One listed path as a base row; None when it vanished or can't be reached
 /// without following a link (a replaced parent).
-fn file_row(root: &File, path: &[u8], started: std::time::SystemTime) -> Result<Option<FileRow>> {
+fn file_row(
+    parents: &mut inventory::Parents<'_>,
+    path: &[u8],
+    started: std::time::SystemTime,
+) -> Result<Option<FileRow>> {
     let skipped = |digest: &str| FileRow {
         path: path.to_vec(),
         owner: None,
@@ -123,7 +131,7 @@ fn file_row(root: &File, path: &[u8], started: std::time::SystemTime) -> Result<
         status: FileStatus::Skipped,
         stamp: None,
     };
-    let (dir, name) = match inventory::parent_of(root, path) {
+    let (dir, name) = match parents.of(path) {
         Ok(found) => found,
         Err(error)
             if matches!(
@@ -236,7 +244,10 @@ pub fn build(
         &request.common,
         std::time::Instant::now() + std::time::Duration::from_secs(120),
     )?;
-    let listed = inventory::listing(&git, inventory::EVERYTHING_LIMITS.max_files)?;
+    let mut listed = inventory::listing(&git, inventory::EVERYTHING_LIMITS.max_files)?;
+    // Byte order, so neighbouring paths share their open folders (`Parents`);
+    // the listing's own order is its ranking, which only chose the files.
+    listed.paths.sort_unstable();
     // An interrupted build of the same map and listing goes on from its last
     // committed batch.
     let resume = store.begin_base(
@@ -255,6 +266,9 @@ pub fn build(
         .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
         .open(git.root.as_path())
         .context("the repository root is unavailable")?;
+    // Folders stay open for neighbouring paths (MD1's walk), instead of being
+    // reopened from the root for every file.
+    let mut parents = inventory::Parents::new(&root);
     let total = listed.paths.len();
     let mut read = 0usize;
     let mut done = resume;
@@ -268,12 +282,12 @@ pub fn build(
         let mut batch = store.base_batch()?;
         for path in chunk {
             if let Some(stored) = stamps.get(path) {
-                if current_stamp(&root, path, started).as_ref() == Some(stored) {
+                if current_stamp(&mut parents, path, started).as_ref() == Some(stored) {
                     continue;
                 }
             }
             read += 1;
-            match file_row(&root, path, started)? {
+            match file_row(&mut parents, path, started)? {
                 Some(row) => batch.put_file(&row, &[])?,
                 // Gone since the listing: not part of the base.
                 None => batch.remove_file(path)?,
@@ -314,4 +328,39 @@ pub fn build(
         status: meta.status,
         rebuilt,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stat_at(seconds_ago: u64, started: std::time::SystemTime) -> libc::stat {
+        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+        stat.st_mode = libc::S_IFREG | 0o644;
+        stat.st_size = 10;
+        let at = started - std::time::Duration::from_secs(seconds_ago);
+        let secs = at.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        stat.st_mtime = secs;
+        stat.st_ctime = secs;
+        stat
+    }
+
+    #[test]
+    fn a_file_changed_just_before_a_build_keeps_no_stamp() {
+        // A write within the same tick after the stamp wouldn't change it, so a
+        // file changed within RACY of the build's start is read next time.
+        let started = std::time::SystemTime::now();
+        assert!(stamp(&stat_at(0, started), started).is_none());
+        assert!(stamp(&stat_at(1, started), started).is_none());
+        assert!(stamp(&stat_at(10, started), started).is_some());
+        // The change time counts too (a write that kept the modification time).
+        let mut kept = stat_at(10, started);
+        kept.st_ctime = stat_at(0, started).st_ctime;
+        assert!(stamp(&kept, started).is_none());
+        // Every stamped fact tells two files apart.
+        let a = stat_at(10, started);
+        let mut b = a;
+        b.st_ino += 1;
+        assert_ne!(stamp(&a, started), stamp(&b, started));
+    }
 }

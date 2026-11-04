@@ -129,15 +129,15 @@ class CodegraphJobTests(unittest.TestCase):
         digest = 'sha256:' + hashlib.sha256(changed.read_bytes()).hexdigest()
         line = next(l for l in self.dump().splitlines() if l.startswith('file /src/pkg001/mod00150.py '))
         self.assertIn(f'digest={digest}', line)
-        # A file changed just before the build is read, and read again next time.
-        changed.write_text('value = 1000\n')
+        # A same-size rewrite is seen (its times change), and only it is read.
+        changed.write_text('value = 998\n')
+        time.sleep(2.5)
         full = self.map()
         self.assertEqual(self.complete(full['generation'])['files_read'], 1)
-        time.sleep(2.5)
-        (self.repo / 'README.md').write_text('touched\n')
-        time.sleep(2.5)
-        full = self.map()
-        self.assertEqual(self.complete(full['generation'])['files_read'], 2, 'the racy file and the edit')
+        digest = 'sha256:' + hashlib.sha256(changed.read_bytes()).hexdigest()
+        line = next(l for l in self.dump().splitlines() if l.startswith('file /src/pkg001/mod00150.py '))
+        self.assertIn(f'digest={digest}', line)
+        # (A file changed just before a build keeps no stamp: base.rs's unit test.)
 
     @unittest.skipUnless(DEBUG, 'the batch delay exists only in debug runtimes')
     def test_a_killed_indexer_resumes_to_the_same_dump(self):
