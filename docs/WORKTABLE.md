@@ -666,12 +666,17 @@ MCP trust-prompt spike. Done:
   `p14-sparse-hashing`; `structure` version 8, one re-map per project):
   a sparse checkout failed every capture as "a listed path vanished" (its
   skip-worktree files aren't on disk); the listing now tags entries
-  (`ls-files --stage -t`), leaves `S` ones out and counts them in the
-  coverage, the index digest unchanged. A file left over the read budget
+  (`ls-files --stage -t`), and an `S` one missing from disk is counted in
+  the coverage instead (one on disk is mapped), the index digest
+  unchanged. A file left over the read budget
   that is large (> 64 KiB) and unused by the map (images, fonts, data) is
   digested by size without being opened. On the 12 corpus clones every
   record is identical to `main`'s worker (evidence digests included); on
-  1.2 GB of unused images a run takes 0.13 s instead of 0.97 s.
+  1.2 GB of unused images a run takes 0.13 s instead of 0.97 s. Review:
+  one major (a file marked skip-worktree by hand, still on disk, dropped off
+  the map): decided by presence on disk; also code in unconnected languages
+  is still read (its long lines mark generated code), the flag rides in the
+  listing's map (no extra set), and the docs name the per-file limit.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process

@@ -127,7 +127,7 @@ coverage with a reason.
 | More than 250,000 files | No map is built. Noon says the repository is too large to map, and keeps any earlier map. |
 | More than 512 MiB of text, or files over 8 MiB | Noon reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. Individual analyzers may have smaller parsing limits, reported in coverage. |
 | Files over 16 MiB | Identified by size only, not read. |
-| Large images, fonts or data past the 512 MiB Noon reads | Identified by size only, not read, so gigabytes of assets don't slow the map. |
+| Large images, fonts or data Noon doesn't read (over the per-file limit, or past the 512 MiB in all) | Identified by size only, not opened, so gigabytes of assets don't slow the map. |
 | A sparse checkout | Files outside it aren't on disk, so they aren't mapped; Map coverage counts them. |
 | An analysis taking over two minutes | The update stops, and the previous map stays. On a first map, the folders and packages found before then stay, without connections. |
 | A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout". |

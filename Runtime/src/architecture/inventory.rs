@@ -256,10 +256,11 @@ struct Listing {
     /// SHA-256 of the full `ls-files --stage -z` output: the index as listed.
     index_sha256: String,
     paths: BTreeSet<Vec<u8>>,
-    /// Index mode and object for each tracked path (first stage wins).
-    modes: BTreeMap<Vec<u8>, (Vec<u8>, String)>,
-    /// Tracked paths outside a sparse checkout (P0.14), left out of `paths`.
-    sparse: usize,
+    /// Index mode and object for each tracked path (first stage wins), and
+    /// whether it is skip-worktree (P0.14): a file outside a sparse checkout
+    /// when it isn't on disk, an ordinary file when it is (`update-index
+    /// --skip-worktree` on a file kept locally).
+    modes: BTreeMap<Vec<u8>, (Vec<u8>, String, bool)>,
 }
 
 const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
@@ -375,7 +376,6 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
     }
     let mut modes = BTreeMap::new();
     let mut paths = BTreeSet::new();
-    let mut sparse_paths: BTreeSet<Vec<u8>> = BTreeSet::new();
     let mut digest = Sha256::new();
     let mut problem: Option<anyhow::Error> = None;
     // `-t` tags each record (`H`, or `S` for a skip-worktree entry outside a sparse
@@ -423,10 +423,10 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
                 if !super::text::is_safe_relative(path) {
                     bail!("The Git index lists an unsafe path; the repository was not analyzed");
                 }
-                if outside {
-                    sparse_paths.insert(path.to_vec());
-                } else if !deleted.contains(path) && !is_clutter(path) {
-                    modes.entry(path.to_vec()).or_insert((mode, object));
+                if !deleted.contains(path) && !is_clutter(path) {
+                    modes
+                        .entry(path.to_vec())
+                        .or_insert((mode, object, outside));
                     paths.insert(path.to_vec());
                 }
                 Ok(())
@@ -484,7 +484,6 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         index_sha256: format!("{:x}", digest.finalize()),
         paths,
         modes,
-        sparse: sparse_paths.len(),
     })
 }
 
@@ -502,7 +501,7 @@ pub fn listed_paths(git: &GitReader, max_files: usize) -> Result<Vec<Vec<u8>>> {
     )?;
     Ok(paths
         .into_iter()
-        .filter(|p| !p.ends_with(b"/") && modes.get(p).is_none_or(|(mode, _)| mode != b"160000"))
+        .filter(|p| !p.ends_with(b"/") && modes.get(p).is_none_or(|(mode, ..)| mode != b"160000"))
         .collect())
 }
 
@@ -721,7 +720,12 @@ pub const UNUSED_HASHED_BYTES: u64 = 64 * 1024;
 /// it, or its lines decide whether it is the project's own code), so its digest
 /// must be of its content.
 fn content_matters(path: &[u8]) -> bool {
-    content_is_mapped(path) || is_source(path) || is_declaration(path)
+    content_is_mapped(path)
+        || is_source(path)
+        || is_declaration(path)
+        // Code in a language the map doesn't connect yet: its lines still decide
+        // whether it is generated (the census of unmapped languages, P0.4).
+        || super::structure::code_language(path).is_some()
 }
 
 /// Reads one classified entry in place: a regular file's digest (its content,
@@ -864,7 +868,6 @@ pub(crate) fn capture_threads(
     threads: usize,
 ) -> Result<Inventory> {
     let before = list(git, limits)?;
-    let sparse = before.sparse;
     super::progress::reading(before.paths.len());
     let root_dir = std::fs::OpenOptions::new()
         .read(true)
@@ -878,6 +881,7 @@ pub(crate) fn capture_threads(
         Vec::with_capacity(before.paths.len());
     // Entries under a parent that is a symlink or file, re-checked after reading.
     let mut blocked: Vec<Vec<u8>> = Vec::new();
+    let mut sparse = 0usize;
     let mut parents = Parents::new(&root_dir);
     for listed in &before.paths {
         if let Some(path) = listed.strip_suffix(b"/") {
@@ -885,7 +889,7 @@ pub(crate) fn capture_threads(
             classified.push((path.to_vec(), None, Kind::Gitlink { commit: None }));
             continue;
         }
-        if let Some((mode, object)) = before.modes.get(listed) {
+        if let Some((mode, object, _)) = before.modes.get(listed) {
             if mode == b"160000" {
                 classified.push((
                     listed.clone(),
@@ -897,6 +901,9 @@ pub(crate) fn capture_threads(
                 continue;
             }
         }
+        // P0.14: a skip-worktree entry that isn't on disk is outside a sparse
+        // checkout: counted, not read. On disk, it is an ordinary file.
+        let outside_sparse = before.modes.get(listed).is_some_and(|(.., skip)| *skip);
         // A parent replaced by a symlink or a file is a stable state Git still
         // lists (as `git status` shows): exclude the entry without reading it,
         // and confirm the same state in the re-check.
@@ -907,6 +914,10 @@ pub(crate) fn capture_threads(
                 classified.push((listed.clone(), None, Kind::Other));
                 continue;
             }
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) && outside_sparse => {
+                sparse += 1;
+                continue;
+            }
             Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
                 return Err(changing("a listed path vanished"));
             }
@@ -914,6 +925,10 @@ pub(crate) fn capture_threads(
         };
         let stat = match lstat_at(dir, &name) {
             Ok(stat) => stat,
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) && outside_sparse => {
+                sparse += 1;
+                continue;
+            }
             Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
                 return Err(changing("a listed path vanished"));
             }

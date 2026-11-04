@@ -1701,6 +1701,18 @@ mod tests {
     }
 
     #[test]
+    fn a_skip_worktree_file_on_disk_is_mapped() {
+        // The review's case: `update-index --skip-worktree` on a file kept
+        // locally, no sparse checkout: still on disk, so still mapped.
+        let (_temp, root) = fixture();
+        git(&root, &["update-index", "--skip-worktree", "compose.yml"]);
+        let inventory = capture_with(&root, DEFAULT_LIMITS, &mut || {}).unwrap();
+        assert_eq!(inventory.stats.sparse, 0);
+        assert!(paths(&inventory).contains("compose.yml"));
+        assert!(inventory.kept.contains_key(b"compose.yml".as_slice()));
+    }
+
+    #[test]
     fn large_files_the_map_never_uses_are_not_read() {
         // P0.15: an image over 64 KiB left out of the read budget is digested by
         // its size without being opened (one nobody may read doesn't stop the
