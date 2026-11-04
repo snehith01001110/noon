@@ -594,6 +594,13 @@ private actor FixtureActivityLoader: ActivityLoading {
         budgetWorkspace.select(.session("history-29"))
         budget.update(projectIDs: ["a", "b", "c"], sessions: history)
         try await settle(budget)
+        // The membership limit shows once enough memberships have loaded. Under
+        // load that took more than settle's three ticks (the flake since P0.4):
+        // wait for it, bounded.
+        var rounds = 0
+        while !budget.memberships.values.contains(where: { $0.limitError != nil }) && rounds < 50 {
+            budget.tick(); try await idle(budget.queue); rounds += 1
+        }
         let budgetStats = await budgetLoader.stats()
         try check(!budgetStats.history.contains(.changes("history-0")) &&
                   budgetStats.history.contains(.changes("history-29")), "all historical workspaces were rescanned")

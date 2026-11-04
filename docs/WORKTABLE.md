@@ -709,11 +709,12 @@ MCP trust-prompt spike. Done:
   `info/attributes` hashes as "other"; budgets mixing time and counts
   without `_time_budget` in their name still leave a map current. Logs
   `build/P13/`.
-- **Follow-up, the coordinator harness's flake:** its legacy-membership
-  case ("membership limit was hidden", a three-tick `settle`) failed in
-  most full chains since P0.4 and once in three runs alone during P0.13;
-  `main` fails it under load too. Make it wait for its condition rather
-  than a fixed number of ticks.
+- **The coordinator harness's flake, fixed** (branch `coordinator-flake`):
+  its legacy-membership case ("membership limit was hidden") waited a fixed
+  three ticks for the membership limit to show and failed in most full
+  chains since P0.4; it now waits for that condition, at most 50 ticks.
+  5 of 5 alone and 3 of 3 under ten busy loops (where `main` failed 1 of
+  3). Logs `build/CoordinatorFlake/`.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process
