@@ -274,7 +274,8 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
 
     /// Enters an entity's focus scene with the current context and lens.
     public mutating func enter(_ entityID: String) {
-        guard current.focus != entityID else { return }
+        // The whole map drills by frames, never by scenes (LM7b review).
+        guard level == .standard, current.focus != entityID else { return }
         stack.append(ArchitectureSceneRequest(focus: entityID, contextID: current.contextID, lens: current.lens))
         opening = false
     }
@@ -358,8 +359,10 @@ extension ArchitectureScene {
         for card in cards { entities[card.nodeID] = card.entityID }
         for port in ports { entities[port.nodeID] = port.entityID }
         if let group { entities[group.nodeID] = group.entityID }
-        // LM7b: a whole scene's frames (an own or more frame stands for its group's entity).
-        for frame in frames { entities[frame.nodeID] = frame.entityID }
+        // LM7b: a whole scene's groups and entity frames. A group's own and more
+        // frames claim no entity, so each entity has one node (the overlay
+        // inverts this map to place agents).
+        for frame in frames where frame.role == .group || frame.role == .entity { entities[frame.nodeID] = frame.entityID }
         return entities
     }
 }

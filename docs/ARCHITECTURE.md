@@ -393,6 +393,13 @@ same content dumps the same whatever the order of writes.
 - The app's map has a Whole map button (LM7b). Drilling is a camera move
   onto a frame within the one scene: `ArchitectureMapNavigation.frames`
   holds group then frame, and Back pops a frame before a scene.
+  - On the whole map, Open, Return and the outline drill to an entity's
+    frame, never into a scene. A selection only highlights.
+  - Fit always shows everything.
+  - The camera follows an entered frame that a new map moves, while it
+    hasn't been moved away.
+  - A group's own and "+N more" frames claim no entity, so agents stand on
+    the group.
 - Counts come from the publication's folders until the tiles (LM8) bring
   the code graph's files.
 

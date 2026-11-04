@@ -714,7 +714,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - A double-click on a frame or group glides the camera onto it, and the
     breadcrumbs show group › frame. Back returns one step at a time, then
     to all of it, and the project's name also returns to all of it.
-  - A click selects the frame's folder or package in the inspector.
+  - A click selects the frame's folder or package in the inspector, and
+    the camera stays where it is.
+  - Fit (F) shows everything, also in All projects with a frame entered.
+  - The Outline lists each group with its frames, and Return on a row
+    glides onto it.
   - Changing the lens keeps the whole map, and the button returns to the
     systems map.
   - The map looks about as wide as tall, not a tall column.

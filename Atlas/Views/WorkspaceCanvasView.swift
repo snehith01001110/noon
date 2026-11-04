@@ -17,6 +17,9 @@ struct WorkspaceCanvasView: View {
     @State private var lastFocusMode = WorkspaceFocusMode.workspace
     @State private var fittedScopes: Set<CanvasScope> = []
     @State private var autoFitScopes: Set<CanvasScope> = []
+    /// LM7b: where the camera was last aimed onto a whole-map frame, to follow it
+    /// when a new map moves it while the camera hasn't been moved away.
+    @State private var frameAim: WorkspaceViewport?
     @State private var pendingFit: Task<Void, Never>?
     @State private var coverageProjectID: String?
     @State private var showOutline = false
@@ -190,6 +193,7 @@ struct WorkspaceCanvasView: View {
                     titles[key] = laidOut.scene.cards.first { $0.nodeID == node }?.title
                         ?? laidOut.scene.ports.first { $0.nodeID == node }?.title
                         ?? laidOut.scene.group.flatMap { $0.nodeID == node ? $0.title : nil }
+                        ?? laidOut.scene.frames.first { $0.nodeID == node }?.title
                 }
                 return key
             }
@@ -486,7 +490,7 @@ struct WorkspaceCanvasView: View {
                                               showsStatus: blocks.count == 1 || layout.scale >= 0.4,
                                               compact: layout.scale < 0.75,
                                               showCoverage: { coverageProjectID = block.projectID },
-                                              fitScene: { navigated() }, glide: { glide() }, goBack: { back(block.projectID) })
+                                              fitScene: { navigated() }, goBack: { back(block.projectID) })
                             .frame(width: placement.width, alignment: .leading)
                             .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
                                 ArchitectureCoverageView(projectID: block.projectID)
@@ -632,6 +636,7 @@ struct WorkspaceCanvasView: View {
             .onChange(of: store.workspace.layoutResetRevision) { _, _ in
                 fittedScopes.removeAll(); autoFitScopes.removeAll(); fitInitially()
             }
+            .onChange(of: frameSignature) { old, new in aimAtFrames(from: old, to: new) }
             .onChange(of: sceneSignature) { _, _ in
                 if let handoff, completeHandoff(handoff) { return }
                 if fitPending { autoFitScopes.insert(scope) }
@@ -690,10 +695,13 @@ struct WorkspaceCanvasView: View {
         let kinds = Dictionary(laidOut.scene.input.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
         let frameByNode = Dictionary(laidOut.scene.frames.map { ($0.nodeID, $0) }, uniquingKeysWith: { a, _ in a })
         // Focus groups under everything else.
+        let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         for node in laidOut.geometry.nodes where kinds[node.id] == .group {
             let world = block.world(node.frame)
             let origin = viewport.viewPoint(from: world.origin)
             let groupRect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
+            // Off screen: nothing to draw (LM7b review: the whole map has hundreds of groups).
+            guard groupRect.intersects(view) else { continue }
             let selected = selectedEntity.map { $0.project == block.projectID && $0.entity == laidOut.scene.group?.entityID } ?? false
             context.fill(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(AtlasTheme.panel.opacity(0.45)))
             context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
@@ -714,7 +722,6 @@ struct WorkspaceCanvasView: View {
             }
         }
         // LM7b: the whole map's frames that hold files, over their groups.
-        let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         for frame in laidOut.scene.frames where frame.role != .group {
             guard let rect = laidOut.frames[frame.nodeID] else { continue }
             let world = block.world(rect)
@@ -870,18 +877,51 @@ struct WorkspaceCanvasView: View {
         if case .card = hit.hit { enter(project, entity) }
     }
 
-    /// LM7b: the camera glides onto a whole-map frame; Back returns.
+    /// LM7b: puts a whole-map frame under the camera (`frameSignature` aims it).
     private func drill(_ project: String, _ node: String) {
         map.enterFrame(projectID: project, nodeID: node)
         if let entity = map.frame(projectID: project, nodeID: node)?.entityID {
             store.workspace.select(.entity(projectID: project, entityID: entity))
         }
-        glide()
     }
 
-    /// Fits the camera now to what it should show (a frame step changes no scene).
-    private func glide() {
-        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil; applyFit(animated: true)
+    /// LM7b review: each drawn project's entered frame and where it lies. When
+    /// one changes (a drill, Back, a breadcrumb, the outline, a new map moving
+    /// it), the camera glides onto that project's frame, or, once it has none,
+    /// back over everything. Fit always shows everything.
+    struct FrameAim: Equatable { let node: String; let rect: GraphRect }
+    private var frameSignature: [String: FrameAim] {
+        var out: [String: FrameAim] = [:]
+        for block in blocks {
+            guard let laidOut = block.laidOut, let node = map.navigation[block.projectID]?.currentFrame,
+                  let rect = laidOut.frames[node] else { continue }
+            out[block.projectID] = FrameAim(node: node, rect: block.world(rect))
+        }
+        return out
+    }
+
+    private func aimAtFrames(from old: [String: FrameAim], to new: [String: FrameAim]) {
+        let changed = Set(old.keys).union(new.keys).filter { old[$0] != new[$0] }.sorted()
+        // A frame step (a drill, Back, a breadcrumb, the outline, a frame a new map
+        // dropped) takes the camera; a frame that only moved (a new map, a block
+        // above it resized) keeps it while the camera is still where it was aimed.
+        let stepped = changed.filter { old[$0]?.node != new[$0]?.node }
+        let onAim = frameAim.map { $0 == layoutViewport } ?? false
+        guard let project = stepped.first ?? (onAim ? changed.first : nil) else { return }
+        if let aim = new[project] {
+            autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil
+            let fitting = WorkspaceViewport.fitting(aim.rect, in: GraphSize(width: size.width, height: size.height), padding: 56)
+            let target = fitting.zoom(to: min(1, fitting.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2)).normalized
+            move(to: target, animated: true)
+            frameAim = target
+        } else {
+            frameAim = nil
+            // Off the frames: a scene switch already on its way fits its scene;
+            // otherwise the camera returns over everything and follows new content.
+            guard !fitPending else { return }
+            pendingFit?.cancel(); handoff = nil; autoFitScopes.insert(scope)
+            applyFit(animated: true)
+        }
     }
 
     // MARK: Hover
@@ -986,6 +1026,12 @@ struct WorkspaceCanvasView: View {
     }
 
     private func enter(_ project: String, _ entity: String) {
+        // The whole map: Return or Open drills into the entity's frame (LM7b review).
+        if map.navigation[project]?.level == .whole {
+            map.open(projectID: project, entityID: entity)
+            store.workspace.select(.entity(projectID: project, entityID: entity))
+            return
+        }
         store.mapKeyFocusRequest += 1
         navigated()
         beginHandoff(project, entity, opening: true)
@@ -1005,7 +1051,6 @@ struct WorkspaceCanvasView: View {
         // Out of a whole-map frame: the same scene, the camera moves (LM7b).
         if map.navigation[project]?.currentFrame != nil {
             map.back(projectID: project)
-            glide()
             return
         }
         navigated()
@@ -1183,9 +1228,7 @@ struct WorkspaceCanvasView: View {
         autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil; applyFit(animated: true)
     }
     private var fitted: WorkspaceViewport {
-        // On a whole-map frame, the frame (LM7b).
-        let frame = blocks.lazy.compactMap { block in map.currentFrame(projectID: block.projectID).map { block.world($0.rect) } }.first
-        let fitted = WorkspaceViewport.fitting(frame ?? worldBounds(blocks), in: GraphSize(width: size.width, height: size.height), padding: 56)
+        let fitted = WorkspaceViewport.fitting(worldBounds(blocks), in: GraphSize(width: size.width, height: size.height), padding: 56)
         return fitted.zoom(to: min(1, fitted.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
     }
     private func applyFit(animated: Bool = false) { move(to: fitted, animated: animated) }

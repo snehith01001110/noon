@@ -174,7 +174,11 @@ public struct ArchitectureDrawnHomes {
         scope = projection.scope(projection.sceneContext(scene.request))
         self.ownership = ownership
         var nodeByEntity = [String: String]()
-        for (node, entity) in scene.entityByNode { nodeByEntity[entity] = node }
+        // In node order, the first node of an entity: the same answer on every rebuild
+        // even if two nodes stood for one entity (LM7b review).
+        for (node, entity) in scene.entityByNode.sorted(by: { $0.key < $1.key }) where nodeByEntity[entity] == nil {
+            nodeByEntity[entity] = node
+        }
         self.nodeByEntity = nodeByEntity
         let card = scene.group.map { $0.kind == .repository ? $0 : nil } ?? scene.cards.first { $0.kind == .repository }
         repository = card.map { ($0.nodeID, $0.entityID, Set($0.previews.map(\.entityID) + $0.hidden + $0.markers.map(\.entityID))) }

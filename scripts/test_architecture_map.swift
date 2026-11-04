@@ -125,6 +125,7 @@ struct ArchitectureMapFixtures {
         await map.settle()
         try check(map.request("p-fastapi")?.focus == backend.entityID, "an unchanged publication keeps navigation")
         try await fileCards(map, atlas: atlas, fixtures: fixtures)
+        try await wholeMap(map, fastapi: fastapi, atlas: atlas)
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
                   && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
@@ -273,40 +274,81 @@ struct ArchitectureMapFixtures {
         try check(wants == wanted + 1 && map.folderFileRequests == [request], "support back: the open folder reads its files")
         print("PASS FC1 file cards: a leaf folder opens, its box grows, one read per opening, cards hit-test to files, Back, retry, support")
 
+    }
+
+    /// LM7b: the whole map in the controller.
+    @MainActor static func wholeMap(_ map: ArchitectureMapController, fastapi: ArchitecturePublication,
+                                    atlas: ArchitecturePublication) async throws {
         // LM7b: the whole map. The toggle shows it, packed (no helper), with frames.
-        map.home(projectID: "p-fastapi")
+        map.home(projectID: "p-atlas")
         await map.settle()
-        map.setLevel(projectID: "p-fastapi", .whole)
+        map.setLevel(projectID: "p-atlas", .whole)
         await map.settle()
-        var whole = try requireScene(map, "p-fastapi")
+        var whole = try requireScene(map, "p-atlas")
         try check(whole.scene.request.level == .whole && !whole.scene.frames.isEmpty, "the whole map has frames")
         try check(whole.geometry.viewKey.engineID == WholeSceneLayout.engineIdentity.id, "packed by the whole map's engine")
-        let frameLeaf = try unwrap(whole.scene.frames.first { $0.role == .entity || $0.role == .own }, "a frame with files")
+        let frameLeaf = try unwrap(whole.scene.frames.first { $0.role == .entity }, "a frame of a child entity")
         // A hit on a frame selects its entity; drilling is a camera step on the same scene.
-        try check(map.selection(for: .card(frameLeaf.nodeID), projectID: "p-fastapi") == .entity(projectID: "p-fastapi", entityID: frameLeaf.entityID),
+        try check(map.selection(for: .card(frameLeaf.nodeID), projectID: "p-atlas") == .entity(projectID: "p-atlas", entityID: frameLeaf.entityID),
                   "a frame selects its entity")
-        map.enterFrame(projectID: "p-fastapi", nodeID: frameLeaf.nodeID)
+        // Each entity has one node: a group's own and more frames claim none (the overlay inverts it).
+        let claimed = whole.entityByNode
+        try check(Set(claimed.values).count == claimed.count, "one node per entity")
+        try check(whole.scene.frames.allSatisfy { ($0.role == .own || $0.role == .more) == (claimed[$0.nodeID] == nil) },
+                  "own and more frames claim no entity")
+        // The outline is the whole map's keyboard and VoiceOver route: groups with their frames.
+        let groups = whole.scene.frames.filter { $0.role == .group }
+        try check(map.outlineRows["p-atlas"]?.count == groups.count && !groups.isEmpty, "the outline lists the groups")
+        for row in map.outlineRows["p-atlas"] ?? [] {
+            try check(map.outlineTarget(row.id)?.entityID == row.entityID, "an outline row selects its entity")
+        }
+        // A selection only highlights; Open drills to the entity's frame, never a scene.
+        let stackBefore = map.navigation["p-atlas"]!.current
+        let relayoutsBefore = map.relayouts["p-atlas"] ?? 0
+        try check(!map.reveal(projectID: "p-atlas", entityID: frameLeaf.entityID), "reveal never moves the whole map")
+        try check(map.canOpen(projectID: "p-atlas", entityID: frameLeaf.entityID), "a frame's entity can be opened")
+        map.open(projectID: "p-atlas", entityID: frameLeaf.entityID)
+        try check(map.navigation["p-atlas"]?.frames == [frameLeaf.groupNodeID!, frameLeaf.nodeID]
+                  && map.navigation["p-atlas"]?.current == stackBefore, "Open drills by frame, no scene pushed")
+        map.enter(projectID: "p-atlas", entityID: frameLeaf.groupNodeID.flatMap { g in whole.scene.frames.first { $0.nodeID == g }?.entityID } ?? "")
+        try check(map.navigation["p-atlas"]?.current == stackBefore, "enter never pushes a scene on the whole map")
+        map.home(projectID: "p-atlas")
+        map.enterFrame(projectID: "p-atlas", nodeID: frameLeaf.nodeID)
         await map.settle()
-        let path = try unwrap(map.navigation["p-fastapi"], "a path")
+        try check(map.relayouts["p-atlas"] ?? 0 == relayoutsBefore, "frame steps start no relayout")
+        let path = try unwrap(map.navigation["p-atlas"], "a path")
         try check(path.frames == [frameLeaf.groupNodeID!, frameLeaf.nodeID] && path.canGoBack, "the frame path: its group, then it")
-        try check(try requireScene(map, "p-fastapi").scene == whole.scene, "the same scene")
-        try check(map.currentFrame(projectID: "p-fastapi")?.rect == whole.geometry.nodes.first { $0.id == frameLeaf.nodeID }?.frame,
+        try check(try requireScene(map, "p-atlas").scene == whole.scene, "the same scene")
+        try check(map.currentFrame(projectID: "p-atlas")?.rect == whole.geometry.nodes.first { $0.id == frameLeaf.nodeID }?.frame,
                   "the camera's frame is laid out")
         // Back pops the frame, then the group, before any scene.
-        map.back(projectID: "p-fastapi")
-        try check(map.navigation["p-fastapi"]?.frames == [frameLeaf.groupNodeID!], "Back: the group")
-        map.back(projectID: "p-fastapi")
-        try check(map.navigation["p-fastapi"]?.frames == [] && map.navigation["p-fastapi"]?.canGoBack == false, "Back: the whole map")
+        map.back(projectID: "p-atlas")
+        try check(map.navigation["p-atlas"]?.frames == [frameLeaf.groupNodeID!], "Back: the group")
+        map.back(projectID: "p-atlas")
+        try check(map.navigation["p-atlas"]?.frames == [] && map.navigation["p-atlas"]?.canGoBack == false, "Back: the whole map")
+        // A new map keeps an entered frame it still has and drops one it lost.
+        map.enterFrame(projectID: "p-atlas", nodeID: frameLeaf.nodeID)
+        map.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
+        await map.settle()
+        try check(map.navigation["p-atlas"]?.currentFrame == frameLeaf.nodeID, "an unchanged map keeps the frame")
+        map.update(publications: ["p-fastapi": fastapi, "p-atlas": fastapi])
+        await map.settle()
+        let kept = Set(try requireScene(map, "p-atlas").scene.frames.map(\.nodeID))
+        try check(!kept.contains(frameLeaf.nodeID) && (map.navigation["p-atlas"]?.frames ?? []).allSatisfy(kept.contains)
+                  && map.navigation["p-atlas"]?.currentFrame != frameLeaf.nodeID, "a new map drops frames it lost")
+        map.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
+        await map.settle()
+        map.home(projectID: "p-atlas")
         // A lens keeps the whole map; the toggle returns to the systems map.
-        map.setLens(projectID: "p-fastapi", .dependency)
+        map.setLens(projectID: "p-atlas", .dependency)
         await map.settle()
-        whole = try requireScene(map, "p-fastapi")
+        whole = try requireScene(map, "p-atlas")
         try check(whole.scene.request.level == .whole && whole.scene.request.lens == .dependency, "a lens keeps the whole map")
-        map.setLevel(projectID: "p-fastapi", .standard)
+        map.setLevel(projectID: "p-atlas", .standard)
         await map.settle()
-        try check(try requireScene(map, "p-fastapi").scene.frames.isEmpty && map.navigation["p-fastapi"]?.level == .standard,
+        try check(try requireScene(map, "p-atlas").scene.frames.isEmpty && map.navigation["p-atlas"]?.level == .standard,
                   "back to the systems map")
-        print("PASS LM7b whole map: packed with frames, frames select and drill by camera, Back pops frames, a lens keeps it, the toggle returns")
+        print("PASS LM7b whole map: packed with frames, one node per entity, an outline, Open drills by frame without relayout, Back pops frames, a new map drops lost frames, a lens keeps it, the toggle returns")
     }
 
     @MainActor static func requireScene(_ map: ArchitectureMapController, _ project: String) throws -> ArchitectureLaidOutScene {

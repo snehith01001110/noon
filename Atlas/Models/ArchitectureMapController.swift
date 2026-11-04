@@ -84,6 +84,8 @@ final class ArchitectureMapController: ObservableObject {
     private var publicationIDs: [String: String] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
     private var tokens: [String: Int] = [:]
+    /// Relayouts started per project (the tests check a frame step starts none).
+    private(set) var relayouts: [String: Int] = [:]
     private(set) var layouts: ArchitectureSceneLayouts
 
     init(layouts: ArchitectureSceneLayouts = ArchitectureSceneLayouts(engine: NativeSceneLayout(), store: nil)) {
@@ -164,12 +166,38 @@ final class ArchitectureMapController: ObservableObject {
 
     // MARK: Navigation
 
-    /// Enters exactly this entity's focus scene (breadcrumbs, reveal).
-    func enter(projectID: String, entityID: String) { navigate(projectID) { $0.enter(entityID) } }
+    /// Enters exactly this entity's focus scene (breadcrumbs, reveal); on the
+    /// whole map, puts the camera on its frame instead (LM7b review).
+    func enter(projectID: String, entityID: String) {
+        if navigation[projectID]?.level == .whole { drill(projectID: projectID, entityID: entityID); return }
+        navigate(projectID) { $0.enter(entityID) }
+    }
+
+    /// LM7b: the whole-map frame standing for an entity: its own frame, else its
+    /// group, else that of its nearest ancestor with one.
+    func frameNode(projectID: String, entityID: String) -> String? {
+        guard let scene = laidOut[projectID]?.scene, !scene.frames.isEmpty else { return nil }
+        func node(_ id: String) -> String? {
+            scene.frames.first { $0.entityID == id && $0.role == .entity }?.nodeID
+                ?? scene.frames.first { $0.entityID == id && $0.role == .group }?.nodeID
+        }
+        if let found = node(entityID) { return found }
+        guard let projection = projections[projectID], let request = navigation[projectID]?.current else { return nil }
+        return projection.ancestors(of: entityID, request: request).lazy.compactMap(node).first
+    }
+
+    /// LM7b: on the whole map, opening, entering or revealing an entity puts the
+    /// camera on its frame; true when there was one.
+    @discardableResult func drill(projectID: String, entityID: String) -> Bool {
+        guard let node = frameNode(projectID: projectID, entityID: entityID) else { return false }
+        enterFrame(projectID: projectID, nodeID: node)
+        return true
+    }
 
     /// Opens a card (double-click, Return, Open, the outline): an inside holding
-    /// one card opens that card's inside instead (SM23).
+    /// one card opens that card's inside instead (SM23). On the whole map, its frame.
     func open(projectID: String, entityID: String) {
+        if navigation[projectID]?.level == .whole { drill(projectID: projectID, entityID: entityID); return }
         let target = projections[projectID].flatMap { projection in
             navigation[projectID].map { projection.enterTarget(entityID, request: $0.current) }
         } ?? entityID
@@ -220,6 +248,7 @@ final class ArchitectureMapController: ObservableObject {
     private func relayout(_ projectID: String) {
         guard let projection = projections[projectID], let request = navigation[projectID]?.current else { return }
         tasks[projectID]?.cancel()
+        relayouts[projectID, default: 0] += 1
         let token = (tokens[projectID] ?? 0) &+ 1
         tokens[projectID] = token
         let layouts = self.layouts
@@ -230,10 +259,11 @@ final class ArchitectureMapController: ObservableObject {
                 // LM7b: the whole map packs in under a millisecond: no helper, no cache.
                 if request.level == .whole {
                     let counts = projection.connectionCounts(request, scene: scene)
+                    let (rows, targets) = Self.wholeOutline(scene, projectID: projectID)
                     do {
                         let geometry = try WholeSceneLayout.layout(scene.input)
-                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), [], [:], counts)
-                    } catch { return (.failure(error), [], [:], counts) }
+                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, targets, counts)
+                    } catch { return (.failure(error), rows, targets, counts) }
                 }
                 let counts = projection.connectionCounts(request, scene: scene)
                 let (rows, targets) = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
@@ -260,6 +290,26 @@ final class ArchitectureMapController: ObservableObject {
             case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
             }
         }
+    }
+
+    /// LM7b review: the whole map's outline (its keyboard and VoiceOver route):
+    /// each group with its frames, and the entity each row selects.
+    nonisolated static func wholeOutline(_ scene: ArchitectureScene, projectID: String)
+        -> ([ArchitectureOutlineRow], [String: String]) {
+        var targets = [String: String]()
+        func detail(_ files: Int) -> String { files == 1 ? "1 file" : "\(files.formatted()) files" }
+        let rows = scene.frames.filter { $0.role == .group }.map { group -> ArchitectureOutlineRow in
+            let children = scene.frames.filter { $0.groupNodeID == group.nodeID }.map { frame -> ArchitectureOutlineRow in
+                let id = "\(projectID)|frame|\(frame.nodeID)"
+                targets[id] = frame.entityID
+                return ArchitectureOutlineRow(id: id, entityID: frame.entityID, title: frame.title, detail: detail(frame.files), children: nil)
+            }
+            let id = "\(projectID)|frame|\(group.nodeID)"
+            targets[id] = group.entityID
+            return ArchitectureOutlineRow(id: id, entityID: group.entityID, title: group.title, detail: detail(group.files),
+                                          children: children.isEmpty ? nil : children)
+        }
+        return (rows, targets)
     }
 
     /// Outline rows for a scene: each entity with its children and up to 50
@@ -303,6 +353,7 @@ final class ArchitectureMapController: ObservableObject {
     }
     /// The same for an entity the current scene draws as a card.
     func canOpen(projectID: String, entityID: String) -> Bool {
+        if navigation[projectID]?.level == .whole { return frameNode(projectID: projectID, entityID: entityID) != nil }
         guard let card = laidOut[projectID]?.scene.cards.first(where: { $0.entityID == entityID }) else { return false }
         return canOpen(card, projectID: projectID)
     }
@@ -475,6 +526,8 @@ final class ArchitectureMapController: ObservableObject {
     /// enters the focus scene of the nearest drawn ancestor that contains it.
     /// Returns whether it entered a focus scene.
     @discardableResult func reveal(projectID: String, entityID: String) -> Bool {
+        // The whole map draws every system at once: a selection only highlights (LM7b).
+        if navigation[projectID]?.level == .whole { return false }
         guard let projection = projections[projectID], let request = navigation[projectID]?.current else { return false }
         let scene = laidOut[projectID]?.scene ?? projection.scene(request)
         let drawn = Set(scene.cards.map(\.entityID) + scene.ports.map(\.entityID) + [scene.group?.entityID].compactMap { $0 })

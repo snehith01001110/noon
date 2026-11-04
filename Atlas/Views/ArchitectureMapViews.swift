@@ -316,8 +316,6 @@ struct ArchitectureMapHeader: View {
     var compact = false
     let showCoverage: () -> Void
     let fitScene: () -> Void
-    /// LM7b: fits the camera now (a whole-map frame step changes no scene).
-    let glide: () -> Void
     /// Back out of the current system (the canvas zooms out of it).
     let goBack: () -> Void
 
@@ -423,10 +421,7 @@ struct ArchitectureMapHeader: View {
         HStack(spacing: 3) {
             Button {
                 store.workspace.focus(.project(projectID))
-                let onFrame = !path.isEmpty
                 map.home(projectID: projectID)
-                // The whole map's home is the same scene: the camera moves (LM7b).
-                if onFrame { glide() }
             } label: {
                 Text(projectName).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                     .padding(.vertical, 4).contentShape(Rectangle())
@@ -436,7 +431,6 @@ struct ArchitectureMapHeader: View {
                 Image(systemName: "chevron.compact.right").foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
                 Button {
                     map.enterFrame(projectID: projectID, nodeID: node)
-                    glide()
                 } label: {
                     Text(map.frame(projectID: projectID, nodeID: node)?.title ?? "…").lineLimit(1).truncationMode(.middle)
                         .padding(.vertical, 4).padding(.horizontal, 2).contentShape(Rectangle())
@@ -611,6 +605,11 @@ struct ArchitectureOutlinePanel: View {
         guard let target = store.architectureMap.outlineTarget(rowID) else { return }
         let map = store.architectureMap
         store.workspace.select(.entity(projectID: target.projectID, entityID: target.entityID))
+        // The whole map: the camera goes onto the row's frame (the canvas aims it, LM7b).
+        if map.navigation[target.projectID]?.level == .whole {
+            map.open(projectID: target.projectID, entityID: target.entityID)
+            return
+        }
         if let card = map.laidOut[target.projectID]?.scene.cards.first(where: { $0.entityID == target.entityID }) {
             if !card.previews.isEmpty || !card.hidden.isEmpty {
                 map.open(projectID: target.projectID, entityID: target.entityID)
