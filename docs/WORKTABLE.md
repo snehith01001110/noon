@@ -709,14 +709,16 @@ MCP trust-prompt spike. Done:
   `info/attributes` hashes as "other"; budgets mixing time and counts
   without `_time_budget` in their name still leave a map current. Logs
   `build/P13/`.
-- **The coordinator harness's flake, fixed** (branch `coordinator-flake`):
+- **The coordinator harness's flake, fixed** (`d0b2973`, `7afc316`):
   its legacy-membership case ("membership limit was hidden") failed in
   most full chains since P0.4. The review found the cause: under the
   fixture's tiny budgets two concurrent Changes replies race, and when
   project a's lands last no membership is wanted until the next reads
   (3 s, 5 s of wall time), so more ticks alone change nothing. It now ticks
   with the clock moved on 6 s a round until the limit shows (at most 50).
-  Logs `build/CoordinatorFlake/`.
+  Review: the first version (immediate ticks) changed nothing; repaired;
+  confirmed PASS (25 of 25 alone, one run hit the race and recovered in 2
+  rounds; 8 of 8 under load). Logs `build/CoordinatorFlake/`.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process
