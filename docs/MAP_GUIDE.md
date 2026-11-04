@@ -146,9 +146,16 @@ a few seconds after files change.
 
 ## When a map is incomplete
 
-- **"Partial map":** some of your code wasn't read, either a file over 8 MiB
-  (named) or files past the 512 MiB Noon reads in all. Coverage lists them
-  and gives the reading order.
+- **"Partial map":** something the map would show was left out, and the line
+  says what: some of your code wasn't read (a file over 8 MiB, named, or files
+  past the 512 MiB Noon reads in all), an analyzer reached one of its limits
+  (for example a Compose file with more profiles than it reads), or a kind of
+  connection was left out because the map would be too large. Coverage lists
+  every limit and gives the reading order.
+- **"Connections between files in Go aren't mapped yet; the map shows their
+  folders and packages."**: a real share of your code is in a language whose
+  connections Noon doesn't draw yet; the line names up to four. Its folders
+  and packages are on the map, and agents working there still show.
 - **"Structure ready. Mapping supported connections…":** a project's first
   map shows its folders and packages as soon as they're found, while
   connections are still being worked out. When a project already has a map,
@@ -156,9 +163,9 @@ a few seconds after files change.
 - **"Mapping connections took too long. Showing folders and packages."**, or
   **"Couldn't map connections."**: a first map's connections didn't finish;
   its folders and packages are shown. Retry maps them again.
-- **"Source structure ready. Connections for this stack aren't mapped
-  yet."**: Noon doesn't recognize this project's technology beyond its
-  folders and packages.
+- **"Showing folders and packages; connections weren't mapped."**: the map
+  shown has folders and packages only (for example one kept from an older
+  version of Noon). Refresh maps its connections.
 - **"Map update didn't finish. Showing the previous map."**: the latest
   update failed. Retry, or keep working with the previous map.
 - **"Files changed while mapping."**: Noon waits for the files to settle,

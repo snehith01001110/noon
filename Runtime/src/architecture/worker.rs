@@ -11,7 +11,7 @@ use super::model::*;
 use super::text::{check_text, encode_path, redact, sanitize_text};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -508,52 +508,70 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
             })
     };
     let code = vec![python, web, node, client, launch, grpc];
+    Ok(layered(
+        structure,
+        deployment,
+        code,
+        vec![imports, python_imports, swift_references],
+        &problem,
+    ))
+}
+
+/// The full tier from its layers, leaving layers out while `problem` names a
+/// reason the publication can't be published: imports and type references
+/// first (the most numerous records), then code-level declarations, then
+/// deployment declarations. P0.4: every adapter a layer that goes had
+/// declarations or notes in gets an `analysis_budget` note, a status-line
+/// sentence, so the map says it's partial and why whichever layer goes.
+fn layered(
+    structure: &Publication,
+    deployment: super::packages::Declarations,
+    code: Vec<super::packages::Declarations>,
+    imports: Vec<super::packages::Declarations>,
+    problem: &dyn Fn(&Publication) -> Option<String>,
+) -> Publication {
+    let present = |sets: &[super::packages::Declarations]| -> Vec<&'static str> {
+        let mut ids: BTreeSet<&'static str> = BTreeSet::new();
+        for set in sets {
+            ids.extend(set.counts.keys().copied());
+            ids.extend(set.notes.keys().copied());
+        }
+        ids.into_iter().collect()
+    };
+    let import_ids = present(&imports);
+    let code_ids = present(&code);
+    let deployment_ids = present(std::slice::from_ref(&deployment));
     let mut sets = vec![deployment.clone()];
     sets.extend(code.iter().cloned());
-    sets.push(imports);
-    sets.push(python_imports);
-    sets.push(swift_references);
+    sets.extend(imports);
     let full = extend(structure, sets, Vec::new());
     let Some(reason) = problem(&full) else {
-        return Ok(full);
+        return full;
     };
-    // Imports and type references are the most numerous records: leave them out first.
+    let left_out = |ids: &[&'static str], what: &str| -> Vec<(&'static str, String)> {
+        ids.iter()
+            .map(|id| {
+                (
+                    *id,
+                    format!("{what} aren't shown because the map would be too large ({reason})."),
+                )
+            })
+            .collect()
+    };
+    let mut omitted = left_out(&import_ids, "Imports");
     let mut sets = vec![deployment.clone()];
     sets.extend(code);
-    let without_imports = extend(
-        structure,
-        sets,
-        [
-            super::webimports::ADAPTER,
-            super::pyimports::ADAPTER,
-            super::swiftrefs::ADAPTER,
-        ]
-        .into_iter()
-        .map(|adapter| (adapter, format!("Imports are not shown: {reason}")))
-        .collect(),
-    );
+    let without_imports = extend(structure, sets, omitted.clone());
     if problem(&without_imports).is_none() {
-        return Ok(without_imports);
+        return without_imports;
     }
-    let without_code = extend(
-        structure,
-        vec![deployment],
-        vec![(
-            super::python::FASTAPI,
-            format!("Code-level declarations are not shown: {reason}"),
-        )],
-    );
+    omitted.extend(left_out(&code_ids, "Code-level declarations"));
+    let without_code = extend(structure, vec![deployment], omitted.clone());
     if problem(&without_code).is_none() {
-        return Ok(without_code);
+        return without_code;
     }
-    Ok(extend(
-        structure,
-        Vec::new(),
-        vec![(
-            super::compose::ADAPTER,
-            format!("Deployment declarations are not shown: {reason}"),
-        )],
-    ))
+    omitted.extend(left_out(&deployment_ids, "Deployment declarations"));
+    extend(structure, Vec::new(), omitted)
 }
 
 /// Appends one adapter's declarations to another set (distinct adapters, so
@@ -774,6 +792,52 @@ fn thousands(n: usize) -> String {
     out
 }
 
+/// The languages that make up a real share of the repository's code but whose
+/// connections the map doesn't draw (P0.4), as a status-line sentence: at least
+/// 3 files and a tenth of the code files (by `structure::code_language`), not
+/// counting minified, vendored or generated code, most files first, at most 4
+/// named. `None` when every such language is mapped.
+fn unmapped_languages(inventory: &Inventory) -> Option<String> {
+    let mut files: BTreeMap<&'static str, (usize, bool)> = BTreeMap::new();
+    let mut code = 0usize;
+    for entry in &inventory.entries {
+        if !matches!(entry.kind, inventory::Kind::Regular { .. })
+            || inventory.peripheral.contains(&entry.path)
+        {
+            continue;
+        }
+        if let Some((language, mapped)) = super::structure::code_language(&entry.path) {
+            code += 1;
+            files.entry(language).or_insert((0, mapped)).0 += 1;
+        }
+    }
+    let mut unmapped: Vec<(usize, &str)> = files
+        .into_iter()
+        .filter(|(_, (n, mapped))| !mapped && *n >= 3 && n * 10 >= code)
+        .map(|(language, (n, _))| (n, language))
+        .collect();
+    if unmapped.is_empty() {
+        return None;
+    }
+    unmapped.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    let mut names: Vec<String> = unmapped
+        .iter()
+        .take(4)
+        .map(|(_, l)| (*l).to_owned())
+        .collect();
+    if unmapped.len() > 4 {
+        let rest = unmapped.len() - 4;
+        names.push(format!(
+            "{rest} other language{}",
+            if rest == 1 { "" } else { "s" }
+        ));
+    }
+    Some(format!(
+        "Connections between files in {} aren't mapped yet; the map shows their folders and packages.",
+        list(&names)
+    ))
+}
+
 /// Unread mapped files named in the structure coverage (SM21).
 const UNREAD_PATHS_SHOWN: usize = 16;
 
@@ -939,6 +1003,9 @@ fn assemble(
             ),
         ));
     }
+    if let Some(sentence) = unmapped_languages(inventory) {
+        notes.push(note("connections_unmapped", sentence));
+    }
     if inventory.attributes_unread {
         notes.push(note(
             "attributes_unread",
@@ -983,7 +1050,9 @@ fn assemble(
         notes.push(note(
             "analysis_budget",
             super::packages::text(
-                &format!("Package declarations are not shown: {reason}"),
+                &format!(
+                    "Package declarations aren't shown because the map would be too large ({reason})."
+                ),
                 512,
                 "Package declarations are not shown.",
             ),
@@ -1514,6 +1583,136 @@ mod tests {
                 inventory::fingerprint(&one, &profile, DEFAULT_LIMITS),
             );
         }
+    }
+
+    fn structure_notes(root: &Path) -> Vec<Note> {
+        let inventory = capture_with(root, DEFAULT_LIMITS, &mut || {}).unwrap();
+        let publication = structure_publication(&input(root), &inventory, DEFAULT_LIMITS).unwrap();
+        validate::validate(&publication).unwrap();
+        publication
+            .coverage
+            .iter()
+            .find(|c| c.adapter == "structure")
+            .unwrap()
+            .notes
+            .clone()
+    }
+
+    fn unmapped(notes: &[Note]) -> Option<String> {
+        notes
+            .iter()
+            .find(|n| n.code == "connections_unmapped")
+            .map(|n| n.message.clone())
+    }
+
+    #[test]
+    fn languages_whose_connections_are_not_mapped_are_named() {
+        // P0.4: a Go service beside the fixture's JavaScript is named; the
+        // JavaScript (mapped) is not.
+        let (_temp, root) = fixture();
+        let write = |path: &str| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, "package main\n").unwrap();
+        };
+        assert_eq!(
+            unmapped(&structure_notes(&root)),
+            None,
+            "the fixture's code is mapped"
+        );
+        // Vendored code doesn't count.
+        for i in 0..20 {
+            write(&format!("vendor/lib/f{i}.go"));
+        }
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "vendored go"]);
+        assert_eq!(
+            unmapped(&structure_notes(&root)),
+            None,
+            "vendored Go isn't the project's"
+        );
+        for i in 0..20 {
+            write(&format!("svc/f{i}.go"));
+        }
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "go"]);
+        assert_eq!(
+            unmapped(&structure_notes(&root)).as_deref(),
+            Some("Connections between files in Go aren't mapped yet; the map shows their folders and packages.")
+        );
+        // More than four languages: most files first, the rest counted.
+        for (extension, n) in [("rs", 30), ("java", 25), ("rb", 22), ("php", 21)] {
+            for i in 0..n {
+                write(&format!("{extension}/f{i}.{extension}"));
+            }
+        }
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "more"]);
+        assert_eq!(
+            unmapped(&structure_notes(&root)).as_deref(),
+            Some("Connections between files in Rust, Java, Ruby, PHP and 1 other language aren't mapped yet; the map shows their folders and packages.")
+        );
+    }
+
+    #[test]
+    fn a_layer_left_out_for_size_notes_every_adapter_in_it() {
+        // P0.4: imports, then code-level declarations go; each adapter that had
+        // declarations in a layer that went says so; the kept layer doesn't.
+        let (_temp, root) = fixture();
+        let inventory = capture_with(&root, DEFAULT_LIMITS, &mut || {}).unwrap();
+        let structure = structure_publication(&input(&root), &inventory, DEFAULT_LIMITS).unwrap();
+        let set = |adapter: &'static str, declared: u64| {
+            let mut set = super::super::packages::Declarations::default();
+            set.counts.insert(adapter, (declared, 0));
+            set
+        };
+        let (imports, code, deployment) = (
+            super::super::webimports::ADAPTER,
+            super::super::nextjs::ADAPTER,
+            super::super::kubernetes::ADAPTER,
+        );
+        let too_big = |p: &Publication| {
+            p.coverage
+                .iter()
+                .any(|c| (c.adapter == imports || c.adapter == code) && c.declarations > 0)
+                .then(|| "the publication would be 60000000 bytes".to_string())
+        };
+        let full = layered(
+            &structure,
+            set(deployment, 1),
+            vec![set(code, 2)],
+            vec![set(imports, 3)],
+            &too_big,
+        );
+        let notes = |adapter: &str| -> Vec<String> {
+            full.coverage
+                .iter()
+                .find(|c| c.adapter == adapter)
+                .map(|c| {
+                    c.notes
+                        .iter()
+                        .filter(|n| n.code == "analysis_budget")
+                        .map(|n| n.message.clone())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            notes(imports),
+            ["Imports aren't shown because the map would be too large (the publication would be 60000000 bytes)."]
+        );
+        assert_eq!(
+            notes(code),
+            ["Code-level declarations aren't shown because the map would be too large (the publication would be 60000000 bytes)."]
+        );
+        assert!(notes(deployment).is_empty(), "the kept layer has no note");
+        assert_eq!(
+            full.coverage
+                .iter()
+                .find(|c| c.adapter == deployment)
+                .map(|c| c.declarations),
+            Some(1)
+        );
     }
 
     #[test]

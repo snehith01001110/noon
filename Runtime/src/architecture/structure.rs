@@ -18,8 +18,11 @@ pub const ADAPTER: &str = "structure";
 /// weren't read, and minified, vendored and generated code doesn't count (SM21).
 /// 4: Supabase migrations and `config.toml`, and `Containerfile`s, are
 /// declaration files, so folders count them as source (SM25). 5: a package or
-/// target owning several folders adopts each folder's group (AM3).
-pub const VERSION: u64 = 5;
+/// target owning several folders adopts each folder's group (AM3). 6: the
+/// coverage names the languages whose connections aren't mapped
+/// (`connections_unmapped`), and a declaration left out for size says why in
+/// a status-line sentence (P0.4).
+pub const VERSION: u64 = 6;
 /// Discovery is deterministic and bounded by input size; its wall-clock guard is
 /// not a budget here.
 const NO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
@@ -103,6 +106,41 @@ fn owner_of<'a>(file: &[u8], owned: &'a BTreeMap<Vec<u8>, Vec<&'a str>>) -> Opti
     }
     consider(file);
     best.map(|(_, id)| id)
+}
+
+/// The programming language of a file by its extension (P0.4), and whether the
+/// map draws connections between that language's files: imports for
+/// JavaScript, TypeScript and Python, type references for Swift. For the
+/// others it shows folders and packages only.
+pub fn code_language(path: &[u8]) -> Option<(&'static str, bool)> {
+    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
+    let extension = name
+        .rsplit(|b| *b == b'.')
+        .next()
+        .filter(|e| e.len() < name.len())?;
+    Some(match extension {
+        b"js" | b"mjs" | b"cjs" | b"jsx" => ("JavaScript", true),
+        b"ts" | b"mts" | b"cts" | b"tsx" => ("TypeScript", true),
+        b"py" => ("Python", true),
+        b"swift" => ("Swift", true),
+        b"go" => ("Go", false),
+        b"rs" => ("Rust", false),
+        b"java" => ("Java", false),
+        b"kt" | b"kts" => ("Kotlin", false),
+        b"cs" => ("C#", false),
+        b"c" | b"h" => ("C", false),
+        b"cc" | b"cpp" | b"cxx" | b"hh" | b"hpp" | b"hxx" => ("C++", false),
+        b"m" | b"mm" => ("Objective-C", false),
+        b"rb" => ("Ruby", false),
+        b"php" => ("PHP", false),
+        b"dart" => ("Dart", false),
+        b"ex" | b"exs" => ("Elixir", false),
+        b"scala" => ("Scala", false),
+        b"hs" => ("Haskell", false),
+        b"lua" => ("Lua", false),
+        b"zig" => ("Zig", false),
+        _ => return None,
+    })
 }
 
 /// Whether Atlas analyzes this file: a source file of an indexed language or a

@@ -27,6 +27,10 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     /// structure coverage's `analysis_budget` notes). The reason is the runtime's
     /// own sentence (SM21: which files, and why); `nil` before it wrote one.
     case partial(String?)
+    /// As `complete`, but a real share of the code is in languages whose
+    /// connections the map doesn't draw yet (P0.4): the runtime's sentence names
+    /// them (the structure coverage's `connections_unmapped` note).
+    case connectionsUnmapped(String)
     /// The last update failed; the previous map is shown.
     case interrupted
     /// The first map's folders and packages are shown, but its connections
@@ -51,9 +55,10 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .unavailable(let reason): "Couldn’t build the map. \(AtlasIssue(reason).message)"
         case .mappingConnections: "Structure ready. Mapping supported connections…"
         case .updating: "Updating the map…"
-        case .structureOnly: "Source structure ready. Connections for this stack aren’t mapped yet."
+        case .structureOnly: "Showing folders and packages; connections weren’t mapped."
         case .complete: nil
         case .partial(let reason): "Partial map: \(reason ?? "some of this repository wasn’t read.") See Map coverage (ⓘ)."
+        case .connectionsUnmapped(let sentence): "\(sentence) See Map coverage (ⓘ)."
         case .interrupted: "Map update didn’t finish. Showing the previous map."
         case .connectionsFailed(let reason):
             reason == "timeout" ? "Mapping connections took too long. Showing folders and packages."
@@ -89,9 +94,17 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
 
     /// A note beside a usable map rather than a state to act on: a layout error
     /// takes the status line's place.
-    public var isInformational: Bool { isPartial || self == .structureOnly }
+    public var isInformational: Bool { isPartial || pointsToCoverage || self == .structureOnly }
 
     public var isPartial: Bool { if case .partial = self { true } else { false } }
+
+    /// The message sends the reader to Map coverage (ⓘ), so its button stays shown.
+    public var pointsToCoverage: Bool {
+        switch self {
+        case .partial, .connectionsUnmapped: true
+        default: false
+        }
+    }
 
     /// Shown instead of a retryable state when the project's folder is gone: the
     /// runtime only reports that the analysis stopped, and Retry can't help.
@@ -133,11 +146,28 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         if job?.state == "failed" { return publication.tier == .structure ? .connectionsFailed(job?.reason) : .interrupted }
         if busy { return job?.tierRunning == "full" && publication.tier == .structure ? .mappingConnections : .updating }
         guard publication.tier == .full else { return .structureOnly }
-        let budget = publication.coverage.filter { $0.adapter == "structure" }.flatMap(\.notes).filter { $0.code == "analysis_budget" }
-        guard !budget.isEmpty else { return .complete }
-        // From `structure` version 3 (SM21) the notes are status-line sentences.
-        let sentences = (publication.adapters.first { $0.id == "structure" }?.version ?? 0) >= 3
-        return .partial(sentences ? budget.map(\.message).joined(separator: " ") : nil)
+        // Any adapter's budget note makes the map partial (P0.4: a layer left out
+        // for size notes every adapter in it). The structure adapter's sentences
+        // lead (from its version 3, SM21, they're status-line text); the others'
+        // distinct sentences follow, counted when there's more than one.
+        let budget = publication.coverage.flatMap { coverage in
+            coverage.notes.filter { $0.code == "analysis_budget" }.map { (coverage.adapter, $0.message) }
+        }
+        let structure = budget.filter { $0.0 == "structure" }.map(\.1)
+        var others: [String] = []
+        for (adapter, message) in budget where adapter != "structure" && !others.contains(message) { others.append(message) }
+        if !structure.isEmpty || !others.isEmpty {
+            let sentences = (publication.adapters.first { $0.id == "structure" }?.version ?? 0) >= 3
+            guard structure.isEmpty || sentences else { return .partial(nil) }
+            var text = structure.isEmpty ? others.removeFirst() : structure.joined(separator: " ")
+            if !others.isEmpty { text += " Also \(others.count) other limit\(others.count == 1 ? "" : "s")." }
+            return .partial(text)
+        }
+        if let note = publication.coverage.first(where: { $0.adapter == "structure" })?.notes
+            .first(where: { $0.code == "connections_unmapped" }) {
+            return .connectionsUnmapped(note.message)
+        }
+        return .complete
     }
 
     static func reasonText(_ reason: String?) -> String {

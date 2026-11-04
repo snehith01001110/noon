@@ -345,7 +345,7 @@ struct ArchitectureMapHeader: View {
                     if state?.publication != nil || state?.read?.settings != nil {
                         Button(action: showCoverage) { Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
                             .buttonStyle(.plain).help("What Noon mapped, and what it couldn’t").accessibilityLabel("Map coverage for \(projectName)")
-                            .opacity(hovering || status.isPartial || status.offersRetry ? 1 : 0)
+                            .opacity(hovering || status.pointsToCoverage || status.offersRetry ? 1 : 0)
                             .animation(.easeOut(duration: 0.12), value: hovering)
                     }
                 }

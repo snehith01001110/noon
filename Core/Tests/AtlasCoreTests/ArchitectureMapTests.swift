@@ -57,6 +57,17 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("partial-over-total.full"), error: nil).message
         == "Partial map: 2 files weren't read because the analysis reads at most 25 MiB in all. See Map coverage (ⓘ).")
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: full, error: nil) == .interrupted)
+    // P0.4: any adapter's budget note makes the map partial; the first distinct
+    // sentence leads and the rest are counted.
+    let adapterBudget = ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("adapter-budget.full"), error: nil)
+    #expect(adapterBudget == .partial("compose.yaml declares more than 16 profiles; the rest are not shown. Also 1 other limit."))
+    #expect(adapterBudget.message == "Partial map: compose.yaml declares more than 16 profiles; the rest are not shown. Also 1 other limit. See Map coverage (ⓘ).")
+    #expect(adapterBudget.pointsToCoverage && !adapterBudget.offersRetry)
+    // A repository with code in a language whose connections aren't mapped says so.
+    let unmapped = ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("unmapped-go.full"), error: nil)
+    #expect(unmapped == .connectionsUnmapped("Connections between files in Go aren't mapped yet; the map shows their folders and packages."))
+    #expect(unmapped.message == "Connections between files in Go aren't mapped yet; the map shows their folders and packages. See Map coverage (ⓘ).")
+    #expect(unmapped.isInformational && unmapped.pointsToCoverage && !unmapped.isPartial && !unmapped.offersRetry)
     // SF1: a first map whose connections failed shows its own folders and packages.
     let slow = ArchitectureMapStatus.from(read: try read("failed", reason: "timeout"), publication: structure, error: nil)
     #expect(slow == .connectionsFailed("timeout") && slow.offersRetry)
@@ -72,7 +83,7 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(ArchitectureMapStatus.from(read: try read("running"), publication: full, error: "runtime gone") == .readFailed("runtime gone"))
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: nil, error: nil) == .unavailable("The analysis stopped unexpectedly."))
     #expect(ArchitectureMapStatus.mappingConnections.message == "Structure ready. Mapping supported connections…")
-    #expect(ArchitectureMapStatus.structureOnly.message == "Source structure ready. Connections for this stack aren’t mapped yet.")
+    #expect(ArchitectureMapStatus.structureOnly.message == "Showing folders and packages; connections weren’t mapped.")
     #expect(ArchitectureMapStatus.interrupted.offersRetry && !ArchitectureMapStatus.repositoryChanging(retrying: true).offersRetry)
     #expect(!ArchitectureMapStatus.loading.offersRetry && !ArchitectureMapStatus.updating.offersRetry)
 }

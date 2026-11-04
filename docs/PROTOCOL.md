@@ -1255,8 +1255,18 @@ included.
     `too_many_files` (with no other field).
   - The structure tier holds the repository entity, inventory coverage notes
     (`ignore_rule_repository_local`, `excluded_input`, `oversized_input`,
-    `analysis_budget` for unread files the map uses, and SM17's `unread_other`
-    for other unread files), source groups and package declarations (SM06).
+    `analysis_budget` for unread files the map uses, SM17's `unread_other`
+    for other unread files, and P0.4's `connections_unmapped`), source groups
+    and package declarations (SM06).
+  - **`connections_unmapped` (P0.4, `structure` version 6):** names, in a
+    status-line sentence, the languages that make up a real share of the code
+    but whose connections the map doesn't draw: at least 3 regular files and a
+    tenth of the code files by extension (JavaScript, TypeScript, Python and
+    Swift connect; Go, Rust, Java, Kotlin, C#, C, C++, Objective-C, Ruby, PHP,
+    Dart, Elixir, Scala, Haskell, Lua and Zig don't yet), not counting
+    peripheral code, most files first, at most four named ("Connections
+    between files in Go and Rust aren't mapped yet; the map shows their
+    folders and packages."). A function of the inventory.
   - **Unread files (SM21, `structure` version 3):**
     - **Peripheral code:** minified, bundled, vendored and generated files never
       make a map partial. That is files named `*.min.js`, `*.min.css`,
@@ -1287,8 +1297,14 @@ included.
     tier as `<output_dir>/.<generation>.<run_id>.full.pending` and prints its
     line. The full tier holds every structure record plus deployment declarations
     (`compose`, with `catalog` technology). If they would make it invalid, exceed
-    a decode limit or the byte budget, it is published without them and a
-    `compose` coverage note says why.
+    a decode limit or the byte budget, it is published without them: imports and
+    type references first, then code-level declarations, then deployment
+    declarations. Every adapter that had declarations or notes in a layer that
+    goes gets an `analysis_budget` note, a status-line sentence ("Imports aren't
+    shown because the map would be too large (reason).", P0.4).
+  - **What the app calls partial (P0.4):** any `analysis_budget` note of any
+    adapter. The structure adapter's sentences lead; other adapters' distinct
+    sentences follow (the first, then "Also N other limits.").
 - **Budget:** the worker applies a deterministic canonical-byte budget of
   48 MiB per tier. It omits records in canonical omission order and adds a
   `budget_omitted` coverage note, so an over-limit publication is never

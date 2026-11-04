@@ -444,6 +444,29 @@ MCP trust-prompt spike. Done:
   promotes from the staging name, no successful run reads as failed).
   Visual check pending (checklist rows come with P0.8's status line). Logs
   `build/SF1/`.
+- **P0.4, truthful partial maps** (`<commit>`): any adapter's
+  `analysis_budget` note now makes the map "Partial map" (the structure
+  adapter's sentences lead, other limits are counted: "Also N other
+  limits."); a size fallback notes every adapter of each layer it leaves out
+  (before, only the three import adapters, FastAPI and Compose), in
+  status-line sentences ("Imports aren't shown because the map would be too
+  large (…)."; `layered` in `worker.rs`); the structure coverage names the
+  languages that are at least a tenth of the code (3+ files, peripheral code
+  not counted) but whose connections aren't drawn, in a
+  `connections_unmapped` note ("Connections between files in Go aren't
+  mapped yet; the map shows their folders and packages."), shown by the new
+  informational `connectionsUnmapped` state with Map coverage (ⓘ) visible;
+  `structure` version 6 (one re-map per project). Fixtures `unmapped-go` and
+  `adapter-budget` (`scripts/architecture_status_fixtures.py`). Checks
+  (exit 0): Rust 452 + 1 (census and fallback tests), fmt, clippy; worker
+  13, protocol 8, refresh 8, determinism 4, oracles, coverage gate (17
+  fixtures at 100 %), files 15, runtime 72; Core 447; map, projection and
+  inspection-coordinator harnesses (the coordinator's known flake once, then
+  twice clean); projection fixtures; Debug build. Minor, not fixed: the
+  drawn-homes checks sample owned paths without a file list, so a
+  repository whose root holds only a package's manifest counts the
+  repository's own `""` path as homeless (the fixtures carry a README).
+  Review pending. Logs `build/P04/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
