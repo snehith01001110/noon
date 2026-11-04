@@ -648,6 +648,16 @@ MCP trust-prompt spike. Done:
   PASS. Not run (they build, sign, upload or take 45 minutes): `build`,
   `upgrade`, `embedded-checks`, `notarize`, `verify-run`; the next
   candidate runs them.
+- **P0.17, the upgrade tests need no untracked binary** (branch
+  `p17-task-context-fixture`): `test_runtime.pre_context_runtime` builds
+  the runtime of the last commit before SM12 (`24e1a53`, iso-code vendored,
+  offline in about 12 s) into `build/upgrade-runtimes/` once, unless
+  `ATLAS_PRE_CONTEXT_RUNTIME` (or `ATLAS_PRE_SM13_RUNTIME`) names one;
+  a clone without that commit skips. `test_task_context.py` and the
+  determinism suite's upgrade case use it; `verify.sh` and the release
+  regression no longer point at `build/SM12/`. The determinism upgrade
+  case had been skipped in every worktree run (the binary lived only in
+  the main checkout); it runs now.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process

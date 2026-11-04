@@ -283,9 +283,10 @@ class ArchitectureDeterminismTests(unittest.TestCase):
         self.assertEqual(self.ids(project), clean, 'untracked swap, backup and AppleDouble files')
 
     def test_an_older_runtimes_data_survives_the_upgrade_and_a_cache_wipe(self):
-        archive = os.environ.get('ATLAS_PRE_SM13_RUNTIME') or str(ROOT / 'build/SM12/atlas-runtime-pre-sm12')
-        if not Path(archive).is_file():
-            self.skipTest('Set ATLAS_PRE_SM13_RUNTIME to a runtime built before SM13')
+        # P0.17: the pre-SM12 runtime, built from history unless named.
+        archive = runtime.pre_context_runtime('ATLAS_PRE_SM13_RUNTIME')
+        if archive is None:
+            self.skipTest('this clone lacks the pre-SM12 commit; set ATLAS_PRE_SM13_RUNTIME to a runtime built before SM13')
         repo = make_repo(self.root / 'repo', [FILES])
         self.client.close()
         original = runtime.BINARY

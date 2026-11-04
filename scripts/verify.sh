@@ -67,7 +67,9 @@ if runs runtime; then
   python3 scripts/test_task_scope.py
   python3 scripts/test_task_instructions.py
   python3 scripts/test_runtime_log.py
-  ATLAS_PRE_CONTEXT_RUNTIME="${ATLAS_PRE_CONTEXT_RUNTIME:-${PWD}/build/SM12/atlas-runtime-pre-sm12}" python3 scripts/test_task_context.py
+  # P0.17: builds the pre-SM12 runtime from history (cached in build/) unless
+  # ATLAS_PRE_CONTEXT_RUNTIME names one.
+  python3 scripts/test_task_context.py
   python3 scripts/test_workspace_cleanup_commit.py
   python3 scripts/test_workspace_cleanup_full.py
   python3 scripts/test_workspace_cleanup_finish.py

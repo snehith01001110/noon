@@ -72,9 +72,13 @@ affects:
 Test notes:
 - Tests use disposable Git repositories and private runtime data under
   `ATLAS_TEST_TMPDIR` (default `build/test-fixtures`).
-- `test_task_context.py` needs a preserved pre-SM12 runtime for its upgrade
-  case (`ATLAS_PRE_CONTEXT_RUNTIME`, default
-  `build/SM12/atlas-runtime-pre-sm12`).
+- The upgrade cases of `test_task_context.py` and
+  `test_architecture_determinism.py` open data written by the runtime of the
+  last commit before SM12 (`test_runtime.pre_context_runtime`): built from
+  history the first time (about 15 s, offline when the crates are fetched)
+  into `build/upgrade-runtimes/`, or named by `ATLAS_PRE_CONTEXT_RUNTIME`
+  (`ATLAS_PRE_SM13_RUNTIME` for the determinism case). A clone without that
+  commit (a shallow one) skips them.
 - ISO's own tests run separately in the ISO repository when changing that
   dependency; `verify.sh` covers Atlas's integration. Four inherited ISO stress
   tests are opt-in.

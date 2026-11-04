@@ -183,9 +183,10 @@ class TaskContextTests(unittest.TestCase):
         self.assertFalse((Path(session['workspace']) / 'injected').exists())
 
     def test_pre_context_runtime_data_stays_untouched_and_launchable(self):
-        archive = os.environ.get('ATLAS_PRE_CONTEXT_RUNTIME')
-        if not archive:
-            self.skipTest('Set ATLAS_PRE_CONTEXT_RUNTIME to a runtime built before SM12')
+        archive = runtime.pre_context_runtime()
+        if archive is None:
+            self.skipTest(f'this clone lacks {runtime.PRE_CONTEXT_COMMIT[:7]} (shallow?); set ATLAS_PRE_CONTEXT_RUNTIME '
+                          'to a runtime built before SM12')
         self.client.close()
         original = runtime.BINARY
         try:

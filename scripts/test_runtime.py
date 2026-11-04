@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -21,6 +22,45 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get('ATLAS_RUNTIME', ROOT / 'Runtime/target/debug/atlas-runtime'))
+
+# The last commit before SM12 added task context (P0.17: its runtime is built from
+# history instead of an untracked 45 MB binary).
+PRE_CONTEXT_COMMIT = '24e1a530c0aefdf4cc0db3a58b9365fc7932f76e'
+
+
+def pre_context_runtime(variable='ATLAS_PRE_CONTEXT_RUNTIME'):
+    """The runtime `variable` names if set; else the runtime of PRE_CONTEXT_COMMIT,
+    built once into build/upgrade-runtimes/ (offline when the crates are already
+    fetched; its iso-code is vendored). None in a clone without that commit."""
+    given = os.environ.get(variable)
+    if given:
+        return Path(given)
+    cache = ROOT / 'build' / 'upgrade-runtimes' / f'pre-sm12-{PRE_CONTEXT_COMMIT[:7]}'
+    binary = cache / 'atlas-runtime'
+    if binary.exists():
+        return binary
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    if subprocess.run(['/usr/bin/git', '-C', str(ROOT), 'cat-file', '-e', PRE_CONTEXT_COMMIT + '^{commit}'],
+                      env=env, capture_output=True).returncode != 0:
+        return None
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache.parent) as work:
+        source = Path(work) / 'src'
+        source.mkdir()
+        archive = subprocess.run(['/usr/bin/git', '-C', str(ROOT), 'archive', PRE_CONTEXT_COMMIT, 'Runtime'],
+                                 env=env, capture_output=True, check=True).stdout
+        subprocess.run(['tar', '-x', '-C', str(source)], input=archive, check=True)
+        build = ['cargo', 'build', '--locked', '--manifest-path', str(source / 'Runtime' / 'Cargo.toml')]
+        target = dict(env, CARGO_TARGET_DIR=str(Path(work) / 'target'))
+        if subprocess.run(build + ['--offline'], env=target, capture_output=True).returncode != 0:
+            subprocess.run(build, env=target, capture_output=True, check=True)
+        built = Path(work) / 'target' / 'debug' / 'atlas-runtime'
+        staged = Path(work) / 'atlas-runtime'
+        shutil.copy2(built, staged)
+        cache.mkdir(exist_ok=True)
+        # A concurrent build may have finished first; either copy is the same runtime.
+        os.replace(staged, binary)
+    return binary
 
 def as_archived_schema(directory):
     """Archived runtimes predate schema 5 and correctly refuse newer data. A directory the
