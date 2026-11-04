@@ -82,6 +82,9 @@ pub struct Stats {
     pub symlinks: usize,
     pub gitlinks: usize,
     pub other: usize,
+    /// Tracked files outside a sparse checkout (skip-worktree, P0.14): not on
+    /// disk, so not read, and never "a listed path vanished".
+    pub sparse: usize,
 }
 
 /// One consistent capture of the repository.
@@ -255,6 +258,8 @@ struct Listing {
     paths: BTreeSet<Vec<u8>>,
     /// Index mode and object for each tracked path (first stage wins).
     modes: BTreeMap<Vec<u8>, (Vec<u8>, String)>,
+    /// Tracked paths outside a sparse checkout (P0.14), left out of `paths`.
+    sparse: usize,
 }
 
 const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
@@ -370,19 +375,38 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
     }
     let mut modes = BTreeMap::new();
     let mut paths = BTreeSet::new();
+    let mut sparse_paths: BTreeSet<Vec<u8>> = BTreeSet::new();
     let mut digest = Sha256::new();
     let mut problem: Option<anyhow::Error> = None;
+    // `-t` tags each record (`H`, or `S` for a skip-worktree entry outside a sparse
+    // checkout, P0.14). The digest is of the record without its tag: exactly
+    // `ls-files --stage -z`, which the runtime's own check hashes.
     let complete = git.records(
-        &[NO_EXCLUDES[0], NO_EXCLUDES[1], "ls-files", "--stage", "-z"],
+        &[
+            NO_EXCLUDES[0],
+            NO_EXCLUDES[1],
+            "ls-files",
+            "--stage",
+            "-t",
+            "-z",
+        ],
         None,
         RECORD_LIMIT,
         LISTING_SECONDS,
-        &mut |record| {
-            digest.update(record);
-            digest.update([0u8]);
-            if record.is_empty() {
+        &mut |tagged| {
+            if tagged.is_empty() {
+                digest.update([0u8]);
                 return true;
             }
+            let (outside, record) = match tagged {
+                [tag, b' ', record @ ..] => (tag.eq_ignore_ascii_case(&b'S'), record),
+                _ => {
+                    problem = Some(anyhow::anyhow!("malformed ls-files --stage -t record"));
+                    return false;
+                }
+            };
+            digest.update(record);
+            digest.update([0u8]);
             // "<mode> <object> <stage>\t<path>"
             let parsed = (|| -> Result<()> {
                 let tab = record
@@ -399,7 +423,9 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
                 if !super::text::is_safe_relative(path) {
                     bail!("The Git index lists an unsafe path; the repository was not analyzed");
                 }
-                if !deleted.contains(path) && !is_clutter(path) {
+                if outside {
+                    sparse_paths.insert(path.to_vec());
+                } else if !deleted.contains(path) && !is_clutter(path) {
                     modes.entry(path.to_vec()).or_insert((mode, object));
                     paths.insert(path.to_vec());
                 }
@@ -458,6 +484,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         index_sha256: format!("{:x}", digest.finalize()),
         paths,
         modes,
+        sparse: sparse_paths.len(),
     })
 }
 
@@ -685,9 +712,22 @@ struct ReadOut {
     error: Option<(usize, anyhow::Error)>,
 }
 
+/// P0.15: a file larger than this whose content the map never uses (an image,
+/// a font, data) isn't read: its digest covers its size only, like an
+/// oversized file's. Everything an adapter can read or cite is still hashed.
+pub const UNUSED_HASHED_BYTES: u64 = 64 * 1024;
+
+/// Whether a file's content can reach the map (adapters read it, evidence cites
+/// it, or its lines decide whether it is the project's own code), so its digest
+/// must be of its content.
+fn content_matters(path: &[u8]) -> bool {
+    content_is_mapped(path) || is_source(path) || is_declaration(path)
+}
+
 /// Reads one classified entry in place: a regular file's digest (its content,
-/// or its size when oversized), or a link's target. Returns the content when
-/// `keep`, and whether its lines are long (code that isn't the project's own).
+/// or its size when oversized or large and unused, P0.15), or a link's target.
+/// Returns the content when `keep`, and whether its lines are long (code that
+/// isn't the project's own).
 fn read_entry(
     parents: &mut Parents,
     buffer: &mut [u8],
@@ -709,6 +749,13 @@ fn read_entry(
                 *oversized = true;
                 let mut hasher = Sha256::new();
                 hasher.update(b"atlas.architecture.oversized.v1\0");
+                hasher.update(size.to_be_bytes());
+                digest.copy_from_slice(&hasher.finalize());
+                return Ok((None, false));
+            }
+            if !keep && *size > UNUSED_HASHED_BYTES && !content_matters(path) {
+                let mut hasher = Sha256::new();
+                hasher.update(b"atlas.architecture.unread.v1\0");
                 hasher.update(size.to_be_bytes());
                 digest.copy_from_slice(&hasher.finalize());
                 return Ok((None, false));
@@ -817,6 +864,7 @@ pub(crate) fn capture_threads(
     threads: usize,
 ) -> Result<Inventory> {
     let before = list(git, limits)?;
+    let sparse = before.sparse;
     super::progress::reading(before.paths.len());
     let root_dir = std::fs::OpenOptions::new()
         .read(true)
@@ -1065,6 +1113,7 @@ pub(crate) fn capture_threads(
         files: classified.len(),
         kept_files: kept.len(),
         kept_bytes,
+        sparse,
         ..Stats::default()
     };
     let entries: Vec<Entry> = classified
@@ -1114,6 +1163,8 @@ pub fn fingerprint(
     field(b"ignore_rule:repository-local");
     // P0.7: OS and editor clutter is never listed.
     field(b"skipped:clutter.v1");
+    // P0.15: large files the map never uses are digested by size.
+    field(b"hashed:used-or-64KiB.v1");
     for limit in [
         limits.max_files as u64,
         limits.max_kept_file_bytes,

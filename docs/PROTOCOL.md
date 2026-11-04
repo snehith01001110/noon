@@ -1235,6 +1235,23 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
   the user's global excludes, so maps stay a function of the repository.
   The map's watcher and the task workspace watcher skip the same paths; the
   input fingerprint names the rule (`skipped:clutter.v1`).
+- **Sparse checkouts (P0.14, `structure` version 8):** the tracked listing is
+  `ls-files --stage -t -z`; an entry tagged `S` (skip-worktree: outside a
+  sparse checkout, so not on disk) is left out and counted (`stats.sparse`,
+  "Not analyzed: N files outside the sparse checkout." in the structure
+  coverage's `excluded_input` note), where it used to fail every capture as
+  "a listed path vanished". `index_sha256` hashes each record without its
+  tag, exactly the `ls-files --stage -z` output the runtime's own check
+  hashes.
+- **Hashing (P0.15, `structure` version 8):** a regular file is read and
+  hashed when its content can reach the map (sources, manifests, declaration
+  and mapped files, which adapters read and evidence cites), when it is
+  within the read budget (handed to adapters), or when it is at most 64 KiB.
+  A larger file left over the budget whose content the map never uses (an
+  image, a font, data) isn't opened: its digest covers its size only, like a
+  file over 16 MiB. Within the budget every file is read as before; past it
+  (gigabytes of assets) this is what keeps a run under its deadline. The
+  input fingerprint names the rule (`hashed:used-or-64KiB.v1`).
 - **Unsafe paths:** a listed path with an empty, `.`, `..` or `.git` component,
   or a leading `/`, fails the run before any filesystem access. A hand-written
   index can name such paths.

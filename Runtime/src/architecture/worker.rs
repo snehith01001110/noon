@@ -991,6 +991,12 @@ fn assemble(
             "submodules or nested repositories",
         ),
         (s.other, "special file", "special files"),
+        // P0.14: tracked, but outside this sparse checkout, so not on disk.
+        (
+            s.sparse,
+            "file outside the sparse checkout",
+            "files outside the sparse checkout",
+        ),
     ]
     .into_iter()
     .filter(|(n, ..)| *n > 0)
@@ -1627,6 +1633,110 @@ mod tests {
             git(&staged, &["add", "new.txt"]);
         })));
         assert!(capture_with(&root, DEFAULT_LIMITS, &mut || {}).is_ok());
+    }
+
+    #[test]
+    fn a_sparse_checkout_is_captured_with_its_skipped_files_counted() {
+        // P0.14: files outside a sparse checkout aren't on disk; they were "a
+        // listed path vanished" on every attempt, so the map never came.
+        let (_temp, root) = fixture();
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/guide.md"), "guide\n").unwrap();
+        fs::write(root.join("docs/more.md"), "more\n").unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "docs"]);
+        git(&root, &["sparse-checkout", "set", "--cone", "src"]);
+        assert!(!root.join("docs/guide.md").exists());
+        let inventory =
+            capture_with(&root, DEFAULT_LIMITS, &mut || {}).expect("a sparse checkout maps");
+        let outside = String::from_utf8(
+            Command::new("/usr/bin/git")
+                .current_dir(&root)
+                .args(["ls-files", "-t"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with("S "))
+        .count();
+        assert!(outside >= 2);
+        assert_eq!(inventory.stats.sparse, outside);
+        assert!(!paths(&inventory).iter().any(|p| p.starts_with("docs/")));
+        // The index digest is still that of `ls-files --stage -z`, as the
+        // runtime's own check computes it.
+        let out = Command::new("/usr/bin/git")
+            .current_dir(&root)
+            .args([
+                "-c",
+                "core.excludesFile=/dev/null",
+                "ls-files",
+                "--stage",
+                "-z",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(
+            inventory.index_sha256,
+            format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&out.stdout))
+        );
+        let publication = structure_publication(&input(&root), &inventory, DEFAULT_LIMITS).unwrap();
+        let notes: Vec<_> = publication
+            .coverage
+            .iter()
+            .find(|c| c.adapter == "structure")
+            .unwrap()
+            .notes
+            .iter()
+            .filter(|n| n.code == "excluded_input")
+            .map(|n| n.message.clone())
+            .collect();
+        assert_eq!(notes.len(), 1);
+        assert!(
+            notes[0].starts_with("Not analyzed: ")
+                && notes[0].ends_with(&format!("{outside} files outside the sparse checkout.")),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn large_files_the_map_never_uses_are_not_read() {
+        // P0.15: an image over 64 KiB left out of the read budget is digested by
+        // its size without being opened (one nobody may read doesn't stop the
+        // map); source code, a manifest and small files are still hashed by
+        // content. Within the budget every file is read, as before.
+        let (_temp, root) = fixture();
+        let image = root.join("art.png");
+        fs::write(&image, vec![7u8; 100 * 1024]).unwrap();
+        fs::set_permissions(&image, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+        fs::write(root.join("big.py"), "x = 1\n".repeat(20_000)).unwrap();
+        let inventory = capture_with(
+            &root,
+            Limits {
+                max_kept_bytes: 1024,
+                ..DEFAULT_LIMITS
+            },
+            &mut || {},
+        )
+        .expect("an unreadable image is never opened");
+        fs::set_permissions(&image, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+        let digest = |path: &str| match inventory
+            .entries
+            .iter()
+            .find(|e| e.path == path.as_bytes())
+            .map(|e| &e.kind)
+        {
+            Some(Kind::Regular { digest, .. }) => *digest,
+            other => panic!("{path}: {other:?}"),
+        };
+        let content = |path: &str| -> [u8; 32] {
+            <sha2::Sha256 as sha2::Digest>::digest(fs::read(root.join(path)).unwrap()).into()
+        };
+        assert_ne!(digest("art.png"), content("art.png"), "by size");
+        for path in ["big.py", "package.json", "logo.bin"] {
+            assert_eq!(digest(path), content(path), "{path} by content");
+        }
     }
 
     #[test]

@@ -23,8 +23,10 @@ pub const ADAPTER: &str = "structure";
 /// (`connections_unmapped`), and a declaration left out for size says why in
 /// a status-line sentence (P0.4). 7: OS and editor clutter (`.DS_Store`,
 /// swap files; `inventory::is_clutter`) is never listed, so folders don't
-/// count it (P0.7).
-pub const VERSION: u64 = 7;
+/// count it (P0.7). 8: files outside a sparse checkout are counted in the
+/// coverage, not "vanished" (P0.14), and large files the map never uses are
+/// digested by size, not read (P0.15).
+pub const VERSION: u64 = 8;
 /// Discovery is deterministic and bounded by input size; its wall-clock guard is
 /// not a budget here.
 const NO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
