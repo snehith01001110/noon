@@ -588,6 +588,13 @@ impl Store {
             )
             .optional()?;
         if resume.is_none() {
+            // Rows another extractor made are never trusted by their stamps,
+            // even if this build is interrupted before it reads them all.
+            tx.execute(
+                "UPDATE files SET stamp = NULL WHERE stamp IS NOT NULL AND NOT EXISTS
+                     (SELECT 1 FROM meta WHERE id = 1 AND extractor = ?1)",
+                [&base.extractor],
+            )?;
             tx.execute(
                 "INSERT INTO meta(id, extractor, generation, head, index_sha256, publication_id,
                                   status, files, edges, notes, listing_sha256, resume)

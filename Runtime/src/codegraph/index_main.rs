@@ -46,7 +46,7 @@ enum Input {
     End,
 }
 
-/// Resident memory past which the child exits to give it back.
+/// Memory footprint past which the child exits to give it back.
 const RSS_LIMIT: u64 = 512 * 1024 * 1024;
 
 fn emit(value: Value) {
@@ -64,19 +64,19 @@ fn background() {
     }
 }
 
+/// The process's physical footprint (what Activity Monitor calls Memory): live
+/// memory, not freed pages malloc still holds, which resident size counts
+/// (LM3a review: parsing a large map left that much resident after it went).
 fn resident() -> Option<u64> {
-    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
-    let n = unsafe {
-        libc::proc_pidinfo(
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let found = unsafe {
+        libc::proc_pid_rusage(
             libc::getpid(),
-            libc::PROC_PIDTASKINFO,
-            0,
-            (&mut info as *mut libc::proc_taskinfo).cast(),
-            size,
+            libc::RUSAGE_INFO_V2,
+            (&mut info as *mut libc::rusage_info_v2).cast(),
         )
     };
-    (n == size).then_some(info.pti_resident_size)
+    (found == 0).then_some(info.ri_phys_footprint)
 }
 
 /// Debug builds only: test knobs.

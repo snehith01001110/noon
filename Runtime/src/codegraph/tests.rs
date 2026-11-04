@@ -734,3 +734,40 @@ fn an_interrupted_build_of_the_same_listing_resumes_where_it_committed() {
     store.finish_base(Status::Complete, &[]).unwrap();
     assert_eq!(store.begin_base(&other, "sha256:two").unwrap(), 0);
 }
+
+#[test]
+fn rows_another_extractor_made_are_never_trusted_by_their_stamps() {
+    // LM3a review: a build interrupted after an extractor bump left the old
+    // rows' stamps trusted by the next build, so they were never read again.
+    let (_temp, project) = folder();
+    let mut store = open(&project);
+    store.begin_base(&base(), "sha256:one").unwrap();
+    let mut batch = store.base_batch().unwrap();
+    let mut row = file("a.ts", "sha256:a");
+    row.stamp = Some("1:2:3:4:5.6:7.8".into());
+    batch.put_file(&row, &[]).unwrap();
+    batch.commit().unwrap();
+    store.finish_base(Status::Complete, &[]).unwrap();
+    assert_eq!(store.stamps().unwrap().len(), 1);
+    // The same extractor, a new map: stamps kept.
+    let next = BaseMeta {
+        generation: 8,
+        ..base()
+    };
+    store.begin_base(&next, "sha256:two").unwrap();
+    assert_eq!(store.stamps().unwrap().len(), 1);
+    // Another extractor: every stamp cleared before any batch.
+    let bumped = BaseMeta {
+        extractor: "lm3-test.v2".into(),
+        ..next
+    };
+    store.begin_base(&bumped, "sha256:two").unwrap();
+    assert!(store.stamps().unwrap().is_empty());
+    // A row the new extractor wrote keeps its stamp when that build resumes.
+    let mut batch = store.base_batch().unwrap();
+    batch.put_file(&row, &[]).unwrap();
+    batch.resume_at(256).unwrap();
+    batch.commit().unwrap();
+    assert_eq!(store.begin_base(&bumped, "sha256:two").unwrap(), 256);
+    assert_eq!(store.stamps().unwrap().len(), 1);
+}
