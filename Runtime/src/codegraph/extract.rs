@@ -411,16 +411,29 @@ pub fn extract(
 }
 
 /// The analyzer's budget limits reached on the project's own code, as notes
-/// (`analysis_budget`). Past the analyzer's per-file record (4,096 paths), its
-/// totals count, whatever the files.
+/// (`analysis_budget`). A limit reached without a file (more than 512 Python
+/// configuration folders, say: its total exceeds what files record) counts
+/// too, as in the map's `note_import_limits`; past the analyzer's per-file
+/// record (4,096 paths), its totals count, whatever the files.
 fn budget_notes(analysis: &crate::js_index::Analysis) -> Vec<Note> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut on_paths: BTreeMap<&str, usize> = BTreeMap::new();
     for (path, codes) in &analysis.observations.paths {
-        if !own_code(path) {
-            continue;
-        }
         for (code, count) in codes.iter().filter(|(code, _)| code.ends_with("_budget")) {
-            *counts.entry(code.as_str()).or_default() += count;
+            *on_paths.entry(code.as_str()).or_default() += count;
+            if own_code(path) {
+                *counts.entry(code.as_str()).or_default() += count;
+            }
+        }
+    }
+    for d in analysis
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.ends_with("_budget"))
+    {
+        let recorded = on_paths.get(d.code.as_str()).copied().unwrap_or(0);
+        if d.count > recorded && !counts.contains_key(d.code.as_str()) {
+            counts.insert(d.code.as_str(), d.count - recorded);
         }
     }
     if analysis.observations.incomplete {
@@ -732,5 +745,38 @@ mod tests {
         batch.commit().unwrap();
         assert_eq!(parsed_rows(&store), 1);
         assert!(store.parsed("js.v1:uuid:older").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_limit_reached_without_a_file_is_said() {
+        // LM3b review: more than 512 Python configuration folders withhold
+        // every Python import with one diagnostic that names no file.
+        let mut files = Vec::new();
+        for n in 0..520 {
+            files.push((
+                format!("p{n:03}/pyproject.toml"),
+                b"[project]\nname = \"p\"\n".to_vec(),
+            ));
+            files.push((format!("p{n:03}/a.py"), b"from . import b\n".to_vec()));
+        }
+        let (_temp, repo, mut store) = setup(&files);
+        let root = fs::File::open(&repo).unwrap();
+        let rows = store.file_rows().unwrap();
+        let mut parents = Parents::new(&root);
+        let extraction = extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
+            .unwrap()
+            .unwrap();
+        assert!(
+            extraction
+                .notes
+                .iter()
+                .any(|n| n.message.starts_with("python_configuration_budget")),
+            "{:?}",
+            extraction
+                .notes
+                .iter()
+                .map(|n| &n.message)
+                .collect::<Vec<_>>()
+        );
     }
 }
