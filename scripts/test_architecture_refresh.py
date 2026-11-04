@@ -269,6 +269,23 @@ class ArchitectureRefreshTests(unittest.TestCase):
         self.assertGreater(self.wait_generation(first + 1), first)
         self.assertNotIn('reason', self.job())
 
+    def test_a_cancelled_project_removed_and_added_again_maps_from_scratch(self):
+        # P0.8 review: removal forgets the cancel, so the app's launch-style
+        # automatic refresh maps a re-added project (its ID kept).
+        self.restart({'ATLAS_ARCHITECTURE_CAPTURE_PAUSE_MS': '1500', 'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        # A stopped task keeps the project's identity through the removal.
+        session, _ = self.launch()
+        self.wait_state(session['id'], {'exited', 'stopped', 'failed'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_job(lambda j: j['state'] == 'running', 'a run')
+        self.client.call('project.architecture.cancel', {'id': self.project})
+        self.client.call('project.remove', {'id': self.project})
+        added = self.client.call('project.add', {'path': str(self.repo)})['id']
+        self.assertEqual(added, self.project, 'the ID is kept')
+        self.client.call('project.architecture.refresh', {'id': self.project, 'automatic': True})
+        self.wait_generation(1)
+        self.assertIn(self.project, self.client.call('activity.read', {'limit': 1})['architecture'])
+
     def test_a_first_map_cancelled_during_its_connections_keeps_its_structure(self):
         # P0.8 review: Cancel while a first map's connections are mapped keeps the
         # structure tier it already published (SF1), and no full tier; the app says

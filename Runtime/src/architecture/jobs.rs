@@ -946,6 +946,8 @@ impl Jobs {
             project.attempts = 0;
             project.state = Some(State::Idle);
             project.reason = None;
+            // A re-added project maps again from scratch, a cancel included (P0.8).
+            project.cancelled = false;
             if let Some(watch) = project.watch.take() {
                 watch.retire();
             }

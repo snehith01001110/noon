@@ -576,6 +576,9 @@ MCP trust-prompt spike. Done:
   mapped again; a cancelled first map said "Showing the previous map" over
   its structure tier) repaired: the app's own refreshes are `automatic` and
   leave a cancelled map alone, and `.cancelled(showing:)` names the tier.
+  The confirmation found the repair's own major (a cancelled project
+  removed and added again stayed unmapped: removal kept the cancel):
+  removal forgets it.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
