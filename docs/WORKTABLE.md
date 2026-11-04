@@ -674,7 +674,9 @@ MCP trust-prompt spike. Done:
   record is identical to `main`'s worker (evidence digests included); on
   1.2 GB of unused images a run takes 0.13 s instead of 0.97 s. Review:
   one major (a file marked skip-worktree by hand, still on disk, dropped off
-  the map): decided by presence on disk; also code in unconnected languages
+  the map): decided by presence on disk; the confirmation's major (files
+  outside a large sparse checkout then counted against the 50,000-file
+  limit): with sparse checkout on they're counted, never stored; also code in unconnected languages
   is still read (its long lines mark generated code), the flag rides in the
   listing's map (no extra set), and the docs name the per-file limit.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found

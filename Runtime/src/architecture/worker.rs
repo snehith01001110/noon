@@ -1701,6 +1701,32 @@ mod tests {
     }
 
     #[test]
+    fn a_sparse_checkout_larger_than_the_file_limit_maps() {
+        // The confirmation's case: files outside a sparse checkout don't count
+        // against the file limit, so a large sparse monorepo maps.
+        let (_temp, root) = fixture();
+        fs::create_dir_all(root.join("big")).unwrap();
+        for n in 0..40 {
+            fs::write(root.join(format!("big/{n}.txt")), "x\n").unwrap();
+        }
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "big"]);
+        git(&root, &["sparse-checkout", "set", "--cone", "src"]);
+        let on_disk = capture_with(&root, DEFAULT_LIMITS, &mut || {})
+            .unwrap()
+            .stats
+            .files;
+        let limits = Limits {
+            max_files: on_disk + 2,
+            ..DEFAULT_LIMITS
+        };
+        let inventory = capture_with(&root, limits, &mut || {})
+            .expect("within the limit once sparse files are left out");
+        assert!(inventory.stats.sparse >= 40);
+        assert_eq!(inventory.stats.files, on_disk);
+    }
+
+    #[test]
     fn a_skip_worktree_file_on_disk_is_mapped() {
         // The review's case: `update-index --skip-worktree` on a file kept
         // locally, no sparse checkout: still on disk, so still mapped.

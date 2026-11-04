@@ -261,6 +261,8 @@ struct Listing {
     /// when it isn't on disk, an ordinary file when it is (`update-index
     /// --skip-worktree` on a file kept locally).
     modes: BTreeMap<Vec<u8>, (Vec<u8>, String, bool)>,
+    /// Skip-worktree entries of a sparse checkout, counted and never listed.
+    sparse: usize,
 }
 
 const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
@@ -376,6 +378,19 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
     }
     let mut modes = BTreeMap::new();
     let mut paths = BTreeSet::new();
+    // P0.14: with sparse checkout on (and files outside its patterns not
+    // expected), Git clears the skip-worktree bit of every file present on disk
+    // when it reads the index, so an `S` entry is outside the checkout: counted,
+    // never stored, and not counted against `max_files` (a large sparse
+    // monorepo maps). Otherwise `S` marks files kept locally (`update-index
+    // --skip-worktree`, a handful): listed, and decided by presence on disk.
+    let setting = |key: &str| -> Result<bool> {
+        let (unset, value, _) = git.status_bytes(&["config", "--bool", "--get", key], 64)?;
+        Ok(!unset && value.trim_ascii() == b"true")
+    };
+    let sparse_checkout =
+        setting("core.sparseCheckout")? && !setting("sparse.expectFilesOutsideOfPatterns")?;
+    let mut sparse = 0usize;
     let mut digest = Sha256::new();
     let mut problem: Option<anyhow::Error> = None;
     // `-t` tags each record (`H`, or `S` for a skip-worktree entry outside a sparse
@@ -423,7 +438,9 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
                 if !super::text::is_safe_relative(path) {
                     bail!("The Git index lists an unsafe path; the repository was not analyzed");
                 }
-                if !deleted.contains(path) && !is_clutter(path) {
+                if outside && sparse_checkout {
+                    sparse += 1;
+                } else if !deleted.contains(path) && !is_clutter(path) {
                     modes
                         .entry(path.to_vec())
                         .or_insert((mode, object, outside));
@@ -484,6 +501,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         index_sha256: format!("{:x}", digest.finalize()),
         paths,
         modes,
+        sparse,
     })
 }
 
@@ -881,7 +899,7 @@ pub(crate) fn capture_threads(
         Vec::with_capacity(before.paths.len());
     // Entries under a parent that is a symlink or file, re-checked after reading.
     let mut blocked: Vec<Vec<u8>> = Vec::new();
-    let mut sparse = 0usize;
+    let mut sparse = before.sparse;
     let mut parents = Parents::new(&root_dir);
     for listed in &before.paths {
         if let Some(path) = listed.strip_suffix(b"/") {

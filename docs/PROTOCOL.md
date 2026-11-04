@@ -1236,12 +1236,15 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
   The map's watcher and the task workspace watcher skip the same paths; the
   input fingerprint names the rule (`skipped:clutter.v1`).
 - **Sparse checkouts (P0.14, `structure` version 8):** the tracked listing is
-  `ls-files --stage -t -z`. An entry tagged `S` (skip-worktree) that isn't on
-  disk is outside a sparse checkout: it is counted ("Not analyzed: N files
-  outside the sparse checkout." in the structure coverage's
-  `excluded_input` note), where it used to fail every capture as "a listed
-  path vanished". One that is on disk (`update-index --skip-worktree` on a
-  file kept locally) is mapped like any tracked file. `index_sha256` hashes
+  `ls-files --stage -t -z`. With sparse checkout on (`core.sparseCheckout`,
+  and `sparse.expectFilesOutsideOfPatterns` off), Git clears the
+  skip-worktree bit of files present on disk, so an entry tagged `S` is
+  outside the checkout: counted ("Not analyzed: N files outside the sparse
+  checkout." in the structure coverage's `excluded_input` note), never
+  stored and not counted against the file limit, where it used to fail every
+  capture as "a listed path vanished". Otherwise an `S` entry is a file kept
+  locally (`update-index --skip-worktree`): mapped like any tracked file
+  when on disk, counted as outside when not. `index_sha256` hashes
   each record without its tag, exactly the `ls-files --stage -z` output the
   runtime's own check hashes.
 - **Hashing (P0.15, `structure` version 8):** a regular file is read and
