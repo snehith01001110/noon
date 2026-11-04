@@ -611,7 +611,7 @@ MCP trust-prompt spike. Done:
   run ended by removing its project or by shutdown; `job.json`'s
   `app_error` is an error message too (redacted). Hands-on pending
   (checklist "Save Diagnostics (P0.9)"). Logs `build/P09/`.
-- **P0.10, the fast gate** (branch `p10-fast-gate`): `verify.sh` runs in
+- **P0.10, the fast gate** (`a9212ce`, `35cb4ec`): `verify.sh` runs in
   tiers (`fast`, `runtime`, `app`, `full`, the default); `full` is the
   same 80 steps in the same order (compared line by line). The hosted
   workflow `.github/workflows/fast.yml` runs `verify.sh fast` on every
@@ -624,6 +624,11 @@ MCP trust-prompt spike. Done:
   the notices check's `cargo metadata --offline` failed at step 2): both
   workflows `cargo fetch --locked` first; with an empty `CARGO_HOME` the
   check fails before the fetch and the fast tier passes after it (48 s).
+  Repair confirmed PASS (fetch, then the fast tier, with empty `CARGO_HOME`
+  and `HOME`: exit 0, 54 s). Minor: a few Rust tests assert 100–200 ms
+  limits (`workspace_watch.rs:880`, `login_env.rs:331`,
+  `graph_index.rs:941/966`) and may flake on a 3-core runner.
+  Logs `build/P10/`.
 - **OS2, Merge's filter check on Git 2.39 (found in P0.10's review):** the
   merge check runs `git check-attr --source=<tip>` (`integration.rs:581`,
   through `review.rs:344`) whenever a clean/process filter is configured,
