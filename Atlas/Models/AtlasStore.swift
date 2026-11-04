@@ -1139,9 +1139,9 @@ final class AtlasStore: ObservableObject {
         }
         workspace.closeSaves()
         agentSaves.close()
-        // Coalesced layout saves still pending (P0.16).
-        await architectureMap.layouts.flush()
         shuttingDown = true; runtimeReady = false; polling?.cancel()
+        // Coalesced layout saves still pending (P0.16), none while erasing.
+        await architectureMap.layouts.close(write: !erasing)
         inspections.shutdown()
         workspaceRecovery.disconnect()
         workspaceCommits.disconnect()

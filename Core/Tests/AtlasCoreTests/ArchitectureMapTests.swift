@@ -196,6 +196,7 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     #expect(try await fallback.layout(scene, projectID: other).fallback)
     _ = try await fallback.layout(scene, projectID: other)
     #expect(fallbackEngine.calls == 1)
+    await fallback.flush()
     #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("architecture-geometry-v1/\(other).json").path))
     // Non-UUID project IDs never become file names.
     #expect(store.url("../escape") == nil)
@@ -205,10 +206,13 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
 private final class FlakyEngine: SceneLayoutEngine, @unchecked Sendable {
     let identity = SceneEngineIdentity(id: "test.engine", version: "1")
     var failing = true
+    /// A scene ELK can never finish in time (a deadline every time).
+    var slow: String?
     var calls = 0
     func layout(_ input: SceneLayoutInput) async throws -> SceneGeometry {
         calls += 1
         if failing { throw LayoutHelperError.unavailable("the helper is down") }
+        if let slow, input.digest == slow { throw LayoutHelperError.deadlineExceeded(milliseconds: 5000) }
         var geometry = try NativeSceneLayout.layout(input)
         geometry.viewKey.engineID = identity.id
         geometry.viewKey.engineVersion = identity.version
@@ -268,6 +272,30 @@ private final class TestClock: @unchecked Sendable {
     #expect(await layouts.saves == 2)
     await layouts.flush()
     #expect(await layouts.saves == 2, "nothing pending")
+    // The review's case: a scene the helper can't finish in time is kept for the
+    // session, never retried at full cost, not even after another view's success.
+    flaky.slow = focus.input.digest
+    let c = UUID().uuidString.lowercased(), e = UUID().uuidString.lowercased()
+    #expect(try await layouts.layout(focus, projectID: c).fallback)
+    clock.advance(60)
+    let before = flaky.calls
+    #expect(try await !layouts.layout(overview, projectID: e).fallback, "a fresh ELK layout elsewhere")
+    #expect(flaky.calls == before + 1)
+    #expect(try await layouts.layout(focus, projectID: c).fallback)
+    #expect(flaky.calls == before + 1, "the dense scene isn't asked again")
+    // `forget` cancels a pending save; `close` writes what's pending and then nothing.
+    flaky.slow = nil
+    _ = try await layouts.layout(focus, projectID: c)
+    await layouts.forget(projectID: c)
+    await layouts.flush()
+    #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("architecture-geometry-v1/\(c).json").path))
+    let d = UUID().uuidString.lowercased()
+    _ = try await layouts.layout(focus, projectID: d)
+    await layouts.close(write: false)
+    _ = try await layouts.layout(overview, projectID: d)
+    await layouts.flush()
+    #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("architecture-geometry-v1/\(d).json").path),
+            "nothing written after close")
 }
 
 @Test func packingStacksProjectsAndHitTestingFindsCardsAndEdges() throws {

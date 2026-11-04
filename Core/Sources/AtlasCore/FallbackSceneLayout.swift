@@ -26,17 +26,34 @@ public final class FallbackSceneLayout: SceneLayoutEngine, @unchecked Sendable {
     public var identity: SceneEngineIdentity { primary?.identity ?? NativeSceneLayout.engineIdentity }
 
     public func layout(_ input: SceneLayoutInput) async throws -> SceneGeometry {
+        try await layoutReporting(input).geometry
+    }
+
+    /// `layout`, with why the native engine was used, if it was (P0.16).
+    public func layoutReporting(_ input: SceneLayoutInput) async throws -> (geometry: SceneGeometry, fallback: (any Error)?) {
         // Input problems belong to the caller; neither engine is tried.
         _ = try SceneValidator.validate(input)
         guard let primary else {
-            onFallback?(LayoutHelperError.unavailable("no layout helper is embedded"))
-            return try NativeSceneLayout.layout(input)
+            let error = LayoutHelperError.unavailable("no layout helper is embedded")
+            onFallback?(error)
+            return (try NativeSceneLayout.layout(input), error)
         }
         do {
-            return try await primary.layout(input)
+            return (try await primary.layout(input), nil)
         } catch {
             onFallback?(error)
-            return try NativeSceneLayout.layout(input)
+            return (try NativeSceneLayout.layout(input), error)
+        }
+    }
+
+    /// Whether a fallback was the helper's, not the scene's (P0.16): it was missing,
+    /// stopped or broke protocol, so asking again later can succeed. A deadline, a
+    /// layout error or invalid geometry belongs to the scene (a dense view ELK can't
+    /// finish in time), and asking again would only wait out the deadline again.
+    public static func helperFault(_ error: any Error) -> Bool {
+        switch error as? LayoutHelperError {
+        case .unavailable?, .helperExited?, .protocolViolation?: true
+        default: false
         }
     }
 }

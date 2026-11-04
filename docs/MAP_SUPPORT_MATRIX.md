@@ -35,7 +35,7 @@ guessed.
 | Text read | 8 MiB per file and 512 MiB in all (the runtime default for older callers is 1 MiB and 256 MiB). Build and deployment files first, then source code, then everything else (minified, vendored and generated code last), each in path order. | Unread files are counted. When any is the project's own source, build or deployment file or YAML, the status line says **"Partial map"** and why: "1 file over 8 MiB wasn't read (path)" or "N files weren't read because the analysis reads at most 512 MiB in all". Coverage names up to 16 of them. Images, fonts, data, lockfiles, and minified, vendored or generated code (by name, folder, `linguist-vendored`/`linguist-generated` or line length) are only counted, under Map coverage (ⓘ). |
 | Files hashed | 16 MiB per file | Identified by size only, with a note. |
 | Analysis time | 120 s per run, for both settings | The run fails, and the previous map stays. |
-| Layout | 5 s per view, 15 s at 500 nodes or more | Atlas's built-in layout is used, and labelled "Basic layout"; ELK is tried again 10 s later, or at once after any view laid out with it (P0.16), and the fallback is logged at most once a minute. |
+| Layout | 5 s per view, 15 s at 500 nodes or more | Atlas's built-in layout is used, and labelled "Basic layout" for the session when the scene caused it (a deadline, a layout error); when the helper failed (missing, stopped, broken protocol) ELK is tried again 10 s later, or at once after any view laid out with it (P0.16). Fallbacks are logged at most once a minute. |
 | Web import resolution | 2 million operations per run | Further references are omitted, with a note. |
 
 There is no persistent extraction cache in v1. Every run reads from scratch,

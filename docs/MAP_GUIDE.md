@@ -130,7 +130,7 @@ coverage with a reason.
 | Large images, fonts or data Noon doesn't read (over the per-file limit, or past the 512 MiB in all) | Identified by size only, not opened, so gigabytes of assets don't slow the map. |
 | A sparse checkout | Files outside it aren't on disk, so they aren't mapped; Map coverage counts them. |
 | An analysis taking over two minutes | The update stops, and the previous map stays. On a first map, the folders and packages found before then stay, without connections. |
-| A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout". Noon tries its usual layout again after a few seconds, and Help → Reveal Logs notes each fallback. |
+| A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout", and Help → Reveal Logs notes it. When Noon's layout helper itself had failed, the next time you open the view or the map changes after a few seconds it tries its usual layout again. |
 
 Symbolic links are never followed, and only the repository's own ignore rules
 apply. Your global Git excludes don't hide files from the map. Files the Mac

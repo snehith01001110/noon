@@ -53,8 +53,8 @@ below pass. No readiness percentage or date.
   - P0.14–15: sparse checkouts map; large unused files aren't read.
   - P0.17: the upgrade tests build their old runtime from history.
   - P0.18: this file trimmed, its history in HISTORY.md.
-  - P0.16: layout fallbacks logged and retried, saves coalesced, the
-    visible project first.
+  - P0.16: layout fallbacks logged; a helper failure retried, a scene's
+    kept; saves coalesced and closed at shutdown; the visible project first.
   - OS2: Merge's filter check on Git 2.39; the coordinator harness's
     flake fixed.
 
