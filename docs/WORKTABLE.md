@@ -77,8 +77,14 @@ below pass. No readiness percentage or date.
 
 **Phase 1 of the map platform plan,** the live whole map. In flight:
 - **LM6** (`project.map.files`, `project.map.edges`, `whole_map_v1`,
-  Swift decoders): branch `lm6-map-files`, worktree `~/Developer/atlas-lm6`,
-  on LM3b, in its first review (`534ca64`). It merges after LM3b.
+  Swift decoders): branch `lm6-map-files`, worktree `~/Developer/atlas-lm6`.
+  Its review found three majors, repaired in `1009cd2`; confirmation
+  pending.
+- **LM7a** (the whole scene in Core: `level = .whole`, groups of frames
+  sized by files, frame bins F0–F9): branch `lm7-whole-scene`, worktree
+  `~/Developer/atlas-lm7`, in its first review (`abdccd4`). LM7b (the app
+  shows it: a Whole map toggle, frame navigation, camera drilling,
+  breadcrumbs) follows.
 
 Order changed (November 4) to reach a visible whole map sooner: LM7 (the
 `.whole` scene level and frame navigation) and LM8 (tiles) come next,
