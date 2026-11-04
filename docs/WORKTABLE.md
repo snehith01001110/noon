@@ -80,20 +80,33 @@ below pass. No readiness percentage or date.
     group of frames sized by their files (bins F0–F9), titles distinct by
     path, packed by `WholeSceneLayout` (corpus ratios 0.95–1.35); other
     scenes byte-identical.
+  - LM7b: the app's Whole map button. Frames are drawn with titles and
+    file counts. A drill is a camera move onto a frame (Back, breadcrumbs,
+    Home, Return, the outline), and Fit shows everything. The camera
+    follows only the project it was aimed at. Two repairs were confirmed.
 
 ## Next
 
-**Phase 1 of the map platform plan,** the live whole map. In flight:
-- **LM7b** next: the app shows the whole map. A Whole map toggle; the
-  controller asks `scene(_:fileCounts:)` with the code graph's per-owner
-  counts (`project.map.files` runs) and lays it out with
-  `WholeSceneLayout`; navigation steps that are frames
-  (`.frame(nodeID)`, keyed by node, since `own` and `more` frames name
-  their group's entity); camera drilling, Back, Fit and breadcrumbs.
-  Notes from LM7a's review: a full F3, F6 or F7 bin holds slightly fewer
-  than 4^k tiles at 24 pt, so LM8's tile fitting must shrink them; a
-  frame's file area is its bin minus the 24 pt title band, not
-  `ArchitectureFileGrid.content(of:)`.
+**Phase 1 of the map platform plan,** the live whole map. In flight: LM8
+(tiles), split three ways, worktree `~/Developer/atlas-lm8`.
+- **LM8a, being built:** the app reads `project.map.files` page by page
+  while a whole map is shown. It reads again after each finished code
+  graph build (`codegraph` on activity pages). The whole map is then
+  sized by the code graph's per-owner counts.
+- **LM8b:** tiles in frames, drawn by level of detail, culled and batched.
+  Clicking a tile selects its file, and a double-click opens it.
+- **LM8c:** folder bands, names at close zoom, and edges on demand.
+
+Notes for these:
+- From LM7a's review:
+  - a full F3, F6 or F7 bin holds slightly fewer than 4^k tiles at
+    24 pt, so the tile fitting must shrink them;
+  - a frame's file area is its bin minus the 24 pt title band, not
+    `ArchitectureFileGrid.content(of:)`.
+- From LM7b's review:
+  - a canvas resize during a drill's glide stops it part-way (frame drills
+    have no handoff);
+  - Find on the whole map only highlights.
 
 Order changed (November 4) to reach a visible whole map sooner: LM7 (the
 `.whole` scene level and frame navigation) and LM8 (tiles) come next,
