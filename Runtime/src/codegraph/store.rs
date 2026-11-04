@@ -32,8 +32,8 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "codegraph.sqlite3";
-/// `PRAGMA user_version` of this schema.
-pub const SCHEMA: i64 = 1;
+/// `PRAGMA user_version` of this schema. 2: a build's resume point (LM2).
+pub const SCHEMA: i64 = 2;
 const SIDECARS: [&str; 2] = ["-wal", "-shm"];
 
 const SCHEMA_SQL: &str = "
@@ -47,7 +47,9 @@ CREATE TABLE meta(
     status TEXT NOT NULL CHECK (status IN ('building', 'complete', 'partial', 'stale')),
     files INTEGER NOT NULL,
     edges INTEGER NOT NULL,
-    notes TEXT NOT NULL
+    notes TEXT NOT NULL,
+    listing_sha256 TEXT NOT NULL,
+    resume INTEGER NOT NULL
 );
 CREATE TABLE folders(
     id INTEGER PRIMARY KEY,
@@ -66,7 +68,8 @@ CREATE TABLE files(
     lines INTEGER,
     digest TEXT NOT NULL,
     flags INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('extracted', 'pending', 'skipped', 'failed'))
+    status TEXT NOT NULL CHECK (status IN ('extracted', 'pending', 'skipped', 'failed')),
+    stamp TEXT
 );
 CREATE INDEX files_folder ON files(folder);
 CREATE TABLE file_edges(
@@ -201,6 +204,10 @@ pub struct FileRow {
     pub digest: String,
     pub flags: u32,
     pub status: FileStatus,
+    /// The file's `lstat` facts when it was read (LM2): a build keeps a row
+    /// whose stamp is unchanged without reading it again. None: read again.
+    /// Machine-specific, so never in the dump.
+    pub stamp: Option<String>,
 }
 
 /// An edge's other end: a repository path, or what the source named that
@@ -554,27 +561,60 @@ impl Store {
             .transpose()
     }
 
-    /// Starts (or restarts) building the base for `base`: its status is
-    /// `building` until `finish_base`. Files already stored are kept, so an
-    /// interrupted build resumes and an unchanged file needn't be extracted.
-    pub fn begin_base(&mut self, base: &BaseMeta) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO meta(id, extractor, generation, head, index_sha256, publication_id,
-                              status, files, edges, notes)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, 'building', 0, 0, '[]')
-             ON CONFLICT(id) DO UPDATE SET extractor = excluded.extractor,
-                 generation = excluded.generation, head = excluded.head,
-                 index_sha256 = excluded.index_sha256, publication_id = excluded.publication_id,
-                 status = 'building'",
-            params![
-                base.extractor,
-                base.generation,
-                base.head,
-                base.index_sha256,
-                base.publication_id
-            ],
-        )?;
-        Ok(())
+    /// Starts building the base for `base` from a listing whose digest is
+    /// `listing`; its status is `building` until `finish_base`. Files already
+    /// stored are kept. Returns how many of the listing's files to skip: those
+    /// an interrupted build of the same base and listing committed (LM2: only
+    /// its batch in flight repeats), else 0.
+    pub fn begin_base(&mut self, base: &BaseMeta, listing: &str) -> Result<i64> {
+        let tx = self.write()?;
+        let resume: Option<i64> = tx
+            .query_row(
+                "SELECT resume FROM meta WHERE id = 1 AND status = 'building'
+                     AND extractor = ?1 AND generation = ?2 AND head = ?3
+                     AND index_sha256 = ?4 AND publication_id = ?5 AND listing_sha256 = ?6",
+                params![
+                    base.extractor,
+                    base.generation,
+                    base.head,
+                    base.index_sha256,
+                    base.publication_id,
+                    listing
+                ],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if resume.is_none() {
+            tx.execute(
+                "INSERT INTO meta(id, extractor, generation, head, index_sha256, publication_id,
+                                  status, files, edges, notes, listing_sha256, resume)
+                 VALUES (1, ?1, ?2, ?3, ?4, ?5, 'building', 0, 0, '[]', ?6, 0)
+                 ON CONFLICT(id) DO UPDATE SET extractor = excluded.extractor,
+                     generation = excluded.generation, head = excluded.head,
+                     index_sha256 = excluded.index_sha256,
+                     publication_id = excluded.publication_id, status = 'building',
+                     listing_sha256 = excluded.listing_sha256, resume = 0",
+                params![
+                    base.extractor,
+                    base.generation,
+                    base.head,
+                    base.index_sha256,
+                    base.publication_id,
+                    listing
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(resume.unwrap_or(0))
+    }
+
+    /// Each stored file's stamp, where it has one (LM2).
+    pub fn stamps(&self) -> Result<HashMap<Vec<u8>, String>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT path, stamp FROM files WHERE stamp IS NOT NULL")?;
+        let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// One transaction of base writes (a batch commits as a whole).
@@ -601,7 +641,7 @@ impl Store {
             [],
         )?;
         let updated = tx.execute(
-            "UPDATE meta SET status = ?1, notes = ?2,
+            "UPDATE meta SET status = ?1, notes = ?2, resume = 0,
                  files = (SELECT count(*) FROM files),
                  edges = (SELECT count(*) FROM file_edges)
              WHERE id = 1",
@@ -833,11 +873,12 @@ impl BaseBatch<'_> {
         let tx = self.tx.savepoint()?;
         let id: i64 = tx.query_row(
             "INSERT INTO files(file_id, path, folder, owner, language, size, lines, digest,
-                               flags, status)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                               flags, status, stamp)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(path) DO UPDATE SET folder = excluded.folder, owner = excluded.owner,
                  language = excluded.language, size = excluded.size, lines = excluded.lines,
-                 digest = excluded.digest, flags = excluded.flags, status = excluded.status
+                 digest = excluded.digest, flags = excluded.flags, status = excluded.status,
+                 stamp = excluded.stamp
              RETURNING id",
             params![
                 ids::file_id(&row.path),
@@ -849,7 +890,8 @@ impl BaseBatch<'_> {
                 row.lines,
                 row.digest,
                 row.flags,
-                row.status.as_str()
+                row.status.as_str(),
+                row.stamp
             ],
             |r| r.get(0),
         )?;
@@ -864,6 +906,15 @@ impl BaseBatch<'_> {
             edges,
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Records, with this batch, how many of the listing's files the build has
+    /// committed (`begin_base`'s resume point).
+    pub fn resume_at(&mut self, done: i64) -> Result<()> {
+        self.tx
+            .prepare_cached("UPDATE meta SET resume = ?1 WHERE id = 1")?
+            .execute([done])?;
         Ok(())
     }
 

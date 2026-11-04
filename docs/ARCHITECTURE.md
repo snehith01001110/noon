@@ -39,7 +39,8 @@ Atlas.app (SwiftUI)
   grid and the PTY.
 - **atlas-runtime** (`Runtime/`) is private to the app that launched it: no
   TCP port and no shared daemon. Its subcommands are `serve` (the control
-  loop), `supervise`, `workspace-create`, `analyze`, `merge-output`,
+  loop), `supervise`, `workspace-create`, `analyze`, `index` (the code
+  graph's indexer, below), `codegraph` (its export), `merge-output`,
   `claude-event` and `codex-event`. `workspace-create` checks a task's
   worktree out with the runtime's environment and the repository's filters,
   its hooks and fsmonitor disabled (`workspace::clean_git`); only the merge
@@ -363,7 +364,7 @@ coverage are in the [support matrix](MAP_SUPPORT_MATRIX.md).
 The older `project.graph`/`project.map` methods and their area configuration
 still exist for compatibility. The app reads them only on demand.
 
-**The code graph (map platform plan, Phase 1; LM1 so far).** One SQLite
+**The code graph (map platform plan, Phase 1; LM1–LM2 so far).** One SQLite
 database per project, `architecture-v1/<project>/codegraph.sqlite3`
 (`Runtime/src/codegraph/`), will hold the repository at file grain:
 - a base following the checkout's HEAD: `meta`, `folders`, `files`, and
@@ -380,5 +381,38 @@ real folder: the folder is opened `O_NOFOLLOW`, SQLite opens without following
 links, the sidecars must be regular files and the entry must be the folder's.
 It goes with the project folder. `atlas-runtime codegraph export --canonical
 <database>` prints a dump sorted by bytes, without times or revisions, so the
-same content dumps the same whatever the order of writes. Nothing writes it
-yet: the indexer child (LM2) will.
+same content dumps the same whatever the order of writes.
+
+The **indexer child** (`atlas-runtime index --data-dir D`, LM2) writes it:
+one per runtime, started on the first base the runtime wants, at background
+priority (`PRIO_DARWIN_BG`), in its own process group with the clean Git
+environment.
+- Its input is JSON lines (`base`, `forget`, `pause`, `resume`) and its
+  stdin is its lifeline: at the end of input it stops within 2 s. Its output
+  is events (`ready`, `base_progress`, `base_done`, `error`, `forgotten`,
+  `recycle`).
+- A **base** lists the repository as the map does (`inventory::listing`, so
+  past the file limit the same ranked files) and stores each file's digest in
+  batches of 256, a transaction each, so another order waits at most one
+  batch.
+  - An interrupted build of the same map and listing goes on from its last
+    committed batch: meta's `resume` and `listing_sha256`, schema 2.
+  - A file whose `lstat` stamp equals the one stored when it was read is
+    kept without being read again, so a new map costs a listing and a
+    `stat` per file plus the changed files. A file changed in the two
+    seconds before the build keeps no stamp and is read next time.
+  - Files the listing no longer names are removed at the end.
+  - Until extraction (LM3) every regular file is `pending`, with no owner,
+    language or edges.
+- Past 512 MiB of resident memory the child says `recycle` after a batch and
+  exits.
+- The runtime's `codegraph::indexer::Indexer`, beside `Jobs`:
+  - it wants a base for each project's newest full map (`Jobs::bases`, once
+    the project was refreshed in this runtime);
+  - it tells the child to pause while a map is being made;
+  - it starts another child after a recycle, and after a crash at most three
+    times in ten minutes (then `failed`, `indexer_stopped`);
+  - `project.remove` has it forget the project: its work dropped, its
+    database closed and deleted;
+  - its state rides on `activity.read` as `codegraph`
+    ([PROTOCOL](PROTOCOL.md)).

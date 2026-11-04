@@ -8,8 +8,11 @@
 // (some statuses, calls, parsing) have no caller yet.
 #![allow(dead_code)]
 
+pub mod base;
 pub mod export;
 pub mod ids;
+pub mod index_main;
+pub mod indexer;
 pub mod store;
 #[cfg(test)]
 mod tests;

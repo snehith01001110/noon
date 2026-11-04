@@ -1,0 +1,350 @@
+//! LM2: the runtime's side of the indexer child (`index_main`). It starts the
+//! child on the first base it wants and wants one for each project's newest
+//! full map (`follow`, fed from `Jobs::bases`). It pauses base work while a map
+//! runs (`tick`), and has a project's code graph forgotten when the project is
+//! removed. When the child exits it starts another and sends the unfinished
+//! work again: a recycle (to give back memory) always, a crash at most three
+//! times in ten minutes. Its state rides on `activity.read` as `codegraph`.
+//!
+//! The child runs in its own process group with the runtime's clean Git
+//! environment; its input is its lifeline, and dropping the indexer kills it.
+
+use super::base::Request;
+use anyhow::{Context, Result};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{BufRead, Write};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// A line from the child of `epoch`, or its output's end (`None`).
+pub struct Event {
+    epoch: u64,
+    line: Option<Value>,
+}
+
+type Notify = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// Crashes the indexer survives in `CRASH_WINDOW`; one more and it stops.
+const MAX_RESPAWNS: usize = 3;
+const CRASH_WINDOW: Duration = Duration::from_secs(600);
+/// The longest reason kept from the child.
+const MAX_REASON: usize = 300;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Queued,
+    Building,
+    Complete,
+    Failed,
+}
+
+impl State {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Building => "building",
+            Self::Complete => "complete",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+struct Tracked {
+    wanted: Request,
+    /// The child (by epoch) that has this request.
+    sent: Option<u64>,
+    state: State,
+    files_done: u64,
+    files_total: u64,
+    /// Files the last finished build read (the rest were unchanged).
+    files_read: Option<u64>,
+    reason: Option<String>,
+}
+
+struct Running {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    epoch: u64,
+    /// It said it exits to give back memory: not a crash.
+    recycling: bool,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        unsafe {
+            libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+        }
+        self.stdin.take();
+        let until = Instant::now() + Duration::from_secs(3);
+        while matches!(self.child.try_wait(), Ok(None)) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+pub struct Indexer {
+    data: PathBuf,
+    notify: Notify,
+    running: Option<Running>,
+    epoch: u64,
+    projects: BTreeMap<String, Tracked>,
+    /// What the current child was told.
+    paused: bool,
+    crashes: VecDeque<Instant>,
+    /// Past its respawns: no child until the runtime starts again.
+    stopped: bool,
+}
+
+impl Indexer {
+    pub fn new(data: &Path, notify: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Indexer {
+            data: data.to_path_buf(),
+            notify: Arc::new(notify),
+            running: None,
+            epoch: 0,
+            projects: BTreeMap::new(),
+            paused: false,
+            crashes: VecDeque::new(),
+            stopped: false,
+        }
+    }
+
+    /// Wants a base for each project's newest full map; one the indexer
+    /// already wants (or has built) stays as it is.
+    pub fn follow(&mut self, requests: Vec<Request>) {
+        for request in requests {
+            if self
+                .projects
+                .get(&request.project)
+                .is_some_and(|t| t.wanted == request)
+            {
+                continue;
+            }
+            let state = if self.stopped {
+                State::Failed
+            } else {
+                State::Queued
+            };
+            self.projects.insert(
+                request.project.clone(),
+                Tracked {
+                    wanted: request,
+                    sent: None,
+                    state,
+                    files_done: 0,
+                    files_total: 0,
+                    files_read: None,
+                    reason: self.stopped.then(|| "indexer_stopped".to_owned()),
+                },
+            );
+        }
+    }
+
+    /// Starts the child when there is work, tells it to pause while `busy`
+    /// (a map runs) and sends what it doesn't have yet.
+    pub fn tick(&mut self, busy: bool) {
+        let work = self
+            .projects
+            .values()
+            .any(|t| matches!(t.state, State::Queued | State::Building));
+        if self.running.is_none() && work && !self.stopped {
+            if let Err(error) = self.spawn() {
+                diag!("codegraph: the indexer didn't start: {error:#}");
+                self.crashed();
+                return;
+            }
+        }
+        let Some(epoch) = self.running.as_ref().map(|r| r.epoch) else {
+            return;
+        };
+        if self.paused != busy {
+            self.paused = busy;
+            self.send(json!({"op": if busy { "pause" } else { "resume" }}));
+        }
+        let unsent: Vec<Request> = self
+            .projects
+            .values_mut()
+            .filter(|t| matches!(t.state, State::Queued | State::Building) && t.sent != Some(epoch))
+            .map(|t| {
+                t.sent = Some(epoch);
+                t.wanted.clone()
+            })
+            .collect();
+        for request in unsent {
+            let mut op = serde_json::to_value(&request).expect("a request is JSON");
+            op["op"] = json!("base");
+            self.send(op);
+        }
+    }
+
+    pub fn event(&mut self, event: Event) {
+        if event.epoch != self.epoch {
+            return;
+        }
+        let Some(line) = event.line else {
+            // The child is gone: reaped here, its work sent to the next one.
+            let recycled = self.running.take().is_some_and(|r| r.recycling);
+            if !recycled {
+                self.crashed();
+            }
+            return;
+        };
+        let project = line["project"].as_str().unwrap_or_default();
+        let generation = line["generation"].as_u64();
+        let current = |t: &&mut Tracked| Some(t.wanted.generation) == generation;
+        match line["event"].as_str() {
+            Some("base_progress") => {
+                if let Some(t) = self.projects.get_mut(project).filter(current) {
+                    t.state = State::Building;
+                    t.files_done = line["files_done"].as_u64().unwrap_or(0);
+                    t.files_total = line["files_total"].as_u64().unwrap_or(0);
+                }
+            }
+            Some("base_done") => {
+                if let Some(t) = self.projects.get_mut(project).filter(current) {
+                    t.state = State::Complete;
+                    t.files_total = line["files"].as_u64().unwrap_or(0);
+                    t.files_done = t.files_total;
+                    t.files_read = line["read"].as_u64();
+                    t.reason = None;
+                }
+            }
+            Some("error") => {
+                let message = line["message"].as_str().unwrap_or("error");
+                let message: String = message.chars().take(MAX_REASON).collect();
+                diag!("codegraph: {project}: {message}");
+                if let Some(t) = self.projects.get_mut(project).filter(current) {
+                    t.state = State::Failed;
+                    t.reason = Some(message);
+                }
+            }
+            Some("recycle") => {
+                if let Some(running) = &mut self.running {
+                    running.recycling = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The project was removed: its work is dropped and its code graph closed
+    /// and deleted (the project folder goes with `Jobs::forget` too).
+    pub fn forget(&mut self, project: &str) {
+        if self.projects.remove(project).is_some() {
+            self.send(json!({"op": "forget", "project": project}));
+        }
+    }
+
+    /// `activity.read`'s `codegraph`: each followed project's state.
+    pub fn statuses(&self) -> Value {
+        let mut out = Map::new();
+        for (project, t) in &self.projects {
+            let state = if t.state == State::Building && self.paused {
+                "paused"
+            } else {
+                t.state.as_str()
+            };
+            let mut status = json!({
+                "state": state,
+                "generation": t.wanted.generation,
+                "files_done": t.files_done,
+                "files_total": t.files_total,
+            });
+            if let Some(reason) = &t.reason {
+                status["reason"] = json!(reason);
+            }
+            if let Some(read) = t.files_read {
+                status["files_read"] = json!(read);
+            }
+            out.insert(project.clone(), status);
+        }
+        Value::Object(out)
+    }
+
+    fn crashed(&mut self) {
+        let now = Instant::now();
+        self.crashes.push_back(now);
+        while self
+            .crashes
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > CRASH_WINDOW)
+        {
+            self.crashes.pop_front();
+        }
+        if self.crashes.len() > MAX_RESPAWNS {
+            diag!(
+                "codegraph: the indexer stopped {} times in ten minutes; not restarted",
+                self.crashes.len()
+            );
+            self.stopped = true;
+            for t in self.projects.values_mut() {
+                if matches!(t.state, State::Queued | State::Building) {
+                    t.state = State::Failed;
+                    t.reason = Some("indexer_stopped".into());
+                }
+            }
+        }
+    }
+
+    fn spawn(&mut self) -> Result<()> {
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .arg("index")
+            .arg("--data-dir")
+            .arg(&self.data)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .process_group(0);
+        crate::workspace::clean_git(&mut command);
+        let mut child = command.spawn().context("start the indexer")?;
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take().context("the indexer's output")?;
+        self.epoch += 1;
+        let (epoch, notify) = (self.epoch, Arc::clone(&self.notify));
+        self.running = Some(Running {
+            child,
+            stdin,
+            epoch,
+            recycling: false,
+        });
+        self.paused = false;
+        std::thread::Builder::new()
+            .name("atlas-codegraph-events".into())
+            .spawn(move || {
+                for line in std::io::BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break };
+                    match serde_json::from_str::<Value>(&line) {
+                        Ok(value) => notify(Event {
+                            epoch,
+                            line: Some(value),
+                        }),
+                        Err(_) => diag!("codegraph: an indexer line that isn't JSON"),
+                    }
+                }
+                notify(Event { epoch, line: None });
+            })?;
+        Ok(())
+    }
+
+    fn send(&mut self, value: Value) {
+        let Some(running) = &mut self.running else {
+            return;
+        };
+        let written = running.stdin.as_mut().is_some_and(|stdin| {
+            writeln!(stdin, "{value}")
+                .and_then(|()| stdin.flush())
+                .is_ok()
+        });
+        if !written {
+            // Its end of output follows; the next child gets the work.
+            running.stdin.take();
+        }
+    }
+}

@@ -1,0 +1,317 @@
+//! LM2: building a project's base. The repository is listed as the map lists
+//! it (`inventory::listing`, the same files a map holds past the file limit),
+//! and each file is stored with its digest, `BATCH` files per transaction, so
+//! an interrupted build keeps what it committed and another order waits at
+//! most one batch. Files the listing no longer names are removed at the end.
+//! Owners, languages and edges come with extraction (LM3); until then every
+//! regular file is `pending`.
+//!
+//! A file whose `lstat` stamp (device, inode, mode, size, modification and
+//! change times) equals the one stored when it was read is kept without being
+//! read again, so a new map costs a listing and a `stat` per file plus the
+//! files that changed. A file changed within `RACY` of the build's start
+//! isn't trusted by its stamp (it could change again within the same tick).
+
+use super::store::{BaseMeta, FileRow, FileStatus, Note, Status, Store};
+use crate::architecture::inventory;
+use anyhow::{bail, Context, Result};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::io::{AsRawFd, FromRawFd};
+use std::path::{Path, PathBuf};
+
+/// What the base holds and how; a new value rebuilds every base once.
+pub const EXTRACTOR: &str = "noon.codegraph.base.digests.v1";
+/// Files per transaction.
+pub const BATCH: usize = 256;
+/// Larger regular files are digested by size, as the map's capture does.
+const MAX_HASHED: u64 = 16 * 1024 * 1024;
+/// Files changed this close to a build's start keep no stamp.
+const RACY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// A regular file's stamp, or None when it changed too recently to trust.
+fn stamp(stat: &libc::stat, started: std::time::SystemTime) -> Option<String> {
+    let since = started
+        .checked_sub(RACY)
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())?;
+    let latest = stat.st_mtime.max(stat.st_ctime);
+    if latest >= since.as_secs() as i64 {
+        return None;
+    }
+    Some(format!(
+        "{}:{}:{}:{}:{}.{}:{}.{}",
+        stat.st_dev,
+        stat.st_ino,
+        stat.st_mode,
+        stat.st_size,
+        stat.st_mtime,
+        stat.st_mtime_nsec,
+        stat.st_ctime,
+        stat.st_ctime_nsec
+    ))
+}
+
+/// The stamp a listed path has now without reading it (`lstat` through
+/// no-follow parents), when it is a regular file.
+fn current_stamp(root: &File, path: &[u8], started: std::time::SystemTime) -> Option<String> {
+    let (dir, name) = inventory::parent_of(root, path).ok()?;
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    let found = unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            &mut stat,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    (found == 0 && stat.st_mode & libc::S_IFMT == libc::S_IFREG)
+        .then(|| stamp(&stat, started))
+        .flatten()
+}
+
+/// A base to build: the project's newest full map and its repository.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Request {
+    pub project: String,
+    pub generation: u64,
+    pub publication_id: String,
+    pub root: PathBuf,
+    pub common: PathBuf,
+}
+
+/// What the build does after a batch.
+pub enum Step {
+    Continue,
+    /// Stop now: the batches committed so far are kept.
+    Stop,
+}
+
+/// A finished build.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Done {
+    pub files: i64,
+    pub edges: i64,
+    /// Files this build read (the others' stamps were unchanged).
+    pub read: usize,
+    pub status: Status,
+    /// Why the database was made again first, if it was.
+    pub rebuilt: Option<String>,
+}
+
+/// The project's folder in the runtime's data directory.
+pub fn project_dir(data: &Path, project: &str) -> Result<PathBuf> {
+    if !crate::architecture::text::is_uuid(project) {
+        bail!("not a project id: {project:?}");
+    }
+    Ok(crate::architecture::jobs::project_directory(data, project))
+}
+
+/// One listed path as a base row; None when it vanished or can't be reached
+/// without following a link (a replaced parent).
+fn file_row(root: &File, path: &[u8], started: std::time::SystemTime) -> Result<Option<FileRow>> {
+    let skipped = |digest: &str| FileRow {
+        path: path.to_vec(),
+        owner: None,
+        language: None,
+        size: 0,
+        lines: None,
+        digest: digest.into(),
+        flags: 0,
+        status: FileStatus::Skipped,
+        stamp: None,
+    };
+    let (dir, name) = match inventory::parent_of(root, path) {
+        Ok(found) => found,
+        Err(error)
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP)
+            ) =>
+        {
+            return Ok(None)
+        }
+        Err(error) => return Err(error).context("read a listed file"),
+    };
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        let error = std::io::Error::last_os_error();
+        return match error.raw_os_error() {
+            Some(libc::ENOENT) => Ok(None),
+            // A symbolic link: listed, never followed.
+            Some(libc::ELOOP) => Ok(Some(skipped("link"))),
+            _ => Err(error).context("read a listed file"),
+        };
+    }
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(file.as_raw_fd(), &mut stat) } != 0 {
+        return Err(std::io::Error::last_os_error()).context("read a listed file");
+    }
+    if stat.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return Ok(Some(skipped("other")));
+    }
+    // The stamp is taken before reading: a write during the read changes it,
+    // so the next build reads the file again.
+    let stamp = stamp(&stat, started);
+    let size = stat.st_size as u64;
+    let digest = if size > MAX_HASHED {
+        format!("size:{size}")
+    } else {
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            let n = file.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buffer[..n]);
+        }
+        format!("sha256:{:x}", hasher.finalize())
+    };
+    Ok(Some(FileRow {
+        path: path.to_vec(),
+        owner: None,
+        language: None,
+        size: size as i64,
+        lines: None,
+        digest,
+        flags: 0,
+        status: FileStatus::Pending,
+        stamp,
+    }))
+}
+
+fn stored_paths(store: &Store) -> Result<BTreeSet<Vec<u8>>> {
+    let mut statement = store.conn.prepare("SELECT path FROM files")?;
+    let rows = statement.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Builds the base for `request` in the project's folder under `data`.
+/// `progress` hears (files done, files listed) after each batch; `between`
+/// decides after each batch whether to go on. None when it stopped.
+pub fn build(
+    data: &Path,
+    request: &Request,
+    progress: &mut dyn FnMut(usize, usize),
+    between: &mut dyn FnMut() -> Step,
+) -> Result<Option<Done>> {
+    let started = std::time::SystemTime::now();
+    let dir = project_dir(data, &request.project)?;
+    let opened = Store::open(&dir)?;
+    let (mut store, rebuilt) = (opened.store, opened.rebuilt);
+    let meta = store.meta()?;
+    // Rows another extractor made are read again.
+    let stamps = match &meta {
+        Some(meta) if meta.base.extractor == EXTRACTOR => store.stamps()?,
+        _ => Default::default(),
+    };
+    // The same map, already built: nothing to do.
+    if let Some(meta) = meta {
+        if meta.base.publication_id == request.publication_id
+            && meta.base.generation == request.generation as i64
+            && meta.base.extractor == EXTRACTOR
+            && meta.status == Status::Complete
+        {
+            return Ok(Some(Done {
+                files: meta.files,
+                edges: meta.edges,
+                read: 0,
+                status: meta.status,
+                rebuilt,
+            }));
+        }
+    }
+    let git = inventory::reader(
+        &request.root,
+        &request.common,
+        std::time::Instant::now() + std::time::Duration::from_secs(120),
+    )?;
+    let listed = inventory::listing(&git, inventory::EVERYTHING_LIMITS.max_files)?;
+    // An interrupted build of the same map and listing goes on from its last
+    // committed batch.
+    let resume = store.begin_base(
+        &BaseMeta {
+            extractor: EXTRACTOR.into(),
+            generation: request.generation as i64,
+            head: listed.head.clone(),
+            index_sha256: listed.index_sha256.clone(),
+            publication_id: request.publication_id.clone(),
+        },
+        &super::ids::listing_digest(&listed.paths),
+    )?;
+    let resume = usize::try_from(resume).unwrap_or(0).min(listed.paths.len());
+    let root = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
+        .open(git.root.as_path())
+        .context("the repository root is unavailable")?;
+    let total = listed.paths.len();
+    let mut read = 0usize;
+    let mut done = resume;
+    if done > 0 {
+        progress(done, total);
+    }
+    for chunk in listed.paths[resume..].chunks(BATCH) {
+        if let Step::Stop = between() {
+            return Ok(None);
+        }
+        let mut batch = store.base_batch()?;
+        for path in chunk {
+            if let Some(stored) = stamps.get(path) {
+                if current_stamp(&root, path, started).as_ref() == Some(stored) {
+                    continue;
+                }
+            }
+            read += 1;
+            match file_row(&root, path, started)? {
+                Some(row) => batch.put_file(&row, &[])?,
+                // Gone since the listing: not part of the base.
+                None => batch.remove_file(path)?,
+            }
+        }
+        done += chunk.len();
+        batch.resume_at(done as i64)?;
+        batch.commit()?;
+        progress(done, total);
+    }
+    let listed: BTreeSet<&[u8]> = listed.paths.iter().map(Vec::as_slice).collect();
+    let stale: Vec<Vec<u8>> = stored_paths(&store)?
+        .into_iter()
+        .filter(|path| !listed.contains(path.as_slice()))
+        .collect();
+    for chunk in stale.chunks(BATCH) {
+        if let Step::Stop = between() {
+            return Ok(None);
+        }
+        let mut batch = store.base_batch()?;
+        for path in chunk {
+            batch.remove_file(path)?;
+        }
+        batch.commit()?;
+    }
+    let notes: Vec<Note> = rebuilt
+        .iter()
+        .map(|why| Note {
+            code: "rebuilt".into(),
+            message: format!("The code graph was made again: {why}"),
+        })
+        .collect();
+    let meta = store.finish_base(Status::Complete, &notes)?;
+    Ok(Some(Done {
+        files: meta.files,
+        edges: meta.edges,
+        read,
+        status: meta.status,
+        rebuilt,
+    }))
+}

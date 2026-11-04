@@ -54,6 +54,8 @@ enum Message {
     Merged,
     /// An architecture analysis worker finished and its output was verified.
     Architecture(crate::architecture::jobs::Completion),
+    /// A line from the code graph's indexer child, or its end (LM2).
+    Codegraph(crate::codegraph::indexer::Event),
     /// A task's Git write (GP1) finished: its session and reply.
     GitWrite(String, Response),
     /// A save (ED0) finished: its key and reply.
@@ -186,6 +188,7 @@ struct Server {
     stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
     architecture: crate::architecture::jobs::Jobs,
+    codegraph: crate::codegraph::indexer::Indexer,
     /// Terminal output not yet stored, per session, with when it began
     /// (see `OUTPUT_BATCH_DELAY`).
     pending_output: HashMap<String, (Vec<u8>, Instant)>,
@@ -237,6 +240,8 @@ impl Server {
                 // Architecture job status rides along so the app reads a map only when
                 // it changed (SM13.1).
                 reply["architecture"] = self.architecture.statuses();
+                // LM2: the code graph's base, per followed project.
+                reply["codegraph"] = self.codegraph.statuses();
                 Ok(reply)
             }
             "providers" => {
@@ -423,6 +428,7 @@ impl Server {
                 self.db.remove_project(id)?;
                 self.graph_index.remove(id);
                 self.architecture.forget(id);
+                self.codegraph.forget(id);
                 // With no Atlas workspace left in the repository, Atlas's own
                 // folder and lock leave its .git too (CL3). Best effort.
                 if let Some(repository) = repository {
@@ -3015,6 +3021,7 @@ pub fn run() -> Result<()> {
     });
     let dir_for_architecture = dir.clone();
     let tx_for_architecture = tx.clone();
+    let tx_for_codegraph = tx.clone();
     let mut server = Server {
         db,
         reconciliation_database,
@@ -3036,6 +3043,12 @@ pub fn run() -> Result<()> {
             let tx = tx_for_architecture;
             move |completion| {
                 let _ = tx.send(Message::Architecture(completion));
+            }
+        }),
+        codegraph: crate::codegraph::indexer::Indexer::new(&dir_for_architecture, {
+            let tx = tx_for_codegraph;
+            move |event| {
+                let _ = tx.send(Message::Codegraph(event));
             }
         }),
     };
@@ -3178,6 +3191,7 @@ pub fn run() -> Result<()> {
                 }
             }
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
+            Ok(Message::Codegraph(event)) => server.codegraph.event(event),
             Ok(Message::Inspection(key, response)) => {
                 server.reconciling.remove(&key);
                 if let Some(job) = server.inspections.remove(&key) {
@@ -3240,6 +3254,10 @@ pub fn run() -> Result<()> {
                 due.clamp(Duration::from_millis(1), Duration::from_millis(50))
             });
         server.architecture.tick();
+        // LM2: the code graph follows each project's newest full map, and its
+        // base work pauses while a map is being made.
+        server.codegraph.follow(server.architecture.bases());
+        server.codegraph.tick(server.architecture.is_busy());
         let timed_out: Vec<_> = server
             .runners
             .iter()

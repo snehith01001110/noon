@@ -57,6 +57,8 @@ if runs runtime; then
   python3 scripts/test_architecture_protocol.py
   python3 scripts/test_architecture_refresh.py
   python3 scripts/test_architecture_determinism.py
+  # LM2: the code graph's indexer child.
+  python3 scripts/test_codegraph_job.py
   # Synthetic oracle cases always; corpus cases need --corpus (see the script's docstring).
   python3 scripts/run_architecture_oracles.py --ticket AM3
   # AM6: every file of the checked-in publications has a drawn home on the

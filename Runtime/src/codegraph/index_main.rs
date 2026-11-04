@@ -1,0 +1,333 @@
+//! LM2: the indexer child, `atlas-runtime index --data-dir D`, one per runtime.
+//! Tree-sitter (LM3+) is C, a base of a large repository takes minutes, and
+//! deltas must not wait on it, so the code graph is built here, apart from the
+//! runtime and the map worker, at background priority.
+//!
+//! Its input is JSON lines (`op`):
+//! - `base {project, generation, publication_id, root, common}`: build the
+//!   project's base for that map (a newer one for the same project replaces a
+//!   queued or running one);
+//! - `forget {project}`: drop its work, close and delete its code graph;
+//! - `pause`, `resume`: base work only.
+//!
+//! Its output is JSON lines (`event`): `ready {pid}`, `base_progress {project,
+//! generation, files_done, files_total}` (at most every 250 ms, and the last),
+//! `base_done {project, generation, files, edges, status, rebuilt?}`, `error
+//! {project?, generation?, message}`, `forgotten {project}`, and `recycle
+//! {resident_bytes}` before it exits to give back memory (the runtime starts
+//! another and sends its work again).
+//!
+//! Orders are read between batches, so one waits at most a batch. Its input is
+//! its lifeline: at its end the child stops after the current batch, and in any
+//! case within two seconds.
+
+use super::base::{self, Request, Step};
+use super::store::{self, Store};
+use anyhow::{bail, Result};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Op {
+    Base(Request),
+    Forget { project: String },
+    Pause,
+    Resume,
+}
+
+enum Input {
+    Op(Op),
+    Invalid(String),
+    End,
+}
+
+/// Resident memory past which the child exits to give it back.
+const RSS_LIMIT: u64 = 512 * 1024 * 1024;
+
+fn emit(value: Value) {
+    let mut out = std::io::stdout().lock();
+    if writeln!(out, "{value}").and_then(|()| out.flush()).is_err() {
+        // The runtime is gone.
+        std::process::exit(0);
+    }
+}
+
+/// Background priority: lower CPU and throttled I/O (`PRIO_DARWIN_BG`).
+fn background() {
+    unsafe {
+        libc::setpriority(libc::PRIO_DARWIN_PROCESS, 0, libc::PRIO_DARWIN_BG);
+    }
+}
+
+fn resident() -> Option<u64> {
+    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+    let n = unsafe {
+        libc::proc_pidinfo(
+            libc::getpid(),
+            libc::PROC_PIDTASKINFO,
+            0,
+            (&mut info as *mut libc::proc_taskinfo).cast(),
+            size,
+        )
+    };
+    (n == size).then_some(info.pti_resident_size)
+}
+
+/// Debug builds only: test knobs.
+fn debug_number(name: &str) -> Option<u64> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var(name).ok()?.parse().ok()
+}
+
+pub fn run() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let data = match args.as_slice() {
+        [_, _, flag, dir] if flag == "--data-dir" => PathBuf::from(dir),
+        _ => bail!("usage: atlas-runtime index --data-dir PATH"),
+    };
+    background();
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("atlas-codegraph-input".into())
+        .spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                let Ok(line) = line else { break };
+                let input = match serde_json::from_str::<Op>(&line) {
+                    Ok(op) => Input::Op(op),
+                    Err(error) => Input::Invalid(error.to_string()),
+                };
+                if tx.send(input).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send(Input::End);
+            // The lifeline: stop even if a batch is stuck.
+            std::thread::sleep(Duration::from_secs(2));
+            std::process::exit(0);
+        })?;
+    emit(json!({"event": "ready", "pid": std::process::id()}));
+    Child {
+        data,
+        rx,
+        queue: VecDeque::new(),
+        pending: BTreeMap::new(),
+        paused: false,
+        forget_current: false,
+        rss_limit: debug_number("ATLAS_CODEGRAPH_RSS_LIMIT_MB").map_or(RSS_LIMIT, |mb| mb << 20),
+        batch_delay: debug_number("ATLAS_CODEGRAPH_BATCH_DELAY_MS").map(Duration::from_millis),
+    }
+    .serve();
+    Ok(())
+}
+
+/// What an input means for the build in progress.
+enum Effect {
+    None,
+    End,
+    /// The current project has newer work, or is to be forgotten.
+    Interrupts,
+}
+
+struct Child {
+    data: PathBuf,
+    rx: mpsc::Receiver<Input>,
+    /// Projects with a base to build, oldest order first.
+    queue: VecDeque<String>,
+    pending: BTreeMap<String, Request>,
+    paused: bool,
+    /// `forget` arrived for the project being built.
+    forget_current: bool,
+    rss_limit: u64,
+    batch_delay: Option<Duration>,
+}
+
+impl Child {
+    fn serve(mut self) {
+        loop {
+            while let Ok(input) = self.rx.try_recv() {
+                if let Effect::End = self.take(input, None) {
+                    return;
+                }
+            }
+            if self.paused || self.queue.is_empty() {
+                let Ok(input) = self.rx.recv() else { return };
+                if let Effect::End = self.take(input, None) {
+                    return;
+                }
+                continue;
+            }
+            let Some(project) = self.queue.pop_front() else {
+                continue;
+            };
+            let Some(request) = self.pending.remove(&project) else {
+                continue;
+            };
+            if !self.build(request) {
+                return;
+            }
+        }
+    }
+
+    /// Applies one input; `current` is the project being built, if any.
+    fn take(&mut self, input: Input, current: Option<&str>) -> Effect {
+        match input {
+            Input::End => Effect::End,
+            Input::Invalid(message) => {
+                emit(json!({"event": "error", "message": format!("invalid order: {message}")}));
+                Effect::None
+            }
+            Input::Op(Op::Pause) => {
+                self.paused = true;
+                Effect::None
+            }
+            Input::Op(Op::Resume) => {
+                self.paused = false;
+                Effect::None
+            }
+            Input::Op(Op::Base(request)) => {
+                let project = request.project.clone();
+                let newer = current == Some(project.as_str());
+                if !self.pending.contains_key(&project) {
+                    if newer {
+                        self.queue.push_front(project.clone());
+                    } else {
+                        self.queue.push_back(project.clone());
+                    }
+                }
+                self.pending.insert(project, request);
+                if newer {
+                    Effect::Interrupts
+                } else {
+                    Effect::None
+                }
+            }
+            Input::Op(Op::Forget { project }) => {
+                self.pending.remove(&project);
+                self.queue.retain(|p| *p != project);
+                if current == Some(project.as_str()) {
+                    // Forgotten once the build has let go of its database.
+                    self.forget_current = true;
+                    return Effect::Interrupts;
+                }
+                self.forget(&project);
+                Effect::None
+            }
+        }
+    }
+
+    fn forget(&self, project: &str) {
+        match base::project_dir(&self.data, project) {
+            Ok(dir) if dir.is_dir() => {
+                if let Err(error) = Store::remove(&dir) {
+                    emit(
+                        json!({"event": "error", "project": project, "message": format!("{error:#}")}),
+                    );
+                }
+            }
+            _ => {}
+        }
+        emit(json!({"event": "forgotten", "project": project}));
+    }
+
+    /// Builds one base; false when the child must exit.
+    fn build(&mut self, request: Request) -> bool {
+        let (project, generation) = (request.project.clone(), request.generation);
+        let data = self.data.clone();
+        let mut end = false;
+        let mut recycle = None;
+        // `between` runs before each batch; memory is checked only once one
+        // committed, so a recycled child always gets further than the last.
+        let mut batches = 0usize;
+        let mut last_progress: Option<Instant> = None;
+        let mut progress = |done: usize, total: usize| {
+            if done == total
+                || last_progress.is_none_or(|t| t.elapsed() >= Duration::from_millis(250))
+            {
+                last_progress = Some(Instant::now());
+                emit(
+                    json!({"event": "base_progress", "project": project, "generation": generation,
+                            "files_done": done, "files_total": total}),
+                );
+            }
+        };
+        let result = {
+            let mut between = || -> Step {
+                if let Some(delay) = self.batch_delay {
+                    std::thread::sleep(delay);
+                }
+                loop {
+                    let input = if self.paused {
+                        match self.rx.recv() {
+                            Ok(input) => input,
+                            Err(_) => Input::End,
+                        }
+                    } else {
+                        match self.rx.try_recv() {
+                            Ok(input) => input,
+                            Err(mpsc::TryRecvError::Empty) => break,
+                            Err(mpsc::TryRecvError::Disconnected) => Input::End,
+                        }
+                    };
+                    match self.take(input, Some(&project)) {
+                        Effect::End => {
+                            end = true;
+                            return Step::Stop;
+                        }
+                        Effect::Interrupts => {
+                            return Step::Stop;
+                        }
+                        Effect::None => {}
+                    }
+                }
+                batches += 1;
+                if batches > 1 {
+                    if let Some(bytes) = resident().filter(|bytes| *bytes > self.rss_limit) {
+                        recycle = Some(bytes);
+                        return Step::Stop;
+                    }
+                }
+                Step::Continue
+            };
+            base::build(&data, &request, &mut progress, &mut between)
+        };
+        match result {
+            Ok(Some(done)) => emit(json!({
+                "event": "base_done", "project": project, "generation": generation,
+                "files": done.files, "edges": done.edges, "read": done.read,
+                "status": done.status.as_str(),
+                "rebuilt": done.rebuilt,
+            })),
+            Ok(None) => {}
+            Err(error) => {
+                // A damaged database is deleted; the runtime's next order builds
+                // it again.
+                if store::damaged(&error) {
+                    if let Ok(dir) = base::project_dir(&self.data, &project) {
+                        let _ = Store::remove(&dir);
+                    }
+                }
+                emit(
+                    json!({"event": "error", "project": project, "generation": generation,
+                            "message": format!("{error:#}")}),
+                );
+            }
+        }
+        if std::mem::take(&mut self.forget_current) {
+            self.forget(&project);
+        }
+        if let Some(bytes) = recycle {
+            // The interrupted request goes back to the runtime with the rest.
+            emit(json!({"event": "recycle", "resident_bytes": bytes}));
+            return false;
+        }
+        !end
+    }
+}

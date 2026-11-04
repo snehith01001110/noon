@@ -39,6 +39,7 @@ fn file(path: &str, digest: &str) -> FileRow {
         digest: digest.into(),
         flags: 0,
         status: FileStatus::Extracted,
+        stamp: None,
     }
 }
 
@@ -101,7 +102,7 @@ fn a_new_database_has_its_schema_and_reopens_with_its_content() {
     let (_temp, project) = folder();
     let mut store = open(&project);
     assert_eq!(store.meta().unwrap(), None);
-    store.begin_base(&base()).unwrap();
+    store.begin_base(&base(), "sha256:listing").unwrap();
     assert_eq!(store.meta().unwrap().unwrap().status, Status::Building);
     let mut batch = store.base_batch().unwrap();
     batch
@@ -189,7 +190,7 @@ fn an_untrusted_database_is_made_again() {
     drop(opened);
     // Another schema version.
     let mut store = open(&project);
-    store.begin_base(&base()).unwrap();
+    store.begin_base(&base(), "sha256:listing").unwrap();
     store.conn.pragma_update(None, "user_version", 99).unwrap();
     drop(store);
     assert!(Store::open_read_only(&path).is_err());
@@ -212,7 +213,7 @@ fn write(project: &Path, order: bool) -> String {
     if !order {
         paths.reverse();
     }
-    store.begin_base(&base()).unwrap();
+    store.begin_base(&base(), "sha256:listing").unwrap();
     for chunk in paths.chunks(if order { 2 } else { 3 }) {
         let mut batch = store.base_batch().unwrap();
         for path in chunk {
@@ -321,7 +322,7 @@ fn the_dump_is_the_same_whatever_the_order_of_writes() {
 fn a_view_is_the_base_with_its_overlay() {
     let (_temp, project) = folder();
     let mut store = open(&project);
-    store.begin_base(&base()).unwrap();
+    store.begin_base(&base(), "sha256:listing").unwrap();
     let mut batch = store.base_batch().unwrap();
     for path in ["a.ts", "b.ts", "c.ts"] {
         batch
@@ -427,7 +428,7 @@ fn a_view_is_the_base_with_its_overlay() {
 fn a_file_s_edges_are_replaced_whole_and_folders_follow_files() {
     let (_temp, project) = folder();
     let mut store = open(&project);
-    store.begin_base(&base()).unwrap();
+    store.begin_base(&base(), "sha256:listing").unwrap();
     let mut batch = store.base_batch().unwrap();
     batch
         .put_file(
@@ -469,7 +470,7 @@ fn a_read_only_store_cannot_write() {
     let (_temp, project) = folder();
     drop(open(&project));
     let mut store = Store::open_read_only(&database_path(&project)).unwrap();
-    assert!(store.begin_base(&base()).is_err());
+    assert!(store.begin_base(&base(), "sha256:listing").is_err());
     assert!(Store::open_read_only(&project.join("missing.sqlite3")).is_err());
 }
 
@@ -477,7 +478,7 @@ fn a_read_only_store_cannot_write() {
 fn the_dump_escapes_paths_and_text() {
     let (_temp, project) = folder();
     let mut store = open(&project);
-    store.begin_base(&base()).unwrap();
+    store.begin_base(&base(), "sha256:listing").unwrap();
     let mut batch = store.base_batch().unwrap();
     let mut row = file("x", "sha256:d");
     row.path = b"caf\xe9 x%.ts".to_vec();
@@ -498,7 +499,7 @@ fn the_dump_escapes_paths_and_text() {
 fn the_export_command_prints_the_canonical_dump() {
     let (_temp, project) = folder();
     let mut store = open(&project);
-    store.begin_base(&base()).unwrap();
+    store.begin_base(&base(), "sha256:listing").unwrap();
     store.finish_base(Status::Complete, &[]).unwrap();
     let path = database_path(&project).display().to_string();
     let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
@@ -514,7 +515,7 @@ fn the_export_command_prints_the_canonical_dump() {
 /// is checkpointed into the main file).
 fn filled(project: &Path, files: usize, per_folder: usize) {
     let mut store = open(project);
-    store.begin_base(&base()).unwrap();
+    store.begin_base(&base(), "sha256:listing").unwrap();
     let mut batch = store.base_batch().unwrap();
     for n in 0..files {
         let path = format!("f{:05}/file{n:06}.ts", n / per_folder);
@@ -611,7 +612,7 @@ fn a_dump_is_one_snapshot_while_another_connection_writes() {
     // LM1 review: the dump's statements read different commits.
     let (_temp, project) = folder();
     let mut store = open(&project);
-    store.begin_base(&base()).unwrap();
+    store.begin_base(&base(), "sha256:listing").unwrap();
     store.finish_base(Status::Complete, &[]).unwrap();
     let writer = {
         let project = project.clone();
@@ -660,7 +661,7 @@ fn a_batch_waits_for_another_connection_s_write_instead_of_failing() {
         std::thread::spawn(move || {
             wait.recv().unwrap();
             let mut store = open(&project);
-            store.begin_base(&base()).unwrap();
+            store.begin_base(&base(), "sha256:listing").unwrap();
             let mut batch = store.base_batch().unwrap();
             batch.put_file(&file("a.ts", "sha256:a"), &[]).unwrap();
             batch.commit().unwrap();
@@ -700,4 +701,36 @@ fn removing_many_folders_is_quick() {
         elapsed < std::time::Duration::from_millis(500),
         "{elapsed:?}"
     );
+}
+
+#[test]
+fn an_interrupted_build_of_the_same_listing_resumes_where_it_committed() {
+    // LM2: only the batch in flight repeats.
+    let (_temp, project) = folder();
+    let mut store = open(&project);
+    assert_eq!(store.begin_base(&base(), "sha256:one").unwrap(), 0);
+    let mut batch = store.base_batch().unwrap();
+    batch.put_file(&file("a.ts", "sha256:a"), &[]).unwrap();
+    batch.resume_at(256).unwrap();
+    batch.commit().unwrap();
+    // A batch that didn't commit moves nothing.
+    let mut batch = store.base_batch().unwrap();
+    batch.resume_at(512).unwrap();
+    drop(batch);
+    drop(store);
+    let mut store = open(&project);
+    assert_eq!(store.begin_base(&base(), "sha256:one").unwrap(), 256);
+    // Another listing, or another map, starts over.
+    assert_eq!(store.begin_base(&base(), "sha256:two").unwrap(), 0);
+    let mut batch = store.base_batch().unwrap();
+    batch.resume_at(256).unwrap();
+    batch.commit().unwrap();
+    let other = BaseMeta {
+        generation: 8,
+        ..base()
+    };
+    assert_eq!(store.begin_base(&other, "sha256:two").unwrap(), 0);
+    // A finished base doesn't resume.
+    store.finish_base(Status::Complete, &[]).unwrap();
+    assert_eq!(store.begin_base(&other, "sha256:two").unwrap(), 0);
 }

@@ -564,17 +564,40 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
 /// map of that limit holds (P0.12); past `LISTED_FACTOR` times as many,
 /// [`TooManyFiles`].
 pub fn listed_paths(git: &GitReader, max_files: usize) -> Result<Vec<Vec<u8>>> {
-    let Listing { paths, modes, .. } = list(
+    Ok(listing(git, max_files)?.paths)
+}
+
+/// `listed_paths` with the HEAD and index digest of the same listing (LM2).
+pub struct Listed {
+    pub head: String,
+    pub index_sha256: String,
+    pub paths: Vec<Vec<u8>>,
+}
+
+pub fn listing(git: &GitReader, max_files: usize) -> Result<Listed> {
+    let Listing {
+        head,
+        index_sha256,
+        paths,
+        modes,
+        ..
+    } = list(
         git,
         Limits {
             max_files,
             ..EVERYTHING_LIMITS
         },
     )?;
-    Ok(paths
-        .into_iter()
-        .filter(|p| !p.ends_with(b"/") && modes.get(p).is_none_or(|(mode, ..)| mode != b"160000"))
-        .collect())
+    Ok(Listed {
+        head,
+        index_sha256,
+        paths: paths
+            .into_iter()
+            .filter(|p| {
+                !p.ends_with(b"/") && modes.get(p).is_none_or(|(mode, ..)| mode != b"160000")
+            })
+            .collect(),
+    })
 }
 
 /// WB0: the size of `path` when admission would classify it a regular file

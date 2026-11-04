@@ -567,6 +567,30 @@ impl Jobs {
         self.projects.values().any(|p| p.job.is_some())
     }
 
+    /// A map is being made: the code graph's base work pauses meanwhile (LM2).
+    pub fn is_busy(&self) -> bool {
+        self.busy()
+    }
+
+    /// LM2: the code graph base each project should follow, its newest full map,
+    /// for projects refreshed in this runtime (their repository is known).
+    pub fn bases(&self) -> Vec<crate::codegraph::base::Request> {
+        self.projects
+            .iter()
+            .filter(|(_, p)| !p.forgotten)
+            .filter_map(|(id, p)| {
+                let (target, full) = (p.target.as_ref()?, p.full.as_ref()?);
+                Some(crate::codegraph::base::Request {
+                    project: id.clone(),
+                    generation: full.publication.generation,
+                    publication_id: full.publication.publication_id.clone(),
+                    root: target.identity.root().to_path_buf(),
+                    common: target.identity.common().to_path_buf(),
+                })
+            })
+            .collect()
+    }
+
     /// Starts a run if the worker is free, otherwise queues one (coalescing repeats).
     /// An `automatic` refresh (the app's own: at launch, after a task ends) leaves
     /// a cancelled project alone (P0.8); only the user's maps it again.

@@ -29,6 +29,13 @@ pub fn overlay_digest<'a>(rows: impl IntoIterator<Item = (&'a [u8], Option<&'a s
     format!("sha256:{}", derived("noon.codegraph.overlay.v1", &fields))
 }
 
+/// `sha256:<hex>` over a listing's paths in its order (LM2: a build resumes
+/// only on the same listing).
+pub fn listing_digest(paths: &[Vec<u8>]) -> String {
+    let fields: Vec<Option<&[u8]>> = paths.iter().map(|p| Some(p.as_slice())).collect();
+    format!("sha256:{}", derived("noon.codegraph.listing.v1", &fields))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

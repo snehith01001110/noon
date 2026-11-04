@@ -74,6 +74,7 @@ fn main() {
         Some("analyze") => architecture::worker::run(),
         Some("merge-output") => merge::collect_output(),
         Some("codegraph") => codegraph::cli(),
+        Some("index") => codegraph::index_main::run(),
         Some("claude-event") => {
             let _ = provider::forward_hook();
             Ok(())
