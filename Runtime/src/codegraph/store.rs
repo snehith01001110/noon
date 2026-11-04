@@ -21,7 +21,9 @@
 
 use super::ids;
 use anyhow::{bail, Context, Result};
-use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction};
+use rusqlite::{
+    params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::fs::File;
@@ -52,6 +54,7 @@ CREATE TABLE folders(
     path BLOB NOT NULL UNIQUE,
     parent INTEGER REFERENCES folders(id)
 );
+CREATE INDEX folders_parent ON folders(parent);
 CREATE TABLE files(
     id INTEGER PRIMARY KEY,
     file_id TEXT NOT NULL UNIQUE,
@@ -296,6 +299,36 @@ fn untrusted(error: &rusqlite::Error) -> bool {
     )
 }
 
+/// SQLite's error, as `Untrusted` when it says the database is damaged.
+fn classify(error: rusqlite::Error, what: &str) -> anyhow::Error {
+    if untrusted(&error) {
+        Untrusted(format!("{what}: {error}")).into()
+    } else {
+        anyhow::Error::new(error).context(what.to_owned())
+    }
+}
+
+/// Whether `error` comes from a damaged database: the caller then deletes it
+/// (`Store::remove`) and opens it again, as `Store::open` does itself.
+pub fn damaged(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause.downcast_ref::<Untrusted>().is_some()
+            || cause
+                .downcast_ref::<rusqlite::Error>()
+                .is_some_and(untrusted)
+    })
+}
+
+/// An exclusive `flock` on the held project folder, released with it: writable
+/// opens and removals of one project wait for each other from their checks to
+/// any rebuild, so one never deletes a database another is making.
+fn lock(dir: &File) -> Result<()> {
+    if unsafe { libc::flock(dir.as_raw_fd(), libc::LOCK_EX) } != 0 {
+        return Err(std::io::Error::last_os_error()).context("lock the code graph folder");
+    }
+    Ok(())
+}
+
 fn c_name(name: &str) -> CString {
     CString::new(name).expect("code graph file names have no NUL")
 }
@@ -390,6 +423,7 @@ impl Store {
     /// exist. A database it doesn't trust is deleted and made again.
     pub fn open(project_dir: &Path) -> Result<Opened> {
         let dir = open_folder(project_dir)?;
+        lock(&dir)?;
         check_family(&dir)?;
         let path = resolved(project_dir)?.join(FILE_NAME);
         match Self::open_writable(&dir, &path) {
@@ -414,35 +448,55 @@ impl Store {
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = Connection::open_with_flags(path, flags).context("open the code graph")?;
+        let mut conn = Connection::open_with_flags(path, flags).context("open the code graph")?;
         same_entry(dir, path)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let version: i64 = match conn.pragma_query_value(None, "user_version", |r| r.get(0)) {
-            Ok(version) => version,
-            Err(error) if untrusted(&error) => return Err(Untrusted(error.to_string()).into()),
-            Err(error) => return Err(error).context("read the code graph's schema"),
-        };
-        let mut conn = conn;
-        match version {
-            0 => {
-                let tables: i64 =
-                    conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
-                if tables != 0 {
-                    return Err(Untrusted("a database without a code graph schema".into()).into());
-                }
-                conn.pragma_update(None, "journal_mode", "WAL")?;
-                let tx = conn.transaction()?;
-                tx.execute_batch(SCHEMA_SQL)?;
+        // The schema is read, and made, in one write transaction; counting the
+        // schema's entries parses it.
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| classify(e, "lock the code graph"))?;
+        let version: i64 = tx
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(|e| classify(e, "read the code graph's schema"))?;
+        let entries: i64 = tx
+            .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))
+            .map_err(|e| classify(e, "read the code graph's schema"))?;
+        match (version, entries) {
+            (0, 0) => {
+                tx.execute_batch(SCHEMA_SQL)
+                    .map_err(|e| classify(e, "make the code graph's schema"))?;
                 tx.pragma_update(None, "user_version", SCHEMA)?;
-                tx.commit()?;
             }
-            SCHEMA => {}
-            other => return Err(Untrusted(format!("code graph schema {other}")).into()),
+            (0, _) => return Err(Untrusted("a database without a code graph schema".into()).into()),
+            (SCHEMA, _) => {}
+            (other, _) => return Err(Untrusted(format!("code graph schema {other}")).into()),
+        }
+        tx.commit()
+            .map_err(|e| classify(e, "make the code graph's schema"))?;
+        conn.pragma_update(None, "journal_mode", "WAL")
+            .map_err(|e| classify(e, "open the code graph"))?;
+        // A damaged page anywhere: made again rather than failing later.
+        let check: String = conn
+            .query_row("PRAGMA quick_check", [], |r| r.get(0))
+            .map_err(|e| classify(e, "check the code graph"))?;
+        if check != "ok" {
+            return Err(Untrusted(format!("the code graph is damaged: {check}")).into());
         }
         // Derived data: a crash may lose the last batches, never consistency.
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         Ok(Store { conn })
+    }
+
+    /// Deletes the project's code graph (after `damaged`, or to start again),
+    /// never following a link; a database or sidecar that isn't a regular file
+    /// is refused and left alone.
+    pub fn remove(project_dir: &Path) -> Result<()> {
+        let dir = open_folder(project_dir)?;
+        lock(&dir)?;
+        check_family(&dir)?;
+        remove_family(&dir)
     }
 
     /// A read-only connection to an existing database (queries, the export).
@@ -526,7 +580,7 @@ impl Store {
     /// One transaction of base writes (a batch commits as a whole).
     pub fn base_batch(&mut self) -> Result<BaseBatch<'_>> {
         Ok(BaseBatch {
-            tx: self.conn.transaction()?,
+            tx: self.write()?,
             folders: HashMap::new(),
         })
     }
@@ -537,7 +591,7 @@ impl Store {
         if status == Status::Building {
             bail!("a finished base can't be building");
         }
-        let tx = self.conn.transaction()?;
+        let tx = self.write()?;
         tx.execute(
             "WITH RECURSIVE needed(id) AS (
                  SELECT folder FROM files
@@ -558,6 +612,14 @@ impl Store {
         }
         tx.commit()?;
         self.meta()?.context("the code graph's meta vanished")
+    }
+
+    /// A write transaction that takes the write lock at once (waiting up to the
+    /// busy timeout), so another connection's commit can't fail it midway.
+    fn write(&mut self) -> Result<Transaction<'_>> {
+        Ok(self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?)
     }
 
     /// Adds a session, or updates its row keeping its overlay.
@@ -619,7 +681,7 @@ impl Store {
     /// One transaction of a session's overlay writes; its commit sets the
     /// session's digest and, when anything changed, its next revision.
     pub fn overlay_batch(&mut self, session: &str) -> Result<OverlayBatch<'_>> {
-        let tx = self.conn.transaction()?;
+        let tx = self.write()?;
         let known: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM overlay_sessions WHERE session = ?1)",
             [session],
@@ -735,7 +797,7 @@ fn insert_edges(
 }
 
 pub struct BaseBatch<'a> {
-    tx: Transaction<'a>,
+    pub(super) tx: Transaction<'a>,
     folders: HashMap<Vec<u8>, i64>,
 }
 

@@ -72,6 +72,8 @@ fn edge_line(
 /// The canonical dump.
 pub fn canonical(store: &Store) -> Result<String> {
     let conn = &store.conn;
+    // One snapshot: every statement reads the same committed state.
+    let snapshot = conn.unchecked_transaction()?;
     let mut out = String::from("noon.codegraph canonical v1\n");
     if let Some(meta) = store.meta()? {
         let b = &meta.base;
@@ -200,5 +202,6 @@ pub fn canonical(store: &Store) -> Result<String> {
             }
         }
     }
+    snapshot.finish()?;
     Ok(out)
 }

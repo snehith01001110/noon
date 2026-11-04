@@ -509,3 +509,195 @@ fn the_export_command_prints_the_canonical_dump() {
     assert!(super::command(&args(&["export", &path])).is_err());
     assert!(super::command(&args(&["export", "--canonical", "/nonexistent/db"])).is_err());
 }
+
+/// A store with `files` files in `per_folder`-file folders, closed (so the WAL
+/// is checkpointed into the main file).
+fn filled(project: &Path, files: usize, per_folder: usize) {
+    let mut store = open(project);
+    store.begin_base(&base()).unwrap();
+    let mut batch = store.base_batch().unwrap();
+    for n in 0..files {
+        let path = format!("f{:05}/file{n:06}.ts", n / per_folder);
+        batch
+            .put_file(
+                &file(&path, &format!("sha256:{n}")),
+                &[import("f00000/file000000.ts")],
+            )
+            .unwrap();
+    }
+    batch.commit().unwrap();
+    store.finish_base(Status::Complete, &[]).unwrap();
+}
+
+#[test]
+fn a_damaged_database_is_found_at_open_and_made_again() {
+    // LM1 review: damage past the header (a b-tree page, interior pages) was
+    // never classified, so the project's code graph stayed broken for good.
+    for (offset_pages, pages) in [(0usize, 1usize), (3, 4)] {
+        let (_temp, project) = folder();
+        filled(&project, 2_000, 50);
+        let path = database_path(&project);
+        assert!(
+            !project.join(format!("{FILE_NAME}-wal")).exists()
+                || fs::metadata(project.join(format!("{FILE_NAME}-wal")))
+                    .unwrap()
+                    .len()
+                    == 0
+        );
+        let mut bytes = fs::read(&path).unwrap();
+        let page = 4096;
+        // Page 1 keeps its 100-byte header; other pages are overwritten whole.
+        let start = if offset_pages == 0 {
+            100
+        } else {
+            offset_pages * page
+        };
+        let end = (offset_pages + pages) * page;
+        assert!(bytes.len() > end);
+        bytes[start..end].fill(0xA5);
+        fs::write(&path, &bytes).unwrap();
+        let opened = Store::open(&project).unwrap();
+        assert!(opened.rebuilt.is_some(), "pages {offset_pages}+{pages}");
+        assert_eq!(opened.store.meta().unwrap(), None, "made again, empty");
+    }
+    // What a later statement's damage looks like to the caller.
+    let corrupt = rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+        None,
+    );
+    assert!(damaged(
+        &anyhow::Error::new(corrupt).context("write a batch")
+    ));
+    let busy =
+        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None);
+    assert!(!damaged(&anyhow::Error::new(busy)));
+    // `remove` deletes it; the next open starts empty.
+    let (_temp, project) = folder();
+    filled(&project, 10, 5);
+    Store::remove(&project).unwrap();
+    assert!(!database_path(&project).exists());
+    assert_eq!(open(&project).meta().unwrap(), None);
+}
+
+#[test]
+fn openers_of_a_new_database_never_delete_each_other_s_work() {
+    // LM1 review: two openers of a fresh folder could see each other's schema
+    // half made, call it foreign and delete the other's live database.
+    for round in 0..60 {
+        let (_temp, project) = folder();
+        let threads: Vec<_> = ["one", "two"]
+            .into_iter()
+            .map(|id| {
+                let project = project.clone();
+                std::thread::spawn(move || {
+                    let opened = Store::open(&project).unwrap();
+                    assert_eq!(opened.rebuilt, None, "round {round}");
+                    let mut store = opened.store;
+                    store.put_session(&session(id)).unwrap();
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let store = open(&project);
+        assert!(store.session("one").unwrap().is_some(), "round {round}");
+        assert!(store.session("two").unwrap().is_some(), "round {round}");
+    }
+}
+
+#[test]
+fn a_dump_is_one_snapshot_while_another_connection_writes() {
+    // LM1 review: the dump's statements read different commits.
+    let (_temp, project) = folder();
+    let mut store = open(&project);
+    store.begin_base(&base()).unwrap();
+    store.finish_base(Status::Complete, &[]).unwrap();
+    let writer = {
+        let project = project.clone();
+        std::thread::spawn(move || {
+            let mut store = open(&project);
+            for n in 0..150 {
+                let mut batch = store.base_batch().unwrap();
+                batch
+                    .put_file(&file(&format!("d/{n:04}.ts"), "sha256:x"), &[])
+                    .unwrap();
+                // The file and the count in one commit.
+                batch
+                    .tx
+                    .execute("UPDATE meta SET files = files + 1", [])
+                    .unwrap();
+                batch.commit().unwrap();
+            }
+        })
+    };
+    let reader = Store::open_read_only(&database_path(&project)).unwrap();
+    let mut dumps = 0;
+    while !writer.is_finished() || dumps == 0 {
+        let dump = canonical(&reader).unwrap();
+        let files = dump.lines().filter(|l| l.starts_with("file ")).count();
+        let meta = dump.lines().find(|l| l.starts_with("meta ")).unwrap();
+        assert!(
+            meta.contains(&format!(" files={files} ")),
+            "{meta} with {files} files"
+        );
+        dumps += 1;
+    }
+    writer.join().unwrap();
+    assert!(dumps > 1);
+}
+
+#[test]
+fn a_batch_waits_for_another_connection_s_write_instead_of_failing() {
+    // LM1 review: a deferred batch that read first failed with BUSY_SNAPSHOT
+    // when another connection committed before its first write.
+    let (_temp, project) = folder();
+    let mut store = open(&project);
+    store.put_session(&session("t1")).unwrap();
+    let (started, wait) = std::sync::mpsc::channel();
+    let other = {
+        let project = project.clone();
+        std::thread::spawn(move || {
+            wait.recv().unwrap();
+            let mut store = open(&project);
+            store.begin_base(&base()).unwrap();
+            let mut batch = store.base_batch().unwrap();
+            batch.put_file(&file("a.ts", "sha256:a"), &[]).unwrap();
+            batch.commit().unwrap();
+        })
+    };
+    let mut batch = store.overlay_batch("t1").unwrap();
+    started.send(()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    batch
+        .put(&changed("b.ts", OverlayStatus::Added, 1), &[])
+        .unwrap();
+    assert_eq!(batch.commit().unwrap().0, 1);
+    other.join().unwrap();
+    assert_eq!(store.view("t1").unwrap().len(), 2);
+}
+
+#[test]
+#[ignore = "timing; run with --release -- --ignored"]
+fn removing_many_folders_is_quick() {
+    // LM1 review: without an index on folders(parent) each removed folder's
+    // foreign key check scanned every folder (13,750 of 27,501: 3.5 s).
+    let (_temp, project) = folder();
+    filled(&project, 250_000, 9);
+    let mut store = open(&project);
+    let mut batch = store.base_batch().unwrap();
+    for n in (0..250_000).filter(|n| (n / 9) % 2 == 1) {
+        batch
+            .remove_file(format!("f{:05}/file{n:06}.ts", n / 9).as_bytes())
+            .unwrap();
+    }
+    batch.commit().unwrap();
+    let started = std::time::Instant::now();
+    store.finish_base(Status::Complete, &[]).unwrap();
+    let elapsed = started.elapsed();
+    eprintln!("finish_base removing about 13,900 folders: {elapsed:?}");
+    assert!(
+        elapsed < std::time::Duration::from_millis(500),
+        "{elapsed:?}"
+    );
+}
