@@ -59,13 +59,21 @@ below pass. No readiness percentage or date.
     past 1,000,000); folder groups stop at a depth that fits.
   - OS2: Merge's filter check on Git 2.39; the coordinator harness's
     flake fixed.
+- **Phase 1 of the plan, the live whole map:** LM1, the code graph's
+  store (`codegraph.sqlite3`: a base and per-task overlays, a canonical
+  dump), one fresh review, repairs confirmed. Nothing writes it yet.
 
 ## Next
 
-**Phase 1 of the map platform plan,** the live whole map: LM1 (the code
-graph's store, `codegraph.sqlite3`), LM2 (the indexer child), then
-LM3–LM11, as the plan orders them. Phase 0 is done except P0.1, which waits
-on the user.
+**Phase 1 of the map platform plan,** the live whole map: LM2 (the
+indexer child) next, then LM3–LM11, as the plan orders them. Phase 0 is
+done except P0.1, which waits on the user. From LM1's review, for LM2:
+- `Store::remove` and a rebuild delete the files under any other live
+  connection, so readers reopen after either.
+- Keep one writer (the indexer) with batches well under the 5 s busy
+  timeout: a writable open starts with `BEGIN IMMEDIATE` and a blocking
+  folder `flock`.
+- `quick_check` at a writable open costs about 0.14 s at 250,000 files.
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
