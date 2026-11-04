@@ -715,6 +715,14 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   packages." (or "Couldn't map connections") with Retry; refreshing a project
   that has a map keeps that map shown until the new one is complete.
 
+- [ ] **Save Diagnostics (P0.9):** Help → Save Diagnostics… explains what the
+  zip holds, with "Include each project's map" unticked; Save… asks where,
+  then shows the zip in Finder. Opened, it holds exactly what its
+  `manifest.json` lists: `logs/` (the log, its previous copy, any
+  `stall-…txt`), and per project `job.json`, `runs.json` and
+  `coverage.json` (plus `map-….json` only when the box was ticked); no
+  file names your home folder (`~` instead).
+
 ## Workspace Cleanup
 
 - [ ] **At a glance:** the window opens with one number ("32.5 GB can be

@@ -26,6 +26,9 @@ public final class RuntimeClient: @unchecked Sendable {
     private var architectureMapAvailable = false
     private var architectureSettingsAvailable = false
     private var architectureCancelAvailable = false
+    private var architectureRunsAvailable = false
+    /// The task service's version from its handshake (for diagnostics, P0.9).
+    private var connectedRuntimeVersion: String?
     private var taskContextAvailable = false
     private var toolsCheckAvailable = false
     private var filesAvailable = false
@@ -466,6 +469,7 @@ public final class RuntimeClient: @unchecked Sendable {
         guard hello["protocol_version"] == .number(1) else { throw RuntimeFailure("Unsupported Noon runtime") }
         let runtimeVersion = hello["runtime_version"].string ?? "unknown"
         queue.async { [self] in
+            connectedRuntimeVersion = runtimeVersion
             log.note("\(Self.appDescription) connected to task service \(runtimeVersion), process \(process.processIdentifier)")
         }
         let version: Int
@@ -519,6 +523,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     architectureMapAvailable = capabilities.contains(.string("architecture_map_v1"))
                     architectureSettingsAvailable = capabilities.contains(.string("architecture_settings_v1"))
                     architectureCancelAvailable = capabilities.contains(.string("architecture_cancel_v1"))
+                    architectureRunsAvailable = capabilities.contains(.string("architecture_runs_v1"))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
                     toolsCheckAvailable = capabilities.contains(.string("tools_check_v1"))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
@@ -651,6 +656,17 @@ public final class RuntimeClient: @unchecked Sendable {
         }
     }
     /// "Read everything" per project (SM27).
+    public func supportsArchitectureRuns() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: architectureRunsAvailable) }
+        }
+    }
+    /// The connected task service's version, once its handshake finished.
+    public func runtimeVersion() async -> String? {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: connectedRuntimeVersion) }
+        }
+    }
     public func supportsArchitectureCancel() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: architectureCancelAvailable) }

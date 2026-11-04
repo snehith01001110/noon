@@ -51,6 +51,7 @@ struct AtlasApp: App {
                     .keyboardShortcut("?", modifiers: .command)
                 Button("What the Map Understands") { AtlasStore.openBundled("MAP_GUIDE") }
                 Button("Reveal Logs") { store.revealLogs() }
+                Button("Save Diagnostics…") { store.saveDiagnostics() }
                 Divider()
                 Button("Third-Party Notices") { AtlasStore.openBundled("THIRD_PARTY_NOTICES") }
             }

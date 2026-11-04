@@ -587,6 +587,17 @@ MCP trust-prompt spike. Done:
   `repository_changing` completion; progress adds a little to activity
   pages (one running project). Visual check pending (checklist "Map
   progress and Cancel (P0.8)"). Logs `build/P08/`.
+- **P0.9, map-run records and Save Diagnostics** (branch
+  `p09-diagnostics`): each run's end is recorded (`runs.jsonl`, newest 50:
+  outcome, reason, clipped detail with `~` for the home folder, tiers,
+  duration, peak memory) and served by `project.architecture.runs`
+  (`architecture_runs_v1`). Help → Save Diagnostics… writes a zip
+  (`DiagnosticsBundle`, `ditto`): manifest, versions, the log, its
+  previous copy and freeze samples, and per project the job, runs and
+  coverage; maps (each publication file as the runtime verified it) only
+  when the user ticks the box. Never file contents, instructions, output,
+  transcripts or session records. Decision: maps are opt-in (they name
+  every folder and file), not always included as the plan listed.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

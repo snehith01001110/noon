@@ -459,7 +459,14 @@ Email [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Include:
 - what you did and what happened, ideally reproduced in a small throwaway
   project;
 - the error's Copy Details;
-- Noon's log: Help → Reveal Logs shows `runtime.log` in Finder
+- the easiest way to send the rest: **Help → Save Diagnostics…** saves one
+  zip with Noon's versions, its log and any freeze samples (below), and
+  each project's recent map runs and what each map covers. File contents,
+  task instructions, terminal output and transcripts are never in it, and
+  your home folder is written `~`. Tick "Include each project's map" only
+  if the problem is with a map: that adds its folder and file names. The
+  zip's `manifest.json` lists every file in it;
+- or, by hand, Noon's log: Help → Reveal Logs shows `runtime.log` in Finder
   (`runtime.log.1` is the one before it). It records when tasks start, end
   and fail and what went wrong, but never your instructions or the
   terminals' output. If Noon's window stops responding for more than a

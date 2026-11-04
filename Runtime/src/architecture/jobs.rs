@@ -261,6 +261,130 @@ struct LastRun {
     peak_memory_bytes: u64,
 }
 
+/// P0.9: how each run ended, newest last (`runs.jsonl`): at most `RUNS_KEPT`
+/// records, for Map coverage and a diagnostics bundle.
+const RUNS: &str = "runs.jsonl";
+const RUNS_KEPT: usize = 50;
+const RUNS_BYTES: usize = 64 * 1024;
+const DETAIL_CHARS: usize = 300;
+
+/// One run's record. `outcome` is `complete`, `structure_only`, `changing`,
+/// `failed` or `cancelled`; `tiers` the tiers this run published; `detail` a
+/// failure's own text, clipped, with the home folder written `~`.
+fn run_record(
+    generation: u64,
+    duration: Option<Duration>,
+    outcome: &str,
+    reason: Option<&str>,
+    detail: Option<&str>,
+    tiers: &[&str],
+    peak_memory_bytes: Option<u64>,
+) -> Value {
+    let ended = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mut record = json!({
+        "generation": generation,
+        "ended_at_ms": ended,
+        "outcome": outcome,
+        "tiers": tiers,
+        "runtime_version": env!("CARGO_PKG_VERSION"),
+    });
+    if let Some(duration) = duration {
+        record["duration_ms"] = json!(duration.as_millis() as u64);
+    }
+    if let Some(reason) = reason {
+        record["reason"] = json!(reason);
+    }
+    if let Some(detail) = detail.filter(|d| !d.is_empty()) {
+        record["detail"] = json!(redacted_detail(detail));
+    }
+    if let Some(peak) = peak_memory_bytes {
+        record["peak_memory_bytes"] = json!(peak);
+    }
+    record
+}
+
+/// A failure's text for a record: at most `DETAIL_CHARS` characters, the home
+/// folder written `~`.
+fn redacted_detail(detail: &str) -> String {
+    let mut text = detail.to_owned();
+    if let Ok(home) = std::env::var("HOME") {
+        text = home_redacted(&text, home.trim_end_matches('/'));
+    }
+    match text.char_indices().nth(DETAIL_CHARS) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text,
+    }
+}
+
+/// `text` with `home` written `~` where it ends a name, so `/Users/ann` never
+/// shortens `/Users/anne`.
+fn home_redacted(text: &str, home: &str) -> String {
+    if home.len() < 2 {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(home) {
+        let after = &rest[at + home.len()..];
+        let ends = after
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_ascii_alphanumeric() || "._-".contains(c)));
+        out.push_str(&rest[..at]);
+        out.push_str(if ends { "~" } else { home });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Appends `record`, keeping the newest `RUNS_KEPT`. A damaged line is dropped.
+fn record_run(data: &Path, project_id: &str, record: Value) {
+    let Ok(dir) = files::private_directory(&project_directory(data, project_id)) else {
+        return;
+    };
+    let mut lines: Vec<Vec<u8>> = files::read_plain(&dir, RUNS, RUNS_BYTES)
+        .map(|body| {
+            body.split(|b| *b == b'\n')
+                .filter(|line| serde_json::from_slice::<Value>(line).is_ok_and(|v| v.is_object()))
+                .map(<[u8]>::to_vec)
+                .collect()
+        })
+        .unwrap_or_default();
+    lines.push(record.to_string().into_bytes());
+    let mut body = Vec::new();
+    for line in &lines[lines.len().saturating_sub(RUNS_KEPT)..] {
+        body.extend_from_slice(line);
+        body.push(b'\n');
+    }
+    let _ = files::write_plain(&dir, RUNS, &body);
+}
+
+/// The project's run records, newest first (`project.architecture.runs`).
+pub fn runs(data: &Path, project_id: &str) -> Vec<Value> {
+    let dir = project_directory(data, project_id);
+    // Only an existing directory: a read never creates one.
+    if !super::text::is_uuid(project_id) || !dir.is_dir() {
+        return Vec::new();
+    }
+    let Ok(dir) = files::private_directory(&dir) else {
+        return Vec::new();
+    };
+    let mut records: Vec<Value> = files::read_plain(&dir, RUNS, RUNS_BYTES)
+        .map(|body| {
+            body.split(|b| *b == b'\n')
+                .filter_map(|line| serde_json::from_slice::<Value>(line).ok())
+                .filter(Value::is_object)
+                .collect()
+        })
+        .unwrap_or_default();
+    records.reverse();
+    records
+}
+
 fn read_project_file(data: &Path, project_id: &str, name: &str) -> Option<Value> {
     let dir = project_directory(data, project_id);
     // Only an existing directory: a read never creates one.
@@ -445,6 +569,24 @@ impl Jobs {
             let active = project.job.is_some() || project.wanted || project.retry_at.is_some();
             if let Some(job) = project.job.take() {
                 let generation = job.generation;
+                let tiers: &[&str] = if project.structure_ready == Some(generation) {
+                    &["structure"]
+                } else {
+                    &[]
+                };
+                record_run(
+                    &self.data,
+                    project_id,
+                    run_record(
+                        generation,
+                        Some(job.since.elapsed()),
+                        "cancelled",
+                        None,
+                        None,
+                        tiers,
+                        None,
+                    ),
+                );
                 drop(job); // kills the process group and reaps it
                 if let Ok(dir) = publications(&self.data, project_id) {
                     let _ = files::remove_pending_generation(&dir, generation);
@@ -637,6 +779,19 @@ impl Jobs {
                 project.finished = Some(Instant::now());
                 project.state = Some(State::Failed);
                 project.reason = Some("worker_failed");
+                record_run(
+                    data,
+                    &target.project_id,
+                    run_record(
+                        generation,
+                        None,
+                        "failed",
+                        Some("worker_failed"),
+                        Some(&error.to_string()),
+                        &[],
+                        None,
+                    ),
+                );
                 Err(error)
             }
         }
@@ -697,9 +852,12 @@ impl Jobs {
             }
             return;
         }
+        let duration = project.job.as_ref().map(|job| job.since.elapsed());
         project.job = None;
         project.finished = Some(Instant::now());
         let structure_done = project.structure_ready == Some(completion.generation);
+        // Whether this run's structure tier is a publication whatever its end.
+        let mut structure_published = structure_done;
         // Only the current run's verified staging file becomes a publication.
         let outcome = match (completion.outcome, &dir) {
             (
@@ -762,7 +920,10 @@ impl Jobs {
                 if !structure_done {
                     let name = files::file_name(completion.generation, publication.tier);
                     match files::promote(dir, &pending, &name) {
-                        Ok(()) => project.retain(publication),
+                        Ok(()) => {
+                            structure_published = true;
+                            project.retain(publication)
+                        }
                         Err(error) => diag!("architecture structure tier not promoted: {error}"),
                     }
                 }
@@ -779,6 +940,53 @@ impl Jobs {
         if let Ok(dir) = &dir {
             let _ = files::sweep_pending(dir);
             let _ = files::prune(dir, KEEP_GENERATIONS);
+        }
+        // P0.9: the run's record.
+        let structure_only: &[&str] = if structure_published {
+            &["structure"]
+        } else {
+            &[]
+        };
+        let record = match &outcome {
+            Outcome::Published { full, cost, .. } => run_record(
+                completion.generation,
+                duration,
+                if full.is_some() {
+                    "complete"
+                } else {
+                    "structure_only"
+                },
+                None,
+                None,
+                if full.is_some() {
+                    &["structure", "full"]
+                } else {
+                    &["structure"]
+                },
+                cost.as_ref().map(|c| c.peak_memory_bytes),
+            ),
+            Outcome::Changing => run_record(
+                completion.generation,
+                duration,
+                "changing",
+                Some("repository_changing"),
+                None,
+                structure_only,
+                None,
+            ),
+            Outcome::Failed { reason, detail } => run_record(
+                completion.generation,
+                duration,
+                "failed",
+                Some(reason),
+                Some(detail),
+                structure_only,
+                None,
+            ),
+            _ => Value::Null,
+        };
+        if !record.is_null() {
+            record_run(&self.data, &completion.project_id, record);
         }
         match outcome {
             Outcome::Published {
@@ -867,6 +1075,25 @@ impl Jobs {
             if let Some(job) = &project.job {
                 if job.since.elapsed() > job.deadline {
                     let generation = job.generation;
+                    let duration = job.since.elapsed();
+                    let tiers: &[&str] = if project.structure_ready == Some(generation) {
+                        &["structure"]
+                    } else {
+                        &[]
+                    };
+                    record_run(
+                        &self.data,
+                        id,
+                        run_record(
+                            generation,
+                            Some(duration),
+                            "failed",
+                            Some("timeout"),
+                            None,
+                            tiers,
+                            None,
+                        ),
+                    );
                     project.job = None; // kills the process group
                     project.finished = Some(Instant::now());
                     project.state = Some(State::Failed);
@@ -1390,5 +1617,86 @@ impl Run<'_> {
             Ok((now_head, now_index)) => Ok(now_head == head && now_index == index_sha256),
             Err(error) => Err(error.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_records_keep_the_newest_and_never_the_home_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let project = "11111111-2222-4333-8444-555555555555";
+        assert!(
+            runs(data, project).is_empty(),
+            "no folder, no records, none created"
+        );
+        assert!(!project_directory(data, project).exists());
+        for generation in 1..=60 {
+            record_run(
+                data,
+                project,
+                run_record(
+                    generation,
+                    None,
+                    "complete",
+                    None,
+                    None,
+                    &["structure", "full"],
+                    None,
+                ),
+            );
+        }
+        let kept = runs(data, project);
+        assert_eq!(kept.len(), RUNS_KEPT);
+        assert_eq!(kept[0]["generation"], 60, "newest first");
+        assert_eq!(kept[RUNS_KEPT - 1]["generation"], 11);
+        // A damaged line is dropped; the rest stays.
+        let dir = files::private_directory(&project_directory(data, project)).unwrap();
+        let mut body = files::read_plain(&dir, RUNS, RUNS_BYTES).unwrap();
+        body.extend_from_slice(b"{not json\n");
+        files::write_plain(&dir, RUNS, &body).unwrap();
+        let home = std::env::var("HOME").unwrap();
+        let detail = format!(
+            "publication {home}/Library/x.json fails its checksum {}",
+            "é".repeat(400)
+        );
+        record_run(
+            data,
+            project,
+            run_record(
+                61,
+                Some(Duration::from_millis(1500)),
+                "failed",
+                Some("worker_failed"),
+                Some(&detail),
+                &[],
+                None,
+            ),
+        );
+        let kept = runs(data, project);
+        assert_eq!(kept.len(), RUNS_KEPT);
+        let last = &kept[0];
+        assert_eq!(
+            (last["outcome"].as_str(), last["reason"].as_str()),
+            (Some("failed"), Some("worker_failed"))
+        );
+        assert_eq!(last["duration_ms"], 1500);
+        let text = last["detail"].as_str().unwrap();
+        assert!(
+            text.starts_with("publication ~/Library/x.json") && !text.contains(&home),
+            "{text}"
+        );
+        assert_eq!(
+            text.chars().count(),
+            DETAIL_CHARS + 1,
+            "clipped, with an ellipsis"
+        );
+        assert_eq!(
+            home_redacted("a /Users/ann/b /Users/anne '/Users/ann'", "/Users/ann"),
+            "a ~/b /Users/anne '~'"
+        );
     }
 }

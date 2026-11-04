@@ -236,6 +236,12 @@ extension RuntimeClient {
         return try ArchitectureJob(try await request("project.architecture.refresh", params: .object(params), timeout: timeout)["job"])
     }
 
+    /// P0.9: how the project's map runs ended, newest first (the `runs` array).
+    /// Check `supportsArchitectureRuns()` first.
+    public func architectureRuns(projectID: String, timeout: TimeInterval = 15) async throws -> JSONValue {
+        try await request("project.architecture.runs", params: .object(["id": .string(projectID)]), timeout: timeout)["runs"]
+    }
+
     /// P0.8: stops the project's map run, or takes it out of the queue; the maps
     /// already made stay. Check `supportsArchitectureCancel()` first.
     public func cancelArchitecture(projectID: String, timeout: TimeInterval = 15) async throws -> ArchitectureJob {

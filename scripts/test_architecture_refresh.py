@@ -185,6 +185,8 @@ class ArchitectureRefreshTests(unittest.TestCase):
             time.sleep(.1)
         job = self.client.call('project.architecture.read', {'id': self.project})['job']
         self.assertEqual((job['generation'], job['state']), (failed, 'failed'))
+        record = self.client.call('project.architecture.runs', {'id': self.project})['runs'][0]
+        self.assertEqual((record['generation'], record['outcome'], record['reason'], record['tiers']), (failed, 'failed', 'timeout', []))
 
     def test_runs_that_time_out_are_rerun_with_backoff(self):
         """A repository past the deadline would otherwise be read whole at every
@@ -245,6 +247,11 @@ class ArchitectureRefreshTests(unittest.TestCase):
         self.assertTrue(self.workers(), 'a worker runs')
         reply = self.client.call('project.architecture.cancel', {'id': self.project})
         self.assertEqual((reply['job']['state'], reply['job'].get('reason')), ('idle', 'cancelled'), reply)
+        # P0.9: each run's end is recorded, newest first.
+        runs = self.client.call('project.architecture.runs', {'id': self.project})['runs']
+        self.assertEqual([(r['generation'], r['outcome']) for r in runs[:2]], [(later['generation'], 'cancelled'), (first, 'complete')])
+        self.assertEqual(runs[1]['tiers'], ['structure', 'full'])
+        self.assertGreater(runs[1]['duration_ms'], 2000, 'the capture pause')
         self.assertNotIn('progress', reply['job'])
         self.assertFalse(self.workers(), 'the worker is stopped')
         state = self.client.call('project.architecture.read', {'id': self.project})
