@@ -502,8 +502,8 @@ MCP trust-prompt spike. Done:
   a 5 s wait for the fixture's acknowledgement; hooks untouched here) failed
   once under the chain's load and passed alone twice: a second load flake,
   recorded. Logs `build/P04/`.
-- **P0.5, an analyzer's crash costs only its part** (branch
-  `p05-adapter-panics`): every adapter call in both tiers runs under
+- **P0.5, an analyzer's crash costs only its part** (`c3a0ba6`,
+  `2cbeba9`): every adapter call in both tiers runs under
   `catch_unwind` (`caught`/`guarded` in `worker.rs`), and so does each of
   the structure adapter's own steps (folder groups, language census,
   placing folders in packages, file counts); a panic leaves that part out
@@ -514,7 +514,13 @@ MCP trust-prompt spike. Done:
   The map measurements, oracle runs and determinism suite fail on an
   `adapter_failed` note unless the hook is set. Review: two majors (the
   structure adapter's own steps unguarded; the gates passing a caught
-  panic) repaired.
+  panic) repaired, confirmed PASS (real panics in `source_groups` and
+  `count_files`; 17 fixtures × 25 hook ids, all valid and deterministic;
+  publications byte-identical to `main` without a panic). Minors: a
+  Compose panic shows its Dockerfiles as standalone images; one package
+  panic drops all five package adapters. Checks (exit 0): Rust 454 + 1,
+  worker 14, determinism, map suites, runtime 72, Core 447, Debug build.
+  Logs `build/P05/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
