@@ -264,7 +264,9 @@ const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
 /// `Icon\r`, AppleDouble `._*` files, a volume root's system folders, Xcode's
 /// window state, Vim swap files (`.name.swp` … `.name.swa`), Emacs
 /// auto-saves (`#name#`), locks (`.#name`) and backups (`name~`), JetBrains'
-/// safe-write files and Kate's swap files. They are written while a user
+/// safe-write files and Kate's swap files, and the temporary file of an
+/// atomic save of any of these (Foundation's `<name>.sb-<8 hex>-<6>`, how
+/// Xcode replaces its window state). They are written while a user
 /// works, so a capture that listed them could keep failing as "changing",
 /// and the map would read differently on another Mac. A fixed list, not the
 /// user's global excludes, so maps stay a function of the repository.
@@ -277,32 +279,47 @@ pub fn is_clutter(path: &[u8]) -> bool {
         b".DocumentRevisions-V100",
         b".AppleDouble",
     ];
-    const NAMES: [&[u8]; 3] = [b".DS_Store", b"Icon\r", b"UserInterfaceState.xcuserstate"];
     let path = path.strip_suffix(b"/").unwrap_or(path);
     let mut components = path.split(|b| *b == b'/').peekable();
     while let Some(component) = components.next() {
         if FOLDERS.contains(&component) {
             return true;
         }
-        if components.peek().is_some() {
-            continue;
+        if components.peek().is_none() {
+            return clutter_name(component);
         }
-        let name = component;
-        let vim_swap = name.len() > 5
-            && name.starts_with(b".")
-            && name[name.len() - 4..name.len() - 1] == *b".sw"
-            && (b'a'..=b'p').contains(&name[name.len() - 1]);
-        return NAMES.contains(&name)
-            || name.starts_with(b"._")
-            || vim_swap
-            || (name.len() > 2 && name.starts_with(b"#") && name.ends_with(b"#"))
-            || name.starts_with(b".#")
-            || (name.len() > 1 && name.ends_with(b"~"))
-            || name.ends_with(b"___jb_tmp___")
-            || name.ends_with(b"___jb_old___")
-            || name.ends_with(b".kate-swp");
     }
     false
+}
+
+fn clutter_name(name: &[u8]) -> bool {
+    const NAMES: [&[u8]; 3] = [b".DS_Store", b"Icon\r", b"UserInterfaceState.xcuserstate"];
+    // Foundation's atomic save writes `<name>.sb-<8 hex>-<6 alphanumerics>`
+    // beside the file, then renames it over the file.
+    if let Some(base) = name.len().checked_sub(19).map(|at| name.split_at(at)) {
+        let (base, suffix) = base;
+        if !base.is_empty()
+            && suffix.starts_with(b".sb-")
+            && suffix[4..12].iter().all(u8::is_ascii_hexdigit)
+            && suffix[12] == b'-'
+            && suffix[13..].iter().all(u8::is_ascii_alphanumeric)
+        {
+            return clutter_name(base);
+        }
+    }
+    let vim_swap = name.len() > 5
+        && name.starts_with(b".")
+        && name[name.len() - 4..name.len() - 1] == *b".sw"
+        && (b'a'..=b'p').contains(&name[name.len() - 1]);
+    NAMES.contains(&name)
+        || name.starts_with(b"._")
+        || vim_swap
+        || (name.len() > 2 && name.starts_with(b"#") && name.ends_with(b"#"))
+        || name.starts_with(b".#")
+        || (name.len() > 1 && name.ends_with(b"~"))
+        || name.ends_with(b"___jb_tmp___")
+        || name.ends_with(b"___jb_old___")
+        || name.ends_with(b".kate-swp")
 }
 
 /// The longest listing record accepted: a stage record's fields and a path.
@@ -1166,6 +1183,9 @@ mod tests {
             "src/main.c___jb_tmp___",
             "src/main.c___jb_old___",
             "src/main.c.kate-swp",
+            // An atomic save's temporary file of clutter (Xcode's window state).
+            "App.xcodeproj/project.xcworkspace/xcuserdata/me.xcuserdatad/UserInterfaceState.xcuserstate.sb-f731e2ea-a1B2c3",
+            "src/.DS_Store.sb-0123abcd-ZZZZZZ",
         ] {
             assert!(is_clutter(path.as_bytes()), "{path}");
         }
@@ -1184,6 +1204,13 @@ mod tests {
             "docs/DS_Store.md",
             "Trashes/x",
             "App.xcodeproj/xcuserdata/me.xcuserdatad/xcschemes/App.xcscheme",
+            // An atomic save's temporary file of a real file (wikipedia-ios
+            // commits one), and look-alikes of the pattern.
+            "Wikipedia/Localizable.stringsdict.sb-f303f421-IScUWC",
+            "x/UserInterfaceState.xcuserstate.sb-f731e2e-a1B2c3",
+            "x/UserInterfaceState.xcuserstate.sb-f731e2eg-a1B2c3",
+            "x/UserInterfaceState.xcuserstate.sb-f731e2ea-a1B2c",
+            ".sb-f731e2ea-a1B2c3",
         ] {
             assert!(!is_clutter(path.as_bytes()), "{path}");
         }

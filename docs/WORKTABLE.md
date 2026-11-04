@@ -550,7 +550,12 @@ MCP trust-prompt spike. Done:
   JetBrains and Kate swap and backup files) is never listed, tracked or
   not, and neither the map's watcher nor the task workspace watcher counts
   it. `structure` version 7 (one re-map per project); the input
-  fingerprint names the rule.
+  fingerprint names the rule. Review: one major (Xcode replaces its window
+  state through Foundation's atomic-save temporary,
+  `UserInterfaceState.xcuserstate.sb-<hex>-<6>`, which still started runs
+  and journaled edits: 3 s of saves took a map from generation 1 to 7):
+  such a temporary of a clutter name is clutter too; new suite cases for a
+  capture with clutter written mid-read and the task watcher.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

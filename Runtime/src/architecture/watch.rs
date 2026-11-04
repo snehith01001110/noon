@@ -650,6 +650,7 @@ mod tests {
             "src/.main.py.swp",
             "src/#main.py#",
             "src/main.py~",
+            "src/UserInterfaceState.xcuserstate.sb-f731e2ea-a1B2c3",
         ] {
             std::fs::write(root.join(path), "x").unwrap();
             hint(&watch, &places, &root.join(path));

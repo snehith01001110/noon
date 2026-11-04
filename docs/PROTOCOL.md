@@ -1210,7 +1210,10 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
   `.fseventsd`, `.TemporaryItems`, `.DocumentRevisions-V100` or
   `.AppleDouble`, Xcode's `UserInterfaceState.xcuserstate`, Vim swap files
   (`.name.swa` to `.name.swp`), Emacs `#name#`, `.#name` and `name~`,
-  JetBrains' `*___jb_tmp___` and `*___jb_old___`, and Kate's `*.kate-swp`.
+  JetBrains' `*___jb_tmp___` and `*___jb_old___`, and Kate's `*.kate-swp`,
+  and the temporary file of an atomic save of any of these (Foundation's
+  `<name>.sb-<8 hex>-<6 alphanumerics>`, which Xcode renames over its window
+  state).
   So Finder or an editor writing them during a capture can't make it fail
   as changing, and the map doesn't depend on them. A fixed list rather than
   the user's global excludes, so maps stay a function of the repository.

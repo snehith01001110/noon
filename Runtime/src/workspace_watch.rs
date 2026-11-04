@@ -912,6 +912,31 @@ mod tests {
     }
 
     #[test]
+    fn os_and_editor_clutter_is_never_an_edit() {
+        // P0.7: Finder's and editors' files move no agent and show no one Working.
+        let (_dir, root) = repository();
+        let clutter = [
+            ".DS_Store",
+            ".README.md.swp",
+            "README.md~",
+            "._README.md",
+            "UserInterfaceState.xcuserstate.sb-f731e2ea-a1B2c3",
+        ];
+        for name in clutter {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let mut watcher = Watcher::detached(&root, &root.join(".git"));
+        let shared = Arc::clone(&watcher.shared);
+        observe(&shared, &root, event(write(), &root, &clutter));
+        std::thread::sleep(Duration::from_millis(600));
+        let quiet: Vec<Metadata> = collect(&mut watcher, 1, |_| false);
+        assert!(edits(&quiet).is_empty(), "{quiet:?}");
+        observe(&shared, &root, event(write(), &root, &["README.md"]));
+        let real = collect(&mut watcher, 5, |e| !edits(e).is_empty());
+        assert_eq!(edits(&real), ["README.md"]);
+    }
+
+    #[test]
     fn the_vocabulary_is_closed() {
         assert!(valid("edit", "write") && !valid("edit", "read"));
         assert!(valid("observer_state", "available") && valid("observer_state", "unavailable"));

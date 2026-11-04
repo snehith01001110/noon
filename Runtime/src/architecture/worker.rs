@@ -1621,6 +1621,42 @@ mod tests {
     }
 
     #[test]
+    fn clutter_written_during_capture_is_not_a_change() {
+        // P0.7: Finder rewriting a committed `.DS_Store`, and editors' swap and
+        // backup files appearing, during a capture leave it intact and unlisted.
+        let (_temp, root) = fixture();
+        fs::write(root.join(".DS_Store"), "finder\n").unwrap();
+        git(&root, &["add", ".DS_Store"]);
+        git(&root, &["commit", "-qm", "finder"]);
+        let at = root.clone();
+        let inventory = capture_with(&root, DEFAULT_LIMITS, &mut || {
+            fs::write(at.join(".DS_Store"), "finder again\n").unwrap();
+            for name in [".README.md.swp", "README.md~", "Icon\r", "._README.md"] {
+                fs::write(at.join(name), "clutter\n").unwrap();
+            }
+        })
+        .expect("clutter is not a change");
+        let listed = paths(&inventory);
+        for name in [
+            ".DS_Store",
+            ".README.md.swp",
+            "README.md~",
+            "Icon\r",
+            "._README.md",
+        ] {
+            assert!(!listed.contains(name), "{name} listed");
+        }
+        // A real edit still is a change.
+        let file = root.join("README.md");
+        assert!(
+            capture_with(&root, DEFAULT_LIMITS, &mut || fs::write(&file, "edited\n")
+                .unwrap())
+            .err()
+            .is_some_and(|e| e.downcast_ref::<inventory::Changing>().is_some())
+        );
+    }
+
+    #[test]
     fn a_parent_replaced_by_a_symlink_is_a_stable_exclusion() {
         let (temp, root) = fixture();
         fs::create_dir_all(root.join("docs")).unwrap();
