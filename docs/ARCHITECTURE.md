@@ -408,8 +408,12 @@ same content dumps the same whatever the order of writes.
     per-owner counts.
   - It reads again after each finished code graph build (activity's
     `codegraph`). A build in progress keeps the last set.
-  - A base that moves under the pages starts the read over, three times
-    at most.
+  - A base that moves under the pages (`invalid_cursor`) starts the read
+    over, three times at most.
+  - Any other failure (busy, a timeout, a reconnect), and running out of
+    restarts, reads again after a backoff of 2, 6, 18 and 54 s, then each
+    minute, under the same status. Coming back to the whole map after a
+    failure reads at once.
   - With no code graph, the publication's folder counts are used.
 
 The **indexer child** (`atlas-runtime index --data-dir D`, LM2) writes it:

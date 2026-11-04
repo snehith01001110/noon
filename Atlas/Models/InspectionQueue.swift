@@ -200,7 +200,9 @@ struct InspectionReply: Sendable {
 
     static func prepare(_ key: InspectionKey, _ json: JSONValue) async throws -> InspectionReply {
         try await Task.detached(priority: .userInitiated) {
-            let cost = try JSONEncoder().encode(json).count * 3
+            // A whole-map page (up to 6 MiB) is charged to no cache: not encoded to size it.
+            let cost: Int
+            if case .wholeMapFiles = key { cost = 0 } else { cost = try JSONEncoder().encode(json).count * 3 }
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
             var fileList: Result<FileListing, any Error>?, file: Result<FileContent, any Error>?
             var highlights: [Int: LineHighlight]?

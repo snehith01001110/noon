@@ -93,9 +93,13 @@ class WholeMapProtocolTests(unittest.TestCase):
         revision = page['revision']
         self.mapped()
         self.assertEqual(self.pages()[0]['revision'], revision)
-        # A stale revision is refused.
-        with self.assertRaises(Exception):
-            self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'] - 1, 'from': web_owner, 'to': api_owner})
+        # A stale revision or cursor is refused with `invalid_cursor` (LM8a review), as is a malformed one.
+        refused = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'] - 1,
+                                                         'from': web_owner, 'to': api_owner}, error='full')
+        self.assertEqual(refused['code'], 'invalid_cursor', refused)
+        for cursor in (f"{page['revision'] - 1}:0", 'nonsense', f"{page['revision']}:x"):
+            refused = self.client.call('project.map.files', {'id': self.project, 'cursor': cursor}, error='full')
+            self.assertEqual(refused['code'], 'invalid_cursor', (cursor, refused))
 
     def test_edges_of_a_large_dense_owner_come_quickly(self):
         """LM6 re-review: one owner of thousands of files, each importing three."""

@@ -11,7 +11,8 @@
 //!   highest count first, by index. Unresolved imports aren't here.
 
 use super::store::Store;
-use anyhow::{bail, Context, Result};
+use crate::architecture::store::MethodError;
+use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
@@ -49,11 +50,15 @@ fn intern(list: &mut Vec<String>, index: &mut HashMap<String, usize>, value: Str
     list.len() - 1
 }
 
+/// A cursor is `revision:index`; anything else is `invalid_cursor` (LM8a review).
 fn parse_cursor(cursor: &str) -> Result<(i64, usize)> {
-    let (revision, index) = cursor
+    let parsed = cursor
         .split_once(':')
-        .context("a code graph cursor is revision:index")?;
-    Ok((revision.parse()?, index.parse()?))
+        .and_then(|(revision, index)| Some((revision.parse().ok()?, index.parse().ok()?)));
+    parsed.ok_or_else(|| {
+        anyhow::Error::new(MethodError::InvalidCursor)
+            .context("a code graph cursor is revision:index")
+    })
 }
 
 /// One page of the base's files, from `cursor` (or the first).
@@ -84,7 +89,10 @@ pub(super) fn files_within(
         Some(cursor) => {
             let (at, index) = parse_cursor(cursor)?;
             if at != revision {
-                bail!("the code graph changed since this cursor (revision {at}, now {revision}); start again");
+                // `invalid_cursor`: the reader starts again (LM8a review).
+                return Err(anyhow::Error::new(MethodError::InvalidCursor).context(format!(
+                    "the code graph changed since this cursor (revision {at}, now {revision}); start again"
+                )));
             }
             index
         }
@@ -221,7 +229,11 @@ pub fn edges(
     let snapshot = store.conn.unchecked_transaction()?;
     let now = store.revision()?;
     if now != revision {
-        bail!("the code graph changed (revision {revision}, now {now}); read its files again");
+        return Err(
+            anyhow::Error::new(MethodError::InvalidCursor).context(format!(
+                "the code graph changed (revision {revision}, now {now}); read its files again"
+            )),
+        );
     }
     let limit = limit.clamp(1, MAX_EDGES);
     let (sources, _) = owned(&store.conn, from)?;

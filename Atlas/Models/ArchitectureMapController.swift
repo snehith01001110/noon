@@ -33,6 +33,8 @@ struct WholeMapFilesListing: Equatable {
     /// Reads started over because the base moved under their pages.
     var restarts = 0
     var failure: String?
+    /// Failed reads in a row since the last set or status (the retry's backoff).
+    var failures = 0
 }
 
 /// One outline row: an entity (with its children and connections), or a connection.
@@ -103,6 +105,10 @@ final class ArchitectureMapController: ObservableObject {
     @Published private(set) var wholeMapAvailable = false
     private(set) var codeGraph: [String: CodeGraphStatus]?
     var onWholeFilesWant: (() -> Void)?
+    /// LM8a review: how long after the n-th failed read in a row it is made again
+    /// (2, 6, 18, 54 s, then each minute); the tests shorten it.
+    var wholeRetryDelay: (Int) -> Duration = { n in .seconds(min(60, 2 * [1, 3, 9, 27, 81][min(n, 5) - 1])) }
+    private var wholeRetries: [String: Task<Void, Never>] = [:]
     private var publicationIDs: [String: String] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
     private var tokens: [String: Int] = [:]
@@ -179,6 +185,7 @@ final class ArchitectureMapController: ObservableObject {
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
             fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil
+            wholeRetries[id]?.cancel(); wholeRetries[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
@@ -485,9 +492,10 @@ final class ArchitectureMapController: ObservableObject {
         var listing = wholeFiles[projectID] ?? WholeMapFilesListing()
         defer { store(listing, projectID) }
         guard wholeMapAvailable, projections[projectID] != nil, navigation[projectID]?.level == .whole else {
-            // Not shown: a read in progress stops, and is made again on coming back;
-            // the last complete set is kept.
-            if listing.requested != nil {
+            // Not shown: a read in progress stops, and a read that stopped or failed
+            // is made again on coming back; the last complete set is kept.
+            wholeRetries[projectID]?.cancel(); wholeRetries[projectID] = nil
+            if listing.requested != nil || listing.failure != nil {
                 listing.requested = nil; listing.reading = nil; listing.readFor = nil; listing.read = false
             }
             return
@@ -497,6 +505,7 @@ final class ArchitectureMapController: ObservableObject {
         if let status {
             // Once per status; a build in progress (or queued, or paused) keeps the set.
             guard status != listing.readFor || !listing.read, status.finished || status.state == "failed" else { return }
+            if status != listing.readFor { listing.failures = 0 }
             listing.failure = nil; listing.restarts = 0
         } else {
             // No status (an older page, or the activity feed failing): read once, and
@@ -509,6 +518,7 @@ final class ArchitectureMapController: ObservableObject {
     }
 
     private func start(_ listing: inout WholeMapFilesListing, _ projectID: String) {
+        wholeRetries[projectID]?.cancel(); wholeRetries[projectID] = nil
         listing.attempt += 1
         listing.reading = nil
         listing.requested = WholeMapFilesRequest(projectID: projectID, cursor: nil, attempt: listing.attempt)
@@ -555,7 +565,7 @@ final class ArchitectureMapController: ObservableObject {
         }
         if reading.complete {
             resize = listing.shown != reading
-            listing.shown = reading; listing.reading = nil; listing.restarts = 0
+            listing.shown = reading; listing.reading = nil; listing.restarts = 0; listing.failures = 0; listing.failure = nil
         } else if let cursor = reading.nextCursor {
             listing.requested = WholeMapFilesRequest(projectID: request.projectID, cursor: cursor, attempt: request.attempt)
         }
@@ -570,17 +580,36 @@ final class ArchitectureMapController: ObservableObject {
         listing.requested = nil
         listing.reading = nil
         // A cursor the base moved past: start over (a few times a status at most).
-        if code == "invalid_cursor" || code == "stale_publication" { restart(&listing, request.projectID); return }
-        listing.failure = detail
+        if code == "invalid_cursor" { restart(&listing, request.projectID); return }
+        // Anything else (the runtime busy, a timeout, a reconnect): read again later.
+        retryLater(&listing, request.projectID, detail)
     }
 
     private func restart(_ listing: inout WholeMapFilesListing, _ projectID: String) {
         guard listing.restarts < 3 else {
-            listing.failure = "The project’s files kept changing while they were read."
+            retryLater(&listing, projectID, "The project’s files kept changing while they were read.")
             return
         }
         listing.restarts += 1
         start(&listing, projectID)
+    }
+
+    /// LM8a review: a failed read is made again after a backoff, under the same
+    /// status (a quiet repository may not build again for a long time).
+    private func retryLater(_ listing: inout WholeMapFilesListing, _ projectID: String, _ detail: String) {
+        listing.failure = detail
+        listing.failures += 1
+        let delay = wholeRetryDelay(listing.failures)
+        wholeRetries[projectID]?.cancel()
+        wholeRetries[projectID] = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.wholeRetries[projectID] = nil
+            guard var listing = self.wholeFiles[projectID], listing.failure != nil, listing.requested == nil else { return }
+            listing.read = false
+            self.wholeFiles[projectID] = listing
+            self.updateWholeFiles(projectID)
+        }
     }
 
     /// What a world point falls on among file cards.

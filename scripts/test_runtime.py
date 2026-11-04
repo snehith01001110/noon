@@ -118,7 +118,8 @@ class Client:
         assert response['id'] == str(self.counter), response
         if error:
             assert 'error' in response, response
-            return response['error']['message']
+            # `error='full'`: the code too.
+            return response['error'] if error == 'full' else response['error']['message']
         assert 'error' not in response, response
         return response['result']
     def diagnostic_text(self):

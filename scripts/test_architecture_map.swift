@@ -384,6 +384,8 @@ struct ArchitectureMapFixtures {
         let id = "p-atlas"
         var wants = 0
         map.onWholeFilesWant = { wants += 1 }
+        // Retries after a failure wait an hour here, except where they are checked.
+        map.wholeRetryDelay = { _ in .seconds(3600) }
         map.setLevel(projectID: id, .standard)
         await map.settle()
         map.setWholeMapAvailable(true)
@@ -452,6 +454,32 @@ struct ArchitectureMapFixtures {
         try check(map.wholeFileRequests.isEmpty && map.wholeFiles[id]?.failure != nil && map.wholeFiles[id]?.shown != nil,
                   "after three restarts the read fails and the last set stays")
 
+        // Any other failure (the runtime busy, a timeout) is read again after a backoff,
+        // under the same status; coming back to the whole map reads again at once.
+        var delays: [Int] = []
+        map.wholeRetryDelay = { n in delays.append(n); return .milliseconds(30) }
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 40)])
+        let busy = try unwrap(map.wholeFileRequests.first, "a read for generation 40")
+        map.failWholeFiles(code: "busy", detail: "busy", for: busy)
+        try check(map.wholeFileRequests.isEmpty && map.wholeFiles[id]?.failure == "busy", "a busy runtime: no read at once")
+        try await until("the read is made again after the backoff") { !map.wholeFileRequests.isEmpty }
+        let retried = map.wholeFileRequests[0]
+        try check(retried.attempt > busy.attempt && retried.cursor == nil, "a new read from the first page")
+        map.failWholeFiles(code: "local_timeout", detail: "timed out", for: retried)
+        try await until("the second retry") { !map.wholeFileRequests.isEmpty }
+        try check(delays == [1, 2], "the backoff grows with each failure in a row: \(delays)")
+        map.wholeRetryDelay = { _ in .seconds(3600) }
+        let thirdRetry = map.wholeFileRequests[0]
+        map.failWholeFiles(code: "busy", detail: "busy", for: thirdRetry)
+        map.setLevel(projectID: id, .standard)
+        await map.settle()
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        let returned = try unwrap(map.wholeFileRequests.first, "coming back after a failure reads at once")
+        map.applyWholeFiles(try wholePage(total: 5, first: 0, owners: [entities[0]], runs: [(0, 3)], next: "5:3"), for: returned)
+        map.applyWholeFiles(try wholePage(total: 5, first: 3, owners: [entities[0], entities[1]], runs: [(0, 1), (1, 1)], next: nil),
+                            for: WholeMapFilesRequest(projectID: id, cursor: "5:3", attempt: returned.attempt))
+        try check(map.wholeFiles[id]?.failure == nil && map.wholeFiles[id]?.failures == 0, "a set read clears the failures")
         // Statuses missing for a while (the activity feed failing) read nothing again.
         let failedStatus = map.codeGraph
         map.adoptCodeGraph(nil)
@@ -498,6 +526,14 @@ struct ArchitectureMapFixtures {
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.wholeFiles[id] == nil, "a removed project's files go")
         print("PASS LM8a whole-map files: read page by page while shown, sized by them, again after a finished build, kept while building, restarted when the base moves, dropped with the project")
+    }
+
+    @MainActor static func until(_ message: String, _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while !condition() {
+            if ContinuousClock.now > deadline { throw FixtureFailure(description: message) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
     }
 
     @MainActor static func requireScene(_ map: ArchitectureMapController, _ project: String) throws -> ArchitectureLaidOutScene {
