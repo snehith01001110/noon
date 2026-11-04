@@ -127,3 +127,16 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
         }
     }
 }
+
+@Test func thePackingRefusesScenesThatAreNotWhole() throws {
+    // A focus scene has ports and edges; the packing throws rather than draw it.
+    let projection = ArchitectureProjection(try publication("fastapi-default.full"))
+    let overview = projection.scene(ArchitectureSceneRequest())
+    for card in overview.cards {
+        let focus = projection.scene(ArchitectureSceneRequest(focus: card.entityID))
+        if !focus.input.edges.isEmpty || focus.input.nodes.contains(where: { $0.kind == .port }) {
+            #expect(throws: (any Error).self) { try WholeSceneLayout.layout(focus.input) }
+            return
+        }
+    }
+}

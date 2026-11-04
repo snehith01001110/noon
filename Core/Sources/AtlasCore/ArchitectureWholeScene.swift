@@ -30,6 +30,61 @@ public struct ArchitectureFrame: Equatable, Sendable {
 }
 
 extension ArchitectureProjection {
+    /// An entity's first owned path, as text, split into its folders.
+    func pathComponents(_ id: String) -> [Substring]? {
+        guard let first = entities[id]?.ownedPaths.first,
+              let raw = try? ArchitectureText.decodePath(first, allowRoot: true) else { return nil }
+        let text = String(decoding: raw, as: UTF8.self)
+        return text.isEmpty ? nil : text.split(separator: "/")
+    }
+
+    /// LM7a review: titles for `ids` that are all different. A name shared by
+    /// several gets, after " · ", what tells their paths apart: the folders
+    /// left once those they share at both ends are dropped (Android source sets
+    /// `src/prod/kotlin/…` and `src/demo/kotlin/…` read "prod" and "demo"), or
+    /// the whole path when that leaves nothing; without paths, the overview's
+    /// qualifier (`disambiguate`). Anything still alike is numbered in ID order.
+    func wholeTitles(_ ids: [String], scope: Scope) -> [String: String] {
+        var byName: [String: [String]] = [:]
+        for id in ids { byName[entities[id]?.name ?? id, default: []].append(id) }
+        var titles: [String: String] = [:]
+        for (name, same) in byName {
+            guard same.count > 1 else {
+                titles[same[0]] = name
+                continue
+            }
+            let paths = same.map(pathComponents)
+            if paths.allSatisfy({ $0 != nil }) {
+                let lists = paths.map { $0! }
+                var prefix = 0, suffix = 0
+                let shortest = lists.map(\.count).min() ?? 0
+                while prefix < shortest, Set(lists.map { $0[prefix] }).count == 1 { prefix += 1 }
+                while suffix < shortest - prefix, Set(lists.map { $0[$0.count - 1 - suffix] }).count == 1 { suffix += 1 }
+                let middles = lists.map { $0[prefix..<($0.count - suffix)].joined(separator: "/") }
+                let distinct = !middles.contains("") && Set(middles).count == middles.count
+                for (k, id) in same.enumerated() {
+                    titles[id] = "\(name) · \(distinct ? middles[k] : lists[k].joined(separator: "/"))"
+                }
+            } else {
+                let cards = same.compactMap { id -> ArchitectureCard? in
+                    guard let e = entities[id] else { return nil }
+                    return ArchitectureCard(nodeID: Self.nodeID(id), entityID: id, kind: e.kind, title: e.name, basis: "",
+                                            previews: [], hidden: [], markers: [], sizeBin: .s)
+                }
+                for card in disambiguate(cards, scope: scope) { titles[card.entityID] = card.title }
+            }
+        }
+        // The last resort: a number, in ID order, for any title still shared.
+        var holders: [String: [String]] = [:]
+        for id in ids { holders[titles[id] ?? id, default: []].append(id) }
+        for (title, same) in holders where same.count > 1 {
+            for (k, id) in same.sorted(by: SceneOrder.precedes).enumerated() where k > 0 {
+                titles[id] = "\(title) (\(k + 1))"
+            }
+        }
+        return titles
+    }
+
     /// Frames a group shows before the rest fold into one `more` frame.
     static let maxFramesPerGroup = 16
     /// Layout nodes a whole scene uses at most, under the validator's 2,000.
@@ -115,16 +170,8 @@ extension ArchitectureProjection {
             omitted = groups.filter { !kept.contains($0) }
         }
 
-        // Titles told apart as the overview's cards are (`disambiguate`), across
-        // groups and within each group.
-        func titles(_ ids: [String]) -> [String: String] {
-            let cards = ids.compactMap { id -> ArchitectureCard? in
-                guard let e = entities[id] else { return nil }
-                return ArchitectureCard(nodeID: Self.nodeID(id), entityID: id, kind: e.kind, title: e.name, basis: "",
-                                        previews: [], hidden: [], markers: [], sizeBin: .s)
-            }
-            return Dictionary(uniqueKeysWithValues: disambiguate(cards, scope: scope).map { ($0.entityID, $0.title) })
-        }
+        // Titles told apart across groups, and within each group (LM7a review).
+        func titles(_ ids: [String]) -> [String: String] { wholeTitles(ids, scope: scope) }
         let groupTitles = titles(shown)
 
         var frames: [ArchitectureFrame] = []

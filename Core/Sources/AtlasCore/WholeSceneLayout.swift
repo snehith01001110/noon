@@ -51,6 +51,16 @@ public struct WholeSceneLayout: SceneLayoutEngine {
     public static func layout(_ input: SceneLayoutInput) throws -> SceneGeometry {
         let scene = try SceneValidator.validate(input)
         let nodes = scene.input.nodes
+        // Whole scenes only: root groups of cards, or root cards; no ports or edges.
+        guard scene.input.edges.isEmpty else {
+            throw SceneLayoutError.invalidValue(path: "edges", value: "the whole map's packing draws no edges")
+        }
+        for (index, node) in nodes.enumerated() {
+            let nested = scene.parent[index] >= 0
+            guard node.ports.isEmpty, node.kind != .port, !(nested && node.kind == .group) else {
+                throw SceneLayoutError.invalidHierarchy(id: SceneLayoutError.clip(node.id), reason: "the whole map packs root groups of cards")
+            }
+        }
         let roots = nodes.indices.filter { scene.parent[$0] < 0 }
         // Each root's size: a card its bin, a group its packed children plus padding.
         var inner: [Int: (origins: [GraphPoint], width: Double, height: Double)] = [:]
