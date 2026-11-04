@@ -31,6 +31,17 @@ committed; an ad-hoc default identity is not suitable for public distribution.
 
 ## Build and inspect
 
+`scripts/release/` runs every step below (P0.11), each with `--rc <n>
+--source <checkout at the candidate commit>` and its report in the main
+checkout's `build/RC<n>/`: `candidate.sh` builds (`build.sh`), inspects
+(`inspect.sh`: `inspect.txt`), packages (`package.sh`: the signed ZIP and
+`package.txt`), opens older runtimes' data (`upgrade.sh` with
+`build/RC<n>/old-runtimes/`: `upgrade-probe.log`) and runs the embedded
+checks (`embedded-checks.sh`: `embedded.txt`); `verify-run.sh` runs the
+full regression on the source and `notarize.sh` (on the user's "go") the
+section below. `--out` and `--app` point a step elsewhere, for example
+`inspect.sh` at an existing app. What each checks, by hand:
+
 Set `ATLAS_SIGNING_IDENTITY` to the available Developer ID Application identity
 and `ATLAS_DEVELOPER_TEAM` to its team. Build into a separate directory:
 

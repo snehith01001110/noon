@@ -629,6 +629,17 @@ MCP trust-prompt spike. Done:
   limits (`workspace_watch.rs:880`, `login_env.rs:331`,
   `graph_index.rs:941/966`) and may flake on a 3-core runner.
   Logs `build/P10/`.
+- **P0.11, release scripts tracked** (branch `p11-release-scripts`):
+  RC10/RC11's untracked `build/RC*/` scripts are `scripts/release/`
+  (`build`, `inspect`, `package`, `upgrade`, `embedded-checks`,
+  `candidate`, `notarize`, `verify-run`, `upgrade_probe.py`; `--rc N
+  --source DIR [--out DIR] [--app PATH]`, logs in the main checkout's
+  `build/RC<N>/`, the version from the built app, identity and notary
+  profile from `ATLAS_SIGNING_IDENTITY`, `ATLAS_DEVELOPER_TEAM`,
+  `ATLAS_NOTARY_PROFILE`). Checked without building a release:
+  `inspect.sh` on a copy of RC11's app and RC11's source reproduces RC11's
+  `inspect.txt` byte for byte; `package.sh` reproduces `package.txt` but
+  for the new ZIP's date and checksum.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process
@@ -1125,7 +1136,7 @@ PASS).
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
-`build/RC10/candidate.sh` with `ATLAS_SOURCE` set to a temporary worktree at the candidate commit (`git worktree add ~/Developer/atlas-rc <commit>`, removed afterwards; add RC10's runtime to the upgrade probe),
+`scripts/release/candidate.sh --rc <n> --source ~/Developer/atlas-rc` (P0.11), the source a temporary worktree at the candidate commit (`git worktree add ~/Developer/atlas-rc <commit>`, removed afterwards; copy the previous candidate's `old-runtimes/` into `build/RC<n>/` and add the last release's runtime),
 regression, notarize, `scripts/make-appcast.sh` (its appcast holds one
 item, the new one), then a new GitHub release with `Noon.zip` and
 `appcast.xml` as its only assets, and the site's version and checksum
@@ -1168,8 +1179,8 @@ RC7, and **RC9** (`eb2b11a`, Noon, notarized) supersedes RC8.
 Independent work while waiting: the follow-ups (LF3, merging LFS changes;
 ED1's editing follow-ups; the final review's minors). (IS4, publishing iso-code to crates.io, is optional
 and the user's to run.) A fix after RC9's commit means a new candidate and
-a rerun of its checks (`build/RC9/candidate.sh`, then
-`notarize.sh`).
+a rerun of its checks (`scripts/release/candidate.sh`, then
+`scripts/release/notarize.sh`).
 
 ## Performance pass (the user's goal, October 20: 10 agents smooth, before release)
 
