@@ -175,10 +175,10 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.assertEqual(self.publications(), [])
         self.client = runtime.Client(self.directory)
 
-    def test_a_repository_over_the_file_limit_fails_with_its_own_reason(self):
+    def test_a_repository_over_the_file_limit_maps_the_files_that_rank_first(self):
         """SM17: realistic path lengths fit the listing up to the automatic 250,000-file
-        limit; past it the run fails as `too_many_files`, not as an unexplained
-        worker failure, and publishes nothing new."""
+        limit. P0.12: past it the map holds 250,000 files (build files and source code
+        first) and its coverage says how many it left off."""
         crowd = self.repo / 'services/payments/src/main/java/com/example/payments/generated'
 
         def add(folders):
@@ -197,12 +197,15 @@ class ArchitectureWorkerTests(unittest.TestCase):
         # Tracked, they are also listed again by the runtime's check after the run.
         self.git('add', '-A')
         self.assertEqual(run()['state'], 'idle', 'tracked: a large repository under the file limit is mapped')
-        published = self.publications()
-        limit = self.client.call('project.architecture.settings', {'id': self.project})['limits']['everything']['max_files']
+        limits = self.client.call('project.architecture.settings', {'id': self.project})['limits']['everything']
+        limit = limits['max_files']
+        self.assertEqual(limits['max_listed'], 16 * limit)
         add(range(40, limit // 1000 + 1))
         job = run()
-        self.assertEqual((job['state'], job.get('reason')), ('failed', 'too_many_files'))
-        self.assertEqual(self.publications(), published)
+        self.assertEqual((job['state'], job.get('reason')), ('idle', None), job)
+        full = self.read_publication(f"{job['generation']}.full.json")
+        notes = [n['message'] for c in full['coverage'] for n in c['notes'] if n['code'] == 'analysis_budget' and c['adapter'] == 'structure']
+        self.assertTrue(any(n.endswith(f"files aren't on the map: it holds {limit:,} files, build files and source code first.") for n in notes), notes)
 
     def test_a_crafted_index_naming_paths_outside_the_root_is_refused(self):
         outside = self.root / 'outside-secret.txt'

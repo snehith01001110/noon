@@ -444,6 +444,8 @@ pub fn settings_reply(_data: &Path, _project_id: &str) -> Value {
     let limits = |l: super::inventory::Limits| {
         json!({
             "max_files": l.max_files,
+            // P0.12: past `max_files` a map keeps the files that rank first.
+            "max_listed": l.max_files * super::inventory::LISTED_FACTOR,
             "max_kept_file_bytes": l.max_kept_file_bytes,
             "max_kept_bytes": l.max_kept_bytes,
         })

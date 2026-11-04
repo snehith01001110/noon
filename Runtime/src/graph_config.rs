@@ -257,12 +257,126 @@ pub struct Group {
 /// not claims of runtime package membership or architectural responsibilities.
 pub type Grouping = (BTreeMap<String, Group>, BTreeMap<Vec<u8>, String>);
 
+/// Folders that hold source files in a subfolder, and their bytes, one
+/// discovery may count.
+pub const MAX_SOURCE_FOLDERS: usize = 16_384;
+pub const MAX_SOURCE_FOLDER_BYTES: usize = 8 * 1024 * 1024;
+
+/// How `discover_with` treats inputs past its limits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Depth {
+    /// Fail past 16 MiB of paths, a path 128 deep or the source-folder budget
+    /// (the legacy graph).
+    Strict,
+    /// P0.12, the map: no path or depth limit; with `Some(d)`, only folders at
+    /// most `d + 1` deep form boundaries and only those at most `d` deep are
+    /// counted, so deeper files fall to an enclosing group.
+    Within(Option<usize>),
+}
+
 pub fn discover(
     project: &str,
     paths: &[Vec<u8>],
     config: &Configuration,
     deadline: Instant,
 ) -> Result<Grouping> {
+    discover_with(project, paths, config, deadline, Depth::Strict)
+}
+
+/// A file discovery counts toward folder hierarchy (by extension).
+fn is_grouping_source(path: &[u8]) -> bool {
+    path.rsplit(|b| *b == b'.').next().is_some_and(|e| {
+        matches!(
+            e,
+            b"swift"
+                | b"js"
+                | b"ts"
+                | b"jsx"
+                | b"tsx"
+                | b"rs"
+                | b"py"
+                | b"go"
+                | b"java"
+                | b"kt"
+                | b"cs"
+                | b"c"
+                | b"cpp"
+                | b"rb"
+                | b"php"
+                | b"sql"
+                | b"mjs"
+                | b"cjs"
+        )
+    })
+}
+
+/// P0.12: the deepest `d` for `Depth::Within(Some(d))` whose counted source
+/// folders fit the budget, or None when every folder fits. Depends only on the
+/// set of paths, not their order.
+pub fn folder_depth_cap(paths: &[Vec<u8>]) -> Option<usize> {
+    let mut sources: Vec<&[u8]> = paths
+        .iter()
+        .map(Vec::as_slice)
+        .filter(|path| is_grouping_source(path))
+        .collect();
+    sources.sort_unstable();
+    sources.dedup();
+    // Folders at depth i (`parts[..i]`, the root at 0) counted for a path: every
+    // proper ancestor of its folder. Sorted, the paths under one folder are
+    // contiguous, so a folder is new when it differs from the last one counted
+    // at its depth.
+    let (mut counts, mut bytes): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
+    let mut last: Vec<&[u8]> = Vec::new();
+    for path in sources {
+        let slashes: Vec<usize> = path
+            .iter()
+            .enumerate()
+            .filter_map(|(i, b)| (*b == b'/').then_some(i))
+            .collect();
+        for i in 0..slashes.len() {
+            let key = if i == 0 {
+                &path[..0]
+            } else {
+                &path[..slashes[i - 1]]
+            };
+            if counts.len() <= i {
+                counts.push(1);
+                bytes.push(key.len());
+                last.push(key);
+            } else if last[i] != key {
+                counts[i] += 1;
+                bytes[i] += key.len();
+                last[i] = key;
+            }
+        }
+    }
+    let (mut folders, mut folder_bytes) = (0usize, 0usize);
+    for (depth, (count, size)) in counts.iter().zip(&bytes).enumerate() {
+        folders += count;
+        folder_bytes += size;
+        if folders > MAX_SOURCE_FOLDERS || folder_bytes > MAX_SOURCE_FOLDER_BYTES {
+            // The root alone always fits, so depth is at least 1 here.
+            return Some(depth - 1);
+        }
+    }
+    None
+}
+
+pub fn discover_with(
+    project: &str,
+    paths: &[Vec<u8>],
+    config: &Configuration,
+    deadline: Instant,
+    depth: Depth,
+) -> Result<Grouping> {
+    let strict = depth == Depth::Strict;
+    let cap = match depth {
+        Depth::Within(cap) => cap,
+        Depth::Strict => None,
+    };
+    // Under a cap, a folder deeper than `cap + 1` forms no boundary.
+    let within =
+        |key: &[u8]| cap.is_none_or(|cap| key.iter().filter(|b| **b == b'/').count() <= cap);
     let mut children = BTreeMap::<Vec<u8>, BTreeMap<Vec<u8>, usize>>::new();
     let mut source_count = BTreeMap::<Vec<u8>, usize>::new();
     let mut boundaries = BTreeSet::new();
@@ -276,39 +390,17 @@ pub fn discover(
             bail!("Graph grouping timed out; refresh to try again");
         }
         path_bytes = path_bytes.saturating_add(path.len());
-        if path_bytes > 16 * 1024 * 1024 {
+        if strict && path_bytes > 16 * 1024 * 1024 {
             bail!("Graph limit reached: grouping paths exceed 16 MiB");
         }
         let parts: Vec<_> = path.split(|b| *b == b'/').collect();
-        if parts.len() > 128 {
+        if strict && parts.len() > 128 {
             bail!("Graph limit reached: grouping path depth exceeds 128");
         }
-        let source = path.rsplit(|b| *b == b'.').next().is_some_and(|e| {
-            matches!(
-                e,
-                b"swift"
-                    | b"js"
-                    | b"ts"
-                    | b"jsx"
-                    | b"tsx"
-                    | b"rs"
-                    | b"py"
-                    | b"go"
-                    | b"java"
-                    | b"kt"
-                    | b"cs"
-                    | b"c"
-                    | b"cpp"
-                    | b"rb"
-                    | b"php"
-                    | b"sql"
-                    | b"mjs"
-                    | b"cjs"
-            )
-        });
+        let source = is_grouping_source(path);
         if let Some(stem) = parts.last().and_then(|name| name.strip_suffix(b".py")) {
             let parent = parts[..parts.len() - 1].join(&b'/');
-            if !parent.is_empty() {
+            if !parent.is_empty() && within(&parent) {
                 if stem == b"__init__" {
                     python_packages.insert(parent.clone());
                     boundaries.insert(parent.clone());
@@ -330,7 +422,7 @@ pub fn discover(
                     b"migrations" if path.ends_with(b".sql") => Some(i + 2),
                     _ => None,
                 };
-                if let Some(end) = end {
+                if let Some(end) = end.filter(|end| cap.is_none_or(|cap| *end <= cap + 1)) {
                     let boundary = parts[..end].join(&b'/');
                     boundaries.insert(boundary.clone());
                     boundary_origins.insert(boundary, "supabase_layout");
@@ -338,7 +430,7 @@ pub fn discover(
             }
         }
         if source {
-            for i in 0..parts.len() - 1 {
+            for i in 0..(parts.len() - 1).min(cap.map_or(usize::MAX, |cap| cap + 1)) {
                 let parent = parts[..i].join(&b'/');
                 let child = parts[..i + 1].join(&b'/');
                 *children
@@ -350,7 +442,9 @@ pub fn discover(
                     directory_bytes += parent.len();
                 }
                 *source_count.entry(parent).or_default() += 1;
-                if source_count.len() > 16_384 || directory_bytes > 8 * 1024 * 1024 {
+                if source_count.len() > MAX_SOURCE_FOLDERS
+                    || directory_bytes > MAX_SOURCE_FOLDER_BYTES
+                {
                     bail!("Graph limit reached: source folder hierarchy budget exceeded");
                 }
             }
@@ -368,6 +462,7 @@ pub fn discover(
                     | b"build.gradle.kts"
             )
         ) && parts.len() > 1
+            && cap.is_none_or(|cap| parts.len() - 1 <= cap + 1)
         {
             boundaries.insert(parts[..parts.len() - 1].join(&b'/'));
         }
@@ -376,7 +471,8 @@ pub fn discover(
             if matches!(
                 parts[i],
                 b"Sources" | b"sources" | b"src" | b"packages" | b"apps" | b"services" | b"crates"
-            ) {
+            ) && cap.is_none_or(|cap| i < cap)
+            {
                 boundaries.insert(parts[..i + 2].join(&b'/'));
             }
         }

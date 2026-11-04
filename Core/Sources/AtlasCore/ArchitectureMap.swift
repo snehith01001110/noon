@@ -146,7 +146,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         let job = read?.job
         if job?.state == "failed", job?.reason == "too_many_files", error == nil {
             let settings = read?.settings
-            let limit = settings.flatMap { ($0.readEverything ? $0.everythingLimits : $0.defaultLimits)?.maxFiles }
+            let limit = settings.flatMap { s in
+                (s.readEverything ? s.everythingLimits : s.defaultLimits).map { $0.maxListed ?? $0.maxFiles }
+            }
             let everything = settings.flatMap { s -> Int? in
                 guard !s.readEverything, let more = s.everythingLimits?.maxFiles, more > (s.defaultLimits?.maxFiles ?? 0) else { return nil }
                 return more

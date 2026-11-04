@@ -1068,7 +1068,7 @@ return fewer items to stay under the cap. A `cursor` is opaque and bound to its
 | `project.architecture.runs` | `id` | P0.9, capability `architecture_runs_v1`. `{runs}`: how the project's runs ended, newest first, at most 50 (`architecture-v1/<project>/runs.jsonl`, deleted with the project's map). Each `{generation, ended_at_ms, duration_ms?, outcome, reason?, detail?, tiers, peak_memory_bytes?, runtime_version}`: `outcome` is `complete`, `structure_only`, `changing` (each attempt), `failed` (`reason` as the job's, `timeout` included), `cancelled` or `unchanged` (P0.13: a checked run found the map current; consecutive ones coalesce into one record with their `count`); `tiers` the tiers the run published; `detail` a failure's own text, at most 300 characters, the home folder written `~`. A damaged line is dropped. |
 | `project.architecture.cancel` | `id` | P0.8, capability `architecture_cancel_v1`. `{generation, job}`. Stops the project's run (its process group is killed, its staging files removed, a structure tier it already published stays, SF1), or takes it out of the queue or its retry; the job ends `idle` with reason `cancelled`. No hint, reconciliation or `automatic` refresh starts another run until the user refreshes the project (which clears the reason). Nothing to cancel changes nothing. |
 | `project.architecture.read` | `id` | `{structure?, full?, job, settings, last_run?}`. Each present tier is a Publication header (every field except the record arrays). SM27: `settings` as below, and `last_run` `{generation, profile, milliseconds, peak_memory_bytes}`, the cost of the run behind the newest full tier. |
-| `project.architecture.settings` | `id`, optional `read_everything` (bool) | SM27, capability `architecture_settings_v1`. `{read_everything, limits: {default, everything}}`, each limit `{max_files, max_kept_file_bytes, max_kept_bytes}`. Compatibility method: always reports `read_everything: true`, with both limits set to the automatic larger budget. An optional boolean is accepted as a no-op; it neither changes limits nor starts a run. |
+| `project.architecture.settings` | `id`, optional `read_everything` (bool) | SM27, capability `architecture_settings_v1`. `{read_everything, limits: {default, everything}}`, each limit `{max_files, max_listed, max_kept_file_bytes, max_kept_bytes}` (`max_listed`, P0.12: past `max_files` a map holds the files that rank first; past `max_listed` there is none). Compatibility method: always reports `read_everything: true`, with both limits set to the automatic larger budget. An optional boolean is accepted as a no-op; it neither changes limits nor starts a run. |
 | `project.architecture.records` | `id`, `publication_id`, `collection`, optional `cursor` | `{records, next_cursor?}`. `collection` is one of `entities`, `relations`, `evidence`, `contexts`, `coverage`, `occurrences`. Pages are canonical records in canonical order, cut at ≤ 768 KiB of canonical bytes and never empty. The client reassembles the publication, recomputes both hashes and checks them against the header. |
 | `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `context_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. The children are the entities in the scene whose scene parent (see "Context scope" below) is `entity_id`. That parent is their `contains` container, or, for entities without one, their occurrence parent in the scene context. Returns those children, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`), all within one reply budget (896 KiB of records). A page ends before a child whose relations do not fit. Only a single child too large on its own is returned with as many relations as fit and `relations_truncated: true`. This is for focus scenes. |
 | `project.architecture.evidence` | `id`, `publication_id`, exactly one of `relation_id`/`entity_id`, optional `cursor`, `limit` (1–30) | `{items: [{evidence, claim?, stale, excerpt?, truncated}], next_cursor?}`, in the record's proof order. |
@@ -1151,7 +1151,8 @@ and `evidence` accept the `publication_id` of either retained tier.
   structure tier is published, then `full` while its full tier is mapped (SF1).
 - `reason` is one of `repository_changing`, `timeout`, `worker_failed`,
   `invalid_output`, `superseded`, `budget_exceeded`, `too_many_files` (SM17:
-  the repository lists more files than the profile admits; not retried),
+  the repository lists more files than the profile admits, since P0.12
+  sixteen times its file limit; not retried),
   `cancelled` (P0.8, with `idle`).
 - **Progress (P0.8):** while a run is active, `elapsed_ms` since it started
   and, once the worker reported, `progress` `{phase, done?, total?}`: `phase`
@@ -1261,14 +1262,25 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
   or a leading `/`, fails the run before any filesystem access. A hand-written
   index can name such paths.
 - **Streaming (SM27):** each listing (`--deleted`, `--stage`, `--others`) is
-  parsed as Git prints it and stops as soon as it names more files than the
-  profile admits, so no listing is held whole and its length is no limit.
+  parsed as Git prints it, so no listing is held whole and its length is no
+  limit. It stops at sixteen times the profile's file limit (4,000,000 in the
+  app; `max_listed` in `project.architecture.settings`), and the run reports
+  `too_many_files`.
   Deleted files don't count toward the limit while their paths total at most
   64 MiB (about 900,000 deletions); past that the run reports
   `too_many_files`. A record over 8 KiB fails the run. The index digest is the
   SHA-256 of the full `--stage` output, computed as it streams.
-- **Admission:** at most the profile's file limit (250,000 in the app). Links
-  are classified, never followed:
+- **Admission:** at most the profile's file limit (250,000 in the app).
+  **Past it (P0.12, `structure` version 9),** the listing keeps the files that
+  rank first and counts the rest: build and deployment files, submodules and
+  nested repositories, then the project's source code and mapped files, then
+  everything else, bundled, vendored and generated code included; within a
+  rank, by path. The structure coverage's `analysis_budget` note says "N of
+  the repository's M files aren't on the map: it holds 250,000 files, build
+  files and source code first." A card's file list (`project.architecture.files`)
+  lists the same files. The count is part of `stamps_sha256` (only when
+  files are left off) and of the capture's re-check. Links are classified,
+  never followed:
   symlinks keep their target bytes, and gitlinks and untracked nested
   repositories are not entered.
 - **Reading:** files are read once, through `openat(O_NOFOLLOW)` from the root
@@ -1313,6 +1325,15 @@ included.
     `analysis_budget` for unread files the map uses, SM17's `unread_other`
     for other unread files, and P0.4's `connections_unmapped`), source groups
     and package declarations (SM06).
+  - **Folder groups past their limits (P0.12, `structure` version 9):** the
+    map's discovery has no path-byte or depth limit (the legacy graph's
+    `project.graph.*` keeps them). Past 16,384 source folders (or 8 MiB of
+    their names), folder groups stop at the deepest level that fits; past
+    25,000 groups (half the entity limit), at the deepest level whose groups
+    fit. Files in deeper folders belong to the enclosing folder's group. The
+    structure coverage's `analysis_budget` note says "Folder groups stop N
+    folders deep: …". Only when even one level deep makes too many groups
+    are folder groups left out ("Folder groups are not shown: …").
   - **`connections_unmapped` (P0.4, `structure` version 6):** names, in a
     status-line sentence, the languages that make up a real share of the code
     but whose connections the map doesn't draw: at least 3 regular files and a

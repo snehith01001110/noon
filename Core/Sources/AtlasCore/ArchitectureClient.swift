@@ -69,6 +69,9 @@ public struct ArchitectureProfileLimits: Sendable, Equatable {
     public let maxFiles: Int
     public let maxFileBytes: Int
     public let maxBytes: Int
+    /// P0.12: past `maxFiles` a map keeps the files that rank first; past this
+    /// many there is none. Nil from a runtime that stopped at `maxFiles`.
+    public let maxListed: Int?
 
     init?(_ value: JSONValue) {
         guard case .number(let files) = value["max_files"], case .number(let file) = value["max_kept_file_bytes"],
@@ -77,6 +80,11 @@ public struct ArchitectureProfileLimits: Sendable, Equatable {
         maxFiles = files
         maxFileBytes = file
         maxBytes = total
+        if case .number(let listed) = value["max_listed"], let listed = Int(exactly: listed), listed >= files {
+            maxListed = listed
+        } else {
+            maxListed = nil
+        }
     }
 }
 

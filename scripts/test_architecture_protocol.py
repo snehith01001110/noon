@@ -115,7 +115,7 @@ class ArchitectureProtocolTests(unittest.TestCase):
         reply = self.client.call('project.architecture.settings', {'id': self.project})
         self.assertTrue(reply['read_everything'])
         self.assertEqual(reply['limits']['default'], reply['limits']['everything'])
-        self.assertEqual(reply['limits']['default'], dict(max_files=250_000, max_kept_file_bytes=8*1024*1024, max_kept_bytes=512*1024*1024))
+        self.assertEqual(reply['limits']['default'], dict(max_files=250_000, max_listed=4_000_000, max_kept_file_bytes=8*1024*1024, max_kept_bytes=512*1024*1024))
         self.assertEqual(self.read()['settings'], reply)
         self.assertNotIn('last_run', self.read())
         self.client.call('project.architecture.refresh', {'id': self.project})

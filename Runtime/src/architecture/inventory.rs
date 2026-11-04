@@ -85,6 +85,10 @@ pub struct Stats {
     /// Tracked files outside a sparse checkout (skip-worktree, P0.14): not on
     /// disk, so not read, and never "a listed path vanished".
     pub sparse: usize,
+    /// P0.12: how many files the repository lists, and how many of them a
+    /// repository over `max_files` leaves off the map.
+    pub listed: usize,
+    pub unlisted: usize,
 }
 
 /// One consistent capture of the repository.
@@ -258,6 +262,8 @@ struct Listing {
     /// SHA-256 of the full `ls-files --stage -z` output: the index as listed.
     index_sha256: String,
     paths: BTreeSet<Vec<u8>>,
+    /// Paths listed before `max_files` kept the first-ranked (P0.12).
+    listed: usize,
     /// Index mode and object for each tracked path (first stage wins), and
     /// whether it is skip-worktree (P0.14): a file outside a sparse checkout
     /// when it isn't on disk, an ordinary file when it is (`update-index
@@ -342,10 +348,35 @@ const MAX_DELETED_BYTES: usize = 64 * 1024 * 1024;
 /// Time for one listing; the worker's deadline bounds them all.
 const LISTING_SECONDS: u64 = 60;
 
-/// The listings are streamed (SM27): records are parsed as Git prints them,
-/// and a listing stops as soon as it names more files than the profile admits,
-/// so no listing is held whole and its length is never a limit.
+/// P0.12: a repository may list this many times `max_files` (4,000,000 for
+/// the app's profile); past `max_files` the listing keeps the files that matter
+/// most (see `listing_rank`), past this none.
+pub const LISTED_FACTOR: usize = 16;
+
+/// P0.12: which files a repository over `max_files` keeps, lowest first, then by
+/// path: build and deployment files, nested repositories and submodules (0),
+/// then the project's source code (1), then bundled, vendored or generated code
+/// and everything else (2).
+fn listing_rank(path: &[u8], gitlink: bool) -> u8 {
+    if gitlink || path.ends_with(b"/") {
+        0
+    } else if is_bundled(path) {
+        2
+    } else if is_declaration(path) {
+        0
+    } else if is_source(path) || content_is_mapped(path) {
+        1
+    } else {
+        2
+    }
+}
+
+/// The listings are streamed (SM27): records are parsed as Git prints them, so
+/// no listing is held whole. Past `max_files` the listing keeps the `max_files`
+/// files that rank first (`listing_rank`, then path) and counts the rest
+/// (P0.12); past `LISTED_FACTOR` times `max_files` it stops: [`TooManyFiles`].
 fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
+    let ceiling = limits.max_files.saturating_mul(LISTED_FACTOR);
     let (unborn, head, _) =
         git.status_bytes(&["rev-parse", "--verify", "--quiet", "HEAD"], 4096)?;
     let head = if unborn {
@@ -353,7 +384,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
     } else {
         String::from_utf8(head)?.trim().to_owned()
     };
-    let too_many = || -> anyhow::Error { TooManyFiles(limits.max_files).into() };
+    let too_many = || -> anyhow::Error { TooManyFiles(ceiling).into() };
     let mut deleted: BTreeSet<Vec<u8>> = BTreeSet::new();
     let mut deleted_bytes = 0usize;
     let complete = git.records(
@@ -379,7 +410,10 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         return Err(too_many());
     }
     let mut modes = BTreeMap::new();
-    let mut paths = BTreeSet::new();
+    // Kept paths by (rank, path): past `max_files` the last is dropped (P0.12).
+    let mut ranked: BTreeSet<(u8, Vec<u8>)> = BTreeSet::new();
+    let mut listed = 0usize;
+    let mut last_tracked: Vec<u8> = Vec::new();
     // P0.14: with sparse checkout on (and files outside its patterns not
     // expected), Git clears the skip-worktree bit of every file present on disk
     // when it reads the index, so an `S` entry is outside the checkout: counted,
@@ -442,11 +476,20 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
                 }
                 if outside && sparse_checkout {
                     sparse += 1;
-                } else if !deleted.contains(path) && !is_clutter(path) {
+                } else if !deleted.contains(path) && !is_clutter(path) && path != last_tracked {
+                    // Stages of one conflicted path come together; it counts once.
+                    last_tracked = path.to_vec();
+                    listed += 1;
+                    let rank = listing_rank(path, mode == b"160000");
                     modes
                         .entry(path.to_vec())
                         .or_insert((mode, object, outside));
-                    paths.insert(path.to_vec());
+                    ranked.insert((rank, path.to_vec()));
+                    if ranked.len() > limits.max_files {
+                        if let Some((_, dropped)) = ranked.pop_last() {
+                            modes.remove(&dropped);
+                        }
+                    }
                 }
                 Ok(())
             })();
@@ -454,7 +497,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
                 problem = Some(error);
                 return false;
             }
-            paths.len() <= limits.max_files
+            listed <= ceiling
         },
     )?;
     if let Some(error) = problem {
@@ -487,21 +530,27 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
                 return false;
             }
             if !is_clutter(path) {
-                paths.insert(path.to_vec());
+                listed += 1;
+                ranked.insert((listing_rank(path, false), path.to_vec()));
+                if ranked.len() > limits.max_files {
+                    ranked.pop_last();
+                }
             }
-            paths.len() <= limits.max_files
+            listed <= ceiling
         },
     )?;
     if let Some(error) = problem {
         return Err(error);
     }
-    if !complete || paths.len() > limits.max_files {
+    if !complete || listed > ceiling {
         return Err(too_many());
     }
+    let paths: BTreeSet<Vec<u8>> = ranked.into_iter().map(|(_, path)| path).collect();
     Ok(Listing {
         head,
         index_sha256: format!("{:x}", digest.finalize()),
         paths,
+        listed,
         modes,
         sparse,
     })
@@ -509,7 +558,8 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
 
 /// WB0: the paths admission classifies (tracked and not deleted, plus untracked
 /// paths the repository's own ignore rules keep), without submodules and
-/// untracked nested repositories, in byte order. Over `max_files` is
+/// untracked nested repositories, in byte order. Past `max_files`, the files a
+/// map of that limit holds (P0.12); past `LISTED_FACTOR` times as many,
 /// [`TooManyFiles`].
 pub fn listed_paths(git: &GitReader, max_files: usize) -> Result<Vec<Vec<u8>>> {
     let Listing { paths, modes, .. } = list(
@@ -982,6 +1032,11 @@ fn stamps_digest(
     field(before.head.as_bytes());
     field(before.index_sha256.as_bytes());
     field(&(sparse as u64).to_be_bytes());
+    // P0.12: the files a repository over the limit leaves off are counted in the
+    // coverage, so their number is part of what the map shows.
+    if before.listed > before.paths.len() {
+        field(&(before.listed as u64).to_be_bytes());
+    }
     for (path, stamp, kind) in classified {
         field(path);
         let tag: &[u8] = match kind {
@@ -1185,6 +1240,7 @@ pub(crate) fn capture_threads(
     if after.head != before.head
         || after.index_sha256 != before.index_sha256
         || after.paths != before.paths
+        || after.listed != before.listed
     {
         return Err(changing("HEAD, the index or the path list changed"));
     }
@@ -1224,6 +1280,8 @@ pub(crate) fn capture_threads(
         kept_files: kept.len(),
         kept_bytes,
         sparse,
+        listed: before.listed,
+        unlisted: before.listed.saturating_sub(before.paths.len()),
         ..Stats::default()
     };
     let entries: Vec<Entry> = classified

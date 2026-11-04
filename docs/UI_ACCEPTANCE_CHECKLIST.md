@@ -698,6 +698,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   them." and Map coverage (ⓘ) lists those limits. A repository whose only cut
   files are data or vendored code (Kubernetes' JSON test data) doesn't read
   partial.
+- [ ] **Over the file limit (P0.12):** a disposable repository with more than
+  250,000 files (for example 260,000 empty files in `assets/` beside a few
+  source folders) maps instead of saying it is too large: its folders and
+  source code are on the map, and the line reads "Partial map: N of the
+  repository's M files aren't on the map: it holds 250,000 files, build files
+  and source code first." with that repository's counts. A card's file list
+  shows the files on the map only.
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

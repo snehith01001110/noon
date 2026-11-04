@@ -124,7 +124,9 @@ coverage with a reason.
 
 | Limit | What happens |
 | --- | --- |
-| More than 250,000 files | No map is built. Noon says the repository is too large to map, and keeps any earlier map. |
+| More than 250,000 files | The map holds 250,000 of them: build and deployment files first, then source code, then the rest in path order. It says **"Partial map"** and how many files aren't on it. |
+| More than 4,000,000 files | No map is built. Noon says the repository is too large to map, and keeps any earlier map. |
+| More than 16,384 source folders, or 25,000 folder groups | Folder groups stop at the deepest level that fits, and the map says **"Partial map: Folder groups stop N folders deep"**. Files in deeper folders are in the enclosing folder's group. |
 | More than 512 MiB of text, or files over 8 MiB | Noon reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. Individual analyzers may have smaller parsing limits, reported in coverage. |
 | Files over 16 MiB | Identified by size only, not read. |
 | Large images, fonts or data Noon doesn't read (over the per-file limit, or past the 512 MiB in all) | Identified by size only, not opened, so gigabytes of assets don't slow the map. |

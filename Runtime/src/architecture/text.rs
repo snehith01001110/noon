@@ -12,6 +12,19 @@ pub const MAX_PATH_BYTES: usize = 4_096;
 pub const REDACTED: &str = "<redacted>";
 pub const RESERVED_ADAPTERS: [&str; 4] = ["relation", "evidence", "coverage", "occurrence"];
 
+/// `12345` as `12,345`, for counts in notes the app shows.
+pub fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Forbidden scalars: C0/C1 controls, line/paragraph separators, bidi embeddings,
 /// overrides and isolates.
 pub fn is_forbidden(c: char) -> bool {

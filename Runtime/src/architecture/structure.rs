@@ -8,7 +8,7 @@
 
 use super::canonical;
 use super::model::*;
-use super::text::{check_text, decode_path, encode_path, owns, redact, sanitize_text};
+use super::text::{check_text, decode_path, encode_path, owns, redact, sanitize_text, thousands};
 use anyhow::Result;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -25,8 +25,13 @@ pub const ADAPTER: &str = "structure";
 /// swap files; `inventory::is_clutter`) is never listed, so folders don't
 /// count it (P0.7). 8: files outside a sparse checkout are counted in the
 /// coverage, not "vanished" (P0.14), and large files the map never uses are
-/// digested by size, not read (P0.15).
-pub const VERSION: u64 = 8;
+/// digested by size, not read (P0.15). 9: past the file limit the map keeps
+/// the files that rank first and says how many it left off, and folder groups
+/// stop at the deepest level that fits instead of vanishing (P0.12).
+pub const VERSION: u64 = 9;
+/// Folder groups one publication may hold: half its entity limit, leaving room
+/// for the repository and declarations.
+const MAX_GROUPS: usize = MAX_ENTITIES / 2;
 /// Discovery is deterministic and bounded by input size; its wall-clock guard is
 /// not a budget here.
 const NO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
@@ -200,22 +205,88 @@ pub fn source_groups(
             evidence_ids: Vec::new(),
         }],
     };
-    let (groups, membership) = match crate::graph_config::discover(
-        project_id,
-        paths,
-        &configuration,
-        std::time::Instant::now() + NO_DEADLINE,
-    ) {
+    // P0.12: past the source-folder budget, or with more groups than the map
+    // admits, folder groups stop at the deepest level that fits and deeper
+    // files fall to an enclosing group; never a failure for path bytes or depth.
+    use crate::graph_config::{discover_with, folder_depth_cap, Depth, MAX_SOURCE_FOLDERS};
+    let discover = |cap: Option<usize>| {
+        discover_with(
+            project_id,
+            paths,
+            &configuration,
+            std::time::Instant::now() + NO_DEADLINE,
+            Depth::Within(cap),
+        )
+    };
+    let folder_cap = folder_depth_cap(paths);
+    let mut cap = folder_cap;
+    let mut grouping = match discover(cap) {
         Ok(grouping) => grouping,
         Err(error) => return Ok(omitted(error.to_string())),
     };
+    let mut too_many_groups = false;
     // Leave room in the publication's entity limit for the repository and declarations.
-    if groups.len() > MAX_ENTITIES / 2 {
-        return Ok(omitted(format!(
-            "{} folder groups exceed the map's limit",
-            groups.len()
-        )));
+    if grouping.0.len() > MAX_GROUPS {
+        too_many_groups = true;
+        // Every cap at or past the deepest path is no cap.
+        let top = cap.unwrap_or_else(|| {
+            paths
+                .iter()
+                .map(|p| p.iter().filter(|b| **b == b'/').count())
+                .max()
+                .unwrap_or(0)
+        });
+        // The deepest cap below `top` whose groups fit; a shallower cap never
+        // makes more boundaries, so the search halves.
+        let (mut low, mut high, mut best) = (0usize, top, None);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let candidate = match discover(Some(mid)) {
+                Ok(candidate) => candidate,
+                Err(error) => return Ok(omitted(error.to_string())),
+            };
+            if candidate.0.len() <= MAX_GROUPS {
+                best = Some((mid, candidate));
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        let Some((fitting, candidate)) = best else {
+            return Ok(omitted(format!(
+                "{} folder groups exceed the map's limit",
+                thousands(grouping.0.len())
+            )));
+        };
+        cap = Some(fitting);
+        grouping = candidate;
     }
+    let (groups, membership) = grouping;
+    let depth_note = cap.map(|cap| {
+        let deep = cap + 1;
+        let why = if too_many_groups {
+            format!(
+                "deeper folders would make more than the map's {} folder groups",
+                thousands(MAX_GROUPS)
+            )
+        } else {
+            format!(
+                "the repository has more than {} source folders",
+                thousands(MAX_SOURCE_FOLDERS)
+            )
+        };
+        Note {
+            code: "analysis_budget".into(),
+            message: format!(
+                "Folder groups stop {deep} {} deep: {why}. Files in deeper folders are in the enclosing folder's group.",
+                if deep == 1 { "folder" } else { "folders" }
+            ),
+            path: None,
+            subject_id: None,
+            evidence_ids: Vec::new(),
+        }
+    });
+    debug_assert!(folder_cap.is_none() || cap <= folder_cap);
 
     // Group ID → (entity ID, legacy key, raw directory key if a dir group).
     let mut entity_ids: BTreeMap<&str, (String, String, Option<Vec<u8>>)> = BTreeMap::new();
@@ -308,7 +379,7 @@ pub fn source_groups(
     }
 
     let mut entities = Vec::new();
-    let mut notes = Vec::new();
+    let mut notes: Vec<Note> = depth_note.into_iter().collect();
     for (group, (entity_id, legacy, _)) in &entity_ids {
         let mut paths = owned[group].clone();
         paths.sort();
@@ -545,12 +616,23 @@ mod tests {
 
     /// Every file's owner under the publication rule equals its discovered group.
     fn assert_parity(project: &str, list: &[Vec<u8>], groups: &SourceGroups) {
+        assert_parity_within(project, list, groups, None);
+    }
+
+    /// The same, for a discovery capped at `cap` (P0.12).
+    fn assert_parity_within(
+        project: &str,
+        list: &[Vec<u8>],
+        groups: &SourceGroups,
+        cap: Option<usize>,
+    ) {
         let configuration = crate::graph_config::Configuration::default();
-        let (_, membership) = crate::graph_config::discover(
+        let (_, membership) = crate::graph_config::discover_with(
             project,
             list,
             &configuration,
             std::time::Instant::now() + NO_DEADLINE,
+            crate::graph_config::Depth::Within(cap),
         )
         .unwrap();
         let mut index: BTreeMap<Vec<u8>, Vec<&str>> = BTreeMap::new();
@@ -662,19 +744,107 @@ mod tests {
     }
 
     #[test]
-    fn grouping_limits_omit_folder_groups_instead_of_failing() {
+    fn a_path_deeper_than_the_legacy_limit_still_groups() {
+        // P0.12: the map's discovery has no depth limit (the legacy graph's
+        // strict one failed past 128, and the map showed no folder groups).
         let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44";
         let deep = format!("{}x.rs", "a/".repeat(129));
-        let groups = source_groups(
+        let list = paths(&["README.md", &deep]);
+        let groups = source_groups(project, "structure:cmVwb3NpdG9yeQ", &list).unwrap();
+        assert!(!groups.entities.is_empty());
+        assert!(groups.notes.is_empty(), "{:?}", groups.notes);
+        assert_parity(project, &list, &groups);
+        assert!(crate::graph_config::discover(
             project,
-            "structure:cmVwb3NpdG9yeQ",
-            &paths(&["README.md", &deep]),
+            &list,
+            &crate::graph_config::Configuration::default(),
+            std::time::Instant::now() + NO_DEADLINE,
         )
-        .unwrap();
+        .is_err());
+    }
+
+    fn budget_note(groups: &SourceGroups) -> &str {
+        let notes: Vec<_> = groups
+            .notes
+            .iter()
+            .filter(|n| n.code == "analysis_budget")
+            .collect();
+        assert_eq!(notes.len(), 1, "{:?}", groups.notes);
+        assert!(check_text(&notes[0].message, 1, 512, "message").is_ok());
+        &notes[0].message
+    }
+
+    #[test]
+    fn past_the_source_folder_budget_folder_groups_stop_at_the_depth_that_fits() {
+        // P0.12: 16,400 source folders two deep (with the root and `pkg`, past
+        // 16,384): groups stop two folders deep, every file still has a home in
+        // the capped discovery's group, and the input order doesn't matter.
+        let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44";
+        let mut list: Vec<Vec<u8>> = Vec::new();
+        for i in 0..16_400 {
+            for k in 0..3 {
+                list.push(format!("pkg/m{i:05}/n/f{k}.rs").into_bytes());
+            }
+        }
+        list.push(b"README.md".to_vec());
+        assert_eq!(crate::graph_config::folder_depth_cap(&list), Some(1));
+        let groups = source_groups(project, "structure:cmVwb3NpdG9yeQ", &list).unwrap();
+        assert_eq!(
+            budget_note(&groups),
+            "Folder groups stop 2 folders deep: the repository has more than 16,384 source folders. Files in deeper folders are in the enclosing folder's group."
+        );
+        assert!(groups.entities.len() > 16_000);
+        assert_parity_within(project, &list, &groups, Some(1));
+        let mut reversed = list.clone();
+        reversed.reverse();
+        let again = source_groups(project, "structure:cmVwb3NpdG9yeQ", &reversed).unwrap();
+        assert_eq!(again.entities, groups.entities);
+        assert_eq!(again.relations, groups.relations);
+        // Within the budget there is no cap.
+        assert_eq!(crate::graph_config::folder_depth_cap(&list[..300]), None);
+    }
+
+    #[test]
+    fn past_the_group_limit_folder_groups_stop_at_the_deepest_depth_that_fits() {
+        // P0.12: 200 folders of 130 subfolders with 3 source files each make
+        // 26,000 groups, past the map's 25,000; one folder deep fits.
+        let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44";
+        let mut list: Vec<Vec<u8>> = Vec::new();
+        for t in 0..200 {
+            for s in 0..130 {
+                for k in 0..3 {
+                    list.push(format!("t{t:03}/s{s:03}/f{k}.rs").into_bytes());
+                }
+            }
+        }
+        assert_eq!(crate::graph_config::folder_depth_cap(&list), None);
+        let groups = source_groups(project, "structure:cmVwb3NpdG9yeQ", &list).unwrap();
+        assert_eq!(
+            budget_note(&groups),
+            "Folder groups stop 1 folder deep: deeper folders would make more than the map's 25,000 folder groups. Files in deeper folders are in the enclosing folder's group."
+        );
+        assert_eq!(
+            groups
+                .entities
+                .iter()
+                .filter(|e| e.kind == EntityKind::SourceGroup)
+                .count(),
+            200
+        );
+        assert_parity_within(project, &list, &groups, Some(0));
+    }
+
+    #[test]
+    fn too_many_groups_even_one_folder_deep_omits_folder_groups_instead_of_failing() {
+        let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44";
+        let list: Vec<Vec<u8>> = (0..25_001)
+            .map(|t| format!("t{t:05}/f.rs").into_bytes())
+            .collect();
+        let groups = source_groups(project, "structure:cmVwb3NpdG9yeQ", &list).unwrap();
         assert!(groups.entities.is_empty() && groups.relations.is_empty());
-        assert_eq!(groups.notes.len(), 1);
-        assert_eq!(groups.notes[0].code, "analysis_budget");
-        assert!(check_text(&groups.notes[0].message, 1, 512, "message").is_ok());
+        assert!(
+            budget_note(&groups).starts_with("Folder groups are not shown: 25,001 folder groups")
+        );
     }
 
     #[test]

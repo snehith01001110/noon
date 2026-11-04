@@ -8,7 +8,7 @@ use super::canonical;
 use super::files;
 use super::inventory::{self, Inventory, Limits};
 use super::model::*;
-use super::text::{check_text, encode_path, redact, sanitize_text};
+use super::text::{check_text, encode_path, redact, sanitize_text, thousands};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1051,19 +1051,6 @@ pub fn structure_publication(
     }
 }
 
-/// `12345` as `12,345`, for counts in notes the app shows.
-fn thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// The languages that make up a real share of the repository's code but whose
 /// connections the map doesn't draw (P0.4), as a status-line sentence: at least
 /// 3 files and a tenth of the code files (by `structure::code_language`), not
@@ -1176,6 +1163,18 @@ fn assemble(
         notes.push(note(
             "excluded_input",
             format!("Not analyzed: {}.", list(&excluded)),
+        ));
+    }
+    // P0.12: past the file limit, the capture keeps the files that rank first.
+    if s.unlisted > 0 {
+        notes.push(note(
+            "analysis_budget",
+            format!(
+                "{} of the repository's {} files aren't on the map: it holds {} files, build files and source code first.",
+                thousands(s.unlisted),
+                thousands(s.listed),
+                thousands(limits.max_files)
+            ),
         ));
     }
     if s.oversized > 0 {
@@ -1895,6 +1894,87 @@ mod tests {
             .expect("within the limit once sparse files are left out");
         assert!(inventory.stats.sparse >= 40);
         assert_eq!(inventory.stats.files, on_disk);
+    }
+
+    #[test]
+    fn a_repository_over_the_file_limit_maps_its_first_ranked_files() {
+        // P0.12: past `max_files` the capture keeps build files first, then
+        // source code, then the rest by path; the coverage says how many are
+        // left off; the bytes are stable; the quick check covers the count; and
+        // past `LISTED_FACTOR` times the limit there's no map.
+        let (_temp, root) = fixture();
+        for n in 0..6 {
+            fs::write(root.join(format!("notes-{n}.txt")), "x\n").unwrap();
+        }
+        let limits = Limits {
+            max_files: 3,
+            ..DEFAULT_LIMITS
+        };
+        let inventory = capture_with(&root, limits, &mut || {}).expect("a map past the limit");
+        assert_eq!(
+            paths(&inventory),
+            ["compose.yml", "package.json", "src/main.py"]
+                .map(String::from)
+                .into(),
+        );
+        let listed = inventory.stats.listed;
+        assert_eq!(
+            listed, 13,
+            "README, .gitignore, logo, 6 notes, scratch/todo and the three"
+        );
+        assert_eq!(inventory.stats.unlisted, listed - 3);
+        let publication = |inventory: &Inventory| {
+            let publication = structure_publication(&input(&root), inventory, limits).unwrap();
+            validate::validate(&publication).unwrap();
+            publication
+        };
+        let first = publication(&inventory);
+        let budget: Vec<&str> = first
+            .coverage
+            .iter()
+            .flat_map(|c| &c.notes)
+            .filter(|n| n.code == "analysis_budget")
+            .map(|n| n.message.as_str())
+            .collect();
+        assert_eq!(
+            budget,
+            ["10 of the repository's 13 files aren't on the map: it holds 3 files, build files and source code first."]
+        );
+        let again = capture_with(&root, limits, &mut || {}).unwrap();
+        assert_eq!(
+            validate::encode_publication(&publication(&again)),
+            validate::encode_publication(&first)
+        );
+        let common = root.join(".git").canonicalize().unwrap();
+        let git =
+            inventory::reader(&root, &common, Instant::now() + Duration::from_secs(60)).unwrap();
+        let quick = inventory::quick_stamps(&git, &git.root, limits).unwrap();
+        assert_eq!(quick, inventory.stamps_sha256);
+        // One more file left off changes nothing kept, but the count it shows.
+        fs::write(root.join("notes-6.txt"), "x\n").unwrap();
+        assert_ne!(
+            inventory::quick_stamps(&git, &git.root, limits).unwrap(),
+            quick
+        );
+        // The ceiling: 16 files listed for a 1-file limit, 17 too many.
+        let one = Limits {
+            max_files: 1,
+            ..DEFAULT_LIMITS
+        };
+        assert_eq!(
+            capture_with(&root, one, &mut || {}).unwrap().stats.listed,
+            14
+        );
+        for n in 7..10 {
+            fs::write(root.join(format!("notes-{n}.txt")), "x\n").unwrap();
+        }
+        let Err(error) = capture_with(&root, one, &mut || {}) else {
+            panic!("past the ceiling, no map");
+        };
+        assert!(
+            error.downcast_ref::<inventory::TooManyFiles>().is_some(),
+            "{error}"
+        );
     }
 
     #[test]
