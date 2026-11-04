@@ -33,8 +33,8 @@ use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "codegraph.sqlite3";
 /// `PRAGMA user_version` of this schema. 2: a build's resume point (LM2).
-/// 3: the parse cache (LM3b).
-pub const SCHEMA: i64 = 3;
+/// 3: the parse cache (LM3b). 4: the base's revision (LM6).
+pub const SCHEMA: i64 = 4;
 const SIDECARS: [&str; 2] = ["-wal", "-shm"];
 
 const SCHEMA_SQL: &str = "
@@ -50,7 +50,8 @@ CREATE TABLE meta(
     edges INTEGER NOT NULL,
     notes TEXT NOT NULL,
     listing_sha256 TEXT NOT NULL,
-    resume INTEGER NOT NULL
+    resume INTEGER NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE folders(
     id INTEGER PRIMARY KEY,
@@ -541,6 +542,15 @@ impl Store {
         Ok(Store { conn })
     }
 
+    /// The base's revision: it moves with every committed base write (LM6).
+    pub fn revision(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT revision FROM meta WHERE id = 1", [], |r| r.get(0))
+            .optional()?
+            .unwrap_or(0))
+    }
+
     pub fn meta(&self) -> Result<Option<Meta>> {
         self.conn
             .query_row(
@@ -609,13 +619,14 @@ impl Store {
             )?;
             tx.execute(
                 "INSERT INTO meta(id, extractor, generation, head, index_sha256, publication_id,
-                                  status, files, edges, notes, listing_sha256, resume)
-                 VALUES (1, ?1, ?2, ?3, ?4, ?5, 'building', 0, 0, '[]', ?6, 0)
+                                  status, files, edges, notes, listing_sha256, resume, revision)
+                 VALUES (1, ?1, ?2, ?3, ?4, ?5, 'building', 0, 0, '[]', ?6, 0, 1)
                  ON CONFLICT(id) DO UPDATE SET extractor = excluded.extractor,
                      generation = excluded.generation, head = excluded.head,
                      index_sha256 = excluded.index_sha256,
                      publication_id = excluded.publication_id, status = 'building',
-                     listing_sha256 = excluded.listing_sha256, resume = 0",
+                     listing_sha256 = excluded.listing_sha256, resume = 0,
+                     revision = revision + 1",
                 params![
                     base.extractor,
                     base.generation,
@@ -727,7 +738,7 @@ impl Store {
             [],
         )?;
         let updated = tx.execute(
-            "UPDATE meta SET status = ?1, notes = ?2, resume = 0,
+            "UPDATE meta SET status = ?1, notes = ?2, resume = 0, revision = revision + 1,
                  files = (SELECT count(*) FROM files),
                  edges = (SELECT count(*) FROM file_edges)
              WHERE id = 1",
@@ -1080,7 +1091,11 @@ impl BaseBatch<'_> {
         Ok(())
     }
 
+    /// Commits; every committed base write moves the base's revision (LM6:
+    /// readers' file indexes and cursors are valid for one revision).
     pub fn commit(self) -> Result<()> {
+        self.tx
+            .execute("UPDATE meta SET revision = revision + 1 WHERE id = 1", [])?;
         self.tx.commit()?;
         Ok(())
     }

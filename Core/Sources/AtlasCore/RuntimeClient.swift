@@ -27,6 +27,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var architectureSettingsAvailable = false
     private var architectureCancelAvailable = false
     private var architectureRunsAvailable = false
+    private var wholeMapAvailable = false
     /// The task service's version from its handshake (for diagnostics, P0.9).
     private var connectedRuntimeVersion: String?
     private var taskContextAvailable = false
@@ -524,6 +525,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     architectureSettingsAvailable = capabilities.contains(.string("architecture_settings_v1"))
                     architectureCancelAvailable = capabilities.contains(.string("architecture_cancel_v1"))
                     architectureRunsAvailable = capabilities.contains(.string("architecture_runs_v1"))
+                    wholeMapAvailable = capabilities.contains(.string("whole_map_v1"))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
                     toolsCheckAvailable = capabilities.contains(.string("tools_check_v1"))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
@@ -659,6 +661,12 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsArchitectureRuns() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: architectureRunsAvailable) }
+        }
+    }
+    /// LM6: the code graph's files and edges for the whole map.
+    public func supportsWholeMap() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: wholeMapAvailable) }
         }
     }
     /// The connected task service's version, once its handshake finished.

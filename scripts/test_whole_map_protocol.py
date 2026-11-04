@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""LM6: the whole map's requests (`project.map.files`, `project.map.edges`,
+capability `whole_map_v1`) over the protocol, on a private runtime. A small
+fixture checks the order, columns and edges; a synthetic repository of
+100,000 files (`architecture_scale_fixture.py`) checks the pages stay under
+6 MiB and records their bytes (WHOLE_MAP_SCALE=250000 for another size)."""
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+
+import test_runtime as runtime
+
+SCRIPTS = Path(__file__).resolve().parent
+
+
+class WholeMapProtocolTests(unittest.TestCase):
+    setUp = runtime.RuntimeTests.setUp
+    tearDown = runtime.RuntimeTests.tearDown
+    git = runtime.RuntimeTests.git
+
+    def wait_for(self, predicate, timeout=120, message='condition'):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            value = predicate()
+            if value:
+                return value
+            time.sleep(.1)
+        self.fail(f'timed out waiting for {message}')
+
+    def mapped(self):
+        """A map, then its code graph base."""
+        target = self.client.call('project.architecture.refresh', {'id': self.project})['generation']
+        self.wait_for(lambda: (j := self.client.call('project.architecture.read', {'id': self.project})['job'])['state'] == 'idle'
+                      and j['generation'] >= target, message='the map')
+        full = self.client.call('project.architecture.read', {'id': self.project})['full']
+        self.wait_for(lambda: (s := self.client.call('activity.read', {'limit': 1}).get('codegraph', {}).get(self.project))
+                      and s['state'] == 'complete' and s['generation'] == full['generation'], timeout=300, message='the base')
+        return full
+
+    def pages(self):
+        pages, cursor = [], None
+        while True:
+            params = {'id': self.project}
+            if cursor:
+                params['cursor'] = cursor
+            page = self.client.call('project.map.files', params)
+            pages.append(page)
+            cursor = page.get('next_cursor')
+            if not cursor:
+                return pages
+
+    def test_capability_and_a_project_without_a_code_graph(self):
+        self.assertIn('whole_map_v1', self.client.call('hello')['capabilities'])
+        self.assertEqual(self.client.call('project.map.files', {'id': self.project})['status'], 'none')
+
+    def test_files_and_edges_of_a_small_repository(self):
+        web = self.repo / 'web' / 'src'
+        web.mkdir(parents=True)
+        (self.repo / 'web' / 'package.json').write_text(json.dumps({'name': 'web'}) + '\n')
+        (self.repo / 'web' / 'tsconfig.json').write_text(json.dumps({'compilerOptions': {'moduleResolution': 'bundler'}}) + '\n')
+        (web / 'a.ts').write_text("import { b } from './b';\nimport { c } from '../../api/c';\n")
+        (web / 'b.ts').write_text('export const b = 1;\n')
+        api = self.repo / 'api'
+        api.mkdir()
+        (api / 'package.json').write_text(json.dumps({'name': 'api'}) + '\n')
+        (api / 'c.ts').write_text('export const c = 1;\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'fixture')
+        self.mapped()
+        [page] = self.pages()
+        self.assertEqual(page['status'], 'complete')
+        files = page['files']
+        paths = [(page['folders'][f[0]] + '/' if page['folders'][f[0]] else '') + f[1] for f in files]
+        self.assertEqual(len(paths), page['files_total'])
+        # Owner, folder, name order: each owner's files together.
+        owner_of = {}
+        for owner, first, count in page['runs']:
+            for i in range(first, first + count):
+                owner_of[paths[i]] = page['owners'][owner] if owner >= 0 else None
+        self.assertEqual(sum(c for _, _, c in page['runs']), len(paths))
+        web_owner, api_owner = owner_of['web/src/a.ts'], owner_of['api/c.ts']
+        self.assertNotEqual(web_owner, api_owner)
+        index = {p: i for i, p in enumerate(paths)}
+        within = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'], 'from': web_owner, 'to': web_owner})
+        self.assertIn([index['web/src/a.ts'], index['web/src/b.ts'], 1, 'exact'], within['edges'])
+        between = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'], 'from': web_owner, 'to': api_owner})
+        self.assertEqual(between['edges'], [[index['web/src/a.ts'], index['api/c.ts'], 1, 'exact']])
+        # A stale revision is refused.
+        with self.assertRaises(Exception):
+            self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'] - 1, 'from': web_owner, 'to': api_owner})
+
+    def test_a_large_repository_pages_under_six_mib(self):
+        count = int(os.environ.get('WHOLE_MAP_SCALE', '100000'))
+        self.client.call('project.remove', {'id': self.project})
+        repo = self.root / f'scale-{count}'
+        subprocess.run([sys.executable, str(SCRIPTS / 'architecture_scale_fixture.py'), str(count), str(repo)], check=True,
+                       stdout=subprocess.DEVNULL)
+        self.project = self.client.call('project.add', {'path': str(repo)})['id']
+        started = time.monotonic()
+        self.mapped()
+        built = time.monotonic() - started
+        started = time.monotonic()
+        pages = self.pages()
+        read = time.monotonic() - started
+        sizes = [len(json.dumps(p).encode()) for p in pages]
+        total = sum(len(p['files']) for p in pages)
+        self.assertEqual(total, pages[0]['files_total'])
+        self.assertTrue(all(size < 6 * 1024 * 1024 for size in sizes), sizes)
+        self.assertEqual(len({p['revision'] for p in pages}), 1)
+        print(f'\n{count} files: map and base {built:.1f}s; {len(pages)} pages of {sizes} bytes '
+              f'({sum(sizes) / total:.1f} B a file) read in {read:.2f}s', file=sys.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,217 @@
+//! LM6: what the whole map reads from a project's code graph, on the
+//! inspection lane through a read-only connection, one snapshot per request.
+//!
+//! - `files`: the base's files in owner, folder, name order (files without an
+//!   owner last), as columns: each page's owners, folders and languages are
+//!   lists the rows index; `runs` say which owner each stretch of files has.
+//!   A file's position in that order is its index, the identity `edges` uses.
+//!   Pages are at most `PAGE_BYTES` of JSON; a cursor names the base's
+//!   revision and the next index, and is refused once the base has moved.
+//! - `edges`: file-to-file edges between two owners' files (or within one),
+//!   highest count first, by index. Unresolved imports aren't here.
+
+use super::store::Store;
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::Path;
+
+/// A page's JSON stays under this (the app reads 8 MiB lines).
+pub const PAGE_BYTES: usize = 6 * 1024 * 1024;
+/// The most edges one request returns.
+pub const MAX_EDGES: usize = 2_000;
+
+/// Files in the order whose positions are their indexes.
+const ORDERED: &str = "SELECT f.id, f.path, f.owner, d.path, f.language, f.size, f.lines
+     FROM files f JOIN folders d ON d.id = f.folder
+     ORDER BY f.owner IS NULL, f.owner, d.path, f.path";
+
+fn open(project_dir: &Path) -> Result<Option<Store>> {
+    let path = super::store::database_path(project_dir);
+    if std::fs::symlink_metadata(&path).is_err() {
+        return Ok(None);
+    }
+    Ok(Some(Store::open_read_only(&path)?))
+}
+
+fn name(path: &[u8]) -> String {
+    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
+    String::from_utf8_lossy(name).into_owned()
+}
+
+/// Interns `value` in a page list, returning its index.
+fn intern(list: &mut Vec<String>, index: &mut HashMap<String, usize>, value: String) -> usize {
+    if let Some(i) = index.get(&value) {
+        return *i;
+    }
+    list.push(value.clone());
+    index.insert(value, list.len() - 1);
+    list.len() - 1
+}
+
+fn parse_cursor(cursor: &str) -> Result<(i64, usize)> {
+    let (revision, index) = cursor
+        .split_once(':')
+        .context("a code graph cursor is revision:index")?;
+    Ok((revision.parse()?, index.parse()?))
+}
+
+/// One page of the base's files, from `cursor` (or the first).
+pub fn files(project_dir: &Path, cursor: Option<&str>) -> Result<Value> {
+    files_within(project_dir, cursor, PAGE_BYTES)
+}
+
+/// `files` with a page budget of `page_bytes`.
+pub(super) fn files_within(
+    project_dir: &Path,
+    cursor: Option<&str>,
+    page_bytes: usize,
+) -> Result<Value> {
+    let Some(store) = open(project_dir)? else {
+        return Ok(json!({"status": "none"}));
+    };
+    let snapshot = store.conn.unchecked_transaction()?;
+    let Some(meta) = store.meta()? else {
+        return Ok(json!({"status": "none"}));
+    };
+    let revision = store.revision()?;
+    let start = match cursor {
+        None => 0,
+        Some(cursor) => {
+            let (at, index) = parse_cursor(cursor)?;
+            if at != revision {
+                bail!("the code graph changed since this cursor (revision {at}, now {revision}); start again");
+            }
+            index
+        }
+    };
+    let (mut owners, mut folders, mut languages) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut owner_index, mut folder_index, mut language_index) =
+        (HashMap::new(), HashMap::new(), HashMap::new());
+    let mut runs: Vec<Value> = Vec::new();
+    let mut rows: Vec<Value> = Vec::new();
+    let mut bytes = 512usize;
+    let mut next = None;
+    let mut run: Option<(Option<String>, usize, usize)> = None;
+    let mut statement = store
+        .conn
+        .prepare(&format!("{ORDERED} LIMIT -1 OFFSET ?1"))?;
+    let mut query = statement.query([start as i64])?;
+    let mut index = start;
+    while let Some(row) = query.next()? {
+        let path: Vec<u8> = row.get(1)?;
+        let owner: Option<String> = row.get(2)?;
+        let folder: Vec<u8> = row.get(3)?;
+        let language: Option<String> = row.get(4)?;
+        let size: i64 = row.get(5)?;
+        let lines: Option<i64> = row.get(6)?;
+        let file_name = name(&path);
+        let cost = file_name.len() + 40 + owner.as_ref().map_or(0, |o| o.len() / 8);
+        if bytes + cost > page_bytes && !rows.is_empty() {
+            next = Some(format!("{revision}:{index}"));
+            break;
+        }
+        bytes += cost;
+        let known = folders.len();
+        let folder = intern(
+            &mut folders,
+            &mut folder_index,
+            String::from_utf8_lossy(&folder).into_owned(),
+        );
+        if folders.len() > known {
+            bytes += folders[folder].len() + 4;
+        }
+        let language = language.map_or(-1, |l| {
+            intern(&mut languages, &mut language_index, l) as i64
+        });
+        match &mut run {
+            Some((current, _, count)) if *current == owner => *count += 1,
+            _ => {
+                if let Some((current, first, count)) = run.take() {
+                    let o = current.map_or(-1, |o| intern(&mut owners, &mut owner_index, o) as i64);
+                    runs.push(json!([o, first, count]));
+                }
+                run = Some((owner, index, 1));
+            }
+        }
+        rows.push(json!([
+            folder,
+            file_name,
+            language,
+            size,
+            lines.unwrap_or(-1)
+        ]));
+        index += 1;
+    }
+    if let Some((current, first, count)) = run.take() {
+        let o = current.map_or(-1, |o| intern(&mut owners, &mut owner_index, o) as i64);
+        runs.push(json!([o, first, count]));
+    }
+    drop(query);
+    drop(statement);
+    snapshot.finish()?;
+    Ok(json!({
+        "status": meta.status.as_str(),
+        "generation": meta.base.generation,
+        "publication_id": meta.base.publication_id,
+        "head": meta.base.head,
+        "revision": revision,
+        "files_total": meta.files,
+        "first": start,
+        "owners": owners,
+        "folders": folders,
+        "languages": languages,
+        "runs": runs,
+        "files": rows,
+        "next_cursor": next,
+    }))
+}
+
+/// The edges from `from`'s files to `to`'s (the same owner for edges within
+/// one), at `revision`, highest count first, at most `limit` (≤ `MAX_EDGES`).
+pub fn edges(
+    project_dir: &Path,
+    revision: i64,
+    from: &str,
+    to: &str,
+    limit: usize,
+) -> Result<Value> {
+    let Some(store) = open(project_dir)? else {
+        bail!("this project has no code graph");
+    };
+    let snapshot = store.conn.unchecked_transaction()?;
+    let now = store.revision()?;
+    if now != revision {
+        bail!("the code graph changed (revision {revision}, now {now}); read its files again");
+    }
+    let limit = limit.clamp(1, MAX_EDGES);
+    let mut statement = store.conn.prepare(
+        "WITH ordered AS (
+             SELECT id, path, owner, ROW_NUMBER() OVER (ORDER BY owner IS NULL, owner, folder_path, path) - 1 AS idx
+             FROM (SELECT f.id, f.path, f.owner, d.path AS folder_path
+                   FROM files f JOIN folders d ON d.id = f.folder))
+         SELECT s.idx, t.idx, e.count, e.confidence
+         FROM file_edges e
+         JOIN ordered s ON s.id = e.source
+         JOIN ordered t ON t.path = e.target
+         WHERE s.owner = ?1 AND t.owner = ?2 AND e.target IS NOT NULL
+         ORDER BY e.count DESC, s.idx, t.idx
+         LIMIT ?3"
+    )?;
+    let mut out = Vec::new();
+    let mut rows = statement.query(rusqlite::params![from, to, (limit + 1) as i64])?;
+    while let Some(row) = rows.next()? {
+        out.push(json!([
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, String>(3)?
+        ]));
+    }
+    drop(rows);
+    drop(statement);
+    snapshot.finish()?;
+    let truncated = out.len() > limit;
+    out.truncate(limit);
+    Ok(json!({"revision": revision, "edges": out, "truncated": truncated}))
+}

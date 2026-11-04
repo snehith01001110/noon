@@ -771,3 +771,170 @@ fn rows_another_extractor_made_are_never_trusted_by_their_stamps() {
     assert_eq!(store.begin_base(&bumped, "sha256:two").unwrap(), 256);
     assert_eq!(store.stamps().unwrap().len(), 1);
 }
+
+/// LM6: a base of `files` (path, owner) with `edges` (source, target, count).
+fn mapped(project: &Path, files: &[(&str, Option<&str>)], edges: &[(&str, &str, u32)]) -> Store {
+    let mut store = open(project);
+    store.begin_base(&base(), "sha256:listing").unwrap();
+    let mut batch = store.base_batch().unwrap();
+    for (path, owner) in files {
+        let mut row = file(path, "sha256:x");
+        row.owner = owner.map(str::to_owned);
+        row.language = path.ends_with(".ts").then(|| "TypeScript".to_owned());
+        let out: Vec<Edge> = edges
+            .iter()
+            .filter(|(s, _, _)| s == path)
+            .map(|(_, t, n)| Edge {
+                count: *n,
+                ..import(t)
+            })
+            .collect();
+        batch.put_file(&row, &out).unwrap();
+    }
+    batch.commit().unwrap();
+    store.finish_base(Status::Complete, &[]).unwrap();
+    store
+}
+
+#[test]
+fn map_files_come_in_owner_folder_name_order_as_columns() {
+    let (_temp, project) = folder();
+    let files = [
+        ("web/src/b.ts", Some("pkg:web")),
+        ("web/src/a.ts", Some("pkg:web")),
+        ("api/main.py", Some("pkg:api")),
+        ("api/lib/x.py", Some("pkg:api")),
+        ("README.md", Some("repo")),
+        ("loose.txt", None),
+    ];
+    mapped(&project, &files, &[]);
+    let page = super::query::files(&project, None).unwrap();
+    assert_eq!(page["status"], "complete");
+    assert_eq!(page["files_total"], 6);
+    assert_eq!(page["next_cursor"], serde_json::Value::Null);
+    let owners: Vec<String> = serde_json::from_value(page["owners"].clone()).unwrap();
+    let folders: Vec<String> = serde_json::from_value(page["folders"].clone()).unwrap();
+    let rows = page["files"].as_array().unwrap();
+    let listed: Vec<String> = rows
+        .iter()
+        .map(|r| {
+            let folder = &folders[r[0].as_u64().unwrap() as usize];
+            if folder.is_empty() {
+                r[1].as_str().unwrap().to_owned()
+            } else {
+                format!("{folder}/{}", r[1].as_str().unwrap())
+            }
+        })
+        .collect();
+    // Owners by id, then folder, then name; files without an owner last.
+    assert_eq!(
+        listed,
+        [
+            "api/main.py",
+            "api/lib/x.py",
+            "web/src/a.ts",
+            "web/src/b.ts",
+            "README.md",
+            "loose.txt"
+        ]
+    );
+    let runs: Vec<(i64, usize, usize)> = serde_json::from_value(page["runs"].clone()).unwrap();
+    let named: Vec<(Option<&str>, usize, usize)> = runs
+        .iter()
+        .map(|(o, first, count)| {
+            (
+                (*o >= 0).then(|| owners[*o as usize].as_str()),
+                *first,
+                *count,
+            )
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (Some("pkg:api"), 0, 2),
+            (Some("pkg:web"), 2, 2),
+            (Some("repo"), 4, 1),
+            (None, 5, 1)
+        ]
+    );
+    let languages: Vec<String> = serde_json::from_value(page["languages"].clone()).unwrap();
+    assert_eq!(languages, ["TypeScript"]);
+    assert_eq!(rows[2][2], 0, "a.ts is TypeScript");
+    assert_eq!(rows[0][2], -1, "no language");
+}
+
+#[test]
+fn map_files_page_by_revision_and_refuse_a_cursor_the_base_moved_past() {
+    let (_temp, project) = folder();
+    let names: Vec<String> = (0..200).map(|n| format!("src/f{n:03}.ts")).collect();
+    let files: Vec<(&str, Option<&str>)> =
+        names.iter().map(|n| (n.as_str(), Some("pkg"))).collect();
+    let mut store = mapped(&project, &files, &[]);
+    let mut seen = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let page = super::query::files_within(&project, cursor.as_deref(), 2048).unwrap();
+        assert!(serde_json::to_vec(&page).unwrap().len() < 4096);
+        let first = page["first"].as_u64().unwrap() as usize;
+        assert_eq!(first, seen.len());
+        for row in page["files"].as_array().unwrap() {
+            seen.push(row[1].as_str().unwrap().to_owned());
+        }
+        match page["next_cursor"].as_str() {
+            Some(next) => cursor = Some(next.to_owned()),
+            None => break,
+        }
+    }
+    let expected: Vec<String> = (0..200).map(|n| format!("f{n:03}.ts")).collect();
+    assert_eq!(seen, expected);
+    // A write moves the revision: an old cursor is refused.
+    let page = super::query::files_within(&project, None, 2048).unwrap();
+    let cursor = page["next_cursor"].as_str().unwrap().to_owned();
+    let mut batch = store.base_batch().unwrap();
+    batch
+        .put_file(&file("src/new.ts", "sha256:n"), &[])
+        .unwrap();
+    batch.commit().unwrap();
+    assert!(super::query::files_within(&project, Some(&cursor), 2048).is_err());
+}
+
+#[test]
+fn map_edges_join_two_owners_files_by_index_highest_count_first() {
+    let (_temp, project) = folder();
+    let files = [
+        ("api/a.py", Some("pkg:api")),
+        ("api/b.py", Some("pkg:api")),
+        ("web/x.ts", Some("pkg:web")),
+        ("web/y.ts", Some("pkg:web")),
+    ];
+    let edges = [
+        ("web/x.ts", "api/a.py", 1),
+        ("web/y.ts", "api/b.py", 5),
+        ("web/x.ts", "web/y.ts", 2),
+        ("api/a.py", "api/b.py", 3),
+    ];
+    let store = mapped(&project, &files, &edges);
+    let revision = store.revision().unwrap();
+    let between = super::query::edges(&project, revision, "pkg:web", "pkg:api", 10).unwrap();
+    // Indexes: api/a.py 0, api/b.py 1, web/x.ts 2, web/y.ts 3.
+    assert_eq!(
+        between["edges"],
+        serde_json::json!([[3, 1, 5, "exact"], [2, 0, 1, "exact"]])
+    );
+    assert_eq!(between["truncated"], false);
+    let within = super::query::edges(&project, revision, "pkg:web", "pkg:web", 10).unwrap();
+    assert_eq!(within["edges"], serde_json::json!([[2, 3, 2, "exact"]]));
+    let limited = super::query::edges(&project, revision, "pkg:web", "pkg:api", 1).unwrap();
+    assert_eq!(
+        (
+            limited["edges"].as_array().unwrap().len(),
+            limited["truncated"].as_bool()
+        ),
+        (1, Some(true))
+    );
+    assert!(super::query::edges(&project, revision - 1, "pkg:web", "pkg:api", 10).is_err());
+    // No code graph yet: files says so.
+    let (_other, empty) = folder();
+    assert_eq!(super::query::files(&empty, None).unwrap()["status"], "none");
+}
