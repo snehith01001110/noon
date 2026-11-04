@@ -53,32 +53,16 @@ below pass. No readiness percentage or date.
   - P0.14–15: sparse checkouts map; large unused files aren't read.
   - P0.17: the upgrade tests build their old runtime from history.
   - P0.18: this file trimmed, its history in HISTORY.md.
+  - P0.16: layout fallbacks logged and retried, saves coalesced, the
+    visible project first.
   - OS2: Merge's filter check on Git 2.39; the coordinator harness's
     flake fixed.
 
 ## Next
 
-**Paused (November 4, 2026), P0.16 under review.** Branch `p16-layout`,
-worktree `~/Developer/atlas-p16`, clean (nothing uncommitted), not merged:
-`9b8c212` (layout fallbacks logged and retried, saves coalesced, the
-visible project first) and `9d0ed83` (the review's repair: only the
-helper's failures are retried, a scene's fallback is kept for the
-session; `close(write:)` at shutdown; minors). This chat wrote both; the
-first review found one major (scene fallbacks retried at full cost), now
-repaired. Checks passed on `9d0ed83` (exit 0): Core 451, the map harness
-and the other app harnesses, Debug build (`build/P16/repair/`). Not run:
-the reviewer's confirmation of the repair (stopped by the pause). First
-step on resume: ask a fresh reviewer to confirm `9d0ed83` (rerun the
-Back probe: a dense scene failing its deadline must not be retried, and
-the shutdown/erase probe); on PASS, record it in its State line, rebase
-`p16-layout` onto `main` (this Paused note is the only difference), merge,
-update Play and remove the worktree. Then P0.12.
-
-**Phase 0's last tickets:** P0.12 (over the file limit, a folders-only map
+**Phase 0's last ticket:** P0.12 (over the file limit, a folders-only map
 with a note, and folder grouping truncated with `folder_budget` instead of
-vanishing) and P0.16 (layout: fallbacks logged, ELK retried after one,
-geometry writes coalesced, the visible project first). P0.1 waits on the
-user. Then Phase 1, the live whole map (LM1 the code graph's store, LM2 the
+vanishing). P0.1 waits on the user. Then Phase 1, the live whole map (LM1 the code graph's store, LM2 the
 indexer child, then LM3–LM11), as the plan orders them.
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;

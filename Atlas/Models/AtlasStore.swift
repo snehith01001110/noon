@@ -386,6 +386,7 @@ final class AtlasStore: ObservableObject {
                 // started itself is released (and so terminated), a reused one kept.
                 guard current() else { return }
                 self.client = client
+                architectureMap.fallbackLog.connect { [weak client] line in client?.noteDiagnostic(line) }
                 // The task service has created the data folder by now (RG6).
                 Task.detached(priority: .utility) { DataFolderBackup.exclude(dataDirectory: directory) }
                 try await self.loadTools(client)
@@ -913,7 +914,8 @@ final class AtlasStore: ObservableObject {
     /// after a re-add): that maps a new project, catches changes made while Atlas
     /// was closed, and starts the runtime watching it (SM13.1).
     private func architectureChanged(_ states: [String: ArchitectureProjectState]) {
-        architectureMap.update(publications: states.compactMapValues(\.publication))
+        let visible: String? = if case .project(let id) = workspace.state.canvasScope { id } else { nil }
+        architectureMap.update(publications: states.compactMapValues(\.publication), visible: visible)
         let current = Set(projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() })
         architectureMap.retain(projectIDs: current)
         autoMapped.formIntersection(current)
@@ -1137,6 +1139,8 @@ final class AtlasStore: ObservableObject {
         }
         workspace.closeSaves()
         agentSaves.close()
+        // Coalesced layout saves still pending (P0.16).
+        await architectureMap.layouts.flush()
         shuttingDown = true; runtimeReady = false; polling?.cancel()
         inspections.shutdown()
         workspaceRecovery.disconnect()

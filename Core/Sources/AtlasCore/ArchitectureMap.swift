@@ -411,13 +411,21 @@ public enum SceneLayoutEnvironment {
 /// Lays scenes out off the main actor and caches geometry by view key: the input
 /// digest and the engine's ID, version and environment. A cached entry is reused only
 /// when its own view key names the current engine and environment. Only geometry
-/// from the primary engine is persisted: a fallback layout lasts for the session, so
-/// a helper that recovers is used again.
+/// from the primary engine is persisted. A fallback layout (P0.16) is kept for
+/// `fallbackRetry` only, then the primary engine is asked again, and any layout of
+/// the primary engine drops every fallback, so a helper that recovers is used at
+/// once. Saves are coalesced per project (`saveDelay`), not one per layout.
 public actor ArchitectureSceneLayouts {
     public let engine: any SceneLayoutEngine
     let store: ArchitectureGeometryStore?
     private var cache: [String: [(key: String, geometry: SceneGeometry)]] = [:]
-    private var session: [String: SceneGeometry] = [:]
+    private var session: [String: (geometry: SceneGeometry, at: Date)] = [:]
+    private let now: @Sendable () -> Date
+    public let fallbackRetry: TimeInterval
+    public let saveDelay: TimeInterval
+    private var pendingSaves: Set<String> = []
+    /// Geometry documents written (P0.16's test reads it).
+    public private(set) var saves = 0
     private var loaded: Set<String> = []
     /// Bumped by `forget`, so a layout finishing afterwards is not saved.
     private var epochs: [String: Int] = [:]
@@ -426,9 +434,13 @@ public actor ArchitectureSceneLayouts {
     private let expected: Set<String>
     public private(set) var layouts = 0
 
-    public init(engine: any SceneLayoutEngine, store: ArchitectureGeometryStore?, environment: String = SceneLayoutEnvironment.current) {
+    public init(engine: any SceneLayoutEngine, store: ArchitectureGeometryStore?, environment: String = SceneLayoutEnvironment.current,
+                fallbackRetry: TimeInterval = 10, saveDelay: TimeInterval = 1, now: @escaping @Sendable () -> Date = Date.init) {
         self.engine = engine
         self.store = store
+        self.fallbackRetry = fallbackRetry
+        self.saveDelay = saveDelay
+        self.now = now
         expected = [engine.identity.environment, environment]
     }
 
@@ -457,8 +469,8 @@ public actor ArchitectureSceneLayouts {
                 return ArchitectureLaidOutScene(scene: scene, geometry: entry.geometry)
             }
         }
-        if let geometry = session[projectID + "|" + key] {
-            return ArchitectureLaidOutScene(scene: scene, geometry: geometry)
+        if let fallback = session[projectID + "|" + key], now().timeIntervalSince(fallback.at) < fallbackRetry {
+            return ArchitectureLaidOutScene(scene: scene, geometry: fallback.geometry)
         }
         layouts += 1
         let epoch = epochs[projectID, default: 0]
@@ -466,15 +478,39 @@ public actor ArchitectureSceneLayouts {
         guard epochs[projectID, default: 0] == epoch else { return ArchitectureLaidOutScene(scene: scene, geometry: geometry) }
         if geometry.viewKey.engineID == identity.id {
             observed.insert(geometry.viewKey.engineEnvironment)
+            // The primary engine works again: every view tries it next time.
+            session.removeAll()
             var entries = cache[projectID] ?? []
             entries.append((key, geometry))
             if entries.count > ArchitectureGeometryStore.maxEntries { entries.removeFirst(entries.count - ArchitectureGeometryStore.maxEntries) }
             cache[projectID] = entries
-            store?.save(projectID: projectID, entries: entries)
+            scheduleSave(projectID)
         } else {
-            session[projectID + "|" + key] = geometry
+            session[projectID + "|" + key] = (geometry, now())
         }
         return ArchitectureLaidOutScene(scene: scene, geometry: geometry)
+    }
+
+    /// One write per project per `saveDelay`, of its newest entries.
+    private func scheduleSave(_ projectID: String) {
+        guard store != nil, pendingSaves.insert(projectID).inserted else { return }
+        let epoch = epochs[projectID, default: 0]
+        let delay = saveDelay
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            await self?.save(projectID, epoch: epoch)
+        }
+    }
+
+    private func save(_ projectID: String, epoch: Int) {
+        guard pendingSaves.remove(projectID) != nil, epochs[projectID, default: 0] == epoch else { return }
+        store?.save(projectID: projectID, entries: cache[projectID] ?? [])
+        saves += 1
+    }
+
+    /// Writes every pending save now (the app's shutdown).
+    public func flush() {
+        for projectID in pendingSaves { save(projectID, epoch: epochs[projectID, default: 0]) }
     }
 
     /// Deletes stored geometry of projects other than these (CL4).
@@ -485,6 +521,7 @@ public actor ArchitectureSceneLayouts {
     /// Forgets a removed project's geometry, in memory and on disk.
     public func forget(projectID: String) {
         epochs[projectID, default: 0] += 1
+        pendingSaves.remove(projectID)
         cache[projectID] = nil
         loaded.remove(projectID)
         session = session.filter { !$0.key.hasPrefix(projectID + "|") }

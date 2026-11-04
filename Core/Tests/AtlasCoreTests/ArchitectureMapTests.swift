@@ -178,6 +178,8 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     _ = try await layouts.layout(scene, projectID: project)
     #expect(engine.calls == 1 && !first.fallback)
     try SceneValidator.validate(first.geometry, for: scene.input)
+    // Saves are coalesced (P0.16); the app's shutdown writes what is pending.
+    await layouts.flush()
     // A new session reads the presentation document instead of laying out again.
     let reopened = ArchitectureSceneLayouts(engine: engine, store: store)
     let again = try await reopened.layout(scene, projectID: project)
@@ -197,6 +199,75 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("architecture-geometry-v1/\(other).json").path))
     // Non-UUID project IDs never become file names.
     #expect(store.url("../escape") == nil)
+}
+
+/// A helper that fails while `failing` (P0.16): ELK's stand-in behind the fallback.
+private final class FlakyEngine: SceneLayoutEngine, @unchecked Sendable {
+    let identity = SceneEngineIdentity(id: "test.engine", version: "1")
+    var failing = true
+    var calls = 0
+    func layout(_ input: SceneLayoutInput) async throws -> SceneGeometry {
+        calls += 1
+        if failing { throw LayoutHelperError.unavailable("the helper is down") }
+        var geometry = try NativeSceneLayout.layout(input)
+        geometry.viewKey.engineID = identity.id
+        geometry.viewKey.engineVersion = identity.version
+        return geometry
+    }
+}
+
+private final class FallbackReasons: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    func add(_ item: String) { lock.lock(); items.append(item); lock.unlock() }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return items.count }
+}
+
+private final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date(timeIntervalSince1970: 1_000_000)
+    func now() -> Date { lock.lock(); defer { lock.unlock() }; return current }
+    func advance(_ seconds: TimeInterval) { lock.lock(); current += seconds; lock.unlock() }
+}
+
+@Test func aFallbackLayoutIsRetriedAndSavesAreCoalesced() async throws {
+    // P0.16: a view that fell back was pinned to "Basic layout" for the session; a
+    // healthy helper is now tried again after `fallbackRetry`, and any success drops
+    // every fallback at once. Rapid relayouts write the document once, not per layout.
+    let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let p = try fixture("fastapi-default.full")
+    let projection = ArchitectureProjection(p)
+    let overview = projection.scene(.initialOverview(p))
+    let card = try #require(overview.cards.first)
+    let focus = projection.scene(ArchitectureSceneRequest(focus: card.entityID))
+    let (a, b) = (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
+    let flaky = FlakyEngine(), clock = TestClock()
+    let reasons = FallbackReasons()
+    let engine = FallbackSceneLayout(primary: flaky, onFallback: { error in reasons.add("\(error)") })
+    let layouts = ArchitectureSceneLayouts(engine: engine, store: ArchitectureGeometryStore(dataDirectory: directory),
+                                           fallbackRetry: 10, saveDelay: 60, now: { clock.now() })
+    #expect(try await layouts.layout(overview, projectID: a).fallback)
+    #expect(reasons.count == 1, "the fallback is reported")
+    // The helper recovers: within the retry interval the fallback stands, after it ELK.
+    flaky.failing = false
+    #expect(try await layouts.layout(overview, projectID: a).fallback)
+    #expect(flaky.calls == 1)
+    clock.advance(11)
+    #expect(try await !layouts.layout(overview, projectID: a).fallback)
+    #expect(flaky.calls == 2)
+    // Another view that fell back is retried at once after any success.
+    flaky.failing = true
+    #expect(try await layouts.layout(overview, projectID: b).fallback)
+    flaky.failing = false
+    #expect(try await !layouts.layout(focus, projectID: a).fallback)
+    #expect(try await !layouts.layout(overview, projectID: b).fallback, "every fallback dropped")
+    // Three primary layouts in two projects, no write yet; one per project on flush.
+    #expect(await layouts.saves == 0)
+    await layouts.flush()
+    #expect(await layouts.saves == 2)
+    await layouts.flush()
+    #expect(await layouts.saves == 2, "nothing pending")
 }
 
 @Test func packingStacksProjectsAndHitTestingFindsCardsAndEdges() throws {
@@ -254,11 +325,14 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     let scene = ArchitectureProjection(p).scene(.initialOverview(p))
     let store = ArchitectureGeometryStore(dataDirectory: directory)
     let old = CountingEngine(environment: "jsc=OLD;os=26")
-    _ = try await ArchitectureSceneLayouts(engine: old, store: store, environment: "jsc=OLD;os=26").layout(scene, projectID: project)
+    let first = ArchitectureSceneLayouts(engine: old, store: store, environment: "jsc=OLD;os=26")
+    _ = try await first.layout(scene, projectID: project)
+    await first.flush()  // saves are coalesced (P0.16)
     // After a JavaScriptCore or macOS update the cached ELK geometry is laid out again.
     let new = CountingEngine(environment: "jsc=NEW;os=27")
     let updated = ArchitectureSceneLayouts(engine: new, store: store, environment: "jsc=NEW;os=27")
     let fresh = try await updated.layout(scene, projectID: project)
+    await updated.flush()
     #expect(new.calls == 1 && fresh.geometry.viewKey.engineEnvironment == "jsc=NEW;os=27")
     // On the same environment it is reused.
     let same = CountingEngine(environment: "jsc=NEW;os=27")

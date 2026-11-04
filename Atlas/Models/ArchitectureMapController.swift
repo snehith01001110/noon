@@ -31,6 +31,31 @@ struct ArchitectureOutlineRow: Identifiable, Hashable, Sendable {
 /// Map presentation per project (SM08): navigation, the current scene laid out off
 /// the main actor, packing for the all-projects canvas, hit testing and Find. It
 /// never touches sessions, providers or task scope; navigation is presentation only.
+/// The map's layout fallbacks for the task service's log (P0.16): the first at
+/// once, then at most one line a minute, with how many came between, so a
+/// helper that keeps failing can't flood it.
+final class LayoutFallbackLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var write: (@Sendable (String) -> Void)?
+    private var last: Date?
+    private var unlogged = 0
+
+    func connect(_ write: @escaping @Sendable (String) -> Void) {
+        lock.lock(); self.write = write; lock.unlock()
+    }
+
+    func report(_ error: any Error, now: Date = Date()) {
+        lock.lock()
+        guard let write else { lock.unlock(); return }
+        if let last, now.timeIntervalSince(last) < 60 { unlogged += 1; lock.unlock(); return }
+        let more = unlogged
+        last = now; unlogged = 0
+        lock.unlock()
+        let reason = String(String(describing: error).prefix(300))
+        write("Map layout used the basic engine: \(reason)" + (more > 0 ? " (\(more) more since the last line)" : ""))
+    }
+}
+
 @MainActor
 final class ArchitectureMapController: ObservableObject {
     @Published private(set) var navigation: [String: ArchitectureMapNavigation] = [:]
@@ -65,10 +90,16 @@ final class ArchitectureMapController: ObservableObject {
         self.layouts = layouts
     }
 
-    /// The app's engine (ELK through the helper, native fallback) and the presentation
-    /// document under the data directory.
+    /// Where layout fallbacks are reported (P0.16): the store points it at the task
+    /// service's log once connected.
+    let fallbackLog = LayoutFallbackLog()
+
+    /// The app's engine (ELK through the helper, native fallback, each fallback
+    /// logged) and the presentation document under the data directory.
     func configure(dataDirectory: URL) {
-        layouts = ArchitectureSceneLayouts(engine: FallbackSceneLayout.embedded(), store: ArchitectureGeometryStore(dataDirectory: dataDirectory))
+        let log = fallbackLog
+        layouts = ArchitectureSceneLayouts(engine: FallbackSceneLayout.embedded(onFallback: { log.report($0) }),
+                                           store: ArchitectureGeometryStore(dataDirectory: dataDirectory))
         for id in projections.keys { relayout(id) }
     }
 
@@ -89,10 +120,12 @@ final class ArchitectureMapController: ObservableObject {
     func request(_ projectID: String) -> ArchitectureSceneRequest? { navigation[projectID]?.current }
 
     /// New publications (by project): rebuilds changed projections, reconciles each
-    /// project's path and lays out its current scene. Projects without a publication
-    /// keep nothing.
-    func update(publications: [String: ArchitecturePublication]) {
-        for (id, publication) in publications where publicationIDs[id] != publication.publicationID {
+    /// project's path and lays out its current scene, the `visible` project's first
+    /// (P0.16: the layout helper takes them in order). Projects without a
+    /// publication keep nothing.
+    func update(publications: [String: ArchitecturePublication], visible: String? = nil) {
+        let ordered = publications.sorted { ($0.key == visible ? 0 : 1, $0.key) < ($1.key == visible ? 0 : 1, $1.key) }
+        for (id, publication) in ordered where publicationIDs[id] != publication.publicationID {
             publicationIDs[id] = publication.publicationID
             let projection = ArchitectureProjection(publication)
             projections[id] = projection
