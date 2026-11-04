@@ -66,14 +66,17 @@ below pass. No readiness percentage or date.
   - LM2: the indexer child builds each project's base (file digests) from
     its newest map, resuming, skipping unchanged files by stamp, paused
     while a map runs; `activity.read` `codegraph`.
+  - LM3a: each file's owner (the map's ownership rule), language and
+    lines; an extractor bump never trusts old rows; recycling measures the
+    physical footprint.
 
 ## Next
 
 **Phase 1 of the map platform plan,** the live whole map. LM3 is split
-into LM3a (owners, languages, lines: branch `lm3-extraction`, worktree
-`~/Developer/atlas-lm3`), LM3b (JavaScript/TypeScript and Python imports,
-unresolved ones kept) and LM3c (Go, Rust, Swift); then LM4–LM11, as the
-plan orders them. The legacy indexes already resolve each import to a file
+into LM3a (done), LM3b (JavaScript/TypeScript and Python imports,
+unresolved ones kept: branch `lm3b-imports`, worktree
+`~/Developer/atlas-lm3b`, in review) and LM3c (Go, Rust, Swift); then
+LM4–LM11, as the plan orders them. The legacy indexes already resolve each import to a file
 (`js_index::Analysis.evidence`); unresolved ones are only counted today.
 While a task is in review the next may be built (AGENTS.md). Phase 0 is
 done except P0.1, which waits on the user.
