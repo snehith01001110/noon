@@ -412,10 +412,15 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     // Cancelled: the previous map stays, and mapping again is offered.
     let full = try fixture("fastapi-default.full")
     let kept1 = ArchitectureMapStatus.from(read: try read("idle", reason: "cancelled"), publication: full, error: nil)
-    #expect(kept1 == .cancelled(showingPrevious: true) && kept1.offersRetry && kept1.actionTitle == "Map Again")
+    #expect(kept1 == .cancelled(showing: .full) && kept1.offersRetry && kept1.actionTitle == "Map Again")
     #expect(kept1.message == "Map update cancelled. Showing the previous map.")
     let none = ArchitectureMapStatus.from(read: try read("idle", reason: "cancelled"), publication: nil, error: nil)
-    #expect(none == .cancelled(showingPrevious: false) && none.message == "Mapping was cancelled.")
+    #expect(none == .cancelled(showing: nil) && none.message == "Mapping was cancelled.")
+    // A first map cancelled while its connections were mapped shows its folders and
+    // packages only: there is no previous map (the review's case).
+    let first = ArchitectureMapStatus.from(read: try read("idle", reason: "cancelled"), publication: try fixture("atlas.structure"), error: nil)
+    #expect(first == .cancelled(showing: .structure))
+    #expect(first.message == "Mapping was cancelled. Showing folders and packages; connections weren’t mapped.")
     #expect(ArchitectureMapStatus.from(read: try read("running", tierRunning: "structure"), publication: nil, error: nil).isBusy)
     #expect(!kept1.isBusy)
 }

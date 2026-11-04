@@ -375,7 +375,17 @@ impl Jobs {
     }
 
     /// Starts a run if the worker is free, otherwise queues one (coalescing repeats).
-    pub fn refresh(&mut self, target: Target) -> Result<Value> {
+    /// An `automatic` refresh (the app's own: at launch, after a task ends) leaves
+    /// a cancelled project alone (P0.8); only the user's maps it again.
+    pub fn refresh(&mut self, target: Target, automatic: bool) -> Result<Value> {
+        if automatic
+            && self
+                .projects
+                .get(&target.project_id)
+                .is_some_and(|p| p.cancelled)
+        {
+            return Ok(self.describe_id(&target.project_id));
+        }
         self.schedule(target, true)
     }
 
@@ -424,7 +434,8 @@ impl Jobs {
     /// Published maps stay (a structure tier this run already published too,
     /// SF1); the run's staging files go. It ends `idle` with reason
     /// `cancelled`, and no hint or reconciliation starts another run until the
-    /// project is refreshed again. Nothing to cancel changes nothing.
+    /// project is refreshed again by the user (an `automatic` refresh doesn't).
+    /// Nothing to cancel changes nothing.
     pub fn cancel(&mut self, project_id: &str) -> Result<Value> {
         if !super::text::is_uuid(project_id) {
             bail!("invalid project ID");
@@ -434,9 +445,11 @@ impl Jobs {
             let active = project.job.is_some() || project.wanted || project.retry_at.is_some();
             if let Some(job) = project.job.take() {
                 let generation = job.generation;
-                drop(job); // kills the process group
+                drop(job); // kills the process group and reaps it
                 if let Ok(dir) = publications(&self.data, project_id) {
                     let _ = files::remove_pending_generation(&dir, generation);
+                    // A write the kill interrupted; only this project's worker writes here.
+                    let _ = files::sweep_temporaries(&dir);
                     let _ = files::prune(&dir, KEEP_GENERATIONS);
                 }
             }

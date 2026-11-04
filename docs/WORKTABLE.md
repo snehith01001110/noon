@@ -571,7 +571,11 @@ MCP trust-prompt spike. Done:
   statuses carry `elapsed_ms`, `progress` and a waiting project's `ahead`;
   the app re-reads a map only on the job's fields (`readKey`), shows
   progress from its own `ArchitectureProgressModel` (only the status line
-  observes it) and Cancel; `.cancelled` offers Map Again.
+  observes it) and Cancel; `.cancelled` offers Map Again. Review: two
+  majors (a task ending sent the app's refresh, which cleared Cancel and
+  mapped again; a cancelled first map said "Showing the previous map" over
+  its structure tier) repaired: the app's own refreshes are `automatic` and
+  leave a cancelled map alone, and `.cancelled(showing:)` names the tier.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

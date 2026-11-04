@@ -918,7 +918,7 @@ final class AtlasStore: ObservableObject {
         architectureMap.retain(projectIDs: current)
         autoMapped.formIntersection(current)
         for (id, state) in states where current.contains(id) && state.error == nil && state.read?.job.state == "idle" {
-            if autoMapped.insert(id).inserted { inspections.refreshArchitecture(projectID: id) }
+            if autoMapped.insert(id).inserted { inspections.refreshArchitecture(projectID: id, automatic: true) }
         }
     }
 

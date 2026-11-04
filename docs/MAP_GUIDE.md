@@ -166,7 +166,10 @@ a few seconds after files change.
 - **While a map is made,** the status line says what Noon is doing ("Reading
   files: 12,345 of 250,000 · 0:42"), or how many other projects' maps go
   first, with **Cancel**. Cancelling keeps the map shown, and no new map
-  starts on its own until you choose **Map Again** (or reopen Noon).
+  starts on its own, not even when a task ends, until you choose **Map
+  Again** (or reopen Noon). A first map cancelled while its connections were
+  mapped keeps its folders and packages ("Mapping was cancelled. Showing
+  folders and packages; connections weren't mapped.").
 - **"Structure ready. Mapping supported connections…":** a project's first
   map shows its folders and packages as soon as they're found, while
   connections are still being worked out. When a project already has a map,

@@ -284,10 +284,13 @@ final class InspectionCoordinator: ObservableObject {
 
     /// Starts an analysis run (or queues one behind the running run) and reads the
     /// result as it arrives. Explicit Refresh, project open and session stop call this.
-    func refreshArchitecture(projectID: String) {
+    /// `automatic`: the app's own refresh, not the user's; a map the user cancelled
+    /// stays cancelled (P0.8).
+    func refreshArchitecture(projectID: String, automatic: Bool = false) {
         guard architectureAvailable, let client, projectIDs.contains(projectID) else { return }
         Task { [weak self] in
-            do { _ = try await client.refreshArchitecture(projectID: projectID) }
+            let automatic = automatic && (self?.architectureCancelAvailable ?? false)
+            do { _ = try await client.refreshArchitecture(projectID: projectID, automatic: automatic) }
             catch { self?.architecture[projectID, default: ArchitectureProjectState()].error = String(error.localizedDescription.prefix(2048)) }
             self?.queue.enqueue(.architecture(projectID), projectID: projectID, priority: .selected, force: true)
         }
@@ -339,6 +342,7 @@ final class InspectionCoordinator: ObservableObject {
             let message = String(error.localizedDescription.prefix(2048))
             if activityError != message { activityError = message }
             architectureStatuses = nil
+            architectureProgress.adopt(nil)
         }
     }
 
@@ -440,7 +444,7 @@ final class InspectionCoordinator: ObservableObject {
         syncSelection()
         rebuildAttributions()
         // A stopped session may have changed the repository: re-analyze its project.
-        for projectID in Set(stopped.map(\.projectID)) { refreshArchitecture(projectID: projectID) }
+        for projectID in Set(stopped.map(\.projectID)) { refreshArchitecture(projectID: projectID, automatic: true) }
     }
 
     func syncSelection() {

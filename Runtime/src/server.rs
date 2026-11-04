@@ -249,6 +249,9 @@ impl Server {
                 #[serde(deny_unknown_fields)]
                 struct Refresh {
                     id: String,
+                    /// P0.8: the app's own refresh, which leaves a cancelled map alone.
+                    #[serde(default)]
+                    automatic: bool,
                 }
                 let p: Refresh = serde_json::from_value(request.params.clone())?;
                 // A removed project is never mapped again until it is re-added.
@@ -261,12 +264,14 @@ impl Server {
                         })?;
                 // Decode only; the worker validates the identity before using Git.
                 let identity = crate::repository_identity::load_record(&self.db.0, &p.id)?;
-                self.architecture
-                    .refresh(crate::architecture::jobs::Target {
+                self.architecture.refresh(
+                    crate::architecture::jobs::Target {
                         project_id: p.id,
                         name,
                         identity,
-                    })
+                    },
+                    p.automatic,
+                )
             }
             // P0.8: stops a project's map run, or takes it out of the queue.
             "project.architecture.cancel" => {

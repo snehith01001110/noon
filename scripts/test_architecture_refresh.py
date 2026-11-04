@@ -258,11 +258,33 @@ class ArchitectureRefreshTests(unittest.TestCase):
         job = self.job()
         self.assertEqual((job['state'], job.get('reason')), ('idle', 'cancelled'), job)
         self.assertFalse(self.workers())
-        # Cancelling again changes nothing; a refresh maps again.
+        # Cancelling again changes nothing, and neither does the app's own refresh
+        # (at launch, after a task ends); the user's refresh maps again.
         self.assertEqual(self.client.call('project.architecture.cancel', {'id': self.project})['job'], job)
+        automatic = self.client.call('project.architecture.refresh', {'id': self.project, 'automatic': True})['job']
+        self.assertEqual((automatic['state'], automatic.get('reason')), ('idle', 'cancelled'), automatic)
+        time.sleep(.5)
+        self.assertFalse(self.workers(), 'an automatic refresh started a run')
         self.client.call('project.architecture.refresh', {'id': self.project})
         self.assertGreater(self.wait_generation(first + 1), first)
         self.assertNotIn('reason', self.job())
+
+    def test_a_first_map_cancelled_during_its_connections_keeps_its_structure(self):
+        # P0.8 review: Cancel while a first map's connections are mapped keeps the
+        # structure tier it already published (SF1), and no full tier; the app says
+        # it shows folders and packages only.
+        self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': 'slow-full', 'ATLAS_ARCHITECTURE_FULL_DELAY_MS': '8000',
+                      'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_job(lambda j: j.get('tier_running') == 'full', 'the run mapping connections')
+        job = self.client.call('project.architecture.cancel', {'id': self.project})['job']
+        self.assertEqual((job['state'], job.get('reason')), ('idle', 'cancelled'), job)
+        state = self.client.call('project.architecture.read', {'id': self.project})
+        self.assertEqual(state['structure']['generation'], 1)
+        self.assertNotIn('full', state)
+        folder = self.directory / 'architecture-v1' / self.project / 'publications'
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ['1.structure.json'])
+        self.assertFalse(self.workers())
 
     def test_a_waiting_project_reports_its_place_and_leaves_the_queue_on_cancel(self):
         self.restart({'ATLAS_ARCHITECTURE_CAPTURE_PAUSE_MS': '2500', 'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})

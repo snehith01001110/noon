@@ -47,9 +47,11 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     /// already starts a new run. `limit` comes from the active runtime profile;
     /// `everything` is retained for compatibility with older callers.
     case tooManyFiles(showingPrevious: Bool, limit: Int? = nil, everything: Int? = nil)
-    /// The user cancelled the run (P0.8); any earlier map stays shown. No run starts
-    /// on its own until the project is mapped again.
-    case cancelled(showingPrevious: Bool)
+    /// The user cancelled the run (P0.8); what was mapped stays shown: `showing` is
+    /// the tier of the map shown (a structure tier is folders and packages only, as
+    /// a first map cancelled while its connections were mapped leaves it), nil
+    /// for none. No run starts on its own until the project is mapped again.
+    case cancelled(showing: ArchitectureTier?)
 
     public var message: String? {
         switch self {
@@ -70,7 +72,12 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .readFailed(let reason):
             AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Noon lost its connection to its task service. Showing the last map."
                 : "Couldn’t refresh the map. \(AtlasIssue(reason).message) Showing the last map."
-        case .cancelled(let previous): previous ? "Map update cancelled. Showing the previous map." : "Mapping was cancelled."
+        case .cancelled(let showing):
+            switch showing {
+            case .full?: "Map update cancelled. Showing the previous map."
+            case .structure?: "Mapping was cancelled. Showing folders and packages; connections weren’t mapped."
+            case nil: "Mapping was cancelled."
+            }
         case .tooManyFiles(let previous, let limit, _):
             "This repository is too large to map: it has more than \(Self.grouped(limit ?? 250_000)) files."
                 + (previous ? " Showing the last map." : "")
@@ -146,7 +153,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
             }
             return .tooManyFiles(showingPrevious: publication != nil, limit: limit, everything: everything)
         }
-        if job?.state == "idle", job?.reason == "cancelled", error == nil { return .cancelled(showingPrevious: publication != nil) }
+        if job?.state == "idle", job?.reason == "cancelled", error == nil { return .cancelled(showing: publication?.tier) }
         let busy = ["queued", "running", "retrying"].contains(job?.state ?? "")
         guard let publication else {
             if job?.state == "failed" { return .unavailable(Self.reasonText(job?.reason)) }

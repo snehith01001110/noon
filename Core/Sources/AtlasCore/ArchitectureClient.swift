@@ -228,8 +228,12 @@ extension ArchitecturePublication {
 }
 
 extension RuntimeClient {
-    public func refreshArchitecture(projectID: String, timeout: TimeInterval = 15) async throws -> ArchitectureJob {
-        try ArchitectureJob(try await request("project.architecture.refresh", params: .object(["id": .string(projectID)]), timeout: timeout)["job"])
+    /// `automatic`: the app's own refresh (at launch, after a task ends), which a
+    /// cancelled map ignores (P0.8). Send it only when `supportsArchitectureCancel()`.
+    public func refreshArchitecture(projectID: String, automatic: Bool = false, timeout: TimeInterval = 15) async throws -> ArchitectureJob {
+        var params: [String: JSONValue] = ["id": .string(projectID)]
+        if automatic { params["automatic"] = .bool(true) }
+        return try ArchitectureJob(try await request("project.architecture.refresh", params: .object(params), timeout: timeout)["job"])
     }
 
     /// P0.8: stops the project's map run, or takes it out of the queue; the maps

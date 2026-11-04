@@ -704,8 +704,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   connections"), ticking each second; a second project added meanwhile says
   "Waiting for 1 other map to finish." **Cancel** stops it at once: the map
   shown stays ("Map update cancelled. Showing the previous map.", or
-  "Mapping was cancelled." with **Map Again** for a first map), saving files
-  doesn't start a new map, and **Map Again** maps it.
+  "Mapping was cancelled." with **Map Again** for a first map, or "Mapping
+  was cancelled. Showing folders and packages; connections weren't mapped."
+  when cancelled during "Mapping connections"), neither saving files nor a
+  task in the project ending starts a new map, and **Map Again** maps it.
 - [ ] **A first map's connections fail (SF1):** on a large repository's
   first map, folders and packages appear while "Structure ready. Mapping
   supported connections…" shows; if mapping connections fails or takes too
