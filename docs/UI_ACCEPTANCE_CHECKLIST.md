@@ -688,7 +688,22 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   why (files over 8 MiB, named, or past the 512 MiB read in all). Pan and zoom
   stay smooth, and Noon's CPU use is low at idle.
 - [ ] **Noon itself** maps without "Partial map": its vendored layout bundle
-  no longer counts.
+  no longer counts. Since P0.4 its status line instead reads "Connections
+  between files in Rust aren't mapped yet; the map shows their folders and
+  packages. See Map coverage (ⓘ)." (Rust is a real share of its code), and
+  the ⓘ button stays visible beside it.
+- [ ] **Partial for a limit (P0.4):** a repository such as cal.com, whose web
+  imports pass the analysis's limits, reads "Partial map: Some web imports
+  aren't shown because the analysis reached its limits; Map coverage lists
+  them." and Map coverage (ⓘ) lists those limits. A repository whose only cut
+  files are data or vendored code (Kubernetes' JSON test data) doesn't read
+  partial.
+- [ ] **A first map's connections fail (SF1):** on a large repository's
+  first map, folders and packages appear while "Structure ready. Mapping
+  supported connections…" shows; if mapping connections fails or takes too
+  long, the line says "Mapping connections took too long. Showing folders and
+  packages." (or "Couldn't map connections") with Retry; refreshing a project
+  that has a map keeps that map shown until the new one is complete.
 
 ## Workspace Cleanup
 
