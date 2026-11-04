@@ -544,7 +544,7 @@ MCP trust-prompt spike. Done:
   `ArchitectureError`s (children, evidence, files) say "send its log" but
   log nothing; no fallback to a readable structure tier on a fresh launch.
   Logs `build/P06/`.
-- **P0.7, OS and editor clutter skipped** (branch `p07-junk-files`): a fixed
+- **P0.7, OS and editor clutter skipped** (`e505157`, `d9673dc`): a fixed
   list (`inventory::is_clutter`: `.DS_Store`, `Icon\r`, `._*`, volume
   system folders, Xcode's `UserInterfaceState.xcuserstate`, Vim, Emacs,
   JetBrains and Kate swap and backup files) is never listed, tracked or
@@ -555,7 +555,13 @@ MCP trust-prompt spike. Done:
   `UserInterfaceState.xcuserstate.sb-<hex>-<6>`, which still started runs
   and journaled edits: 3 s of saves took a map from generation 1 to 7):
   such a temporary of a clutter name is clutter too; new suite cases for a
-  capture with clutter written mid-read and the task watcher.
+  capture with clutter written mid-read and the task watcher. Repair
+  confirmed PASS (3 s of atomic saves start no run; a source save still
+  does; 1,200 Foundation temporaries of seven save kinds match the rule).
+  Checks (exit 0): Rust 458 + 1, map suites (determinism 5: committed
+  `.DS_Store` and untracked clutter publish the clean repository's maps;
+  fails on the old runtime), runtime 72, workspace watch, git activity,
+  Core 448, harnesses, Debug build. Logs `build/P07/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
