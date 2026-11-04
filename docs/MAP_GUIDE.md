@@ -173,3 +173,8 @@ a few seconds after files change.
   update failed. Retry, or keep working with the previous map.
 - **"Files changed while mapping."**: Noon waits for the files to settle,
   then maps again.
+- **"Noon can't read the map its task service made."**: the map that was
+  made doesn't pass the app's checks (a damaged map, or a bug in Noon). Noon
+  shows the last map it could read, if any, and tries again only when a new
+  map is made. Update Noon if this keeps happening, or send its log (Help →
+  Reveal Logs), which names what failed.

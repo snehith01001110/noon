@@ -326,3 +326,51 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     // A structure tier published mid-run changes the status, so the map is read again.
     #expect(decoded["a"] != ArchitectureJobStatus(generation: 2, state: "running", tierRunning: "structure"))
 }
+
+@Test func anUnreadableMapIsFetchedOnceAndSaidPlainly() async throws {
+    // P0.6: a publication that fails to decode or validate was downloaded again on
+    // every poll (up to 64 MiB every 1.5 s) and shown as a generic system error.
+    let snapshots = ArchitectureSnapshots()
+    func header(_ id: String) throws -> ArchitectureHeader {
+        try ArchitectureHeader(.object(["publication_id": .string(id), "semantic_revision": .string("sha256:r"),
+                                        "tier": .string("full"), "generation": .number(1)]))
+    }
+    let bad = ArchitectureError(.invalidValue, "entities[0].kind has unknown value galaxy")
+    var fetches = 0
+    var logged: [String] = []
+    for _ in 0..<3 {
+        try await snapshots.load(projectID: "p", header: try header("sha256:a"),
+                                 fetch: { fetches += 1; throw bad }, failed: { logged.append($0.description) })
+    }
+    #expect(fetches == 1)
+    #expect(logged == ["invalid_value: entities[0].kind has unknown value galaxy"])
+    #expect(snapshots.failure(projectID: "p", publicationID: "sha256:a") == bad)
+    #expect(snapshots.failure(projectID: "p", publicationID: "sha256:b") == nil)
+    // Plain words: no map yet, or the last one kept.
+    let text = try #require(bad.errorDescription)
+    #expect(text == "Noon can’t read this project’s map (invalid_value: entities[0].kind has unknown value galaxy).")
+    let plain = "Noon can’t read the map its task service made. If this keeps happening, update Noon, or send its log (Help → Reveal Logs)."
+    #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: nil, error: text).message == "Couldn’t build the map. \(plain)")
+    let previous = try fixture("fastapi-default.full")
+    #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: previous, error: text).message
+            == "Couldn’t refresh the map. \(plain) Showing the last map.")
+    // A timeout or a lost connection isn't remembered: the next poll tries again.
+    for _ in 0..<2 {
+        do {
+            try await snapshots.load(projectID: "q", header: try header("sha256:c"),
+                                     fetch: { fetches += 1; throw RuntimeFailure("Runtime request timed out") })
+            Issue.record("the timeout was swallowed")
+        } catch is RuntimeFailure {}
+    }
+    #expect(fetches == 3)
+    #expect(snapshots.failure(projectID: "q", publicationID: "sha256:c") == nil)
+    // A new publication is fetched, and a readable one clears the failure.
+    try await snapshots.load(projectID: "p", header: try header(previous.publicationID), fetch: { fetches += 1; return previous })
+    #expect(fetches == 4)
+    #expect(snapshots.publication(projectID: "p", publicationID: previous.publicationID) != nil)
+    #expect(snapshots.failure(projectID: "p", publicationID: "sha256:a") == nil)
+    // A removed project's failure goes with it.
+    try await snapshots.load(projectID: "r", header: try header("sha256:d"), fetch: { throw bad })
+    snapshots.retain(projectIDs: ["p"])
+    #expect(snapshots.failure(projectID: "r", publicationID: "sha256:d") == nil)
+}

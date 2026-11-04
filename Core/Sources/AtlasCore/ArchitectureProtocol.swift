@@ -48,6 +48,12 @@ public struct ArchitectureError: Error, Equatable, Sendable, CustomStringConvert
     public var description: String { "\(code.rawValue): \(message)" }
 }
 
+extension ArchitectureError: LocalizedError {
+    /// P0.6: what the app shows (through `AtlasIssue`) when a publication fails
+    /// to decode or validate, with the code and detail kept for the log.
+    public var errorDescription: String? { "Noon can’t read this project’s map (\(description))." }
+}
+
 public enum ArchitectureTier: String, Sendable { case structure, full }
 
 public enum ArchitectureEntityKind: String, Sendable {

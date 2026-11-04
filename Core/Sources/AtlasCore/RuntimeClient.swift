@@ -232,6 +232,12 @@ public final class RuntimeClient: @unchecked Sendable {
         let root = params["root"]["session"].string.map { "session:\($0)" } ?? "project:\(params["root"]["project"].string ?? "")"
         return root + "\u{0}" + (params["id"].string ?? "")
     }
+    /// A line of the app's own in the runtime log (`Logs/runtime.log`), such as a
+    /// map the app couldn't read (P0.6).
+    public func noteDiagnostic(_ line: String) {
+        queue.async { [self] in log.note(line) }
+    }
+
     public func request(_ method: String, params: JSONValue = .object([:]), timeout: TimeInterval = 15) async throws -> JSONValue {
         let workspaceOperation = WorkspaceRecoveryOperation(method: method)
         let cleanupPreview = method == "session.workspace.cleanup.preview"

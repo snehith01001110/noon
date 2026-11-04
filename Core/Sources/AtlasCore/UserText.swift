@@ -67,6 +67,11 @@ public struct AtlasIssue: Sendable {
         if detail.contains("Repository directory is unavailable") {
             return "Noon can’t find the project folder. Restore it to its original location and try again. To work in a different repository, add it as a new project."
         }
+        // A map publication that fails to decode or validate (P0.6): a newer or
+        // damaged map, or a bug; the log has the detail.
+        if detail.hasPrefix("Noon can’t read this project’s map (") {
+            return "Noon can’t read the map its task service made. If this keeps happening, update Noon, or send its log (Help → Reveal Logs)."
+        }
         if detail.contains("Repository identity changed") {
             return "The folder at this project’s location has been replaced. Restore the original folder to continue its tasks, or add the replacement at a different location as a new project."
         }

@@ -323,12 +323,49 @@ extension RuntimeClient {
 public final class ArchitectureSnapshots: @unchecked Sendable {
     private let lock = NSLock()
     private var publications: [String: ArchitecturePublication] = [:]
+    /// Per project, the newest publication that failed to decode or validate (P0.6).
+    private var failures: [String: (publicationID: String, error: ArchitectureError)] = [:]
 
     public init() {}
 
     public func store(_ publication: ArchitecturePublication, projectID: String) {
         lock.lock(); defer { lock.unlock() }
         publications[projectID] = publication
+        failures[projectID] = nil
+    }
+
+    private func storeFailure(_ error: ArchitectureError, projectID: String, publicationID: String) {
+        lock.lock(); defer { lock.unlock() }
+        failures[projectID] = (publicationID, error)
+    }
+
+    /// Why the project's publication `publicationID` can't be shown, if it was
+    /// fetched and failed to decode or validate.
+    public func failure(projectID: String, publicationID: String) -> ArchitectureError? {
+        lock.lock(); defer { lock.unlock() }
+        return failures[projectID].flatMap { $0.publicationID == publicationID ? $0.error : nil }
+    }
+
+    /// P0.6: fetches the project's preferred publication once. One that fails to
+    /// decode or validate (an `ArchitectureError`: written by a different Noon, or
+    /// damaged) is remembered by its ID, so later polls neither download it again
+    /// (up to 64 MiB every 1.5 s before) nor lose the job's state; `failure`
+    /// reports it, and `failed` is called once, for the log. A new publication ID
+    /// is fetched again. Other errors (a timeout, a lost connection) are thrown,
+    /// and the next poll tries again.
+    /// It runs on the caller's actor, so its closures never cross one.
+    public func load(projectID: String, header: ArchitectureHeader,
+                     isolation: isolated (any Actor)? = #isolation,
+                     fetch: () async throws -> ArchitecturePublication,
+                     failed: (ArchitectureError) -> Void = { _ in }) async throws {
+        if publication(projectID: projectID, publicationID: header.publicationID) != nil
+            || failure(projectID: projectID, publicationID: header.publicationID) != nil { return }
+        do {
+            store(try await fetch(), projectID: projectID)
+        } catch let error as ArchitectureError {
+            storeFailure(error, projectID: projectID, publicationID: header.publicationID)
+            failed(error)
+        }
     }
 
     /// The stored publication for the project, if it is `publicationID`.
@@ -340,5 +377,6 @@ public final class ArchitectureSnapshots: @unchecked Sendable {
     public func retain(projectIDs: Set<String>) {
         lock.lock(); defer { lock.unlock() }
         publications = publications.filter { projectIDs.contains($0.key) }
+        failures = failures.filter { projectIDs.contains($0.key) }
     }
 }

@@ -521,6 +521,20 @@ MCP trust-prompt spike. Done:
   panic drops all five package adapters. Checks (exit 0): Rust 454 + 1,
   worker 14, determinism, map suites, runtime 72, Core 447, Debug build.
   Logs `build/P05/`.
+- **P0.6, an unreadable map is said once** (branch `p06-undecodable-map`): a
+  publication that fails the app's decoder or validation was downloaded
+  again on every poll (up to 64 MiB every 1.5 s) and shown as a generic
+  system error, and the throw hid the job's state. The runtime already
+  re-validates stored publications on restore, so the case is a damaged map
+  or an app/runtime mismatch (a bug), not an older app reading a newer map.
+  Now `ArchitectureSnapshots.load` fetches a publication once and remembers
+  an `ArchitectureError` by publication ID (transport errors still retry);
+  the coordinator reports it from `failure` beside the current job state and
+  publishes only when the error changes; `ArchitectureError` reads "Noon
+  can't read this project's map (code: detail)", which `AtlasIssue` turns
+  into "Noon can't read the map its task service made. If this keeps
+  happening, update Noon, or send its log (Help → Reveal Logs)."; the
+  detail goes to `runtime.log` once (`RuntimeClient.noteDiagnostic`).
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

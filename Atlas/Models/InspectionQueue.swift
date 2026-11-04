@@ -150,14 +150,20 @@ struct RuntimeInspectionLoader: InspectionLoading {
     }
 
     /// Reads the headers and, when the preferred publication changed, fetches and
-    /// validates it off the main actor before the coordinator sees the reply.
+    /// validates it off the main actor before the coordinator sees the reply. One
+    /// that fails to decode or validate is fetched once (P0.6).
     private func architecture(_ projectID: String) async throws -> JSONValue {
         guard await client.supportsArchitectureMap() else { throw RuntimeFailure("This copy of Noon can’t map projects. Reinstall Noon from the download.") }
         let reply = try await client.request("project.architecture.read", params: .object(["id": .string(projectID)]), timeout: 15)
         let read = try ArchitectureRead(reply)
-        if let header = read.preferred, snapshots.publication(projectID: projectID, publicationID: header.publicationID) == nil {
-            let publication = try await client.architecturePublication(projectID: projectID, header: header)
-            snapshots.store(publication, projectID: projectID)
+        if let header = read.preferred {
+            // A publication that can't be read is fetched once and reported by the
+            // coordinator from `snapshots.failure` (P0.6).
+            try await snapshots.load(projectID: projectID, header: header,
+                                     fetch: { try await client.architecturePublication(projectID: projectID, header: header) },
+                                     failed: { error in
+                                         client.noteDiagnostic("The map of project \(projectID) can’t be read (publication \(header.publicationID)): \(error.description)")
+                                     })
         }
         return reply
     }

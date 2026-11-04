@@ -1106,13 +1106,17 @@ final class InspectionCoordinator: ObservableObject {
                 let previous = architecture[id]
                 var state = previous ?? ArchitectureProjectState()
                 state.read = read; state.error = nil
-                if let header = read.preferred,
-                   let publication = architectureSnapshots.publication(projectID: id, publicationID: header.publicationID) {
-                    state.publication = publication
+                if let header = read.preferred {
+                    if let publication = architectureSnapshots.publication(projectID: id, publicationID: header.publicationID) {
+                        state.publication = publication
+                    } else if let failure = architectureSnapshots.failure(projectID: id, publicationID: header.publicationID) {
+                        // P0.6: fetched once; the job's state stays current meanwhile.
+                        state.error = String(failure.localizedDescription.prefix(2048))
+                    }
                 }
                 // A read that found nothing new publishes nothing: each write redraws
                 // the whole window (PF4). Publications compare by their ID.
-                if previous == nil || previous?.read != read || previous?.error != nil
+                if previous == nil || previous?.read != read || previous?.error != state.error
                     || previous?.publication?.publicationID != state.publication?.publicationID {
                     architecture[id] = state
                 }

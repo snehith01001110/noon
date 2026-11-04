@@ -1,4 +1,5 @@
 import AtlasCore
+import Combine
 import Foundation
 
 private struct FixtureFailure: Error { let message: String }
@@ -199,6 +200,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await automaticMergeCheckFixtures()
         try await architectureFixtures()
         try await architectureStatusFixtures()
+        try await unreadableArchitectureFixtures()
         if let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] {
             try await realEvidenceRecoveryFixture(binary)
             try await realRuntimeFixture(binary)
@@ -275,6 +277,51 @@ private actor FixtureActivityLoader: ActivityLoading {
         coordinator.adoptArchitectureStatuses(nil)
         try check(coordinator.architectureStatuses == nil, "statuses not cleared without a status page")
         print("PASS architecture maps are read on status changes only, with polling as the fallback")
+    }
+
+    /// P0.6: a publication that can't be read is fetched once (the loader asks the
+    /// snapshots) and reported from the snapshots' failure; the job's state stays
+    /// current, and an unchanged failure publishes nothing (each write redraws).
+    @MainActor static func unreadableArchitectureFixtures() async throws {
+        let header: JSONValue = .object(["publication_id": .string("sha256:unreadable"), "semantic_revision": .string("sha256:r"),
+                                         "tier": .string("full"), "generation": .number(3)])
+        func read(_ state: String) -> JSONValue {
+            .object(["job": .object(["generation": .number(3), "state": .string(state)]), "full": header])
+        }
+        let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, architectureAvailable: true)
+        workspace.onPresentationChange = { coordinator.syncSelection() }
+        // What the runtime loader does with a publication that fails to decode.
+        var logged = 0
+        try await coordinator.architectureSnapshots.load(projectID: "a", header: try ArchitectureHeader(header),
+                                                         fetch: { try ArchitecturePublication.decode(Data("{}".utf8)) },
+                                                         failed: { _ in logged += 1 })
+        try check(logged == 1, "the failure was logged once")
+        await loader.set(.architecture("a"), value: read("idle"))
+        workspace.update(projectIDs: ["a"], sessions: []); coordinator.update(projectIDs: ["a"], sessions: [])
+        workspace.focus(.project("a"))
+        for _ in 0..<5 { try await settle(coordinator) }
+        try await idle(coordinator.queue)
+        let state = coordinator.architecture["a"]
+        let error = state?.error ?? ""
+        try check(error.hasPrefix("Noon can’t read this project’s map ("), "the failure reported: \(error)")
+        try check(ArchitectureMapStatus.from(read: state?.read, publication: state?.publication, error: state?.error).message
+                  == "Couldn’t build the map. Noon can’t read the map its task service made. If this keeps happening, update Noon, or send its log (Help → Reveal Logs).",
+                  "plain words")
+        var published = 0
+        let watch = coordinator.$architecture.dropFirst().sink { _ in published += 1 }
+        defer { watch.cancel() }
+        for _ in 0..<3 {
+            coordinator.queue.enqueue(.architecture("a"), projectID: "a", priority: .selected, force: true)
+            try await idle(coordinator.queue)
+        }
+        try check(published == 0, "an unchanged unreadable map published \(published) times")
+        await loader.set(.architecture("a"), value: read("running"))
+        coordinator.queue.enqueue(.architecture("a"), projectID: "a", priority: .selected, force: true)
+        try await idle(coordinator.queue)
+        try check(coordinator.architecture["a"]?.read?.job.state == "running" && coordinator.architecture["a"]?.error == error,
+                  "the job's state stays current beside the failure")
+        print("PASS an unreadable map is reported in plain words from one fetch, with the job's state current")
     }
 
     @MainActor static func integrationFixtures() async throws {
