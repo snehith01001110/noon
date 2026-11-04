@@ -199,11 +199,13 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.assertEqual(run()['state'], 'idle', 'tracked: a large repository under the file limit is mapped')
         limits = self.client.call('project.architecture.settings', {'id': self.project})['limits']['everything']
         limit = limits['max_files']
-        self.assertEqual(limits['max_listed'], 16 * limit)
+        self.assertEqual(limits['max_listed'], 4 * limit)
         add(range(40, limit // 1000 + 1))
         job = run()
         self.assertEqual((job['state'], job.get('reason')), ('idle', None), job)
-        full = self.read_publication(f"{job['generation']}.full.json")
+        # The map shown (a later automatic run the watcher starts may end unchanged, P0.13).
+        shown = self.client.call('project.architecture.read', {'id': self.project})['full']['generation']
+        full = self.read_publication(f'{shown}.full.json')
         notes = [n['message'] for c in full['coverage'] for n in c['notes'] if n['code'] == 'analysis_budget' and c['adapter'] == 'structure']
         self.assertTrue(any(n.endswith(f"files aren't on the map: it holds {limit:,} files, build files and source code first.") for n in notes), notes)
 

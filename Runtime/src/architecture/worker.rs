@@ -1907,13 +1907,13 @@ mod tests {
             fs::write(root.join(format!("notes-{n}.txt")), "x\n").unwrap();
         }
         let limits = Limits {
-            max_files: 3,
+            max_files: 4,
             ..DEFAULT_LIMITS
         };
         let inventory = capture_with(&root, limits, &mut || {}).expect("a map past the limit");
         assert_eq!(
             paths(&inventory),
-            ["compose.yml", "package.json", "src/main.py"]
+            [".gitignore", "compose.yml", "package.json", "src/main.py"]
                 .map(String::from)
                 .into(),
         );
@@ -1922,7 +1922,7 @@ mod tests {
             listed, 13,
             "README, .gitignore, logo, 6 notes, scratch/todo and the three"
         );
-        assert_eq!(inventory.stats.unlisted, listed - 3);
+        assert_eq!(inventory.stats.unlisted, listed - 4);
         let publication = |inventory: &Inventory| {
             let publication = structure_publication(&input(&root), inventory, limits).unwrap();
             validate::validate(&publication).unwrap();
@@ -1938,7 +1938,7 @@ mod tests {
             .collect();
         assert_eq!(
             budget,
-            ["10 of the repository's 13 files aren't on the map: it holds 3 files, build files and source code first."]
+            ["9 of the repository's 13 files aren't on the map: it holds 4 files, build files and source code first."]
         );
         let again = capture_with(&root, limits, &mut || {}).unwrap();
         assert_eq!(
@@ -1956,19 +1956,19 @@ mod tests {
             inventory::quick_stamps(&git, &git.root, limits).unwrap(),
             quick
         );
-        // The ceiling: 16 files listed for a 1-file limit, 17 too many.
-        let one = Limits {
-            max_files: 1,
+        // The ceiling: 16 files listed for a 4-file limit, 17 too many.
+        let four = Limits {
+            max_files: 4,
             ..DEFAULT_LIMITS
         };
         assert_eq!(
-            capture_with(&root, one, &mut || {}).unwrap().stats.listed,
+            capture_with(&root, four, &mut || {}).unwrap().stats.listed,
             14
         );
         for n in 7..10 {
             fs::write(root.join(format!("notes-{n}.txt")), "x\n").unwrap();
         }
-        let Err(error) = capture_with(&root, one, &mut || {}) else {
+        let Err(error) = capture_with(&root, four, &mut || {}) else {
             panic!("past the ceiling, no map");
         };
         assert!(

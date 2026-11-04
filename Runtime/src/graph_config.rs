@@ -310,10 +310,60 @@ fn is_grouping_source(path: &[u8]) -> bool {
     })
 }
 
+/// P0.12: folder groups are never deeper than this many folders (the legacy
+/// graph's path depth limit).
+pub const MAX_GROUP_DEPTH: usize = 128;
+/// P0.12: the folder prefixes a capped discovery may build and look up, in
+/// bytes (about two seconds), for inputs past the legacy graph's limits.
+pub const MAX_PREFIX_BYTES: usize = 1024 * 1024 * 1024;
+
+/// Why a discovery's folder groups stop at a depth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapReason {
+    /// More than `MAX_SOURCE_FOLDERS` source folders (or their bytes).
+    Folders,
+    /// Folders nested past `MAX_GROUP_DEPTH`, or so deep and long that their
+    /// prefixes pass `MAX_PREFIX_BYTES`.
+    Depth,
+}
+
+/// The `d` of `Depth::Within(Some(d))` for a set of paths, and why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FolderCap {
+    pub depth: usize,
+    pub reason: CapReason,
+}
+
 /// P0.12: the deepest `d` for `Depth::Within(Some(d))` whose counted source
-/// folders fit the budget, or None when every folder fits. Depends only on the
-/// set of paths, not their order.
-pub fn folder_depth_cap(paths: &[Vec<u8>]) -> Option<usize> {
+/// folders fit the budget, whose groups are at most `MAX_GROUP_DEPTH` deep and,
+/// past the legacy graph's limits (16 MiB of paths, 128 components), whose
+/// prefixes fit `MAX_PREFIX_BYTES`; None when no cap changes anything.
+/// Depends only on the set of paths, not their order.
+pub fn folder_depth_cap(paths: &[Vec<u8>]) -> Option<FolderCap> {
+    let positions = |path: &[u8]| -> Vec<usize> {
+        path.iter()
+            .enumerate()
+            .filter_map(|(i, b)| (*b == b'/').then_some(i))
+            .collect()
+    };
+    let grow = |v: &mut Vec<usize>, i: usize| {
+        if v.len() <= i {
+            v.resize(i + 1, 0);
+        }
+    };
+    // Membership looks up the prefix at each of a path's first `d + 1` slashes:
+    // `scan[k]` sums those prefixes' bytes at slash k + 1.
+    let (mut scan, mut deepest, mut path_bytes) = (Vec::new(), 0usize, 0usize);
+    for path in paths {
+        path_bytes = path_bytes.saturating_add(path.len());
+        let slashes = positions(path);
+        deepest = deepest.max(slashes.len());
+        for (k, end) in slashes.iter().enumerate() {
+            grow(&mut scan, k);
+            scan[k] += end;
+        }
+    }
+    let legacy = path_bytes <= 16 * 1024 * 1024 && deepest < 128;
     let mut sources: Vec<&[u8]> = paths
         .iter()
         .map(Vec::as_slice)
@@ -324,25 +374,25 @@ pub fn folder_depth_cap(paths: &[Vec<u8>]) -> Option<usize> {
     // Folders at depth i (`parts[..i]`, the root at 0) counted for a path: every
     // proper ancestor of its folder. Sorted, the paths under one folder are
     // contiguous, so a folder is new when it differs from the last one counted
-    // at its depth.
-    let (mut counts, mut bytes): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
+    // at its depth. `built[i]`: the parent and child keys built at depth i.
+    let (mut counts, mut bytes, mut built) = (Vec::new(), Vec::new(), Vec::new());
     let mut last: Vec<&[u8]> = Vec::new();
     for path in sources {
-        let slashes: Vec<usize> = path
-            .iter()
-            .enumerate()
-            .filter_map(|(i, b)| (*b == b'/').then_some(i))
-            .collect();
+        let slashes = positions(path);
         for i in 0..slashes.len() {
             let key = if i == 0 {
                 &path[..0]
             } else {
                 &path[..slashes[i - 1]]
             };
-            if counts.len() <= i {
-                counts.push(1);
-                bytes.push(key.len());
+            grow(&mut counts, i);
+            grow(&mut bytes, i);
+            grow(&mut built, i);
+            built[i] += key.len() + slashes[i];
+            if last.len() <= i {
                 last.push(key);
+                counts[i] += 1;
+                bytes[i] += key.len();
             } else if last[i] != key {
                 counts[i] += 1;
                 bytes[i] += key.len();
@@ -350,16 +400,43 @@ pub fn folder_depth_cap(paths: &[Vec<u8>]) -> Option<usize> {
             }
         }
     }
-    let (mut folders, mut folder_bytes) = (0usize, 0usize);
+    // The deepest cap the source-folder budget allows, if it binds.
+    let (mut folders, mut folder_bytes, mut by_folders) = (0usize, 0usize, None);
     for (depth, (count, size)) in counts.iter().zip(&bytes).enumerate() {
         folders += count;
         folder_bytes += size;
         if folders > MAX_SOURCE_FOLDERS || folder_bytes > MAX_SOURCE_FOLDER_BYTES {
             // The root alone always fits, so depth is at least 1 here.
-            return Some(depth - 1);
+            by_folders = Some(depth - 1);
+            break;
         }
     }
-    None
+    // The deepest cap depth and, past the legacy limits, prefix work allow.
+    let mut by_depth = MAX_GROUP_DEPTH - 1;
+    if !legacy {
+        let mut work = 0usize;
+        for d in 0..=by_depth.min(deepest) {
+            work = work
+                .saturating_add(built.get(d).copied().unwrap_or(0))
+                .saturating_add(scan.get(d).copied().unwrap_or(0));
+            if work > MAX_PREFIX_BYTES {
+                by_depth = d.saturating_sub(1);
+                break;
+            }
+        }
+    }
+    let cap = match by_folders {
+        Some(depth) if depth <= by_depth => FolderCap {
+            depth,
+            reason: CapReason::Folders,
+        },
+        _ => FolderCap {
+            depth: by_depth,
+            reason: CapReason::Depth,
+        },
+    };
+    // A cap `d` changes nothing once every folder is at most `d + 1` deep.
+    (cap.depth + 1 < deepest).then_some(cap)
 }
 
 pub fn discover_with(
@@ -370,8 +447,10 @@ pub fn discover_with(
     depth: Depth,
 ) -> Result<Grouping> {
     let strict = depth == Depth::Strict;
+    // Within, folder groups are never deeper than `MAX_GROUP_DEPTH` (a no-op for
+    // paths the strict mode admits).
     let cap = match depth {
-        Depth::Within(cap) => cap,
+        Depth::Within(cap) => Some(cap.unwrap_or(usize::MAX).min(MAX_GROUP_DEPTH - 1)),
         Depth::Strict => None,
     };
     // Under a cap, a folder deeper than `cap + 1` forms no boundary.
@@ -540,9 +619,18 @@ pub fn discover_with(
             continue;
         }
         let mut key = crate::code_map::area_key(path);
-        // Prefix lookup is bounded by path depth, not files × areas.
+        // Prefix lookup is bounded by path depth, not files × areas. Under a cap
+        // no boundary has more than `cap + 1` components, so the scan stops there.
+        let mut scanned = 0usize;
         for (offset, byte) in path.iter().enumerate() {
-            if *byte == b'/' && boundaries.contains(&path[..offset]) {
+            if *byte != b'/' {
+                continue;
+            }
+            if cap.is_some_and(|cap| scanned > cap) {
+                break;
+            }
+            scanned += 1;
+            if boundaries.contains(&path[..offset]) {
                 key = path[..offset].to_vec();
             }
         }

@@ -1152,7 +1152,7 @@ and `evidence` accept the `publication_id` of either retained tier.
 - `reason` is one of `repository_changing`, `timeout`, `worker_failed`,
   `invalid_output`, `superseded`, `budget_exceeded`, `too_many_files` (SM17:
   the repository lists more files than the profile admits, since P0.12
-  sixteen times its file limit; not retried),
+  four times its file limit; not retried),
   `cancelled` (P0.8, with `idle`).
 - **Progress (P0.8):** while a run is active, `elapsed_ms` since it started
   and, once the worker reported, `progress` `{phase, done?, total?}`: `phase`
@@ -1263,9 +1263,12 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
   index can name such paths.
 - **Streaming (SM27):** each listing (`--deleted`, `--stage`, `--others`) is
   parsed as Git prints it, so no listing is held whole and its length is no
-  limit. It stops at sixteen times the profile's file limit (4,000,000 in the
-  app; `max_listed` in `project.architecture.settings`), and the run reports
-  `too_many_files`.
+  limit. It stops at four times the profile's file limit (1,000,000 in the app;
+  `max_listed` in `project.architecture.settings`), and the run reports
+  `too_many_files`. The ceiling keeps a run's two or three listings
+  (`quick_stamps` for a run the runtime starts on its own, the capture, its
+  re-check) and a card's file list, which lists once per page within its
+  10 s, inside their deadlines.
   Deleted files don't count toward the limit while their paths total at most
   64 MiB (about 900,000 deletions); past that the run reports
   `too_many_files`. A record over 8 KiB fails the run. The index digest is the
@@ -1326,14 +1329,18 @@ included.
     for other unread files, and P0.4's `connections_unmapped`), source groups
     and package declarations (SM06).
   - **Folder groups past their limits (P0.12, `structure` version 9):** the
-    map's discovery has no path-byte or depth limit (the legacy graph's
-    `project.graph.*` keeps them). Past 16,384 source folders (or 8 MiB of
-    their names), folder groups stop at the deepest level that fits; past
-    25,000 groups (half the entity limit), at the deepest level whose groups
-    fit. Files in deeper folders belong to the enclosing folder's group. The
-    structure coverage's `analysis_budget` note says "Folder groups stop N
-    folders deep: …". Only when even one level deep makes too many groups
-    are folder groups left out ("Folder groups are not shown: …").
+    map's discovery never fails for path bytes or depth (the legacy graph's
+    `project.graph.*` keeps those limits); instead folder groups stop at the
+    deepest level that fits, and files in deeper folders belong to the
+    enclosing folder's group. The limits: 16,384 source folders (or 8 MiB of
+    their names); 128 folders deep; past the legacy limits (16 MiB of paths,
+    128 components), 1 GiB of folder prefixes built and looked up, which keeps
+    discovery to a few seconds whatever the depth; and 25,000 groups (half the
+    entity limit), searched by halving the depth. The structure coverage's
+    `analysis_budget` note says "Folder groups stop N folders deep: …" with
+    the reason. Only when even one level deep makes too many groups are folder
+    groups left out ("Folder groups are not shown: …"). Within every limit
+    nothing changes.
   - **`connections_unmapped` (P0.4, `structure` version 6):** names, in a
     status-line sentence, the languages that make up a real share of the code
     but whose connections the map doesn't draw: at least 3 regular files and a

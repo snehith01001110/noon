@@ -348,10 +348,12 @@ const MAX_DELETED_BYTES: usize = 64 * 1024 * 1024;
 /// Time for one listing; the worker's deadline bounds them all.
 const LISTING_SECONDS: u64 = 60;
 
-/// P0.12: a repository may list this many times `max_files` (4,000,000 for
+/// P0.12: a repository may list this many times `max_files` (1,000,000 for
 /// the app's profile); past `max_files` the listing keeps the files that matter
-/// most (see `listing_rank`), past this none.
-pub const LISTED_FACTOR: usize = 16;
+/// most (see `listing_rank`), past this none. A run lists two or three times
+/// (`quick_stamps`, the capture and its re-check) and a card's file list once
+/// per page, so the ceiling keeps those within their deadlines.
+pub const LISTED_FACTOR: usize = 4;
 
 /// P0.12: which files a repository over `max_files` keeps, lowest first, then by
 /// path: build and deployment files, nested repositories and submodules (0),

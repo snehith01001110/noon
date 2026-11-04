@@ -46,10 +46,10 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     let ranked = try ArchitectureRead(.object([
         "job": .object(["generation": .number(1), "state": .string("failed"), "reason": .string("too_many_files")]),
         "settings": .object(["read_everything": .bool(true), "limits": .object([
-            "everything": .object(["max_files": .number(250_000), "max_listed": .number(4_000_000),
+            "everything": .object(["max_files": .number(250_000), "max_listed": .number(1_000_000),
                                    "max_kept_file_bytes": .number(8_388_608), "max_kept_bytes": .number(536_870_912)])])])]))
     #expect(ArchitectureMapStatus.from(read: ranked, publication: nil, error: nil).message
-        == "This repository is too large to map: it has more than 4,000,000 files.")
+        == "This repository is too large to map: it has more than 1,000,000 files.")
     // A publication from before SM21 gets a general sentence, never a false cause.
     let over = try fixture("over-budget.full")
     let older = ArchitectureMapStatus.from(read: try read("idle"), publication: over, error: nil)
