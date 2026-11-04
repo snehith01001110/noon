@@ -69,15 +69,13 @@ below pass. No readiness percentage or date.
   - LM3a: each file's owner (the map's ownership rule), language and
     lines; an extractor bump never trusts old rows; recycling measures the
     physical footprint.
+  - LM3b: JavaScript/TypeScript and Python import edges, unresolved ones
+    kept with their reason; parse results cached by digest and runtime
+    build, in committed batches; partial only for limits on own code.
 
 ## Next
 
 **Phase 1 of the map platform plan,** the live whole map. In flight:
-- **LM3b** (JavaScript/TypeScript and Python imports, unresolved ones
-  kept): branch `lm3b-imports`, worktree `~/Developer/atlas-lm3b`. Its
-  first review found four majors, repaired in `2873129`; the reviewer's
-  confirmation is pending. On PASS: rebase onto `main`, Debug build,
-  merge, Play.
 - **LM6** (`project.map.files`, `project.map.edges`, `whole_map_v1`,
   Swift decoders): branch `lm6-map-files`, worktree `~/Developer/atlas-lm6`,
   on LM3b, in its first review (`534ca64`). It merges after LM3b.
