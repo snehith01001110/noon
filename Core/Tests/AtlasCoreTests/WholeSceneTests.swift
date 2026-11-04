@@ -82,3 +82,48 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
     }
     #expect(!SceneSizeBin.version1Cases.contains(.f0))
 }
+
+@Test func wholeScenesPackIntoValidGeometryOfAScreenLikeShape() throws {
+    // LM7a review: layered ELK stacked every group in one tall column.
+    for name in corpus {
+        let p = try publication(name)
+        let scene = ArchitectureProjection(p).scene(whole())
+        let geometry = try WholeSceneLayout.layout(scene.input)
+        #expect(try WholeSceneLayout.layout(scene.input) == geometry, "deterministic")
+        let groups = scene.frames.filter { $0.role == .group }
+        if groups.count >= 4 {
+            let ratio = geometry.width / geometry.height
+            #expect(ratio > 0.5 && ratio < 4, "\(name): \(geometry.width) × \(geometry.height)")
+        }
+        // Frames lie inside their groups.
+        let byID = Dictionary(uniqueKeysWithValues: geometry.nodes.map { ($0.id, $0.frame) })
+        for frame in scene.frames where frame.role != .group {
+            let (f, g) = (byID[frame.nodeID]!, byID[frame.groupNodeID!]!)
+            #expect(f.x >= g.x && f.y >= g.y && f.x + f.width <= g.x + g.width && f.y + f.height <= g.y + g.height)
+        }
+    }
+}
+
+@Test func wholeSceneTitlesAreToldApart() throws {
+    for name in corpus {
+        let scene = ArchitectureProjection(try publication(name)).scene(whole())
+        let groups = scene.frames.filter { $0.role == .group }
+        #expect(Set(groups.map(\.title)).count == groups.count, "\(name) group titles")
+        for group in groups {
+            let inside = scene.frames.filter { $0.groupNodeID == group.nodeID }
+            #expect(Set(inside.map(\.title)).count == inside.count, "\(name) frames of \(group.title)")
+        }
+    }
+}
+
+@Test func aFocusDoesNotNarrowTheWholeMap() throws {
+    for name in corpus {
+        let p = try publication(name)
+        let projection = ArchitectureProjection(p)
+        let plain = projection.scene(whole())
+        for entity in p.entities.prefix(20) {
+            let focused = projection.scene(ArchitectureSceneRequest(focus: entity.id, level: .whole))
+            #expect(focused.canonicalJSON() == plain.canonicalJSON(), "\(name) focused on \(entity.id)")
+        }
+    }
+}

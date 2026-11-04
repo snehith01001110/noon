@@ -64,10 +64,22 @@ struct ArchitectureLayoutTimes {
                         started = clock.now
                         _ = try NativeSceneLayout.layout(scene.input)
                         let native = milliseconds(clock.now - started)
-                        scenes.append(["kind": kind, "context": context ?? "", "lens": "\(lens)",
-                                       "nodes": scene.input.nodes.count, "edges": scene.input.edges.count,
-                                       "projection_ms": projected, "layout_ms": layout, "native_ms": native,
-                                       "engine": engine, "helper_start": first])
+                        var entry: [String: Any] = ["kind": kind, "context": context ?? "", "lens": "\(lens)",
+                                                    "nodes": scene.input.nodes.count, "edges": scene.input.edges.count,
+                                                    "projection_ms": projected, "layout_ms": layout, "native_ms": native,
+                                                    "engine": engine, "helper_start": first]
+                        // LM7: the whole map's own packing, its extent and how full it is.
+                        if kind == "whole" {
+                            started = clock.now
+                            let packed = try WholeSceneLayout.layout(scene.input)
+                            entry["pack_ms"] = milliseconds(clock.now - started)
+                            entry["pack_width"] = packed.width
+                            entry["pack_height"] = packed.height
+                            let leaves = Set(scene.frames.filter { $0.role != .group }.map(\.nodeID))
+                            let area = packed.nodes.filter { leaves.contains($0.id) }.reduce(0.0) { $0 + $1.frame.width * $1.frame.height }
+                            entry["pack_fill"] = area / (packed.width * packed.height)
+                        }
+                        scenes.append(entry)
                         first = false
                     }
                 }

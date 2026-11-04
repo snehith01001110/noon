@@ -55,7 +55,9 @@ extension ArchitectureProjection {
     /// into one `more` frame. No edges yet. Frames are sized by
     /// `SceneBinTable.frameBin`; a group with no files shows one empty frame.
     func wholeScene(_ request: ArchitectureSceneRequest, fileCounts: [String: Int]?) -> ArchitectureScene {
-        let context = sceneContext(request)
+        // The whole map ignores any focus: only its own context narrows it (LM7a review).
+        let request = ArchitectureSceneRequest(contextID: request.contextID, lens: request.lens, level: .whole)
+        let context = request.contextID
         let scope = scope(context)
         let layout = overviewCards(scope)
         let groups = layout.cards
@@ -113,18 +115,31 @@ extension ArchitectureProjection {
             omitted = groups.filter { !kept.contains($0) }
         }
 
+        // Titles told apart as the overview's cards are (`disambiguate`), across
+        // groups and within each group.
+        func titles(_ ids: [String]) -> [String: String] {
+            let cards = ids.compactMap { id -> ArchitectureCard? in
+                guard let e = entities[id] else { return nil }
+                return ArchitectureCard(nodeID: Self.nodeID(id), entityID: id, kind: e.kind, title: e.name, basis: "",
+                                        previews: [], hidden: [], markers: [], sizeBin: .s)
+            }
+            return Dictionary(uniqueKeysWithValues: disambiguate(cards, scope: scope).map { ($0.entityID, $0.title) })
+        }
+        let groupTitles = titles(shown)
+
         var frames: [ArchitectureFrame] = []
         var sceneNodes: [SceneNode] = []
         for g in shown {
             let groupNode = Self.nodeID(g)
-            let name = entities[g]?.name ?? g
+            let name = groupTitles[g] ?? entities[g]?.name ?? g
             var inside: [ArchitectureFrame] = []
             let children = (byChild[g] ?? [:]).sorted { a, b in
                 a.value != b.value ? a.value > b.value : SceneOrder.precedes(a.key, b.key)
             }
+            let frameTitles = titles(children.prefix(cap).map(\.key))
             for (child, files) in children.prefix(cap) {
                 inside.append(ArchitectureFrame(nodeID: Self.nodeID(child), entityID: child, groupNodeID: groupNode, role: .entity,
-                                                title: entities[child]?.name ?? child, files: files, members: [child],
+                                                title: frameTitles[child] ?? entities[child]?.name ?? child, files: files, members: [child],
                                                 sizeBin: SceneBinTable.frameBin(files: files)))
             }
             if children.count > cap {
@@ -138,7 +153,7 @@ extension ArchitectureProjection {
             let ownFiles = own[g] ?? 0
             if ownFiles > 0 || inside.isEmpty {
                 inside.append(ArchitectureFrame(nodeID: Self.derivedID("scene-frame", [g, "own"]), entityID: g, groupNodeID: groupNode,
-                                                role: .own, title: name, files: ownFiles, members: [g],
+                                                role: .own, title: "Files in \(name)", files: ownFiles, members: [g],
                                                 sizeBin: SceneBinTable.frameBin(files: ownFiles)))
             }
             let total = inside.reduce(0) { $0 + $1.files }
