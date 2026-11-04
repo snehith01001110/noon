@@ -475,8 +475,14 @@ MCP trust-prompt spike. Done:
   `swift_references` version 2). The confirmation found that rule too broad
   (a JSON-filled scan budget made Kubernetes partial, a vendored minified
   bundle wagtail): only a cut of the project's own source in the adapter's
-  languages, a cut without a file, or overflowed per-file records count
-  now; `swift_scope_budget` (work or time) left the list. Known limit until
+  languages, or a cut without a file (or whose record an overflowing
+  recorder lost) count now; `swift_scope_budget` (work or time) left the
+  list. A third pass dropped an "any overflow counts" term that made a
+  repository with over 4,096 recorded files partial from a vendored cut and
+  could vary by machine; confirmed PASS on the corpus and eight probes
+  (cal.com partial for its own cut TypeScript, Kubernetes "Go isn't
+  mapped", wagtail and the vendored, JSON and header probes complete). Visual
+  check pending (checklist rows for the status lines). Known limit until
   EN3: their time-based
   limits (`*_time_budget`, the resolution budgets that mix time with
   operation counts) leave their own note but don't make the map partial,

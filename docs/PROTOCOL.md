@@ -1311,8 +1311,10 @@ included.
     the analysis reached its limits; Map coverage lists them."): it cut a file
     that is the project's own source in the adapter's languages (JavaScript
     and TypeScript, not JSON, CSS or HTML; Python; Swift) and not peripheral
-    code; or it cut without naming a file; or the per-file records
-    overflowed. Cuts of data, styles and minified, vendored or generated code
+    code; or it cut without naming a file, or with its per-file record lost
+    to an overflowing recorder (both show as the code's count exceeding its
+    per-file records). Cuts of data, styles and minified, vendored or
+    generated code
     never make a map partial. Time limits, which vary with the machine, leave
     only their own note.
   - **What the app calls partial (P0.4):** any `analysis_budget` note of any
