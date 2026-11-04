@@ -639,7 +639,12 @@ MCP trust-prompt spike. Done:
   `ATLAS_NOTARY_PROFILE`). Checked without building a release:
   `inspect.sh` on a copy of RC11's app and RC11's source reproduces RC11's
   `inspect.txt` byte for byte; `package.sh` reproduces `package.txt` but
-  for the new ZIP's date and checksum.
+  for the new ZIP's date and checksum. Review: two majors (an `--out` that
+  couldn't be made a folder left `OUT` empty, so a script ran in the
+  caller's folder and removed its `extract/`; a relative `--app` was read
+  against `--out`): `common.sh` refuses an unusable `--out` (exit 2) and
+  a script outside a checkout, makes `--app` absolute, and the steps that
+  need an app refuse a missing one before writing anything.
 - **OS2, Merge's filter check on Git 2.39** (`422b988`, `3a9b387`; found
   in P0.10's review): the merge check read each tip's filter
   attributes with `git check-attr --source=<tip>` whenever a clean/process

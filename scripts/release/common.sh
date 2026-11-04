@@ -23,14 +23,22 @@ done
 SOURCE=$(cd "$SOURCE" && pwd) || exit 2
 SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # The main checkout's build folder, even when these scripts run from a worktree.
-MAIN=$(dirname "$(git -C "$SCRIPTS" rev-parse --path-format=absolute --git-common-dir)")
+COMMON=$(git -C "$SCRIPTS" rev-parse --path-format=absolute --git-common-dir) && [ -n "$COMMON" ] ||
+  { echo "these scripts must run from a checkout of the repository" >&2; exit 2; }
+MAIN=$(dirname "$COMMON")
 OUT=${OUT:-$MAIN/build/RC$RC}
-mkdir -p "$OUT"
-OUT=$(cd "$OUT" && pwd)
+# Every report and every removal below happens inside this folder: never go on
+# without it (an empty OUT would make the caller's folder the candidate's).
+mkdir -p "$OUT" && OUT=$(cd "$OUT" && pwd) && [ -n "$OUT" ] && [ "$OUT" != / ] ||
+  { echo "cannot use --out ${OUT:-(empty)} as the candidate's folder" >&2; exit 2; }
+# A relative --app is the caller's, made absolute before any script changes folder.
 APP=${APP:-$OUT/Release/Build/Products/Release/Noon.app}
+case "$APP" in /*) ;; *) APP=$PWD/$APP ;; esac
 # Inside <out>, the app is named relative to it (as the reports always were);
-# the scripts that write reports run from <out>.
+# the scripts that write reports run from <out>; outside, its absolute path.
 REL=${APP#"$OUT"/}
+# For the steps that need a built app (all but build.sh).
+need_app() { [ -d "$APP/Contents" ] || { echo "no app at $APP" >&2; exit 1; }; }
 IDENTITY=${ATLAS_SIGNING_IDENTITY:-Developer ID Application: Snehith Nayak (68YAY3V65J)}
 TEAM=${ATLAS_DEVELOPER_TEAM:-68YAY3V65J}
 NOTARY_PROFILE=${ATLAS_NOTARY_PROFILE:-atlas-notary}

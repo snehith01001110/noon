@@ -2,6 +2,7 @@
 # The app's signatures, architectures, minimum OS, entitlements, Info.plist,
 # Sparkle items, resources and bundled help, into <out>/inspect.txt. Reads only.
 source "$(dirname "$0")/common.sh"
+need_app
 cd "$OUT" || exit 1
 A=$REL W=$SOURCE
 {

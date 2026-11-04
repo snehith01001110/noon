@@ -3,6 +3,7 @@
 # final ZIP (<out>/final/Noon.zip), into <out>/notarize.txt. An upload to Apple:
 # only on the user's explicit "go".
 source "$(dirname "$0")/common.sh"
+need_app
 cd "$OUT" || exit 1
 Z="Noon-$(version)-arm64-signed-$(short).zip"
 {

@@ -4,6 +4,7 @@
 # app's runtime, into <out>/upgrade-probe.log. Add the previous release's
 # runtime there before a candidate.
 source "$(dirname "$0")/common.sh"
+need_app
 E=$OUT/extract/Noon.app/Contents
 OLD=()
 for dir in "$OUT"/old-runtimes/*; do [ -e "$dir" ] && OLD+=("$dir"); done

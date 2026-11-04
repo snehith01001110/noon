@@ -4,6 +4,7 @@
 # upgrade check: <out>/old-runtimes/<name> for each name in
 # ATLAS_PRE_CONTEXT_RUNTIMES (runtimes from before task context).
 source "$(dirname "$0")/common.sh"
+need_app
 E=$OUT/extract/Noon.app/Contents
 cd "$SOURCE" || exit 1
 export ATLAS_TEST_TMPDIR=$OUT/fixtures

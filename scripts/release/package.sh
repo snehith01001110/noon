@@ -2,6 +2,7 @@
 # The signed ZIP (Noon-<version>-arm64-signed-<commit>.zip), extracted and
 # compared byte for byte, modes and links, with its signature, into <out>/package.txt.
 source "$(dirname "$0")/common.sh"
+need_app
 cd "$OUT" || exit 1
 Z="Noon-$(version)-arm64-signed-$(short).zip"
 A=$REL
