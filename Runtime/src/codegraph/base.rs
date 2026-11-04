@@ -266,10 +266,16 @@ pub fn build(
             }));
         }
     }
-    let map = publication(&dir, request)?;
-    let entities: Vec<&Entity> = map.entities.iter().collect();
-    let ownership = Ownership::new(&entities, &map.relations);
-    let owner = |path: &[u8]| ownership.owner_of(path).map(|i| entities[i].id.clone());
+    // Only the ownership claims and entity ids are kept: the map itself (up to
+    // 64 MiB) is let go before the first batch.
+    let (ownership, ids) = {
+        let map = publication(&dir, request)?;
+        let entities: Vec<&Entity> = map.entities.iter().collect();
+        let ownership = Ownership::new(&entities, &map.relations);
+        let ids: Vec<String> = map.entities.iter().map(|e| e.id.clone()).collect();
+        (ownership, ids)
+    };
+    let owner = |path: &[u8]| ownership.owner_of(path).map(|i| ids[i].clone());
     let git = inventory::reader(
         &request.root,
         &request.common,
