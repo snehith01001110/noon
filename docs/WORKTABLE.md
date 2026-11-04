@@ -444,7 +444,7 @@ MCP trust-prompt spike. Done:
   promotes from the staging name, no successful run reads as failed).
   Visual check pending (checklist rows come with P0.8's status line). Logs
   `build/SF1/`.
-- **P0.4, truthful partial maps** (`<commit>`): any adapter's
+- **P0.4, truthful partial maps** (`b2e25ec`): any adapter's
   `analysis_budget` note now makes the map "Partial map" (the structure
   adapter's sentences lead, other limits are counted: "Also N other
   limits."); a size fallback notes every adapter of each layer it leaves out
