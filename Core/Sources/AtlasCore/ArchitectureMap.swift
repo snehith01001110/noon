@@ -147,11 +147,13 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         if busy { return job?.tierRunning == "full" && publication.tier == .structure ? .mappingConnections : .updating }
         guard publication.tier == .full else { return .structureOnly }
         // Any adapter's budget note makes the map partial (P0.4: a layer left out
-        // for size notes every adapter in it). The structure adapter's sentences
-        // lead (from its version 3, SM21, they're status-line text); the others'
-        // distinct sentences follow, counted when there's more than one.
+        // for size notes every adapter in it), and so does an adapter that
+        // stopped unexpectedly (P0.5: `adapter_failed`, its part left out). The
+        // structure adapter's sentences lead (from its version 3, SM21, they're
+        // status-line text); the others' distinct sentences follow, counted when
+        // there's more than one.
         let budget = publication.coverage.flatMap { coverage in
-            coverage.notes.filter { $0.code == "analysis_budget" }.map { (coverage.adapter, $0.message) }
+            coverage.notes.filter { Self.partialCodes.contains($0.code) }.map { (coverage.adapter, $0.message) }
         }
         let structure = budget.filter { $0.0 == "structure" }.map(\.1)
         var others: [String] = []
@@ -169,6 +171,10 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         }
         return .complete
     }
+
+    /// Coverage note codes that make a map partial: something it would show was
+    /// left out.
+    static let partialCodes: Set<String> = ["analysis_budget", "adapter_failed"]
 
     static func reasonText(_ reason: String?) -> String {
         switch reason {

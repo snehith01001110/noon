@@ -201,6 +201,20 @@ pub fn run() -> Result<()> {
         bail!("analysis input exceeds 64 KiB");
     }
     let input: Input = serde_json::from_slice(&line).context("invalid analysis input")?;
+    // P0.5: a panic reports only where it happened. Its message can quote the
+    // repository's text (a string slice's bounds name the characters), and
+    // stderr reaches the runtime's log.
+    std::panic::set_hook(Box::new(|info| {
+        let place = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_else(|| "an unknown place".into());
+        let thread = std::thread::current();
+        eprintln!(
+            "analysis panicked at {place} (thread {})",
+            thread.name().unwrap_or("unnamed")
+        );
+    }));
     // The runtime holds stdin open for the life of the run. End of input means the
     // runtime is gone, so stop at once; Git children share this process group.
     crate::inspection::share_caller_group();
@@ -348,6 +362,44 @@ fn spent(set: &super::packages::Declarations) -> usize {
         .sum()
 }
 
+/// P0.5: runs one adapter; a panic inside it leaves that adapter's
+/// declarations out, with an `adapter_failed` note on each of its coverage
+/// records (`ids`), instead of failing the whole run: one analyzer's bug
+/// costs its part of the map, not the map. Adapters only read the inventory
+/// and what earlier adapters returned, so nothing shared is left half
+/// updated (the web parse cache recovers a poisoned lock). The worker's panic
+/// hook writes where it happened to stderr, which the runtime logs. Debug
+/// runtimes panic on purpose for `ATLAS_ARCHITECTURE_WORKER_HOOK=panic:<id>`.
+fn guarded(
+    ids: &[&'static str],
+    label: &str,
+    run: impl FnOnce() -> super::packages::Declarations,
+) -> super::packages::Declarations {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        #[cfg(debug_assertions)]
+        if std::env::var("ATLAS_ARCHITECTURE_WORKER_HOOK")
+            .ok()
+            .and_then(|hook| hook.strip_prefix("panic:").map(str::to_owned))
+            .is_some_and(|id| ids.contains(&id.as_str()))
+        {
+            panic!("a test panic in the {label} analysis");
+        }
+        run()
+    }));
+    result.unwrap_or_else(|_| {
+        let mut failed = super::packages::Declarations::default();
+        for id in ids {
+            failed.notes.entry(id).or_default().push(note(
+                "adapter_failed",
+                format!(
+                    "The {label} analysis stopped unexpectedly, so its part of the map isn't shown."
+                ),
+            ));
+        }
+        failed
+    })
+}
+
 pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Result<Publication> {
     let size = super::validate::encode_publication(structure).len();
     let budget = super::packages::Budget {
@@ -355,7 +407,9 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         relations: MAX_RELATIONS.saturating_sub(structure.relations.len()),
         bytes: PUBLICATION_BUDGET.saturating_sub(size + 1024 * 1024),
     };
-    let mut deployment = super::compose::declarations(inventory, budget);
+    let mut deployment = guarded(&[super::compose::ADAPTER], "Compose", || {
+        super::compose::declarations(inventory, budget)
+    });
     let images = std::mem::take(&mut deployment.images);
     // SM16.1: Skaffold, Kustomize and Kubernetes objects join the deployment set.
     let kube_budget = super::packages::Budget {
@@ -363,7 +417,9 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         relations: budget.relations.saturating_sub(deployment.relations.len()),
         bytes: budget.bytes.saturating_sub(spent(&deployment)),
     };
-    let mut kube = super::kubernetes::declarations(inventory, kube_budget);
+    let mut kube = guarded(&[super::kubernetes::ADAPTER], "Kubernetes", || {
+        super::kubernetes::declarations(inventory, kube_budget)
+    });
     let workloads = std::mem::take(&mut kube.workloads);
     // A Compose default keeps the map opening there.
     if deployment.contexts.iter().any(|c| c.is_default) {
@@ -378,7 +434,9 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         relations: budget.relations.saturating_sub(deployment.relations.len()),
         bytes: budget.bytes.saturating_sub(spent(&deployment)),
     };
-    let cloudflare = super::cloudflare::declarations(inventory, cloudflare_budget);
+    let cloudflare = guarded(&[super::cloudflare::ADAPTER], "Cloudflare", || {
+        super::cloudflare::declarations(inventory, cloudflare_budget)
+    });
     merge(&mut deployment, cloudflare);
     // SM25: Dockerfiles that no Compose service or Skaffold artifact builds.
     let docker_budget = super::packages::Budget {
@@ -388,13 +446,15 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     };
     let built = std::mem::take(&mut deployment.built_dockerfiles);
     let image_dirs = std::mem::take(&mut deployment.image_dirs);
-    let docker = super::dockerimage::declarations(
-        inventory,
-        docker_budget,
-        &built,
-        &image_dirs,
-        &structure.entities,
-    );
+    let docker = guarded(&[super::dockerimage::ADAPTER], "Dockerfile", || {
+        super::dockerimage::declarations(
+            inventory,
+            docker_budget,
+            &built,
+            &image_dirs,
+            &structure.entities,
+        )
+    });
     merge(&mut deployment, docker);
     // SM25: Supabase projects (functions, the Postgres they use).
     let supabase_budget = super::packages::Budget {
@@ -402,7 +462,9 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         relations: budget.relations.saturating_sub(deployment.relations.len()),
         bytes: budget.bytes.saturating_sub(spent(&deployment)),
     };
-    let supabase = super::supabase::declarations(inventory, supabase_budget);
+    let supabase = guarded(&[super::supabase::ADAPTER], "Supabase", || {
+        super::supabase::declarations(inventory, supabase_budget)
+    });
     merge(&mut deployment, supabase);
     let spent_deployment = spent(&deployment);
     let code_budget = super::packages::Budget {
@@ -416,28 +478,40 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         .chain(deployment.entities.iter())
         .cloned()
         .collect();
-    let python = super::python::declarations(inventory, code_budget, &known, &images);
+    let python = guarded(
+        &[super::python::FASTAPI, super::python::BINDING],
+        "Python web",
+        || super::python::declarations(inventory, code_budget, &known, &images),
+    );
     let spent_python = spent(&python);
     let web_budget = super::packages::Budget {
         entities: code_budget.entities.saturating_sub(python.entities.len()),
         relations: code_budget.relations.saturating_sub(python.relations.len()),
         bytes: code_budget.bytes.saturating_sub(spent_python),
     };
-    let web = super::nextjs::declarations(inventory, web_budget, &structure.entities);
+    let web = guarded(&[super::nextjs::ADAPTER], "Next.js", || {
+        super::nextjs::declarations(inventory, web_budget, &structure.entities)
+    });
     let spent_web = spent(&web);
     let node_budget = super::packages::Budget {
         entities: web_budget.entities.saturating_sub(web.entities.len()),
         relations: web_budget.relations.saturating_sub(web.relations.len()),
         bytes: web_budget.bytes.saturating_sub(spent_web),
     };
-    let node = super::nodehttp::declarations(inventory, node_budget, &structure.entities);
+    let node = guarded(
+        &[super::nodehttp::EXPRESS, super::nodehttp::FASTIFY],
+        "Express and Fastify",
+        || super::nodehttp::declarations(inventory, node_budget, &structure.entities),
+    );
     let spent_node = spent(&node);
     let client_budget = super::packages::Budget {
         entities: node_budget.entities.saturating_sub(node.entities.len()),
         relations: node_budget.relations.saturating_sub(node.relations.len()),
         bytes: node_budget.bytes.saturating_sub(spent_node),
     };
-    let client = super::webclient::declarations(inventory, client_budget, &known, &images, &python);
+    let client = guarded(&[super::webclient::ADAPTER], "OpenAPI client", || {
+        super::webclient::declarations(inventory, client_budget, &known, &images, &python)
+    });
     let spent_client = spent(&client);
     let launch_budget = super::packages::Budget {
         entities: client_budget.entities.saturating_sub(client.entities.len()),
@@ -446,7 +520,9 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
             .saturating_sub(client.relations.len()),
         bytes: client_budget.bytes.saturating_sub(spent_client),
     };
-    let launch = super::launch::declarations(inventory, launch_budget, structure);
+    let launch = guarded(&[super::launch::ADAPTER], "process launch", || {
+        super::launch::declarations(inventory, launch_budget, structure)
+    });
     let spent_launch = spent(&launch);
     let grpc_budget = super::packages::Budget {
         entities: launch_budget.entities.saturating_sub(launch.entities.len()),
@@ -455,7 +531,9 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
             .saturating_sub(launch.relations.len()),
         bytes: launch_budget.bytes.saturating_sub(spent_launch),
     };
-    let grpc = super::grpc::declarations(inventory, grpc_budget, &known, &workloads);
+    let grpc = guarded(&[super::grpc::ADAPTER], "gRPC", || {
+        super::grpc::declarations(inventory, grpc_budget, &known, &workloads)
+    });
     let spent_grpc = spent(&grpc);
     let imports_budget = super::packages::Budget {
         entities: grpc_budget.entities.saturating_sub(grpc.entities.len()),
@@ -471,7 +549,9 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         .chain(client.entities.iter())
         .cloned()
         .collect();
-    let imports = super::webimports::declarations(inventory, imports_budget, &owners);
+    let imports = guarded(&[super::webimports::ADAPTER], "web import", || {
+        super::webimports::declarations(inventory, imports_budget, &owners)
+    });
     // SM22: Python imports, with what the web imports leave of the budget.
     let python_imports_budget = super::packages::Budget {
         entities: imports_budget
@@ -482,7 +562,9 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
             .saturating_sub(imports.relations.len()),
         bytes: imports_budget.bytes.saturating_sub(spent(&imports)),
     };
-    let python_imports = super::pyimports::declarations(inventory, python_imports_budget, &owners);
+    let python_imports = guarded(&[super::pyimports::ADAPTER], "Python import", || {
+        super::pyimports::declarations(inventory, python_imports_budget, &owners)
+    });
     // SM23: Swift type references inside one module, with what is left.
     let swift_budget = super::packages::Budget {
         entities: python_imports_budget
@@ -495,7 +577,9 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
             .bytes
             .saturating_sub(spent(&python_imports)),
     };
-    let swift_references = super::swiftrefs::declarations(inventory, swift_budget, &owners);
+    let swift_references = guarded(&[super::swiftrefs::ADAPTER], "Swift type reference", || {
+        super::swiftrefs::declarations(inventory, swift_budget, &owners)
+    });
     let problem = |full: &Publication| {
         super::validate::validate(full)
             .err()
@@ -1042,7 +1126,9 @@ fn assemble(
             relations: MAX_RELATIONS.saturating_sub(groups.relations.len()),
             bytes: PUBLICATION_BUDGET.saturating_sub(group_bytes + 1024 * 1024),
         };
-        super::packages::declarations(inventory, budget)
+        guarded(&DECLARATION_ADAPTERS, "package", || {
+            super::packages::declarations(inventory, budget)
+        })
     } else {
         Default::default()
     };
@@ -1724,6 +1810,30 @@ mod tests {
                 .map(|c| c.declarations),
             Some(1)
         );
+    }
+
+    #[test]
+    fn a_panicking_adapter_costs_only_its_part_of_the_map() {
+        // P0.5: the panic is caught; each of the adapter's coverage records gets
+        // an `adapter_failed` note; an adapter that returns is untouched.
+        let failed = guarded(&["express", "fastify"], "Express and Fastify", || {
+            panic!("a bug in an adapter")
+        });
+        assert!(failed.entities.is_empty() && failed.relations.is_empty());
+        for id in ["express", "fastify"] {
+            let notes = &failed.notes[id];
+            assert_eq!(notes.len(), 1);
+            assert_eq!(notes[0].code, "adapter_failed");
+            assert_eq!(
+                notes[0].message,
+                "The Express and Fastify analysis stopped unexpectedly, so its part of the map isn't shown."
+            );
+        }
+        let mut fine = super::super::packages::Declarations::default();
+        fine.counts.insert("compose", (2, 1));
+        let kept = guarded(&["compose"], "Compose", || fine.clone());
+        assert_eq!(kept.counts, fine.counts);
+        assert!(kept.notes.is_empty());
     }
 
     #[test]

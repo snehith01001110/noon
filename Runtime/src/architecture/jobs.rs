@@ -1065,6 +1065,16 @@ impl Run<'_> {
             }
         }
         let diagnostic = diagnostic.join().unwrap_or_default();
+        // A worker that printed both lines finished; what it wrote to stderr (an
+        // adapter's caught panic, P0.5) is logged here, since no failure below
+        // carries it.
+        if lines.len() == 2 && !diagnostic.is_empty() {
+            diag!(
+                "architecture analysis of project {}: {}",
+                self.project_id,
+                String::from_utf8_lossy(&diagnostic).trim_end()
+            );
+        }
         match lines.len() {
             0 => {
                 return failed(

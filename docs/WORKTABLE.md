@@ -502,6 +502,13 @@ MCP trust-prompt spike. Done:
   a 5 s wait for the fixture's acknowledgement; hooks untouched here) failed
   once under the chain's load and passed alone twice: a second load flake,
   recorded. Logs `build/P04/`.
+- **P0.5, an analyzer's crash costs only its part** (branch
+  `p05-adapter-panics`): every adapter call in both tiers runs under
+  `catch_unwind` (`guarded` in `worker.rs`); a panic leaves its declarations
+  out with an `adapter_failed` note per coverage record, which the app reads
+  as "Partial map" (`partialCodes`). The worker's panic hook prints only the
+  place, and the runtime logs a finished worker's stderr. Debug hook
+  `ATLAS_ARCHITECTURE_WORKER_HOOK=panic:<id>`; fixture `adapter-failed`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

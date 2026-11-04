@@ -8,12 +8,16 @@ publications are written to Core/Tests/AtlasCoreTests/Fixtures/Architecture:
   coverage names Go in a `connections_unmapped` note;
 - `adapter-budget`: two Compose files each declaring more profiles than the
   Compose adapter reads, so an adapter other than `structure` writes two
-  `analysis_budget` notes and the map is partial.
+  `analysis_budget` notes and the map is partial;
+- `adapter-failed` (P0.5): a web package mapped by a debug runtime whose web
+  imports adapter panics on purpose (`ATLAS_ARCHITECTURE_WORKER_HOOK`), so its
+  coverage has an `adapter_failed` note and the map is partial.
 
     architecture_status_fixtures.py
 
 Uses Runtime/target/debug/atlas-runtime (or ATLAS_RUNTIME).
 """
+import os
 import pathlib
 import subprocess
 import sys
@@ -59,13 +63,30 @@ def main():
             # A second over-limit Compose project: the status counts the other limit.
             'ops/compose.yaml': 'services:\n' + profiles,
         },
+        'adapter-failed': {
+            'README.md': '# adapter-failed\n',
+            'package.json': '{\n  "name": "web",\n  "private": true\n}\n',
+            'src/app.js': 'import "./util.js";\n',
+            'src/util.js': 'export const util = 1;\n',
+        },
     }
+    # A case's runtime environment: the debug-only failure hook.
+    hooks = {'adapter-failed': 'panic:web_imports'}
     with tempfile.TemporaryDirectory(prefix='atlas-p04-') as temporary:
         root = pathlib.Path(temporary)
         for name, files in cases.items():
             state = root / 'state' / name
             state.mkdir(parents=True)
-            (OUT / f'{name}.full.json').write_bytes(publish(repository(root / 'repositories', name, files), state))
+            saved = os.environ.get('ATLAS_ARCHITECTURE_WORKER_HOOK')
+            if name in hooks:
+                os.environ['ATLAS_ARCHITECTURE_WORKER_HOOK'] = hooks[name]
+            try:
+                (OUT / f'{name}.full.json').write_bytes(publish(repository(root / 'repositories', name, files), state))
+            finally:
+                if saved is None:
+                    os.environ.pop('ATLAS_ARCHITECTURE_WORKER_HOOK', None)
+                else:
+                    os.environ['ATLAS_ARCHITECTURE_WORKER_HOOK'] = saved
             print(f'wrote {name}.full.json')
     return 0
 

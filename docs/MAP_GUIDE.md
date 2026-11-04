@@ -151,7 +151,10 @@ a few seconds after files change.
   past the 512 MiB Noon reads in all), an analyzer reached one of its limits
   (for example a Compose file with more profiles than it reads), or a kind of
   connection was left out because the map would be too large. Coverage lists
-  every limit and gives the reading order.
+  every limit and gives the reading order. If one of Noon's analyzers stops
+  unexpectedly, the line says which ("The web import analysis stopped
+  unexpectedly…"); the rest of the map is still shown. That is a bug in Noon:
+  Help → Reveal Logs has where it happened, without your files' contents.
 - **"Connections between files in Go aren't mapped yet; the map shows their
   folders and packages."**: a real share of your code is in a language whose
   connections Noon doesn't draw yet; the line names up to four. Its folders

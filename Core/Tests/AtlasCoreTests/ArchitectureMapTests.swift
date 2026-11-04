@@ -63,6 +63,9 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(adapterBudget == .partial("compose.yaml declares more than 16 profiles; the rest are not shown. Also 1 other limit."))
     #expect(adapterBudget.message == "Partial map: compose.yaml declares more than 16 profiles; the rest are not shown. Also 1 other limit. See Map coverage (ⓘ).")
     #expect(adapterBudget.pointsToCoverage && !adapterBudget.offersRetry)
+    // P0.5: an adapter that stopped unexpectedly leaves its part out; the map is partial.
+    let failed = ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("adapter-failed.full"), error: nil)
+    #expect(failed == .partial("The web import analysis stopped unexpectedly, so its part of the map isn't shown."))
     // A repository with code in a language whose connections aren't mapped says so.
     let unmapped = ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("unmapped-go.full"), error: nil)
     #expect(unmapped == .connectionsUnmapped("Connections between files in Go aren't mapped yet; the map shows their folders and packages."))

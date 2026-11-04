@@ -332,6 +332,39 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.assertEqual(self.default_publication(), state['full']['publication_id'])
         self.assertEqual(state['full']['generation'], 2)
 
+    @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
+    def test_a_panicking_adapter_costs_only_its_part_of_the_map(self):
+        # P0.5: a full-tier adapter (web imports) and the structure tier's
+        # package declarations panic on purpose; each run still publishes both
+        # tiers, with the adapter's coverage saying it stopped, and the folders
+        # are on the map.
+        (self.repo / 'package.json').write_text('{"name": "web", "private": true}\n')
+        (self.repo / 'src').mkdir()
+        (self.repo / 'src' / 'app.js').write_text('import "./util.js";\n')
+        (self.repo / 'src' / 'util.js').write_text('export const util = 1;\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'web')
+        for generation, (hook, adapter) in enumerate((('panic:web_imports', 'web_imports'), ('panic:npm', 'npm')), start=1):
+            with self.subTest(hook=hook):
+                self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': hook})
+                self.client.call('project.architecture.refresh', {'id': self.project})
+                state = self.wait_for(lambda: (s := self.client.call('project.architecture.read', {'id': self.project}))['job']['state'] in ('idle', 'failed') and s.get('full', {}).get('generation') == generation and s,
+                                      timeout=30, message=f'generation {generation}')
+                self.assertEqual(state['job']['state'], 'idle', state['job'])
+                full = self.read_publication(f'{generation}.full.json')
+                notes = [n for c in full['coverage'] if c['adapter'] == adapter for n in c['notes'] if n['code'] == 'adapter_failed']
+                self.assertEqual(len(notes), 1, full['coverage'])
+                self.assertIn('stopped unexpectedly', notes[0]['message'])
+                self.assertIn('source_group', {e['kind'] for e in full['entities']}, 'the folders are still mapped')
+                if adapter == 'npm':
+                    self.assertNotIn('library', {e['kind'] for e in full['entities']}, 'the packages are left out')
+                # The runtime's log says where, never the panic's message (it can
+                # quote the repository's text).
+                logged = self.wait_for(lambda: [l for l in self.client.diagnostics if b'analysis panicked at ' in l],
+                                       timeout=5, message='the panic logged')
+                self.assertIn(b'worker.rs:', logged[0])
+                self.assertFalse(any(b'a test panic' in l for l in self.client.diagnostics), self.client.diagnostics)
+
     def test_repository_hooks_and_scripts_never_execute(self):
         markers = [self.root / name for name in ('hook-ran', 'postinstall-ran', 'build-rs-ran')]
         (self.repo / 'package.json').write_text(json.dumps({'name': 'sentinel', 'scripts': {'postinstall': f'touch "{markers[1]}"'}}))

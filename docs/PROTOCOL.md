@@ -1317,9 +1317,20 @@ included.
     generated code
     never make a map partial. Time limits, which vary with the machine, leave
     only their own note.
-  - **What the app calls partial (P0.4):** any `analysis_budget` note of any
-    adapter. The structure adapter's sentences lead; other adapters' distinct
-    sentences follow (the first, then "Also N other limits.").
+  - **An adapter that stops (P0.5):** each adapter runs under
+    `catch_unwind`; a panic leaves that adapter's declarations out and adds an
+    `adapter_failed` note to each of its coverage records ("The web import
+    analysis stopped unexpectedly, so its part of the map isn't shown."); the
+    run and every other adapter carry on. In the structure tier the package
+    declarations (npm, Python, Cargo, SwiftPM, Xcode) run as one. The worker's
+    panic hook writes only where it happened (`analysis panicked at
+    <file>:<line>`, never the message, which can quote the repository's text)
+    to stderr, and the runtime logs a finished worker's stderr. Debug runtimes
+    panic on purpose for `ATLAS_ARCHITECTURE_WORKER_HOOK=panic:<adapter id>`.
+  - **What the app calls partial (P0.4, P0.5):** any `analysis_budget` or
+    `adapter_failed` note of any adapter. The structure adapter's sentences
+    lead; other adapters' distinct sentences follow (the first, then "Also N
+    other limits.").
 - **Budget:** the worker applies a deterministic canonical-byte budget of
   48 MiB per tier. It omits records in canonical omission order and adds a
   `budget_omitted` coverage note, so an over-limit publication is never
