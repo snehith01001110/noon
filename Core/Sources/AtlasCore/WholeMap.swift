@@ -83,6 +83,12 @@ public struct WholeMapFiles: Sendable, Equatable {
         }
     }
 
+    /// The index of `owner`'s first file, when this page has its run.
+    public func firstIndex(ofOwner owner: String) -> Int? {
+        guard let o = owners.firstIndex(of: owner) else { return nil }
+        return runs.first { $0.owner == o }?.first
+    }
+
     /// A file's path in this page (its folder, a `/`, its name).
     public func path(of file: File) -> String {
         let folder = folders[file.folder]
@@ -90,11 +96,15 @@ public struct WholeMapFiles: Sendable, Equatable {
     }
 }
 
-/// LM6: file-to-file edges between two owners' files (`project.map.edges`),
-/// by file index at one revision, highest count first.
+/// LM6: file-to-file edges between two owners' files (`project.map.edges`) at
+/// one revision, highest count first. Each end is an offset within its owner's
+/// files: add the owner's first index (its run in `WholeMapFiles`) for a file
+/// index.
 public struct WholeMapEdges: Sendable, Equatable {
     public struct Edge: Sendable, Equatable {
+        /// An offset within the `from` owner's files.
         public let source: Int
+        /// An offset within the `to` owner's files.
         public let target: Int
         public let count: Int
         /// `exact` or `likely`.

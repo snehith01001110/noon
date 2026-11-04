@@ -75,6 +75,10 @@ pub(super) fn files_within(
         return Ok(json!({"status": "none"}));
     };
     let revision = store.revision()?;
+    // This snapshot's own count (meta's is the last finished build's).
+    let total: i64 = store
+        .conn
+        .query_row("SELECT count(*) FROM files", [], |r| r.get(0))?;
     let start = match cursor {
         None => 0,
         Some(cursor) => {
@@ -106,7 +110,8 @@ pub(super) fn files_within(
         let size: i64 = row.get(5)?;
         let lines: Option<i64> = row.get(6)?;
         let file_name = name(&path);
-        let cost = file_name.len() + 40 + owner.as_ref().map_or(0, |o| o.len() / 8);
+        // JSON bytes: control characters and quotes are escaped (LM6 review).
+        let cost = crate::files::json_len(&file_name) + 40;
         if bytes + cost > page_bytes && !rows.is_empty() {
             next = Some(format!("{revision}:{index}"));
             break;
@@ -119,7 +124,7 @@ pub(super) fn files_within(
             String::from_utf8_lossy(&folder).into_owned(),
         );
         if folders.len() > known {
-            bytes += folders[folder].len() + 4;
+            bytes += crate::files::json_len(&folders[folder]) + 4;
         }
         let language = language.map_or(-1, |l| {
             intern(&mut languages, &mut language_index, l) as i64
@@ -131,6 +136,8 @@ pub(super) fn files_within(
                     let o = current.map_or(-1, |o| intern(&mut owners, &mut owner_index, o) as i64);
                     runs.push(json!([o, first, count]));
                 }
+                // A run, and its owner's id once.
+                bytes += 32 + owner.as_deref().map_or(0, crate::files::json_len);
                 run = Some((owner, index, 1));
             }
         }
@@ -156,7 +163,7 @@ pub(super) fn files_within(
         "publication_id": meta.base.publication_id,
         "head": meta.base.head,
         "revision": revision,
-        "files_total": meta.files,
+        "files_total": total,
         "first": start,
         "owners": owners,
         "folders": folders,
@@ -169,6 +176,9 @@ pub(super) fn files_within(
 
 /// The edges from `from`'s files to `to`'s (the same owner for edges within
 /// one), at `revision`, highest count first, at most `limit` (≤ `MAX_EDGES`).
+/// Each end is an offset within its owner's files (in folder, name order: the
+/// owner's run in `files` starts at its first index), so only those two owners'
+/// files are ranked.
 pub fn edges(
     project_dir: &Path,
     revision: i64,
@@ -186,17 +196,15 @@ pub fn edges(
     }
     let limit = limit.clamp(1, MAX_EDGES);
     let mut statement = store.conn.prepare(
-        "WITH ordered AS (
-             SELECT id, path, owner, ROW_NUMBER() OVER (ORDER BY owner IS NULL, owner, folder_path, path) - 1 AS idx
-             FROM (SELECT f.id, f.path, f.owner, d.path AS folder_path
-                   FROM files f JOIN folders d ON d.id = f.folder))
+        "WITH s AS (SELECT f.id, ROW_NUMBER() OVER (ORDER BY d.path, f.path) - 1 AS idx
+                    FROM files f JOIN folders d ON d.id = f.folder WHERE f.owner = ?1),
+              t AS (SELECT f.path, ROW_NUMBER() OVER (ORDER BY d.path, f.path) - 1 AS idx
+                    FROM files f JOIN folders d ON d.id = f.folder WHERE f.owner = ?2)
          SELECT s.idx, t.idx, e.count, e.confidence
-         FROM file_edges e
-         JOIN ordered s ON s.id = e.source
-         JOIN ordered t ON t.path = e.target
-         WHERE s.owner = ?1 AND t.owner = ?2 AND e.target IS NOT NULL
+         FROM file_edges e JOIN s ON s.id = e.source JOIN t ON t.path = e.target
+         WHERE e.target IS NOT NULL
          ORDER BY e.count DESC, s.idx, t.idx
-         LIMIT ?3"
+         LIMIT ?3",
     )?;
     let mut out = Vec::new();
     let mut rows = statement.query(rusqlite::params![from, to, (limit + 1) as i64])?;

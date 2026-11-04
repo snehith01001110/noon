@@ -342,7 +342,8 @@ pub fn build(
             }
             read += 1;
             match file_row(&mut parents, path, owner, started)? {
-                Some(row) => batch.put_file(&row, &[])?,
+                // A file read again with the same content keeps its edges.
+                Some(row) => batch.put_row(&row)?,
                 // Gone since the listing: not part of the base.
                 None => batch.remove_file(path)?,
             }

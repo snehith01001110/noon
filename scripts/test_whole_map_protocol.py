@@ -84,11 +84,17 @@ class WholeMapProtocolTests(unittest.TestCase):
         self.assertEqual(sum(c for _, _, c in page['runs']), len(paths))
         web_owner, api_owner = owner_of['web/src/a.ts'], owner_of['api/c.ts']
         self.assertNotEqual(web_owner, api_owner)
-        index = {p: i for i, p in enumerate(paths)}
+        # Edge ends are offsets within each owner's files (its run starts at its first index).
+        first = {page['owners'][o]: f for o, f, _ in page['runs'] if o >= 0}
+        offset = lambda path: paths.index(path) - first[owner_of[path]]
         within = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'], 'from': web_owner, 'to': web_owner})
-        self.assertIn([index['web/src/a.ts'], index['web/src/b.ts'], 1, 'exact'], within['edges'])
+        self.assertIn([offset('web/src/a.ts'), offset('web/src/b.ts'), 1, 'exact'], within['edges'])
         between = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'], 'from': web_owner, 'to': api_owner})
-        self.assertEqual(between['edges'], [[index['web/src/a.ts'], index['api/c.ts'], 1, 'exact']])
+        self.assertEqual(between['edges'], [[offset('web/src/a.ts'), offset('api/c.ts'), 1, 'exact']])
+        # A map with nothing changed keeps the revision, so the indexes stay good.
+        revision = page['revision']
+        self.mapped()
+        self.assertEqual(self.pages()[0]['revision'], revision)
         # A stale revision is refused.
         with self.assertRaises(Exception):
             self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'] - 1, 'from': web_owner, 'to': api_owner})

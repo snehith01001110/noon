@@ -74,6 +74,7 @@ CREATE TABLE files(
     stamp TEXT
 );
 CREATE INDEX files_folder ON files(folder);
+CREATE INDEX files_owner ON files(owner);
 CREATE TABLE file_edges(
     source INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
     target BLOB,
@@ -620,20 +621,20 @@ impl Store {
             tx.execute(
                 "INSERT INTO meta(id, extractor, generation, head, index_sha256, publication_id,
                                   status, files, edges, notes, listing_sha256, resume, revision)
-                 VALUES (1, ?1, ?2, ?3, ?4, ?5, 'building', 0, 0, '[]', ?6, 0, 1)
+                 VALUES (1, ?1, ?2, ?3, ?4, ?5, 'building', 0, 0, '[]', ?6, 0, ?7)
                  ON CONFLICT(id) DO UPDATE SET extractor = excluded.extractor,
                      generation = excluded.generation, head = excluded.head,
                      index_sha256 = excluded.index_sha256,
                      publication_id = excluded.publication_id, status = 'building',
-                     listing_sha256 = excluded.listing_sha256, resume = 0,
-                     revision = revision + 1",
+                     listing_sha256 = excluded.listing_sha256, resume = 0",
                 params![
                     base.extractor,
                     base.generation,
                     base.head,
                     base.index_sha256,
                     base.publication_id,
-                    listing
+                    listing,
+                    first_revision()
                 ],
             )?;
         }
@@ -719,6 +720,7 @@ impl Store {
         Ok(BaseBatch {
             tx: self.write()?,
             folders: HashMap::new(),
+            changed: false,
         })
     }
 
@@ -738,7 +740,7 @@ impl Store {
             [],
         )?;
         let updated = tx.execute(
-            "UPDATE meta SET status = ?1, notes = ?2, resume = 0, revision = revision + 1,
+            "UPDATE meta SET status = ?1, notes = ?2, resume = 0,
                  files = (SELECT count(*) FROM files),
                  edges = (SELECT count(*) FROM file_edges)
              WHERE id = 1",
@@ -936,6 +938,17 @@ fn insert_edges(
 pub struct BaseBatch<'a> {
     pub(super) tx: Transaction<'a>,
     folders: HashMap<Vec<u8>, i64>,
+    /// A file's row or edges changed: the commit moves the revision (LM6).
+    changed: bool,
+}
+
+/// LM6: a new database's first revision, from the clock in microseconds, so a
+/// database made again never reuses a revision (and an old cursor) of the one
+/// it replaced; each change adds one.
+fn first_revision() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_micros() as i64)
 }
 
 impl BaseBatch<'_> {
@@ -1003,6 +1016,101 @@ impl BaseBatch<'_> {
             edges,
         )?;
         tx.commit()?;
+        self.changed = true;
+        Ok(())
+    }
+
+    /// LM6: stores a file the base build read, keeping its edges while its
+    /// digest is the same. A row with the same content only takes its new stamp
+    /// and doesn't move the revision; one whose digest changed loses its edges
+    /// (they were the old content's) until the extraction sets them.
+    pub fn put_row(&mut self, row: &FileRow) -> Result<()> {
+        if row.path.is_empty() {
+            bail!("a code graph file needs a path");
+        }
+        let folder = self.folder(parent_of(&row.path))?;
+        let tx = self.tx.savepoint()?;
+        type Stored = (
+            i64,
+            i64,
+            Option<String>,
+            Option<String>,
+            i64,
+            Option<i64>,
+            String,
+            u32,
+            String,
+        );
+        let existing: Option<Stored> = tx
+            .query_row(
+                "SELECT id, folder, owner, language, size, lines, digest, flags, status
+                 FROM files WHERE path = ?1",
+                [&row.path],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                        r.get(8)?,
+                    ))
+                },
+            )
+            .optional()?;
+        match existing {
+            Some((id, f, owner, language, size, lines, digest, flags, status))
+                if f == folder
+                    && owner == row.owner
+                    && language == row.language
+                    && size == row.size
+                    && lines == row.lines
+                    && digest == row.digest
+                    && flags == row.flags
+                    && status == row.status.as_str() =>
+            {
+                tx.prepare_cached("UPDATE files SET stamp = ?2 WHERE id = ?1")?
+                    .execute(params![id, row.stamp])?;
+            }
+            existing => {
+                let stale = existing
+                    .as_ref()
+                    .is_some_and(|(_, _, _, _, _, _, digest, _, _)| *digest != row.digest);
+                let id: i64 = tx.query_row(
+                    "INSERT INTO files(file_id, path, folder, owner, language, size, lines, digest,
+                                       flags, status, stamp)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                     ON CONFLICT(path) DO UPDATE SET folder = excluded.folder,
+                         owner = excluded.owner, language = excluded.language,
+                         size = excluded.size, lines = excluded.lines, digest = excluded.digest,
+                         flags = excluded.flags, status = excluded.status, stamp = excluded.stamp
+                     RETURNING id",
+                    params![
+                        ids::file_id(&row.path),
+                        row.path,
+                        folder,
+                        row.owner,
+                        row.language,
+                        row.size,
+                        row.lines,
+                        row.digest,
+                        row.flags,
+                        row.status.as_str(),
+                        row.stamp
+                    ],
+                    |r| r.get(0),
+                )?;
+                if stale {
+                    tx.prepare_cached("DELETE FROM file_edges WHERE source = ?1")?
+                        .execute([id])?;
+                }
+                self.changed = true;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1020,6 +1128,7 @@ impl BaseBatch<'_> {
         self.tx
             .prepare_cached("UPDATE files SET owner = ?2 WHERE path = ?1")?
             .execute(params![path, owner])?;
+        self.changed = true;
         Ok(())
     }
 
@@ -1043,6 +1152,7 @@ impl BaseBatch<'_> {
             edges,
         )?;
         tx.commit()?;
+        self.changed = true;
         Ok(())
     }
 
@@ -1085,17 +1195,22 @@ impl BaseBatch<'_> {
 
     /// Removes a file and its outgoing edges.
     pub fn remove_file(&mut self, path: &[u8]) -> Result<()> {
-        self.tx
+        let removed = self
+            .tx
             .prepare_cached("DELETE FROM files WHERE path = ?1")?
             .execute([path])?;
+        self.changed |= removed > 0;
         Ok(())
     }
 
-    /// Commits; every committed base write moves the base's revision (LM6:
-    /// readers' file indexes and cursors are valid for one revision).
+    /// Commits. A batch that changed a file's row or edges moves the base's
+    /// revision (LM6: readers' file indexes and cursors are valid for one
+    /// revision); parse results, resume points and unchanged files don't.
     pub fn commit(self) -> Result<()> {
-        self.tx
-            .execute("UPDATE meta SET revision = revision + 1 WHERE id = 1", [])?;
+        if self.changed {
+            self.tx
+                .execute("UPDATE meta SET revision = revision + 1 WHERE id = 1", [])?;
+        }
         self.tx.commit()?;
         Ok(())
     }

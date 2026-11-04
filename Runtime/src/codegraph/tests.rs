@@ -917,14 +917,14 @@ fn map_edges_join_two_owners_files_by_index_highest_count_first() {
     let store = mapped(&project, &files, &edges);
     let revision = store.revision().unwrap();
     let between = super::query::edges(&project, revision, "pkg:web", "pkg:api", 10).unwrap();
-    // Indexes: api/a.py 0, api/b.py 1, web/x.ts 2, web/y.ts 3.
+    // Offsets within each owner's files: api/a.py 0, api/b.py 1; web/x.ts 0, web/y.ts 1.
     assert_eq!(
         between["edges"],
-        serde_json::json!([[3, 1, 5, "exact"], [2, 0, 1, "exact"]])
+        serde_json::json!([[1, 1, 5, "exact"], [0, 0, 1, "exact"]])
     );
     assert_eq!(between["truncated"], false);
     let within = super::query::edges(&project, revision, "pkg:web", "pkg:web", 10).unwrap();
-    assert_eq!(within["edges"], serde_json::json!([[2, 3, 2, "exact"]]));
+    assert_eq!(within["edges"], serde_json::json!([[0, 1, 2, "exact"]]));
     let limited = super::query::edges(&project, revision, "pkg:web", "pkg:api", 1).unwrap();
     assert_eq!(
         (
@@ -937,4 +937,134 @@ fn map_edges_join_two_owners_files_by_index_highest_count_first() {
     // No code graph yet: files says so.
     let (_other, empty) = folder();
     assert_eq!(super::query::files(&empty, None).unwrap()["status"], "none");
+}
+
+#[test]
+fn the_revision_moves_only_when_a_file_or_its_edges_change() {
+    // LM6 review: every write moved it, so readers refetched after no-op maps.
+    let (_temp, project) = folder();
+    let mut store = mapped(
+        &project,
+        &[("a.ts", Some("pkg")), ("b.ts", Some("pkg"))],
+        &[],
+    );
+    let start = store.revision().unwrap();
+    // A new map, a parse result, a resume point, a removal of nothing: no change.
+    store
+        .begin_base(
+            &BaseMeta {
+                generation: 9,
+                ..base()
+            },
+            "sha256:two",
+        )
+        .unwrap();
+    let mut batch = store.base_batch().unwrap();
+    batch
+        .put_parsed(b"a.ts", "js.v1:test", "sha256:x", b"{}")
+        .unwrap();
+    batch.resume_at(256).unwrap();
+    batch.remove_file(b"not-there.ts").unwrap();
+    batch.commit().unwrap();
+    store.finish_base(Status::Complete, &[]).unwrap();
+    assert_eq!(store.revision().unwrap(), start);
+    // A file, an owner, edges, a removal: each moves it.
+    for step in 0..4 {
+        let before = store.revision().unwrap();
+        let mut batch = store.base_batch().unwrap();
+        match step {
+            0 => batch.put_file(&file("c.ts", "sha256:c"), &[]).unwrap(),
+            1 => batch.set_owner(b"a.ts", Some("other")).unwrap(),
+            2 => batch.set_edges(b"a.ts", &[import("b.ts")]).unwrap(),
+            _ => batch.remove_file(b"c.ts").unwrap(),
+        }
+        batch.commit().unwrap();
+        assert_eq!(store.revision().unwrap(), before + 1, "step {step}");
+    }
+}
+
+#[test]
+fn a_database_made_again_never_takes_back_an_old_revision() {
+    let (_temp, project) = folder();
+    let store = mapped(&project, &[("a.ts", Some("pkg"))], &[]);
+    let old = store.revision().unwrap();
+    let cursor = format!("{old}:1");
+    drop(store);
+    Store::remove(&project).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    let store = mapped(
+        &project,
+        &[("a.ts", Some("pkg")), ("b.ts", Some("pkg"))],
+        &[],
+    );
+    assert!(store.revision().unwrap() > old);
+    assert!(
+        super::query::files(&project, Some(&cursor)).is_err(),
+        "the old cursor is refused"
+    );
+}
+
+#[test]
+fn a_page_s_budget_counts_its_json_bytes() {
+    // LM6 review: control characters escape to six bytes in JSON.
+    let (_temp, project) = folder();
+    let names: Vec<String> = (0..400)
+        .map(|n| format!("{}{n:03}.txt", "\u{1}".repeat(40)))
+        .collect();
+    let files: Vec<(&str, Option<&str>)> =
+        names.iter().map(|n| (n.as_str(), Some("pkg"))).collect();
+    mapped(&project, &files, &[]);
+    let mut cursor: Option<String> = None;
+    let mut seen = 0;
+    loop {
+        let page = super::query::files_within(&project, cursor.as_deref(), 16 * 1024).unwrap();
+        assert!(
+            serde_json::to_vec(&page).unwrap().len() <= 16 * 1024,
+            "within budget"
+        );
+        seen += page["files"].as_array().unwrap().len();
+        assert_eq!(page["files_total"], 400, "the snapshot's own count");
+        match page["next_cursor"].as_str() {
+            Some(next) => cursor = Some(next.to_owned()),
+            None => break,
+        }
+    }
+    assert_eq!(seen, 400);
+}
+
+#[test]
+fn a_file_read_again_with_the_same_content_changes_nothing() {
+    // LM6 review: a re-read rewrote the row and dropped its edges, moving the
+    // revision for a map with nothing changed.
+    let (_temp, project) = folder();
+    let mut store = mapped(
+        &project,
+        &[("a.ts", Some("pkg")), ("b.ts", Some("pkg"))],
+        &[("a.ts", "b.ts", 1)],
+    );
+    let start = store.revision().unwrap();
+    let mut batch = store.base_batch().unwrap();
+    let mut row = file("a.ts", "sha256:x");
+    row.owner = Some("pkg".into());
+    row.language = Some("TypeScript".into());
+    row.stamp = Some("new-stamp".into());
+    batch.put_row(&row).unwrap();
+    batch.commit().unwrap();
+    assert_eq!(store.revision().unwrap(), start);
+    assert_eq!(store.stamps().unwrap()[b"a.ts".as_slice()].0, "new-stamp");
+    assert_eq!(
+        store.edges_by_source().unwrap()[b"a.ts".as_slice()].len(),
+        1,
+        "edges kept"
+    );
+    // A new digest: the row changes and its old edges go.
+    let mut batch = store.base_batch().unwrap();
+    row.digest = "sha256:changed".into();
+    batch.put_row(&row).unwrap();
+    batch.commit().unwrap();
+    assert_eq!(store.revision().unwrap(), start + 1);
+    assert!(!store
+        .edges_by_source()
+        .unwrap()
+        .contains_key(b"a.ts".as_slice()));
 }
