@@ -30,7 +30,8 @@ import Testing
     func bundle(maps: Bool) -> DiagnosticsBundle {
         DiagnosticsBundle(createdAt: Date(timeIntervalSince1970: 0), appVersion: "0.1.1", appBuild: "2", runtimeVersion: "0.1.1",
                           system: "Version 27.0.1", architecture: "arm64", dataDirectory: data,
-                          projects: [.init(id: id, job: .object(["state": .string("idle")]), runs: runs, coverage: coverage, map: (3, .full)),
+                          projects: [.init(id: id, job: .object(["state": .string("idle"), "app_error": .string("\(home)/Library/x is unavailable")]),
+                                           runs: runs, coverage: coverage, map: (3, .full)),
                                      .init(id: "../escape", job: .object([:]), runs: nil, coverage: [], map: nil)],
                           includeMaps: maps, home: home + "/")
     }
@@ -57,12 +58,18 @@ import Testing
         #expect(manifest["files"] == .array(expected.dropLast().map(JSONValue.string)))
         #expect(manifest["maps_included"] == .bool(maps))
         #expect(manifest["never_included"] == .string(DiagnosticsBundle.neverIncluded))
+        // Without the map, coverage names no file (the review's case): codes and counts only.
         let decoded = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: folder.appendingPathComponent("projects/\(id)/coverage.json")))
-        #expect(decoded == .array([.object(["adapter": .string("structure"), "entity_id": .string("structure:cmVwb3NpdG9yeQ"),
-                                            "status": .string("partial"), "declarations": .number(2), "relations": .number(1),
-                                            "omitted_notes": .number(0),
-                                            "notes": .array([.object(["code": .string("analysis_budget"),
-                                                                      "message": .string("1 file over 8 MiB wasn't read (big.bin).")])])])]))
+        let note: JSONValue = maps ? .object(["code": .string("analysis_budget"), "message": .string("1 file over 8 MiB wasn't read (big.bin).")])
+            : .object(["code": .string("analysis_budget")])
+        var record: [String: JSONValue] = ["adapter": .string("structure"), "status": .string("partial"), "declarations": .number(2),
+                                           "relations": .number(1), "omitted_notes": .number(0), "notes": .array([note])]
+        if maps { record["entity_id"] = .string("structure:cmVwb3NpdG9yeQ") }
+        #expect(decoded == .array([.object(record)]))
+        let coverageText = String(decoding: try Data(contentsOf: folder.appendingPathComponent("projects/\(id)/coverage.json")), as: UTF8.self)
+        #expect(coverageText.contains("big.bin") == maps)
+        // The job's own text is redacted too (an app error can name the data folder).
+        #expect(!String(decoding: try Data(contentsOf: folder.appendingPathComponent("projects/\(id)/job.json")), as: UTF8.self).contains(home))
     }
     #expect(DiagnosticsBundle.redact("a /Users/someone/b /Users/someoneelse '/Users/someone'", home: "/Users/someone")
             == "a ~/b /Users/someoneelse '~'")

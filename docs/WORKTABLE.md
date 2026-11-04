@@ -597,7 +597,13 @@ MCP trust-prompt spike. Done:
   coverage; maps (each publication file as the runtime verified it) only
   when the user ticks the box. Never file contents, instructions, output,
   transcripts or session records. Decision: maps are opt-in (they name
-  every folder and file), not always included as the plan listed.
+  every folder and file), not always included as the plan listed. Review:
+  one major (unticked, coverage notes still named files the map couldn't
+  read, against the checkbox's promise): without the map, coverage is a
+  summary (analyzers, statuses, counts, note codes), and the alert and
+  Help say error messages in the log and runs can name a file involved;
+  `job.json` redacted too; details lose control characters and the
+  history's read cap is 256 KiB; the runs fetch waits 3 s per project.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

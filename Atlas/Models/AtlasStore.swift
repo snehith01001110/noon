@@ -1217,9 +1217,9 @@ final class AtlasStore: ObservableObject {
     func saveDiagnostics() {
         let alert = NSAlert()
         alert.messageText = "Save diagnostics for a problem report?"
-        alert.informativeText = "Noon saves a zip you can attach to your report: its versions, its task service’s log and any freeze samples, and each project’s map runs and coverage. File contents, task instructions, terminal output and transcripts are never included, and your home folder is written “~”."
+        alert.informativeText = "Noon saves a zip you can attach to your report: its versions, its task service’s log and any freeze samples, and each project’s map runs and a summary of what its map covers. Error messages in the log and runs can name a file or folder involved. File contents, task instructions, terminal output and transcripts are never included, and your home folder is written “~”."
         alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = "Include each project’s map (its folder and file names)"
+        alert.suppressionButton?.title = "Include each project’s map and full coverage (folder, file, package and service names)"
         alert.suppressionButton?.state = .off
         alert.addButton(withTitle: "Save…")
         alert.addButton(withTitle: "Cancel")
@@ -1248,7 +1248,8 @@ final class AtlasStore: ObservableObject {
             let runsAvailable = await client?.supportsArchitectureRuns() ?? false
             for id in mapped {
                 let state = states[id]
-                let runs = runsAvailable ? try? await client?.architectureRuns(projectID: id) : nil
+                // A short wait each: a busy task service mustn't hold the save for long.
+                let runs = runsAvailable ? try? await client?.architectureRuns(projectID: id, timeout: 3) : nil
                 let job = state?.read.map { read -> JSONValue in
                     var fields: [String: JSONValue] = ["generation": .number(Double(read.job.generation)), "state": .string(read.job.state)]
                     if let reason = read.job.reason { fields["reason"] = .string(reason) }

@@ -716,12 +716,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   that has a map keeps that map shown until the new one is complete.
 
 - [ ] **Save Diagnostics (P0.9):** Help → Save Diagnostics… explains what the
-  zip holds, with "Include each project's map" unticked; Save… asks where,
-  then shows the zip in Finder. Opened, it holds exactly what its
-  `manifest.json` lists: `logs/` (the log, its previous copy, any
+  zip holds, with "Include each project's map and full coverage" unticked;
+  Save… asks where, then shows the zip in Finder. Opened, it holds exactly
+  what its `manifest.json` lists: `logs/` (the log, its previous copy, any
   `stall-…txt`), and per project `job.json`, `runs.json` and
-  `coverage.json` (plus `map-….json` only when the box was ticked); no
-  file names your home folder (`~` instead).
+  `coverage.json` (codes and counts only; with the box ticked, full notes
+  and a `map-….json`); no file names your home folder (`~` instead).
 
 ## Workspace Cleanup
 

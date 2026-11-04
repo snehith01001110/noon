@@ -265,7 +265,9 @@ struct LastRun {
 /// records, for Map coverage and a diagnostics bundle.
 const RUNS: &str = "runs.jsonl";
 const RUNS_KEPT: usize = 50;
-const RUNS_BYTES: usize = 64 * 1024;
+/// Generous beside 50 records of at most a few hundred bytes each, so a long
+/// history is never dropped for its size.
+const RUNS_BYTES: usize = 256 * 1024;
 const DETAIL_CHARS: usize = 300;
 
 /// One run's record. `outcome` is `complete`, `structure_only`, `changing`,
@@ -306,10 +308,14 @@ fn run_record(
     record
 }
 
-/// A failure's text for a record: at most `DETAIL_CHARS` characters, the home
-/// folder written `~`.
+/// A failure's text for a record: at most `DETAIL_CHARS` characters, control
+/// characters as spaces (so escaping never grows a record), the home folder
+/// written `~`.
 fn redacted_detail(detail: &str) -> String {
-    let mut text = detail.to_owned();
+    let mut text: String = detail
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     if let Ok(home) = std::env::var("HOME") {
         text = home_redacted(&text, home.trim_end_matches('/'));
     }

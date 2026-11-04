@@ -3,10 +3,13 @@ import Foundation
 /// P0.9: what Help → Save Diagnostics… writes into a folder before the app zips
 /// it, for a problem report the user sends themselves. It holds Noon's own
 /// records: versions, the task service's log and any freeze samples (PF2), and
-/// each project's map job, run records and coverage. A project's map (its
-/// folder and file names) is added only when the user asks. Never file
-/// contents, task instructions, terminal output, transcripts or session
-/// records. The home folder is written `~` wherever it appears in text.
+/// each project's map job, run records and a coverage summary (analyzers,
+/// statuses, counts and note codes, no names). Each project's map and its full
+/// coverage (folder, file, package and service names) are added only when the
+/// user asks. Error messages in the log and run records can name a file or
+/// folder involved. Never file contents, task instructions, terminal output,
+/// transcripts or session records. The home folder is written `~` wherever it
+/// appears in text.
 public struct DiagnosticsBundle: Sendable {
     public struct Project: Sendable {
         public let id: String
@@ -90,9 +93,12 @@ public struct DiagnosticsBundle: Sendable {
         }
         for project in projects where UUID(uuidString: project.id) != nil {
             let base = "projects/\(project.id.lowercased())"
-            if let job = project.job { try put("\(base)/job.json", try json(job)) }
+            if let job = project.job { try put("\(base)/job.json", try json(Self.redacted(job, home: home))) }
             if let runs = project.runs { try put("\(base)/runs.json", try json(Self.redacted(runs, home: home))) }
-            try put("\(base)/coverage.json", try json(Self.redacted(Self.coverageJSON(project.coverage), home: home)))
+            // Without the map, coverage names nothing: its notes' messages and paths
+            // name the files the map couldn't read.
+            try put("\(base)/coverage.json",
+                    try json(Self.redacted(Self.coverageJSON(project.coverage, names: includeMaps), home: home)))
             if includeMaps, let map = project.map, let data = dataDirectory {
                 let name = "\(map.generation).\(map.tier.rawValue).json"
                 let file = data.appendingPathComponent("architecture-v1").appendingPathComponent(project.id.lowercased())
@@ -108,6 +114,7 @@ public struct DiagnosticsBundle: Sendable {
             "system": .string(system),
             "architecture": .string(architecture),
             "maps_included": .bool(includeMaps),
+            "coverage": .string(includeMaps ? "full" : "summary: analyzers, statuses, counts and note codes"),
             "files": .array(written.map(JSONValue.string)),
             "never_included": .string(Self.neverIncluded),
         ])
@@ -131,20 +138,25 @@ public struct DiagnosticsBundle: Sendable {
         }
     }
 
-    static func coverageJSON(_ coverage: [ArchitectureCoverage]) -> JSONValue {
+    /// Coverage records; without `names`, only what names nothing: analyzer,
+    /// status, counts and each note's code.
+    static func coverageJSON(_ coverage: [ArchitectureCoverage], names: Bool) -> JSONValue {
         .array(coverage.map { record in
-            .object([
-                "adapter": .string(record.adapter), "entity_id": .string(record.entityID),
-                "status": .string(record.status.rawValue),
+            var fields: [String: JSONValue] = [
+                "adapter": .string(record.adapter), "status": .string(record.status.rawValue),
                 "declarations": .number(Double(record.declarations)), "relations": .number(Double(record.relations)),
                 "omitted_notes": .number(Double(record.omittedNotes)),
                 "notes": .array(record.notes.map { note in
-                    var fields: [String: JSONValue] = ["code": .string(note.code), "message": .string(note.message)]
+                    var fields: [String: JSONValue] = ["code": .string(note.code)]
+                    guard names else { return .object(fields) }
+                    fields["message"] = .string(note.message)
                     if let path = note.path { fields["path"] = .string(path) }
                     if let subject = note.subjectID { fields["subject_id"] = .string(subject) }
                     return .object(fields)
                 }),
-            ])
+            ]
+            if names { fields["entity_id"] = .string(record.entityID) }
+            return .object(fields)
         })
     }
 }
