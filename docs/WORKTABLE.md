@@ -59,21 +59,34 @@ below pass. No readiness percentage or date.
     past 1,000,000); folder groups stop at a depth that fits.
   - OS2: Merge's filter check on Git 2.39; the coordinator harness's
     flake fixed.
-- **Phase 1 of the plan, the live whole map:** LM1, the code graph's
-  store (`codegraph.sqlite3`: a base and per-task overlays, a canonical
-  dump), one fresh review, repairs confirmed. Nothing writes it yet.
+- **Phase 1 of the plan, the live whole map,** each with one fresh review,
+  repairs confirmed:
+  - LM1: the code graph's store (`codegraph.sqlite3`: a base and per-task
+    overlays, a canonical dump).
+  - LM2: the indexer child builds each project's base (file digests) from
+    its newest map, resuming, skipping unchanged files by stamp, paused
+    while a map runs; `activity.read` `codegraph`.
 
 ## Next
 
-**Phase 1 of the map platform plan,** the live whole map: LM2 (the
-indexer child) next, then LM3–LM11, as the plan orders them. Phase 0 is
-done except P0.1, which waits on the user. From LM1's review, for LM2:
+**Phase 1 of the map platform plan,** the live whole map. LM3 is split
+into LM3a (owners, languages, lines: branch `lm3-extraction`, worktree
+`~/Developer/atlas-lm3`), LM3b (JavaScript/TypeScript and Python imports,
+unresolved ones kept) and LM3c (Go, Rust, Swift); then LM4–LM11, as the
+plan orders them. The legacy indexes already resolve each import to a file
+(`js_index::Analysis.evidence`); unresolved ones are only counted today.
+While a task is in review the next may be built (AGENTS.md). Phase 0 is
+done except P0.1, which waits on the user.
+
+Notes from the reviews, for the next tickets:
 - `Store::remove` and a rebuild delete the files under any other live
-  connection, so readers reopen after either.
-- Keep one writer (the indexer) with batches well under the 5 s busy
-  timeout: a writable open starts with `BEGIN IMMEDIATE` and a blocking
-  folder `flock`.
-- `quick_check` at a writable open costs about 0.14 s at 250,000 files.
+  connection, so readers (LM6) reopen after either.
+- `begin_base` marks the base `building` after every map, even with
+  nothing changed (LM6 readers).
+- A delta (LM5) can wait through a whole listing, a `quick_check` (about
+  0.14 s at 250,000 files) or one 256-file batch.
+- An unchanged rebuild of 200,000 files takes about 6 s at background
+  priority; an idle child keeps about 147 MB resident.
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from

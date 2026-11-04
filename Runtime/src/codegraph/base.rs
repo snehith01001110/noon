@@ -245,8 +245,8 @@ pub fn build(
         std::time::Instant::now() + std::time::Duration::from_secs(120),
     )?;
     let mut listed = inventory::listing(&git, inventory::EVERYTHING_LIMITS.max_files)?;
-    // Byte order, so neighbouring paths share their open folders (`Parents`);
-    // the listing's own order is its ranking, which only chose the files.
+    // Byte order (the listing's already), so neighbouring paths share their
+    // open folders (`Parents`).
     listed.paths.sort_unstable();
     // An interrupted build of the same map and listing goes on from its last
     // committed batch.

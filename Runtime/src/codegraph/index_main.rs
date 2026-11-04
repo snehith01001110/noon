@@ -95,7 +95,8 @@ pub fn run() -> Result<()> {
     };
     background();
     // Git children share this process group, so killing the group (the
-    // runtime's `Running::drop`) or the lifeline's exit ends them too.
+    // runtime's `Running::drop`) ends them too. The lifeline's exit doesn't:
+    // a listing still running then ends on its own, as the map worker's does.
     crate::inspection::share_caller_group();
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
