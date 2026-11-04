@@ -33,13 +33,22 @@ public enum SceneSizeBin: String, Sendable, CaseIterable {
     case s = "S", datastore = "S-datastore", external = "S-external"
     case m1 = "M1", m2 = "M2", m3 = "M3", m4 = "M4", m4More = "M4+"
     case port = "P"
+    /// LM7: a whole-map frame holding up to 4^k files (`SceneBinTable.frameBin`).
+    case f0 = "F0", f1 = "F1", f2 = "F2", f3 = "F3", f4 = "F4", f5 = "F5", f6 = "F6", f7 = "F7", f8 = "F8", f9 = "F9"
     public var kind: SceneNodeKind { self == .port ? .port : .card }
+    /// The bins of the version 1 table before frames (LM7): the corpora and random
+    /// scenes of the layout tests draw from these, so they stay as they were.
+    public static let version1Cases: [SceneSizeBin] = [.s, .datastore, .external, .m1, .m2, .m3, .m4, .m4More, .port]
+    /// The frame bins, smallest first.
+    public static let frames: [SceneSizeBin] = [.f0, .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9]
 }
 
 public enum SceneLabelBin: String, Sendable, CaseIterable { case l80 = "L80", l120 = "L120", l160 = "L160" }
 
 /// Version 1 bin table. Changing any value requires a new version: geometry
-/// caches key on it, and the renderer truncates text to fit these frames.
+/// caches key on it, and the renderer truncates text to fit these frames. LM7
+/// added the frame bins without changing any other: scenes without frames are
+/// the same bytes, so their cached geometry stays valid.
 public enum SceneBinTable {
     public static let version = 1
     public static let cardBaseHeight = 112.0
@@ -64,7 +73,35 @@ public enum SceneBinTable {
         case .m4: GraphSize(width: 280, height: cardBaseHeight + 4 * previewRowHeight)
         case .m4More: GraphSize(width: 280, height: cardBaseHeight + 4 * previewRowHeight + moreFooterHeight)
         case .port: GraphSize(width: 160, height: 40)
+        case .f0, .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9:
+            frameSize(SceneSizeBin.frames.firstIndex(of: bin)!)
         }
+    }
+
+    /// LM7: the side of a frame bin's file area at the largest tile (24 pt),
+    /// doubling each bin, so a bin's area holds 4^k tiles.
+    public static let frameTile = 24.0
+    /// The band above a frame's files for its title.
+    public static let frameTitleBand = 24.0
+
+    /// Frame bin `k`: its file area is 1.25 × 0.8 of a square of side 24·2^k (as
+    /// wide as tall plus a quarter), with at least 160 × 64 for a title, and the
+    /// title band above.
+    static func frameSize(_ k: Int) -> GraphSize {
+        let side = frameTile * Double(1 << k)
+        return GraphSize(width: max(160, (1.25 * side).rounded()),
+                         height: max(64, (0.8 * side).rounded()) + frameTitleBand)
+    }
+
+    /// The smallest frame bin holding `files` files (4^k of them), up to F9
+    /// (262,144, past the map's file limit).
+    public static func frameBin(files: Int) -> SceneSizeBin {
+        var k = 0, capacity = 1
+        while capacity < files && k < SceneSizeBin.frames.count - 1 {
+            k += 1
+            capacity *= 4
+        }
+        return SceneSizeBin.frames[k]
     }
 
     public static func size(_ bin: SceneLabelBin) -> GraphSize {

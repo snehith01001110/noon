@@ -373,7 +373,7 @@ private func expectError(_ matches: (SceneLayoutError) -> Bool, _ body: () throw
 
 private func randomScene(_ seed: UInt64, focus: Bool) -> SceneLayoutInput {
     var random = Shuffler(seed: seed)
-    let bins = SceneSizeBin.allCases.filter { $0 != .port }
+    let bins = SceneSizeBin.version1Cases.filter { $0 != .port }
     var nodes: [SceneNode] = []
     for index in 0 ..< 36 {
         let kind: SceneNodeKind = index % 9 == 8 ? .port : .card

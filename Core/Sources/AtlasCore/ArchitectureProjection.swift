@@ -62,15 +62,23 @@ public struct ArchitectureConnectionCounts: Equatable, Sendable {
     }
 }
 
+/// LM7: what a scene request shows: the systems map's overview and focus
+/// scenes (`standard`), or the whole map (`whole`): every overview system as a
+/// group of frames sized by the files they hold.
+public enum ArchitectureSceneLevel: String, Sendable { case standard, whole }
+
 public struct ArchitectureSceneRequest: Equatable, Hashable, Sendable {
     /// `nil` is the overview; otherwise the entity whose internals the focus scene shows.
     public var focus: String?
     /// Restricts the scene to entities homed in, or occurring in, this context.
     public var contextID: String?
     public var lens: ArchitectureLens
+    /// LM7: `whole` ignores `focus`; the whole map drills by camera, not by scene.
+    public var level: ArchitectureSceneLevel
 
-    public init(focus: String? = nil, contextID: String? = nil, lens: ArchitectureLens = .all) {
-        self.focus = focus; self.contextID = contextID; self.lens = lens
+    public init(focus: String? = nil, contextID: String? = nil, lens: ArchitectureLens = .all,
+                level: ArchitectureSceneLevel = .standard) {
+        self.focus = focus; self.contextID = contextID; self.lens = lens; self.level = level
     }
 
     /// Every project opens on all connections across the whole repository.
@@ -166,6 +174,8 @@ public struct ArchitectureScene: Equatable, Sendable {
     /// Lens relations with an end outside the scene's scope: not drawn, listed (and
     /// shown in the outline).
     public let externalRelations: [String]
+    /// LM7: a whole scene's groups and the frames inside them (empty otherwise).
+    public var frames: [ArchitectureFrame] = []
 
     /// Canonical bytes of the whole scene (content and layout input), for caches and
     /// the cross-process determinism check.
@@ -208,6 +218,19 @@ public struct ArchitectureScene: Equatable, Sendable {
         if let focus = request.focus { fields.append(("focus", .text(focus))) }
         if let context = request.contextID { fields.append(("context", .text(context))) }
         if let group { fields.append(("group", card(group))) }
+        // LM7: written only for whole scenes, so every other scene's bytes stay the same.
+        if request.level == .whole { fields.append(("level", .text(request.level.rawValue))) }
+        if !frames.isEmpty {
+            fields.append(("frames", .array(frames.map { f in
+                var o: [(String, ArchitectureCanon)] = [
+                    ("node_id", .text(f.nodeID)), ("entity_id", .text(f.entityID)), ("role", .text(f.role.rawValue)),
+                    ("title", .text(f.title)), ("files", .integer(UInt64(f.files))), ("members", ids(f.members)),
+                ]
+                if let g = f.groupNodeID { o.append(("group", .text(g))) }
+                if let b = f.sizeBin { o.append(("size_bin", .text(b.rawValue))) }
+                return .object(o)
+            })))
+        }
         return Data(ArchitectureCanon.object(fields).bytes)
     }
 }
@@ -382,6 +405,16 @@ public struct ArchitectureProjection: Sendable {
     }
 
     public func scene(_ request: ArchitectureSceneRequest) -> ArchitectureScene {
+        scene(request, fileCounts: nil)
+    }
+
+    /// `scene(_:)`; a whole scene sizes its frames from `fileCounts` (files each
+    /// entity owns itself, as the code graph counts them), else from the
+    /// publication's folder counts.
+    public func scene(_ request: ArchitectureSceneRequest, fileCounts: [String: Int]?) -> ArchitectureScene {
+        if request.level == .whole {
+            return wholeScene(request, fileCounts: fileCounts)
+        }
         if let focus = request.focus, entities[focus] != nil {
             return focusScene(focus, request)
         }
@@ -394,7 +427,7 @@ public struct ArchitectureProjection: Sendable {
     /// one card opens that card's inside, and the scene needs two or more cards. `nil`
     /// for a focus request or a richer overview (loose folders are cards of their own).
     public func openingFocus(_ request: ArchitectureSceneRequest) -> String? {
-        guard request.focus == nil else { return nil }
+        guard request.focus == nil, request.level == .standard else { return nil }
         let scope = scope(sceneContext(request))
         let systems = systems(scope)
         guard systems.count == 1, let only = systems.first,

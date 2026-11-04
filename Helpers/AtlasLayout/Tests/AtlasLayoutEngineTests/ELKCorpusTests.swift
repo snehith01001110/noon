@@ -16,7 +16,7 @@ private struct Rng {
 
 func corpusRandomScene(_ seed: UInt64, focus: Bool) -> SceneLayoutInput {
     var random = Rng(seed: seed)
-    let bins = SceneSizeBin.allCases.filter { $0 != .port }
+    let bins = SceneSizeBin.version1Cases.filter { $0 != .port }
     var nodes: [SceneNode] = []
     for index in 0 ..< 36 {
         let kind: SceneNodeKind = index % 9 == 8 ? .port : .card
@@ -184,7 +184,7 @@ func mixedScene(_ seed: UInt64) -> SceneLayoutInput {
     var random = SplitMix(state: seed)
     let focus = random.below(5) > 0
     let cards = 3 + random.below(34)
-    let bins = SceneSizeBin.allCases.filter { $0 != .port }
+    let bins = SceneSizeBin.version1Cases.filter { $0 != .port }
     var nodes = (0 ..< cards).map { SceneNode(id: "c\($0)", kind: .card, sizeBin: bins[random.below(bins.count)]) }
     var groupIDs: [String] = []
     if focus {

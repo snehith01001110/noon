@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+private func publication(_ name: String) throws -> ArchitecturePublication {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures/Architecture"))
+    return try ArchitecturePublication.decode(Data(contentsOf: url))
+}
+
+private let corpus = ["fastapi-default.full", "atlas.structure", "ripgrep.structure", "taxonomy.structure", "excalidraw.structure",
+                      "solo-web.full", "solo-python.full"]
+
+private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
+    ArchitectureSceneRequest(contextID: context, level: .whole)
+}
+
+@Test func wholeScenesOfTheCorpusAreValidLaidOutAndDeterministic() throws {
+    for name in corpus {
+        let p = try publication(name)
+        let projection = ArchitectureProjection(p)
+        for context in [nil] + p.contexts.map(\.id) {
+            let scene = projection.scene(whole(context))
+            do {
+                _ = try SceneValidator.validate(scene.input)
+                _ = try NativeSceneLayout.layout(scene.input)
+            } catch {
+                Issue.record("\(name) \(context ?? "-"): \(error)")
+            }
+            #expect(scene.input.nodes.count <= 2_000)
+            #expect(scene.cards.isEmpty && scene.edges.isEmpty)
+            #expect(ArchitectureProjection(p).scene(whole(context)).canonicalJSON() == scene.canonicalJSON(), "\(name)")
+            let groups = scene.frames.filter { $0.role == .group }
+            #expect(!groups.isEmpty, "\(name) has groups")
+            let groupIDs = Set(groups.map(\.nodeID))
+            for frame in scene.frames where frame.role != .group {
+                #expect(frame.groupNodeID.map(groupIDs.contains) == true)
+                #expect(frame.sizeBin == SceneBinTable.frameBin(files: frame.files))
+            }
+            for group in groups {
+                let inside = scene.frames.filter { $0.groupNodeID == group.nodeID }
+                #expect(!inside.isEmpty && group.files == inside.reduce(0) { $0 + $1.files })
+            }
+        }
+    }
+}
+
+@Test func wholeScenesUseTheFileCountsTheyAreGiven() throws {
+    let p = try publication("solo-web.full")
+    let projection = ArchitectureProjection(p)
+    // Every entity holds 3 files itself.
+    let counts = Dictionary(uniqueKeysWithValues: p.entities.map { ($0.id, 3) })
+    let scene = projection.scene(whole(), fileCounts: counts)
+    let groups = scene.frames.filter { $0.role == .group }
+    let drawn = groups.reduce(0) { $0 + $1.files }
+    #expect(drawn > 0 && drawn <= 3 * p.entities.count && drawn % 3 == 0)
+    // A larger count, a larger frame.
+    let bigger = projection.scene(whole(), fileCounts: counts.mapValues { $0 * 100 })
+    let sizes = { (s: ArchitectureScene) in s.frames.compactMap(\.sizeBin).map { SceneBinTable.size($0).width } }
+    #expect(zip(sizes(scene), sizes(bigger)).allSatisfy { $0 <= $1 })
+    #expect(sizes(scene) != sizes(bigger))
+}
+
+@Test func otherScenesHaveNoWholeFields() throws {
+    let projection = ArchitectureProjection(try publication("solo-web.full"))
+    let overview = projection.scene(ArchitectureSceneRequest())
+    let text = String(decoding: overview.canonicalJSON(), as: UTF8.self)
+    #expect(!text.contains("\"level\"") && !text.contains("\"frames\"") && overview.frames.isEmpty)
+    #expect(projection.openingFocus(whole()) == nil, "the whole map opens on itself")
+}
+
+@Test func frameBinsHoldPowersOfFourFiles() {
+    #expect(SceneBinTable.frameBin(files: 0) == .f0 && SceneBinTable.frameBin(files: 1) == .f0)
+    #expect(SceneBinTable.frameBin(files: 2) == .f1 && SceneBinTable.frameBin(files: 4) == .f1)
+    #expect(SceneBinTable.frameBin(files: 5) == .f2 && SceneBinTable.frameBin(files: 4_096) == .f6)
+    #expect(SceneBinTable.frameBin(files: 4_097) == .f7 && SceneBinTable.frameBin(files: 10_000_000) == .f9)
+    let sizes = SceneSizeBin.frames.map(SceneBinTable.size)
+    #expect(zip(sizes, sizes.dropFirst()).allSatisfy { $0.width <= $1.width && $0.height <= $1.height })
+    // At F6 and above the file area holds 4^k tiles of 24 pt.
+    for (k, bin) in SceneSizeBin.frames.enumerated() where k >= 6 {
+        let size = SceneBinTable.size(bin)
+        #expect(size.width * (size.height - SceneBinTable.frameTitleBand) >= pow(4, Double(k)) * 24 * 24 * 0.99)
+    }
+    #expect(!SceneSizeBin.version1Cases.contains(.f0))
+}

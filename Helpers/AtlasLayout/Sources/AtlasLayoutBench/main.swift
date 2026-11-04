@@ -27,7 +27,7 @@ func runCurve(helper: String, elk: String, output: String) async {
     }
     func scene(_ nodes: Int, _ edges: Int, _ direction: SceneDirection, _ seed: UInt64) -> SceneLayoutInput {
         var random = Mix(state: seed &* 7_919 &+ UInt64(nodes * 10_000 + edges))
-        let bins = SceneSizeBin.allCases.filter { $0 != .port }
+        let bins = SceneSizeBin.version1Cases.filter { $0 != .port }
         return SceneLayoutInput(options: SceneLayoutOptions(profile: .overview, direction: direction),
                                 nodes: (0 ..< nodes).map { SceneNode(id: "n\($0)", kind: .card, sizeBin: bins[random.below(bins.count)]) },
                                 edges: (0 ..< edges).map { SceneEdge(id: "e\($0)", source: "n\(random.below(nodes))", target: "n\(random.below(nodes))",

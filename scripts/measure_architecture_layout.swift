@@ -38,6 +38,12 @@ struct ArchitectureLayoutTimes {
                     started = clock.now
                     let overview = projection.scene(ArchitectureSceneRequest(contextID: context, lens: lens))
                     var requests: [(String, ArchitectureScene, Double)] = [("overview", overview, milliseconds(clock.now - started))]
+                    // LM7: the whole map, once per context.
+                    if lens == .all {
+                        started = clock.now
+                        let whole = projection.scene(ArchitectureSceneRequest(contextID: context, level: .whole))
+                        requests.append(("whole", whole, milliseconds(clock.now - started)))
+                    }
                     for card in overview.cards {
                         guard focusCount < focusLimit else { focusSkipped += 1; continue }
                         focusCount += 1
