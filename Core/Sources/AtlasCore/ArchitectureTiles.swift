@@ -1,0 +1,155 @@
+import Foundation
+
+/// LM8b: one whole-map frame's files as tiles: square cells in rows inside the
+/// frame's file area (the frame less its title band, inset), filled in file
+/// order, left to right then down. Pure arithmetic: a tile's place follows from
+/// its position, and a point's tile from its place, so nothing per file is kept.
+public struct ArchitectureTileGrid: Equatable, Sendable {
+    /// The largest tile, in scene points (the frame bins hold 4^k of them).
+    public static let maximumSide = SceneBinTable.frameTile
+    /// The inset around the file area.
+    public static let inset = 4.0
+
+    /// Where tiles go: below the title band, inset.
+    public let content: SceneRect
+    public let count: Int
+    /// A tile's pitch (its side with its gap), in scene points.
+    public let side: Double
+    public let columns: Int
+    public var rows: Int { columns == 0 ? 0 : (count + columns - 1) / columns }
+
+    /// The largest pitch, at most `maximumSide`, at which `count` tiles fit the
+    /// file area: the best of the column counts near the area's shape.
+    public init(frame: SceneRect, count: Int, titleBand: Double = SceneBinTable.frameTitleBand) {
+        let inset = Self.inset
+        content = SceneRect(x: frame.x + inset, y: frame.y + titleBand,
+                            width: max(0, frame.width - 2 * inset), height: max(0, frame.height - titleBand - inset))
+        self.count = max(0, count)
+        guard self.count > 0, content.width > 0, content.height > 0 else {
+            (side, columns) = (0, 0)
+            return
+        }
+        let total = self.count, w = content.width, h = content.height
+        func pitch(_ columns: Int) -> Double {
+            let rows = (total + columns - 1) / columns
+            return min(w / Double(columns), h / Double(rows))
+        }
+        let ideal = (Double(total) * w / h).squareRoot()
+        var bestSide = 0.0, bestColumns = 1
+        let low = max(1, Int(ideal.rounded(.down)) - 2), high = min(total, Int(ideal.rounded(.up)) + 2)
+        for c in low...max(low, high) {
+            let t = pitch(c)
+            if t > bestSide { (bestSide, bestColumns) = (t, c) }
+        }
+        // Capped: as many columns as fit at the cap, the rows below.
+        if bestSide > Self.maximumSide {
+            (bestSide, bestColumns) = (Self.maximumSide, max(1, min(total, Int((w / Self.maximumSide).rounded(.down)))))
+        }
+        side = bestSide
+        columns = bestColumns
+    }
+
+    /// The gap between tiles, in scene points (none for a tiny pitch).
+    public var gap: Double { side * 0.12 }
+
+    /// Tile `index`'s cell (its pitch square, gap included).
+    public func cell(_ index: Int) -> SceneRect {
+        SceneRect(x: content.x + Double(index % columns) * side, y: content.y + Double(index / columns) * side,
+                  width: side, height: side)
+    }
+    /// Tile `index` as drawn (its cell less the gap).
+    public func rect(_ index: Int) -> SceneRect {
+        let cell = cell(index)
+        return SceneRect(x: cell.x, y: cell.y, width: side - gap, height: side - gap)
+    }
+
+    /// The tile under a point, if any.
+    public func index(atX x: Double, y: Double) -> Int? {
+        guard columns > 0, side > 0, x >= content.x, y >= content.y else { return nil }
+        let column = Int(((x - content.x) / side).rounded(.down)), row = Int(((y - content.y) / side).rounded(.down))
+        guard column < columns else { return nil }
+        let index = row * columns + column
+        return index < count ? index : nil
+    }
+
+    /// The occupied part of the file area: the full rows, then the last one.
+    public var occupied: (full: SceneRect?, last: SceneRect?) {
+        guard columns > 0 else { return (nil, nil) }
+        let fullRows = count / columns, rest = count % columns
+        let full = fullRows > 0 ? SceneRect(x: content.x, y: content.y, width: Double(columns) * side, height: Double(fullRows) * side) : nil
+        let last = rest > 0 ? SceneRect(x: content.x, y: content.y + Double(fullRows) * side, width: Double(rest) * side, height: side) : nil
+        return (full, last)
+    }
+
+    /// The rows and columns a rect overlaps (clamped to the grid; empty when none).
+    public func span(_ rect: SceneRect) -> (rows: Range<Int>, columns: Range<Int>) {
+        guard columns > 0, side > 0 else { return (0..<0, 0..<0) }
+        func range(_ low: Double, _ high: Double, _ origin: Double, _ limit: Int) -> Range<Int> {
+            let a = max(0, Int(((low - origin) / side).rounded(.down)))
+            let b = min(limit, Int(((high - origin) / side).rounded(.up)))
+            return a < b ? a..<b : 0..<0
+        }
+        return (range(rect.minY, rect.maxY, content.y, rows), range(rect.minX, rect.maxX, content.x, columns))
+    }
+}
+
+/// LM8b: a whole scene's tiles: for each frame holding files, its grid and the
+/// files in it (indexes into the project's `WholeMapFileSet`, in its order).
+/// Built off the main actor after each layout, from the set the scene was sized by.
+public struct WholeMapTiles: Equatable, Sendable {
+    public struct Frame: Equatable, Sendable {
+        public let nodeID: String
+        public let grid: ArchitectureTileGrid
+        /// Tile `i` is file `files[i]` of the set.
+        public let files: [Int32]
+    }
+
+    public let revision: Int
+    public let frames: [String: Frame]
+    /// Files no drawn frame holds (owners the scene doesn't place, or none).
+    public let unplaced: Int
+
+    public init(scene: ArchitectureScene, geometry: SceneGeometry, files set: WholeMapFileSet) {
+        revision = set.revision
+        var byFrame: [String: [Int32]] = [:]
+        var unplaced = 0
+        for run in set.runs {
+            guard let owner = run.owner, let frame = scene.frameByOwner[owner] else { unplaced += run.count; continue }
+            byFrame[frame, default: []].append(contentsOf: (run.first..<(run.first + run.count)).map { Int32($0) })
+        }
+        let rects = Dictionary(geometry.nodes.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
+        var frames: [String: Frame] = [:]
+        for (node, files) in byFrame {
+            guard let rect = rects[node] else { unplaced += files.count; continue }
+            frames[node] = Frame(nodeID: node, grid: ArchitectureTileGrid(frame: rect, count: files.count), files: files)
+        }
+        self.frames = frames
+        self.unplaced = unplaced
+    }
+
+    /// The frame and tile of a file of the set, if a frame holds it.
+    public func tile(ofFile index: Int) -> (frame: String, tile: Int)? {
+        let wanted = Int32(index)
+        for (node, frame) in frames {
+            // Each frame's files are in the set's order: a binary search finds it.
+            var low = 0, high = frame.files.count
+            while low < high {
+                let mid = (low + high) / 2
+                if frame.files[mid] < wanted { low = mid + 1 } else { high = mid }
+            }
+            if low < frame.files.count, frame.files[low] == wanted { return (node, low) }
+        }
+        return nil
+    }
+}
+
+extension WholeMapFileSet {
+    /// The index of the file at `path` (folder, `/`, name), if the set has it.
+    public func index(ofPath path: String) -> Int? {
+        let slash = path.lastIndex(of: "/")
+        let folder = slash.map { String(path[..<$0]) } ?? ""
+        let name = slash.map { String(path[path.index(after: $0)...]) } ?? path
+        guard let f = folders.firstIndex(of: folder) else { return nil }
+        return files.firstIndex { $0.folder == f && $0.name == name }
+    }
+}

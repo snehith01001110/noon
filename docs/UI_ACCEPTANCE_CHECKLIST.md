@@ -726,7 +726,14 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     packages and services included, not only its folders (LM8a).
   - After a commit or a change that remaps the project, the sizes follow
     within seconds of the new map.
-  - No connections are drawn yet, and no files: tiles come with LM8b.
+  - Each file is a small tile inside its frame (LM8b). From afar a frame
+    shows a faint fill where its files are. Closer, it shows a grid of
+    squares that stays smooth while panning and zooming, even in a
+    project of 100,000 files.
+  - Zoomed in until tiles are about as big as this checkbox, a click
+    selects that file (the inspector shows it) and a double-click opens
+    it. The selected file has an outline.
+  - No connections or file names are drawn yet (LM8c).
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

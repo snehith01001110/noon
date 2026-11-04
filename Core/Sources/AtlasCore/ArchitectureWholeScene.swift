@@ -129,19 +129,24 @@ extension ArchitectureProjection {
         // way up (or the group's own frame).
         var byChild: [String: [String: Int]] = [:]
         var own: [String: Int] = [:]
+        // Where each owner's files went: its group, and the child they are under.
+        var placed: [String: (group: String, child: String?)] = [:]
         for (id, files) in direct.sorted(by: { SceneOrder.precedes($0.key, $1.key) }) {
             guard let group = owner[id] ?? (scope.members.contains(id) ? layout.repository : nil),
                   groupSet.contains(group) else { continue }
             if id == group {
                 own[group, default: 0] += files
+                placed[id] = (group, nil)
                 continue
             }
             var child = id, seen: Set<String> = [id]
             while let up = scope.parent[child], up != group, seen.insert(up).inserted { child = up }
             if scope.parent[child] == group || group == layout.repository {
                 byChild[group, default: [:]][child, default: 0] += files
+                placed[id] = (group, child)
             } else {
                 own[group, default: 0] += files
+                placed[id] = (group, nil)
             }
         }
 
@@ -176,6 +181,8 @@ extension ArchitectureProjection {
 
         var frames: [ArchitectureFrame] = []
         var sceneNodes: [SceneNode] = []
+        // The frame each group's child and own files are in (LM8b).
+        var childFrame: [String: String] = [:], ownFrame: [String: String] = [:], moreFrame: [String: String] = [:]
         for g in shown {
             let groupNode = Self.nodeID(g)
             let name = groupTitles[g] ?? entities[g]?.name ?? g
@@ -185,6 +192,7 @@ extension ArchitectureProjection {
             }
             let frameTitles = titles(children.prefix(cap).map(\.key))
             for (child, files) in children.prefix(cap) {
+                childFrame[child] = Self.nodeID(child)
                 inside.append(ArchitectureFrame(nodeID: Self.nodeID(child), entityID: child, groupNodeID: groupNode, role: .entity,
                                                 title: frameTitles[child] ?? entities[child]?.name ?? child, files: files, members: [child],
                                                 sizeBin: SceneBinTable.frameBin(files: files)))
@@ -192,6 +200,7 @@ extension ArchitectureProjection {
             if children.count > cap {
                 let rest = children.dropFirst(cap)
                 let files = rest.reduce(0) { $0 + $1.value }
+                moreFrame[g] = Self.derivedID("scene-frame", [g, "more"])
                 inside.append(ArchitectureFrame(nodeID: Self.derivedID("scene-frame", [g, "more"]), entityID: g, groupNodeID: groupNode,
                                                 role: .more, title: "+\(rest.count) more", files: files,
                                                 members: rest.map(\.key).sorted(by: SceneOrder.precedes),
@@ -199,6 +208,7 @@ extension ArchitectureProjection {
             }
             let ownFiles = own[g] ?? 0
             if ownFiles > 0 || inside.isEmpty {
+                ownFrame[g] = Self.derivedID("scene-frame", [g, "own"])
                 inside.append(ArchitectureFrame(nodeID: Self.derivedID("scene-frame", [g, "own"]), entityID: g, groupNodeID: groupNode,
                                                 role: .own, title: "Files in \(name)", files: ownFiles, members: [g],
                                                 sizeBin: SceneBinTable.frameBin(files: ownFiles)))
@@ -216,6 +226,10 @@ extension ArchitectureProjection {
                                       omittedCards: omitted, omittedPorts: [],
                                       omittedEdges: 0, internalRelations: 0, externalRelations: [])
         scene.frames = frames
+        for (id, place) in placed {
+            let frame = place.child.map { childFrame[$0] ?? moreFrame[place.group] } ?? ownFrame[place.group]
+            if let frame { scene.frameByOwner[id] = frame }
+        }
         return scene
     }
 }

@@ -37,6 +37,7 @@ struct WorkspaceCanvasView: View {
     /// Opening a system or going back: the box acted on, handed to the next scene.
     @State private var handoff: SceneHandoff?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     /// What the pointer rests on: a system (its connections light up) or a connection.
     @State private var hover: MapHover?
     /// The card of the connection under the pointer, once it has rested there.
@@ -695,6 +696,8 @@ struct WorkspaceCanvasView: View {
         guard let laidOut = block.laidOut else { return }
         let kinds = Dictionary(laidOut.scene.input.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
         let frameByNode = Dictionary(laidOut.scene.frames.map { ($0.nodeID, $0) }, uniquingKeysWith: { a, _ in a })
+        let selectedTile: (frame: String, tile: Int)? = if case .file(let project, _, let path) = store.workspace.state.selection,
+            project == block.projectID, !laidOut.scene.frames.isEmpty { map.selectedTile(projectID: project, path: path) } else { nil }
         // Focus groups under everything else.
         let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         for node in laidOut.geometry.nodes where kinds[node.id] == .group {
@@ -739,6 +742,11 @@ struct WorkspaceCanvasView: View {
                            lineWidth: selected ? 2 : 1)
             drawFrameTitle(frame, in: frameRect, header: SceneBinTable.frameTitleBand * viewport.scale, size: 11, weight: .medium,
                            context: &context)
+            // LM8b: its files as tiles.
+            if let tiles = map.tiles[block.projectID]?.frames[frame.nodeID] {
+                drawTiles(tiles, block: block, viewport: viewport, view: view, selected: selectedTile?.frame == frame.nodeID ? selectedTile?.tile : nil,
+                          context: &context)
+            }
         }
         let edges = Dictionary(laidOut.scene.edges.map { ($0.edgeID, $0) }, uniquingKeysWith: { a, _ in a })
         for route in laidOut.geometry.edges {
@@ -784,6 +792,58 @@ struct WorkspaceCanvasView: View {
                 context.draw(Text(label).font(.system(size: SceneTypography.edgeLabelPointSize * viewport.scale)).foregroundColor(selected || hovered ? AtlasTheme.accent : AtlasTheme.muted),
                              in: rect.insetBy(dx: 4 * viewport.scale, dy: 0))
             }
+        }
+    }
+
+    /// LM8b: a frame's files as tiles, by size on screen. Under 3 pt its occupied
+    /// rows are one faint fill. From 3 pt each row in view is one strip (its gap
+    /// left out) and the column gaps in view are painted over it, unantialiased
+    /// on whole device pixels: the cost follows the rows and columns on screen,
+    /// never the number of files. The selected file is outlined.
+    private func drawTiles(_ frame: WholeMapTiles.Frame, block: ArchitectureMapBlock, viewport: WorkspaceViewport, view: CGRect,
+                           selected: Int?, context: inout GraphicsContext) {
+        let grid = frame.grid
+        guard grid.columns > 0, grid.count > 0 else { return }
+        let pixels = grid.side * viewport.scale
+        let content = block.world(grid.content)
+        let origin = viewport.viewPoint(from: content.origin)
+        let left = origin.x, top = origin.y
+        let fullRows = grid.count / grid.columns, rest = grid.count % grid.columns
+        let bottom = top + Double(grid.rows) * pixels
+        guard left < view.maxX, top < view.maxY, bottom > view.minY,
+              left + Double(grid.columns) * pixels > view.minX else { return }
+        let tone = AtlasTheme.muted.opacity(pixels < 3 ? 0.22 : 0.5)
+        if pixels < 3 {
+            var fill = Path()
+            if fullRows > 0 { fill.addRect(CGRect(x: left, y: top, width: Double(grid.columns) * pixels, height: Double(fullRows) * pixels)) }
+            if rest > 0 { fill.addRect(CGRect(x: left, y: top + Double(fullRows) * pixels, width: Double(rest) * pixels, height: pixels)) }
+            context.fill(fill, with: .color(tone))
+        } else {
+            let scale = displayScale
+            let gap = max(1 / scale, (grid.gap * viewport.scale * scale).rounded() / scale)
+            let rows = max(0, Int(((view.minY - top) / pixels).rounded(.down)))..<min(grid.rows, Int(((view.maxY - top) / pixels).rounded(.up)))
+            let columns = max(0, Int(((view.minX - left) / pixels).rounded(.down)))..<min(grid.columns, Int(((view.maxX - left) / pixels).rounded(.up)))
+            var strips = Path()
+            for row in rows {
+                let n = row < fullRows ? grid.columns : (row == fullRows ? rest : 0)
+                guard n > 0 else { continue }
+                strips.addRect(CGRect(x: left, y: top + Double(row) * pixels, width: Double(n) * pixels, height: pixels - gap))
+            }
+            context.fill(strips, with: .color(tone), style: FillStyle(antialiased: false))
+            var gaps = Path()
+            let gapTop = max(view.minY, top), gapBottom = min(view.maxY, bottom)
+            for column in columns where gapBottom > gapTop {
+                gaps.addRect(CGRect(x: left + Double(column + 1) * pixels - gap, y: gapTop, width: gap, height: gapBottom - gapTop))
+            }
+            context.fill(gaps, with: .color(AtlasTheme.background), style: FillStyle(antialiased: false))
+        }
+        if let selected, selected < grid.count {
+            let cell = block.world(grid.rect(selected))
+            let at = viewport.viewPoint(from: cell.origin)
+            let side = max(6, cell.size.width * viewport.scale)
+            let center = CGPoint(x: at.x + cell.size.width * viewport.scale / 2, y: at.y + cell.size.height * viewport.scale / 2)
+            context.stroke(Path(CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)),
+                           with: .color(AtlasTheme.accent), lineWidth: 2)
         }
     }
 
@@ -852,6 +912,11 @@ struct WorkspaceCanvasView: View {
             store.workspace.select(map.selection(forFile: file))
             return
         }
+        // A whole-map tile big enough to pick selects its file (LM8b).
+        if let tile = map.tileHit(worldPoint, in: blocks, scale: viewport.scale), let selection = map.selection(forTile: tile) {
+            store.workspace.select(selection)
+            return
+        }
         if let hit = map.hit(worldPoint, in: blocks, tolerance: 6 / max(viewport.scale, 0.01)),
            let selection = map.selection(for: hit.hit, projectID: hit.projectID) {
             store.workspace.select(selection)
@@ -865,6 +930,12 @@ struct WorkspaceCanvasView: View {
         // A file card opens its file in a tab beside the map (FC1).
         if let file = map.fileHit(worldPoint, in: blocks) {
             if case .file(let project, _, let path) = map.selection(forFile: file) { store.workspace.showFile(projectID: project, path: path) }
+            return
+        }
+        // A whole-map tile opens its file (LM8b).
+        if let tile = map.tileHit(worldPoint, in: blocks, scale: viewport.scale),
+           case .file(let project, _, let path)? = map.selection(forTile: tile) {
+            store.workspace.showFile(projectID: project, path: path)
             return
         }
         guard let hit = map.hit(worldPoint, in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) else { return }

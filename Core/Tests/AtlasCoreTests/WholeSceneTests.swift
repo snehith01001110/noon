@@ -140,3 +140,90 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
         }
     }
 }
+
+@Test func tileGridsFitTheirFilesAndHitBackToThem() {
+    // Full bins and odd counts, square and wide frames.
+    let frames = [SceneRect(x: 10, y: 20, width: 160, height: 88), SceneRect(x: 0, y: 0, width: 240, height: 178),
+                  SceneRect(x: 5, y: 5, width: 1280, height: 843), SceneRect(x: 0, y: 0, width: 160, height: 64)]
+    for frame in frames {
+        for count in [1, 2, 3, 7, 16, 63, 64, 65, 255, 256, 1_000, 4_096, 65_536] {
+            let grid = ArchitectureTileGrid(frame: frame, count: count)
+            #expect(grid.side > 0 && grid.side <= ArchitectureTileGrid.maximumSide)
+            #expect(Double(grid.columns) * grid.side <= grid.content.width + 1e-9, "\(frame) \(count): columns fit")
+            #expect(Double(grid.rows) * grid.side <= grid.content.height + 1e-9, "\(frame) \(count): rows fit")
+            #expect(grid.columns * grid.rows >= count && grid.columns <= count)
+            for i in Set([0, count / 2, count - 1]) {
+                let cell = grid.cell(i)
+                #expect(grid.index(atX: cell.x + cell.width / 2, y: cell.y + cell.height / 2) == i)
+                #expect(cell.x >= grid.content.x && cell.maxX <= grid.content.maxX + 1e-9 && cell.maxY <= grid.content.maxY + 1e-9)
+            }
+            // Past the last tile, left of the area, below it: nothing.
+            let last = grid.cell(count - 1)
+            if count % grid.columns != 0 { #expect(grid.index(atX: last.maxX + grid.side / 2, y: last.y + 1) == nil) }
+            #expect(grid.index(atX: grid.content.x - 1, y: grid.content.y + 1) == nil)
+            #expect(grid.index(atX: grid.content.x + 1, y: grid.content.y + Double(grid.rows) * grid.side + 1) == nil)
+            let occupied = grid.occupied
+            let area = (occupied.full.map { $0.width * $0.height } ?? 0) + (occupied.last.map { $0.width * $0.height } ?? 0)
+            #expect(abs(area - Double(count) * grid.side * grid.side) < 1e-6)
+        }
+    }
+    // A full bin at the largest tile: a frame bin's area holds its 4^k tiles at 24 pt, less what
+    // the title band and inset take: the pitch shrinks rather than overflow (LM7a's note).
+    let bin = SceneBinTable.frameSize(3)
+    let full = ArchitectureTileGrid(frame: SceneRect(x: 0, y: 0, width: bin.width, height: bin.height), count: 64)
+    #expect(full.side <= 24 && Double(full.rows) * full.side <= full.content.height + 1e-9)
+    // Nothing to tile.
+    #expect(ArchitectureTileGrid(frame: SceneRect(x: 0, y: 0, width: 100, height: 100), count: 0).columns == 0)
+    let span = ArchitectureTileGrid(frame: SceneRect(x: 0, y: 0, width: 400, height: 400), count: 100)
+    let visible = span.span(SceneRect(x: span.content.x + span.side * 2.5, y: span.content.y, width: span.side * 2, height: span.side))
+    #expect(visible.columns == 2..<5 && visible.rows == 0..<1)
+    #expect(span.span(SceneRect(x: 10_000, y: 0, width: 5, height: 5)).columns.isEmpty)
+}
+
+@Test func wholeScenesPlaceEachOwnersFilesInOneFrameAndTileThem() throws {
+    for name in corpus {
+        let p = try publication(name)
+        let projection = ArchitectureProjection(p)
+        // Counts for every entity that has files, as a code graph would give them.
+        var counts: [String: Int] = [:]
+        for (k, entity) in p.entities.sorted(by: { $0.id < $1.id }).enumerated() where [.sourceGroup, .application, .library, .component].contains(entity.kind) {
+            counts[entity.id] = 1 + k % 7
+        }
+        let scene = projection.scene(whole(), fileCounts: counts)
+        let frames = Dictionary(scene.frames.map { ($0.nodeID, $0) }, uniquingKeysWith: { a, _ in a })
+        var held: [String: Int] = [:]
+        for (owner, node) in scene.frameByOwner {
+            let frame = try #require(frames[node], "\(name): \(owner) placed in a frame of the scene")
+            #expect(frame.role != .group, "\(name): files go in frames, not groups")
+            held[node, default: 0] += counts[owner] ?? 0
+        }
+        for frame in scene.frames where frame.role != .group && frame.files > 0 {
+            #expect(held[frame.nodeID] == frame.files, "\(name): \(frame.title) holds what its owners have")
+        }
+        // Tiles: a set in owner order, every placed file in its frame's grid.
+        let owners = counts.keys.sorted()
+        var runs: [JSONValue] = [], files: [JSONValue] = []
+        var at = 0
+        for (k, owner) in owners.enumerated() {
+            runs.append(.array([.number(Double(k)), .number(Double(at)), .number(Double(counts[owner]!))]))
+            for i in 0..<counts[owner]! { files.append(.array([.number(0), .string("f\(at + i)"), .number(-1), .number(1), .number(-1)])) }
+            at += counts[owner]!
+        }
+        let page = try WholeMapFiles(.object(["status": .string("complete"), "generation": .number(1), "revision": .number(3),
+            "files_total": .number(Double(at)), "first": .number(0), "owners": .array(owners.map(JSONValue.string)),
+            "folders": .array([.string("src")]), "languages": .array([]), "runs": .array(runs), "files": .array(files),
+            "next_cursor": .null]))
+        let set = try #require(WholeMapFileSet(page))
+        let geometry = try WholeSceneLayout.layout(scene.input)
+        let tiles = WholeMapTiles(scene: scene, geometry: geometry, files: set)
+        let placed = scene.frameByOwner.keys.reduce(0) { $0 + (counts[$1] ?? 0) }
+        #expect(tiles.frames.values.reduce(0) { $0 + $1.files.count } == placed && tiles.unplaced == at - placed, "\(name)")
+        for frame in tiles.frames.values {
+            #expect(frame.grid.count == frame.files.count && frames[frame.nodeID]?.files == frame.files.count)
+            #expect(frame.files == frame.files.sorted(), "a frame's files keep the set's order")
+            let first = Int(frame.files[0])
+            #expect(tiles.tile(ofFile: first)! == (frame.nodeID, 0))
+        }
+        #expect(set.index(ofPath: "src/f0") == 0 && set.index(ofPath: "src/nope") == nil && set.index(ofPath: "f0") == nil)
+    }
+}

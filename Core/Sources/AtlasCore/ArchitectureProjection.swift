@@ -176,6 +176,9 @@ public struct ArchitectureScene: Equatable, Sendable {
     public let externalRelations: [String]
     /// LM7: a whole scene's groups and the frames inside them (empty otherwise).
     public var frames: [ArchitectureFrame] = []
+    /// LM8b: on a whole scene, the frame (node) holding each owner's files: an
+    /// owner's files are tiles there. Owners the scene doesn't place are absent.
+    public var frameByOwner: [String: String] = [:]
 
     /// Canonical bytes of the whole scene (content and layout input), for caches and
     /// the cross-process determinism check.

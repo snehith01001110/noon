@@ -104,6 +104,10 @@ final class ArchitectureMapController: ObservableObject {
     @Published private(set) var wholeFiles: [String: WholeMapFilesListing] = [:]
     @Published private(set) var wholeMapAvailable = false
     private(set) var codeGraph: [String: CodeGraphStatus]?
+    /// LM8b: each whole map's tiles, and the file set they index (the one the
+    /// layout was sized by, which a newer read doesn't replace until relaid out).
+    @Published private(set) var tiles: [String: WholeMapTiles] = [:]
+    private(set) var tileFiles: [String: WholeMapFileSet] = [:]
     var onWholeFilesWant: (() -> Void)?
     /// LM8a review: how long after the n-th failed read in a row it is made again
     /// (2, 6, 18, 54 s, then each minute); the tests shorten it.
@@ -184,7 +188,7 @@ final class ArchitectureMapController: ObservableObject {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
-            fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil
+            fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
@@ -287,15 +291,17 @@ final class ArchitectureMapController: ObservableObject {
     private func relayout(_ projectID: String) {
         guard let projection = projections[projectID], let request = navigation[projectID]?.current else { return }
         // LM8a: the whole map is sized by the code graph's files once a set is in.
-        let fileCounts = request.level == .whole ? wholeFiles[projectID]?.shown?.counts : nil
+        let fileSet = request.level == .whole ? wholeFiles[projectID]?.shown : nil
+        let fileCounts = fileSet?.counts
         tasks[projectID]?.cancel()
         relayouts[projectID, default: 0] += 1
         let token = (tokens[projectID] ?? 0) &+ 1
         tokens[projectID] = token
         let layouts = self.layouts
         tasks[projectID] = Task { [weak self] in
-            let (result, rows, targets, counts) = await Task.detached(priority: .userInitiated) {
-                () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String], ArchitectureConnectionCounts) in
+            let (result, rows, targets, counts, tiles) = await Task.detached(priority: .userInitiated) {
+                () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String], ArchitectureConnectionCounts,
+                       WholeMapTiles?) in
                 let scene = request.level == .whole ? projection.scene(request, fileCounts: fileCounts) : projection.scene(request)
                 // LM7b: the whole map packs in under a millisecond: no helper, no cache.
                 if request.level == .whole {
@@ -303,8 +309,10 @@ final class ArchitectureMapController: ObservableObject {
                     let (rows, targets) = Self.wholeOutline(scene, projectID: projectID)
                     do {
                         let geometry = try WholeSceneLayout.layout(scene.input)
-                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, targets, counts)
-                    } catch { return (.failure(error), rows, targets, counts) }
+                        // LM8b: the files as tiles in the frames the set sized.
+                        let tiles = fileSet.map { WholeMapTiles(scene: scene, geometry: geometry, files: $0) }
+                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, targets, counts, tiles)
+                    } catch { return (.failure(error), rows, targets, counts, nil) }
                 }
                 let counts = projection.connectionCounts(request, scene: scene)
                 let (rows, targets) = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
@@ -314,9 +322,9 @@ final class ArchitectureMapController: ObservableObject {
                     if let folder = ArchitectureFileGrid.folder(scene, projection: projection) {
                         laidOut = ArchitectureFileGrid.fitting(laidOut, fileCount: Int(clamping: folder.fileCount ?? 0))
                     }
-                    return (.success(laidOut), rows, targets, counts)
+                    return (.success(laidOut), rows, targets, counts, nil)
                 }
-                catch { return (.failure(error), rows, targets, counts) }
+                catch { return (.failure(error), rows, targets, counts, nil) }
             }.value
             guard let self, self.tokens[projectID] == token else { return }
             switch result {
@@ -327,6 +335,8 @@ final class ArchitectureMapController: ObservableObject {
                 }
                 self.outlineRows[projectID] = rows; self.outlineTargets[projectID] = targets
                 self.connectionCounts[projectID] = counts
+                if self.tiles[projectID] != tiles { self.tiles[projectID] = tiles }
+                if tiles != nil { self.tileFiles[projectID] = fileSet } else { self.tileFiles[projectID] = nil }
                 self.updateFolderFiles(projectID)
             case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
             }
@@ -611,6 +621,50 @@ final class ArchitectureMapController: ObservableObject {
             self.updateWholeFiles(projectID)
         }
     }
+
+    /// LM8b: a tile at least this many points on screen can be picked (smaller
+    /// ones are drawn as their frame's fill; a click there selects the frame).
+    static let pickableTile = 6.0
+
+    /// The file tile under a world point, when tiles are big enough to pick.
+    func tileHit(_ point: GraphPoint, in blocks: [ArchitectureMapBlock], scale: Double)
+        -> (projectID: String, frame: String, file: Int)? {
+        for block in blocks where block.frame.contains(point) {
+            guard let tiles = tiles[block.projectID] else { continue }
+            let x = point.x - block.sceneOrigin.x, y = point.y - block.sceneOrigin.y
+            for frame in tiles.frames.values where frame.grid.side * scale >= Self.pickableTile {
+                let c = frame.grid.content
+                guard x >= c.x, y >= c.y, x < c.maxX, y < c.maxY, let tile = frame.grid.index(atX: x, y: y) else { continue }
+                return (block.projectID, frame.nodeID, Int(frame.files[tile]))
+            }
+        }
+        return nil
+    }
+
+    /// A tile's file as a selection (its owner's entity, or the frame's).
+    func selection(forTile hit: (projectID: String, frame: String, file: Int)) -> WorkspaceSelection? {
+        guard let set = tileFiles[hit.projectID], hit.file < set.files.count else { return nil }
+        let owner = set.runs.last { $0.first <= hit.file }?.owner
+            ?? laidOut[hit.projectID]?.scene.frames.first { $0.nodeID == hit.frame }?.entityID ?? ""
+        return .file(projectID: hit.projectID, entityID: owner, path: Array(set.path(of: hit.file).utf8))
+    }
+
+    /// The tile of the selected file, if the project's whole map draws it. The
+    /// canvas asks every redraw: the answer is kept until the file or tiles change.
+    func selectedTile(projectID: String, path: [UInt8]) -> (frame: String, tile: Int)? {
+        guard let set = tileFiles[projectID], let tiles = tiles[projectID] else { return nil }
+        let key = TileLookup.Key(projectID: projectID, path: path, revision: tiles.revision, frames: tiles.frames.count)
+        if let lookup = tileLookup, lookup.key == key { return lookup.tile }
+        let tile = set.index(ofPath: String(decoding: path, as: UTF8.self)).flatMap { tiles.tile(ofFile: $0) }
+        tileLookup = TileLookup(key: key, tile: tile)
+        return tile
+    }
+    private struct TileLookup {
+        struct Key: Equatable { let projectID: String; let path: [UInt8]; let revision: Int; let frames: Int }
+        let key: Key
+        let tile: (frame: String, tile: Int)?
+    }
+    private var tileLookup: TileLookup?
 
     /// What a world point falls on among file cards.
     func fileHit(_ point: GraphPoint, in blocks: [ArchitectureMapBlock]) -> (projectID: String, entityID: String, hit: ArchitectureFileGrid.Hit)? {

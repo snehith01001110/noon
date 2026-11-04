@@ -127,6 +127,7 @@ struct ArchitectureMapFixtures {
         try await fileCards(map, atlas: atlas, fixtures: fixtures)
         try await wholeMap(map, fastapi: fastapi, atlas: atlas)
         try await wholeFiles(map)
+        try await wholeTiles(map, atlas: atlas)
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
                   && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
@@ -534,6 +535,62 @@ struct ArchitectureMapFixtures {
             if ContinuousClock.now > deadline { throw FixtureFailure(description: message) }
             try await Task.sleep(for: .milliseconds(5))
         }
+    }
+
+    /// LM8b: a read set becomes tiles in the frames it sized; tiles big enough hit
+    /// back to their files, select them, and the selected file finds its tile.
+    @MainActor static func wholeTiles(_ map: ArchitectureMapController, atlas: ArchitecturePublication) async throws {
+        let id = "p-atlas"
+        map.update(publications: ["p-atlas": atlas])
+        await map.settle()
+        map.setWholeMapAvailable(true)
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10)])
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        try check(map.tiles[id] == nil, "no tiles before a set is read")
+        let scene = try requireScene(map, id).scene
+        let owners = Array(scene.frames.filter { $0.role == .entity }.prefix(3).map(\.entityID))
+        let request = try unwrap(map.wholeFileRequests.first, "a read")
+        // 40 + 300 + 7 files, and 5 nobody owns.
+        map.applyWholeFiles(try wholePage(total: 352, first: 0, owners: owners, runs: [(0, 40), (1, 300), (2, 7), (-1, 5)], next: nil),
+                            for: request)
+        await map.settle()
+        let tiles = try unwrap(map.tiles[id], "tiles once the set sized the map")
+        try check(tiles.frames.values.reduce(0) { $0 + $1.files.count } == 347 && tiles.unplaced == 5, "every owned file is a tile")
+        let laidOut = try requireScene(map, id)
+        for owner in owners {
+            let node = try unwrap(laidOut.scene.frameByOwner[owner], "\(owner) has a frame")
+            let frame = try unwrap(tiles.frames[node], "its tiles")
+            try check(frame.grid.count == laidOut.scene.frames.first { $0.nodeID == node }?.files, "a frame's tiles are its files")
+            let rect = try unwrap(laidOut.frames[node], "laid out")
+            try check(frame.grid.content.x >= rect.x && frame.grid.content.maxX <= rect.maxX + 1e-9
+                      && Double(frame.grid.rows) * frame.grid.side <= rect.height - SceneBinTable.frameTitleBand, "tiles inside their frame")
+        }
+        // A tile's centre, big enough on screen, picks its file; too small, nothing.
+        let node = laidOut.scene.frameByOwner[owners[1]]!
+        let frame = tiles.frames[node]!
+        let blocks = map.blocks(order: [id])
+        let block = try unwrap(blocks.first, "a block")
+        let cell = frame.grid.cell(17)
+        let center = block.world(GraphPoint(x: cell.x + cell.width / 2, y: cell.y + cell.height / 2))
+        let scale = ArchitectureMapController.pickableTile / frame.grid.side
+        let hit = try unwrap(map.tileHit(center, in: blocks, scale: scale), "a tile hit")
+        try check(hit.frame == node && hit.file == Int(frame.files[17]), "the hit is that tile's file")
+        try check(map.tileHit(center, in: blocks, scale: scale * 0.9) == nil, "a tile too small to pick")
+        guard case .file(let project, let entity, let path)? = map.selection(forTile: hit) else { throw FixtureFailure(description: "a file selection") }
+        try check(project == id && entity == owners[1] && String(decoding: path, as: UTF8.self) == "src/f\(hit.file).swift",
+                  "the tile selects its file under its owner")
+        let selected = try unwrap(map.selectedTile(projectID: id, path: path), "the selected file's tile")
+        try check(selected.frame == node && selected.tile == 17, "the selected file finds its tile")
+        try check(map.selectedTile(projectID: id, path: Array("src/none.swift".utf8)) == nil, "a file not in the set has none")
+        // The title band is no tile.
+        let band = block.world(GraphPoint(x: frame.grid.content.x + 1, y: frame.grid.content.y - 2))
+        try check(map.tileHit(band, in: blocks, scale: 10) == nil, "the title band is no tile")
+        // The systems map has no tiles.
+        map.setLevel(projectID: id, .standard)
+        await map.settle()
+        try check(map.tiles[id] == nil, "no tiles off the whole map")
+        print("PASS LM8b tiles: every owned file a tile in its owner's frame, inside it; a big enough tile picks and selects its file, the selected file finds its tile; none off the whole map")
     }
 
     @MainActor static func requireScene(_ map: ArchitectureMapController, _ project: String) throws -> ArchitectureLaidOutScene {

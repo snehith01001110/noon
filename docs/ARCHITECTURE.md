@@ -415,6 +415,20 @@ same content dumps the same whatever the order of writes.
     minute, under the same status. Coming back to the whole map after a
     failure reads at once.
   - With no code graph, the publication's folder counts are used.
+- **Tiles (LM8b).** Each file of the set is a tile in the frame holding its
+  owner (`ArchitectureScene.frameByOwner`).
+  - `ArchitectureTileGrid` is pure arithmetic: the largest pitch up to
+    24 pt at which the frame's files fit below its title band, filled in
+    file order. A point's tile comes back from its row and column.
+  - `WholeMapTiles` is built off the main actor with each whole layout.
+  - Drawing follows size on screen. Under 3 pt the occupied rows are one
+    faint fill. From 3 pt each visible row is one unantialiased strip, and
+    the visible column gaps are painted over it on whole device pixels. The
+    cost follows the rows and columns on screen, not the file count: about
+    11 ms above the renderer's fixed cost for a full 6K view at 6 pt, in
+    a software renderer.
+  - From 6 pt a tile can be picked: a click selects its file and a
+    double-click opens it. Below that, a click selects the frame.
 
 The **indexer child** (`atlas-runtime index --data-dir D`, LM2) writes it:
 one per runtime, started on the first base the runtime wants, at background
