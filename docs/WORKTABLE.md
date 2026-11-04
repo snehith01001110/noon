@@ -72,11 +72,19 @@ below pass. No readiness percentage or date.
 
 ## Next
 
-**Phase 1 of the map platform plan,** the live whole map. LM3 is split
-into LM3a (done), LM3b (JavaScript/TypeScript and Python imports,
-unresolved ones kept: branch `lm3b-imports`, worktree
-`~/Developer/atlas-lm3b`, in review) and LM3c (Go, Rust, Swift); then
-LM4–LM11, as the plan orders them. The legacy indexes already resolve each import to a file
+**Phase 1 of the map platform plan,** the live whole map. In flight:
+- **LM3b** (JavaScript/TypeScript and Python imports, unresolved ones
+  kept): branch `lm3b-imports`, worktree `~/Developer/atlas-lm3b`. Its
+  first review found four majors, repaired in `2873129`; the reviewer's
+  confirmation is pending. On PASS: rebase onto `main`, Debug build,
+  merge, Play.
+- **LM6** (`project.map.files`, `project.map.edges`, `whole_map_v1`,
+  Swift decoders): branch `lm6-map-files`, worktree `~/Developer/atlas-lm6`,
+  on LM3b, in its first review (`534ca64`). It merges after LM3b.
+
+Order changed (November 4) to reach a visible whole map sooner: LM7 (the
+`.whole` scene level and frame navigation) and LM8 (tiles) come next,
+then LM3c (Go, Rust and Swift edges), LM4–LM5 (live deltas), LM9–LM11. The legacy indexes already resolve each import to a file
 (`js_index::Analysis.evidence`); unresolved ones are only counted today.
 While a task is in review the next may be built (AGENTS.md). Phase 0 is
 done except P0.1, which waits on the user.
