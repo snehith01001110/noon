@@ -275,19 +275,18 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             }
         }
     }
+    // `swift_scope_budget` is left out: it is spent by work or by time.
     super::webimports::note_import_limits(
         &mut b,
         ADAPTER,
-        analysis
-            .diagnostics
-            .iter()
-            .map(|d| (d.code.as_str(), d.count)),
+        &analysis,
+        &inventory.peripheral,
         &[
             "swift_file_budget",
             "swift_scan_budget",
             "swift_record_budget",
-            "swift_scope_budget",
         ],
+        &["Swift"],
         "Swift type references",
     );
     for diagnostic in analysis

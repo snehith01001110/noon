@@ -1305,11 +1305,16 @@ included.
     shown because the map would be too large (reason).", P0.4).
   - **Import limits (P0.4, `web_imports`, `python_imports` and
     `swift_references` version 2):** when one of the analyzer's deterministic
-    budgets left imports out (file and scan bytes, syntax nodes, records,
-    evidence bytes, configuration size, Swift module scope), the adapter adds
-    an `analysis_budget` sentence ("Some web imports aren't shown because the
-    analysis reached its limits; Map coverage lists them."). Its time limits,
-    which vary with the machine, leave only their own note.
+    budgets (file and scan bytes, syntax nodes, records, evidence bytes,
+    configuration size) left out imports the user cares about, the adapter
+    adds an `analysis_budget` sentence ("Some web imports aren't shown because
+    the analysis reached its limits; Map coverage lists them."): it cut a file
+    that is the project's own source in the adapter's languages (JavaScript
+    and TypeScript, not JSON, CSS or HTML; Python; Swift) and not peripheral
+    code; or it cut without naming a file; or the per-file records
+    overflowed. Cuts of data, styles and minified, vendored or generated code
+    never make a map partial. Time limits, which vary with the machine, leave
+    only their own note.
   - **What the app calls partial (P0.4):** any `analysis_budget` note of any
     adapter. The structure adapter's sentences lead; other adapters' distinct
     sentences follow (the first, then "Also N other limits.").

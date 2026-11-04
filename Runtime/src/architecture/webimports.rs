@@ -155,21 +155,46 @@ fn span(starts: &[usize], source: &[u8], line: usize, column: usize) -> Option<(
 /// Builds `imports` between the owners of the repository's JavaScript and
 /// TypeScript sources. `known` holds every entity of the publication so far.
 /// P0.4: one `analysis_budget` sentence, which makes the map read "Partial
-/// map", when any of an import analyzer's deterministic budgets (sizes and
-/// counts in `deterministic`) left imports out. Its time limits are safety
-/// limits that vary with the machine (until EN3 replaces them), so they leave
-/// their own note only. The detailed notes follow, one per budget.
-pub(super) fn note_import_limits<'a>(
+/// map", when one of an import analyzer's deterministic budgets (sizes and
+/// counts in `deterministic`) left out imports the user cares about: it cut a
+/// file that is the project's own source in one of `languages` (by
+/// `structure::code_language`; not JSON, CSS or HTML, and not minified,
+/// vendored or generated code, which never make a map partial, SM21), or it
+/// cut without naming a file (the code's count exceeds what the per-file
+/// records hold), or the per-file records overflowed so the cut files can't
+/// be told. Time limits are safety limits that vary with the machine (until
+/// EN3 replaces them), so they leave their own note only. The detailed notes
+/// follow, one per budget.
+pub(super) fn note_import_limits(
     b: &mut Builder,
     adapter: &'static str,
-    diagnostics: impl IntoIterator<Item = (&'a str, usize)>,
+    analysis: &crate::js_index::Analysis,
+    peripheral: &std::collections::BTreeSet<Vec<u8>>,
     deterministic: &[&str],
+    languages: &[&str],
     what: &str,
 ) {
-    if diagnostics
-        .into_iter()
-        .any(|(code, count)| count > 0 && deterministic.contains(&code))
-    {
+    let observed = &analysis.observations;
+    let own = |path: &[u8]| {
+        !peripheral.contains(path)
+            && super::structure::code_language(path).is_some_and(|(l, _)| languages.contains(&l))
+    };
+    let limited = analysis
+        .diagnostics
+        .iter()
+        .filter(|d| d.count > 0 && deterministic.contains(&d.code.as_str()))
+        .any(|d| {
+            let mut on_paths = 0usize;
+            let mut cut_own = false;
+            for (path, codes) in &observed.paths {
+                if let Some(n) = codes.get(&d.code) {
+                    on_paths += n;
+                    cut_own |= own(path);
+                }
+            }
+            cut_own || d.count > on_paths || observed.incomplete
+        });
+    if limited {
         b.note(
             adapter,
             "analysis_budget",
@@ -365,10 +390,8 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
     note_import_limits(
         &mut b,
         ADAPTER,
-        analysis
-            .diagnostics
-            .iter()
-            .map(|d| (d.code.as_str(), d.count)),
+        &analysis,
+        &inventory.peripheral,
         &[
             "javascript_file_budget",
             "javascript_scan_budget",
@@ -377,6 +400,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             "dependency_evidence_budget",
             "dependency_overview_budget",
         ],
+        &["JavaScript", "TypeScript"],
         "web imports",
     );
     for diagnostic in analysis
@@ -552,14 +576,16 @@ mod tests {
     }
 
     #[test]
-    fn only_deterministic_import_limits_make_the_map_partial() {
+    fn only_the_projects_own_cut_sources_make_the_map_partial() {
+        // P0.4: the review's cases. A scan budget spent on JSON, or a vendored
+        // bundle over a node budget, says nothing about the project's imports.
         let inventory = Inventory {
             entries: Vec::new(),
             kept: Default::default(),
             head: String::new(),
             index_sha256: String::new(),
             stats: Default::default(),
-            peripheral: Default::default(),
+            peripheral: [b"static/vendor/big.min.js".to_vec()].into_iter().collect(),
             attributes_unread: false,
         };
         let budget = Budget {
@@ -567,14 +593,38 @@ mod tests {
             relations: 10,
             bytes: 1 << 20,
         };
-        let deterministic = ["dependency_record_budget"];
-        let noted = |diagnostics: &[(&str, usize)]| {
+        // (code, count, the files it cut) per diagnostic; `incomplete` overflows
+        // the per-file records.
+        let noted = |cuts: &[(&str, usize, &[&str])], incomplete: bool| {
+            let mut observations = crate::graph_coverage::Observations::default();
+            for (code, _, paths) in cuts {
+                for path in *paths {
+                    observations.record(path.as_bytes(), code, 1);
+                }
+            }
+            observations.incomplete = incomplete;
+            let analysis = crate::js_index::Analysis {
+                observations,
+                coverage: "partial",
+                diagnostics: cuts
+                    .iter()
+                    .map(|(code, count, _)| crate::js_index::diagnostic(code, *count))
+                    .collect(),
+                edges: Vec::new(),
+                evidence: Default::default(),
+            };
             let mut b = Builder::new(&inventory, budget);
             note_import_limits(
                 &mut b,
                 ADAPTER,
-                diagnostics.iter().copied(),
-                &deterministic,
+                &analysis,
+                &inventory.peripheral,
+                &[
+                    "javascript_scan_budget",
+                    "javascript_node_budget",
+                    "dependency_record_budget",
+                ],
+                &["JavaScript", "TypeScript"],
                 "web imports",
             );
             b.out
@@ -583,13 +633,34 @@ mod tests {
                 .flatten()
                 .any(|n| n.code == "analysis_budget")
         };
-        assert!(noted(&[("dependency_record_budget", 3)]));
+        assert!(noted(
+            &[("javascript_scan_budget", 2, &["data/a.json", "src/app.ts"])],
+            false
+        ));
+        assert!(!noted(
+            &[("javascript_scan_budget", 2, &["data/a.json", "data/b.json"])],
+            false
+        ));
+        assert!(!noted(
+            &[("javascript_node_budget", 1, &["static/vendor/big.min.js"])],
+            false
+        ));
+        // A cut without a file (records spent while resolving) counts.
+        assert!(noted(
+            &[("dependency_record_budget", 3, &["src/app.ts"][..0])],
+            false
+        ));
         // A time limit varies with the machine: its own note only.
-        assert!(!noted(&[
-            ("javascript_time_budget", 2),
-            ("web_resolution_budget", 1)
-        ]));
-        assert!(!noted(&[("dependency_record_budget", 0)]));
+        assert!(!noted(
+            &[("javascript_time_budget", 2, &["src/app.ts"])],
+            false
+        ));
+        // The per-file records overflowed: the cut files can't be told.
+        assert!(noted(
+            &[("javascript_scan_budget", 5000, &["data/a.json"])],
+            true
+        ));
+        assert!(!noted(&[("javascript_scan_budget", 0, &[])], false));
     }
 
     #[test]

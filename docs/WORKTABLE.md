@@ -472,7 +472,12 @@ MCP trust-prompt spike. Done:
   (cal.com: about a quarter of its JS/TS imports not drawn) read as
   complete: a deterministic budget now adds an `analysis_budget` sentence
   ("Some web imports aren't shown…"; `web_imports`, `python_imports`,
-  `swift_references` version 2). Known limit until EN3: their time-based
+  `swift_references` version 2). The confirmation found that rule too broad
+  (a JSON-filled scan budget made Kubernetes partial, a vendored minified
+  bundle wagtail): only a cut of the project's own source in the adapter's
+  languages, a cut without a file, or overflowed per-file records count
+  now; `swift_scope_budget` (work or time) left the list. Known limit until
+  EN3: their time-based
   limits (`*_time_budget`, the resolution budgets that mix time with
   operation counts) leave their own note but don't make the map partial,
   since they vary with the machine. Minor: committed CocoaPods `Pods/` isn't
@@ -483,8 +488,14 @@ MCP trust-prompt spike. Done:
   failed twice in the full chain, right after the runtime suite, on "membership
   limit was hidden" (legacy graph memberships, untouched here; the case
   waits only three ticks, `settle`), and passed three times out of three
-  alone on this branch and on `main`: a load-dependent flake, recorded.
-  Logs `build/P04/`.
+  alone on this branch and on `main`: a load-dependent flake, recorded;
+  under ten busy loops `main` itself fails it (1 of 3). Second repair's
+  checks (exit 0, `build/P04/repair2/`): Rust 453 + 1, map suites, coverage
+  gate, Core 447, harnesses, Debug build; the runtime suite's Claude hook
+  case (`test_claude_activity_paths_privacy_concurrency_and_live_terminal_continuity`,
+  a 5 s wait for the fixture's acknowledgement; hooks untouched here) failed
+  once under the chain's load and passed alone twice: a second load flake,
+  recorded. Logs `build/P04/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

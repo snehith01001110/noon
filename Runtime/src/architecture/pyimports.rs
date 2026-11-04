@@ -250,10 +250,8 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
     super::webimports::note_import_limits(
         &mut b,
         ADAPTER,
-        analysis
-            .diagnostics
-            .iter()
-            .map(|d| (d.code.as_str(), d.count)),
+        &analysis,
+        &inventory.peripheral,
         &[
             "python_file_budget",
             "python_scan_budget",
@@ -261,6 +259,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             "python_evidence_budget",
             "python_configuration_budget",
         ],
+        &["Python"],
         "Python imports",
     );
     for diagnostic in analysis
