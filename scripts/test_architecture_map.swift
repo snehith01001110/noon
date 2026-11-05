@@ -581,6 +581,13 @@ struct ArchitectureMapFixtures {
         guard case .file(let project, let entity, let path)? = map.selection(forTile: hit) else { throw FixtureFailure(description: "a file selection") }
         try check(project == id && entity == owners[1] && String(decoding: path, as: UTF8.self) == "src/f\(hit.file).swift",
                   "the tile selects its file under its owner")
+        // LM8c: the hover label names the tile's file and folder.
+        let details = try unwrap(map.tileDetails(projectID: id, file: hit.file), "a tile's details")
+        try check(details.name == "f\(hit.file).swift" && details.folder == "src" && !details.detail.isEmpty, "the hover label: \(details)")
+        try check(map.tileDetails(projectID: id, file: 10_000) == nil && map.tileDetails(projectID: "p-none", file: 0) == nil,
+                  "no details past the set")
+        let bands = try unwrap(map.tiles[id]?.frames[node]?.folders, "folder runs")
+        try check(bands.count == 1 && bands[0].count == frame.files.count, "one folder: one band")
         let selected = try unwrap(map.selectedTile(projectID: id, path: path), "the selected file's tile")
         try check(selected.frame == node && selected.tile == 17, "the selected file finds its tile")
         try check(map.selectedTile(projectID: id, path: Array("src/none.swift".utf8)) == nil, "a file not in the set has none")

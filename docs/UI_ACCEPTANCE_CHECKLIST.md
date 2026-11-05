@@ -733,7 +733,14 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Zoomed in until tiles are about as big as this checkbox, a click
     selects that file (the inspector shows it) and a double-click opens
     it. The selected file has an outline.
-  - No connections or file names are drawn yet (LM8c).
+  - Resting the pointer on a tile big enough to pick shows its file name,
+    folder and size (LM8c).
+  - Tiles of one folder sit together as a band, and neighbouring bands
+    differ by a shade.
+  - Zoomed in, folder names show where their bands start. Further in, file
+    names appear in the tiles near the middle of the view, and still more
+    as you pan or zoom in.
+  - No connections between files are drawn yet (LM8d).
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

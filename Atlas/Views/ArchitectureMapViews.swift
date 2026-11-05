@@ -299,6 +299,24 @@ struct MapEdgeHoverCard: View {
     }
 }
 
+/// LM8c: a whole-map tile's file, shown while the pointer rests on it.
+struct MapTileHoverLabel: View {
+    static let width: CGFloat = 280
+    let name: String
+    let folder: String
+    let detail: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            Text(folder).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.head)
+            Text(detail).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+            Text("Click to select · double-click to open").font(.caption2).foregroundStyle(AtlasTheme.muted).padding(.top, 2)
+        }
+        .modifier(MapHoverCardChrome(width: Self.width))
+        .accessibilityHidden(true)
+    }
+}
+
 /// A project's title above its scene: its name and breadcrumbs, with Back and collapse,
 /// and the map's status. It has no box of its own; it reads as the title of the project's
 /// panel, like a focus group's title. Map coverage (ⓘ) shows on hover, and always when the

@@ -227,3 +227,29 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
         #expect(set.index(ofPath: "src/f0") == 0 && set.index(ofPath: "src/nope") == nil && set.index(ofPath: "f0") == nil)
     }
 }
+
+@Test func tilesKnowTheirFolderRuns() throws {
+    let p = try publication("atlas.structure")
+    let projection = ArchitectureProjection(p)
+    let owner = try #require(projection.scene(whole()).frames.first { $0.role == .entity }?.entityID)
+    // One owner's 9 files in three folders, the middle one split by name order across a run.
+    let folders = ["a", "a/b", "c"]
+    let rows: [(Int, String)] = [(0, "x"), (0, "y"), (1, "p"), (1, "q"), (1, "r"), (2, "m"), (2, "n"), (2, "o"), (2, "z")]
+    let page = try WholeMapFiles(.object(["status": .string("complete"), "generation": .number(1), "revision": .number(1),
+        "files_total": .number(9), "first": .number(0), "owners": .array([.string(owner)]),
+        "folders": .array(folders.map(JSONValue.string)), "languages": .array([]),
+        "runs": .array([.array([.number(0), .number(0), .number(9)])]),
+        "files": .array(rows.map { .array([.number(Double($0.0)), .string($0.1), .number(-1), .number(1), .number(-1)]) }),
+        "next_cursor": .null]))
+    let set = try #require(WholeMapFileSet(page))
+    let scene = projection.scene(whole(), fileCounts: [owner: 9])
+    let tiles = WholeMapTiles(scene: scene, geometry: try WholeSceneLayout.layout(scene.input), files: set)
+    let node = try #require(scene.frameByOwner[owner])
+    let frame = try #require(tiles.frames[node])
+    #expect(frame.folders == [.init(folder: 0, first: 0, count: 2, parity: 0), .init(folder: 1, first: 2, count: 3, parity: 1),
+                              .init(folder: 2, first: 5, count: 4, parity: 0)])
+    #expect(Array(frame.folders(overlapping: 3..<6).map(\.folder)) == [1, 2])
+    #expect(Array(frame.folders(overlapping: 0..<1).map(\.folder)) == [0])
+    #expect(frame.folders(overlapping: 9..<12).isEmpty && frame.folders(overlapping: 4..<4).isEmpty)
+    #expect(set.folderName(1) == "b" && set.folderName(0) == "a")
+}

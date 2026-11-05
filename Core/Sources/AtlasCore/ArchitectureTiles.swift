@@ -102,6 +102,31 @@ public struct WholeMapTiles: Equatable, Sendable {
         public let grid: ArchitectureTileGrid
         /// Tile `i` is file `files[i]` of the set.
         public let files: [Int32]
+        /// LM8c: stretches of tiles in one folder, in tile order (a folder band).
+        public let folders: [FolderRun]
+
+        /// The folder runs overlapping tiles `range`.
+        public func folders(overlapping range: Range<Int>) -> ArraySlice<FolderRun> {
+            guard !range.isEmpty, !folders.isEmpty else { return [] }
+            // The first run ending after the range's start.
+            var low = 0, high = folders.count
+            while low < high {
+                let mid = (low + high) / 2
+                if folders[mid].first + folders[mid].count <= range.lowerBound { low = mid + 1 } else { high = mid }
+            }
+            var end = low
+            while end < folders.count, folders[end].first < range.upperBound { end += 1 }
+            return folders[low..<end]
+        }
+    }
+
+    /// LM8c: tiles `first ..< first + count` of a frame are files of one folder;
+    /// `parity` alternates along the frame, so neighbouring bands differ.
+    public struct FolderRun: Equatable, Sendable {
+        public let folder: Int
+        public let first: Int
+        public let count: Int
+        public let parity: Int
     }
 
     public let revision: Int
@@ -121,7 +146,16 @@ public struct WholeMapTiles: Equatable, Sendable {
         var frames: [String: Frame] = [:]
         for (node, files) in byFrame {
             guard let rect = rects[node] else { unplaced += files.count; continue }
-            frames[node] = Frame(nodeID: node, grid: ArchitectureTileGrid(frame: rect, count: files.count), files: files)
+            var runs: [FolderRun] = []
+            for (tile, file) in files.enumerated() {
+                let folder = set.files[Int(file)].folder
+                if let last = runs.last, last.folder == folder, last.first + last.count == tile {
+                    runs[runs.count - 1] = FolderRun(folder: folder, first: last.first, count: last.count + 1, parity: last.parity)
+                } else {
+                    runs.append(FolderRun(folder: folder, first: tile, count: 1, parity: runs.count % 2))
+                }
+            }
+            frames[node] = Frame(nodeID: node, grid: ArchitectureTileGrid(frame: rect, count: files.count), files: files, folders: runs)
         }
         self.frames = frames
         self.unplaced = unplaced
@@ -144,6 +178,12 @@ public struct WholeMapTiles: Equatable, Sendable {
 }
 
 extension WholeMapFileSet {
+    /// A folder's last component ("" for the repository's root).
+    public func folderName(_ index: Int) -> String {
+        let folder = folders[index]
+        return folder.lastIndex(of: "/").map { String(folder[folder.index(after: $0)...]) } ?? folder
+    }
+
     /// The index of the file at `path` (folder, `/`, name), if the set has it.
     public func index(ofPath path: String) -> Int? {
         let slash = path.lastIndex(of: "/")

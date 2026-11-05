@@ -649,6 +649,19 @@ final class ArchitectureMapController: ObservableObject {
         return .file(projectID: hit.projectID, entityID: owner, path: Array(set.path(of: hit.file).utf8))
     }
 
+    /// LM8c: what a tile's hover label says: its name, its folder, and its
+    /// language, lines and size when known.
+    func tileDetails(projectID: String, file: Int) -> (name: String, folder: String, detail: String)? {
+        guard let set = tileFiles[projectID], file >= 0, file < set.files.count else { return nil }
+        let entry = set.files[file]
+        var parts: [String] = []
+        if let language = entry.language { parts.append(set.languages[language]) }
+        if let lines = entry.lines { parts.append(lines == 1 ? "1 line" : "\(lines.formatted()) lines") }
+        parts.append(ByteCountFormatter.string(fromByteCount: Int64(entry.size), countStyle: .file))
+        let folder = set.folders[entry.folder]
+        return (entry.name, folder.isEmpty ? "The repository’s top folder" : folder, parts.joined(separator: " · "))
+    }
+
     /// The tile of the selected file, if the project's whole map draws it. The
     /// canvas asks every redraw: the answer is kept until the file or tiles change.
     func selectedTile(projectID: String, path: [UInt8]) -> (frame: String, tile: Int)? {
