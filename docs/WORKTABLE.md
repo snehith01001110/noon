@@ -158,6 +158,36 @@ below pass. No readiness percentage or date.
       in full, within 1 MiB, the tasks at most half.
     - The shared paths equal the app's own overlaps on the same base.
     - The repair was confirmed.
+  - CO2: dependency overlap. A file one task changed that imports, to depth
+    2 (3 at most), a file another changed, in its own view, with the
+    shortest chain (`a_depends`, `b_depends`, `top`).
+    - Every changed file's walk runs forwards one level at a time, so a cut
+      (10,000 files a walk, 2,000,000 edges a read, live tasks first) loses
+      only the deepest level.
+    - The slowest read measured is 0.97 s (10 tasks × 5,000 files); dense
+      Go-like graphs read in 0.2 s at depth 3.
+    - Two repairs were confirmed (a budget that starved later pairs, then
+      later dependents at depth 3).
+  - RB1–RB2: the code graph child.
+    - Memory is checked after deltas too, except while a base is due.
+    - After each base, overlays of tasks Noon no longer has, or whose
+      workspace a cleanup removed, are swept (`retain`), and the counts come
+      with the base, so a restart or a late-followed project has them.
+    - The build hands its store back (no second `quick_check`).
+    - Both reviews were confirmed with minors only.
+  - CO4a: the app reads `project.coordination.read` when a project's
+    revision or base moves while it has two tasks: at most every 3 s, one
+    read at a time, failures backed off.
+    - A task's row says the most serious in amber ("Deleted a file Codex
+      changed", "2 files also changed by Codex", "Imports changes by
+      Codex"), all of them in its help.
+    - The agent's hover card lists the warnings' files and up to two import
+      chains.
+    - The app keeps its own per-file overlaps for shared files: they follow
+      the checkout and aren't capped at 16 paths a pair (the plan had the
+      runtime's replace them).
+    - The repair was confirmed (warnings lost after a restart, fixed by
+      RB1's counts).
 - **RID1 (the user's app, November 5):** after a restart, macOS gave the
   Data volume another device number (…230 became …232), and every project
   read as "replaced".
@@ -174,6 +204,9 @@ below pass. No readiness percentage or date.
   hand, not task branches (macOS minutes count ten times on a private
   repository). The runtime tier is a manual workflow (`runtime.yml`), not
   yet run.
+- The shell-trace test (`claims_match_what_bash_and_zsh_actually_ran`) tries
+  each shell up to three times, because a background job's error can split
+  zsh's trace line (it failed about 1 run in 20). Its review was confirmed.
 - A flaky test fixed: `test_codegraph_job.py`'s owner test now holds the
   map's change watcher off and waits out the racy window (16 of 16; 1 in 8
   failed before). Its review was confirmed.
@@ -200,19 +233,29 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next:** CO2 (dependency overlap to depth N with one evidence path,
-  over `file_edges` and `overlay_edges`), then CO3 (merge forecasts) and CO4
-  (the app shows the `coordination` status: links between tokens, amber
-  outlines, a conflict chip). LM11 (the tile render probe) is small. LM10
-  (symbols) waits for EN1 (the `atlas-syntax` crate).
+- **Next:** LM11 (the tile render probe, in progress on
+  `lm11-render-probe`), then CO4b (the map shows coordination: links
+  between tokens, amber tile and frame outlines) and CO3 (merge forecasts).
+  LM10 (symbols) waits for EN1 (the `atlas-syntax` crate).
+  - From CO4a's reviews (follow-ups):
+    - a reconnect to a runtime that never follows the project keeps the old
+      runtime's coordination on screen (clear it on `start(client:)`);
+    - a base rebuilt under the same generation whose edges changed waits
+      for an overlay change before dependencies are read again;
+    - when the runtime drops a task's warnings for its budget, the app
+      shows no delete/modify note though the pair counts some.
+  - From CO2's reviews (follow-ups): changed files past LM5b's 1,024
+    resolved sources have no overlay edges, so they never show as
+    dependents; `activity.read`'s counts don't include dependencies.
+  - From RB2's review (follow-ups): after a large build the kept
+    connection holds its WAL at its largest size until the project is
+    forgotten; a build that fails at once while the child is over its
+    limit recycles only after the next delta.
   - From CO1's reviews (follow-ups):
-    - a project followed only after its first map has no `coordination`
-      entry until its next changing delta (counts for unfollowed projects
-      are dropped; nothing recounts on follow);
     - the counts' query still visits ended tasks' rows (140 ms with 18
       ended tasks sharing 10,000 paths);
-    - `counts` sees every live overlay, `read` only known tasks, so an
-      orphaned live overlay is counted but not listed;
+    - between bases, an orphaned live overlay is counted but not listed
+      (RB1 sweeps it at the next base);
     - a counting error is null, with no log line;
     - the coordination is the overlays' and so the base's: it differs
       from the app's own overlaps after a merge or commit on the project's
@@ -236,7 +279,8 @@ below pass. No readiness percentage or date.
       that moment, gets empty edges;
     - rows past the 1,024-source cap aren't marked stale, and its note is
       logged on every delta;
-    - one delta at 250,000 files peaks about 106 MB above where it started;
+    - one delta at 250,000 files peaks about 106 MB above where it started
+      (RB1 recycles the child after it when past the limit);
     - `mark_overlays_stale` commits after `finish_base`, so a crash between
       them leaves rows unmarked (the relist still fixes them);
     - an unchanged importer of a file the task added keeps the base's
@@ -270,20 +314,15 @@ below pass. No readiness percentage or date.
     - leaving and returning mid-read sends a duplicate the client refuses
       (`not_sent`), costing one 2 s backoff.
   - Notes from LM4's review:
-    - drops still pending at shutdown are lost, so orphaned overlays need
-      a sweep at startup;
     - a new base re-lists every retained workspace of the project, each a
       `git status` once LM5 lists for real;
     - a `queue_pressure` gap marks a task blind until its next sampler
       batch.
-- **Then:** LM10–LM11.
+- **Then:** LM10.
 - From LM8b's review: edges need a fast lookup from a file index to its
   frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
   frame. Edge hits go ahead of `tileHit`.
 - **Flaky tests:**
-  - `shell_reads::tests::claims_match_what_bash_and_zsh_actually_ran`
-    failed once in LM5b's repair run (3 of 3 alone): `head`'s error lands
-    mid-way through zsh's trace line, which the test parses.
   - `test_codegraph_job.py`'s changed-files test is skipped under a release
     runtime (no knob to hold the watcher off), so a release regression no
     longer covers it.
@@ -384,8 +423,9 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 - **New checklist rows:** "Map progress and Cancel (P0.8)", "Save
   Diagnostics (P0.9)", the map status lines (P0.4, SF1, "Over the file
   limit" P0.12), the whole map's live rows (each task's changed files
-  lit, LM9a; agents' tokens on tiles and the glow, LM9b), and on the second
-  Mac the Git row's LFS and sparse cases (OS2).
+  lit, LM9a; agents' tokens on tiles and the glow, LM9b), the coordination
+  line on task rows and the hover card's warnings and imports (CO4a), and on
+  the second Mac the Git row's LFS and sparse cases (OS2).
 
 - **macOS 14 and 15 (OS1):** a Developer ID Release build on the second Mac
   (the latest 14.x or 15.x), checklist "Older macOS (14 and 15)", with its
