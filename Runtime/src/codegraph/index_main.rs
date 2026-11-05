@@ -8,14 +8,27 @@
 //!   project's base for that map (a newer one for the same project replaces a
 //!   queued or running one);
 //! - `forget {project}`: drop its work, close and delete its code graph;
-//! - `pause`, `resume`: base work only.
+//! - `pause`, `resume`: base work only;
+//! - `delta {project, session, worktree, paths, relist, live, observed_at}`
+//!   (LM4, LM5a): a task's changed paths, folded into its overlay;
+//! - `drop {project, session}`: a task's overlay goes (the task deleted or
+//!   cleaned up);
+//! - `retain {project, sessions}` (RB1): every other overlay of the project
+//!   goes.
+//!
+//! Deltas, drops and retains run in order, paused or not, between a build's
+//! batches too.
 //!
 //! Its output is JSON lines (`event`): `ready {pid}`, `base_progress {project,
 //! generation, files_done, files_total}` (at most every 250 ms, and the last),
-//! `base_done {project, generation, files, edges, status, rebuilt?}`, `error
-//! {project?, generation?, message}`, `forgotten {project}`, and `recycle
-//! {resident_bytes}` before it exits to give back memory (the runtime starts
-//! another and sends its work again).
+//! `base_done {project, generation, files, edges, status, rebuilt?,
+//! coordination}`, `delta_done {project, session, paths, relist, changed, …,
+//! coordination?}`, `dropped {project, session, coordination?}`, `retained
+//! {project, dropped, error?, coordination}`, `error {project?, generation?,
+//! message}`, `forgotten {project}`, and `recycle {resident_bytes}` before it
+//! exits to give back memory (the runtime starts another and sends its work
+//! again). `coordination` is the live tasks' counts (CO1); against a new base
+//! they include rows still stale until the relist that follows.
 //!
 //! Orders are read between batches, so one waits at most a batch. Its input is
 //! its lifeline: at its end the child stops after the current batch, and in any
@@ -230,8 +243,14 @@ impl Child {
             // too (a 250,000-file view, the parse caches), not only a build's
             // batches. Their answers have gone out, so the next child goes on
             // from there.
+            // RB2 (RB1's review): not while a base is due, whose build checks
+            // between its batches, so a child past its limit still makes
+            // progress on it.
             let ran = self.run_work(None);
-            if let Some(bytes) = resident().filter(|bytes| ran > 0 && *bytes > self.rss_limit) {
+            let base_due = !self.paused && !self.queue.is_empty();
+            if let Some(bytes) =
+                resident().filter(|bytes| ran > 0 && !base_due && *bytes > self.rss_limit)
+            {
                 emit(json!({"event": "recycle", "resident_bytes": bytes}));
                 return;
             }
@@ -395,12 +414,22 @@ impl Child {
                             .map(|s| s.row.session)
                             .filter(|s| !keep.contains(s))
                             .collect();
-                        for session in &gone {
-                            store.drop_session(session)?;
+                        // RB2: each drop commits on its own, so one that fails
+                        // still answers with those made (the Indexer counts them).
+                        let mut dropped = Vec::new();
+                        let mut failed = None;
+                        for session in gone {
+                            match store.drop_session(&session) {
+                                Ok(()) => dropped.push(session),
+                                Err(error) => {
+                                    failed = Some(format!("{error:#}"));
+                                    break;
+                                }
+                            }
                         }
                         Ok(
-                            json!({"event": "retained", "project": project, "dropped": gone,
-                                  "coordination": counts_json(store)}),
+                            json!({"event": "retained", "project": project, "dropped": dropped,
+                                  "error": failed, "coordination": counts_json(store)}),
                         )
                     }
                 }
@@ -452,20 +481,6 @@ impl Child {
             });
         }
         ran
-    }
-
-    /// A project's store, opened and kept for its deltas; None when it has no
-    /// code graph or can't be opened.
-    fn store(&mut self, project: &str) -> Option<&Store> {
-        if !self.stores.contains_key(project) {
-            let dir = base::project_dir(&self.data, project).ok()?;
-            if !super::store::database_path(&dir).exists() {
-                return None;
-            }
-            let store = Store::open(&dir).ok()?.store;
-            self.stores.insert(project.to_owned(), store);
-        }
-        self.stores.get(project)
     }
 
     fn forget(&mut self, project: &str) {
@@ -555,11 +570,15 @@ impl Child {
             base::build(&data, &request, &mut progress, &mut between)
         };
         match result {
-            Ok(Some(done)) => {
+            Ok(Some((done, store))) => {
                 // RB1: what the tasks share against the new base, so a project
-                // followed after its tasks changed gets its counts (its store
-                // is kept for the deltas that follow).
-                let coordination = self.store(&project).map_or(Value::Null, counts_json);
+                // followed after its tasks changed gets its counts. RB2: the
+                // build's own store, kept for the deltas that follow (no second
+                // open and `quick_check`).
+                let coordination = counts_json(&store);
+                if !self.forget_current {
+                    self.stores.insert(project.clone(), store);
+                }
                 emit(json!({
                     "event": "base_done", "project": project, "generation": generation,
                     "files": done.files, "edges": done.edges, "read": done.read,

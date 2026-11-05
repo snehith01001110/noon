@@ -246,7 +246,7 @@ pub fn build(
     request: &Request,
     progress: &mut dyn FnMut(usize, usize),
     between: &mut dyn FnMut(&mut Store) -> Step,
-) -> Result<Option<Done>> {
+) -> Result<Option<(Done, Store)>> {
     let started = std::time::SystemTime::now();
     let dir = project_dir(data, &request.project)?;
     let opened = Store::open(&dir)?;
@@ -264,13 +264,16 @@ pub fn build(
             && meta.base.extractor == EXTRACTOR
             && matches!(meta.status, Status::Complete | Status::Partial)
         {
-            return Ok(Some(Done {
-                files: meta.files,
-                edges: meta.edges,
-                read: 0,
-                status: meta.status,
-                rebuilt,
-            }));
+            return Ok(Some((
+                Done {
+                    files: meta.files,
+                    edges: meta.edges,
+                    read: 0,
+                    status: meta.status,
+                    rebuilt,
+                },
+                store,
+            )));
         }
     }
     // Only the ownership claims and entity ids are kept: the map itself (up to
@@ -420,13 +423,16 @@ pub fn build(
     if resume > 0 || store.revision()? != started_revision {
         store.mark_overlays_stale()?;
     }
-    Ok(Some(Done {
-        files: meta.files,
-        edges: meta.edges,
-        read,
-        status: meta.status,
-        rebuilt,
-    }))
+    Ok(Some((
+        Done {
+            files: meta.files,
+            edges: meta.edges,
+            read,
+            status: meta.status,
+            rebuilt,
+        },
+        store,
+    )))
 }
 
 #[cfg(test)]

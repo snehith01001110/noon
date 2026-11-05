@@ -2782,12 +2782,18 @@ impl Server {
         for project in self.codegraph.take_rebased() {
             self.live.base_changed(&project, now, at);
             // RB1: overlays of tasks this runtime no longer has go (a drop
-            // lost at a shutdown leaves one).
+            // lost at a shutdown leaves one), and (RB2, from RB1's review) of
+            // tasks whose workspace a cleanup removed, as at startup. A task
+            // whose cleanup can't be read is kept.
             match self.db.sessions() {
                 Ok(sessions) => {
                     let known = sessions
                         .into_iter()
                         .filter(|s| s.project_id == project)
+                        .filter(|s| {
+                            !crate::workspace_cleanup_journal::fully_removed(&self.db.0, &s.id)
+                                .unwrap_or(false)
+                        })
                         .map(|s| s.id)
                         .collect();
                     self.codegraph.retain(&project, known);

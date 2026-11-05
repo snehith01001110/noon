@@ -287,6 +287,9 @@ impl Indexer {
                     *self.overlays.entry(project.to_owned()).or_default() += dropped as u64;
                     diag!("codegraph: {project}: {dropped} overlays of tasks Noon no longer has were dropped");
                 }
+                if let Some(error) = line["error"].as_str() {
+                    diag!("codegraph: {project}: an orphaned overlay couldn't be dropped: {error}");
+                }
                 self.adopt_coordination(project, &line["coordination"]);
             }
             Some("base_done") => {
