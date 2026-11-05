@@ -98,16 +98,22 @@ below pass. No readiness percentage or date.
   - LM8d: import edges among the frames in view, once the camera rests (a
     glide is waited out). `project.map.edges` takes owner lists of 1–64,
     with first indexes from one grouped pass. The repair was confirmed.
+  - LM3c: Go, Rust and Swift edges in the code graph. Go and Rust parse on
+    the code graph's time. Go keeps up to 250,000 file pairs, measured at
+    about 0.9 KB each. A panicking analyzer costs only its language. Two
+    repairs were confirmed.
 
 ## Next
 
 **Phase 1 of the map platform plan,** the live whole map. In flight:
-- **LM3c, repair in review** (worktree `~/Developer/atlas-lm3c`): Go, Rust
-  and Swift edges in the code graph, through the project graph's analyzers.
-  - Swift's are explicit type references. There are few on Xcode projects
-    whose target membership the analyzer can't see (firefox-ios: 12).
+- **LM3c's limits** (known):
+  - Swift's edges are explicit type references. There are few on Xcode
+    projects whose target membership the analyzer can't see (firefox-ios:
+    18).
   - Rust's analyzer reads a narrow subset (no attributes or macros, literal
     `Cargo.toml`), so typical crates get few or none.
+  - The `go_record_budget` note's text still names the project graph's
+    50,000 limit.
 - **LM4, in review** (worktree `~/Developer/atlas-lm4`): each running
   task's worktree changes reach the indexer as deltas (1 s quiet, 3 s cap,
   64 paths; re-lists on gaps and Git operations). The child only
