@@ -308,3 +308,22 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
     #expect(live == [node: [.init(tile: 1, session: "t1"), .init(tile: 0, session: "t2")]])
     #expect(tiles.liveTiles([:], now: now, in: set, locator: locator).isEmpty)
 }
+
+/// P1.13f: the canvas's per-pass lookups, built once with the laid-out scene,
+/// are what it used to build on every pass.
+@Test func aLaidOutSceneBuildsTheCanvasLookupsOnce() throws {
+    for name in ["atlas.structure"] {
+        let projection = ArchitectureProjection(try publication(name))
+        for request in [whole(), ArchitectureSceneRequest()] {
+            let scene = projection.scene(request)
+            let geometry = request.level == .whole ? try WholeSceneLayout.layout(scene.input) : try NativeSceneLayout.layout(scene.input)
+            let laidOut = ArchitectureLaidOutScene(scene: scene, geometry: geometry)
+            let kinds = Dictionary(scene.input.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
+            #expect(laidOut.kindByNode == kinds)
+            #expect(laidOut.frameByNode == Dictionary(scene.frames.map { ($0.nodeID, $0) }, uniquingKeysWith: { a, _ in a }))
+            #expect(laidOut.edgeByID == Dictionary(scene.edges.map { ($0.edgeID, $0) }, uniquingKeysWith: { a, _ in a }))
+            #expect(laidOut.groupNodes.map { geometry.nodes[$0].id } == geometry.nodes.filter { kinds[$0.id] == .group }.map(\.id))
+            if request.level == .whole { #expect(!laidOut.groupNodes.isEmpty && !laidOut.frameByNode.isEmpty) }
+        }
+    }
+}

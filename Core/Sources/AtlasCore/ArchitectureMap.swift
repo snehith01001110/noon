@@ -341,6 +341,13 @@ public struct ArchitectureLaidOutScene: Equatable, Sendable {
     public let frames: [String: SceneRect]
     /// The entity each card, port or group node stands for.
     public let entityByNode: [String: String]
+    /// P1.13f: what the canvas looks up on every pass, built once: each node's
+    /// kind, the whole map's frame by its node, each edge by its ID, and the
+    /// group nodes (indexes into `geometry.nodes`), drawn under everything.
+    public let kindByNode: [String: SceneNodeKind]
+    public let frameByNode: [String: ArchitectureFrame]
+    public let edgeByID: [String: ArchitectureSceneEdge]
+    public let groupNodes: [Int]
     public var fallback: Bool { geometry.viewKey.engineID == NativeSceneLayout.engineIdentity.id }
 
     public init(scene: ArchitectureScene, geometry: SceneGeometry) {
@@ -348,6 +355,11 @@ public struct ArchitectureLaidOutScene: Equatable, Sendable {
         self.geometry = geometry
         frames = Dictionary(geometry.nodes.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
         entityByNode = scene.entityByNode
+        let kinds = Dictionary(scene.input.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        kindByNode = kinds
+        frameByNode = Dictionary(scene.frames.map { ($0.nodeID, $0) }, uniquingKeysWith: { a, _ in a })
+        edgeByID = Dictionary(scene.edges.map { ($0.edgeID, $0) }, uniquingKeysWith: { a, _ in a })
+        groupNodes = geometry.nodes.indices.filter { kinds[geometry.nodes[$0].id] == .group }
     }
 }
 

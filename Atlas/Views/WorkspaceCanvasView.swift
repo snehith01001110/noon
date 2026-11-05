@@ -802,13 +802,14 @@ struct WorkspaceCanvasView: View {
         context.fill(Path(roundedRect: rect, cornerRadius: 16), with: .color(AtlasTheme.panel.opacity(0.22)))
         context.stroke(Path(roundedRect: rect, cornerRadius: 16), with: .color(AtlasTheme.line), lineWidth: 1)
         guard let laidOut = block.laidOut else { return }
-        let kinds = Dictionary(laidOut.scene.input.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
-        let frameByNode = Dictionary(laidOut.scene.frames.map { ($0.nodeID, $0) }, uniquingKeysWith: { a, _ in a })
+        // P1.13f: built once with the laid-out scene, not on every pass.
+        let frameByNode = laidOut.frameByNode
         let selectedTile: (frame: String, tile: Int)? = if case .file(let project, _, let path) = store.workspace.state.selection,
             project == block.projectID, !laidOut.scene.frames.isEmpty { map.selectedTile(projectID: project, path: path) } else { nil }
         // Focus groups under everything else.
         let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
-        for node in laidOut.geometry.nodes where kinds[node.id] == .group {
+        for index in laidOut.groupNodes {
+            let node = laidOut.geometry.nodes[index]
             let world = block.world(node.frame)
             let origin = viewport.viewPoint(from: world.origin)
             let groupRect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
@@ -872,7 +873,7 @@ struct WorkspaceCanvasView: View {
             drawFileEdges(found, tiles: tiles, block: block, viewport: viewport,
                           highlighted: highlightedTile(block.projectID, selected: selectedTile), context: &context)
         }
-        let edges = Dictionary(laidOut.scene.edges.map { ($0.edgeID, $0) }, uniquingKeysWith: { a, _ in a })
+        let edges = laidOut.edgeByID
         for route in laidOut.geometry.edges {
             guard let edge = edges[route.id] else { continue }
             let selected = selectedEdge.map { $0.project == block.projectID && $0.edge == route.id } ?? false
