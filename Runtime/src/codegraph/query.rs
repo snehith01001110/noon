@@ -979,13 +979,21 @@ mod footprint_tests {
 /// LM10: a file's definitions, `[name, kind, line, end_line]` in line order:
 /// the base's (`symbols`), and with `session` (a task the runtime has) the
 /// task's own when it changed the file (`session_symbols`; absent when it
-/// didn't, empty when it deleted it). `{"status": "none"}` without a code graph.
+/// didn't, empty when it deleted it).
+///
+/// LM10a review: `status` (and `session_status`) is `pending`, with none,
+/// while the symbols aren't made for the file's content and this extraction
+/// yet (a base pass still running, a delta to come), `complete` otherwise;
+/// `limited` (`session_limited`) names what limited them (`too_large`,
+/// `time`, `too_many`, `failed`, `not_a_file`). `{"status": "none"}` without
+/// a code graph.
 pub fn symbols(
     project_dir: &Path,
     path: &str,
     session: Option<&str>,
     known: &std::collections::BTreeSet<String>,
 ) -> Result<Value> {
+    use super::symbols::{made_from, wanted};
     let Some(store) = open(project_dir)? else {
         return Ok(json!({"status": "none", "path": path, "symbols": []}));
     };
@@ -996,19 +1004,46 @@ pub fn symbols(
             .map(|s| json!([s.name, s.kind, s.line, s.end_line]))
             .collect()
     };
-    let mut reply = json!({
-        "status": "complete",
-        "path": path,
-        "symbols": list(store.symbols_of(path.as_bytes())?),
-    });
+    let bytes = path.as_bytes();
+    let supported = atlas_syntax::symbols::Language::of(bytes).is_some();
+    let tables = store.has_symbols()?;
+    let mut reply = json!({"status": "complete", "path": path, "symbols": []});
+    if supported {
+        if !tables {
+            reply["status"] = json!("pending");
+        } else if let Some((_, digest)) = store.base_file(bytes)? {
+            let source = store.symbol_source(bytes)?;
+            if made_from(source.as_ref(), &wanted(Some(&digest))) {
+                reply["symbols"] = json!(list(store.symbols_of(bytes)?));
+                if let Some(limited) = source.and_then(|s| s.limited) {
+                    reply["limited"] = json!(limited);
+                }
+            } else {
+                reply["status"] = json!("pending");
+            }
+        }
+    }
     if let Some(session) = session.filter(|s| known.contains(*s)) {
-        let changed = store
-            .overlay_files(session, usize::MAX >> 1)?
-            .into_iter()
-            .any(|(p, _)| p == path.as_bytes());
-        if changed {
-            reply["session_symbols"] =
-                json!(list(store.overlay_symbols_of(session, path.as_bytes())?));
+        // A primary-key lookup (LM10a review).
+        if let Some((_, digest)) = store.overlay_row(session, bytes)? {
+            reply["session_symbols"] = json!([]);
+            reply["session_status"] = json!("complete");
+            if supported {
+                let source = if tables {
+                    store.overlay_symbol_source(session, bytes)?
+                } else {
+                    None
+                };
+                if made_from(source.as_ref(), &wanted(digest.as_deref())) {
+                    reply["session_symbols"] =
+                        json!(list(store.overlay_symbols_of(session, bytes)?));
+                    if let Some(limited) = source.and_then(|s| s.limited) {
+                        reply["session_limited"] = json!(limited);
+                    }
+                } else {
+                    reply["session_status"] = json!("pending");
+                }
+            }
         }
     }
     snapshot.finish()?;

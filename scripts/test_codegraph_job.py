@@ -328,6 +328,14 @@ class CodegraphJobTests(unittest.TestCase):
         self.map(automatic=True)
         self.complete(full['generation'])
         self.assertEqual(self.dump(), expected)
+        # LM10a review: the symbol pass, cut by a recycle after each batch,
+        # is sent to the next child until it ends.
+        self.wait_for(lambda: (s := self.status()) and 'symbols' not in s, timeout=120,
+                      message='the symbols made')
+        for n in (0, 550, 1099):
+            path = f'src/pkg{n // 100:03}/mod{n:05}.py'
+            reply = self.client.call('project.map.symbols', {'id': self.project, 'path': path})
+            self.assertEqual((reply['status'], reply['symbols']), ('complete', [['value', 'constant', 1, 1]]), path)
 
     @unittest.skipUnless(DEBUG, 'the delays exist only in debug runtimes')
     def test_a_map_run_pauses_base_work(self):

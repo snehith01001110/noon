@@ -688,16 +688,29 @@ environment.
     JavaScript's), with lines and a digest of the definition's text. Its
     range is the nearest declaring node above the name, within the capture
     (Swift's query captures a whole class around a method).
-    - The base's (`symbols`, `symbol_files`: the file digest and extraction
-      version they came from) are made after `base_done`, for files whose
-      content moved, in batches with the build's `between`. The first pass
-      parses every supported file once (about 3 ms a file here); an
-      interrupted one goes on at the next build. A failure is logged and
-      the base stands.
-    - A task's changed file gets its own (`overlay_symbols`) when its digest
-      moves, and loses them with its row; a deleted file has none.
-    - `project.map.symbols` reads them. Schema 5: an existing code graph is
-      made again once.
+    - Only the queries' definition patterns run, without their doc-comment
+      parts (quadratic in a run of comments or a call chain). A file's parse
+      and query stop at 2 s, and a file over 1 MiB isn't read: both have
+      none, `limited`. A panic costs only its file.
+    - A definition two patterns match keeps its more precise kind (a method,
+      not also a function). Its digest leaves out the definitions inside it,
+      so a class whose method changed keeps its own.
+    - Each side records what its symbols came from (`symbol_files`,
+      `overlay_symbol_files`: the file's digest, the extraction's version,
+      what limited them). A read whose record doesn't match the file is
+      `pending`, so stale or missing symbols are never shown as complete.
+    - The base's are made by the indexer child after `base_done`
+      (`symbols: "pending"`), as its own work: after every base due, yielding
+      to any base order, in batches of 256 files, 8 MiB or 250 ms with deltas
+      run between them. A recycle or crash leaves the pass to the next child,
+      which the runtime sends it to (`op: symbols`) until `symbols_done`. The
+      first pass parses every supported file once (about 3 ms a file here).
+      A file that changed since its listing waits for the next base.
+    - A task's changed file gets its own whenever its record isn't of its
+      row's content and this version (a file deleted outright: none). One
+      that can't be read stays `pending`, tried again at the next delta.
+    - `project.map.symbols` reads them. Schema 5 adds the tables to a
+      schema 4 code graph as it is.
   - **A task's footprint (ND4, `session.footprint`).** Its changed files
     by the system owning them, the most changed first: a file the base
     holds takes its owner, an added one the system owning most of the

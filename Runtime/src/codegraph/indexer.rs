@@ -63,6 +63,9 @@ struct Tracked {
     /// Files the last finished build read (the rest were unchanged).
     files_read: Option<u64>,
     reason: Option<String>,
+    /// LM10a review: its base's symbol pass hasn't said `symbols_done`; sent
+    /// again to a new child (`sent` names the one that has it).
+    symbols_pending: bool,
 }
 
 struct Running {
@@ -166,6 +169,7 @@ impl Indexer {
                     files_total: 0,
                     files_read: None,
                     reason: self.stopped.then(|| "indexer_stopped".to_owned()),
+                    symbols_pending: false,
                 },
             );
         }
@@ -177,7 +181,7 @@ impl Indexer {
         let work = self
             .projects
             .values()
-            .any(|t| matches!(t.state, State::Queued | State::Building))
+            .any(|t| matches!(t.state, State::Queued | State::Building) || t.symbols_pending)
             || !self.drops.is_empty();
         if self.running.is_none() && work && !self.stopped {
             if let Err(error) = self.spawn() {
@@ -205,6 +209,21 @@ impl Indexer {
         for request in unsent {
             let mut op = serde_json::to_value(&request).expect("a request is JSON");
             op["op"] = json!("base");
+            self.send(op);
+        }
+        // LM10a review: a symbol pass a recycled or crashed child didn't finish.
+        let symbols: Vec<Request> = self
+            .projects
+            .values_mut()
+            .filter(|t| t.state == State::Complete && t.symbols_pending && t.sent != Some(epoch))
+            .map(|t| {
+                t.sent = Some(epoch);
+                t.wanted.clone()
+            })
+            .collect();
+        for request in symbols {
+            let mut op = serde_json::to_value(&request).expect("a request is JSON");
+            op["op"] = json!("symbols");
             self.send(op);
         }
     }
@@ -333,6 +352,16 @@ impl Indexer {
                     t.files_done = t.files_total;
                     t.files_read = line["read"].as_u64();
                     t.reason = None;
+                    t.symbols_pending = line["symbols"] == "pending";
+                }
+            }
+            Some("symbols_done") => {
+                if let Some(error) = line["error"].as_str() {
+                    let error: String = error.chars().take(MAX_REASON).collect();
+                    diag!("codegraph: {project}: the symbols couldn't be made: {error}");
+                }
+                if let Some(t) = self.projects.get_mut(project).filter(current) {
+                    t.symbols_pending = false;
                 }
             }
             Some("error") => {
@@ -467,6 +496,10 @@ impl Indexer {
             }
             if let Some(read) = t.files_read {
                 status["files_read"] = json!(read);
+            }
+            // LM10a review: the base's symbol pass not yet done.
+            if t.symbols_pending {
+                status["symbols"] = json!("pending");
             }
             // LM4: the tasks' deltas done in this runtime.
             if let Some(deltas) = self.deltas.get(project) {

@@ -1122,6 +1122,13 @@ fn edges_of_a_large_owner_take_linear_time() {
     );
 }
 
+fn found(symbols: Vec<atlas_syntax::symbols::Symbol>) -> atlas_syntax::symbols::Definitions {
+    atlas_syntax::symbols::Definitions {
+        symbols,
+        limit: None,
+    }
+}
+
 fn symbol(name: &str, line: u32) -> atlas_syntax::symbols::Symbol {
     atlas_syntax::symbols::Symbol {
         name: name.into(),
@@ -1140,13 +1147,18 @@ fn a_file_s_symbols_are_replaced_whole_and_go_with_it() {
     let mut batch = store.base_batch().unwrap();
     batch.put_file(&file("a.py", "sha256:1"), &[]).unwrap();
     batch
-        .set_symbols(b"a.py", "sha256:1", "v", &[symbol("f", 1)])
+        .set_symbols(b"a.py", "sha256:1", "v", &found(vec![symbol("f", 1)]))
         .unwrap();
     batch.commit().unwrap();
     assert_eq!(store.symbols_of(b"a.py").unwrap(), [symbol("f", 1)]);
     let mut batch = store.base_batch().unwrap();
     batch
-        .set_symbols(b"a.py", "sha256:2", "v", &[symbol("h", 3), symbol("g", 2)])
+        .set_symbols(
+            b"a.py",
+            "sha256:2",
+            "v",
+            &found(vec![symbol("h", 3), symbol("g", 2)]),
+        )
         .unwrap();
     assert_eq!(
         batch.symbol_sources().unwrap()[b"a.py".as_slice()],
@@ -1168,4 +1180,34 @@ fn a_file_s_symbols_are_replaced_whole_and_go_with_it() {
     batch.commit().unwrap();
     assert_eq!(count(&store, "symbols"), 0);
     assert_eq!(count(&store, "symbol_files"), 0);
+}
+
+#[test]
+fn a_schema_4_code_graph_gains_its_symbol_tables_and_keeps_the_rest() {
+    // LM10a review: no rebuild from schema 4 (the parse caches and overlays
+    // stay).
+    let (_temp, project) = folder();
+    let mut store = open(&project);
+    store.begin_base(&base(), "sha256:listing").unwrap();
+    let mut batch = store.base_batch().unwrap();
+    batch.put_file(&file("a.py", "sha256:1"), &[]).unwrap();
+    batch.commit().unwrap();
+    store
+        .conn
+        .execute_batch(
+            "DROP TABLE overlay_symbol_files; DROP TABLE overlay_symbols; DROP TABLE symbols;
+             DROP TABLE symbol_files; PRAGMA user_version = 4;",
+        )
+        .unwrap();
+    drop(store);
+    // A reader sees it as it is, with no symbol tables.
+    let reader = Store::open_read_only(&crate::codegraph::store::database_path(&project)).unwrap();
+    assert!(!reader.has_symbols().unwrap());
+    drop(reader);
+    let opened = Store::open(&project).unwrap();
+    assert_eq!(opened.rebuilt, None);
+    let store = opened.store;
+    assert!(store.has_symbols().unwrap());
+    assert_eq!(store.file_rows().unwrap().len(), 1);
+    assert_eq!(store.symbol_source(b"a.py").unwrap(), None);
 }

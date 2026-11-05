@@ -371,7 +371,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
     // LMF1 review: the paths whose presence or kind in the view this delta
     // changes, which wake the web analysis.
     let mut appeared: Vec<Vec<u8>> = Vec::new();
-    let mut symbolize: Vec<(Vec<u8>, bool)> = Vec::new();
+    let mut symbolize: Vec<(Vec<u8>, Option<String>, Option<i64>)> = Vec::new();
     // RB3 (LM5a review): a row written before its folder became a nested
     // repository (`git init` in a subfolder) goes, as the folder is no part of
     // the map now; the view goes back to the base there.
@@ -441,11 +441,14 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         match wanted {
             None => batch.remove(&path)?,
             Some(row) => {
-                // LM10: a file whose content moved gets its definitions again
-                // (a rewrite that only checks a stale row doesn't).
-                let prior_digest = batch.existing(&path)?.and_then(|(_, digest, _, _)| digest);
-                if prior_digest != row.digest {
-                    symbolize.push((path.clone(), row.status == OverlayStatus::Deleted));
+                // LM10: a file whose symbols weren't made from this content and
+                // extraction gets them again (LM10b review: a file deleted
+                // outright, one that couldn't be read last time, a new version).
+                if atlas_syntax::symbols::Language::of(&path).is_some() {
+                    let want = super::symbols::wanted(row.digest.as_deref());
+                    if !super::symbols::made_from(batch.symbol_source(&path)?.as_ref(), &want) {
+                        symbolize.push((path.clone(), row.digest.clone(), row.size));
+                    }
                 }
                 // Unchanged since the last delta: nothing is written. A stale row
                 // checked again against a finished base is written (LM5b).
@@ -472,14 +475,15 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         }
     }
     // LM10: their definitions in the worktree (none for a deleted file).
-    for (path, deleted) in symbolize {
-        let found = if deleted {
-            Some(Vec::new())
-        } else {
-            super::symbols::of_changed(&mut parents, &path)
+    for (path, digest, size) in symbolize {
+        let found = match &digest {
+            None => Some(atlas_syntax::symbols::Definitions::default()),
+            Some(digest) => super::symbols::of_changed(&mut parents, &path, digest, size),
         };
+        // None (unreadable, or changed again): not made, so a reader says
+        // `pending` and the next delta tries again.
         if let Some(found) = found {
-            batch.set_symbols(&path, &found)?;
+            batch.set_symbols(&path, digest.as_deref(), &found)?;
         }
     }
     // LM5b: the edges of the session's changed files, in its view as now
@@ -833,6 +837,58 @@ mod tests {
                 ("vendor/lib/y.js".into(), "added")
             ]
         );
+    }
+
+    #[test]
+    fn the_base_s_pass_limits_what_it_can_t_read_and_a_file_deleted_outright_is_made() {
+        // LM10a and LM10b reviews.
+        let big = format!(
+            "def big():\n    pass\n#{}\n",
+            "x".repeat(atlas_syntax::symbols::MAX_BYTES)
+        );
+        let (_temp, repo, mut store) = based(&[
+            ("a.py", "def f():\n    pass\n"),
+            ("big.py", big.as_str()),
+            ("gone.py", "def g():\n    pass\n"),
+        ]);
+        let root = fs::File::open(&repo).unwrap();
+        let mut parents = crate::architecture::inventory::Parents::new(&root);
+        let rows = store.file_rows().unwrap();
+        let mut go = |_: &mut Store| crate::codegraph::base::Step::Continue;
+        // a.py changed after its listing: not made from the wrong content.
+        fs::write(repo.join("a.py"), "def other():\n    pass\n").unwrap();
+        crate::codegraph::symbols::index(&mut store, &mut parents, &rows, &mut go).unwrap();
+        assert_eq!(store.symbol_source(b"a.py").unwrap(), None);
+        let big = store.symbol_source(b"big.py").unwrap().unwrap();
+        assert_eq!(big.limited.as_deref(), Some("too_large"));
+        assert!(store.symbols_of(b"big.py").unwrap().is_empty());
+        let gone = store.symbol_source(b"gone.py").unwrap().unwrap();
+        assert_eq!(
+            (gone.limited, store.symbols_of(b"gone.py").unwrap().len()),
+            (None, 1)
+        );
+        // A task deletes gone.py without changing it first: made (none).
+        fs::remove_file(repo.join("gone.py")).unwrap();
+        apply(&mut store, &delta(&repo, &["gone.py"], false), 1).unwrap();
+        let source = store
+            .overlay_symbol_source("s", b"gone.py")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (source.digest, source.version.as_str()),
+            (None, atlas_syntax::symbols::VERSION)
+        );
+        // A stored source of another version is made again at the next delta.
+        store
+            .conn
+            .execute("UPDATE overlay_symbol_files SET version = 'old'", [])
+            .unwrap();
+        apply(&mut store, &delta(&repo, &["gone.py"], false), 2).unwrap();
+        let source = store
+            .overlay_symbol_source("s", b"gone.py")
+            .unwrap()
+            .unwrap();
+        assert_eq!(source.version, atlas_syntax::symbols::VERSION);
     }
 
     #[test]

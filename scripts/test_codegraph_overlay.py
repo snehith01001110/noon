@@ -227,14 +227,20 @@ class CodegraphOverlayTests(unittest.TestCase):
         def base_names():
             reply = self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/tools.py'})
             return [tuple(s[:2]) for s in reply['symbols']]
-        self.until(lambda: base_names(), 'the base symbols', 30)
+        # LM10a review: `pending`, with none, until the pass made them.
+        def base_reply():
+            return self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/tools.py'})
+        self.until(lambda: base_reply()['status'] == 'complete', 'the base symbols', 30)
         self.assertEqual(base_names(), [('Tool', 'class'), ('run', 'function'), ('helper', 'function')])
+        self.assertNotIn('limited', base_reply())
         a = self.start_shell()
         (Path(a['workspace'])/'src/tools.py').write_text('def helper():\n    pass\n\ndef added():\n    pass\n')
         def task_names():
             reply = self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/tools.py', 'session': a['id']})
             return [s[0] for s in reply.get('session_symbols', [])]
         self.until(lambda: task_names() == ['helper', 'added'], "the task's symbols", 20)
+        mine = self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/tools.py', 'session': a['id']})
+        self.assertEqual(mine['session_status'], 'complete')
         # The base's stay as they were; a file the task didn't change has none of its own.
         self.assertEqual(base_names(), [('Tool', 'class'), ('run', 'function'), ('helper', 'function')])
         other = self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/app.js', 'session': a['id']})

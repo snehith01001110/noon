@@ -50,6 +50,9 @@ use std::time::{Duration, Instant};
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
     Base(Request),
+    /// LM10a review: a base's symbol pass, sent again to a new child until it
+    /// says `symbols_done` (a recycle or a crash cut it short).
+    Symbols(Request),
     Forget {
         project: String,
     },
@@ -166,6 +169,7 @@ pub fn run() -> Result<()> {
         stores: BTreeMap::new(),
         queue: VecDeque::new(),
         pending: BTreeMap::new(),
+        symbols: VecDeque::new(),
         paused: false,
         forget_current: false,
         rss_limit: debug_number("ATLAS_CODEGRAPH_RSS_LIMIT_MB").map_or(RSS_LIMIT, |mb| mb << 20),
@@ -229,6 +233,9 @@ struct Child {
     /// Projects with a base to build, oldest order first.
     queue: VecDeque<String>,
     pending: BTreeMap<String, Request>,
+    /// LM10: symbol passes to run, after every base due (one project's at a
+    /// time, oldest first).
+    symbols: VecDeque<Request>,
     paused: bool,
     /// `forget` arrived for the project being built.
     forget_current: bool,
@@ -252,14 +259,14 @@ impl Child {
             // between its batches, so a child past its limit still makes
             // progress on it.
             let ran = self.run_work(None);
-            let base_due = !self.paused && !self.queue.is_empty();
+            let base_due = !self.paused && (!self.queue.is_empty() || !self.symbols.is_empty());
             if let Some(bytes) =
                 resident().filter(|bytes| ran > 0 && !base_due && *bytes > self.rss_limit)
             {
                 emit(json!({"event": "recycle", "resident_bytes": bytes}));
                 return;
             }
-            if self.paused || self.queue.is_empty() {
+            if self.paused || (self.queue.is_empty() && self.symbols.is_empty()) {
                 let Ok(input) = self.rx.recv() else { return };
                 if let Effect::End = self.take(input, None) {
                     return;
@@ -267,6 +274,12 @@ impl Child {
                 continue;
             }
             let Some(project) = self.queue.pop_front() else {
+                // Every base built: a symbol pass (LM10).
+                if let Some(request) = self.symbols.pop_front() {
+                    if !self.make_symbols(request) {
+                        return;
+                    }
+                }
                 continue;
             };
             let Some(request) = self.pending.remove(&project) else {
@@ -296,6 +309,8 @@ impl Child {
             }
             Input::Op(Op::Base(request)) => {
                 let project = request.project.clone();
+                // Its symbols follow the new base (LM10).
+                self.symbols.retain(|r| r.project != project);
                 let newer = current == Some(project.as_str());
                 if !self.pending.contains_key(&project) {
                     if newer {
@@ -347,8 +362,19 @@ impl Child {
                 self.work.push_back(Work::Retain(project, sessions));
                 Effect::None
             }
+            Input::Op(Op::Symbols(request)) => {
+                // Not twice, and not ahead of the project's own base.
+                if !self.pending.contains_key(&request.project)
+                    && current != Some(request.project.as_str())
+                {
+                    self.symbols.retain(|r| r.project != request.project);
+                    self.symbols.push_back(request);
+                }
+                Effect::None
+            }
             Input::Op(Op::Forget { project }) => {
                 self.pending.remove(&project);
+                self.symbols.retain(|r| r.project != project);
                 self.queue.retain(|p| *p != project);
                 if current == Some(project.as_str()) {
                     // Forgotten once the build has let go of its database.
@@ -504,9 +530,120 @@ impl Child {
         emit(json!({"event": "forgotten", "project": project}));
     }
 
+    /// LM10: a base's symbol pass; false when the child must exit.
+    ///
+    /// It yields to any base order (put back at the end of the queue), stops
+    /// for a newer base or the project's forget, and runs deltas between its
+    /// batches. Memory is checked once one of its own batches committed, so a
+    /// recycled child always gets further; the runtime sends the pass to the
+    /// next one.
+    fn make_symbols(&mut self, request: Request) -> bool {
+        let (project, generation) = (request.project.clone(), request.generation);
+        let opened = match self.stores.remove(&project) {
+            Some(store) => Ok(store),
+            None => {
+                base::project_dir(&self.data, &project).and_then(|dir| Ok(Store::open(&dir)?.store))
+            }
+        };
+        let mut store = match opened {
+            Ok(store) => store,
+            Err(error) => {
+                emit(
+                    json!({"event": "symbols_done", "project": project, "generation": generation,
+                            "error": format!("{error:#}")}),
+                );
+                return true;
+            }
+        };
+        let root = match super::symbols::open_root(&request.root) {
+            Ok(root) => root,
+            Err(error) => {
+                self.stores.insert(project.clone(), store);
+                emit(
+                    json!({"event": "symbols_done", "project": project, "generation": generation,
+                            "error": format!("{error:#}")}),
+                );
+                return true;
+            }
+        };
+        let mut parents = crate::architecture::inventory::Parents::new(&root);
+        let (mut end, mut yielded, mut recycle, mut batches) = (false, false, None, 0usize);
+        let result = {
+            let mut between = |store: &mut Store| -> Step {
+                if let Some(delay) = self.batch_delay {
+                    std::thread::sleep(delay);
+                }
+                loop {
+                    let input = if self.paused {
+                        match self.rx.recv() {
+                            Ok(input) => input,
+                            Err(_) => Input::End,
+                        }
+                    } else {
+                        match self.rx.try_recv() {
+                            Ok(input) => input,
+                            Err(mpsc::TryRecvError::Empty) => break,
+                            Err(mpsc::TryRecvError::Disconnected) => Input::End,
+                        }
+                    };
+                    match self.take(input, Some(&project)) {
+                        Effect::End => {
+                            end = true;
+                            return Step::Stop;
+                        }
+                        Effect::Interrupts => return Step::Stop,
+                        Effect::None => {}
+                    }
+                    if self.paused {
+                        self.run_work(Some((&project, store)));
+                    }
+                }
+                self.run_work(Some((&project, store)));
+                // A base waits for no symbol pass.
+                if !self.queue.is_empty() {
+                    yielded = true;
+                    return Step::Stop;
+                }
+                batches += 1;
+                if batches > 1 {
+                    if let Some(bytes) = resident().filter(|bytes| *bytes > self.rss_limit) {
+                        recycle = Some(bytes);
+                        return Step::Stop;
+                    }
+                }
+                Step::Continue
+            };
+            store.file_rows().and_then(|rows| {
+                super::symbols::index(&mut store, &mut parents, &rows, &mut between)
+            })
+        };
+        let forgotten = std::mem::take(&mut self.forget_current);
+        match result {
+            Ok(Some(files)) => emit(json!({"event": "symbols_done", "project": project,
+                                          "generation": generation, "files": files})),
+            Ok(None) if yielded && !forgotten => {
+                self.symbols.retain(|r| r.project != project);
+                self.symbols.push_back(request);
+            }
+            Ok(None) => {}
+            Err(error) => emit(json!({"event": "symbols_done", "project": project,
+                                     "generation": generation, "error": format!("{error:#}")})),
+        }
+        self.stores.insert(project.clone(), store);
+        if forgotten {
+            self.forget(&project);
+        }
+        if let Some(bytes) = recycle {
+            emit(json!({"event": "recycle", "resident_bytes": bytes}));
+            return false;
+        }
+        !end
+    }
+
     /// Builds one base; false when the child must exit.
     fn build(&mut self, request: Request) -> bool {
         let (project, generation) = (request.project.clone(), request.generation);
+        let symbols = request.clone();
         // The build opens the project's store itself (it holds the folder's lock).
         self.stores.remove(&project);
         let data = self.data.clone();
@@ -572,27 +709,29 @@ impl Child {
                 }
                 Step::Continue
             };
-            // LM10: `base_done` as soon as the base is finished, before its
-            // symbols are made.
-            let mut finished = |done: &base::Done, store: &Store| {
+            base::build(&data, &request, &mut progress, &mut between)
+        };
+        match result {
+            Ok(Some((done, store))) => {
+                // RB1: what the tasks share against the new base, so a project
+                // followed after its tasks changed gets its counts. RB2: the
+                // build's own store, kept for the deltas that follow (no second
+                // open and `quick_check`).
+                let coordination = counts_json(&store);
+                if !self.forget_current {
+                    self.stores.insert(project.clone(), store);
+                    // LM10: its symbols next, once no other base is due.
+                    self.symbols.retain(|r| r.project != project);
+                    self.symbols.push_back(symbols);
+                }
                 emit(json!({
                     "event": "base_done", "project": project, "generation": generation,
                     "files": done.files, "edges": done.edges, "read": done.read,
                     "status": done.status.as_str(),
                     "rebuilt": done.rebuilt,
-                    "coordination": counts_json(store),
+                    "coordination": coordination,
+                    "symbols": "pending",
                 }))
-            };
-            base::build(&data, &request, &mut progress, &mut between, &mut finished)
-        };
-        match result {
-            Ok(Some((_, store))) => {
-                // RB2: the build's own store, kept for the deltas that follow (no
-                // second open and `quick_check`). Its `base_done` went out when
-                // the base was finished (LM10).
-                if !self.forget_current {
-                    self.stores.insert(project.clone(), store);
-                }
             }
             Ok(None) => {}
             Err(error) => {

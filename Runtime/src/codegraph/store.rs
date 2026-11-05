@@ -140,10 +140,18 @@ CREATE TABLE overlay_edges(
 CREATE UNIQUE INDEX overlay_edges_key
     ON overlay_edges(session, source, kind, coalesce(target, x''), coalesce(specifier, ''));
 CREATE INDEX overlay_edges_target ON overlay_edges(target) WHERE target IS NOT NULL;
+";
+
+/// LM10: the symbol tables, added to a schema 4 database as they are (LM10a
+/// review: no rebuild). Each side records what its symbols came from (the
+/// file's digest, the extraction's version, what limited it), so a reader
+/// tells "not made for this content yet" from "none".
+const SYMBOLS_SQL: &str = "
 CREATE TABLE symbol_files(
     file INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
     digest TEXT NOT NULL,
-    version TEXT NOT NULL
+    version TEXT NOT NULL,
+    limited TEXT
 );
 CREATE TABLE symbols(
     file INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
@@ -166,7 +174,26 @@ CREATE TABLE overlay_symbols(
     FOREIGN KEY (session, path) REFERENCES overlays(session, path) ON DELETE CASCADE
 );
 CREATE INDEX overlay_symbols_key ON overlay_symbols(session, path);
+CREATE TABLE overlay_symbol_files(
+    session TEXT NOT NULL,
+    path BLOB NOT NULL,
+    digest TEXT,
+    version TEXT NOT NULL,
+    limited TEXT,
+    PRIMARY KEY (session, path),
+    FOREIGN KEY (session, path) REFERENCES overlays(session, path) ON DELETE CASCADE
+) WITHOUT ROWID;
 ";
+
+/// LM10: where a file's stored symbols came from: the digest of the content
+/// they were made from (None: a deleted file's), the extraction's version and
+/// what limited them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SymbolSource {
+    pub digest: Option<String>,
+    pub version: String,
+    pub limited: Option<String>,
+}
 
 /// A closed set of values stored as text.
 macro_rules! text_enum {
@@ -528,7 +555,14 @@ impl Store {
         match (version, entries) {
             (0, 0) => {
                 tx.execute_batch(SCHEMA_SQL)
+                    .and_then(|()| tx.execute_batch(SYMBOLS_SQL))
                     .map_err(|e| classify(e, "make the code graph's schema"))?;
+                tx.pragma_update(None, "user_version", SCHEMA)?;
+            }
+            (4, _) => {
+                // LM10a review: the symbol tables added, the rest kept.
+                tx.execute_batch(SYMBOLS_SQL)
+                    .map_err(|e| classify(e, "add the code graph's symbols"))?;
                 tx.pragma_update(None, "user_version", SCHEMA)?;
             }
             (0, _) => return Err(Untrusted("a database without a code graph schema".into()).into()),
@@ -576,7 +610,9 @@ impl Store {
         let conn = Connection::open_with_flags(path, flags).context("open the code graph")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version != SCHEMA {
+        // A schema 4 one is read until the indexer adds its symbols (LM10a
+        // review); its symbol reads say `pending`.
+        if version != SCHEMA && version != 4 {
             bail!("the code graph has schema {version}, not {SCHEMA}");
         }
         Ok(Store { conn })
@@ -960,7 +996,6 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// LM5a: a session's overlay rows (path, status), in path order, at most `limit`.
     /// LM10: the base's definitions of a file (empty for one it holds none of,
     /// or doesn't hold), in line order.
     pub fn symbols_of(&self, path: &[u8]) -> Result<Vec<atlas_syntax::symbols::Symbol>> {
@@ -970,6 +1005,81 @@ impl Store {
         )?;
         let rows = statement.query_map([path], symbol_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// LM10a review: whether the symbol tables are there (a schema 4 code
+    /// graph read before the indexer added them has none).
+    pub fn has_symbols(&self) -> Result<bool> {
+        let version: i64 = self
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))?;
+        Ok(version >= 5)
+    }
+
+    /// LM10: where the base's symbols of a file came from, if made.
+    pub fn symbol_source(&self, path: &[u8]) -> Result<Option<SymbolSource>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT s.digest, s.version, s.limited FROM symbol_files s JOIN files f ON f.id = s.file
+                 WHERE f.path = ?1",
+            )?
+            .query_row([path], |r| {
+                Ok(SymbolSource {
+                    digest: r.get(0)?,
+                    version: r.get(1)?,
+                    limited: r.get(2)?,
+                })
+            })
+            .optional()?)
+    }
+
+    /// LM10: where a task's symbols of a file it changed came from, if made.
+    pub fn overlay_symbol_source(
+        &self,
+        session: &str,
+        path: &[u8],
+    ) -> Result<Option<SymbolSource>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT digest, version, limited FROM overlay_symbol_files WHERE session = ?1 AND path = ?2",
+            )?
+            .query_row(params![session, path], |r| {
+                Ok(SymbolSource {
+                    digest: r.get(0)?,
+                    version: r.get(1)?,
+                    limited: r.get(2)?,
+                })
+            })
+            .optional()?)
+    }
+
+    /// LM10: the base's (status, digest) of a file it holds.
+    pub fn base_file(&self, path: &[u8]) -> Result<Option<(FileStatus, String)>> {
+        let row: Option<(String, String)> = self
+            .conn
+            .prepare_cached("SELECT status, digest FROM files WHERE path = ?1")?
+            .query_row([path], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        row.map(|(status, digest)| Ok((FileStatus::parse(&status)?, digest)))
+            .transpose()
+    }
+
+    /// LM10: a task's (status, digest) of a file it changed (a primary-key
+    /// lookup).
+    pub fn overlay_row(
+        &self,
+        session: &str,
+        path: &[u8],
+    ) -> Result<Option<(OverlayStatus, Option<String>)>> {
+        let row: Option<(String, Option<String>)> = self
+            .conn
+            .prepare_cached("SELECT status, digest FROM overlays WHERE session = ?1 AND path = ?2")?
+            .query_row(params![session, path], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        row.map(|(status, digest)| Ok((OverlayStatus::parse(&status)?, digest)))
+            .transpose()
     }
 
     /// LM10: a task's definitions of a file it changed, in line order.
@@ -1409,7 +1519,6 @@ impl BaseBatch<'_> {
         Ok(())
     }
 
-    /// Removes a file and its outgoing edges.
     /// LM10: each stored file's symbols' source (its digest then, and the
     /// extraction's version), by path.
     pub fn symbol_sources(&self) -> Result<HashMap<Vec<u8>, (String, String)>> {
@@ -1428,8 +1537,9 @@ impl BaseBatch<'_> {
         path: &[u8],
         digest: &str,
         version: &str,
-        symbols: &[atlas_syntax::symbols::Symbol],
+        found: &atlas_syntax::symbols::Definitions,
     ) -> Result<()> {
+        let symbols = &found.symbols;
         let tx = self.tx.savepoint()?;
         let id: Option<i64> = tx
             .query_row("SELECT id FROM files WHERE path = ?1", [path], |r| r.get(0))
@@ -1455,14 +1565,21 @@ impl BaseBatch<'_> {
             }
         }
         tx.prepare_cached(
-            "INSERT INTO symbol_files(file, digest, version) VALUES (?1, ?2, ?3)
-             ON CONFLICT(file) DO UPDATE SET digest = excluded.digest, version = excluded.version",
+            "INSERT INTO symbol_files(file, digest, version, limited) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(file) DO UPDATE SET digest = excluded.digest, version = excluded.version,
+                 limited = excluded.limited",
         )?
-        .execute(params![id, digest, version])?;
+        .execute(params![
+            id,
+            digest,
+            version,
+            found.limit.map(|l| l.as_str())
+        ])?;
         tx.commit()?;
         Ok(())
     }
 
+    /// Removes a file and its outgoing edges.
     pub fn remove_file(&mut self, path: &[u8]) -> Result<()> {
         let removed = self
             .tx
@@ -1688,13 +1805,46 @@ impl OverlayBatch<'_> {
         Ok(true)
     }
 
-    /// LM10: a changed file's definitions in the session's worktree.
+    /// LM10: where the session's symbols of a file came from, if made.
+    pub fn symbol_source(&self, path: &[u8]) -> Result<Option<SymbolSource>> {
+        Ok(self
+            .tx
+            .prepare_cached(
+                "SELECT digest, version, limited FROM overlay_symbol_files WHERE session = ?1 AND path = ?2",
+            )?
+            .query_row(params![self.session, path], |r| {
+                Ok(SymbolSource {
+                    digest: r.get(0)?,
+                    version: r.get(1)?,
+                    limited: r.get(2)?,
+                })
+            })
+            .optional()?)
+    }
+
+    /// LM10: a changed file's definitions in the session's worktree, made from
+    /// the content with `digest` (None: a deleted file, none).
     pub fn set_symbols(
         &mut self,
         path: &[u8],
-        symbols: &[atlas_syntax::symbols::Symbol],
+        digest: Option<&str>,
+        found: &atlas_syntax::symbols::Definitions,
     ) -> Result<()> {
+        let symbols = &found.symbols;
         let tx = self.tx.savepoint()?;
+        tx.prepare_cached(
+            "INSERT INTO overlay_symbol_files(session, path, digest, version, limited)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(session, path) DO UPDATE SET digest = excluded.digest,
+                 version = excluded.version, limited = excluded.limited",
+        )?
+        .execute(params![
+            self.session,
+            path,
+            digest,
+            atlas_syntax::symbols::VERSION,
+            found.limit.map(|l| l.as_str())
+        ])?;
         tx.prepare_cached("DELETE FROM overlay_symbols WHERE session = ?1 AND path = ?2")?
             .execute(params![self.session, path])?;
         {
