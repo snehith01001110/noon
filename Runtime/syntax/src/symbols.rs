@@ -45,19 +45,15 @@ pub enum Language {
 impl Language {
     /// The language a path's extension names, if one has symbols.
     pub fn of(path: &[u8]) -> Option<Language> {
-        let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
-        let extension = name
-            .rsplit(|b| *b == b'.')
-            .next()
-            .filter(|e| e.len() < name.len())?;
-        Some(match extension {
-            b"js" | b"jsx" | b"mjs" | b"cjs" => Language::JavaScript,
-            b"ts" | b"mts" | b"cts" => Language::TypeScript,
-            b"tsx" => Language::Tsx,
-            b"py" | b"pyi" => Language::Python,
-            b"go" => Language::Go,
-            b"rs" => Language::Rust,
-            b"swift" => Language::Swift,
+        use crate::filetypes::FileType;
+        Some(match FileType::of(path)? {
+            FileType::JavaScript => Language::JavaScript,
+            FileType::TypeScript => Language::TypeScript,
+            FileType::Tsx => Language::Tsx,
+            FileType::Python | FileType::PythonStub => Language::Python,
+            FileType::Go => Language::Go,
+            FileType::Rust => Language::Rust,
+            FileType::Swift => Language::Swift,
             _ => return None,
         })
     }

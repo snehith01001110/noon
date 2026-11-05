@@ -122,64 +122,17 @@ fn owner_of<'a>(file: &[u8], owned: &'a BTreeMap<Vec<u8>, Vec<&'a str>>) -> Opti
 /// JavaScript, TypeScript and Python, type references for Swift. For the
 /// others it shows folders and packages only. Plain `.h` headers have none.
 pub fn code_language(path: &[u8]) -> Option<(&'static str, bool)> {
-    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
-    let extension = name
-        .rsplit(|b| *b == b'.')
-        .next()
-        .filter(|e| e.len() < name.len())?;
-    Some(match extension {
-        b"js" | b"mjs" | b"cjs" | b"jsx" => ("JavaScript", true),
-        b"ts" | b"mts" | b"cts" | b"tsx" => ("TypeScript", true),
-        b"py" => ("Python", true),
-        b"swift" => ("Swift", true),
-        b"go" => ("Go", false),
-        b"rs" => ("Rust", false),
-        b"java" => ("Java", false),
-        b"kt" | b"kts" => ("Kotlin", false),
-        b"cs" => ("C#", false),
-        // A `.h` header may be C, C++ or Objective-C (a Swift framework's umbrella
-        // header too), so headers follow their sources and aren't counted.
-        b"c" => ("C", false),
-        b"cc" | b"cpp" | b"cxx" | b"hh" | b"hpp" | b"hxx" => ("C++", false),
-        b"m" | b"mm" => ("Objective-C", false),
-        b"rb" => ("Ruby", false),
-        b"php" => ("PHP", false),
-        b"dart" => ("Dart", false),
-        b"ex" | b"exs" => ("Elixir", false),
-        b"scala" => ("Scala", false),
-        b"hs" => ("Haskell", false),
-        b"lua" => ("Lua", false),
-        b"zig" => ("Zig", false),
-        _ => return None,
-    })
+    // EN3b: `atlas_syntax::filetypes` holds the table.
+    atlas_syntax::filetypes::FileType::of(path)
+        .filter(|t| t.counted())
+        .map(|t| (t.language(), t.connected()))
 }
 
 /// Whether Atlas analyzes this file: a source file of an indexed language or a
 /// declaration file an adapter reads.
 pub fn analyzable(path: &[u8]) -> bool {
-    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
-    let extension = name
-        .rsplit(|b| *b == b'.')
-        .next()
-        .filter(|e| e.len() < name.len());
     super::inventory::is_declaration(path)
-        || extension.is_some_and(|e| {
-            matches!(
-                e,
-                b"swift"
-                    | b"js"
-                    | b"mjs"
-                    | b"cjs"
-                    | b"jsx"
-                    | b"ts"
-                    | b"mts"
-                    | b"cts"
-                    | b"tsx"
-                    | b"py"
-                    | b"go"
-                    | b"rs"
-            )
-        })
+        || atlas_syntax::filetypes::FileType::of(path).is_some_and(|t| t.indexed())
 }
 
 /// Builds the source groups for `paths` (repository-relative, raw bytes).

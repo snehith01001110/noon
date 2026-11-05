@@ -50,7 +50,8 @@ pub fn is_dockerfile(path: &[u8]) -> bool {
             .is_some_and(|variant| !is_source_or_text_extension(variant))
 }
 
-/// Extensions of source code, scripts, documents and data files (lowercase).
+/// Extensions of source code, scripts, documents and data files (lowercase):
+/// text a Dockerfile copies, a wider set than `atlas_syntax::filetypes`.
 fn is_source_or_text_extension(extension: &[u8]) -> bool {
     matches!(
         extension,

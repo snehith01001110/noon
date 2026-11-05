@@ -3,6 +3,7 @@
 //! and the code graph's indexer share tested code with no cycle through
 //! them: what they need of each other is here (`common`, `paths`).
 pub mod common;
+pub mod filetypes;
 pub mod go_index;
 pub mod js_index;
 pub mod paths;

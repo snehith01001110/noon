@@ -283,7 +283,9 @@ pub fn discover(
     discover_with(project, paths, config, deadline, Depth::Strict)
 }
 
-/// A file discovery counts toward folder hierarchy (by extension).
+/// A file discovery counts toward folder hierarchy (by extension). Its own
+/// set on purpose (`.sql`, not `.mts`): it shapes the map's folder groups, so
+/// it doesn't follow `atlas_syntax::filetypes`.
 fn is_grouping_source(path: &[u8]) -> bool {
     path.rsplit(|b| *b == b'.').next().is_some_and(|e| {
         matches!(

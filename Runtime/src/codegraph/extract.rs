@@ -494,23 +494,8 @@ impl Collect {
 
 /// The project's own code: what a budget limit on makes the base partial.
 fn own_code(path: &[u8]) -> bool {
-    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
-    let extension = name.rsplit(|b| *b == b'.').next().unwrap_or_default();
-    matches!(
-        extension,
-        b"js"
-            | b"jsx"
-            | b"mjs"
-            | b"cjs"
-            | b"ts"
-            | b"tsx"
-            | b"mts"
-            | b"cts"
-            | b"py"
-            | b"go"
-            | b"rs"
-            | b"swift"
-    ) && !inventory::is_bundled(path)
+    atlas_syntax::filetypes::FileType::of(path).is_some_and(|t| t.indexed())
+        && !inventory::is_bundled(path)
 }
 
 /// Parses `path` with a fresh analyzer of `language`: the result to cache, if
