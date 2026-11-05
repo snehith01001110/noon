@@ -191,6 +191,11 @@ struct Server {
     codegraph: crate::codegraph::indexer::Indexer,
     /// LM4: each task's worktree changes the code graph hasn't seen.
     live: crate::coordination::triggers::LiveSet,
+    /// CO3: merge forecasts, and the coordination revision each project was
+    /// last ordered at, with when (and when the projects were last looked at).
+    forecasts: crate::coordination::forecast::Forecasts,
+    forecasted: HashMap<String, (u64, Instant)>,
+    forecast_check: Option<Instant>,
     /// Terminal output not yet stored, per session, with when it began
     /// (see `OUTPUT_BATCH_DELAY`).
     pending_output: HashMap<String, (Vec<u8>, Instant)>,
@@ -231,7 +236,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","architecture_cancel_v1","architecture_runs_v1","tools_check_v1","session_resume_v1","files_v1","files_find_v1","architecture_files_v1","whole_map_v1","whole_map_live_v1","whole_map_live_edges_v1","coordination_v1","workspace_commit_v1","frames_v2","files_write_v1","files_highlight_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","architecture_cancel_v1","architecture_runs_v1","tools_check_v1","session_resume_v1","files_v1","files_find_v1","architecture_files_v1","whole_map_v1","whole_map_live_v1","whole_map_live_edges_v1","coordination_v1","coordination_forecast_v1","workspace_commit_v1","frames_v2","files_write_v1","files_highlight_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -433,6 +438,8 @@ impl Server {
                 self.graph_index.remove(id);
                 self.architecture.forget(id);
                 self.codegraph.forget(id);
+                self.forecasts.forget(id);
+                self.forecasted.remove(id);
                 // With no Atlas workspace left in the repository, Atlas's own
                 // folder and lock leave its .git too (CL3). Best effort.
                 if let Some(repository) = repository {
@@ -2320,9 +2327,13 @@ impl Server {
             let depth = p
                 .depth
                 .unwrap_or(crate::codegraph::coordination::DEFAULT_DEPTH);
+            // CO3: the forecasts, against the revision now.
+            let forecasts = self.forecasts.reader();
+            let revision = self.codegraph.coordination()[&project]["revision"].as_u64();
             return self.queue_inspection(id, move || {
                 let mut reply = crate::codegraph::coordination::read(&dir, &known, depth)?;
                 reply["project_id"] = serde_json::json!(project);
+                forecasts.annotate(&project, &mut reply, revision);
                 Ok(reply)
             });
         }
@@ -2804,6 +2815,73 @@ impl Server {
         for delta in self.live.due(now) {
             self.codegraph.delta(&delta);
         }
+        self.order_forecasts();
+    }
+
+    /// CO3: once a second, each project whose coordination revision moved, or
+    /// whose last forecast is 30 s old while a task runs, is forecast again
+    /// (the project's branch can move with no overlay changing).
+    fn order_forecasts(&mut self) {
+        if self
+            .forecast_check
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        self.forecast_check = Some(Instant::now());
+        let Value::Object(counts) = self.codegraph.coordination() else {
+            return;
+        };
+        let mut sessions = None;
+        for (project, value) in counts {
+            let revision = value["revision"].as_u64().unwrap_or(0);
+            let due = self
+                .forecasted
+                .get(&project)
+                .is_none_or(|(r, at)| *r != revision || at.elapsed() >= Duration::from_secs(30));
+            if !due {
+                continue;
+            }
+            if sessions.is_none() {
+                match self.db.sessions() {
+                    Ok(all) => sessions = Some(all),
+                    Err(error) => {
+                        diag!("forecast: the tasks couldn't be read: {error:#}");
+                        return;
+                    }
+                }
+            }
+            self.forecasted
+                .insert(project.clone(), (revision, Instant::now()));
+            let tasks: Vec<_> = sessions
+                .iter()
+                .flatten()
+                .filter(|s| s.project_id == project && s.state == "running")
+                .map(|s| crate::coordination::forecast::Task {
+                    session: s.id.clone(),
+                    workspace: PathBuf::from(&s.workspace),
+                })
+                .collect();
+            if tasks.is_empty() {
+                continue;
+            }
+            let identity = match crate::repository_identity::load_record(&self.db.0, &project) {
+                Ok(identity) => identity,
+                Err(error) => {
+                    diag!("forecast: {project}: no repository identity: {error:#}");
+                    continue;
+                }
+            };
+            let project_dir =
+                crate::architecture::jobs::project_directory(self.architecture.data(), &project);
+            self.forecasts.order(crate::coordination::forecast::Order {
+                project,
+                revision,
+                identity,
+                project_dir,
+                tasks,
+            });
+        }
     }
     /// A task whose workspace a cleanup removed: the code graph forgets it.
     fn forget_live_if_removed(&mut self, id: &str) {
@@ -3267,6 +3345,9 @@ pub fn run() -> Result<()> {
             }
         }),
         live: Default::default(),
+        forecasts: crate::coordination::forecast::Forecasts::new(),
+        forecasted: HashMap::new(),
+        forecast_check: None,
     };
     // LM4 review: the tasks whose workspace remains are followed as ended (their
     // user's saves, Git panel writes and new bases reach the code graph).

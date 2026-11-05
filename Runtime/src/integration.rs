@@ -21,7 +21,7 @@ const CONFLICT_LIMIT: usize = 500;
 /// Raw path bytes across listed conflicts. JSON can expand control characters
 /// sixfold, so this keeps a response well inside the app's review cache budget.
 const CONFLICT_PATH_BYTES: usize = 256 * 1024;
-const MERGE_OUTPUT_LIMIT: usize = 1024 * 1024;
+pub(crate) const MERGE_OUTPUT_LIMIT: usize = 1024 * 1024;
 const UNTRACKED_LIMIT: usize = 20;
 
 /// Accepts a short branch name or `refs/heads/<name>`; returns the full ref.
@@ -184,15 +184,15 @@ fn uncommitted(git: &GitReader) -> Result<Option<usize>> {
     Ok(Some(paths.len()))
 }
 
-struct Conflicts {
-    tree: String,
-    entries: Vec<(Vec<u8>, Vec<String>)>,
-    truncated: bool,
+pub(crate) struct Conflicts {
+    pub(crate) tree: String,
+    pub(crate) entries: Vec<(Vec<u8>, Vec<String>)>,
+    pub(crate) truncated: bool,
 }
 
 /// `merge-tree --write-tree --name-only -z --messages`: tree OID, conflicted names,
 /// an empty terminator, then `count, paths…, type, message` groups.
-fn parse(raw: &[u8], truncated: bool) -> Result<Conflicts> {
+pub(crate) fn parse(raw: &[u8], truncated: bool) -> Result<Conflicts> {
     let mut fields: Vec<&[u8]> = raw.split(|b| *b == 0).collect();
     // The remainder after the final NUL is empty for complete output and partial
     // when the read was cut off; never interpret it.

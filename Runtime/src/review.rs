@@ -407,6 +407,20 @@ impl GitReader {
         }
         Ok(values)
     }
+    /// CO3: `args` with this reader's sanitized environment and overrides plus
+    /// `env` (a private index, a fixed identity), `input` on stdin: the exit
+    /// code (1 isn't an error), the output and whether it was cut at `limit`.
+    pub fn run_with(
+        &self,
+        args: &[&str],
+        limit: usize,
+        input: Option<Vec<u8>>,
+        env: &[(&str, &OsStr)],
+    ) -> Result<(i32, Vec<u8>, bool)> {
+        let (code, (output, truncated)) =
+            self.execute(args, limit, true, self.preserve_config, input, env)?;
+        Ok((code, output, truncated))
+    }
     /// OS2: a private temporary index holding commit `source`'s tree, for Git
     /// without `check-attr --source`. Only the temporary file is written; the
     /// folder goes when the result is dropped.

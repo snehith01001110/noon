@@ -851,6 +851,15 @@ impl Store {
     }
 
     /// LM5a: the paths a session's overlay holds, in path order.
+    /// CO3: the bytes of a task's changed files (their sizes, deleted ones none).
+    pub fn overlay_bytes(&self, session: &str) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(SUM(size), 0) FROM overlays WHERE session = ?1",
+            [session],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn overlay_paths(&self, session: &str) -> Result<Vec<Vec<u8>>> {
         let mut statement = self
             .conn

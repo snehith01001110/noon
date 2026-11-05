@@ -675,7 +675,35 @@ environment.
       the tasks change (`InspectionCoordinator.coordinationNotes`), for the
       rows, the card and the links.
     - A reconnect forgets the previous runtime's coordination.
-  - Forecasts (CO3) come later.
+  - **Merge forecasts (CO3, `coordination/forecast.rs`).** What merging two
+    live tasks, or a live task into the project's checked-out branch, would
+    conflict on, from the worktrees' uncommitted state.
+    - A task's state becomes a commit:
+      - a private temporary index from its HEAD (`read-tree`);
+      - its overlay's paths hashed from its worktree (`update-index --add
+        --remove -z --stdin`, O(changed));
+      - `write-tree` and `commit-tree` with a fixed identity, date and
+        message (the same state is the same commit; Git 2.39's `merge-tree`
+        takes commits).
+    - `merge-tree --write-tree --name-only -z --messages` then forecasts the
+      live pairs that share a path or a dependency, and each live task
+      against the branch, parsed as the preflight's. Objects written are
+      unreachable, as the preflight's are.
+    - Git runs through `GitReader`: no inherited Git variables, trace2,
+      hooks or fsmonitor, and filters overridden. A forecast is never a
+      task's own Git operation, and an agent's index is never touched.
+    - It is unavailable, with the reason, for a merge driver, a filtered
+      changed file, an overlay not fully tracked, or more than 5,000 changed
+      paths or 256 MiB a task.
+    - One `forecast` thread serves every project. The server orders a
+      project when its coordination revision moves, or every 30 s while a
+      task runs (the branch can move). An order waits for 3 s of quiet (at
+      most 10 s). Commits are memoized by overlay digest and HEAD, merges by
+      their commits, and two `merge-tree`s at most run a second.
+    - `project.coordination.read` adds each live pair's `forecast` and each
+      live task's `target_forecast` (`pending` before the first), and
+      `forecast: {revision, stale, computed_at, target_ref, target_commit}`.
+      It is a prediction, not a merge verdict (CO5 shows it).
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the
   view, or a relist, resolves the task's changed JavaScript, TypeScript and
   Python files again (up to 1,024 a delta, in path order) with the base's
