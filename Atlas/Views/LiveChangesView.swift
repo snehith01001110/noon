@@ -47,6 +47,8 @@ struct SessionChangesContent: View {
                     .task(id: changes.observedAt) {
                         store.inspections.wantFootprint(sessionID: sessionID, key: "\(changes.observedAt)")
                     }
+                    // Not read while nothing shows it (ND4 review).
+                    .onDisappear { store.inspections.unwantFootprint(sessionID: sessionID) }
             }
             if let changes {
                 // First claim on the height (up to its 200 pt cap, then it scrolls), after

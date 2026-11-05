@@ -196,16 +196,24 @@ final class InspectionCoordinator: ObservableObject {
     private struct CoordinationAsked { var key: CoordinationKey?; var at: Date; var failures = 0 }
     private var coordinationAsked: [String: CoordinationAsked] = [:]
     /// ND4: each task's footprint by system, read while its Changes tab wants it
-    /// (`wantFootprint`), again when its changes move (the want's key); one read
-    /// a task at a time. Gone with the task.
+    /// (`wantFootprint`, until `unwantFootprint`), again when its changes move
+    /// (the want's key) or its project's overlays do (ND4 review: the overlay
+    /// trails the Changes listing by a second or more); one read a task at a
+    /// time. A failed read, or one with no overlay yet, is asked again after a
+    /// backoff (2 s doubled, at most 60 s). Gone with the task.
     @Published private(set) var footprints: [String: SessionFootprint] = [:]
     @Published private(set) var footprintAvailable = false
     private var footprintWanted: [String: String] = [:]
-    private var footprintAsked: [String: String] = [:]
+    private struct FootprintAsked { var key: String; var at: Date; var failures = 0; var retry = false }
+    private var footprintAsked: [String: FootprintAsked] = [:]
     func wantFootprint(sessionID: String, key: String) {
         guard footprintWanted[sessionID] != key else { return }
         footprintWanted[sessionID] = key
         scheduleLookups()
+    }
+    func unwantFootprint(sessionID: String) {
+        footprintWanted[sessionID] = nil
+        footprintAsked[sessionID] = nil
     }
     /// CO4 (CO2's review): a busy project is read at most this often.
     static let coordinationInterval: TimeInterval = 3
@@ -944,12 +952,19 @@ final class InspectionCoordinator: ObservableObject {
         footprintWanted = footprintWanted.filter { known.contains($0.key) }
         footprintAsked = footprintAsked.filter { known.contains($0.key) }
         if footprints.keys.contains(where: { !known.contains($0) }) { footprints = footprints.filter { known.contains($0.key) } }
-        for (session, key) in footprintWanted.sorted(by: { $0.key < $1.key }) where footprintAsked[session] != key {
+        for (session, want) in footprintWanted.sorted(by: { $0.key < $1.key }) {
+            guard let projectID = sessions.first(where: { $0.id == session })?.projectID else { continue }
+            let key = "\(want):\(coordinationCounts[projectID]?.revision ?? -1)"
+            let asked = footprintAsked[session]
+            if let asked, asked.key == key {
+                guard asked.retry,
+                      now.timeIntervalSince(asked.at) >= min(60, 2 * Double(1 << min(max(asked.failures - 1, 0), 5))) else { continue }
+            }
             guard !queue.contains(where: { if case .footprint(let r) = $0 { return r.sessionID == session }; return false }),
                   queue.pendingCount < queue.maximumPending - Self.queueHeadroom,
-                  let projectID = sessions.first(where: { $0.id == session })?.projectID else { continue }
-            footprintAsked[session] = key
-            queue.enqueue(.footprint(FootprintRequest(sessionID: session, key: key)), projectID: projectID, priority: .background)
+                  queue.enqueue(.footprint(FootprintRequest(sessionID: session, key: key)), projectID: projectID, priority: .background)
+            else { continue }
+            footprintAsked[session] = FootprintAsked(key: key, at: now, failures: asked?.key == key ? asked?.failures ?? 0 : 0)
         }
         // Its edges for the frames in view (LM8d), the same way.
         let wholeEdges = wholeMapEdgeRequests().filter { projectIDs.contains($0.projectID) }
@@ -1268,8 +1283,15 @@ final class InspectionCoordinator: ObservableObject {
                 onWholeMapLive?(request, Result { try reply.wholeMapLive?.get() ?? WholeMapLive(json) })
             case .footprint(let request):
                 let value = try reply.footprint?.get() ?? SessionFootprint(json)
-                if footprintWanted[request.sessionID] != nil, footprints[request.sessionID] != value {
-                    footprints[request.sessionID] = value
+                guard footprintWanted[request.sessionID] != nil else { break }
+                if footprints[request.sessionID] != value { footprints[request.sessionID] = value }
+                // No overlay yet (a base or the task's first delta still coming):
+                // asked again after the backoff.
+                if var asked = footprintAsked[request.sessionID], asked.key == request.key {
+                    asked.retry = value == nil
+                    asked.failures = value == nil ? asked.failures + 1 : 0
+                    asked.at = Date()
+                    footprintAsked[request.sessionID] = asked
                 }
             case .coordination(let request):
                 let value = try reply.coordination?.get() ?? Coordination(json)
@@ -1506,8 +1528,14 @@ final class InspectionCoordinator: ObservableObject {
         case .wholeMapEdges(let request): onWholeMapEdges?(request, .failure(error))
         case .wholeMapLive(let request): onWholeMapLive?(request, .failure(error))
         case .footprint(let request):
-            // Asked again with the next change; what is shown stays.
-            if footprintAsked[request.sessionID] == request.key { footprintAsked[request.sessionID] = nil }
+            // Asked again after the backoff (ND4 review: never at once, which
+            // looped); what is shown stays.
+            if var asked = footprintAsked[request.sessionID], asked.key == request.key {
+                asked.retry = true
+                asked.failures += 1
+                asked.at = Date()
+                footprintAsked[request.sessionID] = asked
+            }
         case .coordination(let request):
             // Asked again after the interval, doubled for each failure in a row (at
             // most 48 s); what is shown stays.

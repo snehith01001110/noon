@@ -760,21 +760,29 @@ fn footprint_within(
     let mut by_owner: BTreeMap<Option<String>, Vec<(Vec<u8>, OverlayStatus)>> = BTreeMap::new();
     for (path, status) in files {
         let owner = match store.owner_of(&path)? {
-            Some(owner) => Some(owner),
+            Some(held) => held,
             None => {
+                // Up from its folder to the first with owned files; every folder
+                // on the way keeps the walk's answer (ND4 review: not its own,
+                // or a second file in a new folder stopped at its empty one).
                 let mut folder = path.clone();
-                loop {
+                let mut visited = Vec::new();
+                let found = loop {
                     let cut = folder.iter().rposition(|b| *b == b'/');
                     folder.truncate(cut.unwrap_or(0));
                     if let Some(found) = folders.get(&folder) {
                         break found.clone();
                     }
+                    visited.push(folder.clone());
                     let found = store.folder_owner(&folder)?;
-                    folders.insert(folder.clone(), found.clone());
                     if found.is_some() || folder.is_empty() {
                         break found;
                     }
+                };
+                for folder in visited {
+                    folders.insert(folder, found.clone());
                 }
+                found
             }
         };
         by_owner.entry(owner).or_default().push((path, status));
@@ -884,6 +892,8 @@ mod footprint_tests {
             ("misc/new.ts", OverlayStatus::Added),
             ("top.ts", OverlayStatus::Added),
             ("web/deep/new.ts", OverlayStatus::Added),
+            ("web/deep/two.ts", OverlayStatus::Added),
+            ("misc/z.ts", OverlayStatus::Modified),
             ("web/x.ts", OverlayStatus::Deleted),
         ] {
             let deleted = status == OverlayStatus::Deleted;
@@ -925,14 +935,28 @@ mod footprint_tests {
         assert_eq!(
             shape,
             [
+                (json!("web"), 2, 0, 1),
+                (Value::Null, 2, 1, 0),
                 (json!("core"), 1, 1, 0),
-                (json!("web"), 1, 0, 1),
-                (Value::Null, 2, 0, 0),
             ]
         );
+        // A second file in a new folder takes the same system as the first (ND4
+        // review), and a held file no system owns stays no system's.
         assert_eq!(
-            systems[2]["files"],
-            json!([["misc/new.ts", "added"], ["top.ts", "added"]])
+            systems[0]["files"],
+            json!([
+                ["web/deep/new.ts", "added"],
+                ["web/deep/two.ts", "added"],
+                ["web/x.ts", "deleted"]
+            ])
+        );
+        assert_eq!(
+            systems[1]["files"],
+            json!([
+                ["misc/new.ts", "added"],
+                ["misc/z.ts", "modified"],
+                ["top.ts", "added"]
+            ])
         );
         assert!(all["next_cursor"].is_null());
         // Paged: two systems, then the third.
@@ -940,7 +964,7 @@ mod footprint_tests {
         assert_eq!(first["systems"].as_array().unwrap().len(), 2);
         let cursor = first["next_cursor"].as_str().unwrap().to_owned();
         let next = footprint_within(&project, "t", &known, Some(&cursor), 2).unwrap();
-        assert_eq!(next["systems"][0]["owner"], Value::Null);
+        assert_eq!(next["systems"][0]["owner"], "core");
         // A task the runtime doesn't have; a cursor the task's changes moved past.
         let none = footprint(&project, "t", &Default::default(), None).unwrap();
         assert_eq!(none["status"], "none");

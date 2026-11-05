@@ -808,7 +808,9 @@ private actor FixtureActivityLoader: ActivityLoading {
     }
 
     /// ND4: a wanted footprint is read once a key, again for a new key (the task's
-    /// changes moved), one a task at a time, and goes with its task.
+    /// changes moved), one a task at a time, and goes with its task. A failure is
+    /// asked again only after a backoff (ND4 review: it looped), and no longer
+    /// once unwanted.
     @MainActor static func footprintFixtures() async throws {
         let loader = FixtureLoader(), feed = FixtureActivityLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
         let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, activityLoader: feed)
@@ -816,7 +818,8 @@ private actor FixtureActivityLoader: ActivityLoading {
         workspace.update(projectIDs: ["a"], sessions: tasks)
         coordinator.update(projectIDs: ["a"], sessions: tasks)
         try await settle(coordinator)
-        func key(_ k: String) -> InspectionKey { .footprint(FootprintRequest(sessionID: "s", key: k)) }
+        // No coordination counts: the key's revision part is -1.
+        func key(_ k: String) -> InspectionKey { .footprint(FootprintRequest(sessionID: "s", key: "\(k):-1")) }
         func reply(_ changed: Int) -> JSONValue {
             .object(["status": .string("complete"), "session": .string("s"), "revision": .number(1), "truncated": .bool(false),
                      "systems": .array([.object(["owner": .string("core"), "added": .number(Double(changed)), "modified": .number(0),
@@ -825,22 +828,38 @@ private actor FixtureActivityLoader: ActivityLoading {
         func reads() async -> [InspectionKey] {
             await loader.stats().history.filter { if case .footprint = $0 { return true }; return false }
         }
+        let start = Date()
         await loader.set(key("1"), value: reply(1))
         await loader.set(key("2"), value: reply(2))
         coordinator.wantFootprint(sessionID: "s", key: "1"); try await settle(coordinator)
         var read = await reads()
         try check(read == [key("1")] && coordinator.footprints["s"]?.systems.first?.changed == 1, "a wanted footprint wasn't read: \(read)")
-        coordinator.wantFootprint(sessionID: "s", key: "1"); coordinator.tick(); try await settle(coordinator)
+        coordinator.wantFootprint(sessionID: "s", key: "1"); coordinator.tick(now: start); try await settle(coordinator)
         read = await reads()
         try check(read.count == 1, "the same key was read again")
         coordinator.wantFootprint(sessionID: "s", key: "2"); try await settle(coordinator)
         read = await reads()
         try check(read == [key("1"), key("2")] && coordinator.footprints["s"]?.systems.first?.changed == 2, "a new key wasn't read")
+        // A failure: not again at once, nor before 2 s; then once more.
+        await loader.fail(key("3"))
+        coordinator.wantFootprint(sessionID: "s", key: "3"); try await settle(coordinator)
+        for _ in 0..<20 { coordinator.tick(now: Date()); try await settle(coordinator, rounds: 1) }
+        read = await reads()
+        try check(read.count == 3, "a failed read looped: \(read.count) reads")
+        coordinator.tick(now: Date().addingTimeInterval(2.5)); try await settle(coordinator)
+        read = await reads()
+        try check(read.count == 4 && coordinator.footprints["s"]?.systems.first?.changed == 2,
+                  "a failed read wasn't asked again after the backoff, or replaced what was shown: \(read.count)")
+        // Unwanted: never asked again, however long.
+        coordinator.unwantFootprint(sessionID: "s")
+        coordinator.tick(now: Date().addingTimeInterval(120)); try await settle(coordinator)
+        read = await reads()
+        try check(read.count == 4, "an unwanted footprint was read")
         workspace.update(projectIDs: ["a"], sessions: [])
         coordinator.update(projectIDs: ["a"], sessions: [])
         coordinator.tick(); try await settle(coordinator)
         try check(coordinator.footprints.isEmpty, "a removed task kept its footprint")
-        print("PASS footprint read once a key, again when the task's changes move, gone with the task")
+        print("PASS footprint read once a key, again when the task's changes move, a failure only after a backoff, gone with the task")
     }
 
     @MainActor static func activityFixtures() async throws {
