@@ -11,11 +11,23 @@ SOURCE = ROOT / "Runtime/src/architecture/names.rs"
 OUT = ROOT / "Core/Sources/AtlasCore/ArchitectureAnalyzerNames.swift"
 
 
+def fail(message):
+    print(f"{SOURCE.relative_to(ROOT)}: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
 def names():
-    text = SOURCE.read_text()
+    text = SOURCE.read_text(encoding="utf-8")
     table = re.search(r"pub const ANALYZER_NAMES: \[\(&str, &str\); (\d+)\] = \[(.*?)\];", text, re.S)
-    entries = re.findall(r'\("([a-z0-9_]+)", "([^"\\]*)"\)', table.group(2))
-    assert len(entries) == int(table.group(1)), "every entry is a plain (id, name) pair"
+    if not table:
+        fail("no ANALYZER_NAMES table")
+    # Pairs as rustfmt writes them, on one line or wrapped.
+    entries = re.findall(r'\(\s*"([a-z0-9_]+)",\s*"([^"\\]*)",?\s*\)', table.group(2))
+    if len(entries) != int(table.group(1)):
+        fail(f"{len(entries)} plain (id, name) pairs read of {table.group(1)}")
+    ids = [id for id, _ in entries]
+    if len(ids) != len(set(ids)):
+        fail("an id is listed twice")
     return entries
 
 
@@ -36,12 +48,12 @@ def swift(entries):
 def main():
     text = swift(names())
     if "--check" in sys.argv:
-        if not OUT.exists() or OUT.read_text() != text:
+        if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
             print(f"{OUT.relative_to(ROOT)} is out of date: run scripts/generate_analyzer_names.py")
             return 1
         print("analyzer names up to date")
         return 0
-    OUT.write_text(text)
+    OUT.write_text(text, encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)}")
     return 0
 
