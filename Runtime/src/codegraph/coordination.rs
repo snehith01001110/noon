@@ -467,16 +467,26 @@ pub fn read(
             listed.push((key.clone(), Pair::default()));
         }
     }
-    // The most shared paths first, then the most dependencies, then by the
-    // tasks' order.
+    // Pairs of running tasks first (TR1: a cut falls on ended ones), then
+    // the most shared paths, the most dependencies, and the tasks' order.
     let dependency_count = |key: &(String, String)| by_pair.get(key).map_or(0, Vec::len);
+    let both_live = |key: &(String, String)| live[&key.0] && live[&key.1];
     listed.sort_by(|x, y| {
-        y.1.count
-            .cmp(&x.1.count)
+        both_live(&y.0)
+            .cmp(&both_live(&x.0))
+            .then_with(|| y.1.count.cmp(&x.1.count))
             .then_with(|| dependency_count(&y.0).cmp(&dependency_count(&x.0)))
             .then_with(|| x.0.cmp(&y.0))
     });
-    let mut bytes = 1024usize;
+    // TR1: room for what the cut leaves out, said after the pairs: each
+    // task's count, and the pairs of running tasks by name.
+    let mut bytes = 1024
+        + 32 * sessions.len()
+        + listed
+            .iter()
+            .filter(|(key, _)| both_live(key))
+            .map(|((a, b), _)| a.len() + b.len() + 8)
+            .sum::<usize>();
     let mut tasks = Vec::new();
     let mut truncated = false;
     for session in &sessions {
@@ -560,15 +570,21 @@ pub fn read(
         changed_symbols.insert(session, keys);
     }
     let mut out_pairs = Vec::new();
+    // TR1: the pairs past the cut; never shown as if nothing were shared.
+    let mut unlisted: Vec<(String, String)> = Vec::new();
     for ((a, b), pair) in listed {
+        if !unlisted.is_empty() {
+            unlisted.push((a, b));
+            continue;
+        }
         let shared_symbols: Vec<&(Vec<u8>, String, String)> =
             match (changed_symbols.get(&a), changed_symbols.get(&b)) {
                 (Some(x), Some(y)) => x.intersection(y).collect(),
                 _ => Vec::new(),
             };
         let entry = json!({
-            "a": a,
-            "b": b,
+            "a": &a,
+            "b": &b,
             "live": live[&a] && live[&b],
             "paths": {
                 "count": pair.count,
@@ -599,16 +615,30 @@ pub fn read(
         let size = serde_json::to_vec(&entry)?.len() + 1;
         if out_pairs.len() == MAX_PAIRS || bytes + size > MAX_BYTES {
             truncated = true;
-            break;
+            unlisted.push((a, b));
+            continue;
         }
         bytes += size;
         out_pairs.push(entry);
     }
+    for task in &mut tasks {
+        let id = task["session"].as_str().unwrap_or_default().to_owned();
+        task["pairs_unlisted"] = json!(unlisted
+            .iter()
+            .filter(|(a, b)| *a == id || *b == id)
+            .count());
+    }
+    let unlisted_live: Vec<[&String; 2]> = unlisted
+        .iter()
+        .filter(|(a, b)| live[a] && live[b])
+        .map(|(a, b)| [a, b])
+        .collect();
     let revision = store.revision()?;
     snapshot.finish()?;
     Ok(
         json!({"status": "complete", "base_revision": revision, "depth": depth.clamp(1, MAX_DEPTH),
               "tasks": tasks, "pairs": out_pairs, "truncated": truncated,
+              "pairs_unlisted": unlisted.len(), "unlisted_live": unlisted_live,
               "dependencies_truncated": dependencies_truncated,
               "symbols_truncated": symbols_truncated}),
     )
@@ -738,6 +768,94 @@ mod tests {
         assert_eq!(reply["truncated"], true);
         assert!(reply["pairs"].as_array().unwrap().len() <= MAX_PAIRS);
         assert_eq!(counts(&store).unwrap(), (435, 0));
+    }
+
+    #[test]
+    fn pairs_past_the_cut_are_counted_running_ones_first_and_named() {
+        // TR1: 25 ended tasks and 6 running ones all share 16 long paths:
+        // 465 pairs, past MAX_PAIRS and the byte budget.
+        use OverlayStatus::*;
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        let paths: Vec<String> = (0..16)
+            .map(|n| format!("{}/{n}.js", "d".repeat(900)))
+            .collect();
+        let known: BTreeSet<String> = (0..31).map(|n| format!("t{n:02}")).collect();
+        for (n, id) in known.iter().enumerate() {
+            let rows: Vec<(&str, OverlayStatus)> =
+                paths.iter().map(|p| (p.as_str(), Modified)).collect();
+            // The running ones sort last by id: only liveness puts them first.
+            session(&mut store, id, n >= 25, &rows);
+        }
+        let reply = read(&project, &known, DEFAULT_DEPTH, false).unwrap();
+        assert!(serde_json::to_vec(&reply).unwrap().len() <= MAX_BYTES);
+        let pairs = reply["pairs"].as_array().unwrap();
+        let unlisted = reply["pairs_unlisted"].as_u64().unwrap() as usize;
+        assert_eq!(reply["truncated"], true);
+        assert_eq!(pairs.len() + unlisted, 465, "every pair listed or counted");
+        // The 15 pairs of running tasks come first.
+        assert!(
+            pairs[..15].iter().all(|p| p["live"] == true),
+            "{:?}",
+            &pairs[..15]
+        );
+        assert_eq!(reply["unlisted_live"], json!([]), "none of them cut");
+        // Each task says how many of its pairs aren't listed.
+        let per_task: usize = reply["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["pairs_unlisted"].as_u64().unwrap() as usize)
+            .sum();
+        assert_eq!(per_task, 2 * unlisted);
+    }
+
+    #[test]
+    fn running_pairs_past_the_byte_budget_are_named_for_the_forecasts() {
+        // 20 running tasks sharing 16 long paths: 190 pairs of about 15 KB.
+        use OverlayStatus::*;
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        let paths: Vec<String> = (0..16)
+            .map(|n| format!("{}/{n}.js", "d".repeat(900)))
+            .collect();
+        let known: BTreeSet<String> = (0..20).map(|n| format!("t{n:02}")).collect();
+        for id in &known {
+            let rows: Vec<(&str, OverlayStatus)> =
+                paths.iter().map(|p| (p.as_str(), Modified)).collect();
+            session(&mut store, id, true, &rows);
+        }
+        let reply = read(&project, &known, DEFAULT_DEPTH, false).unwrap();
+        assert!(serde_json::to_vec(&reply).unwrap().len() <= MAX_BYTES);
+        let listed = reply["pairs"].as_array().unwrap().len();
+        let named = reply["unlisted_live"].as_array().unwrap();
+        assert!(listed > 0 && !named.is_empty(), "{listed} listed");
+        assert_eq!(listed + named.len(), 190);
+        assert_eq!(
+            reply["pairs_unlisted"].as_u64().unwrap() as usize,
+            named.len()
+        );
+        let mut all: BTreeSet<(String, String)> = reply["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                (
+                    p["a"].as_str().unwrap().into(),
+                    p["b"].as_str().unwrap().into(),
+                )
+            })
+            .collect();
+        all.extend(
+            named
+                .iter()
+                .map(|p| (p[0].as_str().unwrap().into(), p[1].as_str().unwrap().into())),
+        );
+        assert_eq!(all.len(), 190, "each pair once");
     }
 
     #[test]

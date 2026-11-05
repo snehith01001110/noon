@@ -571,13 +571,22 @@ fn forecast(order: &Order, memo: &mut Memo) -> Result<ProjectForecast> {
         crate::codegraph::coordination::DEFAULT_DEPTH,
         false,
     )?;
-    let pairs: Vec<(String, String)> = coordination["pairs"]
+    let mut pairs: Vec<(String, String)> = coordination["pairs"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|p| p["live"] == true)
         .filter_map(|p| Some((p["a"].as_str()?.to_owned(), p["b"].as_str()?.to_owned())))
         .collect();
+    // TR1: and those the reply's cut left out, so the merge order never takes
+    // an unforecast pair for a clean one.
+    pairs.extend(
+        coordination["unlisted_live"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some((p[0].as_str()?.to_owned(), p[1].as_str()?.to_owned()))),
+    );
     let live = live_tasks(order, &known)?;
     let unavailable = |reason: &str, out: &mut ProjectForecast| {
         for task in &live {

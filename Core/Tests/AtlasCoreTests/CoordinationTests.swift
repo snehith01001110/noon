@@ -44,6 +44,42 @@ struct CoordinationTests {
         #expect(value.pairs(of: "c").isEmpty && pair.other(than: "a") == "b" && pair.other(than: "c") == nil)
     }
 
+    /// TR1: nothing the runtime cut reads as clean.
+    @Test func whatTheRuntimeCutIsSaidNeverLeftToReadAsClean() throws {
+        let names: ([String]) -> String = { $0.map { $0.uppercased() }.joined(separator: " and ") }
+        let value = try Coordination(json("""
+            {"status": "complete", "tasks": [
+               {"session": "a", "live": true, "overlay": {"files": 1}, "warnings": [], "warnings_total": 3,
+                "pairs_unlisted": 2},
+               {"session": "b", "live": true, "overlay": {"files": 1}, "warnings": [], "warnings_total": 0},
+               {"session": "c", "live": true, "overlay": {"files": 1}, "warnings": [], "warnings_total": 0}],
+             "pairs": [{"a": "a", "b": "b", "live": true, "paths": {"count": 1, "top": [], "delete_modify": 1}}],
+             "truncated": true, "pairs_unlisted": 2, "unlisted_live": [["a", "c"]],
+             "dependencies_truncated": true}
+            """))
+        #expect(value?.task("a")?.pairsUnlisted == 2 && value?.dependenciesTruncated == true)
+        // A's warnings were dropped for the budget: the pair's count still warns.
+        let a = CoordinationNote(session: "a", partners: [:], coordination: value)
+        #expect(a.deleteModifyWith == ["b": 1] && a.warns && a.deleteModify && !a.isEmpty && a.unchecked)
+        #expect(a.lines(names: names) == [
+            "A file deleted by this task or B and changed by the other",
+            "3 more warnings not shown",
+            "What it shares with 2 more tasks isn't shown (too many to list)",
+            "Not every import was followed (too many changed files)",
+        ])
+        #expect(CoordinationNote(uncheckedOf: a).lines(names: names).count == 3)
+        #expect(CoordinationNote(warningsOf: a).lines(names: names) == ["A file deleted by this task or B and changed by the other"])
+        // C shares nothing listed, but the walk was cut: never empty, never a warning.
+        let c = CoordinationNote(session: "c", partners: [:], coordination: value)
+        #expect(!c.isEmpty && !c.warns && c.lines(names: names) == ["Not every import was followed (too many changed files)"])
+        let links = CoordinationLink.between(["a", "b"], notes: ["a": a])
+        #expect(links.first?.clash == true)
+        // An older runtime's reply has none of these.
+        let old = try Coordination(json(reply))
+        #expect(old?.task("a")?.pairsUnlisted == 0 && old?.dependenciesTruncated == false)
+        #expect(!CoordinationNote(session: "c", partners: [:], coordination: old).unchecked)
+    }
+
     @Test func noCodeGraphIsNoCoordination() throws {
         #expect(try Coordination(json(#"{"status": "none", "tasks": [], "pairs": []}"#)) == nil)
         #expect(throws: (any Error).self) { try Coordination(json(#"{"status": "complete"}"#)) }

@@ -485,8 +485,7 @@ below pass. No readiness percentage or date.
     `session.changes` and `activity.read`) one of five writes took 20 s to
     reach the overlay; unloaded, all landed in 1.7–2.9 s.
   - From CO7's reviews (follow-ups): a task just started reads "Not
-    forecast" for up to 30 s (it isn't yet); a pair left out of the
-    coordination's 200-pair cut counts as clean; the plan's checked order
+    forecast" for up to 30 s (it isn't yet); the plan's checked order
     (each next task forecast against the previous merges' result) isn't
     made, only the pairwise one.
   - From RB3's review (follow-ups): a tracked folder turned into a
@@ -517,9 +516,7 @@ below pass. No readiness percentage or date.
     included) can differ from the rings (the overlays' tiles).
   - From CO4a's reviews (follow-ups):
     - a base rebuilt under the same generation whose edges changed waits
-      for an overlay change before dependencies are read again;
-    - when the runtime drops a task's warnings for its budget, the app
-      shows no delete/modify note though the pair counts some.
+      for an overlay change before dependencies are read again.
   - From CO2's reviews (follow-ups): changed files past LM5b's 1,024
     resolved sources have no overlay edges, so they never show as
     dependents; `activity.read`'s counts don't include dependencies.

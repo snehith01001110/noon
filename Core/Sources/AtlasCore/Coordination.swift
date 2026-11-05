@@ -80,6 +80,9 @@ public struct Coordination: Sendable, Equatable {
         public let warningsTotal: Int
         /// CO3: merging this task into the project's branch, when it runs.
         public let targetForecast: Forecast?
+        /// TR1: its pairs the reply's cut left out (what they share isn't known
+        /// here; 0 before the field).
+        public var pairsUnlisted = 0
     }
     /// A file `dependent` changed that imports, through `via`, a file
     /// `changedBy` changed.
@@ -116,6 +119,9 @@ public struct Coordination: Sendable, Equatable {
     public let tasks: [Task]
     public let pairs: [Pair]
     public let truncated: Bool
+    /// TR1: the runtime followed only part of the imports (its walk budget), so
+    /// a task with none listed may still import another's changes.
+    public let dependenciesTruncated: Bool
     /// FU1: the runtime compared only part of the shared definitions (its
     /// budget), so their counts are at least these.
     public let symbolsTruncated: Bool
@@ -173,7 +179,8 @@ public struct Coordination: Sendable, Equatable {
             return Task(session: session, live: live, files: int(item["overlay"]["files"]) ?? 0,
                         stale: int(item["overlay"]["stale"]) ?? 0, warnings: warnings,
                         warningsTotal: int(item["warnings_total"]) ?? warnings.count,
-                        targetForecast: Forecast(item["target_forecast"]))
+                        targetForecast: Forecast(item["target_forecast"]),
+                        pairsUnlisted: int(item["pairs_unlisted"]) ?? 0)
         }
         self.pairs = try pairs.map { item in
             guard let a = string(item["a"]), let b = string(item["b"]), case .bool(let live) = item["live"]
@@ -207,6 +214,7 @@ public struct Coordination: Sendable, Equatable {
         }
         if case .bool(let t) = value["truncated"] { truncated = t } else { truncated = false }
         if case .bool(let t) = value["symbols_truncated"] { symbolsTruncated = t } else { symbolsTruncated = false }
+        if case .bool(let t) = value["dependencies_truncated"] { dependenciesTruncated = t } else { dependenciesTruncated = false }
         if let ref = string(value["forecast"]["target_ref"]) {
             targetBranch = ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
         } else {
@@ -282,6 +290,14 @@ public struct CoordinationNote: Sendable, Equatable {
     public var sharedSymbolNames: [String: [String]] = [:]
     public var targetConflicts: Int?
     public var targetBranch: String?
+    /// TR1, what wasn't checked or isn't shown, so a quiet row never means "clean"
+    /// unless it was: pairs with other tasks the runtime's cut left out;
+    /// warnings past the ones listed; delete/modify files of a pair whose
+    /// warnings the budget dropped, by the other; and imports not all followed.
+    public var unlistedPairs = 0
+    public var warningsUnshown = 0
+    public var deleteModifyWith: [String: Int] = [:]
+    public var importsNotAllFollowed = false
 
     public init() { }
 
@@ -301,10 +317,19 @@ public struct CoordinationNote: Sendable, Equatable {
         }
         targetBranch = coordination.targetBranch
         targetConflicts = coordination.task(session)?.targetForecast?.conflicts
+        if let task = coordination.task(session) {
+            unlistedPairs = task.pairsUnlisted
+            warningsUnshown = max(0, task.warningsTotal - task.warnings.count)
+        }
+        importsNotAllFollowed = coordination.dependenciesTruncated
         sharedSymbolsAtLeast = coordination.symbolsTruncated
         for pair in coordination.pairs(of: session) {
             guard let other = pair.other(than: session) else { continue }
             if let n = pair.forecast?.conflicts { forecastConflicts[other] = n }
+            // The runtime's budget dropped this task's warnings, not the pair's count.
+            if pair.deleteModify > 0, deletedTheirs[other] == nil, changedTheirDeleted[other] == nil {
+                deleteModifyWith[other] = pair.deleteModify
+            }
             if pair.sharedSymbolCount > 0 {
                 sharedSymbols[other] = pair.sharedSymbolCount
                 sharedSymbolNames[other] = pair.sharedSymbols.map(\.name)
@@ -320,15 +345,16 @@ public struct CoordinationNote: Sendable, Equatable {
 
     public var isEmpty: Bool {
         shared.isEmpty && deletedTheirs.isEmpty && changedTheirDeleted.isEmpty && importsFrom.isEmpty && importedBy.isEmpty
-            && forecastConflicts.isEmpty && targetConflicts == nil && sharedSymbols.isEmpty
+            && forecastConflicts.isEmpty && targetConflicts == nil && sharedSymbols.isEmpty && !unchecked
+            && deleteModifyWith.isEmpty
     }
+    /// TR1: part of what this task meets wasn't checked or isn't shown.
+    public var unchecked: Bool { unlistedPairs > 0 || warningsUnshown > 0 || importsNotAllFollowed }
     /// Whether another task deleted what this one changed, or the other way round.
-    public var deleteModify: Bool { !deletedTheirs.isEmpty || !changedTheirDeleted.isEmpty }
+    public var deleteModify: Bool { !deletedTheirs.isEmpty || !changedTheirDeleted.isEmpty || !deleteModifyWith.isEmpty }
     /// Whether a merge is predicted to conflict, or another task deleted what
     /// this one changed (or the other way round).
-    public var warns: Bool {
-        !deletedTheirs.isEmpty || !changedTheirDeleted.isEmpty || !forecastConflicts.isEmpty || targetConflicts != nil
-    }
+    public var warns: Bool { deleteModify || !forecastConflicts.isEmpty || targetConflicts != nil }
 
     /// Every line, the most serious first: what the task deleted or changed against
     /// another's deletion, files both changed, then imports. `names` joins agents'
@@ -352,6 +378,9 @@ public struct CoordinationNote: Sendable, Equatable {
         if !changedTheirDeleted.isEmpty {
             lines.append("Changed \(files(total(changedTheirDeleted))) \(others(changedTheirDeleted)) deleted")
         }
+        for (other, n) in deleteModifyWith.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }) {
+            lines.append("\(n == 1 ? "A file" : "\(n) files") deleted by this task or \(names([other])) and changed by the other")
+        }
         // CO6: the definitions both changed, the narrower overlap, before files.
         for (other, n) in sharedSymbols.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }) {
             let listed = (sharedSymbolNames[other] ?? []).prefix(3).joined(separator: ", ")
@@ -364,6 +393,12 @@ public struct CoordinationNote: Sendable, Equatable {
         }
         if !importsFrom.isEmpty { lines.append("Imports changes by \(others(importsFrom))") }
         if !importedBy.isEmpty { lines.append("Its changes are imported by \(others(importedBy))") }
+        // TR1: what wasn't checked or shown, last; never left to read as clean.
+        if warningsUnshown > 0 { lines.append("\(warningsUnshown) more \(warningsUnshown == 1 ? "warning" : "warnings") not shown") }
+        if unlistedPairs > 0 {
+            lines.append("What it shares with \(unlistedPairs) more \(unlistedPairs == 1 ? "task" : "tasks") isn't shown (too many to list)")
+        }
+        if importsNotAllFollowed { lines.append("Not every import was followed (too many changed files)") }
         return lines
     }
 }
@@ -373,7 +408,7 @@ extension CoordinationNote {
     public init(warningsOf note: CoordinationNote) {
         self.init()
         deletedTheirs = note.deletedTheirs; changedTheirDeleted = note.changedTheirDeleted
-        deleteModifyPaths = note.deleteModifyPaths
+        deleteModifyPaths = note.deleteModifyPaths; deleteModifyWith = note.deleteModifyWith
     }
     /// Only the forecasts of `note`.
     public init(forecastsOf note: CoordinationNote) {
@@ -384,6 +419,12 @@ extension CoordinationNote {
     public init(importsOf note: CoordinationNote) {
         self.init()
         importsFrom = note.importsFrom; importedBy = note.importedBy; dependencies = note.dependencies
+    }
+    /// TR1: only what `note` says wasn't checked or isn't shown.
+    public init(uncheckedOf note: CoordinationNote) {
+        self.init()
+        unlistedPairs = note.unlistedPairs; warningsUnshown = note.warningsUnshown
+        importsNotAllFollowed = note.importsNotAllFollowed
     }
 }
 
@@ -433,6 +474,7 @@ public struct CoordinationLink: Sendable, Equatable {
                 let files = max(note.shared[b] ?? 0, theirs?.shared[a] ?? 0)
                 let clash = note.deletedTheirs[b] != nil || note.changedTheirDeleted[b] != nil
                     || theirs?.deletedTheirs[a] != nil || theirs?.changedTheirDeleted[a] != nil
+                    || note.deleteModifyWith[b] != nil || theirs?.deleteModifyWith[a] != nil
                     || note.forecastConflicts[b] != nil || theirs?.forecastConflicts[a] != nil
                 let imports = note.importsFrom[b] != nil || note.importedBy[b] != nil
                     || theirs?.importsFrom[a] != nil || theirs?.importedBy[a] != nil

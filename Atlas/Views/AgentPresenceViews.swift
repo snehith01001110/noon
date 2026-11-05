@@ -370,6 +370,15 @@ struct AgentHoverCard: View {
                 } icon: { Image(systemName: "arrow.triangle.merge") }
                     .foregroundStyle(AtlasTheme.amber)
             }
+            // TR1: what wasn't checked or isn't shown, so the card never reads as clean.
+            if note.unchecked {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(CoordinationNote(uncheckedOf: note).lines(names: names), id: \.self) { Text($0) }
+                    }
+                } icon: { Image(systemName: "questionmark.circle") }
+                    .foregroundStyle(AtlasTheme.muted)
+            }
             HStack(spacing: 8) {
                 Button("Open Task", action: open)
                 Button("Show Changes", action: showChanges)

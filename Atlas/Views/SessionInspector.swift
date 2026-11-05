@@ -474,7 +474,7 @@ private struct SessionCoordinationPanel: View {
         let coordination = store.inspections.coordination[session.projectID]
         let note = store.coordinationNote(session)
         let others = Set(note.shared.keys).union(note.deletedTheirs.keys).union(note.changedTheirDeleted.keys)
-            .union(note.importsFrom.keys).union(note.importedBy.keys)
+            .union(note.importsFrom.keys).union(note.importedBy.keys).union(note.deleteModifyWith.keys)
             .union(coordination?.pairs(of: session.id).compactMap { $0.other(than: session.id) } ?? [])
             .sorted { store.agentNames([$0]) < store.agentNames([$1]) }
         ScrollView {
@@ -498,6 +498,9 @@ private struct SessionCoordinationPanel: View {
                         let name = store.agentNames([other])
                         if let n = note.deletedTheirs[other] { Text("This task deleted \(n == 1 ? "a file" : "\(n) files") \(name) changed") }
                         if let n = note.changedTheirDeleted[other] { Text("\(name) deleted \(n == 1 ? "a file" : "\(n) files") this task changed") }
+                        if let n = note.deleteModifyWith[other] {
+                            Text("\(n == 1 ? "A file" : "\(n) files") deleted by one of the two and changed by the other")
+                        }
                         // CO6: the definitions both changed (after a delete/modify, CO6 review).
                         if let n = note.sharedSymbols[other] {
                             let named = (note.sharedSymbolNames[other] ?? []).prefix(5).joined(separator: ", ")
@@ -509,6 +512,14 @@ private struct SessionCoordinationPanel: View {
                         ForEach(note.dependencies.filter { $0.changedBy == other || ($0.changedBy == session.id && $0.dependent == other) }
                             .prefix(2), id: \.self) { dependency in
                             Text(CoordinationText.chain(dependency)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                }
+                // TR1: what wasn't checked or isn't shown.
+                if note.unchecked {
+                    section("Not checked") {
+                        ForEach(CoordinationNote(uncheckedOf: note).lines(names: store.agentNames), id: \.self) {
+                            Text($0).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
