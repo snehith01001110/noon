@@ -285,9 +285,8 @@ fn run_owned() -> Result<()> {
         || owner_record.intent.path != std::path::Path::new(&session.workspace)
         || owner_record.intent.branch != session.branch
         || Some(&owner_record.base_commit) != session.base_commit.as_ref()
-        || serde_json::to_value(&owner_record.intent.root)? != spec["repository_identity"]["root"]
-        || serde_json::to_value(&owner_record.intent.common)?
-            != spec["repository_identity"]["common"]
+        // The same directories (RID1: a device number can change after a restart).
+        || !identity.agrees(&owner_record.intent.root, &owner_record.intent.common)
         || iso_code::restricted::created_owner(&owner_record.intent)? != owner_record
     {
         anyhow::bail!("Session specification contradicts frozen retained Noon ownership");

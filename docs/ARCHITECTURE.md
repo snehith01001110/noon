@@ -66,7 +66,12 @@ schema fails closed and is never replaced with an empty store.
 - **Projects** are identified by Git's canonical root and common directory,
   with device and inode recorded at registration. Subfolders, symlinks and
   linked worktrees resolve to the same project. A replaced repository at the
-  same path is refused.
+  same path (another inode) is refused.
+  - A directory is the same while its path and inode are (RID1). The device
+    number is kept as information: macOS numbers a volume when it mounts it,
+    so after a restart the same folders can have another one.
+  - ISO compares the same way (`DirectoryIdentity::same_directory`), and so
+    do the checks of a task's owner intent against its project's binding.
 - **Tasks (sessions)** have a client-generated UUID, the workspace
   `workspaces/<uuid>` and the branch `atlas/<uuid>`. Intent is committed
   before any side effect. Repeating a launch UUID returns the existing record.

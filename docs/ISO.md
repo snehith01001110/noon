@@ -2,7 +2,8 @@
 
 Atlas creates and removes task workspaces through `iso-code` 0.2.0 from the
 open-source ISO repository (github.com/snehith01001110/ISO-Framework, local
-checkout `~/Documents/ISO`), pinned to commit `f93cdd1` in
+checkout `~/Documents/ISO`), pinned to commit `0cb6ee8` (RID1: identities by
+path and inode, the device number informational; on ISO's `main`) in
 `Runtime/Cargo.toml` and `Runtime/Cargo.lock`. ISO is the source of truth and
 Atlas carries no copy; the safety fixes and the owned-worktree profile
 (`Manager::create_owned`, the `restricted` module) that Atlas used to vendor
@@ -35,8 +36,10 @@ and test them first.
 **Creation:**
 1. Discover Git's root and common directory, including linked worktrees.
 2. Validate the project's stored registered identity (canonical paths plus
-   device and inode for the root and the common directory). A replaced or
-   moved repository is refused, never re-created or silently re-bound.
+   device and inode for the root and the common directory; the same path and
+   inode are the same directory, whatever the volume's device number after a
+   restart, RID1). A replaced or moved repository is refused, never
+   re-created or silently re-bound.
 3. Take `<git-common-dir>/atlas-operation.lock`. It is acquired without ever
    creating a missing repository directory.
 4. Persist Atlas's launch intent, then ISO's Creating state, before

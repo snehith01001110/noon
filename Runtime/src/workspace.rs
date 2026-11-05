@@ -124,8 +124,8 @@ pub fn create() -> Result<()> {
         || owner.common.path != common
         || owner.path != target
         || owner.branch != branch
-        || serde_json::to_value(&owner.root)? != request["repository_identity"]["root"]
-        || serde_json::to_value(&owner.common)? != request["repository_identity"]["common"]
+        // The same directories (RID1: a device number can change after a restart).
+        || !identity.agrees(&owner.root, &owner.common)
     {
         bail!("Noon owner intent contradicts frozen repository/session identity");
     }

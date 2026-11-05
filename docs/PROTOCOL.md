@@ -165,7 +165,7 @@ there is no automatic binding or change to identity validation, journals or sche
 ## Historical repository identity (L06.B1)
 
 Explicit `project.add` persists a bounded version-1 private `metadata` record containing
-canonical registered root/common paths and both directory device/inode identities.
+canonical registered root/common paths and both directory device/inode identities. A directory is the same while its canonical path and inode are; the device number is informational, since macOS can number a volume differently after a restart (RID1).
 Subfolder, symlink and linked-worktree aliases retain the existing registered tuple.
 A bound same-path replacement is refused; it cannot rebind retained project/session IDs.
 Missing, malformed, oversized or future bindings remain intact. A legacy project has

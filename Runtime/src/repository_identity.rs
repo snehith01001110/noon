@@ -41,8 +41,15 @@ impl Directory {
             inode: meta.ino(),
         })
     }
+    /// The directory at the path is still this one: the same inode at the same
+    /// canonical path. The device number is kept as information only: macOS
+    /// numbers a volume when it mounts it, so the same folder's number can
+    /// change after a restart or an update (RID1: every project read as
+    /// replaced). A replacement at the path, a moved or restored folder, has
+    /// another inode.
     fn validate(&self) -> Result<()> {
-        if !self.path.is_absolute() || Self::capture(&self.path)? != *self {
+        let current = Self::capture(&self.path)?;
+        if !self.path.is_absolute() || current.path != self.path || current.inode != self.inode {
             bail!("Repository identity changed at {}; retain the original repository and add a replacement at a new location", self.path.display());
         }
         Ok(())
@@ -71,6 +78,19 @@ impl Repository {
     }
     pub fn common(&self) -> &Path {
         &self.common.path
+    }
+    /// RID1: whether ISO identities name this binding's root and common Git
+    /// directory: the same paths and inodes, whatever their volume's device
+    /// number (it can change after a restart).
+    pub fn agrees(
+        &self,
+        root: &iso_code::restricted::DirectoryIdentity,
+        common: &iso_code::restricted::DirectoryIdentity,
+    ) -> bool {
+        root.path == self.root.path
+            && root.inode == self.root.inode
+            && common.path == self.common.path
+            && common.inode == self.common.inode
     }
     /// The recorded common Git directory, as ISO's identity type.
     pub fn common_identity(&self) -> iso_code::restricted::DirectoryIdentity {
@@ -404,5 +424,28 @@ impl Worktree {
     }
     pub fn agrees(&self, path: &Path, branch: &str) -> bool {
         self.root.path == path && self.branch == branch
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_renumbered_volume_keeps_a_directory_and_a_replacement_doesnt() {
+        // RID1: macOS numbers a volume when it mounts it.
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("repo");
+        fs::create_dir(&dir).unwrap();
+        let recorded = Directory::capture(&dir).unwrap();
+        let mut renumbered = recorded.clone();
+        renumbered.device = renumbered.device.wrapping_add(2);
+        renumbered.validate().unwrap();
+        // Replaced at the path: another inode.
+        fs::remove_dir(&dir).unwrap();
+        fs::create_dir(temp.path().join("keep")).unwrap();
+        fs::create_dir(&dir).unwrap();
+        assert!(recorded.validate().is_err());
+        assert!(renumbered.validate().is_err());
     }
 }

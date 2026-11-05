@@ -5,6 +5,7 @@ Only disposable repositories/private runtimes; fake providers record every invoc
 import fcntl
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -79,6 +80,66 @@ class RepositoryIdentityTests(unittest.TestCase):
         root = root or self.repo
         return (self.run_git(root, 'show-ref'), self.run_git(root, 'status', '--porcelain'),
                 (root/'.git'/'atlas-operation.lock').read_bytes() if (root/'.git'/'atlas-operation.lock').exists() else None)
+
+    def renumber(self, delta=2):
+        """What macOS did to every project after a restart (RID1): each recorded
+        device number moved, the inodes stayed. The runtime is stopped."""
+        pattern = re.compile(rb'"device":\s*(\d+)')
+        changed = 0
+
+        def bump(match):
+            nonlocal changed
+            changed += 1
+            return b'"device":' + str(int(match.group(1)) + delta).encode()
+
+        with self.database() as db:
+            tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+            for table in tables:
+                columns = [r[1] for r in db.execute(f'PRAGMA table_info("{table}")')]
+                try:
+                    rows = db.execute(f'SELECT rowid, * FROM "{table}"').fetchall()
+                except sqlite3.OperationalError:
+                    continue  # WITHOUT ROWID: no identities there
+                for row in rows:
+                    for column, value in zip(columns, row[1:]):
+                        if isinstance(value, str) and '"device"' in value:
+                            db.execute(f'UPDATE "{table}" SET "{column}"=? WHERE rowid=?',
+                                       (pattern.sub(bump, value.encode()).decode(), row[0]))
+        # ISO's state in the repository's common Git directory.
+        for path in sorted((self.repo/'.git'/'atlas-iso').rglob('*')):
+            if path.is_file() and b'"device"' in path.read_bytes():
+                path.write_bytes(pattern.sub(bump, path.read_bytes()))
+        return changed
+
+    def test_a_volume_renumbered_after_a_restart_keeps_every_identity(self):
+        """RID1: macOS numbers a volume when it mounts it, so after a restart the
+        same folders can have another device number. The project, its map, an
+        existing task's merge and a new task go on; a real replacement (another
+        inode) is still refused."""
+        session, _ = self.agent_with_work()
+        self.client.close()
+        self.assertGreater(self.renumber(), 2, 'the project, the task and ISO recorded device numbers')
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        target = self.client.call('project.architecture.refresh', {'id': self.project})['generation']
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            read = self.client.call('project.architecture.read', {'id': self.project})
+            if read['job']['state'] == 'idle' and read['job']['generation'] >= target:
+                break
+            time.sleep(.1)
+        self.assertGreaterEqual((read.get('full') or {}).get('generation', 0), target, read['job'])
+        # The existing task: Atlas's binding and ISO's owner records.
+        row = self.merge(self.request(session))
+        self.assertEqual(row['state'], 'completed', row)
+        fresh, _ = self.launch('printf after-renumbering')
+        self.wait_state(fresh['id'], {'exited'})
+        self.assertIn(b'after-renumbering', self.output(fresh['id']))
+        # A replacement at the path still has another inode.
+        self.replace()
+        marker, _, params = self.fake_provider()
+        self.assertIn('identity', self.client.call('session.start', params, error=True).lower())
+        self.assertFalse(marker.exists())
 
     def test_same_path_copy_refuses_launch_registration_and_provider_probes(self):
         before = self.binding()
