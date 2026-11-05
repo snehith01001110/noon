@@ -231,9 +231,16 @@ impl Indexer {
             Some("dropped") => {
                 self.drops
                     .remove(line["session"].as_str().unwrap_or_default());
+                // A task's overlay gone is a change too (LM9a review): readers of
+                // `project.map.live` stop showing it.
+                *self.overlays.entry(project.to_owned()).or_default() += 1;
             }
             Some("delta_done") => {
                 let session = line["session"].as_str().unwrap_or_default();
+                if let Some(reason) = line["listing_failed"].as_str() {
+                    let reason: String = reason.chars().take(MAX_REASON).collect();
+                    diag!("codegraph: {project}: task {session}'s worktree couldn't be listed: {reason}");
+                }
                 if let Some(reason) = line["failed"].as_str() {
                     // Answered: its task isn't listed again in a loop.
                     let reason: String = reason.chars().take(MAX_REASON).collect();
@@ -455,5 +462,35 @@ impl Indexer {
             // Its end of output follows; the next child gets the work.
             running.stdin.take();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changed_and_dropped_overlays_move_the_count_and_unchanged_ones_dont() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut indexer = Indexer::new(temp.path(), |_| {});
+        let line = |value: Value| Event {
+            epoch: 0,
+            line: Some(value),
+        };
+        indexer.event(line(
+            json!({"event": "delta_done", "project": "p", "session": "s", "changed": false}),
+        ));
+        assert_eq!(
+            indexer.overlays.get("p"),
+            None,
+            "an unchanged overlay is no change"
+        );
+        indexer.event(line(
+            json!({"event": "delta_done", "project": "p", "session": "s", "changed": true}),
+        ));
+        indexer.event(line(
+            json!({"event": "dropped", "project": "p", "session": "s"}),
+        ));
+        assert_eq!(indexer.overlays.get("p"), Some(&2));
     }
 }

@@ -342,6 +342,8 @@ fn dedup(owners: &[String]) -> Vec<String> {
 /// LM5a: files one task's part of `live` lists at most, and all tasks together.
 pub const MAX_LIVE_FILES: usize = 10_000;
 pub const MAX_LIVE_TOTAL: usize = 50_000;
+/// LM5a review: the reply's JSON stays under this (the app's line limit is 8 MiB).
+pub const MAX_LIVE_BYTES: usize = 6 * 1024 * 1024;
 
 /// LM5a: each of `known`'s overlays (tasks the runtime still has; any other
 /// row is a leftover): whether it runs, its revision, and the files it changed
@@ -354,6 +356,7 @@ pub fn live(project_dir: &Path, known: &std::collections::BTreeSet<String>) -> R
     let snapshot = store.conn.unchecked_transaction()?;
     let revision = store.revision()?;
     let mut left = MAX_LIVE_TOTAL;
+    let mut bytes = 1024usize;
     let mut sessions = Vec::new();
     for session in store
         .sessions()?
@@ -362,8 +365,22 @@ pub fn live(project_dir: &Path, known: &std::collections::BTreeSet<String>) -> R
     {
         let limit = MAX_LIVE_FILES.min(left);
         let mut files = store.overlay_files(&session.row.session, limit + 1)?;
-        let truncated = files.len() > limit;
+        let mut truncated = files.len() > limit;
         files.truncate(limit);
+        // Each entry's JSON: its path (escaped, twice its length at worst for
+        // what paths hold) and status.
+        bytes += 512;
+        let mut kept = 0;
+        for (path, _) in &files {
+            let size = 24 + String::from_utf8_lossy(path).len() * 2;
+            if bytes + size > MAX_LIVE_BYTES {
+                truncated = true;
+                break;
+            }
+            bytes += size;
+            kept += 1;
+        }
+        files.truncate(kept);
         left -= files.len();
         sessions.push(json!({
             "session": session.row.session,
@@ -378,4 +395,64 @@ pub fn live(project_dir: &Path, known: &std::collections::BTreeSet<String>) -> R
     }
     snapshot.finish()?;
     Ok(json!({"status": "complete", "revision": revision, "sessions": sessions}))
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+    use crate::codegraph::store::{OverlayRow, OverlayStatus, SessionRow};
+
+    #[test]
+    fn live_stays_under_its_byte_budget_and_lists_only_known_tasks() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        // Two tasks of 10,000 files with paths of 400 bytes: past 6 MiB of JSON.
+        for session in ["a", "b"] {
+            store
+                .put_session(&SessionRow {
+                    session: session.into(),
+                    worktree: b"/w".to_vec(),
+                    head: None,
+                    merge_base: None,
+                    live: true,
+                    listed_at: None,
+                    tracking_limited: false,
+                })
+                .unwrap();
+            let mut batch = store.overlay_batch(session).unwrap();
+            for n in 0..10_000 {
+                let path = format!("{}/{n:05}.js", "d".repeat(390)).into_bytes();
+                batch
+                    .put(
+                        &OverlayRow {
+                            path,
+                            base_digest: None,
+                            digest: Some("sha256:x".into()),
+                            status: OverlayStatus::Added,
+                            size: Some(1),
+                            language: None,
+                            observed_at: 1,
+                            extracted_at: Some(1),
+                            stale: false,
+                        },
+                        &[],
+                    )
+                    .unwrap();
+            }
+            batch.commit().unwrap();
+        }
+        let known: std::collections::BTreeSet<String> = ["a".to_owned(), "b".to_owned()].into();
+        let reply = live(&project, &known).unwrap();
+        let size = serde_json::to_vec(&reply).unwrap().len();
+        assert!(size <= MAX_LIVE_BYTES, "{size} bytes");
+        let sessions = reply["sessions"].as_array().unwrap();
+        assert!(sessions.iter().any(|s| s["truncated"] == true));
+        // Only the tasks the runtime has.
+        let only: std::collections::BTreeSet<String> = ["b".to_owned()].into();
+        let reply = live(&project, &only).unwrap();
+        assert_eq!(reply["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(reply["sessions"][0]["session"], "b");
+    }
 }

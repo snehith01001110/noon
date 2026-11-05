@@ -143,6 +143,7 @@ pub fn run() -> Result<()> {
         data,
         rx,
         work: VecDeque::new(),
+        stores: BTreeMap::new(),
         queue: VecDeque::new(),
         pending: BTreeMap::new(),
         paused: false,
@@ -162,6 +163,18 @@ enum Effect {
     Interrupts,
 }
 
+/// A delta or drop that failed still answers: a delta with its reason, so its
+/// task isn't listed again in a loop.
+fn failure(work: &Work, project: &str, error: &anyhow::Error) -> Value {
+    match work {
+        Work::Delta(_, delta) => json!({
+            "event": "delta_done", "project": project, "session": delta.session,
+            "paths": delta.paths.len(), "relist": delta.relist, "failed": format!("{error:#}")}),
+        Work::Drop(_, session) => json!({
+            "event": "error", "project": project, "session": session, "message": format!("{error:#}")}),
+    }
+}
+
 /// LM5a: a task's delta or drop, run before base work and between batches.
 enum Work {
     Delta(String, overlay::Delta),
@@ -173,6 +186,10 @@ struct Child {
     rx: mpsc::Receiver<Input>,
     /// Deltas and drops in arrival order.
     work: VecDeque<Work>,
+    /// LM5a review: each project's store, kept open for its deltas (opening one
+    /// checks the whole database); closed before its base is built, and when it
+    /// is forgotten.
+    stores: BTreeMap<String, Store>,
     /// Projects with a base to build, oldest order first.
     queue: VecDeque<String>,
     pending: BTreeMap<String, Request>,
@@ -310,7 +327,8 @@ impl Child {
                                   "observed_at": delta.observed_at, "revision": applied.revision,
                                   "changed": applied.changed, "files": applied.files,
                                   "overlay_digest": applied.overlay_digest,
-                                  "tracking_limited": applied.tracking_limited}),
+                                  "tracking_limited": applied.tracking_limited,
+                                  "listing_failed": applied.listing_failed}),
                         )
                     }
                     Work::Drop(_, session) => {
@@ -321,22 +339,33 @@ impl Child {
             };
             let result = match current.as_mut().filter(|(p, _)| *p == project) {
                 Some((_, store)) => run(store),
-                None => base::project_dir(&self.data, &project)
-                    .and_then(|dir| Ok(Store::open(&dir)?.store))
-                    .and_then(|mut store| run(&mut store)),
+                None => {
+                    if !self.stores.contains_key(&project) {
+                        match base::project_dir(&self.data, &project)
+                            .and_then(|dir| Ok(Store::open(&dir)?.store))
+                        {
+                            Ok(store) => {
+                                self.stores.insert(project.clone(), store);
+                            }
+                            Err(error) => {
+                                emit(failure(&work, &project, &error));
+                                continue;
+                            }
+                        }
+                    }
+                    run(self.stores.get_mut(&project).expect("opened"))
+                }
             };
-            emit(match (result, &work) {
-                (Ok(event), _) => event,
-                (Err(error), Work::Delta(_, delta)) => json!({
-                    "event": "delta_done", "project": project, "session": delta.session,
-                    "paths": delta.paths.len(), "relist": delta.relist, "failed": format!("{error:#}")}),
-                (Err(error), Work::Drop(_, session)) => json!({
-                    "event": "error", "project": project, "session": session, "message": format!("{error:#}")}),
+            emit(match result {
+                Ok(event) => event,
+                Err(error) => failure(&work, &project, &error),
             });
         }
     }
 
-    fn forget(&self, project: &str) {
+    fn forget(&mut self, project: &str) {
+        // Its open store first: removing the database needs it closed.
+        self.stores.remove(project);
         match base::project_dir(&self.data, project) {
             Ok(dir) if dir.is_dir() => {
                 if let Err(error) = Store::remove(&dir) {
@@ -353,6 +382,8 @@ impl Child {
     /// Builds one base; false when the child must exit.
     fn build(&mut self, request: Request) -> bool {
         let (project, generation) = (request.project.clone(), request.generation);
+        // The build opens the project's store itself (it holds the folder's lock).
+        self.stores.remove(&project);
         let data = self.data.clone();
         let mut end = false;
         let mut recycle = None;
@@ -398,6 +429,11 @@ impl Child {
                             return Step::Stop;
                         }
                         Effect::None => {}
+                    }
+                    // Paused, the build waits here for its resume: deltas don't
+                    // (LM5a review).
+                    if self.paused {
+                        self.run_work(Some((&project, store)));
                     }
                 }
                 // Deltas wait at most one batch (LM5a).

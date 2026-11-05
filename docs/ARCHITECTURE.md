@@ -519,9 +519,17 @@ environment.
   - otherwise the file is `modified`, `added` (unless the repository's own
     ignore rules ignore it) or `deleted`.
   - A `relist` also asks Git for the worktree's status and for what the
-    branch committed since its merge base with the base's commit, up to
-    10,000 paths (`tracking_limited` past them). The session's rows are
-    checked again.
+    branch committed since its merge base with the base's commit.
+    - It reads up to 4 MiB of each command's complete records and 10,000
+      paths; `tracking_limited` is set past either.
+    - The status is read leniently: a folder (an untracked nested
+      repository) or a path no delta may name is skipped.
+    - A listing that fails still applies the named paths, as limited.
+    - The session's rows are checked again.
+  - OS and editor clutter (P0.7) is never part of an overlay.
+  - The child keeps each project's store open for deltas (an open checks
+    the whole database), closing it before that project's base is built
+    and when it is forgotten.
   - Unchanged rows aren't written, so a session's revision moves only when
     its overlay does.
   - An ended task, and every task found at startup, tells its overlay it no

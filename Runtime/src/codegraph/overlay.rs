@@ -55,12 +55,16 @@ pub struct Applied {
     pub files: usize,
     pub overlay_digest: String,
     pub tracking_limited: bool,
+    /// Why Git couldn't list the worktree, when it couldn't.
+    pub listing_failed: Option<String>,
 }
 
 /// A path a delta may name: relative, no empty, `.` or `..` part, nothing in
 /// `.git`.
 fn valid(path: &[u8]) -> bool {
+    // OS and editor clutter is never part of a map (P0.7), nor of an overlay.
     !path.is_empty()
+        && !crate::architecture::inventory::is_clutter(path)
         && !path.starts_with(b"/")
         && path.split(|b| *b == b'/').all(|part| {
             !part.is_empty() && part != b"." && part != b".." && !part.eq_ignore_ascii_case(b".git")
@@ -75,23 +79,55 @@ struct Listed {
     merge_base: Option<String>,
 }
 
+/// Output one listing reads at most from each Git command; past it, the
+/// complete records read are kept and the session is `tracking_limited`.
+const LISTING_BYTES: usize = 4 * 1024 * 1024;
+
+/// The file paths of a `git status --porcelain=v2 -z` listing (renames off),
+/// leniently (LM5a review): an entry this overlay can't use is skipped, not
+/// the listing: a folder (an untracked nested repository, `? vendor/lib/`), a
+/// path no delta may name, or a record it doesn't know.
+fn status_paths(raw: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    for record in raw.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let path = match record.first() {
+            Some(b'1') => record.splitn(9, |b| *b == b' ').nth(8),
+            Some(b'u') => record.splitn(11, |b| *b == b' ').nth(10),
+            Some(b'?') if record.starts_with(b"? ") => Some(&record[2..]),
+            _ => None,
+        };
+        if let Some(path) = path.filter(|p| !p.ends_with(b"/") && valid(p)) {
+            out.push(path.to_vec());
+        }
+    }
+    out
+}
+
+/// A capped Git output's complete NUL-terminated records, and whether it was cut.
+fn complete(bytes: Vec<u8>, truncated: bool) -> (Vec<u8>, bool) {
+    if !truncated {
+        return (bytes, false);
+    }
+    let end = bytes.iter().rposition(|b| *b == 0).map_or(0, |i| i + 1);
+    (bytes[..end].to_vec(), true)
+}
+
 fn listed(worktree: &Path, base_head: &str) -> Result<Listed> {
     let git = crate::review::GitReader::for_observation(worktree, Instant::now() + GIT_TIME)?;
-    let status = git.bytes(&[
-        "-c",
-        "status.renames=false",
-        "status",
-        "--porcelain=v2",
-        "-z",
-        "--untracked-files=all",
-        "--ignore-submodules=all",
-    ])?;
-    let mut paths: BTreeSet<Vec<u8>> = crate::git_activity::porcelain(&status)?
-        .into_keys()
-        .filter_map(|id| {
-            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, id).ok()
-        })
-        .collect();
+    let (_, status, cut) = git.status_bytes(
+        &[
+            "-c",
+            "status.renames=false",
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--untracked-files=all",
+            "--ignore-submodules=all",
+        ],
+        LISTING_BYTES,
+    )?;
+    let (status, mut limited) = complete(status, cut);
+    let mut paths: BTreeSet<Vec<u8>> = status_paths(&status).into_iter().collect();
     let head = git
         .text(&["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"])
         .ok();
@@ -102,15 +138,20 @@ fn listed(worktree: &Path, base_head: &str) -> Result<Listed> {
             .ok()
     };
     if let Some(merge_base) = &merge_base {
-        let committed = git.bytes(&[
-            "diff",
-            "--no-renames",
-            "--name-only",
-            "-z",
-            merge_base,
-            "HEAD",
-            "--",
-        ])?;
+        let (_, committed, cut) = git.status_bytes(
+            &[
+                "diff",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                merge_base,
+                "HEAD",
+                "--",
+            ],
+            LISTING_BYTES,
+        )?;
+        let (committed, cut) = complete(committed, cut);
+        limited |= cut;
         paths.extend(
             committed
                 .split(|b| *b == 0)
@@ -119,7 +160,7 @@ fn listed(worktree: &Path, base_head: &str) -> Result<Listed> {
         );
     }
     paths.retain(|p| valid(p));
-    let limited = paths.len() > MAX_LISTED;
+    limited |= paths.len() > MAX_LISTED;
     let paths = paths.into_iter().take(MAX_LISTED).collect();
     Ok(Listed {
         paths,
@@ -166,6 +207,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             files: 0,
             overlay_digest: super::ids::overlay_digest([]),
             tracking_limited: false,
+            listing_failed: None,
         });
     }
     let flipped = previous.as_ref().is_some_and(|s| s.row.live != delta.live);
@@ -180,20 +222,30 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         listed_at: previous.as_ref().and_then(|s| s.row.listed_at),
         tracking_limited: previous.as_ref().is_some_and(|s| s.row.tracking_limited),
     };
+    let mut listing_failed = None;
     if delta.relist {
-        let Listed {
-            paths: listed,
-            limited,
-            head,
-            merge_base,
-        } = listed(&delta.worktree, &base_head)?;
-        paths.extend(listed);
         // What the overlay holds is checked again: reverted or committed back.
         paths.extend(store.overlay_paths(&delta.session)?);
-        row.head = head;
-        row.merge_base = merge_base;
-        row.listed_at = Some(now);
-        row.tracking_limited = limited;
+        match listed(&delta.worktree, &base_head) {
+            Ok(Listed {
+                paths: listed,
+                limited,
+                head,
+                merge_base,
+            }) => {
+                paths.extend(listed);
+                row.head = head;
+                row.merge_base = merge_base;
+                row.listed_at = Some(now);
+                row.tracking_limited = limited;
+            }
+            // The named paths and the rows still count (LM5a review); what Git
+            // would have listed is missing, so the overlay is limited.
+            Err(error) => {
+                row.tracking_limited = true;
+                listing_failed = Some(format!("{error:#}"));
+            }
+        }
     }
     store.put_session(&row)?;
 
@@ -279,6 +331,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         files: store.overlay_paths(&delta.session)?.len(),
         overlay_digest,
         tracking_limited: row.tracking_limited,
+        listing_failed,
     })
 }
 
@@ -516,6 +569,52 @@ mod tests {
         );
         assert_eq!(overlay(&store), [("a.js".into(), "modified")]);
         assert!(!apply(&mut store, &ended, 4).unwrap().changed, "told once");
+    }
+
+    #[test]
+    fn listings_are_read_leniently_and_capped_by_whole_records() {
+        let raw = b"1 .M N... 100644 100644 100644 a b src/a.js\0? vendor/lib/\0? src/new.js\0u UU N... 1 2 3 4 a b c src/conflict.js\0# branch.oid x\0? ../outside\0? src/.DS_Store\0";
+        assert_eq!(
+            status_paths(raw),
+            [
+                b"src/a.js".to_vec(),
+                b"src/new.js".to_vec(),
+                b"src/conflict.js".to_vec()
+            ],
+            "a nested repository, a header, a path no delta may name and clutter are skipped"
+        );
+        assert_eq!(
+            complete(b"a\0b\0c".to_vec(), true),
+            (b"a\0b\0".to_vec(), true)
+        );
+        assert_eq!(complete(b"a\0b".to_vec(), false), (b"a\0b".to_vec(), false));
+        assert_eq!(complete(b"abc".to_vec(), true), (Vec::new(), true));
+    }
+
+    #[test]
+    fn a_nested_repository_and_clutter_dont_stop_or_join_a_relist() {
+        let (_temp, repo, mut store) = based(&[("a.js", "a\n")]);
+        fs::write(repo.join("a.js"), "changed\n").unwrap();
+        let nested = repo.join("vendor/lib");
+        fs::create_dir_all(&nested).unwrap();
+        git(&nested, &["init", "-q"]);
+        fs::write(repo.join(".DS_Store"), "finder").unwrap();
+        fs::write(repo.join("a.js~"), "backup").unwrap();
+        let applied = apply(&mut store, &delta(&repo, &["a.js~"], true), 1).unwrap();
+        assert!(applied.listing_failed.is_none() && !applied.tracking_limited);
+        assert_eq!(overlay(&store), [("a.js".into(), "modified")]);
+    }
+
+    #[test]
+    fn a_listing_that_fails_still_applies_the_named_paths() {
+        let (temp, _repo, mut store) = based(&[("a.js", "a\n")]);
+        // A folder that is no repository: Git can't list it.
+        let plain = temp.path().join("plain");
+        fs::create_dir(&plain).unwrap();
+        fs::write(plain.join("a.js"), "changed\n").unwrap();
+        let applied = apply(&mut store, &delta(&plain, &["a.js"], true), 1).unwrap();
+        assert!(applied.listing_failed.is_some() && applied.tracking_limited);
+        assert_eq!(overlay(&store), [("a.js".into(), "modified")]);
     }
 
     #[test]
