@@ -5,6 +5,7 @@ task starts, then a moment after it writes, at most one per second or three
 under a steady stream; a Git commit in the task lists it again; an ended task's
 writes don't reach it. Real runtime, real PTY sessions, real files."""
 import base64
+import hashlib
 import time
 import unittest
 from pathlib import Path
@@ -90,6 +91,37 @@ class CoordinationTriggerTests(unittest.TestCase):
         (workspace/'src/late.js').write_text('late\n')
         time.sleep(4)
         self.assertEqual(self.deltas(), ended, 'an ended task hears nothing')
+
+    def test_after_a_restart_an_ended_task_hears_saves_and_git_panel_writes(self):
+        session = self.start_shell()
+        workspace = Path(session['workspace'])
+        self.client.call('session.input', {'id': session['id'], 'data': base64.b64encode(b'exit 0\n').decode()})
+        self.wait_state(session['id'], {'exited', 'stopped'})
+        # Noon reopens: the task is known from its retained workspace.
+        self.client.close()
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        target = self.client.call('project.architecture.refresh', {'id': self.project})['generation']
+        self.until(lambda: (j := self.client.call('project.architecture.read', {'id': self.project})['job'])['state'] == 'idle'
+                   and j['generation'] >= target, 'the map', 120)
+        self.until(lambda: (self.status() or {}).get('state') == 'complete', 'the base', 120)
+        # The base lists it once (a new base lists every task of the project).
+        self.until(lambda: self.deltas() >= 1, 'the listing after the base', 8)
+        time.sleep(1.5)
+        before = self.deltas()
+        # The user's save in the ended task.
+        previous = (workspace / 'src/b.js').read_bytes()
+        path_id = base64.b64encode(b'src/b.js').decode()
+        reply = self.client.call('files.write', dict(root={'session': session['id']}, id=path_id,
+                                 base64=base64.b64encode(b'export const b = 2;\n').decode(),
+                                 expected_digest=hashlib.sha256(previous).hexdigest()), timeout=30)
+        self.assertEqual(reply['result'], 'written', reply)
+        self.until(lambda: self.deltas() > before, 'a delta after the save', 6)
+        time.sleep(1.5)
+        before = self.deltas()
+        # A Git panel discard in it.
+        self.client.call('session.git.discard', dict(id=session['id'], paths=[path_id], confirmed=True))
+        self.until(lambda: self.deltas() > before, 'a delta after the discard', 6)
 
 
 if __name__ == '__main__':

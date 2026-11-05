@@ -103,6 +103,8 @@ pub struct Indexer {
     /// lost since the server last looked, projects whose base finished, and
     /// deltas done per project.
     in_flight: BTreeMap<String, String>,
+    /// Drops not yet confirmed (session to project).
+    drops: BTreeMap<String, String>,
     finished: Vec<(String, bool)>,
     rebased: Vec<String>,
     deltas: BTreeMap<String, u64>,
@@ -120,6 +122,7 @@ impl Indexer {
             crashes: VecDeque::new(),
             stopped: false,
             in_flight: BTreeMap::new(),
+            drops: BTreeMap::new(),
             finished: Vec::new(),
             rebased: Vec::new(),
             deltas: BTreeMap::new(),
@@ -163,7 +166,8 @@ impl Indexer {
         let work = self
             .projects
             .values()
-            .any(|t| matches!(t.state, State::Queued | State::Building));
+            .any(|t| matches!(t.state, State::Queued | State::Building))
+            || !self.drops.is_empty();
         if self.running.is_none() && work && !self.stopped {
             if let Err(error) = self.spawn() {
                 diag!("codegraph: the indexer didn't start: {error:#}");
@@ -220,6 +224,10 @@ impl Indexer {
                     t.files_done = line["files_done"].as_u64().unwrap_or(0);
                     t.files_total = line["files_total"].as_u64().unwrap_or(0);
                 }
+            }
+            Some("dropped") => {
+                self.drops
+                    .remove(line["session"].as_str().unwrap_or_default());
             }
             Some("delta_done") => {
                 let session = line["session"].as_str().unwrap_or_default();
@@ -287,9 +295,11 @@ impl Indexer {
             .insert(delta.session.clone(), delta.project.clone());
     }
 
-    /// LM4: a task is gone; the child drops what it holds of it.
+    /// LM4: a task is gone; the child drops what it holds of it. Kept until
+    /// the child says `dropped`, and sent again to each new child (LM4 review).
     pub fn drop_session(&mut self, project: &str, session: &str) {
         self.in_flight.remove(session);
+        self.drops.insert(session.to_owned(), project.to_owned());
         self.send(json!({"op": "drop", "project": project, "session": session}));
     }
 
@@ -402,6 +412,15 @@ impl Indexer {
                 }
                 notify(Event { epoch, line: None });
             })?;
+        // Drops not yet confirmed go to every new child (LM4 review).
+        let drops: Vec<(String, String)> = self
+            .drops
+            .iter()
+            .map(|(s, p)| (s.clone(), p.clone()))
+            .collect();
+        for (session, project) in drops {
+            self.send(json!({"op": "drop", "project": project, "session": session}));
+        }
         Ok(())
     }
 

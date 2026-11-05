@@ -2710,6 +2710,14 @@ impl Server {
             self.codegraph.delta(&delta);
         }
     }
+    /// A task whose workspace a cleanup removed: the code graph forgets it.
+    fn forget_live_if_removed(&mut self, id: &str) {
+        if crate::workspace_cleanup_journal::fully_removed(&self.db.0, id).unwrap_or(false) {
+            if let Some(project) = self.live.drop_session(id) {
+                self.codegraph.drop_session(&project, id);
+            }
+        }
+    }
     fn flush_output(&mut self, id: &str) -> Result<()> {
         if let Some((bytes, _)) = self.pending_output.remove(id) {
             self.db.append_output(id, &bytes)?;
@@ -3165,6 +3173,19 @@ pub fn run() -> Result<()> {
         }),
         live: Default::default(),
     };
+    // LM4 review: the tasks whose workspace remains are followed as ended (their
+    // user's saves, Git panel writes and new bases reach the code graph).
+    for session in server.db.sessions()? {
+        if !crate::workspace_cleanup_journal::fully_removed(&server.db.0, &session.id)
+            .unwrap_or(false)
+        {
+            server.live.retain(
+                &session.id,
+                &session.project_id,
+                PathBuf::from(&session.workspace),
+            );
+        }
+    }
     // Map folders of removed projects, and settings no version reads (CL4).
     let visible: std::collections::BTreeSet<String> = server
         .db
@@ -3277,6 +3298,9 @@ pub fn run() -> Result<()> {
                 if let Some(write) = server.git_writes.remove(&id) {
                     let _ = write.thread.join();
                 }
+                // LM4 review: a Git panel write in the task (no observer reports
+                // it once the task has ended): its worktree is listed again.
+                server.live.relist(&id, Instant::now(), protocol::now());
                 responses
                     .try_send(response)
                     .context("client is not consuming responses; shutting down")?;
@@ -3312,7 +3336,10 @@ pub fn run() -> Result<()> {
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Codegraph(event)) => server.codegraph.event(event),
             Ok(Message::Inspection(key, response)) => {
-                server.reconciling.remove(&key);
+                // LM4 review: a cleanup that removed a task's workspace drops it.
+                if let Some(id) = server.reconciling.remove(&key) {
+                    server.forget_live_if_removed(&id);
+                }
                 if let Some(job) = server.inspections.remove(&key) {
                     job.finish();
                 }

@@ -497,11 +497,19 @@ environment.
   - A delta is due 1 s after a task's last change, or 3 s after its first.
     One is in flight per task, oldest first, with at most 64 paths.
   - A started task is listed after 2 s. A new base lists every task of its
-    project again, ended ones included. An ended task is followed only for
-    the user's saves.
+    project again, ended ones included.
+  - An ended task is followed for the user's saves and its Git panel
+    writes (a re-list). At startup, every task whose workspace remains is
+    followed as ended.
+  - A running task whose Git status sampler can't see (unavailable, or
+    past its path limit, so deletes go unseen) is listed every 10 s until
+    it sees again.
   - A delta lost with the child lists its task again.
-  - The child acknowledges deltas (`delta_done`) and drops (`dropped`),
-    never paused. LM5 indexes them into the overlay.
+  - A task deleted, or whose workspace a cleanup removed, is dropped. The
+    drop waits until the child confirms it (`dropped`), and is sent to
+    each new child.
+  - The child acknowledges deltas (`delta_done`) and drops, never paused.
+    LM5 indexes them into the overlay.
 - The runtime's `codegraph::indexer::Indexer`, beside `Jobs`:
   - it wants a base for each project's newest full map (`Jobs::bases`, once
     the project was refreshed in this runtime);

@@ -27,6 +27,10 @@ pub const LATENCY: Duration = Duration::from_secs(3);
 pub const SETTLE: Duration = Duration::from_secs(2);
 /// Paths one delta carries at most.
 pub const MAX_PATHS: usize = 64;
+/// LM4 review: while a running task's Git status sampler can't see (it is
+/// unavailable, or past its path limit), deletes go unseen: its worktree is
+/// listed again this often.
+pub const BLIND: Duration = Duration::from_secs(10);
 
 /// One order for the indexer: these paths of a task's worktree (or all its
 /// changes, `relist`) changed.
@@ -57,6 +61,10 @@ struct Live {
     in_flight: bool,
     /// The task runs; an ended one is only listed again on a base change.
     running: bool,
+    /// Its Git status sampler can't see (deletes would go unseen).
+    blind: bool,
+    /// When it was last listed whole.
+    listed: Option<Instant>,
 }
 
 #[derive(Default, Debug)]
@@ -138,6 +146,8 @@ impl LiveSet {
                 not_before: None,
                 in_flight: false,
                 running: true,
+                blind: false,
+                listed: None,
             });
         live.project = project.to_owned();
         live.worktree = worktree;
@@ -147,6 +157,42 @@ impl LiveSet {
         live.last = Some(now);
         live.first_at = at;
         live.not_before = Some(now + SETTLE);
+    }
+
+    /// LM4 review: a task this runtime didn't start but whose workspace remains
+    /// (after a restart): followed as ended, for the user's saves, its Git panel
+    /// writes and base changes.
+    pub fn retain(&mut self, session: &str, project: &str, worktree: PathBuf) {
+        self.sessions
+            .entry(session.to_owned())
+            .or_insert_with(|| Live {
+                project: project.to_owned(),
+                worktree,
+                dirty: BTreeSet::new(),
+                relist: false,
+                first: None,
+                last: None,
+                first_at: 0,
+                not_before: None,
+                in_flight: false,
+                running: false,
+                blind: false,
+                listed: None,
+            });
+    }
+
+    /// LM4 review: something changed the worktree that no observer reports (a
+    /// Git panel write): it is listed again.
+    pub fn relist(&mut self, session: &str, now: Instant, at: i64) {
+        let Some(live) = self.sessions.get_mut(session) else {
+            return;
+        };
+        live.relist = true;
+        if live.first.is_none() {
+            live.first = Some(now);
+            live.first_at = at;
+        }
+        live.last = Some(now);
     }
 
     /// The task ended: kept, listed again only on a base change.
@@ -177,6 +223,17 @@ impl LiveSet {
         let Some(live) = self.sessions.get_mut(session).filter(|l| l.running) else {
             return;
         };
+        // Whether the Git status sampler sees: unavailable or past its path
+        // limit it reports nothing more, deletes included (LM4 review).
+        match (source, kind, value) {
+            ("git_status", "observer_state", "unavailable") | ("git_status", "observer_gap", _) => {
+                live.blind = true
+            }
+            ("git_status", "observer_state", "available") | ("git_status", "file_state", _) => {
+                live.blind = false
+            }
+            _ => {}
+        }
         match meaning(source, kind, value, file_id) {
             Meaning::Path(path) => {
                 live.dirty.insert(path);
@@ -227,6 +284,21 @@ impl LiveSet {
 
     /// The deltas due at `now`, oldest first; each session's is then in flight.
     pub fn due(&mut self, now: Instant) -> Vec<Delta> {
+        // A running task whose sampler can't see is listed again every `BLIND`.
+        for live in self.sessions.values_mut() {
+            if live.running
+                && live.blind
+                && !live.in_flight
+                && !live.relist
+                && live.listed.is_none_or(|t| now >= t + BLIND)
+            {
+                live.relist = true;
+                live.first
+                    .get_or_insert(now.checked_sub(LATENCY).unwrap_or(now));
+                live.last
+                    .get_or_insert(now.checked_sub(QUIET).unwrap_or(now));
+            }
+        }
         let mut ready: Vec<(&String, &mut Live)> = self
             .sessions
             .iter_mut()
@@ -256,6 +328,9 @@ impl LiveSet {
                     relist: live.relist,
                     observed_at: live.first_at,
                 };
+                if live.relist {
+                    live.listed = Some(now);
+                }
                 live.relist = false;
                 live.in_flight = true;
                 live.not_before = None;
@@ -552,5 +627,132 @@ mod tests {
         );
         let [delta] = <[Delta; 1]>::try_from(live.due(t + SETTLE + QUIET)).unwrap();
         assert_eq!(delta.paths, [b"a".to_vec()]);
+    }
+
+    #[test]
+    fn retained_ended_tasks_hear_saves_git_panel_writes_and_bases() {
+        let t = Instant::now();
+        let mut live = LiveSet::default();
+        live.retain("old", "p", PathBuf::from("/w/old"));
+        assert!(
+            live.due(t + Duration::from_secs(60)).is_empty(),
+            "nothing until something changes"
+        );
+        live.observe(
+            "old",
+            "workspace_watch",
+            "edit",
+            "write",
+            Some(&id("a")),
+            t,
+            1,
+        );
+        assert!(
+            live.due(t + Duration::from_secs(5)).is_empty(),
+            "no watcher reaches an ended task"
+        );
+        live.written("old", &id("saved.md"), t, 1);
+        assert_eq!(live.due(t + QUIET)[0].paths, [b"saved.md".to_vec()]);
+        live.done("old", true, t + QUIET, 1);
+        live.relist("old", t + Duration::from_secs(2), 1);
+        assert!(
+            live.due(t + Duration::from_secs(3))[0].relist,
+            "a Git panel write lists it again"
+        );
+        live.done("old", true, t + Duration::from_secs(3), 1);
+        live.base_changed("p", t + Duration::from_secs(4), 1);
+        assert!(live.due(t + Duration::from_secs(5))[0].relist);
+        // A later start takes it over.
+        live.done("old", true, t + Duration::from_secs(5), 1);
+        live.start(
+            "old",
+            "p",
+            PathBuf::from("/w/old"),
+            t + Duration::from_secs(6),
+            1,
+        );
+        assert!(live.due(t + Duration::from_secs(6) + SETTLE)[0].relist);
+    }
+
+    #[test]
+    fn a_task_whose_git_status_is_blind_is_listed_every_ten_seconds() {
+        let start = Instant::now();
+        let mut live = started(start);
+        live.due(start + SETTLE);
+        live.done("s", true, start + SETTLE, 2);
+        // Listed at SETTLE; blind from 5 s: listed again ten seconds after that listing.
+        live.observe(
+            "s",
+            "git_status",
+            "observer_state",
+            "unavailable",
+            None,
+            start + Duration::from_secs(5),
+            1,
+        );
+        assert!(
+            live.due(start + SETTLE + Duration::from_secs(9)).is_empty(),
+            "not before ten seconds"
+        );
+        let t = start + SETTLE + BLIND;
+        let first = live.due(t);
+        assert!(first.len() == 1 && first[0].relist, "blind: listed");
+        live.done("s", true, t, 1);
+        assert!(
+            live.due(t + Duration::from_secs(5)).is_empty(),
+            "not before ten seconds"
+        );
+        assert!(live.due(t + BLIND)[0].relist, "every ten seconds");
+        live.done("s", true, t + BLIND, 1);
+        // Seeing again: no more.
+        live.observe(
+            "s",
+            "git_status",
+            "observer_state",
+            "available",
+            None,
+            t + BLIND,
+            1,
+        );
+        assert!(live.due(t + Duration::from_secs(80)).is_empty());
+        // Past its path limit (one gap, then nothing) counts as blind too: the gap
+        // lists it, then every ten seconds; a file state means it sees again.
+        live.observe(
+            "s",
+            "git_status",
+            "observer_gap",
+            "tracking_limit",
+            None,
+            t + Duration::from_secs(80),
+            1,
+        );
+        assert!(live.due(t + Duration::from_secs(81))[0].relist);
+        live.done("s", true, t + Duration::from_secs(81), 1);
+        assert!(live.due(t + Duration::from_secs(91))[0].relist);
+        live.done("s", true, t + Duration::from_secs(91), 1);
+        live.observe(
+            "s",
+            "git_status",
+            "file_state",
+            "M.",
+            Some(&id("x")),
+            t + Duration::from_secs(92),
+            1,
+        );
+        live.due(t + Duration::from_secs(94));
+        live.done("s", true, t + Duration::from_secs(94), 1);
+        assert!(live.due(t + Duration::from_secs(120)).is_empty());
+        // An ended blind task isn't listed.
+        live.observe(
+            "s",
+            "git_status",
+            "observer_state",
+            "unavailable",
+            None,
+            t + Duration::from_secs(120),
+            1,
+        );
+        live.stop("s");
+        assert!(live.due(t + Duration::from_secs(200)).is_empty());
     }
 }
