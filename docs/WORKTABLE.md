@@ -84,18 +84,24 @@ below pass. No readiness percentage or date.
     file counts. A drill is a camera move onto a frame (Back, breadcrumbs,
     Home, Return, the outline), and Fit shows everything. The camera
     follows only the project it was aimed at. Two repairs were confirmed.
+  - LM8a: a shown whole map reads `project.map.files` page by page (the
+    activity feed's `codegraph` statuses say when). It is sized by every
+    file each owner holds. A failed read retries with backoff, and a moved
+    base is `invalid_cursor` from the runtime. The repair was confirmed.
 
 ## Next
 
 **Phase 1 of the map platform plan,** the live whole map. In flight: LM8
-(tiles), split three ways, worktree `~/Developer/atlas-lm8`.
-- **LM8a, being built:** the app reads `project.map.files` page by page
-  while a whole map is shown. It reads again after each finished code
-  graph build (`codegraph` on activity pages). The whole map is then
-  sized by the code graph's per-owner counts.
-- **LM8b:** tiles in frames, drawn by level of detail, culled and batched.
-  Clicking a tile selects its file, and a double-click opens it.
-- **LM8c:** folder bands, names at close zoom, and edges on demand.
+(tiles), split three ways.
+- **LM8b, repair in review** (worktree `~/Developer/atlas-lm8b`): tiles in
+  frames, drawn by size on screen with a cost that follows what is on
+  screen. A click picks a file from 6 pt, and a double-click opens it.
+- **LM8c, next:** folder bands, names at close zoom, and edges on demand.
+  - From LM8b's review: edges need a fast lookup from a file index to its
+    frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
+    frame.
+  - Edge hits go ahead of `tileHit`.
+  - LM9's agents on tiles need a dictionary from path to index.
 
 Notes for these:
 - From LM7a's review:
@@ -107,6 +113,14 @@ Notes for these:
   - a canvas resize during a drill's glide stops it part-way (frame drills
     have no handoff);
   - Find on the whole map only highlights.
+- From LM8a's review:
+  - each whole-map page's JSON decode (about 0.7 s for 5.9 MB) runs on
+    the runtime client's queue and holds back other replies, terminal
+    output included, about once per page per finished build. A faster or
+    streaming decode is a follow-up.
+  - Leaving the whole map mid-read and returning at once sends a first
+    page the client refuses as a duplicate (`not_sent`), so that read
+    waits for the backoff.
 
 Order changed (November 4) to reach a visible whole map sooner: LM7 (the
 `.whole` scene level and frame navigation) and LM8 (tiles) come next,
