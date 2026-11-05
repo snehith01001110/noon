@@ -895,7 +895,9 @@ struct WorkspaceCanvasView: View {
         }
         // LM9a: the files the tasks changed, in their agent's colour, big enough to
         // see at any zoom (a deleted file outlined): one path per task and kind,
-        // filled once (LM9a review).
+        // filled once (LM9a review). Paths grow in place: a copy taken out of the
+        // dictionary would copy the whole path on each rect. Tasks draw in a fixed
+        // order, so a file two tasks changed keeps one colour on top.
         if let marks, !marks.isEmpty {
             var paths: [String: (filled: Path, outlined: Path)] = [:]
             for mark in marks where mark.tile < grid.count {
@@ -905,11 +907,14 @@ struct WorkspaceCanvasView: View {
                 let side = max(4, width)
                 let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
                 guard rect.intersects(view) else { continue }
-                var pair = paths[mark.session] ?? (Path(), Path())
-                if mark.change == .deleted { pair.outlined.addRect(rect.insetBy(dx: 0.75, dy: 0.75)) } else { pair.filled.addRect(rect) }
-                paths[mark.session] = pair
+                if mark.change == .deleted {
+                    paths[mark.session, default: (Path(), Path())].outlined.addRect(rect.insetBy(dx: 0.75, dy: 0.75))
+                } else {
+                    paths[mark.session, default: (Path(), Path())].filled.addRect(rect)
+                }
             }
-            for (session, pair) in paths {
+            for session in paths.keys.sorted() {
+                guard let pair = paths[session] else { continue }
                 let color = store.agent(session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent
                 context.fill(pair.filled, with: .color(color.opacity(0.9)))
                 context.stroke(pair.outlined, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
