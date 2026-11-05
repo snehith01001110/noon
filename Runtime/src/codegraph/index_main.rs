@@ -24,7 +24,8 @@
 //! `base_done {project, generation, files, edges, status, rebuilt?,
 //! coordination}`, `delta_done {project, session, paths, relist, changed, …,
 //! coordination?}`, `dropped {project, session, coordination?}`, `retained
-//! {project, dropped, error?, coordination}`, `error {project?, generation?,
+//! {project, dropped, error, coordination?}` (`error` null unless a drop
+//! failed; no `coordination` for a project without a code graph), `error {project?, generation?,
 //! message}`, `forgotten {project}`, and `recycle {resident_bytes}` before it
 //! exits to give back memory (the runtime starts another and sends its work
 //! again). `coordination` is the live tasks' counts (CO1); against a new base

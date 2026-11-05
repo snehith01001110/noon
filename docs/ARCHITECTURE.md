@@ -516,10 +516,16 @@ environment.
 - Past 512 MiB of resident memory the child says `recycle` after a batch and
   exits.
   - RB1: memory is also checked after deltas ran, outside a build: their
-    answers have gone out, and the next child goes on from there.
+    answers have gone out, and the next child goes on from there. RB2: not
+    while a base is due, whose build checks between its batches, so a child
+    past its limit still gets through it.
 - RB1: after each new base, the runtime sends the child the project's tasks
-  it has (`retain`). The child drops every other overlay (orphans of drops
-  lost at a shutdown) and says so (`retained`).
+  it has (`retain`), leaving out those whose workspace a cleanup removed
+  (RB2). The child drops every other overlay (orphans of drops lost at a
+  shutdown) and says so (`retained`, with the drops made and an `error` if
+  one failed).
+- RB2: the build hands its store back, and the child keeps it for the
+  deltas that follow (no second open and `quick_check`).
 - RB1: `base_done` carries the coordination counts against the new base, so
   a project followed after its tasks changed has them too.
 - **Live deltas (LM4, `coordination/triggers.rs`).** The server's `LiveSet`
