@@ -150,10 +150,6 @@ func graphBridgeDecodesRustInventoryAndPaginatedMembership() async throws {
         ]), timeout: 25).decode(GraphFilesPage.self)
         #expect(saved.schemaVersion == 2)
         #expect(saved.files.count == 2)
-        // Restore for the independent legacy map compatibility check.
-        try Data("import './next.js'\n".utf8).write(to: repo.appendingPathComponent("src/client/app.js"))
-        let legacy = try await client.request("project.map", params: .object(["id": .string(id)]), timeout: 25).decode(ProjectMap.self)
-        #expect(legacy.fileCount == graph.fileCount)
         try await client.shutdown()
     } catch {
         try? await client.shutdown()

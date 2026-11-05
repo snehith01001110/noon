@@ -438,17 +438,6 @@ public struct IntegrationPreflight: Decodable, Sendable {
         case conflictsTruncated = "conflicts_truncated", observedAt = "observed_at"
     }
 }
-public struct ProjectMap: Decodable, Sendable {
-    public struct Area: Decodable, Identifiable, Sendable {
-        public let id: String; public let name: String; public let files: [String]
-    }
-    public let projectID: String; public let areas: [Area]; public let fileCount: Int; public let observedAt: Int64
-    public func areaID(forPath path: String) -> String? {
-        areas.filter { $0.id == "." ? !path.contains("/") : path.hasPrefix($0.id + "/") }
-            .max { $0.id.count < $1.id.count }?.id
-    }
-    enum CodingKeys: String, CodingKey { case areas; case projectID = "project_id", fileCount = "file_count", observedAt = "observed_at" }
-}
 public struct RuntimeSnapshot: Decodable, Sendable {
     public let projects: [ProjectRecord]; public let drafts: [DraftRecord]; public let sessions: [SessionRecord]
     /// Recent merge attempts without their output; absent before G13-B runtimes.

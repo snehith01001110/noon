@@ -45,7 +45,7 @@ class InspectionShutdownTests(unittest.TestCase):
         config=self.repo/'.git/config';saved=config.read_bytes();config.unlink();os.mkfifo(config)
         identities=['same-request','same-request'] if duplicate else ['blocked-map','blocked-workspace']
         try:
-            self.request(process,identities[0],'project.map',{'id':self.project})
+            self.request(process,identities[0],'project.graph',{'id':self.project})
             self.request(process,identities[1],'session.workspace.inspect',{'id':session['id']})
             deadline=time.monotonic()+3;children=[]
             while time.monotonic()<deadline:

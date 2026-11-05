@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import AtlasCore
 
-private let inspectionMethods = ["project.map", "project.graph", "project.graph.files", "project.graph.evidence",
+private let inspectionMethods = ["project.graph", "project.graph.files", "project.graph.evidence",
                                  "session.changes", "session.diff", "session.integration.preflight",
                                  "files.list", "files.read", "files.find", "project.architecture.files",
                                  "project.map.files", "project.map.edges", "project.map.live", "project.map.live_edges",
@@ -17,7 +17,7 @@ private func withInspectionFixture(_ body: (RuntimeClient) async throws -> Void)
     #!/usr/bin/env python3
     import json, os, sys
     held, count, released = [], 0, False
-    methods = {'project.map', 'project.graph', 'project.graph.files', 'project.graph.evidence',
+    methods = {'project.graph', 'project.graph.files', 'project.graph.evidence',
                'session.changes', 'session.diff', 'session.integration.preflight',
                'files.list', 'files.read', 'files.find', 'project.architecture.files',
                'project.map.files', 'project.map.edges', 'project.map.live', 'project.map.live_edges',

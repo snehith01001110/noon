@@ -1139,22 +1139,6 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.client.call('session.start',launch)['id'],session['id'])
         launch['id']=str(uuid.uuid4())
         self.assertIn('already has a task',self.client.call('session.start',launch,error=True))
-    def test_project_map_indexes_real_folders_and_refreshes_ignored_and_deleted_paths(self):
-        for name in ['src/client/app.js','src/server/api.py','packages/ui/index.ts','README.md']:
-            file = self.repo/name; file.parent.mkdir(parents=True,exist_ok=True); file.write_text('fixture\n')
-        (self.repo/'.gitignore').write_text('node_modules/\n')
-        (self.repo/'node_modules').mkdir(); (self.repo/'node_modules/noise').write_text('ignored')
-        result = self.client.call('project.map',{'id':self.project})
-        areas = {area['id']:area for area in result['areas']}
-        self.assertEqual(set(areas), {'.','src/client','src/server','packages/ui'})
-        self.assertEqual(areas['src/client']['files'], ['src/client/app.js'])
-        (self.repo/'README.md').unlink()
-        (self.repo/'src/client/new.js').write_text('new\n')
-        result = self.client.call('project.map',{'id':self.project})
-        paths = [path for area in result['areas'] for path in area['files']]
-        self.assertNotIn('README.md', paths)
-        self.assertIn('src/client/new.js', paths)
-        self.assertEqual(result['file_count'],len(paths))
     def test_resume_right_after_stop_ignores_the_ended_supervisor(self):
         """An ended supervisor can still be exiting when its task is resumed (it
         is reaped off the control loop; a blocked Git status sample holds it up

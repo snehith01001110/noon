@@ -29,14 +29,6 @@ import Testing
     #expect(value.draftID == nil)
     #expect(value.statusLabel == "Terminal open")
 }
-@Test func mapAttributesNestedFilesToTheMostSpecificArea() throws {
-    let json = #"{"project_id":"p","areas":[{"id":".","name":"Project","files":[]},{"id":"src","name":"Source","files":[]},{"id":"src/client","name":"Client","files":[]}],"file_count":0,"observed_at":0}"#
-    let map = try JSONDecoder().decode(ProjectMap.self, from: Data(json.utf8))
-    #expect(map.areaID(forPath: "src/client/app.js") == "src/client")
-    #expect(map.areaID(forPath: "src/root.js") == "src")
-    #expect(map.areaID(forPath: "README.md") == ".")
-    #expect(map.areaID(forPath: "src2/other.js") == nil)
-}
 @Test(.enabled(if: ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] != nil, "Set ATLAS_RUNTIME to run the real bridge test")) func bridgeUsesBundledProtocolAndPersistsData() async throws {
     guard let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] else { return }
     let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)

@@ -1,51 +1,11 @@
 //! Deterministic directory/package inventory; no inferred semantic dependencies.
 use crate::review::GitReader;
 use anyhow::{bail, Result};
-use serde::Serialize;
-use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     path::{Path, PathBuf},
 };
-
-#[derive(Serialize)]
-struct Area {
-    id: String,
-    name: String,
-    files: Vec<String>,
-}
-pub fn index(id: &str, root: &Path, common: &Path) -> Result<Value> {
-    let (_, paths) = inventory(root, common)?;
-    let count = paths.len();
-    let mut areas = BTreeMap::<String, Area>::new();
-    for raw in paths {
-        let path = String::from_utf8_lossy(&raw).into_owned();
-        let key = String::from_utf8_lossy(&area_key(&raw)).into_owned();
-        let area = areas.entry(key.clone()).or_insert_with(|| Area {
-            name: if key == "." {
-                "Project files".into()
-            } else {
-                key.clone()
-            },
-            id: key,
-            files: vec![],
-        });
-        area.files.push(path);
-    }
-    Ok(
-        json!({"project_id":id, "areas":areas.into_values().collect::<Vec<_>>(),
-        "file_count":count, "observed_at":crate::protocol::now()}),
-    )
-}
-
 /// Keep raw path bytes until a caller explicitly produces display text.
-pub fn inventory(root: &Path, common: &Path) -> Result<(GitReader, Vec<Vec<u8>>)> {
-    inventory_until(
-        root,
-        common,
-        std::time::Instant::now() + std::time::Duration::from_secs(15),
-    )
-}
 pub fn inventory_until(
     root: &Path,
     common: &Path,

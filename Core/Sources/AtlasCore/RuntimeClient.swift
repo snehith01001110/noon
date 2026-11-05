@@ -66,7 +66,7 @@ public final class RuntimeClient: @unchecked Sendable {
     // These read-only methods use the runtime's bounded inspection workers.
     // Keep reservations until the wire response, including after a local timeout.
     private static let inspectionMethods: Set<String> = [
-        "project.map", "project.graph", "project.graph.files", "project.graph.evidence",
+        "project.graph", "project.graph.files", "project.graph.evidence",
         "session.changes", "session.diff", "session.integration.preflight",
         "project.architecture.evidence", "files.list", "files.read", "project.repository.status",
         "files.find", "project.architecture.files", "files.highlight",

@@ -380,8 +380,10 @@ layout helper places them (results are cached in
 sit on the system that owns the file each agent last touched. Limits and
 coverage are in the [support matrix](MAP_SUPPORT_MATRIX.md).
 
-The older `project.graph`/`project.map` methods and their area configuration
-still exist for compatibility. The app reads them only on demand.
+The older `project.graph` methods and their area configuration still exist
+for compatibility; the app reads them only on demand (the legacy area
+inspector, a task's requested areas, the new-task sheet's area picker when
+systems aren't shown). The legacy `project.map` is gone (P1.14a).
 
 **The code graph (map platform plan, Phase 1; LM1–LM3a so far).** One SQLite
 database per project, `architecture-v1/<project>/codegraph.sqlite3`

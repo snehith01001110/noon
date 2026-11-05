@@ -34,7 +34,6 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(first['revision'], second['revision'])
         self.assertNotEqual(first['observed_at'], second['observed_at'])
         self.assertEqual(first['head_commit'], self.git('rev-parse', 'HEAD'))
-        self.assertEqual(first['file_count'], self.client.call('project.map', {'id': self.project})['file_count'])
         self.assertEqual(before_index, index.read_bytes())
         self.assertEqual(before_status, self.git('status', '--porcelain'))
         os.utime(file, ns=(1234567890000000000, 1234567890000000000))
