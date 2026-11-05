@@ -932,6 +932,126 @@ mod tests {
         assert_eq!(overlay(&store), [("b.txt".into(), "modified")]);
     }
 
+    fn shape(changes: &crate::codegraph::symbols::FileChanges) -> Vec<(String, u32, &'static str)> {
+        changes
+            .iter()
+            .map(|(s, c)| (s.name.clone(), s.line, c.as_str()))
+            .collect()
+    }
+
+    fn defs(source: &str) -> Vec<atlas_syntax::symbols::Symbol> {
+        atlas_syntax::symbols::definitions(
+            atlas_syntax::symbols::Language::Python,
+            source.as_bytes(),
+        )
+        .symbols
+    }
+
+    #[test]
+    fn definitions_are_matched_by_their_text_first_then_by_name() {
+        use crate::codegraph::symbols::diff;
+        // LM10b review: a class added above others with an `__init__` adds one.
+        let base = "class A:\n    def __init__(self):\n        self.a = 1\n\nclass B:\n    def __init__(self):\n        self.b = 1\n";
+        let added = format!("class Z:\n    def __init__(self):\n        self.z = 1\n\n{base}");
+        assert_eq!(
+            shape(&diff(defs(base), defs(&added))),
+            [
+                ("Z".to_owned(), 1, "added"),
+                ("__init__".to_owned(), 2, "added")
+            ]
+        );
+        // The first of two `f` removed: that one, not the second modified.
+        let two = "def f():\n    return 1\n\ndef f():\n    return 2\n";
+        let one = "def f():\n    return 2\n";
+        assert_eq!(
+            shape(&diff(defs(two), defs(one))),
+            [("f".to_owned(), 1, "removed")]
+        );
+        // A changed body is modified, by the task's line; a moved one unchanged.
+        let before = "def a():\n    return 1\n\ndef b():\n    return 1\n";
+        let after = "def b():\n    return 1\n\ndef a():\n    return 2\n";
+        assert_eq!(
+            shape(&diff(defs(before), defs(after))),
+            [("a".to_owned(), 4, "modified")]
+        );
+    }
+
+    #[test]
+    fn a_task_s_changed_definitions_are_what_differs_from_the_base_s() {
+        // LM10b: the base's symbols made by its pass, then a task's own.
+        let big = format!(
+            "def c():\n    pass\n#{}\n",
+            "x".repeat(atlas_syntax::symbols::MAX_BYTES)
+        );
+        let (_temp, repo, mut store) = based(&[
+            (
+                "a.py",
+                "def f():\n    return 1\n\ndef g():\n    pass\n\ndef h():\n    pass\n",
+            ),
+            ("c.py", "def c():\n    pass\n"),
+            ("gone.py", "def x():\n    pass\n\ndef y():\n    pass\n"),
+        ]);
+        let root = fs::File::open(&repo).unwrap();
+        let mut parents = crate::architecture::inventory::Parents::new(&root);
+        let rows = store.file_rows().unwrap();
+        let mut go = |_: &mut Store| crate::codegraph::base::Step::Continue;
+        crate::codegraph::symbols::index(&mut store, &mut parents, &rows, &mut go).unwrap();
+        // F modified, G removed, K added, H as it was; a new file; a file the
+        // task made too large (limited, not "all removed"); one deleted outright.
+        fs::write(
+            repo.join("a.py"),
+            "def f():\n    return 2\n\ndef h():\n    pass\n\ndef k():\n    pass\n",
+        )
+        .unwrap();
+        fs::write(repo.join("b.py"), "class B:\n    pass\n").unwrap();
+        fs::write(repo.join("c.py"), &big).unwrap();
+        fs::remove_file(repo.join("gone.py")).unwrap();
+        apply(
+            &mut store,
+            &delta(&repo, &["a.py", "b.py", "c.py", "gone.py"], false),
+            1,
+        )
+        .unwrap();
+        let changes = crate::codegraph::symbols::changes(&store, "s", 100).unwrap();
+        type Shape = Vec<(String, u32, &'static str)>;
+        let files: Vec<(String, Shape)> = changes
+            .files
+            .iter()
+            .map(|(path, list)| (String::from_utf8_lossy(path).into_owned(), shape(list)))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                (
+                    "a.py".to_owned(),
+                    vec![
+                        ("f".to_owned(), 1, "modified"),
+                        ("k".to_owned(), 7, "added"),
+                        ("g".to_owned(), 4, "removed")
+                    ]
+                ),
+                ("b.py".to_owned(), vec![("B".to_owned(), 1, "added")]),
+                (
+                    "gone.py".to_owned(),
+                    vec![
+                        ("x".to_owned(), 1, "removed"),
+                        ("y".to_owned(), 4, "removed")
+                    ]
+                ),
+            ]
+        );
+        assert_eq!(
+            changes.limited,
+            [(b"c.py".to_vec(), "too_large".to_owned())]
+        );
+        assert!(changes.pending.is_empty(), "{:?}", changes.pending);
+        assert!(!changes.truncated);
+        // The cap stops the collection.
+        let capped = crate::codegraph::symbols::changes(&store, "s", 2).unwrap();
+        assert!(capped.truncated);
+        assert_eq!(capped.files.iter().map(|f| f.1.len()).sum::<usize>(), 2);
+    }
+
     #[test]
     fn a_listing_that_fails_still_applies_the_named_paths() {
         let (temp, _repo, mut store) = based(&[("a.js", "a\n")]);

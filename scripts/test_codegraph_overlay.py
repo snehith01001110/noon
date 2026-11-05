@@ -245,6 +245,17 @@ class CodegraphOverlayTests(unittest.TestCase):
         self.assertEqual(base_names(), [('Tool', 'class'), ('run', 'function'), ('helper', 'function')])
         other = self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/app.js', 'session': a['id']})
         self.assertNotIn('session_symbols', other)
+        # LM10b: what the task changed in them: Tool and run gone, added new,
+        # helper as it was.
+        self.assertIn('session_symbols_v1', self.client.call('hello')['capabilities'])
+        def changes():
+            return self.client.call('session.symbol_changes', {'id': a['id']})
+        def by_path():
+            return {f['path']: [(c[0], c[4]) for c in f['changes']] for f in changes()['files']}
+        self.until(lambda: by_path().get('src/tools.py'), 'the changed definitions', 20)
+        self.assertEqual(sorted(by_path()['src/tools.py']), [('Tool', 'removed'), ('added', 'added'), ('run', 'removed')])
+        reply = changes()
+        self.assertEqual((reply['status'], reply['pending'], reply['limited'], reply['truncated']), ('complete', [], [], False))
 
 if __name__ == '__main__':
     unittest.main()

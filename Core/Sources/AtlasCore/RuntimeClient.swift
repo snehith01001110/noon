@@ -78,8 +78,8 @@ public final class RuntimeClient: @unchecked Sendable {
         "project.coordination.read",
         // ND4: and a task's footprint by system.
         "session.footprint",
-        // LM10: and a file's definitions.
-        "project.map.symbols",
+        // LM10: and a file's definitions, and a task's changed ones.
+        "project.map.symbols", "session.symbol_changes",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
     // In-memory architecture reads (SM05): the same local-only timeout and duplicate

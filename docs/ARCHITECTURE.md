@@ -711,6 +711,12 @@ environment.
       that can't be read stays `pending`, tried again at the next delta.
     - `project.map.symbols` reads them. Schema 5 adds the tables to a
       schema 4 code graph as it is.
+    - LM10b: `session.symbol_changes`, a task's added, modified and removed
+      definitions against the base. They are matched by name, kind and text
+      first, so moved definitions are unchanged and an added duplicate
+      (`__init__`) is one addition, then by name and kind in order. A file
+      the base holds is compared with the base's symbols whatever its row
+      says; a file pending or limited on either side isn't compared.
   - **A task's footprint (ND4, `session.footprint`).** Its changed files
     by the system owning them, the most changed first: a file the base
     holds takes its owner, an added one the system owning most of the

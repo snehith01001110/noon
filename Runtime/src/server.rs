@@ -236,7 +236,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","architecture_cancel_v1","architecture_runs_v1","tools_check_v1","session_resume_v1","files_v1","files_find_v1","architecture_files_v1","whole_map_v1","whole_map_live_v1","whole_map_live_edges_v1","coordination_v1","coordination_forecast_v1","session_footprint_v1","map_symbols_v1","workspace_commit_v1","frames_v2","files_write_v1","files_highlight_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","architecture_cancel_v1","architecture_runs_v1","tools_check_v1","session_resume_v1","files_v1","files_find_v1","architecture_files_v1","whole_map_v1","whole_map_live_v1","whole_map_live_edges_v1","coordination_v1","coordination_forecast_v1","session_footprint_v1","map_symbols_v1","session_symbols_v1","workspace_commit_v1","frames_v2","files_write_v1","files_highlight_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -2345,6 +2345,25 @@ impl Server {
                 Ok(reply)
             });
         }
+        if request.method == "session.symbol_changes" {
+            // LM10b: a task's changed definitions against the base (an
+            // unknown task is an error).
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct SymbolChanges {
+                id: String,
+            }
+            let p: SymbolChanges = serde_json::from_value(request.params.clone())?;
+            let session = self.db.session(&p.id)?;
+            let dir = crate::architecture::jobs::project_directory(
+                self.architecture.data(),
+                &session.project_id,
+            );
+            let id = request.id.clone();
+            return self.queue_inspection(id, move || {
+                crate::codegraph::query::symbol_changes(&dir, &p.id)
+            });
+        }
         if request.method == "project.map.symbols" {
             // LM10: a file's definitions, the base's and a task's own.
             #[derive(Deserialize)]
@@ -3485,6 +3504,7 @@ pub fn run() -> Result<()> {
                         | "project.coordination.read"
                         | "session.footprint"
                         | "project.map.symbols"
+                        | "session.symbol_changes"
                         | "project.map.edges"
                         | "project.repository.status"
                 ) {

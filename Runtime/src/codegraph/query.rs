@@ -1049,3 +1049,76 @@ pub fn symbols(
     snapshot.finish()?;
     Ok(reply)
 }
+
+/// LM10b: changed definitions a reply lists at most, across its files, and
+/// paths it lists as pending or limited at most.
+pub const SYMBOL_CHANGES: usize = 20_000;
+pub const SYMBOL_PATHS: usize = 1_000;
+/// The reply's JSON at most (the client's frames are 8 MiB).
+const SYMBOL_BYTES: usize = 4 << 20;
+
+/// LM10b: what a task changed in its files' definitions against the base:
+/// `{status, session, files: [{path, changes: [[name, kind, line, end_line,
+/// change]]}], pending, limited: [[path, limit]], truncated}`. `change` is
+/// `added`, `modified` (the task's lines) or `removed` (the base's lines,
+/// after the others in each file); files in path order.
+pub fn symbol_changes(project_dir: &Path, session: &str) -> Result<Value> {
+    let none = || {
+        Ok(
+            json!({"status": "none", "session": session, "files": [], "pending": [],
+                  "limited": [], "truncated": false}),
+        )
+    };
+    let Some(store) = open(project_dir)? else {
+        return none();
+    };
+    if !store.has_symbols()? {
+        return Ok(
+            json!({"status": "pending", "session": session, "files": [], "pending": [],
+                         "limited": [], "truncated": false}),
+        );
+    }
+    let snapshot = store.conn.unchecked_transaction()?;
+    let changes = super::symbols::changes(&store, session, SYMBOL_CHANGES)?;
+    snapshot.finish()?;
+    let mut truncated = changes.truncated
+        || changes.pending.len() > SYMBOL_PATHS
+        || changes.limited.len() > SYMBOL_PATHS;
+    let pending: Vec<Value> = changes
+        .pending
+        .iter()
+        .take(SYMBOL_PATHS)
+        .map(|p| json!(String::from_utf8_lossy(p)))
+        .collect();
+    let limited: Vec<Value> = changes
+        .limited
+        .iter()
+        .take(SYMBOL_PATHS)
+        .map(|(p, limit)| json!([String::from_utf8_lossy(p), limit]))
+        .collect();
+    let mut bytes = serde_json::to_vec(&pending)?.len() + serde_json::to_vec(&limited)?.len() + 256;
+    let mut files = Vec::new();
+    for (path, changed) in changes.files {
+        let entry = json!({
+            "path": String::from_utf8_lossy(&path),
+            "changes": changed.into_iter()
+                .map(|(s, change)| json!([s.name, s.kind, s.line, s.end_line, change.as_str()]))
+                .collect::<Vec<_>>(),
+        });
+        let size = serde_json::to_vec(&entry)?.len() + 1;
+        if bytes + size > SYMBOL_BYTES {
+            truncated = true;
+            break;
+        }
+        bytes += size;
+        files.push(entry);
+    }
+    Ok(json!({
+        "status": "complete",
+        "session": session,
+        "files": files,
+        "pending": pending,
+        "limited": limited,
+        "truncated": truncated,
+    }))
+}

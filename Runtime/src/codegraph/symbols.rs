@@ -143,3 +143,168 @@ pub(super) fn open_root(root: &Path) -> Result<std::fs::File> {
         .open(root)
         .context("the repository root is unavailable")
 }
+
+/// LM10b: how a definition changed in a task's file against the base.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Change {
+    Added,
+    Modified,
+    Removed,
+}
+
+impl Change {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Change::Added => "added",
+            Change::Modified => "modified",
+            Change::Removed => "removed",
+        }
+    }
+}
+
+/// A file's changed definitions.
+pub type FileChanges = Vec<(atlas_syntax::symbols::Symbol, Change)>;
+
+/// LM10b: a task's changed definitions, by file in path order.
+#[derive(Debug, Default)]
+pub struct Changes {
+    pub files: Vec<(Vec<u8>, FileChanges)>,
+    /// Changed files whose symbols, the task's or the base's, aren't made for
+    /// their content yet (never counted as all added or removed).
+    pub pending: Vec<Vec<u8>>,
+    /// Changed files whose symbols, on either side, a limit cut (over 1 MiB,
+    /// past the time, past 5,000, failed): not compared.
+    pub limited: Vec<(Vec<u8>, String)>,
+    /// Stopped at the cap on changes.
+    pub truncated: bool,
+}
+
+/// One file's changes from `base` to `mine`. Definitions are matched in two
+/// passes (LM10b review): the same name, kind and text first (unchanged,
+/// wherever they moved), then what is left by name and kind in order
+/// (modified); the rest were added or removed. So a class added above
+/// others with an `__init__` adds one `__init__`.
+pub fn diff(
+    base: Vec<atlas_syntax::symbols::Symbol>,
+    mine: Vec<atlas_syntax::symbols::Symbol>,
+) -> FileChanges {
+    use std::collections::{HashMap, VecDeque};
+    type Exact = (String, String, String);
+    let key = |s: &atlas_syntax::symbols::Symbol| -> Exact {
+        (s.name.clone(), s.kind.clone(), s.digest.clone())
+    };
+    let mut available: HashMap<Exact, usize> = HashMap::new();
+    for symbol in &base {
+        *available.entry(key(symbol)).or_default() += 1;
+    }
+    // First pass: the same name, kind and text, unchanged.
+    let mut matched: HashMap<Exact, usize> = HashMap::new();
+    let mut unmatched_mine = Vec::new();
+    for symbol in mine {
+        match available.get_mut(&key(&symbol)) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                *matched.entry(key(&symbol)).or_default() += 1;
+            }
+            _ => unmatched_mine.push(symbol),
+        }
+    }
+    // The base's not matched, in line order, by name and kind.
+    let mut left: HashMap<(String, String), VecDeque<atlas_syntax::symbols::Symbol>> =
+        HashMap::new();
+    for symbol in base {
+        if let Some(n) = matched.get_mut(&key(&symbol)).filter(|n| **n > 0) {
+            *n -= 1;
+            continue;
+        }
+        left.entry((symbol.name.clone(), symbol.kind.clone()))
+            .or_default()
+            .push_back(symbol);
+    }
+    let mut changed: FileChanges = Vec::new();
+    for symbol in unmatched_mine {
+        let key = (symbol.name.clone(), symbol.kind.clone());
+        match left.get_mut(&key).and_then(VecDeque::pop_front) {
+            Some(_) => changed.push((symbol, Change::Modified)),
+            None => changed.push((symbol, Change::Added)),
+        }
+    }
+    let mut removed: Vec<atlas_syntax::symbols::Symbol> = left.into_values().flatten().collect();
+    removed.sort_by(|a, b| (a.line, &a.name, &a.kind).cmp(&(b.line, &b.name, &b.kind)));
+    // The task's (added, modified) by its lines, then the removed by the base's.
+    changed.sort_by(|(a, _), (b, _)| (a.line, &a.name, &a.kind).cmp(&(b.line, &b.name, &b.kind)));
+    changed.extend(removed.into_iter().map(|symbol| (symbol, Change::Removed)));
+    changed
+}
+
+/// Whether a limit leaves a file's symbols incomparable: not a link's (a
+/// link has none).
+fn incomparable(source: &SymbolSource) -> Option<&str> {
+    source
+        .limited
+        .as_deref()
+        .filter(|limit| *limit != Limit::NotAFile.as_str())
+}
+
+/// LM10b: what `session` changed in its files' definitions against the base,
+/// at most `max` changes (then `truncated`). A file the base holds is
+/// compared with the base's symbols, whatever its row says (a stale `added`
+/// row the new base holds); one it doesn't hold has none there.
+pub fn changes(store: &Store, session: &str, max: usize) -> Result<Changes> {
+    let mut out = Changes::default();
+    let mut count = 0;
+    for (path, _) in store.overlay_files(session, usize::MAX >> 1)? {
+        if Language::of(&path).is_none() {
+            continue;
+        }
+        let Some((_, digest)) = store.overlay_row(session, &path)? else {
+            continue;
+        };
+        let mine = store.overlay_symbol_source(session, &path)?;
+        if !made_from(mine.as_ref(), &wanted(digest.as_deref())) {
+            out.pending.push(path);
+            continue;
+        }
+        let base = match store.base_file(&path)? {
+            None => None,
+            Some((_, base_digest)) => {
+                let source = store.symbol_source(&path)?;
+                if !made_from(source.as_ref(), &wanted(Some(&base_digest))) {
+                    out.pending.push(path);
+                    continue;
+                }
+                source
+            }
+        };
+        let limit = mine
+            .as_ref()
+            .and_then(incomparable)
+            .or_else(|| base.as_ref().and_then(incomparable));
+        if let Some(limit) = limit {
+            out.limited.push((path, limit.to_owned()));
+            continue;
+        }
+        let before = if base.is_some() {
+            store.symbols_of(&path)?
+        } else {
+            Vec::new()
+        };
+        let after = store.overlay_symbols_of(session, &path)?;
+        let mut changed = diff(before, after);
+        if changed.is_empty() {
+            continue;
+        }
+        if count + changed.len() > max {
+            changed.truncate(max - count);
+            out.truncated = true;
+        }
+        count += changed.len();
+        if !changed.is_empty() {
+            out.files.push((path, changed));
+        }
+        if out.truncated {
+            break;
+        }
+    }
+    Ok(out)
+}
