@@ -89,6 +89,13 @@ class WholeMapProtocolTests(unittest.TestCase):
         self.assertIn([index['web/src/a.ts'], index['web/src/b.ts'], 1, 'exact'], within['edges'])
         between = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'], 'from': web_owner, 'to': api_owner})
         self.assertEqual(between['edges'], [[index['web/src/a.ts'], index['api/c.ts'], 1, 'exact']])
+        # LM8d: lists of owners on each side give every edge among them.
+        among = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'],
+                                                       'from': [web_owner, api_owner], 'to': [api_owner, web_owner]})
+        self.assertEqual(sorted(map(tuple, among['edges'])), sorted(map(tuple, within['edges'] + between['edges'])))
+        refused = self.client.call('project.map.edges', {'id': self.project, 'revision': page['revision'], 'from': [],
+                                                         'to': [web_owner]}, error='full')
+        self.assertEqual(refused['code'], 'invalid_value', refused)
         # A map with nothing changed keeps the revision, so the indexes stay good.
         revision = page['revision']
         self.mapped()

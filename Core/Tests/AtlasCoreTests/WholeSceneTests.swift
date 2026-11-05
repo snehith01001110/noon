@@ -223,7 +223,21 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
             #expect(frame.files == frame.files.sorted(), "a frame's files keep the set's order")
             let first = Int(frame.files[0])
             #expect(tiles.tile(ofFile: first)! == (frame.nodeID, 0))
+            // LM8d: every file's tile, by the owner runs, is where the frame holds it.
+            for (tile, file) in frame.files.enumerated() {
+                let found = tiles.tile(ofFile: Int(file))
+                #expect(found?.frame == frame.nodeID && found?.tile == tile)
+            }
+            let owners = try #require(tiles.owners[frame.nodeID])
+            #expect(owners.reduce(0) { $0 + (counts[$1] ?? 0) } == frame.files.count, "a frame's owners hold its files")
         }
+        // Files nobody places have no tile.
+        if tiles.unplaced > 0 {
+            let placedFiles = Set(tiles.frames.values.flatMap(\.files).map(Int.init))
+            let stray = try #require((0..<at).first { !placedFiles.contains($0) })
+            #expect(tiles.tile(ofFile: stray) == nil)
+        }
+        #expect(tiles.tile(ofFile: at) == nil && tiles.tile(ofFile: -1) == nil)
         #expect(set.index(ofPath: "src/f0") == 0 && set.index(ofPath: "src/nope") == nil && set.index(ofPath: "f0") == nil)
     }
 }

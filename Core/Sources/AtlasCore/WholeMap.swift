@@ -104,6 +104,19 @@ public struct WholeMapFilesRequest: Hashable, Sendable {
     }
 }
 
+/// LM8d: the file-to-file edges among the owners of the whole map's frames in
+/// view, at one revision of the set the tiles index.
+public struct WholeMapEdgesRequest: Hashable, Sendable {
+    public let projectID: String
+    public let revision: Int
+    /// Sorted, at most 64 (`project.map.edges`' bound on each side).
+    public let owners: [String]
+    public let attempt: Int
+    public init(projectID: String, revision: Int, owners: [String], attempt: Int) {
+        self.projectID = projectID; self.revision = revision; self.owners = owners; self.attempt = attempt
+    }
+}
+
 /// LM8a: a project's code graph files read page by page into one set, in the
 /// pages' order (owner, folder, name): a file's position is its index. Each
 /// page's tables are merged into one, and a run split across pages is one run.

@@ -37,6 +37,18 @@ struct WholeMapFilesListing: Equatable {
     var failures = 0
 }
 
+/// LM8d: a project's file-to-file edges among its whole map's frames in view:
+/// what was asked, and the edges answering the last request.
+struct WholeMapEdgeListing: Equatable {
+    var requested: WholeMapEdgesRequest?
+    var edges: WholeMapEdges?
+    /// The request `edges` answer.
+    var shownFor: WholeMapEdgesRequest?
+    var attempt = 0
+    /// The last request failed: the next want asks again.
+    var failed = false
+}
+
 /// One outline row: an entity (with its children and connections), or a connection.
 struct ArchitectureOutlineRow: Identifiable, Hashable, Sendable {
     let id: String
@@ -108,6 +120,9 @@ final class ArchitectureMapController: ObservableObject {
     /// layout was sized by, which a newer read doesn't replace until relaid out).
     @Published private(set) var tiles: [String: WholeMapTiles] = [:]
     private(set) var tileFiles: [String: WholeMapFileSet] = [:]
+    /// LM8d: each whole map's edges among the frames in view, and the hook that sends a request.
+    @Published private(set) var wholeEdges: [String: WholeMapEdgeListing] = [:]
+    var onWholeEdgesWant: (() -> Void)?
     var onWholeFilesWant: (() -> Void)?
     /// LM8a review: how long after the n-th failed read in a row it is made again
     /// (2, 6, 18, 54 s, then each minute); the tests shorten it.
@@ -188,7 +203,7 @@ final class ArchitectureMapController: ObservableObject {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
-            fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil
+            fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; wholeEdges[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
@@ -337,6 +352,10 @@ final class ArchitectureMapController: ObservableObject {
                 self.connectionCounts[projectID] = counts
                 if self.tiles[projectID] != tiles { self.tiles[projectID] = tiles; self.tilesSerial &+= 1 }
                 if tiles != nil { self.tileFiles[projectID] = fileSet } else { self.tileFiles[projectID] = nil }
+                // Edges are file indexes of one revision: another set (or none) drops them.
+                if let listing = self.wholeEdges[projectID], tiles == nil || listing.shownFor.map({ $0.revision != fileSet?.revision }) == true {
+                    self.wholeEdges[projectID] = nil
+                }
                 self.updateFolderFiles(projectID)
             case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
             }
@@ -647,6 +666,61 @@ final class ArchitectureMapController: ObservableObject {
         let owner = set.runs.last { $0.first <= hit.file }?.owner
             ?? laidOut[hit.projectID]?.scene.frames.first { $0.nodeID == hit.frame }?.entityID ?? ""
         return .file(projectID: hit.projectID, entityID: owner, path: Array(set.path(of: hit.file).utf8))
+    }
+
+    // MARK: The whole map's edges (LM8d)
+
+    /// The requests for the frames in view, for the coordinator to send.
+    var wholeEdgeRequests: [WholeMapEdgesRequest] { wholeEdges.keys.sorted().compactMap { wholeEdges[$0]?.requested } }
+
+    /// The canvas's frames in view whose tiles are big enough to show edges, most
+    /// visible first: the edges among their owners' files are asked for once (each
+    /// side of `project.map.edges` takes 64 owners; frames past that wait). No
+    /// frames, no edges.
+    func wantEdges(projectID: String, frames: [String]) {
+        var listing = wholeEdges[projectID] ?? WholeMapEdgeListing()
+        let asked = listing.requested
+        defer {
+            if wholeEdges[projectID] != listing { wholeEdges[projectID] = listing }
+            if let wanted = listing.requested, wanted != asked { onWholeEdgesWant?() }
+        }
+        guard let tiles = tiles[projectID], let set = tileFiles[projectID] else { listing = WholeMapEdgeListing(); return }
+        var owners = Set<String>()
+        for frame in frames {
+            let more = Set(tiles.owners[frame] ?? []).subtracting(owners)
+            guard owners.count + more.count <= 64 else { continue }
+            owners.formUnion(more)
+        }
+        let wanted = owners.sorted()
+        guard !wanted.isEmpty else {
+            listing.requested = nil; listing.edges = nil; listing.shownFor = nil
+            return
+        }
+        if let shown = listing.shownFor, shown.owners == wanted, shown.revision == set.revision, !listing.failed { listing.requested = nil; return }
+        if let asking = listing.requested, asking.owners == wanted, asking.revision == set.revision { return }
+        listing.attempt += 1
+        listing.failed = false
+        listing.requested = WholeMapEdgesRequest(projectID: projectID, revision: set.revision, owners: wanted, attempt: listing.attempt)
+    }
+
+    /// A reply: kept when it answers the request in flight, at the tiles' revision.
+    func applyWholeEdges(_ edges: WholeMapEdges, for request: WholeMapEdgesRequest) {
+        guard var listing = wholeEdges[request.projectID], listing.requested == request else { return }
+        listing.requested = nil
+        if edges.revision == request.revision, edges.revision == tileFiles[request.projectID]?.revision {
+            listing.edges = edges
+            listing.shownFor = request
+        }
+        wholeEdges[request.projectID] = listing
+    }
+
+    /// A failure: no edges for now; the next want (the camera resting) asks again.
+    /// A moved base (`invalid_cursor`) waits for its files to be read again.
+    func failWholeEdges(code: String?, for request: WholeMapEdgesRequest) {
+        guard var listing = wholeEdges[request.projectID], listing.requested == request else { return }
+        listing.requested = nil
+        listing.failed = code != "invalid_cursor"
+        wholeEdges[request.projectID] = listing
     }
 
     /// LM8c: what a tile's hover label says: its name, its folder, and its

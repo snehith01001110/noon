@@ -443,6 +443,18 @@ same content dumps the same whatever the order of writes.
     - Every frame of every project offers the names that start on screen.
       After all are drawn, the 120 nearest the middle of the view are laid
       out (about 36 µs each, measured, clipped to one line).
+  - LM8d:
+    - 250 ms after the camera rests, each whole map asks for the import
+      edges among the owners of its frames in view whose tiles are at least
+      10 pt: up to four, the most visible first, with at most 64 owners
+      (`project.map.edges` with owner lists, one request).
+    - Each edge is a line between its files' tiles while both are at least
+      6 pt. Likely edges are dashed. The hovered tile's edges are brighter,
+      or the selected file's.
+    - A file's tile is a binary search of the owner runs
+      (`WholeMapTiles.tile(ofFile:)`).
+    - Edges are context, not clickable. A new file set drops them, and no
+      frames in view drops them.
 
 The **indexer child** (`atlas-runtime index --data-dir D`, LM2) writes it:
 one per runtime, started on the first base the runtime wants, at background

@@ -133,19 +133,31 @@ public struct WholeMapTiles: Equatable, Sendable {
     public let frames: [String: Frame]
     /// Files no drawn frame holds (owners the scene doesn't place, or none).
     public let unplaced: Int
+    /// LM8d: the owners whose files each frame holds, in the set's order.
+    public let owners: [String: [String]]
+    /// LM8d: each owner run of the set and where its files sit (frame and first
+    /// tile), in file order, so a file's tile is a binary search away.
+    private let placements: [Placement]
+    private struct Placement: Equatable, Sendable { let first: Int; let count: Int; let frame: String; let offset: Int }
 
     public init(scene: ArchitectureScene, geometry: SceneGeometry, files set: WholeMapFileSet) {
         revision = set.revision
         var byFrame: [String: [Int32]] = [:]
         var unplaced = 0
+        var owners: [String: [String]] = [:]
+        var placements: [Placement] = []
+        let rects = Dictionary(geometry.nodes.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
         for run in set.runs {
-            guard let owner = run.owner, let frame = scene.frameByOwner[owner] else { unplaced += run.count; continue }
+            guard let owner = run.owner, let frame = scene.frameByOwner[owner], rects[frame] != nil else { unplaced += run.count; continue }
+            placements.append(Placement(first: run.first, count: run.count, frame: frame, offset: byFrame[frame]?.count ?? 0))
+            if owners[frame]?.last != owner { owners[frame, default: []].append(owner) }
             byFrame[frame, default: []].append(contentsOf: (run.first..<(run.first + run.count)).map { Int32($0) })
         }
-        let rects = Dictionary(geometry.nodes.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
+        self.owners = owners
+        self.placements = placements
         var frames: [String: Frame] = [:]
         for (node, files) in byFrame {
-            guard let rect = rects[node] else { unplaced += files.count; continue }
+            guard let rect = rects[node] else { continue }
             var runs: [FolderRun] = []
             for (tile, file) in files.enumerated() {
                 let folder = set.files[Int(file)].folder
@@ -161,19 +173,17 @@ public struct WholeMapTiles: Equatable, Sendable {
         self.unplaced = unplaced
     }
 
-    /// The frame and tile of a file of the set, if a frame holds it.
+    /// The frame and tile of a file of the set, if a frame holds it: a binary
+    /// search of the owner runs (LM8d: edges ask it for every end, every redraw).
     public func tile(ofFile index: Int) -> (frame: String, tile: Int)? {
-        let wanted = Int32(index)
-        for (node, frame) in frames {
-            // Each frame's files are in the set's order: a binary search finds it.
-            var low = 0, high = frame.files.count
-            while low < high {
-                let mid = (low + high) / 2
-                if frame.files[mid] < wanted { low = mid + 1 } else { high = mid }
-            }
-            if low < frame.files.count, frame.files[low] == wanted { return (node, low) }
+        var low = 0, high = placements.count
+        while low < high {
+            let mid = (low + high) / 2
+            if placements[mid].first + placements[mid].count <= index { low = mid + 1 } else { high = mid }
         }
-        return nil
+        guard low < placements.count, placements[low].first <= index else { return nil }
+        let placement = placements[low]
+        return (placement.frame, placement.offset + index - placement.first)
     }
 }
 

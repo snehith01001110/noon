@@ -63,6 +63,8 @@ struct WorkspaceCanvasView: View {
     }
     @State private var hoveredTile: TileHover?
     @State private var tileLabelTask: Task<Void, Never>?
+    /// LM8d: the pending ask for the edges among the frames in view (once the camera rests).
+    @State private var edgeWant: Task<Void, Never>?
     @Binding var collapsed: Set<String>
     /// Behind a file's tab (WB1): still mounted, so its agent feed keeps the Tasks list
     /// live, but it draws nothing, takes no pointer or keyboard input and holds no
@@ -535,6 +537,8 @@ struct WorkspaceCanvasView: View {
                 }
                 // LM8c: a tile's file, at the pointer.
                 if !hidden, camera == nil, let tile = hoveredTile, tile.viewport == viewport, tile.serial == map.tilesSerial,
+                   // The same file still under its point (a block above can move this one).
+                   map.tileHit(viewport.worldPoint(from: tile.point), in: blocks, scale: viewport.scale)?.file == tile.file,
                    let details = map.tileDetails(projectID: tile.projectID, file: tile.file) {
                     MapTileHoverLabel(name: details.name, folder: details.folder, detail: details.detail)
                         .modifier(MapHoverPlacement(anchor: CGRect(x: tile.point.x - 4, y: tile.point.y - 14, width: 8, height: 28),
@@ -667,6 +671,10 @@ struct WorkspaceCanvasView: View {
             }
             .onChange(of: map.frameStep) { _, step in frameStepped(step) }
             .onChange(of: frameSignature) { old, new in framesMoved(from: old, to: new) }
+            // LM8d: the edges among the frames in view, asked for once the camera rests.
+            .onChange(of: layoutViewport) { _, _ in wantEdgesSoon() }
+            .onChange(of: size) { _, _ in wantEdgesSoon() }
+            .onChange(of: map.tiles) { _, _ in wantEdgesSoon() }
             .onChange(of: sceneSignature) { _, _ in
                 if let handoff, completeHandoff(handoff) { return }
                 if fitPending { autoFitScopes.insert(scope) }
@@ -777,6 +785,11 @@ struct WorkspaceCanvasView: View {
                           files: map.tileFiles[block.projectID], labels: &labels, context: &context)
             }
         }
+        // LM8d: file-to-file edges among the frames in view, over the tiles.
+        if let tiles = map.tiles[block.projectID], let found = map.wholeEdges[block.projectID]?.edges {
+            drawFileEdges(found, tiles: tiles, block: block, viewport: viewport,
+                          highlighted: highlightedTile(block.projectID, selected: selectedTile), context: &context)
+        }
         let edges = Dictionary(laidOut.scene.edges.map { ($0.edgeID, $0) }, uniquingKeysWith: { a, _ in a })
         for route in laidOut.geometry.edges {
             guard let edge = edges[route.id] else { continue }
@@ -886,6 +899,69 @@ struct WorkspaceCanvasView: View {
             context.stroke(Path(CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)),
                            with: .color(AtlasTheme.accent), lineWidth: 2)
         }
+    }
+
+    /// LM8d: tiles at least this big on screen show the edges among their frames.
+    static let edgeTile = 10.0
+
+    /// Asks, a moment after the camera last moved, for the edges among each whole
+    /// map's frames in view whose tiles are big enough (most visible first, at most
+    /// four); a map with none drops its edges.
+    private func wantEdgesSoon() {
+        edgeWant?.cancel()
+        edgeWant = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            guard activeCamera == nil else { return }
+            let viewport = layoutViewport
+            for block in blocks {
+                guard let tiles = map.tiles[block.projectID] else { continue }
+                let topLeft = viewport.worldPoint(from: GraphPoint(x: 0, y: 0))
+                let bottomRight = viewport.worldPoint(from: GraphPoint(x: size.width, y: size.height))
+                let visible = SceneRect(x: topLeft.x - block.sceneOrigin.x, y: topLeft.y - block.sceneOrigin.y,
+                                        width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
+                var shown: [(area: Double, node: String)] = []
+                for frame in tiles.frames.values where frame.grid.side * viewport.scale >= Self.edgeTile {
+                    let c = frame.grid.content
+                    let w = min(c.maxX, visible.maxX) - max(c.x, visible.x), h = min(c.maxY, visible.maxY) - max(c.y, visible.y)
+                    if w > 0, h > 0 { shown.append((w * h, frame.nodeID)) }
+                }
+                shown.sort { $0.area != $1.area ? $0.area > $1.area : $0.node < $1.node }
+                map.wantEdges(projectID: block.projectID, frames: shown.prefix(4).map(\.node))
+            }
+        }
+    }
+
+    /// The tile whose edges stand out: the hovered one, else the selected file's.
+    private func highlightedTile(_ project: String, selected: (frame: String, tile: Int)?) -> (frame: String, tile: Int)? {
+        // The hover as its label shows it: under the camera and tiles it was found under.
+        if let hovered = hoveredTile, hovered.projectID == project, hovered.viewport == viewport, hovered.serial == map.tilesSerial,
+           let tile = map.tiles[project]?.tile(ofFile: hovered.file) { return tile }
+        return selected
+    }
+
+    /// LM8d: each edge a line between its files' tiles while both are big enough on
+    /// screen; likely ones dashed; those of the highlighted tile brighter. At most
+    /// 2,000 (the request's limit), so one path of each kind.
+    private func drawFileEdges(_ found: WholeMapEdges, tiles: WholeMapTiles, block: ArchitectureMapBlock, viewport: WorkspaceViewport,
+                               highlighted: (frame: String, tile: Int)?, context: inout GraphicsContext) {
+        var exact = Path(), likely = Path(), bright = Path()
+        func center(_ place: (frame: String, tile: Int)) -> CGPoint? {
+            guard let frame = tiles.frames[place.frame], frame.grid.side * viewport.scale >= 6 else { return nil }
+            let cell = frame.grid.cell(place.tile)
+            let point = viewport.viewPoint(from: block.world(GraphPoint(x: cell.x + cell.width * 0.44, y: cell.y + cell.height * 0.44)))
+            return CGPoint(x: point.x, y: point.y)
+        }
+        for edge in found.edges {
+            guard let from = tiles.tile(ofFile: edge.source), let to = tiles.tile(ofFile: edge.target),
+                  let a = center(from), let b = center(to) else { continue }
+            let lit = highlighted.map { ($0.frame == from.frame && $0.tile == from.tile) || ($0.frame == to.frame && $0.tile == to.tile) } ?? false
+            if lit { bright.move(to: a); bright.addLine(to: b) }
+            else if edge.confidence == "exact" { exact.move(to: a); exact.addLine(to: b) }
+            else { likely.move(to: a); likely.addLine(to: b) }
+        }
+        context.stroke(exact, with: .color(AtlasTheme.accent.opacity(0.28)), lineWidth: 1)
+        context.stroke(likely, with: .color(AtlasTheme.accent.opacity(0.28)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        context.stroke(bright, with: .color(AtlasTheme.accent.opacity(0.95)), lineWidth: 1.5)
     }
 
     /// LM8c: a name a tile or folder band could show: its text and where.

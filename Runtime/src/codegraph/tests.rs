@@ -934,6 +934,34 @@ fn map_edges_join_two_owners_files_by_index_highest_count_first() {
         (1, Some(true))
     );
     assert!(super::query::edges(&project, revision - 1, "pkg:web", "pkg:api", 10).is_err());
+    // LM8d: lists of owners on each side: every edge among them, repeats once.
+    let both = [
+        "pkg:web".to_owned(),
+        "pkg:api".to_owned(),
+        "pkg:web".to_owned(),
+    ];
+    let among = super::query::edges_among(&project, revision, &both, &both, 10).unwrap();
+    assert_eq!(
+        among["edges"],
+        serde_json::json!([
+            [3, 1, 5, "exact"],
+            [0, 1, 3, "exact"],
+            [2, 3, 2, "exact"],
+            [2, 0, 1, "exact"]
+        ])
+    );
+    let many: Vec<String> = (0..=super::query::MAX_EDGE_OWNERS)
+        .map(|n| format!("pkg:{n}"))
+        .collect();
+    for (from, to) in [(&many[..], &both[..1]), (&both[..1], &[][..])] {
+        let refused = super::query::edges_among(&project, revision, from, to, 10).unwrap_err();
+        assert_eq!(
+            refused
+                .downcast_ref::<crate::architecture::store::MethodError>()
+                .map(|m| m.code()),
+            Some("invalid_value")
+        );
+    }
     // No code graph yet: files says so.
     let (_other, empty) = folder();
     assert_eq!(super::query::files(&empty, None).unwrap()["status"], "none");

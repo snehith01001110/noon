@@ -66,6 +66,7 @@ private actor Loader: InspectionLoading {
         case .entityFiles(let request): "page:" + (request.cursor ?? "first")
         case .fileFind(let request): "find:" + request.query
         case .wholeMapFiles(let request): "whole:" + (request.cursor ?? "first")
+        case .wholeMapEdges: "edges"
         case .diff: "diff"
         case .changes: "changes"
         default: "other"
@@ -102,6 +103,9 @@ private actor Loader: InspectionLoading {
                             "runs": .array([.array([.number(0), .number(first ? 0 : 1), .number(1)])]),
                             "files": .array([.array([.number(0), .string(first ? "a.swift" : "b.swift"), .number(-1), .number(4), .number(-1)])]),
                             "next_cursor": first ? .string("9:1") : .null])
+        case .wholeMapEdges(let request):
+            return .object(["revision": .number(Double(request.revision)), "truncated": .bool(false),
+                            "edges": .array([.array([.number(0), .number(1), .number(2), .string("exact")])])])
         case .changes(let id):
             return .object(["session_id": .string(id), "base_commit": .string("b"), "head_commit": .string("h"),
                             "observed_at": .number(1), "files": .array([])])
@@ -562,7 +566,21 @@ private struct SectionHost: View {
     keys = await loader.stats().filter(isWhole)
     try check(keys.isEmpty, "a dropped page was read: \(keys)")
     coordinator.wholeMapFileRequests = { [] }; coordinator.onWholeMapFiles = nil
-    print("PASS LM8a whole-map pages: one read per request, decoded, failures reach the map, an unwanted page is dropped before it starts")
+    // LM8d: the edges among the frames in view, the same way.
+    var wantedEdges: [WholeMapEdgesRequest] = []
+    var edgeReplies: [(WholeMapEdgesRequest, WholeMapEdges?)] = []
+    coordinator.wholeMapEdgeRequests = { wantedEdges }
+    coordinator.onWholeMapEdges = { request, result in edgeReplies.append((request, try? result.get())); wantedEdges.removeAll { $0 == request } }
+    await loader.clear()
+    let edges = WholeMapEdgesRequest(projectID: "p", revision: 9, owners: ["e", "f"], attempt: 1)
+    wantedEdges = [edges]
+    coordinator.scheduleLookups(); coordinator.scheduleLookups()
+    try await idle(coordinator.queue)
+    let edgeKeys = await loader.stats().filter { if case .wholeMapEdges = $0 { return true }; return false }
+    try check(edgeKeys == [.wholeMapEdges(edges)], "one edges read per request: \(edgeKeys)")
+    try check(edgeReplies.count == 1 && edgeReplies[0].1?.edges.first?.count == 2, "the edges reached the map, decoded")
+    coordinator.wholeMapEdgeRequests = { [] }; coordinator.onWholeMapEdges = nil
+    print("PASS LM8a whole-map pages: one read per request, decoded, failures reach the map, an unwanted page is dropped before it starts; LM8d edges the same way")
 }
 
 /// Return before the search for the query typed is answered never opens a row of an

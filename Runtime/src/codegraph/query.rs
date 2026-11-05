@@ -203,15 +203,8 @@ fn owned(conn: &rusqlite::Connection, owner: &str) -> Result<Owned> {
     Ok((ids, offsets))
 }
 
-/// The index of an owner's first file: the files of owners before it (files
-/// without an owner come last).
-fn first_index(conn: &rusqlite::Connection, owner: &str) -> Result<i64> {
-    Ok(conn.query_row(
-        "SELECT count(*) FROM files WHERE owner IS NOT NULL AND owner < ?1",
-        [owner],
-        |r| r.get(0),
-    )?)
-}
+/// Owners one `edges` request may name on each side (LM8d: the frames in view).
+pub const MAX_EDGE_OWNERS: usize = 64;
 
 /// The edges from `from`'s files to `to`'s (the same owner for edges within
 /// one), at `revision`, highest count first, at most `limit` (≤ `MAX_EDGES`),
@@ -223,6 +216,34 @@ pub fn edges(
     to: &str,
     limit: usize,
 ) -> Result<Value> {
+    edges_among(
+        project_dir,
+        revision,
+        &[from.to_owned()],
+        &[to.to_owned()],
+        limit,
+    )
+}
+
+/// LM8d: the edges from any of `from`'s files to any of `to`'s, as `edges`;
+/// each side at most `MAX_EDGE_OWNERS` owners (repeats count once).
+pub fn edges_among(
+    project_dir: &Path,
+    revision: i64,
+    from: &[String],
+    to: &[String],
+    limit: usize,
+) -> Result<Value> {
+    let (from, to) = (dedup(from), dedup(to));
+    if from.is_empty()
+        || to.is_empty()
+        || from.len() > MAX_EDGE_OWNERS
+        || to.len() > MAX_EDGE_OWNERS
+    {
+        return Err(anyhow::Error::new(MethodError::InvalidValue(format!(
+            "from and to each name 1 to {MAX_EDGE_OWNERS} owners"
+        ))));
+    }
     let Some(store) = open(project_dir)? else {
         bail!("this project has no code graph");
     };
@@ -236,17 +257,19 @@ pub fn edges(
         );
     }
     let limit = limit.clamp(1, MAX_EDGES);
-    let (sources, _) = owned(&store.conn, from)?;
-    let source_offset: HashMap<i64, i64> = sources
-        .iter()
-        .enumerate()
-        .map(|(i, id)| (*id, i as i64))
-        .collect();
-    let (_, targets) = owned(&store.conn, to)?;
-    let (from_first, to_first) = (
-        first_index(&store.conn, from)?,
-        first_index(&store.conn, to)?,
-    );
+    // Each owner's first index, from one pass over the owners (LM8d: a count per
+    // owner would scan the files before it, 64 times on each side).
+    let named: Vec<String> = from.iter().chain(to.iter()).cloned().collect();
+    let firsts = first_indexes(&store.conn, &named)?;
+    // Every target file of `to`'s owners, by path, at its absolute index.
+    let mut targets: HashMap<Vec<u8>, i64> = HashMap::new();
+    for owner in &to {
+        let Some(&first) = firsts.get(owner) else {
+            continue;
+        };
+        let (_, offsets) = owned(&store.conn, owner)?;
+        targets.extend(offsets.into_iter().map(|(path, at)| (path, first + at)));
+    }
     let mut found: Vec<(i64, i64, i64, String)> = Vec::new();
     {
         let mut statement = store.conn.prepare(
@@ -254,16 +277,27 @@ pub fn edges(
              FROM files f JOIN file_edges e ON e.source = f.id
              WHERE f.owner = ?1 AND e.target IS NOT NULL",
         )?;
-        let mut rows = statement.query([from])?;
-        while let Some(row) = rows.next()? {
-            let target: Vec<u8> = row.get(1)?;
-            let (Some(s), Some(t)) = (
-                source_offset.get(&row.get::<_, i64>(0)?),
-                targets.get(&target),
-            ) else {
+        for owner in &from {
+            let Some(&first) = firsts.get(owner) else {
                 continue;
             };
-            found.push((from_first + s, to_first + t, row.get(2)?, row.get(3)?));
+            let (sources, _) = owned(&store.conn, owner)?;
+            let source_offset: HashMap<i64, i64> = sources
+                .iter()
+                .enumerate()
+                .map(|(i, id)| (*id, first + i as i64))
+                .collect();
+            let mut rows = statement.query([owner])?;
+            while let Some(row) = rows.next()? {
+                let target: Vec<u8> = row.get(1)?;
+                let (Some(s), Some(t)) = (
+                    source_offset.get(&row.get::<_, i64>(0)?),
+                    targets.get(&target),
+                ) else {
+                    continue;
+                };
+                found.push((*s, *t, row.get(2)?, row.get(3)?));
+            }
         }
     }
     snapshot.finish()?;
@@ -275,4 +309,32 @@ pub fn edges(
         .map(|(s, t, count, confidence)| json!([s, t, count, confidence]))
         .collect();
     Ok(json!({"revision": revision, "edges": out, "truncated": truncated}))
+}
+
+/// The first index of each of `owners` that holds files: the files of the
+/// owners before it, in one pass over the owners in order (files without an
+/// owner come last, as `files` orders them).
+fn first_indexes(conn: &rusqlite::Connection, owners: &[String]) -> Result<HashMap<String, i64>> {
+    let wanted: std::collections::HashSet<&str> = owners.iter().map(String::as_str).collect();
+    let mut statement = conn.prepare_cached(
+        "SELECT owner, count(*) FROM files WHERE owner IS NOT NULL GROUP BY owner ORDER BY owner",
+    )?;
+    let mut rows = statement.query([])?;
+    let (mut at, mut out) = (0i64, HashMap::new());
+    while let Some(row) = rows.next()? {
+        let owner: String = row.get(0)?;
+        let count: i64 = row.get(1)?;
+        if wanted.contains(owner.as_str()) {
+            out.insert(owner, at);
+        }
+        at += count;
+    }
+    Ok(out)
+}
+
+fn dedup(owners: &[String]) -> Vec<String> {
+    let mut out = owners.to_vec();
+    out.sort();
+    out.dedup();
+    out
 }

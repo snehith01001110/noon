@@ -47,6 +47,9 @@ enum InspectionKey: Hashable, Sendable {
     /// One page of a project's code graph files for the whole map
     /// (`project.map.files`, LM8a). On demand only, one per project at a time.
     case wholeMapFiles(WholeMapFilesRequest)
+    /// The file-to-file edges among the owners of the whole map's frames in view
+    /// (`project.map.edges`, LM8d). On demand only, one per project at a time.
+    case wholeMapEdges(WholeMapEdgesRequest)
 }
 
 protocol InspectionLoading: Sendable {
@@ -117,6 +120,12 @@ struct RuntimeInspectionLoader: InspectionLoading {
             var fields: [String: JSONValue] = ["id": .string(request.projectID)]
             if let cursor = request.cursor { fields["cursor"] = .string(cursor) }
             params = .object(fields)
+        case .wholeMapEdges(let request):
+            guard await client.supportsWholeMap() else { throw RuntimeFailure("This copy of Noon can’t show the whole map.") }
+            method = "project.map.edges"
+            let owners = JSONValue.array(request.owners.map(JSONValue.string))
+            params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision)),
+                              "from": owners, "to": owners, "limit": .number(2_000)])
         case .fileFind(let request):
             guard await client.supportsFilesFind() else { throw RuntimeFailure(GoToFileText.unavailable) }
             method = "files.find"
@@ -195,6 +204,8 @@ struct InspectionReply: Sendable {
     var found: Result<FileFindResult, any Error>? = nil
     /// A page of code graph files (LM8a): up to 6 MiB, decoded off the main actor.
     var wholeMapFiles: Result<WholeMapFiles, any Error>? = nil
+    /// Up to 2,000 edges (LM8d), decoded off the main actor.
+    var wholeMapEdges: Result<WholeMapEdges, any Error>? = nil
     /// `files.highlight`'s spans (HL1), unpacked here, off the main actor.
     var highlight: Result<HighlightResult, any Error>? = nil
 
@@ -202,7 +213,10 @@ struct InspectionReply: Sendable {
         try await Task.detached(priority: .userInitiated) {
             // A whole-map page (up to 6 MiB) is charged to no cache: not encoded to size it.
             let cost: Int
-            if case .wholeMapFiles = key { cost = 0 } else { cost = try JSONEncoder().encode(json).count * 3 }
+            switch key {
+            case .wholeMapFiles, .wholeMapEdges: cost = 0
+            default: cost = try JSONEncoder().encode(json).count * 3
+            }
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
             var fileList: Result<FileListing, any Error>?, file: Result<FileContent, any Error>?
             var highlights: [Int: LineHighlight]?
@@ -210,6 +224,7 @@ struct InspectionReply: Sendable {
             var entityFiles: Result<ArchitectureEntityFiles, any Error>?, found: Result<FileFindResult, any Error>?
             var highlight: Result<HighlightResult, any Error>?
             var wholeMapFiles: Result<WholeMapFiles, any Error>?
+            var wholeMapEdges: Result<WholeMapEdges, any Error>?
             switch key {
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
             case .diff:
@@ -226,11 +241,12 @@ struct InspectionReply: Sendable {
             case .entityFiles: entityFiles = Result { try json.decode(ArchitectureEntityFiles.self) }
             case .fileFind: found = Result { try json.decode(FileFindResult.self) }
             case .wholeMapFiles: wholeMapFiles = Result { try WholeMapFiles(json) }
+            case .wholeMapEdges: wholeMapEdges = Result { try WholeMapEdges(json) }
             default: break
             }
             return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
                                    fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found,
-                                   wholeMapFiles: wholeMapFiles, highlight: highlight)
+                                   wholeMapFiles: wholeMapFiles, wholeMapEdges: wholeMapEdges, highlight: highlight)
         }.value
     }
 }

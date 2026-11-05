@@ -280,6 +280,15 @@ final class AtlasStore: ObservableObject {
         }
         inspections.onCodeGraph = { [weak self] statuses in self?.architectureMap.adoptCodeGraph(statuses) }
         architectureMap.onWholeFilesWant = { [weak self] in self?.inspections.scheduleLookups() }
+        // Its edges for the frames in view (LM8d), the same way.
+        inspections.wholeMapEdgeRequests = { [weak self] in self?.architectureMap.wholeEdgeRequests ?? [] }
+        inspections.onWholeMapEdges = { [weak self] request, result in
+            switch result {
+            case .success(let edges): self?.architectureMap.applyWholeEdges(edges, for: request)
+            case .failure(let error): self?.architectureMap.failWholeEdges(code: (error as? RuntimeFailure)?.code, for: request)
+            }
+        }
+        architectureMap.onWholeEdgesWant = { [weak self] in self?.inspections.scheduleLookups() }
         wholeMapObservation = inspections.$wholeMapAvailable.removeDuplicates().sink { [weak self] available in
             self?.architectureMap.setWholeMapAvailable(available)
         }

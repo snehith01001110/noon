@@ -740,7 +740,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Zoomed in, folder names show where their bands start. Further in, file
     names appear in the tiles near the middle of the view, and still more
     as you pan or zoom in.
-  - No connections between files are drawn yet (LM8d).
+  - Zoomed in on a few frames, thin lines join files that import each
+    other, a moment after the camera stops (LM8d). Likely imports are
+    dashed.
+  - Resting on a file, or selecting it, brightens its own lines. Zooming
+    out removes them.
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

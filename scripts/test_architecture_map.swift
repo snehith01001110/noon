@@ -608,6 +608,38 @@ struct ArchitectureMapFixtures {
         // The title band is no tile.
         let band = block.world(GraphPoint(x: frame.grid.content.x + 1, y: frame.grid.content.y - 2))
         try check(map.tileHit(band, in: blocks, scale: 10) == nil, "the title band is no tile")
+        // LM8d: the edges among the frames in view: one request for their owners.
+        var edgeWants = 0
+        map.onWholeEdgesWant = { edgeWants += 1 }
+        map.wantEdges(projectID: id, frames: [node])
+        let edgeRequest = try unwrap(map.wholeEdgeRequests.first, "an edges request")
+        try check(edgeRequest.owners == [owners[1]] && edgeRequest.revision == 5 && edgeWants == 1, "the frame's owners at the set's revision")
+        map.wantEdges(projectID: id, frames: [node])
+        try check(map.wholeEdgeRequests == [edgeRequest] && edgeWants == 1, "the same frames ask once")
+        let edgesJSON: JSONValue = .object(["revision": .number(5), "truncated": .bool(false), "edges": .array([
+            .array([.number(Double(frame.files[0])), .number(Double(frame.files[1])), .number(1), .string("exact")])])])
+        map.applyWholeEdges(try WholeMapEdges(.object(["revision": .number(4), "truncated": .bool(false), "edges": .array([])])), for: edgeRequest)
+        try check(map.wholeEdges[id]?.edges == nil, "edges of another revision are dropped")
+        map.wantEdges(projectID: id, frames: [node])
+        let second = try unwrap(map.wholeEdgeRequests.first, "asked again")
+        map.applyWholeEdges(try WholeMapEdges(edgesJSON), for: second)
+        try check(map.wholeEdges[id]?.edges?.edges.count == 1 && map.wholeEdgeRequests.isEmpty, "the edges are kept")
+        let ends = try unwrap(map.wholeEdges[id]?.edges?.edges.first, "an edge")
+        try check(tiles.tile(ofFile: ends.source)! == (node, 0) && tiles.tile(ofFile: ends.target)! == (node, 1), "its ends are tiles")
+        map.wantEdges(projectID: id, frames: [node])
+        try check(map.wholeEdgeRequests.isEmpty, "answered edges aren't asked again")
+        // Two frames: their owners together; a failure asks again on the next want; none drop them.
+        let other = laidOut.scene.frameByOwner[owners[0]]!
+        map.wantEdges(projectID: id, frames: [node, other])
+        let both = try unwrap(map.wholeEdgeRequests.first, "two frames")
+        try check(both.owners == [owners[0], owners[1]].sorted(), "both frames' owners")
+        map.failWholeEdges(code: "busy", for: both)
+        map.wantEdges(projectID: id, frames: [node, other])
+        let retried = try unwrap(map.wholeEdgeRequests.first, "a failure asks again")
+        map.failWholeEdges(code: "invalid_cursor", for: retried)
+        try check(map.wholeEdges[id]?.failed == false, "a moved base waits for the files")
+        map.wantEdges(projectID: id, frames: [])
+        try check(map.wholeEdges[id]?.edges == nil && map.wholeEdgeRequests.isEmpty, "no frames, no edges")
         // The systems map has no tiles.
         map.setLevel(projectID: id, .standard)
         await map.settle()

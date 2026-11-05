@@ -2263,14 +2263,29 @@ impl Server {
             });
         }
         if request.method == "project.map.edges" {
-            // LM6: file-to-file edges between two owners' files.
+            // LM6: file-to-file edges between two owners' files; LM8d: or among
+            // lists of owners (the frames in view).
+            #[derive(Deserialize)]
+            #[serde(untagged)]
+            enum Owners {
+                One(String),
+                Many(Vec<String>),
+            }
+            impl Owners {
+                fn list(self) -> Vec<String> {
+                    match self {
+                        Owners::One(owner) => vec![owner],
+                        Owners::Many(owners) => owners,
+                    }
+                }
+            }
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
             struct MapEdges {
                 id: String,
                 revision: i64,
-                from: String,
-                to: String,
+                from: Owners,
+                to: Owners,
                 #[serde(default)]
                 limit: Option<usize>,
             }
@@ -2279,11 +2294,11 @@ impl Server {
             let dir = crate::architecture::jobs::project_directory(self.architecture.data(), &p.id);
             let id = request.id.clone();
             return self.queue_inspection(id, move || {
-                crate::codegraph::query::edges(
+                crate::codegraph::query::edges_among(
                     &dir,
                     p.revision,
-                    &p.from,
-                    &p.to,
+                    &p.from.list(),
+                    &p.to.list(),
                     p.limit.unwrap_or(crate::codegraph::query::MAX_EDGES),
                 )
             });
