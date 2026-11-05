@@ -276,6 +276,9 @@ final class InspectionCoordinator: ObservableObject {
         // A reconnect replaces the previous connection's loop.
         ticker?.cancel()
         self.client = client
+        // CO4a review: what the previous runtime said is read again from this one.
+        coordinationCounts = [:]; coordinationBases = [:]; coordinationAsked = [:]
+        if !coordination.isEmpty { coordination = [:] }
         queue.configure(loader: RuntimeInspectionLoader(client: client, snapshots: architectureSnapshots))
         ticker = Task { [weak self] in
             if await client.supportsActivity() { self?.activityLoader = RuntimeActivityLoader(client: client) }

@@ -337,6 +337,26 @@ struct WorkspaceCanvasView: View {
         let id: UUID
         var visible = true
     }
+    /// CO4b: a link between two tokens on this canvas whose tasks' changes meet,
+    /// from one token's middle to the other's.
+    private struct TokenLink {
+        let link: CoordinationLink
+        let from: GraphPoint
+        let to: GraphPoint
+        var id: String { link.a + " " + link.b }
+    }
+
+    private func coordinationLinks(_ agents: AgentTokens) -> [TokenLink] {
+        guard agents.tokens.count > 1 else { return [] }
+        let byID = Dictionary(agents.tokens.map { ($0.session.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let ids = agents.tokens.map(\.session.id)
+        let notes = Dictionary(agents.tokens.map { ($0.session.id, store.coordinationNote($0.session)) }, uniquingKeysWith: { a, _ in a })
+        return CoordinationLink.between(ids, notes: notes).compactMap { link in
+            guard let a = byID[link.a]?.placed.rect, let b = byID[link.b]?.placed.rect else { return nil }
+            return TokenLink(link: link, from: a.center, to: b.center)
+        }
+    }
+
     /// Starts a trail for each agent that a live touch moved to another system in the
     /// same scene, and fades it out. A new scene, or history arriving, is no move.
     private func trace(from old: [String: AgentSpot], to new: [String: AgentSpot]) {
@@ -509,6 +529,29 @@ struct WorkspaceCanvasView: View {
                             .stroke(trail.slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted,
                                     style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5]))
                             .opacity(trail.visible ? 0.8 : 0).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                // CO4b: tasks whose changes meet, linked token to token in amber (solid
+                // where one deleted what the other changed), with the files both
+                // changed at the middle.
+                ForEach(coordinationLinks(agents), id: \.id) { link in
+                    let from = layout.viewPoint(from: link.from), to = layout.viewPoint(from: link.to)
+                    Path { path in path.move(to: CGPoint(x: from.x, y: from.y)); path.addLine(to: CGPoint(x: to.x, y: to.y)) }
+                        .stroke(AtlasTheme.amber.opacity(0.75),
+                                style: StrokeStyle(lineWidth: link.link.clash ? 2 : 1.5, lineCap: .round,
+                                                   dash: link.link.clash ? [] : [4, 4]))
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                    if link.link.files > 0 || link.link.clash {
+                        HStack(spacing: 2) {
+                            if link.link.clash { Image(systemName: "exclamationmark.triangle.fill") }
+                            if link.link.files > 0 { Text("\(link.link.files)") }
+                        }
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(AtlasTheme.onAccent)
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .background(AtlasTheme.amber, in: Capsule())
+                        .fixedSize()
+                        .position(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
                 ForEach(agents.tokens) { token in
@@ -805,15 +848,23 @@ struct WorkspaceCanvasView: View {
                 && (selectedEntity.map { $0.project == block.projectID && $0.entity == frame.entityID } ?? false)
             let corner = min(6, 6 * viewport.scale * 2)
             context.fill(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(AtlasTheme.panel.opacity(frame.files > 0 ? 0.75 : 0.35)))
-            context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line),
-                           lineWidth: selected ? 2 : 1)
+            // CO4b: a frame holding a file two tasks changed is outlined in amber,
+            // dashed (a selection is solid).
+            let sharedTiles = map.sharedTiles[block.projectID]?[frame.nodeID]
+            if selected || sharedTiles == nil {
+                context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line),
+                               lineWidth: selected ? 2 : 1)
+            } else {
+                context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(AtlasTheme.amber),
+                               style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+            }
             drawFrameTitle(frame, in: frameRect, header: SceneBinTable.frameTitleBand * viewport.scale, size: 11, weight: .medium,
                            context: &context)
             // LM8b: its files as tiles.
             if let tiles = map.tiles[block.projectID]?.frames[frame.nodeID] {
                 drawTiles(tiles, block: block, viewport: viewport, view: view, selected: selectedTile?.frame == frame.nodeID ? selectedTile?.tile : nil,
                           files: map.tileFiles[block.projectID], marks: map.liveMarks[block.projectID]?[frame.nodeID],
-                          live: glowing[frame.nodeID], labels: &labels, context: &context)
+                          shared: sharedTiles, live: glowing[frame.nodeID], labels: &labels, context: &context)
             }
         }
         // LM8d: file-to-file edges among the frames in view, over the tiles.
@@ -875,7 +926,8 @@ struct WorkspaceCanvasView: View {
     /// show the frame itself, and the cost follows the rows and columns on screen,
     /// never the number of files. The selected file is outlined.
     private func drawTiles(_ frame: WholeMapTiles.Frame, block: ArchitectureMapBlock, viewport: WorkspaceViewport, view: CGRect,
-                           selected: Int?, files: WholeMapFileSet?, marks: [LiveMark]?, live: [WholeMapTiles.LiveTile]?,
+                           selected: Int?, files: WholeMapFileSet?, marks: [LiveMark]?, shared: Set<Int>?,
+                           live: [WholeMapTiles.LiveTile]?,
                            labels: inout [TileLabel],
                            context: inout GraphicsContext) {
         let grid = frame.grid
@@ -918,6 +970,19 @@ struct WorkspaceCanvasView: View {
                 context.fill(pair.filled, with: .color(color.opacity(0.9)))
                 context.stroke(pair.outlined, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
             }
+        }
+        // CO4b: a file two tasks changed, outlined in amber around its marks.
+        if let shared, !shared.isEmpty {
+            var outlines = Path()
+            for tile in shared where tile < grid.count {
+                let cell = block.world(grid.rect(tile))
+                let at = viewport.viewPoint(from: cell.origin)
+                let width = cell.size.width * viewport.scale
+                let side = max(4, width) + 4
+                let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
+                if rect.intersects(view) { outlines.addRect(rect) }
+            }
+            context.stroke(outlines, with: .color(AtlasTheme.amber), lineWidth: 1.5)
         }
         // LM9b: the tile an agent is working on now glows in its colour, a soft
         // ring around a bright one, at least 8 pt wide (no animation: it lasts

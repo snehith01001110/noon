@@ -87,3 +87,23 @@ struct CoordinationTests {
         #expect(CoordinationNote(importsOf: b).lines(names: names) == ["Imports changes by a"])
     }
 }
+
+struct CoordinationLinkTests {
+    @Test func tokensOfTasksWhoseChangesMeetAreLinked() throws {
+        let value = try Coordination(json(reply))
+        let notes = Dictionary(uniqueKeysWithValues: ["a", "b", "c"].map { session in
+            (session, CoordinationNote(session: session, partners: session == "c" ? [:] : ["f1": [session == "a" ? "b" : "a"]],
+                                       coordination: value))
+        })
+        let links = CoordinationLink.between(["a", "b", "c"], notes: notes)
+        #expect(links == [CoordinationLink(a: "a", b: "b", files: 1, clash: true, imports: true)])
+        // Either note alone says it; a task without a note links nothing of its own.
+        #expect(CoordinationLink.between(["b", "a"], notes: ["b": notes["b"]!]) ==
+                [CoordinationLink(a: "b", b: "a", files: 1, clash: true, imports: true)])
+        #expect(CoordinationLink.between(["c", "a"], notes: ["c": notes["c"]!]).isEmpty)
+        // Only shared files: a link without a clash or imports.
+        let shared = ["x": CoordinationNote(session: "x", partners: ["f": ["y"], "g": ["y"]], coordination: nil)]
+        #expect(CoordinationLink.between(["x", "y"], notes: shared) ==
+                [CoordinationLink(a: "x", b: "y", files: 2, clash: false, imports: false)])
+    }
+}

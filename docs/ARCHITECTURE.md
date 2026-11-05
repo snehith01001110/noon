@@ -660,7 +660,14 @@ environment.
       changed", "2 files also changed by Codex", "Imports changes by
       Codex"), all of them in its help. The agent's hover card lists the
       warnings' files and up to two import chains.
-  - Forecasts (CO3) and the map's links and outlines (CO4b) come later.
+  - CO4b: on the map, two tokens whose tasks' changes meet are linked in
+    amber: dashed, or solid where one deleted what the other changed, with
+    the files both changed (and a warning glyph) at the middle.
+    - On the whole map, a tile two tasks marked is outlined in amber, and
+      its frame dashed in amber. Both come from the overlays' marks
+      (`sharedTiles`, built with them, off the main actor).
+    - A reconnect forgets the previous runtime's coordination.
+  - Forecasts (CO3) come later.
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the
   view, or a relist, resolves the task's changed JavaScript, TypeScript and
   Python files again (up to 1,024 a delta, in path order) with the base's

@@ -148,6 +148,9 @@ final class ArchitectureMapController: ObservableObject {
     @Published private(set) var wholeLive: [String: WholeMapLiveListing] = [:]
     @Published private(set) var wholeLiveAvailable = false
     @Published private(set) var liveMarks: [String: [String: [LiveMark]]] = [:]
+    /// CO4b: the tiles two tasks or more changed (project → frame → tiles), built
+    /// with the marks; their frames are outlined in amber.
+    @Published private(set) var sharedTiles: [String: [String: Set<Int>]] = [:]
     var onWholeLiveWant: (() -> Void)?
     /// Each tiles' path locator (built with the tiles, off the main actor).
     private(set) var tileLocators: [String: WholeMapPathLocator] = [:]
@@ -235,7 +238,7 @@ final class ArchitectureMapController: ObservableObject {
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
             fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; wholeEdges[id] = nil
-            wholeLive[id] = nil; liveMarks[id] = nil; tileLocators[id] = nil
+            wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
             connectionCounts[id] = nil
@@ -787,12 +790,13 @@ final class ArchitectureMapController: ObservableObject {
         guard let live = wholeLive[projectID]?.live, let tiles = tiles[projectID], let set = tileFiles[projectID],
               let locator = tileLocators[projectID] else {
             if liveMarks[projectID] != nil { liveMarks[projectID] = nil }
+            if sharedTiles[projectID] != nil { sharedTiles[projectID] = nil }
             return
         }
         marksPending += 1
         Task { [weak self] in
             defer { self?.marksPending -= 1 }
-            let marks = await Task.detached(priority: .userInitiated) { () -> [String: [LiveMark]] in
+            let (marks, shared) = await Task.detached(priority: .userInitiated) { () -> ([String: [LiveMark]], [String: Set<Int>]) in
                 var marks: [String: [LiveMark]] = [:]
                 for session in live.sessions {
                     for (path, change) in session.files where change != .added {
@@ -800,11 +804,25 @@ final class ArchitectureMapController: ObservableObject {
                         marks[place.frame, default: []].append(LiveMark(tile: place.tile, session: session.session, change: change))
                     }
                 }
-                return marks
+                // CO4b: a tile two tasks marked is a file both changed.
+                var shared: [String: Set<Int>] = [:]
+                for (frame, list) in marks {
+                    var first: [Int: String] = [:]
+                    for mark in list {
+                        if let other = first[mark.tile] {
+                            if other != mark.session { shared[frame, default: []].insert(mark.tile) }
+                        } else {
+                            first[mark.tile] = mark.session
+                        }
+                    }
+                }
+                return (marks, shared)
             }.value
             guard let self, self.markTokens[projectID] == token else { return }
             let next: [String: [LiveMark]]? = marks.isEmpty ? nil : marks
             if self.liveMarks[projectID] != next { self.liveMarks[projectID] = next }
+            let nextShared: [String: Set<Int>]? = shared.isEmpty ? nil : shared
+            if self.sharedTiles[projectID] != nextShared { self.sharedTiles[projectID] = nextShared }
         }
     }
 

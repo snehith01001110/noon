@@ -659,14 +659,28 @@ struct ArchitectureMapFixtures {
         try check(marks == [LiveMark(tile: 3, session: "task-a", change: .modified), LiveMark(tile: 5, session: "task-a", change: .deleted)],
                   "the changed and deleted files' tiles, no tile for an added file: \(marks)")
         try check(map.wholeLiveRequests.isEmpty, "nothing more to read")
+        try check(map.sharedTiles[id] == nil, "one task shares no tile")
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 1)])
         let secondLive = try unwrap(map.wholeLiveRequests.first, "an overlay change reads again")
         try check(map.wholeFileRequests.isEmpty, "an overlay change never reads the files again")
-        map.applyWholeLive(try WholeMapLive(.object(["status": .string("complete"), "revision": .number(1), "sessions": .array([])])),
+        // CO4b: two tasks changed one file: its tile is shared, the frame's too.
+        let otherPath = set0.path(of: Int(frame.files[4]))
+        map.applyWholeLive(try WholeMapLive(.object(["status": .string("complete"), "revision": .number(1), "sessions": .array([
+            .object(["session": .string("task-a"), "live": .bool(true), "revision": .number(3), "truncated": .bool(false),
+                     "files": .array([.array([.string(changed), .string("modified")])])]),
+            .object(["session": .string("task-b"), "live": .bool(true), "revision": .number(1), "truncated": .bool(false),
+                     "files": .array([.array([.string(changed), .string("deleted")]), .array([.string(otherPath), .string("modified")])])])])])),
                            for: secondLive)
         await map.settleMarks()
-        try check(map.liveMarks[id] == nil, "no overlays, no marks")
-        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 1)])
+        try check(map.liveMarks[id]?[node]?.count == 3 && map.sharedTiles[id] == [node: [3]],
+                  "a tile two tasks marked is shared: \(String(describing: map.sharedTiles[id]))")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 3)])
+        let thirdLive = try unwrap(map.wholeLiveRequests.first, "and read again")
+        map.applyWholeLive(try WholeMapLive(.object(["status": .string("complete"), "revision": .number(1), "sessions": .array([])])),
+                           for: thirdLive)
+        await map.settleMarks()
+        try check(map.liveMarks[id] == nil && map.sharedTiles[id] == nil, "no overlays, no marks, nothing shared")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 3)])
         try check(map.wholeLiveRequests.isEmpty, "the same count reads nothing")
         // Leaving before the reply: coming back reads again (LM9a review).
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 2)])
