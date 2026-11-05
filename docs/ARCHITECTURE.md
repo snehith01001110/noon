@@ -745,6 +745,10 @@ environment.
       most before the first. The task's Coordination popover shows it
       ("Codex and Claude first: they merge cleanly together", "Then Gemini:
       conflicts with Codex in 1 file").
+    - ND1: the Tasks list shows the order under the running tasks for each
+      project that has one, and the project's Repository pane above its
+      branches (`MergeOrderNote`, `RepositoryMergeOrder`, from
+      `AtlasStore.mergeOrderLines`).
     - The app (CO5) decodes them (`Coordination.Forecast`).
       - A task's note puts predicted conflicts first: "Merging with Codex
         is predicted to conflict in 2 files", then "Merging into 'main' is
