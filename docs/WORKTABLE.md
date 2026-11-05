@@ -120,9 +120,33 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **LM5, next:** the child indexes each delta into its task's overlay
-  (no-follow reads, digest diff against the base, edges, `stale`,
-  `overlay_digest`).
+- **Paused (November 4, at the user's request).** Nothing is uncommitted.
+  Two stacked branches wait for their repairs to be confirmed:
+  - **LM5a**, `lm5-overlays` (worktree `~/Developer/atlas-lm5`): `5f0f402`
+    (each task's overlay from its deltas, `project.map.live`, capability
+    `whole_map_live_v1`) and the repair `339daaf`.
+    - The repair covers the review's five majors (deltas while paused,
+      lenient capped listings, open stores, a 6 MiB reply budget, no
+      clutter), and drops moving `overlays`.
+    - Passed: `cargo test` (522), clippy, and the overlay, trigger, code
+      graph job and whole-map suites (`build/LM5/repair/*.log`), plus the
+      review's `probe_pause.py` (1.72 s paused, 10.84 s before).
+  - **LM9a**, `lm9a-live-tiles` (worktree `~/Developer/atlas-lm9a`),
+    stacked on `lm5-overlays`: `fa317f1` (each task's changed files lit
+    on the whole map in its agent's colour) and the repair `aabec9a`.
+    - The repair covers hash lookups, marks built off the main actor and
+      batched, reads counted when they land, and a retry backoff.
+    - Passed: Core (469), the 8 app harnesses, and the Debug build
+      (`build/LM9a/app-repair/`).
+  - **Stopped, not run:** both repairs' confirmation reviews (the reviewers
+    were stopped).
+  - **Resume:** this chat wrote both, so give each repair one fresh
+    confirmation review (LM5a: `git diff 9e67f6d 339daaf` with the original
+    review's findings in its commit message; LM9a: `fa317f1..aabec9a`).
+    Then merge in order (LM5a, then LM9a, rebased on `main`), update Play,
+    and remove the worktrees.
+  - Next after them: LM5b (edges of overlaid files) and LM9b (agents'
+    tokens on tiles and a glow for live edits).
   - Notes from LM4's review:
     - drops still pending at shutdown are lost, so orphaned overlays need
       a sweep at startup;
