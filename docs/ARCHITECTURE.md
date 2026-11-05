@@ -443,12 +443,16 @@ same content dumps the same whatever the order of writes.
     for the render probe (`scripts/measure_tile_render.sh`, in `verify.sh
     app`).
     - The probe draws a corpus whole scene holding 10,000 and 100,000
-      files at fit and at a 4, 12 and 32 pt pitch, into a 1440 × 900 pt 2×
-      bitmap, built `-O`.
-    - It fails when a p95 exceeds 8 ms. Each run is a new renderer, so its
-      setup is counted.
-    - On this Mac the worst p95 is 1.85 ms (100,000 files at 4 pt, 43,844
-      tile cells in view), and the canvas closure's under 0.1 ms.
+      files at fit and on the largest frame's tiles at a 4, 12 and 32 pt
+      pitch (at least 2, 6 and 16 times fit), into a 1440 × 900 pt bitmap
+      at 2× (its transform scaled), built `-O`, at user-interactive QoS.
+    - It fails when a case draws nothing (no frames, tile cells or lit
+      pixels), or when a p95 exceeds 8 ms in three measurements in a row.
+      Each run is a new renderer, so its setup is counted.
+    - On this Mac the worst p95 is 6.05 ms (100,000 files at 12 pt, 4 M lit
+      pixels): the margin is about 1.3×, and the cost follows the pixels
+      filled. The canvas closure is under 0.1 ms.
+    - A full 6K view isn't probed (about 11 ms in LM8b's measurement).
     - Frame rectangles, titles, labels, marks and tokens aren't drawn: it
       measures the layer that grows with the files.
   - From 6 pt a tile can be picked: a click selects its file and a
