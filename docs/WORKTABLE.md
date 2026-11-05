@@ -108,6 +108,31 @@ below pass. No readiness percentage or date.
     blind). Ended tasks are followed for saves, after a restart too. Drops
     are kept until confirmed. The child only acknowledges deltas. The
     repair was confirmed.
+  - LM5a: each task's overlay in the code graph from its deltas (`added`,
+    `modified`, `deleted` against the base; reverts remove rows),
+    `project.map.live`, capability `whole_map_live_v1`. Deltas run while a
+    build is paused. Listings are lenient and capped. Stores stay open. The
+    reply is under 6 MiB. Clutter and nested repositories are no part of an
+    overlay. An unreadable path costs only itself (limited). Two repairs
+    were confirmed.
+  - LM9a: each task's changed files lit on the whole map in its agent's
+    colour (a deleted file outlined). Reads follow the `overlays` count,
+    with lookups by hash, marks built off the main actor, paths grown in
+    place, and a retry backoff. Two repairs were confirmed.
+- A flaky test fixed: `test_codegraph_job.py`'s owner test now holds the
+  map's change watcher off and waits out the racy window (16 of 16; 1 in 8
+  failed before). Its review was confirmed.
+- CI1: the hosted fast gate's first runs on GitHub's `macos-15` (Git
+  2.39.5) failed on two Rust tests that assumed this Mac:
+  - `check-attr --source` is now asked only where Git has it, in both
+    loops of the filter test;
+  - the shell-reads test drains every 2 ms, not 10. The loss the runner
+    showed (5 of 65) is designed, and is in the provider contract's gaps.
+  - The gate passed on `8b30fa9` (513 Rust tests). Git 2.39's fallback
+    reads the sparse case right, so the macOS 14 path is fine. One review
+    blocker (the second loop) was repaired and confirmed.
+- **Pushed as we go** (the user's instruction, November 4, AGENTS.md):
+  `origin/main` equals `main`, and the fast gate runs on each push.
 
 ## Next
 
@@ -120,33 +145,28 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Paused (November 4, at the user's request).** Nothing is uncommitted.
-  Two stacked branches wait for their repairs to be confirmed:
-  - **LM5a**, `lm5-overlays` (worktree `~/Developer/atlas-lm5`): `5f0f402`
-    (each task's overlay from its deltas, `project.map.live`, capability
-    `whole_map_live_v1`) and the repair `339daaf`.
-    - The repair covers the review's five majors (deltas while paused,
-      lenient capped listings, open stores, a 6 MiB reply budget, no
-      clutter), and drops moving `overlays`.
-    - Passed: `cargo test` (522), clippy, and the overlay, trigger, code
-      graph job and whole-map suites (`build/LM5/repair/*.log`), plus the
-      review's `probe_pause.py` (1.72 s paused, 10.84 s before).
-  - **LM9a**, `lm9a-live-tiles` (worktree `~/Developer/atlas-lm9a`),
-    stacked on `lm5-overlays`: `fa317f1` (each task's changed files lit
-    on the whole map in its agent's colour) and the repair `aabec9a`.
-    - The repair covers hash lookups, marks built off the main actor and
-      batched, reads counted when they land, and a retry backoff.
-    - Passed: Core (469), the 8 app harnesses, and the Debug build
-      (`build/LM9a/app-repair/`).
-  - **Stopped, not run:** both repairs' confirmation reviews (the reviewers
-    were stopped).
-  - **Resume:** this chat wrote both, so give each repair one fresh
-    confirmation review (LM5a: `git diff 9e67f6d 339daaf` with the original
-    review's findings in its commit message; LM9a: `fa317f1..aabec9a`).
-    Then merge in order (LM5a, then LM9a, rebased on `main`), update Play,
-    and remove the worktrees.
-  - Next after them: LM5b (edges of overlaid files) and LM9b (agents'
-    tokens on tiles and a glow for live edits).
+- **Next: LM5b** (edges of overlaid files) and **LM9b** (agents' tokens on
+  tiles and a glow for live edits).
+  - From LM5a's reviews (follow-ups):
+    - a row written before its folder became a nested repository
+      (`git init` in a subfolder) is never removed: a relist should remove
+      it, not skip it (`overlay.rs`, `nested`);
+    - deltas wait through a build's setup (store open, publication,
+      listing) before its first batch;
+    - deltas during a rebuild compare against a half-built base until its
+      `base_done` relist;
+    - names with control characters can exceed `project.map.live`'s size
+      estimate (escaped 6×);
+    - a corrupt kept store isn't reopened until the next base build;
+    - relists re-read every listed file with no stamp skip (a blind
+      sampler relists every 10 s, up to 10,000 files).
+  - From LM9a's reviews (follow-ups):
+    - after a relayout, marks built for the old tiles can show for a frame
+      (bounds-guarded); tag marks with the tiles' revision;
+    - a pending retry isn't cancelled by a later success;
+    - after a failure, any code graph status change resends at once;
+    - leaving and returning mid-read sends a duplicate the client refuses
+      (`not_sent`), costing one 2 s backoff.
   - Notes from LM4's review:
     - drops still pending at shutdown are lost, so orphaned overlays need
       a sweep at startup;
@@ -154,19 +174,15 @@ below pass. No readiness percentage or date.
       `git status` once LM5 lists for real;
     - a `queue_pressure` gap marks a task blind until its next sampler
       batch.
-- **Then:** LM9 (agents and live edits on tiles), LM10–LM11.
-- **A flaky test, on `main` too:**
-  `test_codegraph_job.py`'s `test_files_carry_the_map_s_owner_language_and_lines`
-  fails about one run in four, reading 0 or 4 files where it expects 1.
-  The map's own change watcher (SM13.1) builds a base inside the 2 s racy
-  window, which uses mtime and ctime (`base.rs`, `RACY`). It needs either
-  that watcher held off in the test, or a stamp rule that tolerates a
-  racy-window build.
-  - From LM8b's review: edges need a fast lookup from a file index to its
-    frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
-    frame.
-  - Edge hits go ahead of `tileHit`.
-  - LM9's agents on tiles need a dictionary from path to index.
+- **Then:** LM10–LM11.
+- From LM8b's review: edges need a fast lookup from a file index to its
+  frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
+  frame. Edge hits go ahead of `tileHit`. LM9b's agents on tiles can use
+  LM9a's `WholeMapPathLocator` (path to file index).
+- From CI1's review: the shell-read socket could take a larger
+  `SO_RCVBUF` so a loaded Mac drops no reads; `verify.sh` puts Homebrew's
+  Git (2.56 on the runner) first on PATH, so only code naming
+  `/usr/bin/git` is tested on 2.39 there.
 
 Notes for these:
 - From LM7a's review:
@@ -251,11 +267,10 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 - **The Sparkle private key (P0.1):** move `noon-sparkle-key.txt` out of the
   repository folder to offline storage; then `.gitignore` patterns and a
   secrets check follow.
-- **The hosted fast gate (P0.10):** a push, to see `.github/workflows/fast.yml`
-  run on GitHub's runners (Git 2.39.5 there; a Rust test needing Git 2.54
-  would show), and whether to pin Rust locally with `rust-toolchain.toml`
-  (rustup would download 1.94.1 beside `stable` before the next build,
-  Play's included).
+- **Rust pinning (P0.10):** the hosted gate now runs on every push (CI1
+  above). Still yours: whether to pin Rust locally with
+  `rust-toolchain.toml` (rustup would download 1.94.1 beside `stable`
+  before the next build, Play's included).
 - **The MCP trust spike (AG0, Phase 3):** run Claude Code and Codex once
   each with a stub server declared and report whether a prompt appears.
 - **New checklist rows:** "Map progress and Cancel (P0.8)", "Save
@@ -511,7 +526,7 @@ without that evidence.
 2. Take the first open item in **Next** (or the user's newer request).
    Define the result and its checks, implement on a task branch, run the
    affected checks and a Debug build, get one fresh review, and fast-forward
-   `main`. (The AM sprint's ticket file was removed when it closed;
+   and push `main`. (The AM sprint's ticket file was removed when it closed;
    `git log --diff-filter=D -1 -- docs/AM_SPRINT.md` finds the commit.)
 3. Update the Xcode Play folder (CLAUDE.md), then update **State**, **Next**,
    **Waiting on the user** and **Known limits** here. Remove what is done;
