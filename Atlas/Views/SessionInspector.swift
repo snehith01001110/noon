@@ -537,13 +537,15 @@ private struct SessionCoordinationPanel: View {
         if case .conflicts(let count, let paths, _) = forecast {
             // FU2 (CO5's review): a path this task deleted (a modify/delete
             // conflict) has no file to open here.
-            let deleted = Set((store.sessionReviews.snapshot(sessionID: session.id).changes?.files ?? [])
-                .filter { $0.status == "D" }.map(\.path))
+            // A staged deletion with a new file at the path (`?` too) has a file.
+            let files = store.sessionReviews.snapshot(sessionID: session.id).changes?.files ?? []
+            let deleted = Set(files.filter { $0.status == "D" }.map(\.path))
+                .subtracting(files.filter { $0.status == "?" }.map(\.path))
             ForEach(paths.prefix(Self.pathLimit), id: \.self) { path in
                 if deleted.contains(path) {
                     Text("\(path) · deleted in this task").foregroundStyle(AtlasTheme.muted)
                         .lineLimit(1).truncationMode(.middle).padding(.leading, 18)
-                        .help("This task deleted \(path); the other side changed it")
+                        .help("This task deleted \(path), so it has no file to open here")
                 } else {
                     Button { store.workspace.showFile(sessionID: session.id, path: Array(path.utf8)) } label: {
                         Text(path).underline().lineLimit(1).truncationMode(.middle)
