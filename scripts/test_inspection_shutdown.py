@@ -43,7 +43,7 @@ class InspectionShutdownTests(unittest.TestCase):
 
     def block(self, process, session, duplicate=False):
         config=self.repo/'.git/config';saved=config.read_bytes();config.unlink();os.mkfifo(config)
-        identities=['same-request','same-request'] if duplicate else ['blocked-map','blocked-workspace']
+        identities=['same-request','same-request'] if duplicate else ['blocked-graph','blocked-workspace']
         try:
             self.request(process,identities[0],'project.graph',{'id':self.project})
             self.request(process,identities[1],'session.workspace.inspect',{'id':session['id']})
@@ -153,8 +153,8 @@ class InspectionShutdownTests(unittest.TestCase):
             start=time.monotonic();self.client.call('session.stop',{'id':session['id']});self.assertLess(time.monotonic()-start,2)
             self.wait_state(session['id'],{'stopped'})
             replies=[self.client.messages.get(timeout=12) for _ in range(2)]
-            self.assertEqual({r['id'] for r in replies},{'blocked-map','blocked-workspace'})
-            self.assertIn('timed out',next(r for r in replies if r['id']=='blocked-map')['error']['message'])
+            self.assertEqual({r['id'] for r in replies},{'blocked-graph','blocked-workspace'})
+            self.assertIn('timed out',next(r for r in replies if r['id']=='blocked-graph')['error']['message'])
             self.assertEqual(next(r for r in replies if r['id']=='blocked-workspace')['result']['kind'],'unavailable')
             self.assert_gone(blocked[2])
         finally:self.unblock(blocked)
