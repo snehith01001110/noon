@@ -126,9 +126,9 @@ class ForecastTests(overlay.CodegraphOverlayTests):
             self.assertEqual(self.index_identity(Path(s['workspace'])), indexes[s['id']])
             ops = [e for e in self.events(s) if e['kind'] == 'git_operation']
             self.assertEqual(ops, [], s['id'])
-        # What it wrote: a blob, a tree or two and a commit a task, and the
-        # merges' trees and conflicted blobs.
-        self.assertLess(self.objects() - before, 40)
+        # CO3 review: what it wrote went to its private store, none of it to
+        # the user's repository.
+        self.assertEqual(self.objects(), before)
         # The project's branch moves: the target forecast follows (30 s at most).
         lines = LINES.splitlines(keepends=True)
         lines[0] = 'line one on the branch\n'
@@ -143,6 +143,30 @@ class ForecastTests(overlay.CodegraphOverlayTests):
         clean, conflicted = self.real_merge(self.repo, wa)
         self.assertFalse(clean)
         self.assertEqual(conflicted, {'src/lines.txt'})
+
+    def test_a_split_index_leaves_nothing_in_an_agent_s_gitdir(self):
+        """CO3 review: with `core.splitIndex` a private index would write its
+        shared index into the worktree's gitdir, and, expiring at once,
+        delete the agent's own."""
+        self.git('config', 'core.splitIndex', 'true')
+        self.git('config', 'splitIndex.sharedIndexExpire', 'now')
+        a, b = self.start_shell(), self.start_shell()
+        for s in (a, b):
+            git(s['workspace'], 'status', '--porcelain')  # the agent's own index, split
+        gitdirs = {s['id']: Path(git(s['workspace'], 'rev-parse', '--path-format=absolute', '--git-dir').stdout.strip())
+                   for s in (a, b)}
+        listed = {s: sorted(p.name for p in d.iterdir()) for s, d in gitdirs.items()}
+        self.edit(Path(a['workspace']), 1, 'A')
+        self.edit(Path(b['workspace']), 1, 'B')
+        # A folder replaced by a file, too (`update-index --replace`).
+        (Path(b['workspace'])/'src/app.js').unlink()
+        (Path(b['workspace'])/'src/app.js').mkdir()
+        (Path(b['workspace'])/'src/app.js/inner.js').write_text('inner\n')
+        reply, pairs, targets = self.settled(1)
+        self.assertEqual([f['result'] for f in pairs.values()], ['conflicts'], pairs)
+        for s in (a, b):
+            self.assertEqual(sorted(p.name for p in gitdirs[s['id']].iterdir()), listed[s['id']])
+            self.assertEqual(git(s['workspace'], 'status', '--porcelain', check=False).returncode, 0)
 
     def test_a_merge_driver_makes_forecasts_unavailable(self):
         self.git('config', 'merge.custom.driver', 'true')

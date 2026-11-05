@@ -18,8 +18,17 @@
 //!
 //! One thread serves every project. An order (a project's coordination
 //! revision moved, or 30 s passed) waits until 3 s pass with no newer one.
-//! Task commits are memoized by the task's overlay digest and HEAD, merges by
-//! their two commits, and at most two `merge-tree`s run a second.
+//! A task's commit is built afresh each time (CO3 review: the overlay lags the
+//! worktree, and some changes keep its digest). Merges are memoized by their
+//! two commits, which name their content, and at most two `merge-tree`s run a
+//! second.
+//!
+//! CO3 review: everything a forecast writes goes to a private object store in
+//! the runtime's data folder (`GIT_OBJECT_DIRECTORY`), with the repository's
+//! own as an alternate. The user's repository never grows. The store goes
+//! with the memo, past `MAX_WRITTEN` bytes, and at start. A private index
+//! writes no shared index or cache (`core.splitIndex`, `core.untrackedCache`
+//! and `index.sparse` off).
 //!
 //! Git runs through `GitReader`: no inherited Git variables, trace2 off, hooks
 //! and fsmonitor off, filters overridden. So a forecast is never one of the
@@ -47,8 +56,19 @@ const LONGEST_WAIT: Duration = Duration::from_secs(10);
 const MERGE_SPACING: Duration = Duration::from_millis(500);
 /// Conflicted paths a forecast keeps.
 const TOP: usize = 16;
-/// Memo entries kept (commits and merges).
+/// Memo entries kept (merges).
 const MEMO: usize = 4_096;
+/// Bytes hashed into a project's private store before it is wiped.
+const MAX_WRITTEN: i64 = 1024 * 1024 * 1024;
+/// The private index's settings: nothing written beside the repository's.
+const INDEX_SETTINGS: [&str; 6] = [
+    "-c",
+    "core.splitIndex=false",
+    "-c",
+    "core.untrackedCache=false",
+    "-c",
+    "index.sparse=false",
+];
 
 /// What a merge would do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,6 +135,9 @@ pub struct Order {
 pub struct Forecasts {
     tx: mpsc::Sender<Order>,
     shared: Arc<Mutex<BTreeMap<String, ProjectForecast>>>,
+    /// CO3 review: projects removed since their last order; a forecast that
+    /// was running for one isn't published.
+    forgotten: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl Default for Forecasts {
@@ -127,19 +150,26 @@ impl Forecasts {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel::<Order>();
         let shared = Arc::new(Mutex::new(BTreeMap::new()));
-        let published = shared.clone();
+        let forgotten = Arc::new(Mutex::new(BTreeSet::new()));
+        let (published, skipped) = (shared.clone(), forgotten.clone());
         std::thread::Builder::new()
             .name("forecast".into())
-            .spawn(move || run(rx, published))
+            .spawn(move || run(rx, published, skipped))
             .expect("the forecast thread starts");
-        Forecasts { tx, shared }
+        Forecasts {
+            tx,
+            shared,
+            forgotten,
+        }
     }
 
     pub fn order(&self, order: Order) {
+        lock(&self.forgotten).remove(&order.project);
         let _ = self.tx.send(order);
     }
 
     pub fn forget(&self, project: &str) {
+        lock(&self.forgotten).insert(project.to_owned());
         lock(&self.shared).remove(project);
     }
 
@@ -206,7 +236,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn run(rx: mpsc::Receiver<Order>, shared: Arc<Mutex<BTreeMap<String, ProjectForecast>>>) {
+fn run(
+    rx: mpsc::Receiver<Order>,
+    shared: Arc<Mutex<BTreeMap<String, ProjectForecast>>>,
+    forgotten: Arc<Mutex<BTreeSet<String>>>,
+) {
     let mut memo = Memo::default();
     loop {
         let Ok(first) = rx.recv() else { return };
@@ -239,6 +273,9 @@ fn run(rx: mpsc::Receiver<Order>, shared: Arc<Mutex<BTreeMap<String, ProjectFore
                     continue;
                 }
             };
+            if lock(&forgotten).contains(&project) {
+                continue;
+            }
             lock(&shared).insert(project, forecast);
         }
     }
@@ -246,21 +283,57 @@ fn run(rx: mpsc::Receiver<Order>, shared: Arc<Mutex<BTreeMap<String, ProjectFore
 
 #[derive(Default)]
 struct Memo {
-    /// (session, overlay digest, HEAD) → the task's commit, or why not.
-    commits: HashMap<(String, String, String), Result<String, String>>,
-    /// (ours, theirs) → what merging them gives.
+    /// (ours, theirs) → what merging them gives (commits name their content).
     merges: HashMap<(String, String), Outcome>,
     last_merge: Option<Instant>,
+    /// Each project's private store, and the bytes hashed into it since this
+    /// thread made it afresh.
+    written: HashMap<PathBuf, i64>,
 }
 
 impl Memo {
+    /// The memo and the private stores go together: a merge remembered names
+    /// commits only a store holds.
     fn bound(&mut self) {
-        if self.commits.len() > MEMO {
-            self.commits.clear();
-        }
-        if self.merges.len() > MEMO {
+        if self.merges.len() > MEMO || self.written.values().any(|w| *w > MAX_WRITTEN) {
             self.merges.clear();
+            for store in self.written.keys() {
+                let _ = std::fs::remove_dir_all(store);
+            }
+            self.written.clear();
         }
+    }
+
+    /// `project_dir`'s private store, made afresh the first time this thread
+    /// uses it (what a previous runtime left goes).
+    fn store(&mut self, project_dir: &Path) -> Result<PathBuf> {
+        let objects = project_dir.join("forecast").join("objects");
+        if !self.written.contains_key(&objects) {
+            let _ = std::fs::remove_dir_all(&objects);
+            self.written.insert(objects.clone(), 0);
+        }
+        std::fs::create_dir_all(objects.join("info"))?;
+        std::fs::create_dir_all(objects.join("pack"))?;
+        Ok(objects)
+    }
+}
+
+/// Where a forecast's Git writes and reads objects: the private store, with
+/// the repository's own as an alternate.
+struct Objects {
+    private: PathBuf,
+    repository: PathBuf,
+}
+
+impl Objects {
+    fn env(&self) -> [(&'static str, &OsStr); 2] {
+        [
+            ("GIT_OBJECT_DIRECTORY", self.private.as_os_str()),
+            (
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                self.repository.as_os_str(),
+            ),
+        ]
     }
 }
 
@@ -268,7 +341,6 @@ impl Memo {
 struct Live {
     session: String,
     workspace: PathBuf,
-    digest: String,
     tracking_limited: bool,
     paths: Vec<Vec<u8>>,
     bytes: i64,
@@ -313,6 +385,19 @@ fn forecast(order: &Order, memo: &mut Memo) -> Result<ProjectForecast> {
         unavailable("merge_driver_configured", &mut out);
         return Ok(out);
     }
+    // CO3 review: a partial clone can fetch a missing object on its own, with
+    // credentials, on Git without `GIT_NO_LAZY_FETCH` (before 2.44).
+    if !project
+        .config_names(r"^(extensions\.partialclone|remote\..*\.promisor)$")?
+        .is_empty()
+    {
+        unavailable("partial_clone", &mut out);
+        return Ok(out);
+    }
+    let objects = Objects {
+        private: memo.store(&order.project_dir)?,
+        repository: order.identity.common().join("objects"),
+    };
     let target = match crate::integration::symbolic_head(&project)? {
         Some(name) if name.starts_with(b"refs/heads/") => {
             let name = String::from_utf8(name).context("A branch name that isn't UTF-8")?;
@@ -324,7 +409,10 @@ fn forecast(order: &Order, memo: &mut Memo) -> Result<ProjectForecast> {
     // Each live task's commit.
     let mut commits: BTreeMap<String, Result<String, String>> = BTreeMap::new();
     for task in &live {
-        let commit = task_commit(order, task, memo, deadline);
+        let commit = task_commit(order, task, &objects, deadline);
+        if commit.is_ok() {
+            *memo.written.entry(objects.private.clone()).or_default() += task.bytes;
+        }
         commits.insert(task.session.clone(), commit);
     }
     let merge = |ours: &str, theirs: &str, memo: &mut Memo| -> Outcome {
@@ -339,7 +427,7 @@ fn forecast(order: &Order, memo: &mut Memo) -> Result<ProjectForecast> {
         let outcome = match order
             .identity
             .validate()
-            .and_then(|()| merge_tree(&project, ours, theirs))
+            .and_then(|()| merge_tree(&project, &objects, ours, theirs))
         {
             // Two commits merge the same way every time.
             Ok(outcome) => {
@@ -395,7 +483,6 @@ fn live_tasks(order: &Order, known: &BTreeSet<String>) -> Result<Vec<Live>> {
             paths: store.overlay_paths(&id)?,
             session: id,
             workspace: workspace.to_path_buf(),
-            digest: session.overlay_digest.clone(),
             tracking_limited: session.row.tracking_limited,
             bytes,
         });
@@ -418,7 +505,7 @@ fn identity_env() -> [(&'static str, &'static OsStr); 6] {
 fn task_commit(
     order: &Order,
     task: &Live,
-    memo: &mut Memo,
+    objects: &Objects,
     deadline: Instant,
 ) -> Result<String, String> {
     if task.tracking_limited {
@@ -431,6 +518,10 @@ fn task_commit(
         return Err("too_large".into());
     }
     let git = GitReader::until(&task.workspace, deadline).map_err(|_| "workspace_unavailable")?;
+    // CO3 review: the workspace is still this repository's (a repointed `.git`
+    // would send objects elsewhere).
+    crate::review::verify_identity(&git, order.identity.common())
+        .map_err(|_| "workspace_unavailable")?;
     let head = git
         .bytes(&["rev-parse", "--verify", "-q", "HEAD^{commit}"])
         .ok()
@@ -438,56 +529,86 @@ fn task_commit(
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .ok_or("head_missing")?;
-    let key = (task.session.clone(), task.digest.clone(), head.clone());
-    if let Some(found) = memo.commits.get(&key) {
-        return found.clone();
-    }
-    let commit = build_commit(order, &git, task, &head).map_err(|error| {
+    build_commit(order, &git, task, &head, objects).map_err(|error| {
         let message = format!("{error:#}");
-        if message.starts_with("filtered_content") {
-            "filtered_content".to_owned()
+        if message.starts_with("filtered_content") || message.starts_with("too_many_changes") {
+            message.split(':').next().unwrap_or_default().to_owned()
         } else {
             format!("commit_failed: {message}")
         }
-    });
-    // A refusal follows from the state and stays; a failure (a timeout, a
-    // file moving under it) is tried again with the next order.
-    if commit
-        .as_ref()
-        .map_or_else(|reason| reason == "filtered_content", |_| true)
-    {
-        memo.commits.insert(key, commit.clone());
-    }
-    commit
+    })
 }
 
-fn build_commit(order: &Order, git: &GitReader, task: &Live, head: &str) -> Result<String> {
+fn build_commit(
+    order: &Order,
+    git: &GitReader,
+    task: &Live,
+    head: &str,
+    objects: &Objects,
+) -> Result<String> {
+    // The overlay's paths (against the base), and what differs from HEAD in
+    // the worktree (CO3 review: a change back to the base, like an uncommitted
+    // revert of a committed change, isn't in the overlay).
+    let mut paths: BTreeSet<Vec<u8>> = task.paths.iter().cloned().collect();
+    let (_, differing, truncated) = git.run_with(
+        &["diff", "--name-only", "-z", "--no-renames", "HEAD", "--"],
+        8 * 1024 * 1024,
+        None,
+        &[],
+    )?;
+    if truncated {
+        bail!("too_many_changes");
+    }
+    paths.extend(
+        differing
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .map(<[u8]>::to_vec),
+    );
+    if paths.len() > MAX_PATHS {
+        bail!("too_many_changes");
+    }
     let mut joined = Vec::new();
-    for path in &task.paths {
+    for path in &paths {
         joined.extend_from_slice(path);
         joined.push(0);
     }
     // The preflight's refusal: a file Git would filter isn't hashed as it is.
-    if !task.paths.is_empty() && git.paths_use_disabled_filter(joined.clone(), None)? {
+    if !paths.is_empty() && git.paths_use_disabled_filter(joined.clone(), None)? {
         bail!("filtered_content");
     }
+    // The index beside the private store, not in the system's temporary folder.
     let folder = tempfile::Builder::new()
         .prefix("noon-forecast-")
-        .tempdir()?;
+        .tempdir_in(objects.private.parent().unwrap_or(&objects.private))?;
     let index = folder.path().join("index");
     let mut env: Vec<(&str, &OsStr)> = vec![("GIT_INDEX_FILE", index.as_os_str())];
+    env.extend(objects.env());
     env.extend(identity_env());
     let run = |args: &[&str], input: Option<Vec<u8>>| -> Result<Vec<u8>> {
-        let (code, output, truncated) = git.run_with(args, 4096, input, &env)?;
+        let full: Vec<&str> = INDEX_SETTINGS
+            .iter()
+            .copied()
+            .chain(args.iter().copied())
+            .collect();
+        let (code, output, truncated) = git.run_with(&full, 4096, input, &env)?;
         if code != 0 || truncated {
             bail!("git {} failed", args.first().copied().unwrap_or_default());
         }
         Ok(output)
     };
     run(&["read-tree", head], None)?;
-    if !task.paths.is_empty() {
+    if !paths.is_empty() {
+        // `--replace`: a file where a folder was, or the other way round.
         run(
-            &["update-index", "--add", "--remove", "-z", "--stdin"],
+            &[
+                "update-index",
+                "--add",
+                "--remove",
+                "--replace",
+                "-z",
+                "--stdin",
+            ],
             Some(joined),
         )?;
     }
@@ -508,7 +629,9 @@ fn build_commit(order: &Order, git: &GitReader, task: &Live, head: &str) -> Resu
     Ok(commit)
 }
 
-fn merge_tree(project: &GitReader, ours: &str, theirs: &str) -> Result<Outcome> {
+fn merge_tree(project: &GitReader, objects: &Objects, ours: &str, theirs: &str) -> Result<Outcome> {
+    let mut env: Vec<(&str, &OsStr)> = objects.env().to_vec();
+    env.extend(identity_env());
     let (code, raw, truncated) = project.run_with(
         &[
             "-c",
@@ -523,7 +646,7 @@ fn merge_tree(project: &GitReader, ours: &str, theirs: &str) -> Result<Outcome> 
         ],
         crate::integration::MERGE_OUTPUT_LIMIT,
         None,
-        &identity_env(),
+        &env,
     )?;
     let parsed = crate::integration::parse(&raw, truncated)?;
     Ok(if code == 0 {

@@ -687,19 +687,33 @@ environment.
         takes commits).
     - `merge-tree --write-tree --name-only -z --messages` then forecasts the
       live pairs that share a path or a dependency, and each live task
-      against the branch, parsed as the preflight's. Objects written are
-      unreachable, as the preflight's are.
+      against the branch, parsed as the preflight's.
+    - Everything a forecast writes goes to a private object store in the
+      code graph's folder (`forecast/objects`, `GIT_OBJECT_DIRECTORY`), with
+      the repository's own as an alternate. The user's repository never
+      grows (CO3 review: unreachable objects stay two weeks). The store is
+      wiped at start, past 1 GiB hashed, and with the merge memo.
+    - The private index writes nothing beside the repository's
+      (`core.splitIndex`, `core.untrackedCache` and `index.sparse` off; CO3
+      review: a split index wrote into, and expired, the agent's gitdir).
+      OS2's attribute index does the same.
+    - The paths hashed are the overlay's (against the base) and what differs
+      from HEAD in the worktree, with `--replace` for a file where a folder
+      was.
     - Git runs through `GitReader`: no inherited Git variables, trace2,
       hooks or fsmonitor, and filters overridden. A forecast is never a
       task's own Git operation, and an agent's index is never touched.
-    - It is unavailable, with the reason, for a merge driver, a filtered
-      changed file, an overlay not fully tracked, or more than 5,000 changed
-      paths or 256 MiB a task.
+    - It is unavailable, with the reason, for a merge driver, a partial clone
+      (a missing object could be fetched), a filtered changed file, an
+      overlay not fully tracked, a workspace no longer the repository's, or
+      more than 5,000 changed paths or 256 MiB a task.
     - One `forecast` thread serves every project. The server orders a
       project when its coordination revision moves, or every 30 s while a
       task runs (the branch can move). An order waits for 3 s of quiet (at
-      most 10 s). Commits are memoized by overlay digest and HEAD, merges by
-      their commits, and two `merge-tree`s at most run a second.
+      most 10 s). A task's commit is built afresh each time (the overlay
+      lags the worktree, and a link's retarget or a mode change keeps its
+      digest); merges are memoized by their commits, and two `merge-tree`s at
+      most run a second.
     - `project.coordination.read` adds each live pair's `forecast` and each
       live task's `target_forecast` (`pending` before the first), and
       `forecast: {revision, stale, computed_at, target_ref, target_commit}`.

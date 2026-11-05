@@ -430,8 +430,19 @@ impl GitReader {
         }
         let folder = tempfile::Builder::new().prefix("atlas-attr-").tempdir()?;
         let index = folder.path().join("index");
+        // CO3 review: a private index writes no shared index or cache beside
+        // the repository's own (`core.splitIndex` would, in its gitdir).
         self.execute(
-            &["read-tree", source],
+            &[
+                "-c",
+                "core.splitIndex=false",
+                "-c",
+                "core.untrackedCache=false",
+                "-c",
+                "index.sparse=false",
+                "read-tree",
+                source,
+            ],
             4096,
             false,
             self.preserve_config,
