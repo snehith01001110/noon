@@ -127,6 +127,15 @@ class ForecastTests(overlay.CodegraphOverlayTests):
         self.assertEqual(pairs[key(a, b)]['result'], 'conflicts')
         self.assertEqual(pairs[key(a, b)]['paths'][0]['path'], 'src/lines.txt')
         self.assertEqual(pairs[key(a, c)]['result'], 'clean')
+        # CO7: the merge order. C and one of A and B merge cleanly together
+        # first (the earlier in session order); the other then conflicts with
+        # that one in its file.
+        order = reply['merge_order']
+        first_of_ab = min(a['id'], b['id'])
+        other_of_ab = max(a['id'], b['id'])
+        self.assertEqual(order['first'], sorted([first_of_ab, c['id']]))
+        self.assertEqual(order['then'], [{'session': other_of_ab, 'conflicts': [{'with': first_of_ab, 'count': 1}]}])
+        self.assertEqual(order['unknown'], [])
         # Against the project's branch, nothing moved there: each merges cleanly.
         self.assertEqual({s: f['result'] for s, f in targets.items()}, {s['id']: 'clean' for s in (a, b, c)})
         self.assertEqual(reply['forecast']['target_ref'], git(self.repo, 'symbolic-ref', 'HEAD').stdout.strip())

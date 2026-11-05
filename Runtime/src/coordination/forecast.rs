@@ -240,7 +240,145 @@ impl Reader {
                 "target_commit": f.target.as_ref().map(|t| &t.1),
             }),
         };
+        // CO7: the order to merge the live tasks in, from these forecasts.
+        if let Some(order) = found.as_ref().and_then(merge_order) {
+            reply["merge_order"] = order.json();
+        }
     }
+}
+
+/// CO7: an order to merge a project's live tasks into its branch. Pairwise
+/// forecasts are symmetric, so no order changes the conflicts in all; what an
+/// order can do is merge as many tasks as it can before the first. `first`:
+/// the largest set of tasks that merge cleanly into the branch and with each
+/// other (in session order among equals). `then`: the others, each with the
+/// fewest conflicts with the branch and with what was merged before it, and
+/// those conflicts. `unknown`: tasks whose forecast is pending or unavailable.
+/// What one task would conflict with: a task, or the branch (None), and the
+/// files.
+pub type Conflicts = Vec<(Option<String>, usize)>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct MergeOrder {
+    pub first: Vec<String>,
+    pub then: Vec<(String, Conflicts)>,
+    pub unknown: Vec<String>,
+}
+
+impl MergeOrder {
+    fn json(&self) -> Value {
+        json!({
+            "first": self.first,
+            "then": self.then.iter().map(|(session, conflicts)| json!({
+                "session": session,
+                "conflicts": conflicts.iter().map(|(with, count)| json!({"with": with, "count": count}))
+                    .collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "unknown": self.unknown,
+        })
+    }
+}
+
+/// Tasks searched for the clean set exactly; past it, greedily.
+const EXACT_ORDER: usize = 12;
+
+/// CO7: the merge order of `forecast`'s live tasks; None for fewer than two
+/// tasks with a forecast into the branch.
+pub fn merge_order(forecast: &ProjectForecast) -> Option<MergeOrder> {
+    let mut known = Vec::new();
+    let mut unknown = Vec::new();
+    for (session, outcome) in &forecast.targets {
+        match outcome {
+            Outcome::Clean | Outcome::Conflicts { .. } => known.push(session.clone()),
+            Outcome::Unavailable(_) => unknown.push(session.clone()),
+        }
+    }
+    if known.len() < 2 {
+        return None;
+    }
+    let target = |s: &str| match forecast.targets.get(s) {
+        Some(Outcome::Conflicts { count, .. }) => Some(*count),
+        _ => None,
+    };
+    // How two tasks merge with each other: files in conflict, 0, or unknown.
+    let pair = |a: &str, b: &str| -> Option<usize> {
+        let key = if a < b {
+            (a.to_owned(), b.to_owned())
+        } else {
+            (b.to_owned(), a.to_owned())
+        };
+        match forecast.pairs.get(&key) {
+            None | Some(Outcome::Clean) => Some(0),
+            Some(Outcome::Conflicts { count, .. }) => Some((*count).max(1)),
+            Some(Outcome::Unavailable(_)) => None,
+        }
+    };
+    let clean: Vec<&String> = known.iter().filter(|s| target(s).is_none()).collect();
+    let together = |set: &[&String]| {
+        set.iter()
+            .enumerate()
+            .all(|(i, a)| set[i + 1..].iter().all(|b| pair(a, b) == Some(0)))
+    };
+    let first: Vec<String> = if clean.len() <= EXACT_ORDER {
+        // The largest clean subset, the earliest in session order among equals.
+        let mut best: Vec<&String> = Vec::new();
+        for mask in 1u32..(1 << clean.len()) {
+            let set: Vec<&String> = (0..clean.len())
+                .filter(|i| mask & (1 << i) != 0)
+                .map(|i| clean[i])
+                .collect();
+            if (set.len() > best.len() || (set.len() == best.len() && set < best)) && together(&set)
+            {
+                best = set;
+            }
+        }
+        best.into_iter().cloned().collect()
+    } else {
+        let mut set: Vec<&String> = Vec::new();
+        for candidate in &clean {
+            if set.iter().all(|s| pair(s, candidate) == Some(0)) {
+                set.push(candidate);
+            }
+        }
+        set.into_iter().cloned().collect()
+    };
+    let mut merged: Vec<String> = first.clone();
+    let mut rest: Vec<String> = known
+        .iter()
+        .filter(|s| !first.contains(s))
+        .cloned()
+        .collect();
+    let mut then = Vec::new();
+    while !rest.is_empty() {
+        let cost = |s: &str| -> (usize, Conflicts) {
+            let mut conflicts = Vec::new();
+            if let Some(n) = target(s) {
+                conflicts.push((None, n));
+            }
+            for m in &merged {
+                // An unknown pair counts as one file.
+                let n = pair(s, m).unwrap_or(1);
+                if n > 0 {
+                    conflicts.push((Some(m.clone()), n));
+                }
+            }
+            (conflicts.iter().map(|(_, n)| n).sum(), conflicts)
+        };
+        let (index, (_, conflicts)) = rest
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (i, cost(s)))
+            .min_by(|(i, a), (j, b)| a.0.cmp(&b.0).then(i.cmp(j)))
+            .expect("not empty");
+        let session = rest.remove(index);
+        merged.push(session.clone());
+        then.push((session, conflicts));
+    }
+    Some(MergeOrder {
+        first,
+        then,
+        unknown,
+    })
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -796,5 +934,66 @@ mod tests {
         assert_eq!(colon.repository, "\"/a:b/objects\"");
         let quote = Objects::new(PathBuf::from("/p"), Path::new("/a\"b\\c/objects"));
         assert_eq!(quote.repository, "\"/a\\\"b\\\\c/objects\"");
+    }
+
+    fn conflicts(n: usize) -> Outcome {
+        Outcome::Conflicts {
+            count: n,
+            paths: vec![],
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn the_largest_clean_set_merges_first_then_the_others_by_fewest_conflicts() {
+        // A and B conflict; C is clean with both; D conflicts with the branch;
+        // E's forecast is unavailable.
+        let mut f = ProjectForecast::default();
+        for s in ["a", "b", "c"] {
+            f.targets.insert(s.into(), Outcome::Clean);
+        }
+        f.targets.insert("d".into(), conflicts(2));
+        f.targets
+            .insert("e".into(), Outcome::Unavailable("too_large".into()));
+        f.pairs.insert(("a".into(), "b".into()), conflicts(1));
+        f.pairs.insert(("b".into(), "d".into()), conflicts(3));
+        f.pairs.insert(("a".into(), "c".into()), Outcome::Clean);
+        let order = merge_order(&f).unwrap();
+        assert_eq!(order.first, ["a", "c"]);
+        // B conflicts with A only (1); D with the branch (2), not A or C.
+        assert_eq!(
+            order.then,
+            [
+                ("b".to_owned(), vec![(Some("a".to_owned()), 1)]),
+                ("d".to_owned(), vec![(None, 2), (Some("b".to_owned()), 3)]),
+            ]
+        );
+        assert_eq!(order.unknown, ["e"]);
+        let value = order.json();
+        assert_eq!(
+            value["then"][1]["conflicts"][0],
+            json!({"with": null, "count": 2})
+        );
+        // One task: no order.
+        let mut one = ProjectForecast::default();
+        one.targets.insert("a".into(), Outcome::Clean);
+        assert!(merge_order(&one).is_none());
+    }
+
+    #[test]
+    fn an_unknown_pair_keeps_two_tasks_apart() {
+        let mut f = ProjectForecast::default();
+        f.targets.insert("a".into(), Outcome::Clean);
+        f.targets.insert("b".into(), Outcome::Clean);
+        f.pairs.insert(
+            ("a".into(), "b".into()),
+            Outcome::Unavailable("filtered_content".into()),
+        );
+        let order = merge_order(&f).unwrap();
+        assert_eq!(order.first, ["a"]);
+        assert_eq!(
+            order.then,
+            [("b".to_owned(), vec![(Some("a".to_owned()), 1)])]
+        );
     }
 }

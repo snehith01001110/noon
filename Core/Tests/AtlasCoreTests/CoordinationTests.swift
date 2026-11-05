@@ -156,4 +156,24 @@ struct CoordinationForecastTests {
         #expect(Coordination.Forecast.unavailable(reason: "merge_failed: x").text == "Not forecast: Git couldn't compute it")
         #expect(Coordination.Forecast.unavailable(reason: "new_reason").text == "Not forecast: unavailable")
     }
+
+    @Test func aMergeOrderDecodesAndSaysItself() throws {
+        let value = try #require(try Coordination(json("""
+            {"status": "complete", "tasks": [], "pairs": [], "truncated": false,
+             "forecast": {"revision": 1, "stale": false, "computed_at": 1, "target_ref": "refs/heads/main", "target_commit": "x"},
+             "merge_order": {"first": ["a", "c"], "unknown": ["e"],
+                             "then": [{"session": "b", "conflicts": [{"with": "a", "count": 1}]},
+                                      {"session": "d", "conflicts": [{"with": null, "count": 2}, {"with": "b", "count": 3}]}]}}
+            """)))
+        let order = try #require(value.mergeOrder)
+        #expect(order.first == ["a", "c"] && order.unknown == ["e"] && order.then.count == 2)
+        #expect(order.then[1].conflicts.first?.with == nil && order.then[1].conflicts.first?.count == 2)
+        let names: ([String]) -> String = { $0.map { $0.uppercased() }.joined(separator: " and ") }
+        #expect(CoordinationText.mergeOrder(order, branch: "main", names: names) == [
+            "A and C first: they merge cleanly together",
+            "Then B: conflicts with A in 1 file",
+            "Then D: conflicts with 'main' in 2 files, B in 3 files",
+            "Not forecast: E"])
+        #expect(CoordinationText.mergeOrder(nil, branch: "main", names: names) == nil)
+    }
 }

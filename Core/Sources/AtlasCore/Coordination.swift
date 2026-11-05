@@ -117,6 +117,23 @@ public struct Coordination: Sendable, Equatable {
     /// tasks changed since the forecasts were made.
     public let targetBranch: String?
     public let forecastStale: Bool
+    /// CO7: an order to merge the live tasks in: those that merge cleanly
+    /// together first, then the others with their predicted conflicts (with a
+    /// task, or with the branch when `with` is nil).
+    public struct MergeOrder: Sendable, Equatable {
+        public struct Step: Sendable, Equatable {
+            public let session: String
+            public let conflicts: [(with: String?, count: Int)]
+            public static func == (a: Step, b: Step) -> Bool {
+                a.session == b.session && a.conflicts.map(\.with) == b.conflicts.map(\.with)
+                    && a.conflicts.map(\.count) == b.conflicts.map(\.count)
+            }
+        }
+        public let first: [String]
+        public let then: [Step]
+        public let unknown: [String]
+    }
+    public let mergeOrder: MergeOrder?
 
     /// Nil for `{"status": "none"}`: no code graph yet.
     public init?(_ value: JSONValue) throws {
@@ -181,6 +198,20 @@ public struct Coordination: Sendable, Equatable {
             targetBranch = nil
         }
         if case .bool(let stale) = value["forecast"]["stale"] { forecastStale = stale } else { forecastStale = false }
+        if case .array(let then) = value["merge_order"]["then"] {
+            let steps: [MergeOrder.Step] = try then.map { step in
+                guard let session = string(step["session"]) else { throw invalid }
+                var conflicts: [(with: String?, count: Int)] = []
+                if case .array(let list) = step["conflicts"] {
+                    for c in list { conflicts.append((with: string(c["with"]), count: int(c["count"]) ?? 0)) }
+                }
+                return MergeOrder.Step(session: session, conflicts: conflicts)
+            }
+            mergeOrder = MergeOrder(first: try strings(value["merge_order"]["first"]), then: steps,
+                                    unknown: try strings(value["merge_order"]["unknown"]))
+        } else {
+            mergeOrder = nil
+        }
     }
 
     /// The pairs `session` is in, the most shared first (as the runtime sends them).
@@ -358,5 +389,29 @@ public struct CoordinationLink: Sendable, Equatable {
             }
         }
         return links
+    }
+}
+
+extension CoordinationText {
+    /// CO7: the merge order in lines, agents named by `names`: "Codex and
+    /// Claude first: they merge cleanly together", then "Then Gemini: conflicts
+    /// with Codex in 1 file". Nil without an order.
+    public static func mergeOrder(_ order: Coordination.MergeOrder?, branch: String?,
+                                  names: ([String]) -> String) -> [String]? {
+        guard let order, !order.first.isEmpty || !order.then.isEmpty else { return nil }
+        var lines: [String] = []
+        if order.first.count == 1 {
+            lines.append("\(names(order.first)) first: it merges cleanly into '\(branch ?? "the branch")'")
+        } else if !order.first.isEmpty {
+            lines.append("\(names(order.first)) first: they merge cleanly together")
+        }
+        for step in order.then {
+            let parts = step.conflicts.map { c in
+                "\(c.with.map { names([$0]) } ?? "'\(branch ?? "the branch")'") in \(c.count == 1 ? "1 file" : "\(c.count) files")"
+            }
+            lines.append("Then \(names([step.session]))" + (parts.isEmpty ? "" : ": conflicts with " + parts.joined(separator: ", ")))
+        }
+        if !order.unknown.isEmpty { lines.append("Not forecast: \(names(order.unknown))") }
+        return lines
     }
 }

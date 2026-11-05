@@ -729,6 +729,14 @@ environment.
       live task's `target_forecast` (`pending` before the first), and
       `forecast: {revision, stale, computed_at, target_ref, target_commit}`.
       It is a prediction, not a merge verdict.
+    - CO7: the reply's `merge_order`, made from them at each read: the
+      largest set of live tasks that merge cleanly into the branch and with
+      each other first, then the others by fewest predicted conflicts with
+      the branch and what was merged before. Pairwise forecasts are
+      symmetric, so no order lessens the conflicts in all; this one merges
+      the most before the first. The task's Coordination popover shows it
+      ("Codex and Claude first: they merge cleanly together", "Then Gemini:
+      conflicts with Codex in 1 file").
     - The app (CO5) decodes them (`Coordination.Forecast`).
       - A task's note puts predicted conflicts first: "Merging with Codex
         is predicted to conflict in 2 files", then "Merging into 'main' is

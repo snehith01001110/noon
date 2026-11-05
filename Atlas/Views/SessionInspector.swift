@@ -483,6 +483,13 @@ private struct SessionCoordinationPanel: View {
                 if let target = coordination?.task(session.id)?.targetForecast {
                     section("Into '\(coordination?.targetBranch ?? "the branch")'") { forecast(target) }
                 }
+                // CO7: the order to merge the project's running tasks in.
+                if let lines = CoordinationText.mergeOrder(coordination?.mergeOrder, branch: coordination?.targetBranch,
+                                                           names: store.agentNames) {
+                    section("Suggested merge order") {
+                        ForEach(lines, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
+                    }
+                }
                 ForEach(others, id: \.self) { other in
                     let pair = coordination?.pairs(of: session.id).first { $0.other(than: session.id) == other }
                     section(store.agentNames([other])) {
