@@ -371,6 +371,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
     // LMF1 review: the paths whose presence or kind in the view this delta
     // changes, which wake the web analysis.
     let mut appeared: Vec<Vec<u8>> = Vec::new();
+    let mut symbolize: Vec<(Vec<u8>, bool)> = Vec::new();
     // RB3 (LM5a review): a row written before its folder became a nested
     // repository (`git init` in a subfolder) goes, as the folder is no part of
     // the map now; the view goes back to the base there.
@@ -440,6 +441,12 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         match wanted {
             None => batch.remove(&path)?,
             Some(row) => {
+                // LM10: a file whose content moved gets its definitions again
+                // (a rewrite that only checks a stale row doesn't).
+                let prior_digest = batch.existing(&path)?.and_then(|(_, digest, _, _)| digest);
+                if prior_digest != row.digest {
+                    symbolize.push((path.clone(), row.status == OverlayStatus::Deleted));
+                }
                 // Unchanged since the last delta: nothing is written. A stale row
                 // checked again against a finished base is written (LM5b).
                 let same = batch
@@ -462,6 +469,17 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
                     batch.put(&row, &kept)?;
                 }
             }
+        }
+    }
+    // LM10: their definitions in the worktree (none for a deleted file).
+    for (path, deleted) in symbolize {
+        let found = if deleted {
+            Some(Vec::new())
+        } else {
+            super::symbols::of_changed(&mut parents, &path)
+        };
+        if let Some(found) = found {
+            batch.set_symbols(&path, &found)?;
         }
     }
     // LM5b: the edges of the session's changed files, in its view as now
@@ -815,6 +833,47 @@ mod tests {
                 ("vendor/lib/y.js".into(), "added")
             ]
         );
+    }
+
+    #[test]
+    fn a_changed_file_gets_its_own_definitions_and_loses_them_with_its_row() {
+        // LM10: from the worktree, again only when its content moves.
+        let (_temp, repo, mut store) = based(&[("a.py", "def f():\n    pass\n"), ("b.txt", "b\n")]);
+        let names = |store: &Store| -> Vec<String> {
+            store
+                .overlay_symbols_of("s", b"a.py")
+                .unwrap()
+                .into_iter()
+                .map(|s| s.name)
+                .collect()
+        };
+        fs::write(
+            repo.join("a.py"),
+            "def f():\n    pass\n\ndef g():\n    pass\n",
+        )
+        .unwrap();
+        fs::write(repo.join("b.txt"), "changed\n").unwrap();
+        apply(&mut store, &delta(&repo, &["a.py", "b.txt"], false), 1).unwrap();
+        assert_eq!(names(&store), ["f", "g"]);
+        assert!(
+            store.overlay_symbols_of("s", b"b.txt").unwrap().is_empty(),
+            "no language, no symbols"
+        );
+        // Deleted: none; back to the base: the row and its symbols go.
+        fs::remove_file(repo.join("a.py")).unwrap();
+        apply(&mut store, &delta(&repo, &["a.py"], false), 2).unwrap();
+        assert!(names(&store).is_empty());
+        fs::write(
+            repo.join("a.py"),
+            "def f():\n    pass\n\ndef g():\n    pass\n",
+        )
+        .unwrap();
+        apply(&mut store, &delta(&repo, &["a.py"], false), 3).unwrap();
+        assert_eq!(names(&store), ["f", "g"]);
+        fs::write(repo.join("a.py"), "def f():\n    pass\n").unwrap();
+        apply(&mut store, &delta(&repo, &["a.py"], false), 4).unwrap();
+        assert!(names(&store).is_empty());
+        assert_eq!(overlay(&store), [("b.txt".into(), "modified")]);
     }
 
     #[test]

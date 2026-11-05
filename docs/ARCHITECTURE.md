@@ -682,7 +682,23 @@ environment.
       the tasks change (`InspectionCoordinator.coordinationNotes`), for the
       rows, the card and the links.
     - A reconnect forgets the previous runtime's coordination.
-    - **A task's footprint (ND4, `session.footprint`).** Its changed files
+    - **Symbols (LM10a, `atlas_syntax::symbols`, `codegraph/symbols.rs`).**
+    Each file's definitions from its grammar's bundled `tags.scm`
+    (`@definition.<kind>` around a `@name`; TypeScript's extends
+    JavaScript's), with lines and a digest of the definition's text. Its
+    range is the nearest declaring node above the name, within the capture
+    (Swift's query captures a whole class around a method).
+    - The base's (`symbols`, `symbol_files`: the file digest and extraction
+      version they came from) are made after `base_done`, for files whose
+      content moved, in batches with the build's `between`. The first pass
+      parses every supported file once (about 3 ms a file here); an
+      interrupted one goes on at the next build. A failure is logged and
+      the base stands.
+    - A task's changed file gets its own (`overlay_symbols`) when its digest
+      moves, and loses them with its row; a deleted file has none.
+    - `project.map.symbols` reads them. Schema 5: an existing code graph is
+      made again once.
+  - **A task's footprint (ND4, `session.footprint`).** Its changed files
     by the system owning them, the most changed first: a file the base
     holds takes its owner, an added one the system owning most of the
     base's files in its nearest folder with any. The Changes tab reads it

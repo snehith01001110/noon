@@ -10,5 +10,6 @@ pub mod python_index;
 pub mod rust_index;
 pub mod swift_index;
 pub mod swift_modules;
+pub mod symbols;
 pub mod web_resolve;
 pub mod web_syntax;

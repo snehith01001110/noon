@@ -19,6 +19,7 @@ pub mod live;
 pub mod overlay;
 pub mod query;
 pub mod store;
+pub mod symbols;
 #[cfg(test)]
 mod tests;
 

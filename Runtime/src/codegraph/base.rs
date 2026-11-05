@@ -246,6 +246,7 @@ pub fn build(
     request: &Request,
     progress: &mut dyn FnMut(usize, usize),
     between: &mut dyn FnMut(&mut Store) -> Step,
+    finished: &mut dyn FnMut(&Done, &Store),
 ) -> Result<Option<(Done, Store)>> {
     let started = std::time::SystemTime::now();
     let dir = project_dir(data, &request.project)?;
@@ -264,16 +265,18 @@ pub fn build(
             && meta.base.extractor == EXTRACTOR
             && matches!(meta.status, Status::Complete | Status::Partial)
         {
-            return Ok(Some((
-                Done {
-                    files: meta.files,
-                    edges: meta.edges,
-                    read: 0,
-                    status: meta.status,
-                    rebuilt,
-                },
-                store,
-            )));
+            let done = Done {
+                files: meta.files,
+                edges: meta.edges,
+                read: 0,
+                status: meta.status,
+                rebuilt,
+            };
+            finished(&done, &store);
+            // LM10: a symbol pass cut short (a recycle, a newer order) goes on.
+            let root = open_root(&request.root)?;
+            let mut parents = inventory::Parents::new(&root);
+            return Ok(after(store, done, &mut parents, between));
         }
     }
     // Only the ownership claims and entity ids are kept: the map itself (up to
@@ -423,16 +426,46 @@ pub fn build(
     if resume > 0 || store.revision()? != started_revision {
         store.mark_overlays_stale()?;
     }
-    Ok(Some((
-        Done {
-            files: meta.files,
-            edges: meta.edges,
-            read,
-            status: meta.status,
-            rebuilt,
-        },
-        store,
-    )))
+    let done = Done {
+        files: meta.files,
+        edges: meta.edges,
+        read,
+        status: meta.status,
+        rebuilt,
+    };
+    finished(&done, &store);
+    Ok(after(store, done, &mut parents, between))
+}
+
+/// LM10: after a finished base (`base_done` already said), the definitions of
+/// the files whose content moved, with `between` before each batch: None when
+/// it stopped (the next build goes on). A failure is logged: the base stands.
+fn after(
+    mut store: Store,
+    done: Done,
+    parents: &mut inventory::Parents<'_>,
+    between: &mut dyn FnMut(&mut Store) -> Step,
+) -> Option<(Done, Store)> {
+    let pass = store
+        .file_rows()
+        .and_then(|rows| super::symbols::index(&mut store, parents, &rows, between));
+    match pass {
+        Ok(None) => None,
+        Ok(Some(_)) => Some((done, store)),
+        Err(error) => {
+            diag!("codegraph: the symbols couldn't be made: {error:#}");
+            Some((done, store))
+        }
+    }
+}
+
+/// The repository's root folder, open for `Parents`.
+fn open_root(root: &Path) -> Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
+        .open(root)
+        .context("the repository root is unavailable")
 }
 
 #[cfg(test)]

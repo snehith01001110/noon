@@ -975,3 +975,42 @@ mod footprint_tests {
         assert!(moved.is_err());
     }
 }
+
+/// LM10: a file's definitions, `[name, kind, line, end_line]` in line order:
+/// the base's (`symbols`), and with `session` (a task the runtime has) the
+/// task's own when it changed the file (`session_symbols`; absent when it
+/// didn't, empty when it deleted it). `{"status": "none"}` without a code graph.
+pub fn symbols(
+    project_dir: &Path,
+    path: &str,
+    session: Option<&str>,
+    known: &std::collections::BTreeSet<String>,
+) -> Result<Value> {
+    let Some(store) = open(project_dir)? else {
+        return Ok(json!({"status": "none", "path": path, "symbols": []}));
+    };
+    let snapshot = store.conn.unchecked_transaction()?;
+    let list = |symbols: Vec<atlas_syntax::symbols::Symbol>| -> Vec<Value> {
+        symbols
+            .into_iter()
+            .map(|s| json!([s.name, s.kind, s.line, s.end_line]))
+            .collect()
+    };
+    let mut reply = json!({
+        "status": "complete",
+        "path": path,
+        "symbols": list(store.symbols_of(path.as_bytes())?),
+    });
+    if let Some(session) = session.filter(|s| known.contains(*s)) {
+        let changed = store
+            .overlay_files(session, usize::MAX >> 1)?
+            .into_iter()
+            .any(|(p, _)| p == path.as_bytes());
+        if changed {
+            reply["session_symbols"] =
+                json!(list(store.overlay_symbols_of(session, path.as_bytes())?));
+        }
+    }
+    snapshot.finish()?;
+    Ok(reply)
+}

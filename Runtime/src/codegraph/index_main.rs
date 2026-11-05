@@ -572,25 +572,27 @@ impl Child {
                 }
                 Step::Continue
             };
-            base::build(&data, &request, &mut progress, &mut between)
-        };
-        match result {
-            Ok(Some((done, store))) => {
-                // RB1: what the tasks share against the new base, so a project
-                // followed after its tasks changed gets its counts. RB2: the
-                // build's own store, kept for the deltas that follow (no second
-                // open and `quick_check`).
-                let coordination = counts_json(&store);
-                if !self.forget_current {
-                    self.stores.insert(project.clone(), store);
-                }
+            // LM10: `base_done` as soon as the base is finished, before its
+            // symbols are made.
+            let mut finished = |done: &base::Done, store: &Store| {
                 emit(json!({
                     "event": "base_done", "project": project, "generation": generation,
                     "files": done.files, "edges": done.edges, "read": done.read,
                     "status": done.status.as_str(),
                     "rebuilt": done.rebuilt,
-                    "coordination": coordination,
+                    "coordination": counts_json(store),
                 }))
+            };
+            base::build(&data, &request, &mut progress, &mut between, &mut finished)
+        };
+        match result {
+            Ok(Some((_, store))) => {
+                // RB2: the build's own store, kept for the deltas that follow (no
+                // second open and `quick_check`). Its `base_done` went out when
+                // the base was finished (LM10).
+                if !self.forget_current {
+                    self.stores.insert(project.clone(), store);
+                }
             }
             Ok(None) => {}
             Err(error) => {

@@ -216,5 +216,29 @@ class CodegraphOverlayTests(unittest.TestCase):
         self.until(lambda: self.files(a) == [('src/app.js', 'modified'), ('src/b.js', 'modified')],
                    "A's next change after a recycle", 30)
 
+    def test_a_file_s_definitions_are_the_base_s_and_a_task_s_own(self):
+        """LM10: `project.map.symbols` gives a file's definitions from the base
+        build, and a task's own once it changed the file."""
+        self.assertIn('map_symbols_v1', self.client.call('hello')['capabilities'])
+        (self.repo/'src/tools.py').write_text('class Tool:\n    def run(self):\n        pass\n\ndef helper():\n    pass\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'tools')
+        self.mapped()
+        def base_names():
+            reply = self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/tools.py'})
+            return [tuple(s[:2]) for s in reply['symbols']]
+        self.until(lambda: base_names(), 'the base symbols', 30)
+        self.assertEqual(base_names(), [('Tool', 'class'), ('run', 'function'), ('helper', 'function')])
+        a = self.start_shell()
+        (Path(a['workspace'])/'src/tools.py').write_text('def helper():\n    pass\n\ndef added():\n    pass\n')
+        def task_names():
+            reply = self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/tools.py', 'session': a['id']})
+            return [s[0] for s in reply.get('session_symbols', [])]
+        self.until(lambda: task_names() == ['helper', 'added'], "the task's symbols", 20)
+        # The base's stay as they were; a file the task didn't change has none of its own.
+        self.assertEqual(base_names(), [('Tool', 'class'), ('run', 'function'), ('helper', 'function')])
+        other = self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/app.js', 'session': a['id']})
+        self.assertNotIn('session_symbols', other)
+
 if __name__ == '__main__':
     unittest.main()

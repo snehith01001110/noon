@@ -33,8 +33,8 @@ use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "codegraph.sqlite3";
 /// `PRAGMA user_version` of this schema. 2: a build's resume point (LM2).
-/// 3: the parse cache (LM3b). 4: the base's revision (LM6).
-pub const SCHEMA: i64 = 4;
+/// 3: the parse cache (LM3b). 4: the base's revision (LM6). 5: symbols (LM10).
+pub const SCHEMA: i64 = 5;
 const SIDECARS: [&str; 2] = ["-wal", "-shm"];
 
 const SCHEMA_SQL: &str = "
@@ -140,6 +140,32 @@ CREATE TABLE overlay_edges(
 CREATE UNIQUE INDEX overlay_edges_key
     ON overlay_edges(session, source, kind, coalesce(target, x''), coalesce(specifier, ''));
 CREATE INDEX overlay_edges_target ON overlay_edges(target) WHERE target IS NOT NULL;
+CREATE TABLE symbol_files(
+    file INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL,
+    version TEXT NOT NULL
+);
+CREATE TABLE symbols(
+    file INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    line INTEGER NOT NULL,
+    end_line INTEGER NOT NULL,
+    digest TEXT NOT NULL
+);
+CREATE INDEX symbols_file ON symbols(file);
+CREATE INDEX symbols_name ON symbols(name);
+CREATE TABLE overlay_symbols(
+    session TEXT NOT NULL,
+    path BLOB NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    line INTEGER NOT NULL,
+    end_line INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    FOREIGN KEY (session, path) REFERENCES overlays(session, path) ON DELETE CASCADE
+);
+CREATE INDEX overlay_symbols_key ON overlay_symbols(session, path);
 ";
 
 /// A closed set of values stored as text.
@@ -298,6 +324,16 @@ pub type Existing = (OverlayStatus, Option<String>, Option<String>, bool);
 pub type Stamps = HashMap<Vec<u8>, (String, Option<String>)>;
 /// A stored file's path, status, digest and size (LM3b).
 pub type StoredFile = (Vec<u8>, FileStatus, String, i64);
+
+fn symbol_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<atlas_syntax::symbols::Symbol> {
+    Ok(atlas_syntax::symbols::Symbol {
+        name: r.get(0)?,
+        kind: r.get(1)?,
+        line: r.get(2)?,
+        end_line: r.get(3)?,
+        digest: r.get(4)?,
+    })
+}
 /// One analyzer's parse cache: path → (digest, data) (LM3b).
 pub type ParseCache = HashMap<Vec<u8>, (String, Vec<u8>)>;
 
@@ -925,6 +961,31 @@ impl Store {
     }
 
     /// LM5a: a session's overlay rows (path, status), in path order, at most `limit`.
+    /// LM10: the base's definitions of a file (empty for one it holds none of,
+    /// or doesn't hold), in line order.
+    pub fn symbols_of(&self, path: &[u8]) -> Result<Vec<atlas_syntax::symbols::Symbol>> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT s.name, s.kind, s.line, s.end_line, s.digest FROM symbols s JOIN files f ON f.id = s.file
+             WHERE f.path = ?1 ORDER BY s.line, s.name, s.kind",
+        )?;
+        let rows = statement.query_map([path], symbol_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// LM10: a task's definitions of a file it changed, in line order.
+    pub fn overlay_symbols_of(
+        &self,
+        session: &str,
+        path: &[u8],
+    ) -> Result<Vec<atlas_syntax::symbols::Symbol>> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT name, kind, line, end_line, digest FROM overlay_symbols
+             WHERE session = ?1 AND path = ?2 ORDER BY line, name, kind",
+        )?;
+        let rows = statement.query_map(params![session, path], symbol_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// ND4: the base's owner of a file: None for a file it doesn't hold,
     /// `Some(None)` for one it holds that no system owns (ND4 review: that one
     /// stays no system's, not a neighbour's).
@@ -1349,6 +1410,59 @@ impl BaseBatch<'_> {
     }
 
     /// Removes a file and its outgoing edges.
+    /// LM10: each stored file's symbols' source (its digest then, and the
+    /// extraction's version), by path.
+    pub fn symbol_sources(&self) -> Result<HashMap<Vec<u8>, (String, String)>> {
+        let mut statement = self.tx.prepare_cached(
+            "SELECT f.path, s.digest, s.version FROM symbol_files s JOIN files f ON f.id = s.file",
+        )?;
+        let rows = statement.query_map([], |r| {
+            Ok((r.get::<_, Vec<u8>>(0)?, (r.get(1)?, r.get(2)?)))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// LM10: a file's definitions, from the content with `digest`.
+    pub fn set_symbols(
+        &mut self,
+        path: &[u8],
+        digest: &str,
+        version: &str,
+        symbols: &[atlas_syntax::symbols::Symbol],
+    ) -> Result<()> {
+        let tx = self.tx.savepoint()?;
+        let id: Option<i64> = tx
+            .query_row("SELECT id FROM files WHERE path = ?1", [path], |r| r.get(0))
+            .optional()?;
+        let Some(id) = id else {
+            bail!("no code graph file to give symbols");
+        };
+        tx.prepare_cached("DELETE FROM symbols WHERE file = ?1")?
+            .execute([id])?;
+        {
+            let mut insert = tx.prepare_cached(
+                "INSERT INTO symbols(file, name, kind, line, end_line, digest) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for symbol in symbols {
+                insert.execute(params![
+                    id,
+                    symbol.name,
+                    symbol.kind,
+                    symbol.line,
+                    symbol.end_line,
+                    symbol.digest
+                ])?;
+            }
+        }
+        tx.prepare_cached(
+            "INSERT INTO symbol_files(file, digest, version) VALUES (?1, ?2, ?3)
+             ON CONFLICT(file) DO UPDATE SET digest = excluded.digest, version = excluded.version",
+        )?
+        .execute(params![id, digest, version])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn remove_file(&mut self, path: &[u8]) -> Result<()> {
         let removed = self
             .tx
@@ -1572,6 +1686,36 @@ impl OverlayBatch<'_> {
         tx.commit()?;
         self.changed = true;
         Ok(true)
+    }
+
+    /// LM10: a changed file's definitions in the session's worktree.
+    pub fn set_symbols(
+        &mut self,
+        path: &[u8],
+        symbols: &[atlas_syntax::symbols::Symbol],
+    ) -> Result<()> {
+        let tx = self.tx.savepoint()?;
+        tx.prepare_cached("DELETE FROM overlay_symbols WHERE session = ?1 AND path = ?2")?
+            .execute(params![self.session, path])?;
+        {
+            let mut insert = tx.prepare_cached(
+                "INSERT INTO overlay_symbols(session, path, name, kind, line, end_line, digest)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for symbol in symbols {
+                insert.execute(params![
+                    self.session,
+                    path,
+                    symbol.name,
+                    symbol.kind,
+                    symbol.line,
+                    symbol.end_line,
+                    symbol.digest
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Removes a file from the session's overlay (the worktree matches the

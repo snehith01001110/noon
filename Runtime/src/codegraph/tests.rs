@@ -1121,3 +1121,51 @@ fn edges_of_a_large_owner_take_linear_time() {
         started.elapsed()
     );
 }
+
+fn symbol(name: &str, line: u32) -> atlas_syntax::symbols::Symbol {
+    atlas_syntax::symbols::Symbol {
+        name: name.into(),
+        kind: "function".into(),
+        line,
+        end_line: line + 1,
+        digest: format!("sha256:{name}"),
+    }
+}
+
+#[test]
+fn a_file_s_symbols_are_replaced_whole_and_go_with_it() {
+    let (_temp, project) = folder();
+    let mut store = open(&project);
+    store.begin_base(&base(), "sha256:listing").unwrap();
+    let mut batch = store.base_batch().unwrap();
+    batch.put_file(&file("a.py", "sha256:1"), &[]).unwrap();
+    batch
+        .set_symbols(b"a.py", "sha256:1", "v", &[symbol("f", 1)])
+        .unwrap();
+    batch.commit().unwrap();
+    assert_eq!(store.symbols_of(b"a.py").unwrap(), [symbol("f", 1)]);
+    let mut batch = store.base_batch().unwrap();
+    batch
+        .set_symbols(b"a.py", "sha256:2", "v", &[symbol("h", 3), symbol("g", 2)])
+        .unwrap();
+    assert_eq!(
+        batch.symbol_sources().unwrap()[b"a.py".as_slice()],
+        ("sha256:2".to_owned(), "v".to_owned())
+    );
+    batch.commit().unwrap();
+    // Replaced whole, in line order.
+    let names: Vec<String> = store
+        .symbols_of(b"a.py")
+        .unwrap()
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    assert_eq!(names, ["g", "h"]);
+    assert!(store.symbols_of(b"other.py").unwrap().is_empty());
+    // A removed file's symbols go with it.
+    let mut batch = store.base_batch().unwrap();
+    batch.remove_file(b"a.py").unwrap();
+    batch.commit().unwrap();
+    assert_eq!(count(&store, "symbols"), 0);
+    assert_eq!(count(&store, "symbol_files"), 0);
+}
