@@ -698,8 +698,12 @@ environment.
       review: a split index wrote into, and expired, the agent's gitdir).
       OS2's attribute index does the same.
     - The paths hashed are the overlay's (against the base) and what differs
-      from HEAD in the worktree, with `--replace` for a file where a folder
-      was.
+      from HEAD in the worktree (`diff-index`, plumbing, which never
+      refreshes the agent's index as porcelain `diff` would under its
+      `index.lock`), with `--replace` for a file where a folder was.
+    - The repository's objects are the alternate, C-quoted when the path
+      holds a colon. The `forecast` folder is cleared at start, private
+      indexes a crash left included.
     - Git runs through `GitReader`: no inherited Git variables, trace2,
       hooks or fsmonitor, and filters overridden. A forecast is never a
       task's own Git operation, and an agent's index is never touched.

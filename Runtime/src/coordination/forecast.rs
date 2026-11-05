@@ -266,6 +266,10 @@ fn run(
             }
         }
         for (project, order) in due {
+            // Removed while it waited: nothing is made for it.
+            if lock(&forgotten).contains(&project) {
+                continue;
+            }
             let forecast = match forecast(&order, &mut memo) {
                 Ok(forecast) => forecast,
                 Err(error) => {
@@ -309,7 +313,8 @@ impl Memo {
     fn store(&mut self, project_dir: &Path) -> Result<PathBuf> {
         let objects = project_dir.join("forecast").join("objects");
         if !self.written.contains_key(&objects) {
-            let _ = std::fs::remove_dir_all(&objects);
+            // Private indexes a crash left go too.
+            let _ = std::fs::remove_dir_all(project_dir.join("forecast"));
             self.written.insert(objects.clone(), 0);
         }
         std::fs::create_dir_all(objects.join("info"))?;
@@ -322,10 +327,27 @@ impl Memo {
 /// the repository's own as an alternate.
 struct Objects {
     private: PathBuf,
-    repository: PathBuf,
+    /// The repository's objects, as `GIT_ALTERNATE_OBJECT_DIRECTORIES` takes
+    /// them: C-quoted when needed, as the variable is split at `:` (a folder
+    /// named "a/b" in Finder holds one).
+    repository: std::ffi::OsString,
 }
 
 impl Objects {
+    fn new(private: PathBuf, repository: &Path) -> Self {
+        let raw = repository.as_os_str();
+        let repository = match raw.to_str() {
+            Some(path) if path.contains([':', '"', '\\']) => {
+                format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\"")).into()
+            }
+            _ => raw.to_owned(),
+        };
+        Objects {
+            private,
+            repository,
+        }
+    }
+
     fn env(&self) -> [(&'static str, &OsStr); 2] {
         [
             ("GIT_OBJECT_DIRECTORY", self.private.as_os_str()),
@@ -394,10 +416,10 @@ fn forecast(order: &Order, memo: &mut Memo) -> Result<ProjectForecast> {
         unavailable("partial_clone", &mut out);
         return Ok(out);
     }
-    let objects = Objects {
-        private: memo.store(&order.project_dir)?,
-        repository: order.identity.common().join("objects"),
-    };
+    let objects = Objects::new(
+        memo.store(&order.project_dir)?,
+        &order.identity.common().join("objects"),
+    );
     let target = match crate::integration::symbolic_head(&project)? {
         Some(name) if name.starts_with(b"refs/heads/") => {
             let name = String::from_utf8(name).context("A branch name that isn't UTF-8")?;
@@ -550,8 +572,20 @@ fn build_commit(
     // the worktree (CO3 review: a change back to the base, like an uncommitted
     // revert of a committed change, isn't in the overlay).
     let mut paths: BTreeSet<Vec<u8>> = task.paths.iter().cloned().collect();
+    // Plumbing (CO3 repair's review): porcelain `diff` refreshes the agent's
+    // index for a stat-dirty file, writing it under its `index.lock`.
+    // `diff-index` reads it only; a stat-dirty file is one more path hashed.
+    // Submodules aren't entered (their own config would run there).
     let (_, differing, truncated) = git.run_with(
-        &["diff", "--name-only", "-z", "--no-renames", "HEAD", "--"],
+        &[
+            "diff-index",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--ignore-submodules=all",
+            "HEAD",
+            "--",
+        ],
         8 * 1024 * 1024,
         None,
         &[],
@@ -727,5 +761,15 @@ mod tests {
         let mut value = reply();
         reader.annotate("p", &mut value, Some(4));
         assert_eq!(value["forecast"]["stale"], true);
+    }
+
+    #[test]
+    fn a_repository_path_with_a_colon_is_quoted_for_the_alternates() {
+        let plain = Objects::new(PathBuf::from("/p"), Path::new("/r/objects"));
+        assert_eq!(plain.repository, "/r/objects");
+        let colon = Objects::new(PathBuf::from("/p"), Path::new("/a:b/objects"));
+        assert_eq!(colon.repository, "\"/a:b/objects\"");
+        let quote = Objects::new(PathBuf::from("/p"), Path::new("/a\"b\\c/objects"));
+        assert_eq!(quote.repository, "\"/a\\\"b\\\\c/objects\"");
     }
 }

@@ -15,6 +15,7 @@ Also checked:
 Real runtime, real PTY sessions, real files."""
 import os
 import shutil
+import time
 import subprocess
 import tempfile
 import unittest
@@ -98,6 +99,11 @@ class ForecastTests(overlay.CodegraphOverlayTests):
         a, b, c = self.start_shell(), self.start_shell(), self.start_shell()
         wa, wb, wc = (Path(s['workspace']) for s in (a, b, c))
         indexes = {s['id']: self.index_identity(Path(s['workspace'])) for s in (a, b, c)}
+        # CO3 repair's review: a stat-dirty tracked file (touched, same bytes)
+        # is one a porcelain `diff` would refresh into the agent's index.
+        for s in (a, b, c):
+            later = time.time() + 5
+            os.utime(Path(s['workspace'])/'src/b.js', (later, later))
         before = self.objects()
         self.edit(wa, 1, 'line one by A')
         self.edit(wb, 1, 'line one by B')
