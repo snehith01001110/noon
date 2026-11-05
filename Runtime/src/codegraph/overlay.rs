@@ -355,8 +355,15 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
 
     // The session's row is written with its overlay, in one transaction.
     let mut batch = store.overlay_batch_for(&row)?;
+    // LMF1 review: the paths whose presence or kind in the view this delta
+    // changes, which wake the web analysis.
+    let mut appeared: Vec<Vec<u8>> = Vec::new();
     for (path, file) in seen {
         let base_digest = batch.base_digest(&path)?;
+        let prior = batch.existing(&path)?;
+        // In the view: present, and a regular file (not a link or special file).
+        let regular = |digest: Option<&str>| digest.is_some_and(|d| d != "link" && d != "other");
+        let in_base = (base_digest.is_some(), regular(base_digest.as_deref()));
         let wanted = match (file, base_digest) {
             (None, None) => None,
             (Some(_), None) if ignored.contains(&path) => None,
@@ -391,6 +398,23 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
                 stale: building,
             }),
         };
+        let was = match &prior {
+            Some((status, digest, _, _)) => (
+                *status != OverlayStatus::Deleted,
+                regular(digest.as_deref()),
+            ),
+            None => in_base,
+        };
+        let now = match &wanted {
+            Some(row) => (
+                row.status != OverlayStatus::Deleted,
+                regular(row.digest.as_deref()),
+            ),
+            None => in_base,
+        };
+        if was != now {
+            appeared.push(path.clone());
+        }
         match wanted {
             None => batch.remove(&path)?,
             Some(row) => {
@@ -431,6 +455,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         let touched: Vec<Vec<u8>> = paths.iter().cloned().collect();
         let scope = live::Scope {
             touched: &touched,
+            appeared: &appeared,
             relist: delta.relist,
             building,
         };
@@ -1252,6 +1277,7 @@ mod tests {
                 &[(b"web/src/a.ts".to_vec(), digest(d1.as_bytes()))],
                 live::Scope {
                     touched: &touched,
+                    appeared: &[],
                     relist: false,
                     building: false,
                 },
@@ -1584,6 +1610,67 @@ mod tests {
             "setup.cfg changes the base's answer"
         );
         assert_eq!(edges(&mut store, "py/pkg/one.py"), expected);
+    }
+
+    #[test]
+    fn a_file_of_any_kind_appearing_alone_resolves_its_importer_as_a_base_would() {
+        // LMF1 review: `a.ts` imports `./App.vue`; the agent writes `App.vue`
+        // later, alone. Its appearing wakes the web analysis.
+        let (_temp, repo, mut store) = extracted(PROJECT);
+        let importer = "import { b } from './b';\nimport App from './App.vue';\n";
+        fs::write(repo.join("web/src/a.ts"), importer).unwrap();
+        apply(&mut store, &delta(&repo, &["web/src/a.ts"], false), 1).unwrap();
+        assert!(targets(&edges(&mut store, "web/src/a.ts")).contains(&"?./App.vue".to_owned()));
+        fs::write(repo.join("web/src/App.vue"), "<template></template>\n").unwrap();
+        apply(&mut store, &delta(&repo, &["web/src/App.vue"], false), 2).unwrap();
+        let mut now: Vec<(&str, &str)> = PROJECT
+            .iter()
+            .map(|(p, c)| (*p, if *p == "web/src/a.ts" { importer } else { *c }))
+            .collect();
+        now.push(("web/src/App.vue", "<template></template>\n"));
+        let (_oracle_temp, _oracle_repo, oracle) = extracted(&now);
+        let expected = oracle_edges(&oracle, "web/src/a.ts");
+        assert!(targets(&expected).contains(&"web/src/App.vue".to_owned()));
+        assert_eq!(edges(&mut store, "web/src/a.ts"), expected);
+        // A change to its content alone wakes nothing (a Web panic would say).
+        fs::write(repo.join("web/src/App.vue"), "<template>2</template>\n").unwrap();
+        extract::PANICKING.with(|p| p.set(Some(extract::Language::Web)));
+        let content = apply(&mut store, &delta(&repo, &["web/src/App.vue"], false), 3);
+        extract::PANICKING.with(|p| p.set(None));
+        assert!(content.unwrap().edge_notes.is_empty());
+    }
+
+    #[test]
+    fn a_cargo_config_alone_wakes_rust_and_its_files_resolve_as_a_base_would() {
+        let files: &[(&str, &str)] = &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("src/lib.rs", "mod model;\nuse crate::model::Model;\n"),
+            ("src/model.rs", "pub struct Model;\n"),
+        ];
+        let (_temp, repo, mut store) = extracted(files);
+        let changed = "mod model;\nuse crate::model::Model;\n// changed\n";
+        fs::write(repo.join("src/lib.rs"), changed).unwrap();
+        apply(&mut store, &delta(&repo, &["src/lib.rs"], false), 1).unwrap();
+        let before = edges(&mut store, "src/lib.rs");
+        let config = "[build]\ntarget-dir = \"out\"\n";
+        fs::create_dir_all(repo.join(".cargo")).unwrap();
+        fs::write(repo.join(".cargo/config.toml"), config).unwrap();
+        apply(&mut store, &delta(&repo, &[".cargo/config.toml"], false), 2).unwrap();
+        let mut now: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, c)| (*p, if *p == "src/lib.rs" { changed } else { *c }))
+            .collect();
+        now.push((".cargo/config.toml", config));
+        let (_oracle_temp, _oracle_repo, oracle) = extracted(&now);
+        let expected = oracle_edges(&oracle, "src/lib.rs");
+        assert_ne!(
+            expected, before,
+            "the configuration changes the base's answer"
+        );
+        assert_eq!(edges(&mut store, "src/lib.rs"), expected);
     }
 
     #[test]

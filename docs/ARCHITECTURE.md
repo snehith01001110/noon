@@ -629,6 +629,12 @@ environment.
       Manifests aren't changed files with edges.
   - A delta resolves only the languages of the paths it named or found
     (every language on a relist): a README-only delta resolves nothing.
+  - Configuration a language reads by name also wakes it (LMF1): Python's
+    `setup.cfg` and Rust's `.cargo/config(.toml)`.
+  - A path whose presence or kind in the view changed (added, deleted,
+    reverted, a link) wakes the web analysis, whatever its extension, since
+    an import can reach any file (`./App.vue`). A content-only change to
+    such a file doesn't.
   - **Edges equal a base built from the worktree within the analyzers'
     budgets.** Past a budget the base reached, the delta can give edges the
     base wouldn't, because its context files spend none of it, and a delta

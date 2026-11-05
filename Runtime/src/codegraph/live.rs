@@ -239,6 +239,11 @@ pub struct Resolved {
 /// against a warm parse cache).
 pub struct Scope<'a> {
     pub touched: &'a [Vec<u8>],
+    /// LMF1 review: the touched paths whose presence or kind in the view
+    /// changed (added, deleted, reverted; regular or not). A JavaScript or
+    /// TypeScript import can reach any file (`./App.vue`, an `.svg`), so these
+    /// wake the web analysis whatever their extension.
+    pub appeared: &'a [Vec<u8>],
     pub relist: bool,
     pub building: bool,
 }
@@ -286,10 +291,12 @@ pub fn resolve(
     };
     let mut collect = Collect::default();
     let mut analyzed: Vec<Vec<u8>> = Vec::new();
-    let wants = |supported: fn(&[u8]) -> bool, wakes: fn(&[u8]) -> bool| {
+    let wants = |supported: fn(&[u8]) -> bool, wakes: &dyn Fn(&[u8]) -> bool| {
         sources.iter().any(|(p, _)| supported(p))
             && (scope.relist || scope.touched.iter().any(|p| supported(p) || wakes(p)))
     };
+    let appeared: HashSet<&[u8]> = scope.appeared.iter().map(Vec::as_slice).collect();
+    let web_wakes = |path: &[u8]| appeared.contains(path);
     let deferred = |language: Language| {
         Note {
         code: "overlay_edges_deferred".into(),
@@ -299,7 +306,7 @@ pub fn resolve(
     }
     };
 
-    if wants(crate::js_index::supported, nothing_wakes) {
+    if wants(crate::js_index::supported, &web_wakes) {
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             extract::test_panic(Language::Web);
             web(batch, parents, &view, &wanted, &files, &membership)
@@ -316,7 +323,7 @@ pub fn resolve(
             Err(_) => resolved.notes.push(extract::panic_note(Language::Web)),
         }
     }
-    if wants(crate::python_index::supported, python_wakes) {
+    if wants(crate::python_index::supported, &python_wakes) {
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             extract::test_panic(Language::Python);
             one::<crate::python_index::Analyzer>(
@@ -354,7 +361,7 @@ pub fn resolve(
     // observed in its context form.
     macro_rules! language {
         ($analyzer:ty, $language:expr, $supported:path, $wakes:expr, $parses:expr, $context:expr) => {
-            if !scope.building && wants($supported, $wakes) {
+            if !scope.building && wants($supported, &$wakes) {
                 let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     extract::test_panic($language);
                     one::<$analyzer>(
