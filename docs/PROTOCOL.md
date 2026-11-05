@@ -1054,7 +1054,8 @@ repository entity and inventory coverage.
   version 2 document is a lowercase identifier too, as every key of version 1
   is (else `unknown_field`, before the typed walk), so no two keys are
   Unicode-equivalent; then each record, unknown fields included, is at most
-  256 KiB (`too_large`).
+  256 KiB, and so is the document without its six record arrays (its header;
+  `too_large`).
   - **Served whole.** The runtime serves a version 2 publication's header
     and records from its tree (`project.architecture.read`'s header,
     `project.architecture.records`), so the app's reassembly holds every

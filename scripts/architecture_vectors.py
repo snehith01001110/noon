@@ -558,6 +558,14 @@ def version_2_vectors():
             lambda p: find(p, "entities", kind="workflow").update({"caf\u00e9": 1, "cafe\u0301": 2}))
     variant("v2-record-too-large", "too_large",
             lambda p: find(p, "entities", kind="workflow").update(future_text="x" * (256 * 1024)))
+    # EN2's second review: the rest (the header the runtime serves) too.
+    variant("v2-header-too-large", "too_large", lambda p: p.update(future_text="x" * (256 * 1024)))
+    # The longest key.
+    longest = copy.deepcopy(pub)
+    find(longest, "entities", kind="workflow")["k" * 64] = 1
+    canonicalize(longest)
+    out.append(("v2-key-64", "valid", canon(longest)))
+    variant("v2-key-65", "unknown_field", lambda p: find(p, "entities", kind="workflow").update({"k" * 65: 1}))
     return out
 
 

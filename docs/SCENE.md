@@ -31,7 +31,8 @@ is in [architecture-publication.schema.json](architecture-publication.schema.jso
   `kind`, context `kind`, coverage `status`, technology `basis.kind`). A
   version 2 reader keeps both and counts them in the hashes. Every key of a
   version 2 document is a lowercase identifier, and each record, unknown
-  fields included, is at most 256 KiB. To read version 2 as Noon does:
+  fields included, is at most 256 KiB, as is everything outside the six
+  record arrays. To read version 2 as Noon does:
   1. Check the hashes over the document's own tree (unknown fields
      included), not over the fields you know.
   2. Treat an unknown value as "something else": never as `repository`,

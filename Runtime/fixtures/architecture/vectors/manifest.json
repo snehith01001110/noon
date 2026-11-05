@@ -131,6 +131,18 @@
    "expect": "too_large"
   },
   {
+   "file": "v2-header-too-large.json",
+   "expect": "too_large"
+  },
+  {
+   "file": "v2-key-64.json",
+   "expect": "valid"
+  },
+  {
+   "file": "v2-key-65.json",
+   "expect": "unknown_field"
+  },
+  {
    "file": "schema-name.json",
    "expect": "unsupported_schema"
   },

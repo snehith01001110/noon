@@ -201,7 +201,8 @@ pub fn publication(document: &Value) -> Result<Publication> {
 /// (`[a-z][a-z0-9_]{0,63}`, as every key this version knows is), so readers
 /// that compare keys as text (Unicode-equivalent ones merge in Swift) read
 /// the same document; then each record, unknown fields included, is at most
-/// 256 KiB.
+/// 256 KiB, and so is the rest (the header the store serves; EN2's second
+/// review: two in one reply stay far under the app's 8 MiB frame).
 fn extended_checks(document: &Value) -> Result<()> {
     fn keys(value: &Value, at: &str) -> Result<()> {
         match value {
@@ -225,14 +226,7 @@ fn extended_checks(document: &Value) -> Result<()> {
         }
     }
     keys(document, "publication")?;
-    for collection in [
-        "entities",
-        "relations",
-        "evidence",
-        "contexts",
-        "coverage",
-        "occurrences",
-    ] {
+    for collection in COLLECTIONS {
         if let Some(Value::Array(items)) = document.get(collection) {
             for (index, item) in items.iter().enumerate() {
                 if super::canonical::tree_value_bytes(item).len() > MAX_RECORD_BYTES {
@@ -244,8 +238,30 @@ fn extended_checks(document: &Value) -> Result<()> {
             }
         }
     }
+    if let Value::Object(map) = document {
+        let header: Map<String, Value> = map
+            .iter()
+            .filter(|(key, _)| !COLLECTIONS.contains(&key.as_str()))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        if super::canonical::tree_value_bytes(&Value::Object(header)).len() > MAX_RECORD_BYTES {
+            return fail(
+                Code::TooLarge,
+                "the publication without its records is larger than 256 KiB",
+            );
+        }
+    }
     Ok(())
 }
+
+const COLLECTIONS: [&str; 6] = [
+    "entities",
+    "relations",
+    "evidence",
+    "contexts",
+    "coverage",
+    "occurrences",
+];
 
 fn walk(document: &Value) -> Result<Publication> {
     let o = object(

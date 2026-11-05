@@ -244,6 +244,15 @@ class ArchitectureProtocolTests(unittest.TestCase):
         self.assertEqual(header['future_collection'], planted['future_collection'])
         # Reassembled from its pages, it hashes to its header and is the document.
         self.assertEqual(reference.canon(self.assemble(header)), body)
+        # EN2's second review: a newer one whose header is over 256 KiB is
+        # refused, and the last good one stays.
+        big = dict(planted, generation=52, future_text='x' * (300 * 1024))
+        reference.rehash(big)
+        big_body = reference.canon(big)
+        (directory / '52.full.json').write_bytes(hashlib.sha256(big_body).hexdigest().encode() + b'\n' + big_body)
+        self.restart()
+        state = self.wait_read(lambda s: 'full' in s, message='the last good version 2 publication')
+        self.assertEqual(state['full']['publication_id'], planted['publication_id'])
 
     def test_children_and_evidence_on_a_full_publication(self):
         installed = self.install_full_publication()

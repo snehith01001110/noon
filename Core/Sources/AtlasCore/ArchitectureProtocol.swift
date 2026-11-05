@@ -552,6 +552,12 @@ enum ArchitectureDecoder {
                 throw ArchitectureError(.tooLarge, "\(name)[\(index)] is larger than 256 KiB")
             }
         }
+        // EN2's second review: the header the runtime serves, bounded like a record.
+        let collections = Set(ArchitecturePublication.collections.map { Array($0.utf8) })
+        let header = map.filter { !collections.contains($0.key) }
+        if ArchitectureCanonical.raw(.object(header)).bytes.count > ArchitectureLimits.recordBytes {
+            throw ArchitectureError(.tooLarge, "the publication without its records is larger than 256 KiB")
+        }
     }
 
     private static func walk(_ document: ArchitectureJSON) throws -> ArchitecturePublication {
