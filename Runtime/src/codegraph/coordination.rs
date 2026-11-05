@@ -32,7 +32,7 @@ pub const DEFAULT_DEPTH: usize = 2;
 pub const MAX_DEPTH: usize = 3;
 /// CO2: files one changed file's walk visits at most, and edges one read
 /// looks at across its walks (past them, `dependencies_truncated`): about a
-/// quarter of a second.
+/// second at most (10 tasks of 5,000 changed files each).
 const MAX_VISITED: usize = 10_000;
 const MAX_WORK: usize = 2_000_000;
 
