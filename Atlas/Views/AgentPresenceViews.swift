@@ -324,7 +324,7 @@ struct AgentHoverCard: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(CoordinationNote(forecastsOf: note).lines(names: names), id: \.self) { Text($0) }
-                        Text("Predicted from uncommitted changes").foregroundStyle(AtlasTheme.muted)
+                        Text("Predicted from the tasks' files as they are now").foregroundStyle(AtlasTheme.muted)
                     }
                 } icon: { Image(systemName: "arrow.triangle.merge") }
                     .foregroundStyle(AtlasTheme.amber)

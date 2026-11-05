@@ -490,8 +490,9 @@ private struct SessionCoordinationPanel: View {
                         if let n = note.shared[other] {
                             Text("\(n == 1 ? "1 file" : "\(n) files") changed by both")
                         }
-                        if let n = note.deletedTheirs[other] { Text("This task deleted \(n == 1 ? "a file" : "\(n) files") it changed") }
-                        if let n = note.changedTheirDeleted[other] { Text("It deleted \(n == 1 ? "a file" : "\(n) files") this task changed") }
+                        let name = store.agentNames([other])
+                        if let n = note.deletedTheirs[other] { Text("This task deleted \(n == 1 ? "a file" : "\(n) files") \(name) changed") }
+                        if let n = note.changedTheirDeleted[other] { Text("\(name) deleted \(n == 1 ? "a file" : "\(n) files") this task changed") }
                         ForEach(note.dependencies.filter { $0.changedBy == other || ($0.changedBy == session.id && $0.dependent == other) }
                             .prefix(2), id: \.self) { dependency in
                             Text(CoordinationText.chain(dependency)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
@@ -527,7 +528,8 @@ private struct SessionCoordinationPanel: View {
                 }
                 .buttonStyle(.plain).padding(.leading, 18)
                 .help("Open \(path) in this task")
-                .disabled(!store.inspections.filesAvailable)
+                // A path that isn't UTF-8 came lossily: its bytes aren't known.
+                .disabled(!store.inspections.filesAvailable || path.contains("\u{FFFD}"))
             }
             if count > min(paths.count, Self.pathLimit) {
                 Text("and \(count - min(paths.count, Self.pathLimit)) more").foregroundStyle(AtlasTheme.muted).padding(.leading, 18)

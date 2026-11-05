@@ -46,6 +46,10 @@ class ForecastTests(overlay.CodegraphOverlayTests):
     def coordination(self):
         return self.client.call('project.coordination.read', {'id': self.project})
 
+    def counted(self):
+        """`activity.read`'s `forecasts` for the project (CO5 review)."""
+        return (self.client.call('activity.read', {'limit': 1}).get('coordination', {}).get(self.project) or {}).get('forecasts')
+
     def forecasts(self):
         reply = self.coordination()
         pairs = {(p['a'], p['b']): p.get('forecast') for p in reply['pairs']}
@@ -135,6 +139,9 @@ class ForecastTests(overlay.CodegraphOverlayTests):
         # CO3 review: what it wrote went to its private store, none of it to
         # the user's repository.
         self.assertEqual(self.objects(), before)
+        # A finished forecast is counted on activity pages (CO5 review).
+        first = self.counted()
+        self.assertGreaterEqual(first or 0, 1)
         # The project's branch moves: the target forecast follows (30 s at most).
         lines = LINES.splitlines(keepends=True)
         lines[0] = 'line one on the branch\n'
@@ -144,6 +151,7 @@ class ForecastTests(overlay.CodegraphOverlayTests):
             _, _, targets = self.forecasts()
             return targets[a['id']]['result'] == 'conflicts' and targets[c['id']]['result'] == 'clean'
         self.until(target_conflicts, "the branch's move forecast", 60)
+        self.assertGreater(self.counted(), first, "the new forecast moved the count")
         _, _, targets = self.forecasts()
         self.assertEqual([p['path'] for p in targets[b['id']]['paths']], ['src/lines.txt'])
         clean, conflicted = self.real_merge(self.repo, wa)

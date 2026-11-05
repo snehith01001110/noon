@@ -149,6 +149,8 @@ struct CoordinationForecastTests {
         #expect(Coordination.Forecast.pending.text == "Forecasting…")
         #expect(Coordination.Forecast.conflicts(count: 1, paths: [], truncated: false).text == "Predicted to conflict in 1 file")
         #expect(Coordination.Forecast.conflicts(count: 3, paths: [], truncated: false).text == "Predicted to conflict in 3 files")
+        #expect(Coordination.Forecast.conflicts(count: 16, paths: [], truncated: true).text == "Predicted to conflict in at least 16 files")
+        #expect(Coordination.Forecast.conflicts(count: 0, paths: [], truncated: false).text == "Predicted to conflict")
         #expect(Coordination.Forecast.unavailable(reason: "merge_driver_configured").text
                 == "Not forecast: the repository configures a merge driver")
         #expect(Coordination.Forecast.unavailable(reason: "merge_failed: x").text == "Not forecast: Git couldn't compute it")

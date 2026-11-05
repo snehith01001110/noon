@@ -250,7 +250,15 @@ impl Server {
                 // LM2: the code graph's base, per followed project.
                 reply["codegraph"] = self.codegraph.statuses();
                 // CO1: what each project's live tasks share.
-                reply["coordination"] = self.codegraph.coordination();
+                let mut coordination = self.codegraph.coordination();
+                // CO5 review: a finished forecast moves `forecasts`, so the
+                // app reads again though no overlay changed.
+                for (project, serial) in self.forecasts.serials() {
+                    if let Some(entry) = coordination.get_mut(&project) {
+                        entry["forecasts"] = serial.into();
+                    }
+                }
+                reply["coordination"] = coordination;
                 Ok(reply)
             }
             "providers" => {

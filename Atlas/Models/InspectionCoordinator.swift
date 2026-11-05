@@ -192,7 +192,7 @@ final class InspectionCoordinator: ObservableObject {
     private var coordinationBases: [String: UInt64] = [:]
     /// What a read was last asked for and when; a failure forgets it, so it is
     /// asked again after the interval, doubled for each failure in a row.
-    private struct CoordinationKey: Equatable { var revision: Int; var base: UInt64? }
+    private struct CoordinationKey: Equatable { var revision: Int; var base: UInt64?; var forecasts: Int? }
     private struct CoordinationAsked { var key: CoordinationKey?; var at: Date; var failures = 0 }
     private var coordinationAsked: [String: CoordinationAsked] = [:]
     /// CO4 (CO2's review): a busy project is read at most this often.
@@ -766,12 +766,14 @@ final class InspectionCoordinator: ObservableObject {
         let tasks = Dictionary(grouping: sessions, by: \.projectID).mapValues(\.count)
         var kept = coordination.filter { projectIDs.contains($0.key) }
         for id in projectIDs {
-            guard (tasks[id] ?? 0) >= 2 else {
+            // Two tasks meet; one has its forecast into the branch (CO5 review).
+            let counts = coordinationCounts[id]
+            guard (tasks[id] ?? 0) >= 2 || ((tasks[id] ?? 0) >= 1 && counts?.forecasts != nil) else {
                 kept[id] = nil; coordinationAsked[id] = nil
                 continue
             }
-            guard let counts = coordinationCounts[id] else { continue }
-            let key = CoordinationKey(revision: counts.revision, base: coordinationBases[id])
+            guard let counts else { continue }
+            let key = CoordinationKey(revision: counts.revision, base: coordinationBases[id], forecasts: counts.forecasts)
             let asked = coordinationAsked[id]
             if asked?.key == key { continue }
             if queue.contains(where: { if case .coordination(let request) = $0 { return request.projectID == id }; return false }) {

@@ -723,13 +723,14 @@ private actor FixtureActivityLoader: ActivityLoading {
                                                                  "delete_modify": .number(0)])])])])
         }
         var seq = 0
-        func counts(_ revision: Int, base: Int? = nil) async throws {
+        func counts(_ revision: Int, base: Int? = nil, forecasts: Int? = nil) async throws {
             seq += 1
             let codegraph: JSONValue = base.map { .object(["a": .object(["state": .string("complete"),
                                                                        "generation": .number(Double($0))])]) } ?? .null
+            var entry: [String: JSONValue] = ["revision": .number(Double(revision)), "pairs": .number(1), "warnings": .number(0)]
+            if let forecasts { entry["forecasts"] = .number(Double(forecasts)) }
             await feed.configure(try activityPage(seq, requested: coordinator.activity.cursor, codegraph: codegraph,
-                coordination: .object(["a": .object(["revision": .number(Double(revision)), "pairs": .number(1),
-                                                     "warnings": .number(0)])])))
+                coordination: .object(["a": .object(entry)])))
             await coordinator.pollActivity()
         }
         func reads() async -> [InspectionKey] {
@@ -784,15 +785,24 @@ private actor FixtureActivityLoader: ActivityLoading {
         coordinator.tick(now: start.addingTimeInterval(39)); try await settle(coordinator)
         read = await reads()
         try check(read.count == 7 && read.last == key(5), "a new base wasn't read again: \(read.count)")
+        // CO5 review: a finished forecast is read again, the revision unchanged.
+        try await counts(5, base: 2, forecasts: 1)
+        coordinator.tick(now: start.addingTimeInterval(47)); try await settle(coordinator)
+        read = await reads()
+        try check(read.count == 8 && read.last == key(5), "a finished forecast wasn't read: \(read.count)")
         // A page without counts keeps what is shown; back to one task, nothing is.
         await feed.configure(try activityPage(seq + 1, requested: coordinator.activity.cursor, coordination: .object([:])))
         await coordinator.pollActivity(); seq += 1
-        coordinator.tick(now: start.addingTimeInterval(43)); try await settle(coordinator)
+        coordinator.tick(now: start.addingTimeInterval(51)); try await settle(coordinator)
         try check(shown() == 5, "a page without counts cleared what was shown")
         workspace.update(projectIDs: ["a"], sessions: one)
         coordinator.update(projectIDs: ["a"], sessions: one)
-        coordinator.tick(now: start.addingTimeInterval(47)); try await settle(coordinator)
+        coordinator.tick(now: start.addingTimeInterval(55)); try await settle(coordinator)
         try check(coordinator.coordination.isEmpty, "a project down to one task kept its coordination")
+        // One task is read once forecasts exist: its forecast into the branch.
+        try await counts(6, base: 2, forecasts: 2)
+        coordinator.tick(now: start.addingTimeInterval(59)); try await settle(coordinator)
+        try check(shown() == 6, "a single task's forecast wasn't read")
         print("PASS coordination read on a moved revision or base with two tasks, rate-limited, one at a time, retried with backoff")
     }
 

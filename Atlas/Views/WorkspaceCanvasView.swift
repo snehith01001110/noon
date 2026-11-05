@@ -532,8 +532,8 @@ struct WorkspaceCanvasView: View {
                     }
                 }
                 // CO4b: tasks whose changes meet, linked token to token in amber (solid
-                // where one deleted what the other changed), with the files both
-                // changed at the middle.
+                // where one deleted what the other changed, or a merge of the two is
+                // predicted to conflict, CO5), with the files both changed at the middle.
                 ForEach(coordinationLinks(agents), id: \.id) { link in
                     let from = layout.viewPoint(from: link.from), to = layout.viewPoint(from: link.to)
                     Path { path in path.move(to: CGPoint(x: from.x, y: from.y)); path.addLine(to: CGPoint(x: to.x, y: to.y)) }

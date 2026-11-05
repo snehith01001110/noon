@@ -42,7 +42,9 @@ public struct Coordination: Sendable, Equatable {
             switch self {
             case .pending: "Forecasting…"
             case .clean: "Predicted to merge cleanly"
-            case .conflicts(let count, _, _): "Predicted to conflict in \(count == 1 ? "1 file" : "\(count) files")"
+            case .conflicts(let count, _, let truncated):
+                count == 0 ? "Predicted to conflict"
+                    : "Predicted to conflict in \(truncated ? "at least " : "")\(count == 1 ? "1 file" : "\(count) files")"
             case .unavailable(let reason): "Not forecast: " + Self.reasonText(reason)
             }
         }
@@ -274,8 +276,10 @@ public struct CoordinationNote: Sendable, Equatable {
         var lines: [String] = []
         // CO3: predicted conflicts first (a prediction, not a merge verdict).
         func counted(_ n: Int) -> String { n == 1 ? "1 file" : "\(n) files" }
-        if !forecastConflicts.isEmpty {
-            lines.append("Merging with \(others(forecastConflicts)) is predicted to conflict in \(counted(total(forecastConflicts)))")
+        // One line each other task (CO5 review: a file conflicting with two is
+        // two conflicts, not one), the most first.
+        for (other, n) in forecastConflicts.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }) {
+            lines.append("Merging with \(names([other])) is predicted to conflict in \(counted(n))")
         }
         if let n = targetConflicts {
             lines.append("Merging into '\(targetBranch ?? "the branch")' is predicted to conflict in \(counted(n))")

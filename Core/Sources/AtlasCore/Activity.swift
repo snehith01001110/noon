@@ -149,8 +149,11 @@ public struct CoordinationCounts: Codable, Sendable, Equatable {
     public let revision: Int
     public let pairs: Int
     public let warnings: Int
-    public init(revision: Int, pairs: Int, warnings: Int) {
-        self.revision = revision; self.pairs = pairs; self.warnings = warnings
+    /// CO5 review: how many times the project's merge forecasts changed (CO3);
+    /// it moves when one finishes, with no overlay changing. Absent before.
+    public let forecasts: Int?
+    public init(revision: Int, pairs: Int, warnings: Int, forecasts: Int? = nil) {
+        self.revision = revision; self.pairs = pairs; self.warnings = warnings; self.forecasts = forecasts
     }
 }
 

@@ -107,6 +107,9 @@ impl Outcome {
 pub struct ProjectForecast {
     /// The coordination revision they were made for.
     pub revision: u64,
+    /// CO5 review: how many times this project's forecasts changed (a new
+    /// revision, or a different outcome), so a reader reads them again.
+    pub serial: u64,
     pub computed_at: i64,
     /// The project's checked-out branch and its commit, when it has one.
     pub target: Option<(String, String)>,
@@ -171,6 +174,14 @@ impl Forecasts {
     pub fn forget(&self, project: &str) {
         lock(&self.forgotten).insert(project.to_owned());
         lock(&self.shared).remove(project);
+    }
+
+    /// Each forecast project's `serial`, for `activity.read`'s `coordination`.
+    pub fn serials(&self) -> BTreeMap<String, u64> {
+        lock(&self.shared)
+            .iter()
+            .map(|(p, f)| (p.clone(), f.serial))
+            .collect()
     }
 
     /// What `project.coordination.read` adds to its reply.
@@ -270,7 +281,7 @@ fn run(
             if lock(&forgotten).contains(&project) {
                 continue;
             }
-            let forecast = match forecast(&order, &mut memo) {
+            let mut forecast = match forecast(&order, &mut memo) {
                 Ok(forecast) => forecast,
                 Err(error) => {
                     diag!("forecast: {project}: {error:#}");
@@ -280,7 +291,21 @@ fn run(
             if lock(&forgotten).contains(&project) {
                 continue;
             }
-            lock(&shared).insert(project, forecast);
+            // The serial moves only when what a reader sees does.
+            let mut published = lock(&shared);
+            let previous = published.get(&project);
+            let same = previous.is_some_and(|p| {
+                p.revision == forecast.revision
+                    && p.target == forecast.target
+                    && p.pairs == forecast.pairs
+                    && p.targets == forecast.targets
+            });
+            forecast.serial = previous.map_or(1, |p| p.serial + u64::from(!same));
+            if same {
+                // Keep when it was first made.
+                forecast.computed_at = previous.map_or(forecast.computed_at, |p| p.computed_at);
+            }
+            published.insert(project, forecast);
         }
     }
 }
