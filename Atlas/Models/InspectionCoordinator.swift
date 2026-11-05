@@ -195,6 +195,18 @@ final class InspectionCoordinator: ObservableObject {
     private struct CoordinationKey: Equatable { var revision: Int; var base: UInt64?; var forecasts: Int? }
     private struct CoordinationAsked { var key: CoordinationKey?; var at: Date; var failures = 0 }
     private var coordinationAsked: [String: CoordinationAsked] = [:]
+    /// ND4: each task's footprint by system, read while its Changes tab wants it
+    /// (`wantFootprint`), again when its changes move (the want's key); one read
+    /// a task at a time. Gone with the task.
+    @Published private(set) var footprints: [String: SessionFootprint] = [:]
+    @Published private(set) var footprintAvailable = false
+    private var footprintWanted: [String: String] = [:]
+    private var footprintAsked: [String: String] = [:]
+    func wantFootprint(sessionID: String, key: String) {
+        guard footprintWanted[sessionID] != key else { return }
+        footprintWanted[sessionID] = key
+        scheduleLookups()
+    }
     /// CO4 (CO2's review): a busy project is read at most this often.
     static let coordinationInterval: TimeInterval = 3
     /// The runtime serves the whole map's files (`whole_map_v1`).
@@ -307,6 +319,7 @@ final class InspectionCoordinator: ObservableObject {
             if await client.supportsArchitectureFiles() { self?.entityFilesAvailable = true }
             if await client.supportsWholeMap() { self?.wholeMapAvailable = true }
             if await client.supportsWholeMapLive() { self?.wholeMapLiveAvailable = true }
+            if await client.supportsSessionFootprint() { self?.footprintAvailable = true }
             if await client.supportsFilesFind() { self?.goToFileAvailable = true }
             if await client.supportsReadHighlights() { self?.readHighlightsAvailable = true }
             if await client.supportsFilesHighlight() { self?.bufferHighlightsAvailable = true }
@@ -573,7 +586,7 @@ final class InspectionCoordinator: ObservableObject {
             case .repository(let id): !knownProjects.contains(id)
             // Managed by `scheduleLookups` (and `scheduleBufferHighlight`): a reply in
             // flight is dropped there, not here.
-            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: false
+            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination, .footprint: false
             }
         }
         finishedAt = finishedAt.filter {
@@ -586,7 +599,7 @@ final class InspectionCoordinator: ObservableObject {
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: filesKeyWanted($0.key)
             case .repository(let id): knownProjects.contains(id)
-            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: false
+            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination, .footprint: false
             }
         }
         recency = recency.filter {
@@ -597,7 +610,7 @@ final class InspectionCoordinator: ObservableObject {
             case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: false
-            case .repository, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: false
+            case .repository, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination, .footprint: false
             }
         }
         syncEvidence()
@@ -926,6 +939,18 @@ final class InspectionCoordinator: ObservableObject {
             queue.enqueue(.wholeMapLive(request), projectID: request.projectID, priority: .selected)
         }
         scheduleCoordination(now: now)
+        // ND4: each wanted footprint, one read a task at a time.
+        let known = Set(sessions.map(\.id))
+        footprintWanted = footprintWanted.filter { known.contains($0.key) }
+        footprintAsked = footprintAsked.filter { known.contains($0.key) }
+        if footprints.keys.contains(where: { !known.contains($0) }) { footprints = footprints.filter { known.contains($0.key) } }
+        for (session, key) in footprintWanted.sorted(by: { $0.key < $1.key }) where footprintAsked[session] != key {
+            guard !queue.contains(where: { if case .footprint(let r) = $0 { return r.sessionID == session }; return false }),
+                  queue.pendingCount < queue.maximumPending - Self.queueHeadroom,
+                  let projectID = sessions.first(where: { $0.id == session })?.projectID else { continue }
+            footprintAsked[session] = key
+            queue.enqueue(.footprint(FootprintRequest(sessionID: session, key: key)), projectID: projectID, priority: .background)
+        }
         // Its edges for the frames in view (LM8d), the same way.
         let wholeEdges = wholeMapEdgeRequests().filter { projectIDs.contains($0.projectID) }
         queue.cancelPending { if case .wholeMapEdges(let request) = $0 { return !wholeEdges.contains(request) }; return false }
@@ -1068,7 +1093,7 @@ final class InspectionCoordinator: ObservableObject {
         case .graph(let id): missingSelected = priority == .selected && graphs[id]?.snapshot == nil && graphs[id]?.error == nil
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
-        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: missingSelected = false
+        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination, .footprint: missingSelected = false
         case .highlightedFile(let root, let fileID):
             // A changed file's spans are due at once; a first read as `.file`'s (a failed
             // one waits for the interval).
@@ -1131,7 +1156,7 @@ final class InspectionCoordinator: ObservableObject {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
-        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: break
+        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination, .footprint: break
         case .highlightedFile(let root, let fileID):
             // It serves as the document's poll too.
             finishedAt[.file(root: root, fileID: fileID)] = finishedAt[key]
@@ -1241,6 +1266,11 @@ final class InspectionCoordinator: ObservableObject {
                 onWholeMapEdges?(request, Result { try reply.wholeMapEdges?.get() ?? WholeMapEdges(json) })
             case .wholeMapLive(let request):
                 onWholeMapLive?(request, Result { try reply.wholeMapLive?.get() ?? WholeMapLive(json) })
+            case .footprint(let request):
+                let value = try reply.footprint?.get() ?? SessionFootprint(json)
+                if footprintWanted[request.sessionID] != nil, footprints[request.sessionID] != value {
+                    footprints[request.sessionID] = value
+                }
             case .coordination(let request):
                 let value = try reply.coordination?.get() ?? Coordination(json)
                 let id = request.projectID
@@ -1475,6 +1505,9 @@ final class InspectionCoordinator: ObservableObject {
         case .wholeMapFiles(let request): onWholeMapFiles?(request, .failure(error))
         case .wholeMapEdges(let request): onWholeMapEdges?(request, .failure(error))
         case .wholeMapLive(let request): onWholeMapLive?(request, .failure(error))
+        case .footprint(let request):
+            // Asked again with the next change; what is shown stays.
+            if footprintAsked[request.sessionID] == request.key { footprintAsked[request.sessionID] = nil }
         case .coordination(let request):
             // Asked again after the interval, doubled for each failure in a row (at
             // most 48 s); what is shown stays.

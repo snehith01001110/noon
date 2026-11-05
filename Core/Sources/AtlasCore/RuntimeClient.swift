@@ -31,6 +31,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var wholeMapLiveAvailable = false
     private var wholeMapLiveEdgesAvailable = false
     private var coordinationAvailable = false
+    private var footprintAvailable = false
     /// The task service's version from its handshake (for diagnostics, P0.9).
     private var connectedRuntimeVersion: String?
     private var taskContextAvailable = false
@@ -75,6 +76,8 @@ public final class RuntimeClient: @unchecked Sendable {
         "project.map.live_edges",
         // CO1: and where the tasks' changes meet.
         "project.coordination.read",
+        // ND4: and a task's footprint by system.
+        "session.footprint",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
     // In-memory architecture reads (SM05): the same local-only timeout and duplicate
@@ -538,6 +541,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     wholeMapLiveAvailable = capabilities.contains(.string("whole_map_live_v1"))
                     wholeMapLiveEdgesAvailable = capabilities.contains(.string("whole_map_live_edges_v1"))
                     coordinationAvailable = capabilities.contains(.string("coordination_v1"))
+                    footprintAvailable = capabilities.contains(.string("session_footprint_v1"))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
                     toolsCheckAvailable = capabilities.contains(.string("tools_check_v1"))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
@@ -697,6 +701,12 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsCoordination() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: coordinationAvailable) }
+        }
+    }
+    /// ND4: the runtime gives a task's changes by system (`session.footprint`).
+    public func supportsSessionFootprint() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: footprintAvailable) }
         }
     }
     /// The connected task service's version, once its handshake finished.

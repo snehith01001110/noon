@@ -10,11 +10,11 @@
 //! - `edges`: file-to-file edges between two owners' files (or within one),
 //!   highest count first, by index. Unresolved imports aren't here.
 
-use super::store::Store;
+use super::store::{OverlayStatus, Store};
 use crate::architecture::store::MethodError;
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 /// A page's JSON stays under this (the app reads 8 MiB lines).
@@ -689,5 +689,265 @@ mod live_tests {
             live_edges(&project, "t", &none, None).unwrap()["status"],
             "none"
         );
+    }
+}
+
+/// ND4: systems a footprint page lists at most, and the files named a system.
+pub const FOOTPRINT_SYSTEMS: usize = 50;
+pub const FOOTPRINT_FILES: usize = 100;
+/// Changed files a footprint reads at most (`project.map.live`'s cap).
+const FOOTPRINT_TOTAL: usize = MAX_LIVE_FILES;
+
+/// ND4: a task's footprint, its changed files against the base grouped by the
+/// system that owns them, the most changed first: `{status, session,
+/// revision, systems: [{owner, added, modified, deleted, files: [[path,
+/// status]], files_total}], truncated, next_cursor}`. A file the base holds
+/// takes its owner; an added one, the system owning most of the base's files
+/// in its nearest folder that has any (`owner: null`: none). Paged by system,
+/// `cursor` naming the session's revision (`invalid_cursor` once it moved).
+/// `{"status": "none"}` for a task the runtime doesn't have or without an
+/// overlay, or a project without a code graph.
+pub fn footprint(
+    project_dir: &Path,
+    session: &str,
+    known: &std::collections::BTreeSet<String>,
+    cursor: Option<&str>,
+) -> Result<Value> {
+    footprint_within(project_dir, session, known, cursor, FOOTPRINT_SYSTEMS)
+}
+
+/// `footprint` with `per_page` systems a page.
+fn footprint_within(
+    project_dir: &Path,
+    session: &str,
+    known: &std::collections::BTreeSet<String>,
+    cursor: Option<&str>,
+    per_page: usize,
+) -> Result<Value> {
+    let none = || Ok(json!({"status": "none", "session": session, "systems": []}));
+    if !known.contains(session) {
+        return none();
+    }
+    let Some(store) = open(project_dir)? else {
+        return none();
+    };
+    let snapshot = store.conn.unchecked_transaction()?;
+    let Some(row) = store
+        .sessions()?
+        .into_iter()
+        .find(|s| s.row.session == session)
+    else {
+        return none();
+    };
+    let start = match cursor {
+        None => 0,
+        Some(cursor) => {
+            let (at, index) = parse_cursor(cursor)?;
+            if at != row.revision {
+                return Err(anyhow::Error::new(MethodError::InvalidCursor).context(format!(
+                    "the task's changes moved since this cursor (revision {at}, now {}); start again",
+                    row.revision
+                )));
+            }
+            index
+        }
+    };
+    let mut files = store.overlay_files(session, FOOTPRINT_TOTAL + 1)?;
+    let mut truncated = files.len() > FOOTPRINT_TOTAL;
+    files.truncate(FOOTPRINT_TOTAL);
+    // Owner by path, an added file's by its nearest folder, cached per folder.
+    let mut folders: std::collections::HashMap<Vec<u8>, Option<String>> = Default::default();
+    let mut by_owner: BTreeMap<Option<String>, Vec<(Vec<u8>, OverlayStatus)>> = BTreeMap::new();
+    for (path, status) in files {
+        let owner = match store.owner_of(&path)? {
+            Some(owner) => Some(owner),
+            None => {
+                let mut folder = path.clone();
+                loop {
+                    let cut = folder.iter().rposition(|b| *b == b'/');
+                    folder.truncate(cut.unwrap_or(0));
+                    if let Some(found) = folders.get(&folder) {
+                        break found.clone();
+                    }
+                    let found = store.folder_owner(&folder)?;
+                    folders.insert(folder.clone(), found.clone());
+                    if found.is_some() || folder.is_empty() {
+                        break found;
+                    }
+                }
+            }
+        };
+        by_owner.entry(owner).or_default().push((path, status));
+    }
+    // The most changed first, then by owner (unowned last among equals).
+    let mut systems: Vec<_> = by_owner.into_iter().collect();
+    systems.sort_by(|(a, x), (b, y)| {
+        y.len()
+            .cmp(&x.len())
+            .then((a.is_none(), a).cmp(&(b.is_none(), b)))
+    });
+    let end = (start + per_page).min(systems.len());
+    let page: Vec<Value> = systems[start.min(end)..end]
+        .iter()
+        .map(|(owner, files)| {
+            let count = |s: OverlayStatus| files.iter().filter(|(_, x)| *x == s).count();
+            json!({
+                "owner": owner,
+                "added": count(OverlayStatus::Added),
+                "modified": count(OverlayStatus::Modified),
+                "deleted": count(OverlayStatus::Deleted),
+                "files_total": files.len(),
+                "files": files.iter().take(FOOTPRINT_FILES)
+                    .map(|(path, status)| json!([String::from_utf8_lossy(path), status.as_str()]))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    truncated |= systems
+        .iter()
+        .any(|(_, files)| files.len() > FOOTPRINT_FILES);
+    snapshot.finish()?;
+    Ok(json!({
+        "status": "complete",
+        "session": session,
+        "revision": row.revision,
+        "systems": page,
+        "truncated": truncated,
+        "next_cursor": (end < systems.len()).then(|| format!("{}:{end}", row.revision)),
+    }))
+}
+
+#[cfg(test)]
+mod footprint_tests {
+    use super::*;
+    use crate::codegraph::store::{BaseMeta, FileRow, FileStatus, OverlayRow, SessionRow, Status};
+
+    #[test]
+    fn a_task_s_changes_are_grouped_by_the_system_owning_them_and_paged() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        store
+            .begin_base(
+                &BaseMeta {
+                    extractor: "test".into(),
+                    generation: 1,
+                    head: String::new(),
+                    index_sha256: String::new(),
+                    publication_id: "sha256:p".into(),
+                },
+                "sha256:listing",
+            )
+            .unwrap();
+        let mut batch = store.base_batch().unwrap();
+        for (path, owner) in [
+            ("core/a.ts", Some("core")),
+            ("core/b.ts", Some("core")),
+            ("misc/z.ts", None),
+            ("web/x.ts", Some("web")),
+        ] {
+            batch
+                .put_file(
+                    &FileRow {
+                        path: path.as_bytes().to_vec(),
+                        owner: owner.map(str::to_owned),
+                        language: None,
+                        size: 1,
+                        lines: None,
+                        digest: format!("sha256:{path}"),
+                        flags: 0,
+                        status: FileStatus::Extracted,
+                        stamp: None,
+                    },
+                    &[],
+                )
+                .unwrap();
+        }
+        batch.commit().unwrap();
+        store.finish_base(Status::Complete, &[]).unwrap();
+        store
+            .put_session(&SessionRow {
+                session: "t".into(),
+                worktree: b"/w".to_vec(),
+                head: None,
+                merge_base: None,
+                live: true,
+                listed_at: None,
+                tracking_limited: false,
+            })
+            .unwrap();
+        let mut overlay = store.overlay_batch("t").unwrap();
+        for (path, status) in [
+            ("core/a.ts", OverlayStatus::Modified),
+            ("core/new.ts", OverlayStatus::Added),
+            ("misc/new.ts", OverlayStatus::Added),
+            ("top.ts", OverlayStatus::Added),
+            ("web/deep/new.ts", OverlayStatus::Added),
+            ("web/x.ts", OverlayStatus::Deleted),
+        ] {
+            let deleted = status == OverlayStatus::Deleted;
+            overlay
+                .put(
+                    &OverlayRow {
+                        path: path.as_bytes().to_vec(),
+                        base_digest: (status != OverlayStatus::Added)
+                            .then(|| format!("sha256:{path}")),
+                        digest: (!deleted).then(|| "sha256:new".into()),
+                        status,
+                        size: (!deleted).then_some(1),
+                        language: None,
+                        observed_at: 1,
+                        extracted_at: Some(1),
+                        stale: false,
+                    },
+                    &[],
+                )
+                .unwrap();
+        }
+        overlay.commit().unwrap();
+        let known: std::collections::BTreeSet<String> = ["t".to_owned()].into();
+        let all = footprint(&project, "t", &known, None).unwrap();
+        let systems = all["systems"].as_array().unwrap();
+        let shape: Vec<(Value, u64, u64, u64)> = systems
+            .iter()
+            .map(|s| {
+                (
+                    s["owner"].clone(),
+                    s["added"].as_u64().unwrap(),
+                    s["modified"].as_u64().unwrap(),
+                    s["deleted"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        // An added file takes its folder's system, or the nearest one up with
+        // an owner; none up to the root is no system's (last among equals).
+        assert_eq!(
+            shape,
+            [
+                (json!("core"), 1, 1, 0),
+                (json!("web"), 1, 0, 1),
+                (Value::Null, 2, 0, 0),
+            ]
+        );
+        assert_eq!(
+            systems[2]["files"],
+            json!([["misc/new.ts", "added"], ["top.ts", "added"]])
+        );
+        assert!(all["next_cursor"].is_null());
+        // Paged: two systems, then the third.
+        let first = footprint_within(&project, "t", &known, None, 2).unwrap();
+        assert_eq!(first["systems"].as_array().unwrap().len(), 2);
+        let cursor = first["next_cursor"].as_str().unwrap().to_owned();
+        let next = footprint_within(&project, "t", &known, Some(&cursor), 2).unwrap();
+        assert_eq!(next["systems"][0]["owner"], Value::Null);
+        // A task the runtime doesn't have; a cursor the task's changes moved past.
+        let none = footprint(&project, "t", &Default::default(), None).unwrap();
+        assert_eq!(none["status"], "none");
+        let mut more = store.overlay_batch("t").unwrap();
+        more.remove(b"top.ts").unwrap();
+        more.commit().unwrap();
+        let moved = footprint_within(&project, "t", &known, Some(&cursor), 2);
+        assert!(moved.is_err());
     }
 }

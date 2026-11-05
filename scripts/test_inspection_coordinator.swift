@@ -82,7 +82,7 @@ private actor FixtureLoader: InspectionLoading {
         case .architecture: .null
         case .evidence: .null
         case .integration(let id): preflight(id)
-        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: .null
+        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination, .footprint: .null
         }
     }
 }
@@ -198,6 +198,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await onDemandGraphFixtures()
         try await activityFixtures()
         try await coordinationFixtures()
+        try await footprintFixtures()
         try await activityRecoveryAdmissionFixture()
         try await integrationFixtures()
         try await automaticMergeCheckFixtures()
@@ -804,6 +805,42 @@ private actor FixtureActivityLoader: ActivityLoading {
         coordinator.tick(now: start.addingTimeInterval(59)); try await settle(coordinator)
         try check(shown() == 6, "a single task's forecast wasn't read")
         print("PASS coordination read on a moved revision or base with two tasks, rate-limited, one at a time, retried with backoff")
+    }
+
+    /// ND4: a wanted footprint is read once a key, again for a new key (the task's
+    /// changes moved), one a task at a time, and goes with its task.
+    @MainActor static func footprintFixtures() async throws {
+        let loader = FixtureLoader(), feed = FixtureActivityLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, activityLoader: feed)
+        let tasks = [try session("s", project: "a")]
+        workspace.update(projectIDs: ["a"], sessions: tasks)
+        coordinator.update(projectIDs: ["a"], sessions: tasks)
+        try await settle(coordinator)
+        func key(_ k: String) -> InspectionKey { .footprint(FootprintRequest(sessionID: "s", key: k)) }
+        func reply(_ changed: Int) -> JSONValue {
+            .object(["status": .string("complete"), "session": .string("s"), "revision": .number(1), "truncated": .bool(false),
+                     "systems": .array([.object(["owner": .string("core"), "added": .number(Double(changed)), "modified": .number(0),
+                                                 "deleted": .number(0), "files_total": .number(Double(changed)), "files": .array([])])])])
+        }
+        func reads() async -> [InspectionKey] {
+            await loader.stats().history.filter { if case .footprint = $0 { return true }; return false }
+        }
+        await loader.set(key("1"), value: reply(1))
+        await loader.set(key("2"), value: reply(2))
+        coordinator.wantFootprint(sessionID: "s", key: "1"); try await settle(coordinator)
+        var read = await reads()
+        try check(read == [key("1")] && coordinator.footprints["s"]?.systems.first?.changed == 1, "a wanted footprint wasn't read: \(read)")
+        coordinator.wantFootprint(sessionID: "s", key: "1"); coordinator.tick(); try await settle(coordinator)
+        read = await reads()
+        try check(read.count == 1, "the same key was read again")
+        coordinator.wantFootprint(sessionID: "s", key: "2"); try await settle(coordinator)
+        read = await reads()
+        try check(read == [key("1"), key("2")] && coordinator.footprints["s"]?.systems.first?.changed == 2, "a new key wasn't read")
+        workspace.update(projectIDs: ["a"], sessions: [])
+        coordinator.update(projectIDs: ["a"], sessions: [])
+        coordinator.tick(); try await settle(coordinator)
+        try check(coordinator.footprints.isEmpty, "a removed task kept its footprint")
+        print("PASS footprint read once a key, again when the task's changes move, gone with the task")
     }
 
     @MainActor static func activityFixtures() async throws {

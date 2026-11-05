@@ -41,6 +41,13 @@ struct SessionChangesContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             status
+            // ND4: the systems its changes touch, read again when they move.
+            if let changes, let session, store.inspections.footprintAvailable, !changes.files.isEmpty {
+                FootprintLine(session: session, footprint: store.inspections.footprints[sessionID])
+                    .task(id: changes.observedAt) {
+                        store.inspections.wantFootprint(sessionID: sessionID, key: "\(changes.observedAt)")
+                    }
+            }
             if let changes {
                 // First claim on the height (up to its 200 pt cap, then it scrolls), after
                 // the minimums of the file list and preview below.
@@ -536,4 +543,64 @@ private struct DiscardRequest {
     let paths: [String]
     /// How many are deleted (untracked, or only added).
     let deletes: Int
+}
+
+/// ND4: "Systems: Runtime 12 · Core 3 · +2 more", each system selecting itself
+/// on the map; the rest in a menu.
+private struct FootprintLine: View {
+    @EnvironmentObject private var store: AtlasStore
+    let session: SessionRecord
+    let footprint: SessionFootprint?
+    static let shown = 3
+
+    private func name(_ owner: String?) -> String {
+        guard let owner else { return "Other files" }
+        return store.architectureMap.projection(session.projectID)?.entities[owner]?.name ?? "A system"
+    }
+
+    var body: some View {
+        if let footprint, !footprint.systems.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "square.stack.3d.up").foregroundStyle(AtlasTheme.muted)
+                ForEach(Array(footprint.systems.prefix(Self.shown).enumerated()), id: \.offset) { _, system in
+                    systemButton(system)
+                }
+                if footprint.systems.count > Self.shown || footprint.nextCursor != nil {
+                    Menu {
+                        ForEach(Array(footprint.systems.dropFirst(Self.shown).enumerated()), id: \.offset) { _, system in
+                            Button("\(name(system.owner)): \(FootprintText.counts(system))") { select(system) }
+                                .disabled(system.owner == nil)
+                        }
+                    } label: {
+                        Text("+\(footprint.systems.count - Self.shown + (footprint.nextCursor == nil ? 0 : 1)) more")
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 11))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Systems changed: " + (FootprintText.summary(footprint, name: name) ?? ""))
+        }
+    }
+
+    private func systemButton(_ system: SessionFootprint.System) -> some View {
+        Button { select(system) } label: {
+            HStack(spacing: 3) {
+                Text(name(system.owner)).lineLimit(1)
+                Text("\(system.changed)").foregroundStyle(AtlasTheme.muted)
+            }
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(AtlasTheme.raised.opacity(0.6), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(system.owner == nil)
+        .help("\(name(system.owner)): \(FootprintText.counts(system))"
+              + (system.files.isEmpty ? "" : "\n" + system.files.prefix(8).joined(separator: "\n")))
+    }
+
+    private func select(_ system: SessionFootprint.System) {
+        guard let owner = system.owner else { return }
+        store.workspace.select(.entity(projectID: session.projectID, entityID: owner))
+    }
 }

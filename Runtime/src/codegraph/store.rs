@@ -925,6 +925,31 @@ impl Store {
     }
 
     /// LM5a: a session's overlay rows (path, status), in path order, at most `limit`.
+    /// ND4: the base's owner of a file it holds (None for one it doesn't, or
+    /// a file no system owns).
+    pub fn owner_of(&self, path: &[u8]) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT owner FROM files WHERE path = ?1")?
+            .query_row([path], |r| r.get::<_, Option<String>>(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// ND4: the system that owns most of the base's files in `folder` (the
+    /// root is empty), None when it holds none with an owner.
+    pub fn folder_owner(&self, folder: &[u8]) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT f.owner FROM files f JOIN folders d ON d.id = f.folder
+                 WHERE d.path = ?1 AND f.owner IS NOT NULL
+                 GROUP BY f.owner ORDER BY count(*) DESC, f.owner LIMIT 1",
+            )?
+            .query_row([folder], |r| r.get::<_, String>(0))
+            .optional()?)
+    }
+
     pub fn overlay_files(
         &self,
         session: &str,

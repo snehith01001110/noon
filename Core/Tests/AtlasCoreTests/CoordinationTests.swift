@@ -187,3 +187,22 @@ struct CoordinationForecastTests {
             "Then B: may conflict with A (not forecast)"])
     }
 }
+
+struct FootprintTests {
+    @Test func aFootprintDecodesAndSummarizesItsSystems() throws {
+        let value = try #require(try SessionFootprint(json("""
+            {"status": "complete", "session": "t", "revision": 3, "truncated": false, "next_cursor": null,
+             "systems": [{"owner": "core", "added": 1, "modified": 1, "deleted": 0, "files_total": 2,
+                          "files": [["core/a.ts", "modified"], ["core/new.ts", "added"]]},
+                         {"owner": "web", "added": 1, "modified": 0, "deleted": 1, "files_total": 2, "files": []},
+                         {"owner": null, "added": 2, "modified": 0, "deleted": 0, "files_total": 2, "files": []},
+                         {"owner": "docs", "added": 1, "modified": 0, "deleted": 0, "files_total": 1, "files": []}]}
+            """)))
+        #expect(value.systems.map(\.owner) == ["core", "web", nil, "docs"] && value.systems[0].files == ["core/a.ts", "core/new.ts"])
+        let name: (String?) -> String = { $0?.capitalized ?? "Other files" }
+        #expect(FootprintText.summary(value, name: name) == "Core 2 · Web 2 · Other files 2 · +1 more")
+        #expect(FootprintText.counts(value.systems[1]) == "1 added, 1 deleted")
+        #expect(try SessionFootprint(json(#"{"status": "none", "session": "t", "systems": []}"#)) == nil)
+        #expect(FootprintText.summary(nil, name: name) == nil)
+    }
+}

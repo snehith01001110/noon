@@ -101,5 +101,33 @@ class CoordinationTests(overlay.CodegraphOverlayTests):
         self.assertEqual(reply['depth'], 1)
         self.assertFalse(reply['dependencies_truncated'])
 
+    def test_a_task_s_footprint_lists_each_changed_file_once_by_system(self):
+        """ND4: `session.footprint` groups a task's changed files by the system
+        owning them; every changed file is in exactly one."""
+        self.assertIn('session_footprint_v1', self.client.call('hello')['capabilities'])
+        a = self.start_shell()
+        wa = Path(a['workspace'])
+        (wa/'src/app.js').write_text('export const app = 2;\n')
+        (wa/'src/c.js').unlink()
+        (wa/'src/new.js').write_text('export const n = 1;\n')
+        (wa/'top.js').write_text('export const t = 1;\n')
+        expected = {('src/app.js', 'modified'), ('src/c.js', 'deleted'), ('src/new.js', 'added'), ('top.js', 'added')}
+        def listed():
+            reply = self.client.call('session.footprint', {'id': a['id']})
+            if reply.get('status') != 'complete':
+                return None
+            return reply
+        self.until(lambda: (r := listed()) and {tuple(f) for s in r['systems'] for f in s['files']} == expected,
+                   "the footprint", 20)
+        reply = listed()
+        files = [tuple(f) for s in reply['systems'] for f in s['files']]
+        self.assertEqual(len(files), len(set(files)), 'each file once')
+        for system in reply['systems']:
+            self.assertEqual(system['files_total'], len(system['files']))
+            self.assertEqual(system['added'] + system['modified'] + system['deleted'], system['files_total'])
+        self.assertIsNone(reply['next_cursor'])
+        counts = [s['files_total'] for s in reply['systems']]
+        self.assertEqual(counts, sorted(counts, reverse=True), 'the most changed first')
+
 if __name__ == '__main__':
     unittest.main()

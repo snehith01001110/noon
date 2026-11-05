@@ -682,7 +682,14 @@ environment.
       the tasks change (`InspectionCoordinator.coordinationNotes`), for the
       rows, the card and the links.
     - A reconnect forgets the previous runtime's coordination.
-  - **Merge forecasts (CO3, `coordination/forecast.rs`).** What merging two
+    - **A task's footprint (ND4, `session.footprint`).** Its changed files
+    by the system owning them, the most changed first: a file the base
+    holds takes its owner, an added one the system owning most of the
+    base's files in its nearest folder with any. The Changes tab reads it
+    while it shows a task, again when its changes move, and says
+    "Runtime 12 · Core 3 · +2 more", each system selecting itself on the
+    map (the rest in a menu).
+- **Merge forecasts (CO3, `coordination/forecast.rs`).** What merging two
     live tasks, or a live task into the project's checked-out branch, would
     conflict on, from the worktrees' uncommitted state.
     - A task's state becomes a commit:
