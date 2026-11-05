@@ -95,14 +95,18 @@ below pass. No readiness percentage or date.
   - LM8c: a tile's file after a rest on it, folder bands, and folder names
     and then file names up close (120 a redraw, nearest the centre). The
     repair was confirmed.
+  - LM8d: import edges among the frames in view, once the camera rests (a
+    glide is waited out). `project.map.edges` takes owner lists of 1–64,
+    with first indexes from one grouped pass. The repair was confirmed.
 
 ## Next
 
 **Phase 1 of the map platform plan,** the live whole map. In flight:
-- **LM8d, in review** (worktree `~/Developer/atlas-lm8d`): import edges
-  among the frames in view, once the camera rests (`project.map.edges` with
-  owner lists).
-- **LM3c, next:** Go, Rust and Swift import edges in the code graph.
+- **LM3c, being checked** (worktree `~/Developer/atlas-lm3c`): Go, Rust and
+  Swift edges in the code graph, through the project graph's analyzers.
+  Swift's are explicit type references; there are few on Xcode projects
+  whose target membership the analyzer can't see (firefox-ios: 12).
+- **Then:** LM4–LM5 (live deltas), LM9 (agents on tiles), LM10–LM11.
   - From LM8b's review: edges need a fast lookup from a file index to its
     frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
     frame.
