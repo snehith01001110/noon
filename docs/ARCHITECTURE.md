@@ -591,8 +591,10 @@ environment.
   - OS and editor clutter (P0.7) is never part of an overlay, nor are the
     files of a nested repository (a submodule or an untracked clone: a
     folder on the way holding `.git`), which the map doesn't hold either. A
-    row written before its folder became one (`git init` in a subfolder)
-    goes when the path is named or listed again (RB3).
+    row written before its folder became one (`git init` in an untracked
+    subfolder) goes when the path is named or listed again (RB3). A folder
+    whose files the base holds isn't nested, though it holds `.git`: Git
+    still lists the changes inside it, and the map holds them.
   - A path that can't be used costs only itself. A file that can't be read
     (no permission), or whose ignore check failed, keeps the row it had, and
     the overlay is `tracking_limited`. The session's row is written in the

@@ -239,6 +239,9 @@ impl Indexer {
             Some("dropped") => {
                 self.drops
                     .remove(line["session"].as_str().unwrap_or_default());
+                // Its held notes go with it (RB3 review).
+                self.notes_logged
+                    .remove(line["session"].as_str().unwrap_or_default());
                 // A task's overlay gone is a change too (LM9a review): readers of
                 // `project.map.live` stop showing it.
                 *self.overlays.entry(project.to_owned()).or_default() += 1;
@@ -274,8 +277,11 @@ impl Indexer {
                         })
                         .collect();
                     let before = self.notes_logged.get(session);
+                    // By code and message (RB3 review: one code serves every
+                    // language's deferral or panic).
                     for (code, message) in &notes {
-                        let logged = before.is_some_and(|b| b.iter().any(|(c, _)| c == code));
+                        let logged = before
+                            .is_some_and(|b| b.iter().any(|(c, m)| c == code && m == message));
                         if !logged {
                             diag!(
                                 "codegraph: {project}: task {session}'s edges: {code}: {message}"

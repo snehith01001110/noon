@@ -75,7 +75,16 @@ pub struct Applied {
 /// overlay doesn't either; Git refuses them as pathspecs (LM5a review). Read
 /// without following links, like the files. `folders` keeps each folder's
 /// answer for one delta, so a folder is asked once however many paths it holds.
-fn nested(parents: &mut Parents<'_>, path: &[u8], folders: &mut HashMap<Vec<u8>, bool>) -> bool {
+///
+/// RB3 review: a folder on the way whose files the base holds isn't one,
+/// though it holds `.git` (`git init` in a tracked folder): Git still lists
+/// the changes inside it, and the map holds them (`tracked`).
+fn nested(
+    parents: &mut Parents<'_>,
+    path: &[u8],
+    folders: &mut HashMap<Vec<u8>, bool>,
+    tracked: &dyn Fn(&[u8]) -> bool,
+) -> bool {
     let mut end = 0;
     loop {
         let cut = path[end..]
@@ -100,6 +109,7 @@ fn nested(parents: &mut Parents<'_>, path: &[u8], folders: &mut HashMap<Vec<u8>,
                         ) == 0
                     }
                 });
+                let holds = holds && (leaf || !tracked(&path[..cut]));
                 if !leaf {
                     folders.insert(path[..cut].to_vec(), holds);
                 }
@@ -323,7 +333,8 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
     let mut folders = HashMap::new();
     let mut inside_nested = Vec::new();
     for path in &paths {
-        if nested(&mut parents, path, &mut folders) {
+        let tracked = |folder: &[u8]| store.holds_under(folder).unwrap_or(true);
+        if nested(&mut parents, path, &mut folders, &tracked) {
             inside_nested.push(path.clone());
             continue;
         }
@@ -780,6 +791,30 @@ mod tests {
         fs::write(repo.join("vendor/lib/y.js"), "y\n").unwrap();
         apply(&mut store, &delta(&repo, &["vendor/lib/y.js"], true), 3).unwrap();
         assert!(overlay(&store).is_empty());
+    }
+
+    #[test]
+    fn a_tracked_folder_holding_a_new_git_keeps_its_changes() {
+        // RB3 review: Git still lists the changes in a folder whose files it
+        // tracks, `.git` there or not, and the map holds those files.
+        let (_temp, repo, mut store) = based(&[("a.js", "a\n"), ("vendor/lib/x.js", "x\n")]);
+        fs::write(repo.join("vendor/lib/x.js"), "changed\n").unwrap();
+        fs::write(repo.join("vendor/lib/y.js"), "new\n").unwrap();
+        apply(
+            &mut store,
+            &delta(&repo, &["vendor/lib/x.js", "vendor/lib/y.js"], false),
+            1,
+        )
+        .unwrap();
+        git(&repo.join("vendor/lib"), &["init", "-q"]);
+        apply(&mut store, &delta(&repo, &["vendor/lib/x.js"], true), 2).unwrap();
+        assert_eq!(
+            overlay(&store),
+            [
+                ("vendor/lib/x.js".into(), "modified"),
+                ("vendor/lib/y.js".into(), "added")
+            ]
+        );
     }
 
     #[test]

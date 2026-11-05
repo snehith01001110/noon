@@ -868,6 +868,18 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// RB3 review: whether the base holds a file under `folder`.
+    pub fn holds_under(&self, folder: &[u8]) -> Result<bool> {
+        let mut from = folder.to_vec();
+        from.push(b'/');
+        let mut to = folder.to_vec();
+        to.push(b'/' + 1);
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM files WHERE path >= ?1 AND path < ?2 LIMIT 1")?
+            .exists(params![from, to])?)
+    }
+
     /// LM5a: the base's digests of those of `paths` it holds.
     pub fn base_digests<'p>(
         &self,
