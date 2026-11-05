@@ -362,6 +362,23 @@ below pass. No readiness percentage or date.
   - The gate passed on `8b30fa9` (513 Rust tests). Git 2.39's fallback
     reads the sparse case right, so the macOS 14 path is fine. One review
     blocker (the second loop) was repaired and confirmed.
+- **The roadmap's item 1, real agents and truthful presence** (November 5),
+  each with one fresh review, repairs confirmed:
+  - AG-R1: `verify.sh agents` (opt-in, `ATLAS_REAL_AGENTS=1`) runs the
+    installed Claude Code (2.1.318) and Codex (0.166.0) through a private
+    runtime as the app does: a task, its states and activity, Stop with a
+    background command, Resume into a next prompt; transcripts in
+    `build/Agents/<run>/`. Typing is kept from changing the machine
+    (stand-in package managers, Esc on update offers, prompts only on a
+    quiet screen). An early version's stray Enter updated the user's Codex
+    from 0.162.1 to 0.166.0 (the hooks check passes on it). What it found is
+    AG-R4 below.
+  - AG-R2: each task's last touched file is kept by the runtime
+    (`last_touches` in the snapshot), so a quiet agent keeps its place after
+    the journal lets its records go, and after a restart.
+  - AG-R3: a terminal task's Working comes from the runtime (`busy`: a write
+    while its terminal prints, both within 5 s), on the row and the token,
+    wherever the project is shown; the user's own save doesn't count.
 - **Pushed as we go** (the user's instruction, November 4, AGENTS.md):
   `origin/main` equals `main`.
 
@@ -379,11 +396,7 @@ below pass. No readiness percentage or date.
 - **The roadmap (approved November 5):** `~/.claude/plans/abstract-sleeping-dragonfly.md`.
   Three items, in this order; each ticket a branch, checks, one fresh review,
   merge, push, Play.
-  1. **Real agents, then truthful presence:** AG-R1 the opt-in real-agent tier
-     (`ATLAS_REAL_AGENTS=1`, `verify.sh agents`; the user allowed real Claude
-     Code and Codex on their account in disposable repositories; landed);
-     AG-R2 each session's last touch kept by the runtime, not the journal;
-     AG-R3 a terminal provider's Working from the runtime, not the canvas;
+  1. **Real agents, then truthful presence:** AG-R1–AG-R3 landed (State);
      AG-R4 what the tier found:
      - Noon's Codex hooks name the runtime's path, so each build (app, Play,
        a debug runtime) replaces the others' trust: make the hook command
@@ -408,7 +421,7 @@ below pass. No readiness percentage or date.
      the week; this list stays under 20 items.
   Small: MT1 a file-size ratchet in `verify.sh fast`; P1.13a one capability
   table, with the first ticket that adds a capability.
-- **Next:** AG-R1. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
+- **Next:** TR1 (in review next: the coordination's cuts said, never clean), then AG-R4's tickets, SK1, RS1. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
   onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
   - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
     the app, which move to the map's systems before it can go:
