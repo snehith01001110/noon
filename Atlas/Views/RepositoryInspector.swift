@@ -50,7 +50,8 @@ struct RepositoryPane: View {
                 RepositoryOperationArea(projectID: projectID, starting: model.starting[projectID],
                                         operation: model.operation(projectID), banner: model.banner(projectID), model: model)
                 if let mergeOrder {
-                    RepositoryMergeOrder(lines: mergeOrder).padding(.horizontal, 12).padding(.bottom, 10)
+                    // It gives way first in a short pane (ND1 review).
+                    RepositoryMergeOrder(lines: mergeOrder).layoutPriority(-1)
                 }
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 RepositorySections(status: status, busy: busy, operationsAvailable: model.operationsAvailable,
@@ -828,19 +829,34 @@ struct MergePushOffer: View {
 }
 
 /// ND1: the project's suggested merge order (CO7) above its branches, kept here
-/// apart from the store so the pane's harness builds it alone.
+/// apart from the store so the pane's harness builds it alone. Bounded like the
+/// operation area (ND1 review): as tall as its lines up to `maximumHeight`, then
+/// it scrolls, so a short pane keeps its header and branches.
 struct RepositoryMergeOrder: View {
     let lines: [String]
+    @State private var contentHeight: CGFloat = 0
+
+    static let maximumHeight: CGFloat = 96
+    static let minimumHeight: CGFloat = 22
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Label("Suggested merge order", systemImage: "arrow.triangle.merge")
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 3) {
+                Label("Suggested merge order", systemImage: "arrow.triangle.merge")
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Predicted from the tasks' files as they are now; not a merge verdict.")
+                    .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Predicted from the tasks' files as they are now; not a merge verdict.")
-                .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(minHeight: min(contentHeight, Self.minimumHeight), idealHeight: min(contentHeight, Self.maximumHeight),
+               maxHeight: min(contentHeight, Self.maximumHeight))
+        .accessibilityElement(children: .combine)
     }
 }
