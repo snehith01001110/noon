@@ -381,10 +381,24 @@ below pass. No readiness percentage or date.
   merge, push, Play.
   1. **Real agents, then truthful presence:** AG-R1 the opt-in real-agent tier
      (`ATLAS_REAL_AGENTS=1`, `verify.sh agents`; the user allowed real Claude
-     Code and Codex on their account in disposable repositories); AG-R2 each
-     session's last touch kept by the runtime, not the journal; AG-R3 a
-     terminal provider's Working from the runtime, not the canvas; AG-R4 what
-     the tier finds. Then AG1–AG2 once AG0 is answered.
+     Code and Codex on their account in disposable repositories; landed);
+     AG-R2 each session's last touch kept by the runtime, not the journal;
+     AG-R3 a terminal provider's Working from the runtime, not the canvas;
+     AG-R4 what the tier found:
+     - Noon's Codex hooks name the runtime's path, so each build (app, Play,
+       a debug runtime) replaces the others' trust: make the hook command
+       path-independent (one stable shim), so they're trusted once;
+     - Claude Code asks to trust every new task workspace with "No, exit"
+       selected (Noon shows Needs input): decide whether Noon says what to
+       press, or records the trust for its own workspaces;
+     - after Resume, Codex shows "connecting" until the next prompt (no hook
+       fires before it);
+     - a Claude twin of `check_codex_hooks_installed.py` (payloads of the
+       installed version against the fixtures);
+     - the tier checks the write reaches the map (`last_touches`, after
+       AG-R2).
+
+     Then AG1–AG2 once AG0 is answered.
   2. **One code engine for every language:** RS1 best-effort Rust and CG5 the
      map's imports from the code graph (both approved), then Java (JV1) and
      Kotlin (KT1), the user's first languages.

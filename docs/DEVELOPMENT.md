@@ -65,8 +65,28 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
 
   Transcripts, states and activity go to `build/Agents/<run>/`
   (`ATLAS_AGENTS_LOG`). Run it on every candidate, and after an agent update.
-  Trusting a folder or Noon's hooks is saved in the agent's own settings, as
-  in the app.
+
+  Typing can't change the machine:
+  - Codex starts through a wrapper whose PATH begins with refusing stand-ins
+    for `npm`, `bun`, `pnpm`, `yarn` and `brew` (an early version's stray
+    Enter accepted Codex's "Update now"); a test fails if any was called;
+  - update offers get Esc;
+  - a prompt is typed only on a quiet screen with no dialog footer, and Enter
+    only once the text shows;
+  - permission dialogs are answered only for the test's own file or command.
+
+  What it leaves in your agents' settings, as tasks in the app do:
+  - Claude's `~/.claude.json` gains a trusted entry per task workspace;
+  - Codex's `config.toml` a trusted project per test repository;
+  - both keep the prompts in their history.
+
+  **Noon's Codex hooks are trusted per runtime build.** The hook command names
+  the runtime's own path, so each build's hooks hash differently, but Codex
+  keeps one trust per hook slot. Trusting a debug runtime's hooks here (the
+  tier types "Trust all and continue") replaces the trust Noon.app's or Play's
+  runtime had: their next Codex task asks to review the hooks again, and shows
+  "connecting" until you trust them. Trusting them in the app then makes the
+  next tier run ask again (AG-R4 makes the command path-independent).
 
 The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
 don't have, so they run on a Mac before merging. Alone, each builds the
