@@ -168,16 +168,17 @@ final class InspectionCoordinator: ObservableObject {
     /// The runtime serves each task's overlay (`whole_map_live_v1`).
     @Published private(set) var wholeMapLiveAvailable = false
     /// CO4: each project's coordination (CO1, CO2), read when the activity page's
-    /// revision for it moves while the project has two tasks or more. A project with
-    /// fewer, or no code graph, has none.
+    /// revision for it moves, or its code graph's base does, while the project has
+    /// two tasks or more. A project with fewer, or no code graph, has none.
     @Published private(set) var coordination: [String: Coordination] = [:]
-    /// The activity page's counts, the revision last asked for and when (a failure
-    /// forgets the revision, so it is asked again after the interval), and the
-    /// revision of what is shown (a slower, older reply never replaces it).
+    /// The activity page's counts, and each project's newest complete base.
     private var coordinationCounts: [String: CoordinationCounts] = [:]
-    private struct CoordinationAsked { var revision: Int?; var at: Date }
+    private var coordinationBases: [String: UInt64] = [:]
+    /// What a read was last asked for and when; a failure forgets it, so it is
+    /// asked again after the interval, doubled for each failure in a row.
+    private struct CoordinationKey: Equatable { var revision: Int; var base: UInt64? }
+    private struct CoordinationAsked { var key: CoordinationKey?; var at: Date; var failures = 0 }
     private var coordinationAsked: [String: CoordinationAsked] = [:]
-    private var coordinationShown: [String: Int] = [:]
     /// CO4 (CO2's review): a busy project is read at most this often.
     static let coordinationInterval: TimeInterval = 3
     /// The runtime serves the whole map's files (`whole_map_v1`).
@@ -368,6 +369,7 @@ final class InspectionCoordinator: ObservableObject {
                 adoptArchitectureStatuses(page.architecture)
                 onCodeGraph?(page.codegraph)
                 if let counts = page.coordination, counts != coordinationCounts { coordinationCounts = counts }
+                for (id, status) in page.codegraph ?? [:] where status.finished { coordinationBases[id] = status.generation }
                 if changed { rebuildActivityTargets() }
             }
         } catch {
@@ -735,29 +737,36 @@ final class InspectionCoordinator: ObservableObject {
         setExpandedAreas(areas, projectID: projectID)
     }
 
-    /// CO4: each project's coordination when its revision moves, while it has two
-    /// tasks or more, at most every `coordinationInterval`; one read a project. Only
-    /// a runtime with `coordination_v1` sends the counts (CO1).
+    /// CO4: each project's coordination when its revision or base moves, while it
+    /// has two tasks or more, at most every `coordinationInterval`, and one read a
+    /// project at a time (so replies come in order). Only a runtime with
+    /// `coordination_v1` sends the counts (CO1), from RB1 with each new base too.
+    /// A page without them keeps what is shown.
     private func scheduleCoordination(now: Date) {
         let tasks = Dictionary(grouping: sessions, by: \.projectID).mapValues(\.count)
         var kept = coordination.filter { projectIDs.contains($0.key) }
         for id in projectIDs {
-            guard (tasks[id] ?? 0) >= 2, let counts = coordinationCounts[id] else {
-                kept[id] = nil; coordinationAsked[id] = nil; coordinationShown[id] = nil
+            guard (tasks[id] ?? 0) >= 2 else {
+                kept[id] = nil; coordinationAsked[id] = nil
                 continue
             }
+            guard let counts = coordinationCounts[id] else { continue }
+            let key = CoordinationKey(revision: counts.revision, base: coordinationBases[id])
             let asked = coordinationAsked[id]
-            if asked?.revision == counts.revision { continue }
-            if let asked, now.timeIntervalSince(asked.at) < Self.coordinationInterval { continue }
-            let request = CoordinationRequest(projectID: id, revision: counts.revision)
+            if asked?.key == key { continue }
+            if queue.contains(where: { if case .coordination(let request) = $0 { return request.projectID == id }; return false }) {
+                continue
+            }
+            if let asked,
+               now.timeIntervalSince(asked.at) < Self.coordinationInterval * Double(1 << min(asked.failures, 4)) { continue }
             guard queue.pendingCount < queue.maximumPending - Self.queueHeadroom else { continue }
-            queue.cancelPending { if case .coordination(let other) = $0 { return other.projectID == id }; return false }
-            coordinationAsked[id] = CoordinationAsked(revision: counts.revision, at: now)
-            queue.enqueue(.coordination(request), projectID: id, priority: .background)
+            coordinationAsked[id] = CoordinationAsked(key: key, at: now, failures: asked?.failures ?? 0)
+            queue.enqueue(.coordination(CoordinationRequest(projectID: id, revision: counts.revision)), projectID: id,
+                          priority: .background)
         }
         let known = Set(projectIDs)
         coordinationAsked = coordinationAsked.filter { known.contains($0.key) }
-        coordinationShown = coordinationShown.filter { known.contains($0.key) }
+        coordinationBases = coordinationBases.filter { known.contains($0.key) }
         if kept != coordination { coordination = kept }
     }
 
@@ -1213,8 +1222,8 @@ final class InspectionCoordinator: ObservableObject {
             case .coordination(let request):
                 let value = try reply.coordination?.get() ?? Coordination(json)
                 let id = request.projectID
-                guard coordinationAsked[id] != nil, request.revision >= coordinationShown[id] ?? .min else { break }
-                coordinationShown[id] = request.revision
+                guard coordinationAsked[id] != nil else { break }
+                coordinationAsked[id]?.failures = 0
                 if coordination[id] != value { coordination[id] = value }
             case .highlightedFile(let root, let fileID):
                 let document = FilesKey(root: root, id: fileID)
@@ -1445,9 +1454,11 @@ final class InspectionCoordinator: ObservableObject {
         case .wholeMapEdges(let request): onWholeMapEdges?(request, .failure(error))
         case .wholeMapLive(let request): onWholeMapLive?(request, .failure(error))
         case .coordination(let request):
-            // Asked again after the interval; what is shown stays.
-            if coordinationAsked[request.projectID]?.revision == request.revision {
-                coordinationAsked[request.projectID]?.revision = nil
+            // Asked again after the interval, doubled for each failure in a row (at
+            // most 48 s); what is shown stays.
+            if coordinationAsked[request.projectID] != nil {
+                coordinationAsked[request.projectID]?.key = nil
+                coordinationAsked[request.projectID]?.failures += 1
             }
         case .highlightedFile(let root, let fileID):
             // The document's read failed: as a poll's, and its spans aren't asked again

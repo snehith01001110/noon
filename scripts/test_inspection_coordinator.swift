@@ -704,9 +704,10 @@ private actor FixtureActivityLoader: ActivityLoading {
         print("PASS bounded pagination, repeated-cursor rejection and failure retry cooldown")
     }
 
-    /// CO4: a project's coordination is read when its page revision moves while it has
-    /// two tasks, at most every `coordinationInterval`; a failure is asked again after
-    /// it, and a slower, older reply never replaces a newer one.
+    /// CO4: a project's coordination is read when its page revision or its base moves
+    /// while it has two tasks, at most every `coordinationInterval` and one read a
+    /// project at a time; a failure is asked again after the interval, doubled for
+    /// each failure in a row, and keeps what is shown.
     @MainActor static func coordinationFixtures() async throws {
         let loader = FixtureLoader(), feed = FixtureActivityLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
         let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, activityLoader: feed)
@@ -722,15 +723,19 @@ private actor FixtureActivityLoader: ActivityLoading {
                                                                  "delete_modify": .number(0)])])])])
         }
         var seq = 0
-        func counts(_ revision: Int) async throws {
+        func counts(_ revision: Int, base: Int? = nil) async throws {
             seq += 1
-            await feed.configure(try activityPage(seq, requested: coordinator.activity.cursor, coordination: .object(["a": .object([
-                "revision": .number(Double(revision)), "pairs": .number(1), "warnings": .number(0)])])))
+            let codegraph: JSONValue = base.map { .object(["a": .object(["state": .string("complete"),
+                                                                       "generation": .number(Double($0))])]) } ?? .null
+            await feed.configure(try activityPage(seq, requested: coordinator.activity.cursor, codegraph: codegraph,
+                coordination: .object(["a": .object(["revision": .number(Double(revision)), "pairs": .number(1),
+                                                     "warnings": .number(0)])])))
             await coordinator.pollActivity()
         }
         func reads() async -> [InspectionKey] {
             await loader.stats().history.filter { if case .coordination = $0 { return true }; return false }
         }
+        func shown() -> Int? { coordinator.coordination["a"]?.pairs.first?.sharedCount }
         let start = Date()
         var read: [InspectionKey] = []
         for revision in 1...6 { await loader.set(key(revision), value: reply(revision)) }
@@ -742,43 +747,53 @@ private actor FixtureActivityLoader: ActivityLoading {
         coordinator.update(projectIDs: ["a"], sessions: two)
         coordinator.tick(now: start); try await settle(coordinator)
         read = await reads()
-        try check(read == [key(1)] && coordinator.coordination["a"]?.pairs.first?.sharedCount == 1,
-                  "two tasks' coordination wasn't read: \(read)")
+        try check(read == [key(1)] && shown() == 1, "two tasks' coordination wasn't read: \(read)")
         try await counts(2)
         coordinator.tick(now: start.addingTimeInterval(1)); try await settle(coordinator)
         read = await reads()
         try check(read == [key(1)], "a moved revision was read before the interval")
         coordinator.tick(now: start.addingTimeInterval(4)); try await settle(coordinator)
         read = await reads()
-        try check(read == [key(1), key(2)] && coordinator.coordination["a"]?.pairs.first?.sharedCount == 2,
-                  "a moved revision wasn't read after the interval")
-        // A failure keeps what is shown and is asked again after the interval.
+        try check(read == [key(1), key(2)] && shown() == 2, "a moved revision wasn't read after the interval")
+        // A failure keeps what is shown; it is asked again after 6 s, then 12 s.
         await loader.fail(key(3))
         try await counts(3)
         coordinator.tick(now: start.addingTimeInterval(8)); try await settle(coordinator)
-        coordinator.tick(now: start.addingTimeInterval(9)); try await settle(coordinator)
-        read = await reads()
-        try check(read == [key(1), key(2), key(3)] && coordinator.coordination["a"]?.pairs.first?.sharedCount == 2,
-                  "a failed read replaced the shown coordination or was retried at once")
         coordinator.tick(now: start.addingTimeInterval(12)); try await settle(coordinator)
         read = await reads()
-        try check(read.count == 4, "a failed read wasn't retried after the interval")
-        // An older reply that arrives last doesn't replace a newer one.
+        try check(read.count == 3 && shown() == 2, "a failed read replaced the shown coordination or was retried within 6 s")
+        coordinator.tick(now: start.addingTimeInterval(14.5)); try await settle(coordinator)
+        coordinator.tick(now: start.addingTimeInterval(24)); try await settle(coordinator)
+        read = await reads()
+        try check(read.count == 4, "a failed read wasn't retried after 6 s, or was within 12 s: \(read.count)")
+        // One read a project at a time: a newer revision waits for the one running.
         await loader.hold(key(4))
         try await counts(4)
-        coordinator.tick(now: start.addingTimeInterval(16)); try await started(loader, key(4))
+        coordinator.tick(now: start.addingTimeInterval(27)); try await started(loader, key(4))
         try await counts(5)
-        coordinator.tick(now: start.addingTimeInterval(20))
-        for _ in 0..<50 where coordinator.coordination["a"]?.pairs.first?.sharedCount != 5 { await Task.yield() }
+        coordinator.tick(now: start.addingTimeInterval(31)); try await Task.sleep(for: .milliseconds(50))
+        read = await reads()
+        try check(read.count == 5, "a second read started while one ran: \(read)")
         await loader.release(key(4)); try await settle(coordinator)
-        try check(coordinator.coordination["a"]?.pairs.first?.sharedCount == 5,
-                  "an older reply replaced a newer one: \(String(describing: coordinator.coordination["a"]?.pairs.first?.sharedCount))")
-        // Back to one task: nothing is shown.
+        try check(shown() == 4, "the running read's reply wasn't shown")
+        coordinator.tick(now: start.addingTimeInterval(35)); try await settle(coordinator)
+        read = await reads()
+        try check(read.last == key(5) && shown() == 5, "the newer revision wasn't read after the running one")
+        // A new base (CO2's dependencies follow it) is read again, revision unchanged.
+        try await counts(5, base: 2)
+        coordinator.tick(now: start.addingTimeInterval(39)); try await settle(coordinator)
+        read = await reads()
+        try check(read.count == 7 && read.last == key(5), "a new base wasn't read again: \(read.count)")
+        // A page without counts keeps what is shown; back to one task, nothing is.
+        await feed.configure(try activityPage(seq + 1, requested: coordinator.activity.cursor, coordination: .object([:])))
+        await coordinator.pollActivity(); seq += 1
+        coordinator.tick(now: start.addingTimeInterval(43)); try await settle(coordinator)
+        try check(shown() == 5, "a page without counts cleared what was shown")
         workspace.update(projectIDs: ["a"], sessions: one)
         coordinator.update(projectIDs: ["a"], sessions: one)
-        coordinator.tick(now: start.addingTimeInterval(24)); try await settle(coordinator)
+        coordinator.tick(now: start.addingTimeInterval(47)); try await settle(coordinator)
         try check(coordinator.coordination.isEmpty, "a project down to one task kept its coordination")
-        print("PASS coordination read on a moved revision with two tasks, rate-limited, retried, never replaced by an older reply")
+        print("PASS coordination read on a moved revision or base with two tasks, rate-limited, one at a time, retried with backoff")
     }
 
     @MainActor static func activityFixtures() async throws {

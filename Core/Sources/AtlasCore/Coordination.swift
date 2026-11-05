@@ -130,8 +130,10 @@ public struct CoordinationRequest: Hashable, Sendable {
 /// checkout is); delete/modify warnings and dependencies from the runtime's
 /// coordination (CO1, CO2), which the app can't work out itself.
 public struct CoordinationNote: Sendable, Equatable {
-    /// Other tasks that changed a file this one changed, with how many files.
+    /// Other tasks that changed a file this one changed, with how many files, and
+    /// how many of this task's files another changed too (each file once).
     public var shared: [String: Int] = [:]
+    public var sharedFiles = 0
     /// Files this task deleted that another changed, by the other.
     public var deletedTheirs: [String: Int] = [:]
     /// Files this task changed that another deleted, by the other.
@@ -151,7 +153,9 @@ public struct CoordinationNote: Sendable, Equatable {
     /// changed each (`InspectionCoordinator.overlapPartners`).
     public init(session: String, partners: [String: [String]], coordination: Coordination?) {
         for others in partners.values {
-            for other in Set(others) where other != session { shared[other, default: 0] += 1 }
+            let others = Set(others).subtracting([session])
+            if !others.isEmpty { sharedFiles += 1 }
+            for other in others { shared[other, default: 0] += 1 }
         }
         guard let coordination else { return }
         for warning in coordination.task(session)?.warnings ?? [] where warning.kind == "delete_modify" {
@@ -189,7 +193,7 @@ public struct CoordinationNote: Sendable, Equatable {
             lines.append("Changed \(files(total(changedTheirDeleted))) \(others(changedTheirDeleted)) deleted")
         }
         if !shared.isEmpty {
-            let n = total(shared)
+            let n = sharedFiles
             lines.append("\(n) \(n == 1 ? "file" : "files") also changed by \(others(shared))")
         }
         if !importsFrom.isEmpty { lines.append("Imports changes by \(others(importsFrom))") }

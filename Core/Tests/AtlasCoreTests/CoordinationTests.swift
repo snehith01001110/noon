@@ -71,8 +71,11 @@ struct CoordinationTests {
         let c = CoordinationNote(session: "c", partners: [:], coordination: value)
         #expect(c.isEmpty && c.lines(names: names).isEmpty && !c.warns)
         // Without the runtime's coordination only the shared files are said.
+        // One file B and C changed too is one file (CO4a review).
         let alone = CoordinationNote(session: "a", partners: ["f1": ["b", "c"]], coordination: nil)
-        #expect(alone.lines(names: names) == ["2 files also changed by B and C"])
+        #expect(alone.lines(names: names) == ["1 file also changed by B and C"])
+        let two = CoordinationNote(session: "a", partners: ["f1": ["b", "c"], "f2": ["c", "a"]], coordination: nil)
+        #expect(two.lines(names: names) == ["2 files also changed by B and C"] && two.shared == ["b": 1, "c": 2])
     }
 
     @Test func aChainIsSaidByFileNameAndTheCardSplitsWarningsFromImports() throws {

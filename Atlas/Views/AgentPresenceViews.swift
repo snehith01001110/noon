@@ -323,9 +323,12 @@ struct AgentHoverCard: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(CoordinationNote(warningsOf: note).lines(names: names), id: \.self) { Text($0) }
-                        let paths = note.deleteModifyPaths.values.joined().sorted()
-                        Text(ArchitectureHoverText.fileNames(paths.map { Array($0.utf8) }, limit: Self.sharedFileLimit))
-                            .foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                        // Each path once; none when the runtime left them out for its budget.
+                        let paths = Set(note.deleteModifyPaths.values.joined()).sorted()
+                        if !paths.isEmpty {
+                            Text(ArchitectureHoverText.fileNames(paths.map { Array($0.utf8) }, limit: Self.sharedFileLimit))
+                                .foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                        }
                     }
                 } icon: { Image(systemName: "trash") }
                     .foregroundStyle(AtlasTheme.amber)

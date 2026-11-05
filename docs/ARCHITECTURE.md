@@ -619,8 +619,11 @@ environment.
       changed files each), live tasks first.
     - `activity.read`'s counts stay shared paths only.
   - The app (CO4a) reads `project.coordination.read` when a project's
-    `coordination` revision moves while it has two tasks or more, at most
-    every 3 s, one read a project, an older reply never replacing a newer.
+    `coordination` revision or its code graph's base moves, while it has
+    two tasks or more: at most every 3 s, one read a project at a time (so
+    replies come in order), a failure asked again after 6, 12, 24, then
+    48 s. RB1's counts with each base mean a restart reads it once the base
+    is ready, tasks that ended before it included.
     - It keeps its own per-file overlaps for files both tasks changed: exact
       per file, following the checkout, and not capped at 16 paths a pair.
     - From the runtime it takes what it can't work out itself: delete/modify
