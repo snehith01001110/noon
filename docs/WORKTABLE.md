@@ -376,8 +376,25 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next:** the review follow-ups below. P1.14b–c, CG5 and RS1 wait on the
-  user's decisions (Waiting on the user). Phase 3 (AG1
+- **The roadmap (approved November 5):** `~/.claude/plans/abstract-sleeping-dragonfly.md`.
+  Three items, in this order; each ticket a branch, checks, one fresh review,
+  merge, push, Play.
+  1. **Real agents, then truthful presence:** AG-R1 the opt-in real-agent tier
+     (`ATLAS_REAL_AGENTS=1`, `verify.sh agents`; the user allowed real Claude
+     Code and Codex on their account in disposable repositories); AG-R2 each
+     session's last touch kept by the runtime, not the journal; AG-R3 a
+     terminal provider's Working from the runtime, not the canvas; AG-R4 what
+     the tier finds. Then AG1–AG2 once AG0 is answered.
+  2. **One code engine for every language:** RS1 best-effort Rust and CG5 the
+     map's imports from the code graph (both approved), then Java (JV1) and
+     Kotlin (KT1), the user's first languages.
+  3. **Truthful under load:** TR1 never silently clean (every budget cut said
+     on the pair, row, card and popover), SK1 the soak tier (`verify.sh soak`),
+     then what it forces. Minors get a ticket or a Known-limits line within
+     the week; this list stays under 20 items.
+  Small: MT1 a file-size ratchet in `verify.sh fast`; P1.13a one capability
+  table, with the first ticket that adds a capability.
+- **Next:** AG-R1. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
   onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
   - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
     the app, which move to the map's systems before it can go:
@@ -632,22 +649,24 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 
 ## Waiting on the user
 
-- **Three decisions (November 5), each a change to what Noon shows:**
-  1. **RS1, the code graph's Rust analyzer.** It certifies only provable
-     edges: any attribute or macro withholds a file, and most `Cargo.toml`
-     files are refused. ripgrep has 0 edges (4,794 attribute or macro
-     sites, 12 manifests outside the subset). The proposal is best effort:
-     - ignore attributes that don't change a crate's files;
-     - expand grouped and glob `use`s;
-     - accept common `Cargo.toml` sections;
-     - edges marked with a confidence.
-  2. **P1.14b–c, removing the legacy graph.** This removes the new-task
-     sheet's area picker, used while a project has no map yet (such a task
-     would start without systems), and the legacy area inspector. The
-     legacy graph's types are shared with the canvas's connection filter.
-  3. **CG5.** The systems map's import connections would come from the code
-     graph (Go and Rust included), retiring the separate import analyzers
-     once the corpus agrees.
+- **In this order (the roadmap's list):**
+  1. **Move `noon-sparkle-key.txt` out of the repository root** to offline
+     storage and back it up. It is excluded only by `.git/info/exclude`,
+     which a fresh clone doesn't have, while `main` is pushed after every
+     merge.
+  2. **AG0, ten minutes:** Claude Code once with a stub MCP server declared in
+     `--plugin-dir`'s `.mcp.json`, Codex once with `-c mcp_servers.*`; note
+     whether a prompt appears. It chooses how Phase 3 installs.
+  3. **GitHub Actions billing**, so the hosted gate runs when asked.
+  4. **The hands-on run**, once AG-R1 lands: on a clean Mac, the published
+     build, a disposable repository, one real Claude Code task and one real
+     Codex task editing the same file at once, and the checklist's rows
+     (trust prompts, approvals, Stop, Resume, Changes, Merge, the amber link,
+     the forecast). Each finding becomes a ticket.
+- **P1.14b–c, removing the legacy graph:** still a decision. It removes the
+  new-task sheet's area picker (used while a project has no map yet) and the
+  legacy area inspector; the legacy graph's types are shared with the canvas's
+  connection filter.
 - **GitHub Actions billing (November 5):** since 09:36 every hosted run is
   refused before starting ("recent account payments have failed or your
   spending limit needs to be increased"). The code passes the same gate
