@@ -1576,7 +1576,7 @@ mod tests {
         let nested = git(&root, &["rev-parse", "HEAD"]);
         git(&root, &["sparse-checkout", "set", "--cone", "other"]);
         let sparse = GitReader::until(&root, Instant::now() + Duration::from_secs(60)).unwrap();
-        for has_source in [true, false] {
+        for &has_source in ways {
             assert_eq!(
                 sparse
                     .filter_values_with(b"assets/a.psd\0".to_vec(), Some(&nested), has_source)
