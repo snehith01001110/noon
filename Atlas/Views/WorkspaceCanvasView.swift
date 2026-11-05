@@ -95,8 +95,6 @@ struct WorkspaceCanvasView: View {
         return ids
     }
     private var blocks: [ArchitectureMapBlock] { map.blocks(order: order, collapsed: collapsed) }
-    /// Each shown session's changed and observed files, its touches (history
-    /// included; the overlay decides what is live) and requested context.
     /// LM9b: the tiles of each agent's newest touch while it is live, by frame:
     /// where its token stands on the whole map. The live check (`liveUntil`)
     /// redraws when the first of them ends.
@@ -111,6 +109,8 @@ struct WorkspaceCanvasView: View {
         }
         return tiles.liveTiles(newest, now: now, in: set, locator: locator)
     }
+    /// Each shown session's changed and observed files, its touches (history
+    /// included; the overlay decides what is live) and requested context.
     private func overlaySessions(_ projectID: String) -> [ArchitectureOverlaySession] {
         let observations = Dictionary(grouping: store.inspections.activity.observations, by: \.sessionID)
         return mapSessions.filter { $0.projectID == projectID }.map { session in
@@ -221,7 +221,8 @@ struct WorkspaceCanvasView: View {
                 let key = "\(block.projectID)|tile|\(place.file)"
                 if hosts[key] == nil {
                     hosts[key] = .init(rect: block.world(place.rect), kind: .system)
-                    titles[key] = tileSet.files[place.file].name
+                    // Named for its system, as the frame it stands in: "Edited a.swift in App".
+                    titles[key] = laidOut?.scene.frames.first { $0.nodeID == place.frame }?.title ?? tileSet.files[place.file].name
                 }
                 return key
             }

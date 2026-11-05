@@ -199,7 +199,7 @@ public struct WholeMapTiles: Equatable, Sendable {
     /// LM9b: where the file at `path` is drawn, if a frame holds it.
     public func place(ofPath path: String, in set: WholeMapFileSet, locator: WholeMapPathLocator) -> Place? {
         guard let file = locator.index(of: path, in: set), let found = tile(ofFile: file),
-              let frame = frames[found.frame], found.tile < frame.grid.count else { return nil }
+              let frame = frames[found.frame], frame.grid.columns > 0, found.tile < frame.grid.count else { return nil }
         return Place(frame: found.frame, tile: found.tile, file: file, rect: frame.grid.rect(found.tile))
     }
 
