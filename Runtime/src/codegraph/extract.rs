@@ -135,6 +135,12 @@ pub(super) trait Resolving: Sized {
     ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>);
     /// The edge kinds that are a file using another.
     fn counts(kind: &str) -> bool;
+    /// LM5c: a parse as another file's resolution reads it, without what would
+    /// make edges of its own (the parse itself for Python, whose context files
+    /// are few).
+    fn context(parsed: Self::Parsed) -> Self::Parsed {
+        parsed
+    }
 }
 
 impl Resolving for crate::python_index::Analyzer {
@@ -191,6 +197,9 @@ impl Resolving for crate::go_index::Analyzer {
     fn counts(kind: &str) -> bool {
         kind == "go_import"
     }
+    fn context(parsed: Self::Parsed) -> Self::Parsed {
+        parsed.context()
+    }
 }
 
 impl Resolving for crate::rust_index::Analyzer {
@@ -219,6 +228,9 @@ impl Resolving for crate::rust_index::Analyzer {
     fn counts(kind: &str) -> bool {
         kind == "rust_module" || kind == "rust_use"
     }
+    fn context(parsed: Self::Parsed) -> Self::Parsed {
+        parsed.context()
+    }
 }
 
 impl Resolving for crate::swift_index::Analyzer {
@@ -246,6 +258,9 @@ impl Resolving for crate::swift_index::Analyzer {
     }
     fn counts(kind: &str) -> bool {
         kind == "swift_type_reference"
+    }
+    fn context(parsed: Self::Parsed) -> Self::Parsed {
+        parsed.context()
     }
 }
 

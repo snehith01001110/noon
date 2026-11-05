@@ -42,6 +42,13 @@ impl Parsed {
     fn diagnostic(&mut self, code: &str) {
         *self.diagnostics.entry(code.into()).or_default() += 1;
     }
+    /// LM5c: the parse as another file's resolution reads it (its package,
+    /// module and workspace uses), without its own imports, so a context file
+    /// costs no import budget and no work.
+    pub(crate) fn context(mut self) -> Self {
+        self.imports.clear();
+        self
+    }
 }
 fn basename(raw: &[u8]) -> &[u8] {
     raw.rsplit(|b| *b == b'/').next().unwrap_or(raw)

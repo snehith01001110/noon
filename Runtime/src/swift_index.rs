@@ -58,6 +58,13 @@ impl Parsed {
     pub fn diagnostic(&mut self, code: &str) {
         *self.diagnostics.entry(code.into()).or_default() += 1;
     }
+    /// LM5c: the parse as another file's resolution reads it (its
+    /// declarations, blocked and uncertain names, flags and modules), without
+    /// its own type references.
+    pub(crate) fn context(mut self) -> Self {
+        self.references.clear();
+        self
+    }
 }
 fn basename(raw: &[u8]) -> &[u8] {
     raw.rsplit(|b| *b == b'/').next().unwrap_or(raw)

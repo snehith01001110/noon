@@ -588,7 +588,13 @@ environment.
     task added stays as the base resolved it.
   - One delta with one changed file at 250,000 files: about 67 ms
     (release).
-  - Go, Rust and Swift are LM5c.
+  - Go, Rust and Swift (LM5c) resolve against every file of their language
+    in the view: a Go package's members, a crate's module tree, a Swift
+    module's declarations. Those files are observed in their context form,
+    from the base's parse cache, without their own imports, `use`s or type
+    references, so they cost no import budget. A delta in a 10,000-file Go
+    project takes about 13 ms (release). Manifests aren't changed files with
+    edges.
   - **`stale`:** a build that changed the base (or resumed one) leaves every
     overlay row stale, and so does a row checked while a base is being
     built. The row is written again, not stale, when a delta checks it

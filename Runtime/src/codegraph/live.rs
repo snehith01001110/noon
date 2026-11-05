@@ -10,7 +10,11 @@
 //!     `tsconfig*.json`, `jsconfig*.json`, and every file their relative
 //!     `extends` and `references` reach, followed as the resolver does
 //!     (LM5b review);
-//!   - Python's `pyproject.toml`, `setup.py` and `__init__.py`.
+//!   - Python's `pyproject.toml`, `setup.py` and `__init__.py`;
+//!   - LM5c: every Go, Rust and Swift file, in its context form (without its
+//!     own imports, `use`s or type references): a Go package's members, a
+//!     crate's module tree and a Swift module's declarations are what the
+//!     resolution reads.
 //!
 //! **Where parses come from.**
 //! - A base file's parse comes from the base's parse cache when its digest is
@@ -31,8 +35,9 @@
 //! - An unchanged importer of a file the task added stays as the base resolved
 //!   it.
 //!
-//! Go, Rust and Swift are LM5c. The analyzers' budgets apply to what one delta
-//! observes. Nothing here writes to the base's parse cache.
+//! The analyzers' budgets apply to what one delta observes; context files,
+//! in their context form, spend none of the import budgets. Nothing here
+//! writes to the base's parse cache.
 
 use super::extract::{
     self, Collect, Language, Resolving, DEADLINE, FILE_TIME, MAX_SOURCE, PROJECT,
@@ -55,12 +60,15 @@ const KEPT_PARSES: usize = 4096;
 /// the resolver's profiles are (500).
 const MAX_FOLLOWED: usize = 500;
 
-/// Whether a changed file at `path` gets edges in LM5b: JavaScript, TypeScript
-/// and Python code (configuration has no imports, and isn't counted against
-/// [`MAX_SOURCES`]).
+/// Whether a changed file at `path` gets edges: JavaScript, TypeScript and
+/// Python code (LM5b), Go, Rust and Swift code (LM5c). Configuration and
+/// manifests have no imports, and aren't counted against [`MAX_SOURCES`].
 pub fn resolves(path: &[u8]) -> bool {
     (crate::js_index::supported(path) && !path.ends_with(b".json") && !path.ends_with(b".jsonc"))
         || crate::python_index::supported(path)
+        || path.ends_with(b".go")
+        || path.ends_with(b".rs")
+        || path.ends_with(b".swift")
 }
 
 fn name(path: &[u8]) -> &[u8] {
@@ -161,6 +169,12 @@ impl<T: Clone> Parses<T> {
 static WEB_PARSES: LazyLock<Mutex<Parses<Arc<crate::js_index::Parsed>>>> =
     LazyLock::new(|| Mutex::new(Parses::new()));
 static PYTHON_PARSES: LazyLock<Mutex<Parses<crate::python_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::new()));
+static GO_PARSES: LazyLock<Mutex<Parses<crate::go_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::new()));
+static RUST_PARSES: LazyLock<Mutex<Parses<crate::rust_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::new()));
+static SWIFT_PARSES: LazyLock<Mutex<Parses<crate::swift_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::new()));
 
 /// A cache's lock, also after a panic elsewhere left it poisoned (its entries
@@ -275,6 +289,61 @@ pub fn resolve(
             Err(_) => resolved.notes.push(extract::panic_note(Language::Python)),
         }
     }
+    // LM5c: Go, Rust and Swift resolve against every file of their language
+    // (a package's members, the module tree, a module's declarations), each
+    // observed in its context form.
+    macro_rules! language {
+        ($analyzer:ty, $language:expr, $supported:path, $parses:expr) => {
+            if sources.iter().any(|(p, _)| $supported(p)) {
+                let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    extract::test_panic($language);
+                    one::<$analyzer>(
+                        batch,
+                        parents,
+                        &view,
+                        &wanted,
+                        $supported,
+                        |_: &[u8]| true,
+                        $parses,
+                        &files,
+                        &membership,
+                    )
+                }));
+                match step {
+                    Ok(result) => {
+                        let (analysis, unresolved, observed) = result?;
+                        collect.add_analysis(
+                            &analysis,
+                            &unresolved,
+                            &path_of,
+                            <$analyzer as Resolving>::counts,
+                        );
+                        resolved.notes.extend(extract::budget_notes(&analysis));
+                        analyzed.extend(observed);
+                    }
+                    Err(_) => resolved.notes.push(extract::panic_note($language)),
+                }
+            }
+        };
+    }
+    language!(
+        crate::go_index::Analyzer,
+        Language::Go,
+        crate::go_index::supported,
+        &GO_PARSES
+    );
+    language!(
+        crate::rust_index::Analyzer,
+        Language::Rust,
+        crate::rust_index::supported,
+        &RUST_PARSES
+    );
+    language!(
+        crate::swift_index::Analyzer,
+        Language::Swift,
+        crate::swift_index::supported,
+        &SWIFT_PARSES
+    );
 
     for path in analyzed {
         resolved.edges.entry(path).or_default();
@@ -509,9 +578,21 @@ where
         let retained = if source {
             lock(parses).get(path, digest)
         } else {
-            batch
+            // A context file in its context form (LM5c): from the base's cache,
+            // or parsed now from its bytes.
+            match batch
                 .cached_parse(path, &key, digest)?
                 .and_then(|data| serde_json::from_slice::<A::Parsed>(&data).ok())
+            {
+                Some(parsed) => Some(A::context(parsed)),
+                None => extract::read(parents, path, MAX_SOURCE).and_then(|content| {
+                    A::start(Instant::now() + DEADLINE)
+                        .observe(path, "regular", Some(&content), None, Some(content.len()))
+                        .ok()
+                        .flatten()
+                        .map(A::context)
+                }),
+            }
         };
         match retained {
             Some(retained) => {

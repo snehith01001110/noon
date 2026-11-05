@@ -129,6 +129,12 @@ impl Parsed {
     fn binding(&mut self, name: String) {
         *self.bindings.entry(name).or_default() += 1;
     }
+    /// LM5c: the parse as another file's resolution reads it (its modules,
+    /// bindings and configuration: the module tree), without its own `use`s.
+    pub(crate) fn context(mut self) -> Self {
+        self.uses.clear();
+        self
+    }
 }
 fn manifest(text: &str, p: &mut Parsed) {
     if text.len() > 64 * 1024 {

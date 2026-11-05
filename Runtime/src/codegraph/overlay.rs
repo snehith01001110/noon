@@ -1325,6 +1325,108 @@ mod tests {
     }
 
     #[test]
+    fn go_rust_and_swift_changed_files_have_the_edges_a_base_would_give_them() {
+        // LM5c: a package, a module and a type the task adds, used by files it
+        // changes, against a base built from the worktree.
+        let files: &[(&str, &str)] = &[
+            ("go/go.mod", "module example.com/app\n\ngo 1.22\n"),
+            ("go/main.go", "package main\n\nimport \"example.com/app/util\"\n\nfunc main() { util.Do() }\n"),
+            ("go/util/util.go", "package util\n\nfunc Do() {}\n"),
+            ("go/util/more.go", "package util\n\nfunc More() {}\n"),
+            ("rs/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("rs/src/main.rs", "mod util;\nuse crate::util::helper;\n\nfn main() { helper(); }\n"),
+            ("rs/src/util.rs", "pub fn helper() {}\n"),
+            ("sw/Package.swift", "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(name: \"App\", targets: [.executableTarget(name: \"App\")])\n"),
+            ("sw/Sources/App/Model.swift", "struct Model {}\n"),
+            ("sw/Sources/App/main.swift", "let model: Model = Model()\n"),
+        ];
+        let (_temp, repo, mut store) = extracted(files);
+        let changed: &[(&str, &str)] = &[
+            ("go/main.go", "package main\n\nimport (\n\t\"example.com/app/extra\"\n\t\"example.com/app/util\"\n)\n\nfunc main() { util.Do(); extra.Go() }\n"),
+            ("go/extra/extra.go", "package extra\n\nfunc Go() {}\n"),
+            ("rs/src/main.rs", "mod extra;\nmod util;\nuse crate::util::helper;\n\nfn main() { helper(); extra::run(); }\n"),
+            ("rs/src/extra.rs", "pub fn run() {}\n"),
+            ("sw/Sources/App/main.swift", "let model: Model = Model()\nlet other: Other = Other()\n"),
+            ("sw/Sources/App/Other.swift", "struct Other {}\n"),
+        ];
+        for (path, content) in changed {
+            let path = repo.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        let applied = apply(&mut store, &delta(&repo, &[], true), 1).unwrap();
+        assert!(applied.edge_notes.is_empty(), "{:?}", applied.edge_notes);
+        assert_eq!(
+            targets(&edges(&mut store, "go/main.go")),
+            ["go/extra/extra.go", "go/util/more.go", "go/util/util.go"]
+        );
+        assert_eq!(
+            targets(&edges(&mut store, "rs/src/main.rs")),
+            ["rs/src/extra.rs", "rs/src/util.rs"]
+        );
+        assert_eq!(
+            targets(&edges(&mut store, "sw/Sources/App/main.swift")),
+            ["sw/Sources/App/Model.swift", "sw/Sources/App/Other.swift"]
+        );
+        let mut now: Vec<(&str, &str)> = files
+            .iter()
+            .filter(|(p, _)| !changed.iter().any(|(c, _)| c == p))
+            .copied()
+            .collect();
+        now.extend_from_slice(changed);
+        let (_oracle_temp, _oracle_repo, oracle) = extracted(&now);
+        for (path, _) in changed {
+            assert_eq!(
+                edges(&mut store, path),
+                oracle_edges(&oracle, path),
+                "{path}"
+            );
+        }
+    }
+
+    /// LM5c: what a delta costs a 10,000-file Go project, whose context is
+    /// every Go file (run with `--ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn go_context_cost() {
+        let mut files: Vec<(String, String)> = vec![(
+            "go.mod".into(),
+            "module example.com/big\n\ngo 1.22\n".into(),
+        )];
+        for n in 0..10_000 {
+            let package = n / 50;
+            let import = (package + 1) % 200;
+            files.push((
+                format!("p{package:03}/f{n:05}.go"),
+                format!("package p{package:03}\n\nimport \"example.com/big/p{import:03}\"\n\nfunc F{n}() {{ p{import:03}.F{}() }}\n", import * 50),
+            ));
+        }
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, c)| (p.as_str(), c.as_str()))
+            .collect();
+        let (_temp, repo, mut store) = extracted(&refs);
+        fs::write(
+            repo.join("p000/f00000.go"),
+            format!("{}// changed\n", files[1].1),
+        )
+        .unwrap();
+        let started = Instant::now();
+        apply(&mut store, &delta(&repo, &["p000/f00000.go"], false), 1).unwrap();
+        let first = started.elapsed();
+        fs::write(
+            repo.join("p000/f00001.go"),
+            format!("{}// changed\n", files[2].1),
+        )
+        .unwrap();
+        let started = Instant::now();
+        apply(&mut store, &delta(&repo, &["p000/f00001.go"], false), 2).unwrap();
+        let second = started.elapsed();
+        assert_eq!(edges(&mut store, "p000/f00000.go").len(), 50);
+        println!("10,000 Go files: a delta {first:?}, the next {second:?}");
+    }
+
+    #[test]
     fn a_revert_removes_the_row_and_its_edges() {
         let (_temp, repo, mut store) = extracted(PROJECT);
         let original = fs::read(repo.join("web/src/a.ts")).unwrap();
