@@ -18,8 +18,9 @@ pub const SETTINGS: &str = "go-v2/module-internal-build-tags-version-validation/
 pub const SCOPE: &str = "Go static package inputs: located literal imports to every observed regular source member of an unambiguous local package, within the nearest go.mod or explicit nearest go.work use membership. Evidence includes package declarations and module/workspace configuration. Tests, platform/build-conditioned files, cgo, replacements, exclusions, vendoring, ambiguous/invalid packages, external/standard-library and unavailable inputs remain omissions. Non-domain module prefixes other than example/test/fixture are withheld to avoid standard-library collisions. This is observed inventory structure, not compiled package membership, symbols or runtime/build success. Ignored files, GOENV/GOWORK overrides, overlays and generated inputs are not proven. No Go command, repository program, build or fetch runs.";
 const RECORDS: usize = 50_000;
 /// LM3c review: file pairs one code graph extraction keeps (a Go import is a
-/// pair with each file of its package).
-pub const PAIR_BUDGET: usize = 1_000_000;
+/// pair with each file of its package), sized so the indexer child stays well
+/// under its 512 MiB recycle limit (measured: `pair_memory`).
+pub const PAIR_BUDGET: usize = 250_000;
 const EVIDENCE_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Clone, Serialize, Deserialize)]
 struct Import {
@@ -749,28 +750,38 @@ impl Analyzer {
                             hash_field(&mut h, f);
                         }
                         let edge = format!("edge:{project}:{:x}", h.finalize());
-                        let mut h = Sha256::new();
-                        for f in [
-                            b"go-package-evidence-v1".as_slice(),
-                            project.as_bytes(),
-                            source,
-                            target,
-                            import.path.as_bytes(),
-                            &(import.offset as u64).to_be_bytes(),
-                        ] {
-                            hash_field(&mut h, f);
-                        }
+                        // Lean (the code graph): only what it reads, no id to hash.
+                        let id = if lean {
+                            String::new()
+                        } else {
+                            let mut h = Sha256::new();
+                            for f in [
+                                b"go-package-evidence-v1".as_slice(),
+                                project.as_bytes(),
+                                source,
+                                target,
+                                import.path.as_bytes(),
+                                &(import.offset as u64).to_be_bytes(),
+                            ] {
+                                hash_field(&mut h, f);
+                            }
+                            format!("evidence:{project}:{:x}", h.finalize())
+                        };
                         let item = Evidence {
-                            id: format!("evidence:{project}:{:x}", h.finalize()),
+                            id,
                             source_file_id: identity("file", project, source),
                             source_location: import.location.clone(),
-                            import_specifier: import.path.clone(),
+                            import_specifier: if lean {
+                                String::new()
+                            } else {
+                                import.path.clone()
+                            },
                             target_file_id: identity("file", project, target),
                             resolver_kind: "go_local_package_member".into(),
                             target_location: (!lean)
                                 .then(|| parsed[target].package.as_ref().unwrap().1.clone()),
                             module_evidence_file_id: None,
-                            target_module: Some(package.clone()),
+                            target_module: (!lean).then(|| package.clone()),
                             symbol_usr: None,
                             configuration_file_ids: (!lean).then(|| {
                                 proof.iter().map(|r| identity("file", project, r)).collect()

@@ -18,8 +18,9 @@ pub const SETTINGS: &str = "rust-v2/tree-sitter-rust-0.24.2/semver-1.0.28/comple
 pub const SCOPE: &str = "Rust static inputs: conventional explicit-edition Cargo crate roots, unconditional file modules, qualified crate/self/super use module prefixes and literal local Cargo dependency crate roots. Evidence retains module declarations and Cargo proof; trailing items, visibility and compiler/build success are unverified. Attributes/conditional configuration, macros, inline/nested imports, grouped/glob/unsupported identifiers, custom targets/build scripts/configuration, external/generated/ignored/ambiguous inputs remain omissions. Observed inventory cannot prove missing competing or generated files. No Cargo, rustc, repository program, build or fetch runs.";
 const RECORDS: usize = 50_000;
 /// LM3c review: file pairs one code graph extraction keeps (a Go import is a
-/// pair with each file of its package).
-pub const PAIR_BUDGET: usize = 1_000_000;
+/// pair with each file of its package), sized so the indexer child stays well
+/// under its 512 MiB recycle limit (measured: `pair_memory`).
+pub const PAIR_BUDGET: usize = 250_000;
 const EVIDENCE_BYTES: usize = 16 * 1024 * 1024;
 fn parent(raw: &[u8]) -> &[u8] {
     raw.iter()

@@ -974,6 +974,51 @@ mod tests {
         assert!(extraction.notes.is_empty(), "{:?}", extraction.notes);
     }
 
+    /// LM3c review: the peak memory of an extraction at Go's pair budget, from a
+    /// module of exactly `PAIR_BUDGET` pairs (`cargo test --release pair_memory
+    /// -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn pair_memory() {
+        let budget = crate::go_index::PAIR_BUDGET;
+        // 500 packages of 20 files, each file importing the next `imports` packages.
+        let imports = budget / (500 * 20 * 20);
+        let mut owned: Vec<(String, String)> = vec![(
+            "go.mod".into(),
+            "module example.com/app\n\ngo 1.22\n".into(),
+        )];
+        for p in 0..500 {
+            for f in 0..20 {
+                let list: String = (1..=imports)
+                    .map(|k| format!("\t\"example.com/app/p{:03}\"\n", (p + k) % 500))
+                    .collect();
+                owned.push((
+                    format!("p{p:03}/f{f:02}.go"),
+                    format!("package p{p:03}\n\nimport (\n{list})\n"),
+                ));
+            }
+        }
+        let files: Vec<(&str, &str)> = owned
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let before = peak();
+        let extraction = extracted(&files);
+        let pairs: usize = extraction.edges.values().map(|edges| edges.len()).sum();
+        println!(
+            "pairs {pairs} peak resident {} MiB (before {} MiB)",
+            peak() >> 20,
+            before >> 20
+        );
+        assert_eq!(pairs, 500 * 20 * imports * 20);
+    }
+
+    fn peak() -> u64 {
+        let mut usage = unsafe { std::mem::zeroed::<libc::rusage>() };
+        unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
+        usage.ru_maxrss as u64
+    }
+
     #[test]
     fn a_panicking_analyzer_costs_only_its_language() {
         let files: &[(&str, &str)] = &[
