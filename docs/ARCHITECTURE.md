@@ -358,6 +358,12 @@ read. Adapters
 - **Full tier:** Compose, Dockerfiles, Kubernetes/Skaffold/Kustomize, Next.js,
   Express/Fastify, FastAPI, OpenAPI clients, Go gRPC, web, Python and Swift
   imports and references, process launches, Cloudflare Workers and Supabase.
+  Its adapters are one table (`worker.rs` `FULL_TIER`, EN3): each one's
+  coverage ids and versions, its layer (deployment, code, imports, the order
+  `layered` drops them in when the map is too large), whether its entities
+  own files for the imports, and what it reads from the ones before it. Each
+  runs with what the earlier ones left of the budget, under its own panic
+  guard.
 
 A relation is published only when its whole chain of evidence is proven.
 Anything short of that becomes a coverage note. The runtime verifies each

@@ -473,184 +473,43 @@ fn guarded(
 
 pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Result<Publication> {
     let size = super::validate::encode_publication(structure).len();
-    let budget = super::packages::Budget {
+    let mut budget = Budget {
         entities: MAX_ENTITIES.saturating_sub(structure.entities.len()),
         relations: MAX_RELATIONS.saturating_sub(structure.relations.len()),
         bytes: PUBLICATION_BUDGET.saturating_sub(size + 1024 * 1024),
     };
-    let mut deployment = guarded(&[super::compose::ADAPTER], "Compose", || {
-        super::compose::declarations(inventory, budget)
-    });
-    let images = std::mem::take(&mut deployment.images);
-    // SM16.1: Skaffold, Kustomize and Kubernetes objects join the deployment set.
-    let kube_budget = super::packages::Budget {
-        entities: budget.entities.saturating_sub(deployment.entities.len()),
-        relations: budget.relations.saturating_sub(deployment.relations.len()),
-        bytes: budget.bytes.saturating_sub(spent(&deployment)),
+    let mut c = Run {
+        inventory,
+        structure,
+        deployment: Declarations::default(),
+        images: Vec::new(),
+        workloads: Vec::new(),
+        known: Vec::new(),
+        code: Vec::new(),
+        owners: Vec::new(),
+        imports: Vec::new(),
     };
-    let mut kube = guarded(&[super::kubernetes::ADAPTER], "Kubernetes", || {
-        super::kubernetes::declarations(inventory, kube_budget)
-    });
-    let workloads = std::mem::take(&mut kube.workloads);
-    // A Compose default keeps the map opening there.
-    if deployment.contexts.iter().any(|c| c.is_default) {
-        for c in &mut kube.contexts {
-            c.is_default = false;
+    let mut layer = Layer::Deployment;
+    for adapter in &FULL_TIER {
+        if adapter.layer != layer {
+            c.begin(adapter.layer);
+            layer = adapter.layer;
+        }
+        let ids: Vec<&'static str> = adapter.versions.iter().map(|(id, _)| *id).collect();
+        let found = guarded(&ids, adapter.label, || (adapter.run)(&mut c, budget));
+        // Each adapter has what the ones before it left (the sum of records
+        // and bytes is the same in any grouping).
+        budget = Budget {
+            entities: budget.entities.saturating_sub(found.entities.len()),
+            relations: budget.relations.saturating_sub(found.relations.len()),
+            bytes: budget.bytes.saturating_sub(spent(&found)),
+        };
+        match adapter.layer {
+            Layer::Deployment => merge(&mut c.deployment, found),
+            Layer::Code => c.code.push((ids[0], adapter.owns, found)),
+            Layer::Imports => c.imports.push(found),
         }
     }
-    merge(&mut deployment, kube);
-    // SM24: Cloudflare Workers join the deployment set.
-    let cloudflare_budget = super::packages::Budget {
-        entities: budget.entities.saturating_sub(deployment.entities.len()),
-        relations: budget.relations.saturating_sub(deployment.relations.len()),
-        bytes: budget.bytes.saturating_sub(spent(&deployment)),
-    };
-    let cloudflare = guarded(&[super::cloudflare::ADAPTER], "Cloudflare", || {
-        super::cloudflare::declarations(inventory, cloudflare_budget)
-    });
-    merge(&mut deployment, cloudflare);
-    // SM25: Dockerfiles that no Compose service or Skaffold artifact builds.
-    let docker_budget = super::packages::Budget {
-        entities: budget.entities.saturating_sub(deployment.entities.len()),
-        relations: budget.relations.saturating_sub(deployment.relations.len()),
-        bytes: budget.bytes.saturating_sub(spent(&deployment)),
-    };
-    let built = std::mem::take(&mut deployment.built_dockerfiles);
-    let image_dirs = std::mem::take(&mut deployment.image_dirs);
-    let docker = guarded(&[super::dockerimage::ADAPTER], "Dockerfile", || {
-        super::dockerimage::declarations(
-            inventory,
-            docker_budget,
-            &built,
-            &image_dirs,
-            &structure.entities,
-        )
-    });
-    merge(&mut deployment, docker);
-    // SM25: Supabase projects (functions, the Postgres they use).
-    let supabase_budget = super::packages::Budget {
-        entities: budget.entities.saturating_sub(deployment.entities.len()),
-        relations: budget.relations.saturating_sub(deployment.relations.len()),
-        bytes: budget.bytes.saturating_sub(spent(&deployment)),
-    };
-    let supabase = guarded(&[super::supabase::ADAPTER], "Supabase", || {
-        super::supabase::declarations(inventory, supabase_budget)
-    });
-    merge(&mut deployment, supabase);
-    let spent_deployment = spent(&deployment);
-    let code_budget = super::packages::Budget {
-        entities: budget.entities.saturating_sub(deployment.entities.len()),
-        relations: budget.relations.saturating_sub(deployment.relations.len()),
-        bytes: budget.bytes.saturating_sub(spent_deployment),
-    };
-    let known: Vec<Entity> = structure
-        .entities
-        .iter()
-        .chain(deployment.entities.iter())
-        .cloned()
-        .collect();
-    let python = guarded(
-        &[super::python::FASTAPI, super::python::BINDING],
-        "Python web",
-        || super::python::declarations(inventory, code_budget, &known, &images),
-    );
-    let spent_python = spent(&python);
-    let web_budget = super::packages::Budget {
-        entities: code_budget.entities.saturating_sub(python.entities.len()),
-        relations: code_budget.relations.saturating_sub(python.relations.len()),
-        bytes: code_budget.bytes.saturating_sub(spent_python),
-    };
-    let web = guarded(&[super::nextjs::ADAPTER], "Next.js", || {
-        super::nextjs::declarations(inventory, web_budget, &structure.entities)
-    });
-    let spent_web = spent(&web);
-    let node_budget = super::packages::Budget {
-        entities: web_budget.entities.saturating_sub(web.entities.len()),
-        relations: web_budget.relations.saturating_sub(web.relations.len()),
-        bytes: web_budget.bytes.saturating_sub(spent_web),
-    };
-    let node = guarded(
-        &[super::nodehttp::EXPRESS, super::nodehttp::FASTIFY],
-        "Express and Fastify",
-        || super::nodehttp::declarations(inventory, node_budget, &structure.entities),
-    );
-    let spent_node = spent(&node);
-    let client_budget = super::packages::Budget {
-        entities: node_budget.entities.saturating_sub(node.entities.len()),
-        relations: node_budget.relations.saturating_sub(node.relations.len()),
-        bytes: node_budget.bytes.saturating_sub(spent_node),
-    };
-    let client = guarded(&[super::webclient::ADAPTER], "OpenAPI client", || {
-        super::webclient::declarations(inventory, client_budget, &known, &images, &python)
-    });
-    let spent_client = spent(&client);
-    let launch_budget = super::packages::Budget {
-        entities: client_budget.entities.saturating_sub(client.entities.len()),
-        relations: client_budget
-            .relations
-            .saturating_sub(client.relations.len()),
-        bytes: client_budget.bytes.saturating_sub(spent_client),
-    };
-    let launch = guarded(&[super::launch::ADAPTER], "process launch", || {
-        super::launch::declarations(inventory, launch_budget, structure)
-    });
-    let spent_launch = spent(&launch);
-    let grpc_budget = super::packages::Budget {
-        entities: launch_budget.entities.saturating_sub(launch.entities.len()),
-        relations: launch_budget
-            .relations
-            .saturating_sub(launch.relations.len()),
-        bytes: launch_budget.bytes.saturating_sub(spent_launch),
-    };
-    let grpc = guarded(&[super::grpc::ADAPTER], "gRPC", || {
-        super::grpc::declarations(inventory, grpc_budget, &known, &workloads)
-    });
-    let spent_grpc = spent(&grpc);
-    let imports_budget = super::packages::Budget {
-        entities: grpc_budget.entities.saturating_sub(grpc.entities.len()),
-        relations: grpc_budget.relations.saturating_sub(grpc.relations.len()),
-        bytes: grpc_budget.bytes.saturating_sub(spent_grpc),
-    };
-    // Imports join each file's owner among every entity published so far.
-    let owners: Vec<Entity> = known
-        .iter()
-        .chain(python.entities.iter())
-        .chain(web.entities.iter())
-        .chain(node.entities.iter())
-        .chain(client.entities.iter())
-        .cloned()
-        .collect();
-    let imports = guarded(&[super::webimports::ADAPTER], "web import", || {
-        super::webimports::declarations(inventory, imports_budget, &owners)
-    });
-    // SM22: Python imports, with what the web imports leave of the budget.
-    let python_imports_budget = super::packages::Budget {
-        entities: imports_budget
-            .entities
-            .saturating_sub(imports.entities.len()),
-        relations: imports_budget
-            .relations
-            .saturating_sub(imports.relations.len()),
-        bytes: imports_budget.bytes.saturating_sub(spent(&imports)),
-    };
-    let python_imports = guarded(&[super::pyimports::ADAPTER], "Python import", || {
-        super::pyimports::declarations(inventory, python_imports_budget, &owners)
-    });
-    // SM23: Swift type references inside one module, with what is left.
-    let swift_budget = super::packages::Budget {
-        entities: python_imports_budget
-            .entities
-            .saturating_sub(python_imports.entities.len()),
-        relations: python_imports_budget
-            .relations
-            .saturating_sub(python_imports.relations.len()),
-        bytes: python_imports_budget
-            .bytes
-            .saturating_sub(spent(&python_imports)),
-    };
-    let swift_references = guarded(&[super::swiftrefs::ADAPTER], "Swift type reference", || {
-        super::swiftrefs::declarations(inventory, swift_budget, &owners)
-    });
     let problem = |full: &Publication| {
         super::validate::validate(full)
             .err()
@@ -662,15 +521,236 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
                     .then(|| format!("the publication would be {size} bytes"))
             })
     };
-    let code = vec![python, web, node, client, launch, grpc];
-    Ok(layered(
-        structure,
-        deployment,
-        code,
-        vec![imports, python_imports, swift_references],
-        &problem,
-    ))
+    let code = c.code.into_iter().map(|(_, _, set)| set).collect();
+    Ok(layered(structure, c.deployment, code, c.imports, &problem))
 }
+
+use super::packages::{Budget, Declarations};
+
+/// EN3: which of `layered`'s layers an adapter's declarations are in: when the
+/// full tier is too large, imports go first, then code, then deployment.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layer {
+    Deployment,
+    Code,
+    Imports,
+}
+
+/// EN3: one adapter of the full tier.
+struct Adapter {
+    /// Its coverage records' adapters, with their versions.
+    versions: &'static [(&'static str, u64)],
+    /// What its failure note calls it.
+    label: &'static str,
+    layer: Layer,
+    /// Its entities own files for the import adapters.
+    owns: bool,
+    run: fn(&mut Run<'_>, Budget) -> Declarations,
+}
+
+/// EN3: what the full tier's adapters read besides the inventory: the
+/// structure tier, and what earlier adapters returned or handed on.
+struct Run<'a> {
+    inventory: &'a Inventory,
+    structure: &'a Publication,
+    /// The deployment layer so far, merged.
+    deployment: Declarations,
+    /// Compose's analyzed service images (SM10.2).
+    images: Vec<super::compose::ServiceImage>,
+    /// Kubernetes workloads (SM16.1).
+    workloads: Vec<super::packages::WorkloadFact>,
+    /// The structure and deployment entities, from the code layer on.
+    known: Vec<Entity>,
+    /// The code layer so far: (its first adapter, whether it owns files, its
+    /// declarations).
+    code: Vec<(&'static str, bool, Declarations)>,
+    /// Who owns files for the import adapters: `known`, then each owning
+    /// code adapter's entities.
+    owners: Vec<Entity>,
+    imports: Vec<Declarations>,
+}
+
+impl Run<'_> {
+    /// What a layer reads, made as it starts.
+    fn begin(&mut self, layer: Layer) {
+        match layer {
+            Layer::Deployment => {}
+            Layer::Code => {
+                self.known = self
+                    .structure
+                    .entities
+                    .iter()
+                    .chain(self.deployment.entities.iter())
+                    .cloned()
+                    .collect();
+            }
+            Layer::Imports => {
+                self.owners = self
+                    .known
+                    .iter()
+                    .chain(
+                        self.code
+                            .iter()
+                            .filter(|(_, owns, _)| *owns)
+                            .flat_map(|(_, _, set)| set.entities.iter()),
+                    )
+                    .cloned()
+                    .collect();
+            }
+        }
+    }
+
+    /// A code adapter's declarations so far (empty before it runs).
+    fn code_of(&self, adapter: &str) -> Option<&Declarations> {
+        self.code
+            .iter()
+            .find(|(id, _, _)| *id == adapter)
+            .map(|(_, _, set)| set)
+    }
+}
+
+/// EN3: the full tier's adapters, in the order they spend its budget.
+const FULL_TIER: [Adapter; 14] = [
+    Adapter {
+        versions: &[(super::compose::ADAPTER, super::compose::VERSION)],
+        label: "Compose",
+        layer: Layer::Deployment,
+        owns: false,
+        run: |c, budget| {
+            let mut found = super::compose::declarations(c.inventory, budget);
+            c.images = std::mem::take(&mut found.images);
+            found
+        },
+    },
+    // SM16.1: Skaffold, Kustomize and Kubernetes objects join the deployment set.
+    Adapter {
+        versions: &[(super::kubernetes::ADAPTER, super::kubernetes::VERSION)],
+        label: "Kubernetes",
+        layer: Layer::Deployment,
+        owns: false,
+        run: |c, budget| {
+            let mut found = super::kubernetes::declarations(c.inventory, budget);
+            c.workloads = std::mem::take(&mut found.workloads);
+            // A Compose default keeps the map opening there.
+            if c.deployment.contexts.iter().any(|x| x.is_default) {
+                for context in &mut found.contexts {
+                    context.is_default = false;
+                }
+            }
+            found
+        },
+    },
+    // SM24: Cloudflare Workers.
+    Adapter {
+        versions: &[(super::cloudflare::ADAPTER, super::cloudflare::VERSION)],
+        label: "Cloudflare",
+        layer: Layer::Deployment,
+        owns: false,
+        run: |c, budget| super::cloudflare::declarations(c.inventory, budget),
+    },
+    // SM25: Dockerfiles that no Compose service or Skaffold artifact builds.
+    Adapter {
+        versions: &[(super::dockerimage::ADAPTER, super::dockerimage::VERSION)],
+        label: "Dockerfile",
+        layer: Layer::Deployment,
+        owns: false,
+        run: |c, budget| {
+            let built = std::mem::take(&mut c.deployment.built_dockerfiles);
+            let image_dirs = std::mem::take(&mut c.deployment.image_dirs);
+            super::dockerimage::declarations(
+                c.inventory,
+                budget,
+                &built,
+                &image_dirs,
+                &c.structure.entities,
+            )
+        },
+    },
+    // SM25: Supabase projects (functions, the Postgres they use).
+    Adapter {
+        versions: &[(super::supabase::ADAPTER, super::supabase::VERSION)],
+        label: "Supabase",
+        layer: Layer::Deployment,
+        owns: false,
+        run: |c, budget| super::supabase::declarations(c.inventory, budget),
+    },
+    Adapter {
+        versions: &[
+            (super::python::FASTAPI, super::python::VERSION),
+            (super::python::BINDING, super::python::VERSION),
+        ],
+        label: "Python web",
+        layer: Layer::Code,
+        owns: true,
+        run: |c, budget| super::python::declarations(c.inventory, budget, &c.known, &c.images),
+    },
+    Adapter {
+        versions: &[(super::nextjs::ADAPTER, super::nextjs::VERSION)],
+        label: "Next.js",
+        layer: Layer::Code,
+        owns: true,
+        run: |c, budget| super::nextjs::declarations(c.inventory, budget, &c.structure.entities),
+    },
+    Adapter {
+        versions: &[
+            (super::nodehttp::EXPRESS, super::nodehttp::VERSION),
+            (super::nodehttp::FASTIFY, super::nodehttp::VERSION),
+        ],
+        label: "Express and Fastify",
+        layer: Layer::Code,
+        owns: true,
+        run: |c, budget| super::nodehttp::declarations(c.inventory, budget, &c.structure.entities),
+    },
+    Adapter {
+        versions: &[(super::webclient::ADAPTER, super::webclient::VERSION)],
+        label: "OpenAPI client",
+        layer: Layer::Code,
+        owns: true,
+        run: |c, budget| {
+            let none = Declarations::default();
+            let python = c.code_of(super::python::FASTAPI).unwrap_or(&none);
+            super::webclient::declarations(c.inventory, budget, &c.known, &c.images, python)
+        },
+    },
+    Adapter {
+        versions: &[(super::launch::ADAPTER, super::launch::VERSION)],
+        label: "process launch",
+        layer: Layer::Code,
+        owns: false,
+        run: |c, budget| super::launch::declarations(c.inventory, budget, c.structure),
+    },
+    Adapter {
+        versions: &[(super::grpc::ADAPTER, super::grpc::VERSION)],
+        label: "gRPC",
+        layer: Layer::Code,
+        owns: false,
+        run: |c, budget| super::grpc::declarations(c.inventory, budget, &c.known, &c.workloads),
+    },
+    // Imports join each file's owner among every entity published so far.
+    Adapter {
+        versions: &[(super::webimports::ADAPTER, super::webimports::VERSION)],
+        label: "web import",
+        layer: Layer::Imports,
+        owns: false,
+        run: |c, budget| super::webimports::declarations(c.inventory, budget, &c.owners),
+    },
+    // SM22: Python imports.
+    Adapter {
+        versions: &[(super::pyimports::ADAPTER, super::pyimports::VERSION)],
+        label: "Python import",
+        layer: Layer::Imports,
+        owns: false,
+        run: |c, budget| super::pyimports::declarations(c.inventory, budget, &c.owners),
+    },
+    // SM23: Swift type references inside one module.
+    Adapter {
+        versions: &[(super::swiftrefs::ADAPTER, super::swiftrefs::VERSION)],
+        label: "Swift type reference",
+        layer: Layer::Imports,
+        owns: false,
+        run: |c, budget| super::swiftrefs::declarations(c.inventory, budget, &c.owners),
+    },
+];
 
 /// The full tier from its layers, leaving layers out while `problem` names a
 /// reason the publication can't be published: imports and type references
@@ -768,25 +848,10 @@ fn sort_notes(notes: &mut Vec<Note>) {
 /// added under its adapters' coverage records, and an optional `(adapter,
 /// reason)` note for what was left out.
 /// The full tier's adapters and their versions.
-fn full_tier_versions() -> [(&'static str, u64); 16] {
-    [
-        (super::compose::ADAPTER, super::compose::VERSION),
-        (super::kubernetes::ADAPTER, super::kubernetes::VERSION),
-        (super::cloudflare::ADAPTER, super::cloudflare::VERSION),
-        (super::dockerimage::ADAPTER, super::dockerimage::VERSION),
-        (super::supabase::ADAPTER, super::supabase::VERSION),
-        (super::python::FASTAPI, super::python::VERSION),
-        (super::python::BINDING, super::python::VERSION),
-        (super::nextjs::ADAPTER, super::nextjs::VERSION),
-        (super::nodehttp::EXPRESS, super::nodehttp::VERSION),
-        (super::nodehttp::FASTIFY, super::nodehttp::VERSION),
-        (super::webclient::ADAPTER, super::webclient::VERSION),
-        (super::webimports::ADAPTER, super::webimports::VERSION),
-        (super::pyimports::ADAPTER, super::pyimports::VERSION),
-        (super::swiftrefs::ADAPTER, super::swiftrefs::VERSION),
-        (super::launch::ADAPTER, super::launch::VERSION),
-        (super::grpc::ADAPTER, super::grpc::VERSION),
-    ]
+fn full_tier_versions() -> impl Iterator<Item = (&'static str, u64)> {
+    FULL_TIER
+        .iter()
+        .flat_map(|adapter| adapter.versions.iter().copied())
 }
 
 /// P0.13 review: this executable's identity, so any change to the analysis
