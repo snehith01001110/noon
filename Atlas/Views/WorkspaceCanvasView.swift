@@ -971,7 +971,9 @@ struct WorkspaceCanvasView: View {
                 context.stroke(pair.outlined, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
             }
         }
-        // CO4b: a file two tasks changed, outlined in amber around its marks.
+        // CO4b: a file two tasks changed, ringed in amber around its marks, dashed
+        // over a dark halo as its frame is (CO4b review: a selection is a solid
+        // amber square, drawn after, inside it).
         if let shared, !shared.isEmpty {
             var outlines = Path()
             for tile in shared where tile < grid.count {
@@ -982,7 +984,8 @@ struct WorkspaceCanvasView: View {
                 let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
                 if rect.intersects(view) { outlines.addRect(rect) }
             }
-            context.stroke(outlines, with: .color(AtlasTheme.amber), lineWidth: 1.5)
+            context.stroke(outlines, with: .color(AtlasTheme.background.opacity(0.85)), lineWidth: 3)
+            context.stroke(outlines, with: .color(AtlasTheme.amber), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
         }
         // LM9b: the tile an agent is working on now glows in its colour, a soft
         // ring around a bright one, at least 8 pt wide (no animation: it lasts

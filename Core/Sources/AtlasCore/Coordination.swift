@@ -242,7 +242,7 @@ public struct CoordinationLink: Sendable, Equatable {
     public static func between(_ sessions: [String], notes: [String: CoordinationNote]) -> [CoordinationLink] {
         var links: [CoordinationLink] = []
         for (i, a) in sessions.enumerated() {
-            guard let note = notes[a] else { continue }
+            let note = notes[a] ?? CoordinationNote()
             for b in sessions[(i + 1)...] where b != a {
                 let theirs = notes[b]
                 let files = max(note.shared[b] ?? 0, theirs?.shared[a] ?? 0)

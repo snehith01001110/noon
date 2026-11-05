@@ -72,7 +72,9 @@ final class InspectionCoordinator: ObservableObject {
     @Published private(set) var overlappingFileCounts: [String: Int] = [:]
     /// Per session, each of its changed files (review ID) that other sessions of the
     /// project also changed, with those sessions in ID order: who a merge may meet.
-    @Published private(set) var overlapPartners: [String: [String: [String]]] = [:]
+    @Published private(set) var overlapPartners: [String: [String: [String]]] = [:] {
+        didSet { rebuildCoordinationNotes() }
+    }
     /// Legacy area graphs (`project.graph`), their file pages, attributions and activity
     /// targets serve only New Task's fallback area picker and a task's requested-areas
     /// popover. With demand set, they're read only for projects a view asks for (counted
@@ -170,7 +172,21 @@ final class InspectionCoordinator: ObservableObject {
     /// CO4: each project's coordination (CO1, CO2), read when the activity page's
     /// revision for it moves, or its code graph's base does, while the project has
     /// two tasks or more. A project with fewer, or no code graph, has none.
-    @Published private(set) var coordination: [String: Coordination] = [:]
+    @Published private(set) var coordination: [String: Coordination] = [:] {
+        didSet { rebuildCoordinationNotes() }
+    }
+    /// CO4b review: each task's note, built once when its inputs change, not by
+    /// every row and canvas pass that shows it.
+    private(set) var coordinationNotes: [String: CoordinationNote] = [:]
+    private func rebuildCoordinationNotes() {
+        var notes: [String: CoordinationNote] = [:]
+        for session in sessions where overlapPartners[session.id] != nil || coordination[session.projectID] != nil {
+            let note = CoordinationNote(session: session.id, partners: overlapPartners[session.id] ?? [:],
+                                        coordination: coordination[session.projectID])
+            if !note.isEmpty { notes[session.id] = note }
+        }
+        coordinationNotes = notes
+    }
     /// The activity page's counts, and each project's newest complete base.
     private var coordinationCounts: [String: CoordinationCounts] = [:]
     private var coordinationBases: [String: UInt64] = [:]
@@ -450,6 +466,7 @@ final class InspectionCoordinator: ObservableObject {
         finalRefreshIDs.formIntersection(Set(sessions.map(\.id)))
         if finalRefreshIDs.count > maximumCachedSessions { finalRefreshIDs = Set(finalRefreshIDs.sorted().prefix(maximumCachedSessions)) }
         self.projectIDs = projectIDs.sorted(); self.sessions = sessions
+        rebuildCoordinationNotes()
         reviews.reconcile(sessionIDs: Set(sessions.map(\.id)))
         files.reconcile(sessionIDs: Set(sessions.map(\.id)), projectIDs: projectIDs)
         repository.reconcile(projectIDs: projectIDs)

@@ -101,6 +101,9 @@ struct CoordinationLinkTests {
         #expect(CoordinationLink.between(["b", "a"], notes: ["b": notes["b"]!]) ==
                 [CoordinationLink(a: "b", b: "a", files: 1, clash: true, imports: true)])
         #expect(CoordinationLink.between(["c", "a"], notes: ["c": notes["c"]!]).isEmpty)
+        // The earlier task without a note: the later one's still links them (CO4b review).
+        #expect(CoordinationLink.between(["a", "b"], notes: ["b": notes["b"]!]) ==
+                [CoordinationLink(a: "a", b: "b", files: 1, clash: true, imports: true)])
         // Only shared files: a link without a clash or imports.
         let shared = ["x": CoordinationNote(session: "x", partners: ["f": ["y"], "g": ["y"]], coordination: nil)]
         #expect(CoordinationLink.between(["x", "y"], notes: shared) ==

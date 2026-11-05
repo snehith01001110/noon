@@ -663,9 +663,17 @@ environment.
   - CO4b: on the map, two tokens whose tasks' changes meet are linked in
     amber: dashed, or solid where one deleted what the other changed, with
     the files both changed (and a warning glyph) at the middle.
-    - On the whole map, a tile two tasks marked is outlined in amber, and
-      its frame dashed in amber. Both come from the overlays' marks
-      (`sharedTiles`, built with them, off the main actor).
+    - On the whole map, a tile two tasks marked is ringed in amber, dashed
+      over a dark halo, and its frame's border is dashed in amber. Both come
+      from the overlays' marks (`sharedTiles`, built with them, off the main
+      actor), so ended tasks' overlays count too, though only tokens on the
+      map are linked (a parked token, or a selected ended task's, included).
+      A selected tile's solid amber square sits inside the ring.
+    - The capsule counts the app's own shared files (added ones included);
+      the rings, the overlays' tiles (an added file has no tile yet).
+    - Each task's note is built once when the overlaps, the coordination or
+      the tasks change (`InspectionCoordinator.coordinationNotes`), for the
+      rows, the card and the links.
     - A reconnect forgets the previous runtime's coordination.
   - Forecasts (CO3) come later.
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the

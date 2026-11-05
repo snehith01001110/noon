@@ -598,8 +598,7 @@ final class AtlasStore: ObservableObject {
     /// CO4: where this task's changes meet other tasks': the files both changed (the
     /// app's own overlaps), and the runtime's delete/modify warnings and imports.
     func coordinationNote(_ session: SessionRecord) -> CoordinationNote {
-        CoordinationNote(session: session.id, partners: inspections.overlapPartners[session.id] ?? [:],
-                         coordination: inspections.coordination[session.projectID])
+        inspections.coordinationNotes[session.id] ?? CoordinationNote()
     }
 
     func agentNames(_ sessionIDs: [String]) -> String {
