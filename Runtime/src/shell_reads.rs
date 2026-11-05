@@ -1195,23 +1195,35 @@ mod tests {
                 } else {
                     "--norc"
                 };
-                let output = std::process::Command::new(shell)
-                    .args([quiet, "-x", "-c", &command])
-                    .current_dir(&root)
-                    .env("PS4", "+ ")
-                    .env_remove("BASH_ENV")
-                    .env_remove("ENV")
-                    .stdin(std::process::Stdio::null())
-                    .output()
-                    .unwrap();
-                let trace = String::from_utf8_lossy(&output.stderr);
-                for file in &claims {
-                    assert!(
-                        trace
-                            .lines()
-                            .any(|l| l.starts_with('+') && l.split_whitespace().any(|w| w == file)),
-                        "{shell} never ran the command reading {file}:\n{command}\n{trace}"
-                    );
+                // A background job's error can land in the middle of a trace
+                // line (zsh), so a run whose trace misses a file is tried again:
+                // a claim fails only when three runs never show it.
+                let mut missing = None;
+                for _ in 0..3 {
+                    let output = std::process::Command::new(shell)
+                        .args([quiet, "-x", "-c", &command])
+                        .current_dir(&root)
+                        .env("PS4", "+ ")
+                        .env_remove("BASH_ENV")
+                        .env_remove("ENV")
+                        .stdin(std::process::Stdio::null())
+                        .output()
+                        .unwrap();
+                    let trace = String::from_utf8_lossy(&output.stderr).into_owned();
+                    missing = claims
+                        .iter()
+                        .find(|file| {
+                            !trace.lines().any(|l| {
+                                l.starts_with('+') && l.split_whitespace().any(|w| w == *file)
+                            })
+                        })
+                        .map(|file| (file.clone(), trace));
+                    if missing.is_none() {
+                        break;
+                    }
+                }
+                if let Some((file, trace)) = missing {
+                    panic!("{shell} never ran the command reading {file}:\n{command}\n{trace}");
                 }
             }
         }
