@@ -17,12 +17,17 @@ and contact them only when needed.
   probes in disposable repositories with private app data, updating the
   worktable and docs, committing finished work on a task branch, merging it
   into local `main` after its review passes, and moving on to the next item.
+- **Push as you go** (the user's instruction, November 4): push `main` to
+  `origin` after each merge, and task branches while they're in review.
+  Delete a task branch's remote copy once it's merged. Check first that no
+  secret is tracked (`noon-sparkle-key.txt` stays untracked).
 - **Contact the user only when blocked:** a model-check warning (below), a
   product or scope decision (for example accepting a finding instead of fixing
   it), something that needs credentials or a human, or a step outside these
   rules.
-- **Always needs the user's explicit instruction:** pushing to any remote,
-  publishing, notarization uploads, launching or relaunching the production
+- **Always needs the user's explicit instruction:** any release (a
+  candidate, notarization uploads, an appcast, a GitHub release), pushing to
+  other remotes (the tap, the site), publishing, launching or relaunching the production
   app or `build/Current`, stopping or interrupting a user session, and any
   operation in a real user repository.
 - Never ask "should I proceed?" between steps. Report progress briefly and
