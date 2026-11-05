@@ -23,6 +23,7 @@ pub mod kubernetes;
 pub mod launch;
 pub mod lexical;
 pub mod model;
+pub mod names;
 pub mod nextjs;
 pub mod nodehttp;
 pub mod packages;

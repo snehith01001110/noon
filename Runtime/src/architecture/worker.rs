@@ -1615,6 +1615,31 @@ fn assemble(
 #[cfg(test)]
 mod tests {
 
+    /// EN3d: every analyzer a publication can name has a name in the app's
+    /// table (`names::ANALYZER_NAMES`, from which the app's is generated).
+    #[test]
+    fn every_published_analyzer_has_a_name() {
+        let named: BTreeSet<&str> = super::super::names::ANALYZER_NAMES
+            .iter()
+            .map(|(id, _)| *id)
+            .collect();
+        let published = ["atlas", "structure", "catalog"]
+            .into_iter()
+            .chain(DECLARATION_ADAPTERS)
+            .chain(full_tier_versions().map(|(id, _)| id));
+        for id in published {
+            assert!(named.contains(id), "{id} has no name");
+        }
+        let ids: Vec<&str> = super::super::names::ANALYZER_NAMES
+            .iter()
+            .map(|(id, _)| *id)
+            .collect();
+        let mut sorted = ids.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(ids, sorted, "sorted and unique");
+    }
+
     /// EN3 review: each layer's inputs are made once as it starts, so the
     /// table lists every layer's adapters together, in `layered`'s order;
     /// and every id is listed once.

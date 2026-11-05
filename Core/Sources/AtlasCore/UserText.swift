@@ -81,36 +81,10 @@ public struct AtlasIssue: Sendable {
 
 /// Names a person recognizes for the map's analyzers and their coverage.
 public enum ArchitectureCoverageText {
+    /// The runtime's table (`Runtime/src/architecture/names.rs`, generated into
+    /// `ArchitectureAnalyzerNames.swift`; EN3d), or the id itself.
     public static func analyzer(_ adapter: String) -> String {
-        switch adapter {
-        case "structure": "Folders"
-        case "npm": "npm packages"
-        case "python": "Python packages"
-        case "cargo": "Cargo packages"
-        case "swiftpm": "Swift packages"
-        case "xcode": "Xcode projects"
-        case "compose": "Docker Compose"
-        case "dockerfile": "Dockerfiles"
-        case "traefik": "Traefik routes"
-        case "catalog": "Technology catalog"
-        case "fastapi": "FastAPI"
-        case "binding": "Python settings"
-        case "nextjs": "Next.js routes"
-        case "express": "Express routes"
-        case "fastify": "Fastify routes"
-        case "openapi_client": "API client calls"
-        case "web_imports": "JavaScript and TypeScript imports"
-        case "python_imports": "Python imports"
-        case "swift_references": "Swift type references"
-        case "process_launch": "Bundled programs"
-        case "kubernetes": "Kubernetes"
-        case "cloudflare": "Cloudflare Workers"
-        case "docker_image": "Standalone Dockerfiles"
-        case "supabase": "Supabase"
-        case "go_grpc": "Go gRPC calls"
-        case "atlas": "Noon"
-        default: adapter
-        }
+        analyzerNames[adapter] ?? adapter
     }
 
     public static func status(_ status: ArchitectureCoverageStatus) -> String {

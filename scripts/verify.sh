@@ -23,6 +23,7 @@ if runs fast; then
   python3 scripts/check_swiftterm_vendor.py
   python3 scripts/generate-notices.py --check
   python3 scripts/architecture_vectors.py --check
+  python3 scripts/generate_analyzer_names.py --check
   python3 scripts/check_architecture_oracles.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
