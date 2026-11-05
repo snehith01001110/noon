@@ -16,6 +16,7 @@ mod background;
 mod code_map;
 mod codegraph;
 mod codex;
+mod coordination;
 mod database;
 mod file_write;
 mod files;

@@ -488,6 +488,20 @@ environment.
     resolved against the current files.
 - Past 512 MiB of resident memory the child says `recycle` after a batch and
   exits.
+- **Live deltas (LM4, `coordination/triggers.rs`).** The server's `LiveSet`
+  keeps, per running task, the worktree paths changed since the indexer last
+  heard. It is fed from what the runtime already observes: the watcher's
+  edits, Git status file states, Claude's edits, and the user's own saves.
+  - A watcher or Git gap, and a finished commit, merge, rebase, checkout,
+    reset or stash, ask for a re-list instead.
+  - A delta is due 1 s after a task's last change, or 3 s after its first.
+    One is in flight per task, oldest first, with at most 64 paths.
+  - A started task is listed after 2 s. A new base lists every task of its
+    project again, ended ones included. An ended task is followed only for
+    the user's saves.
+  - A delta lost with the child lists its task again.
+  - The child acknowledges deltas (`delta_done`) and drops (`dropped`),
+    never paused. LM5 indexes them into the overlay.
 - The runtime's `codegraph::indexer::Indexer`, beside `Jobs`:
   - it wants a base for each project's newest full map (`Jobs::bases`, once
     the project was refreshed in this runtime);

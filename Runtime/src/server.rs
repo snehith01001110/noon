@@ -189,6 +189,8 @@ struct Server {
     /// Architecture analysis workers (SM04); unadvertised until SM05.
     architecture: crate::architecture::jobs::Jobs,
     codegraph: crate::codegraph::indexer::Indexer,
+    /// LM4: each task's worktree changes the code graph hasn't seen.
+    live: crate::coordination::triggers::LiveSet,
     /// Terminal output not yet stored, per session, with when it began
     /// (see `OUTPUT_BATCH_DELAY`).
     pending_output: HashMap<String, (Vec<u8>, Instant)>,
@@ -739,6 +741,9 @@ impl Server {
                     bail!("Clean up this task's workspace before deleting it; its history is kept");
                 }
                 self.db.delete_session(id)?;
+                if let Some(project) = self.live.drop_session(id) {
+                    self.codegraph.drop_session(&project, id);
+                }
                 Ok(json!({}))
             }
             "session.acknowledge" => {
@@ -1664,6 +1669,13 @@ impl Server {
         // mode when it ended; reset those before its resumed output.
         self.db.append_output(&id, RESUME_MARKER.as_bytes())?;
         session.state = "running".into();
+        self.live.start(
+            &id,
+            &session.project_id,
+            PathBuf::from(&session.workspace),
+            Instant::now(),
+            crate::protocol::now(),
+        );
         session.exit_code = None;
         session.error = None;
         session.attention = false;
@@ -2553,6 +2565,14 @@ impl Server {
                 if session.state == "preparing" {
                     diag!("session {id}: started ({})", session.provider);
                     session.state = "running".into();
+                    // LM4: its worktree's changes go to the code graph.
+                    self.live.start(
+                        id,
+                        &session.project_id,
+                        PathBuf::from(&session.workspace),
+                        Instant::now(),
+                        crate::protocol::now(),
+                    );
                     session.attention = matches!(
                         session.integration.as_deref(),
                         Some("claude_hooks" | "codex_hooks")
@@ -2560,6 +2580,7 @@ impl Server {
                 }
             }
             Event::Exited { code } => {
+                self.live.stop(id);
                 let stopped = session.state == "stopping";
                 session.state = if stopped { "stopped" } else { "exited" }.into();
                 diag!("session {id}: {} with exit code {code}", session.state);
@@ -2609,6 +2630,15 @@ impl Server {
                 if session.state != "running" {
                     return Ok(());
                 }
+                self.live.observe(
+                    id,
+                    &observation.source,
+                    &observation.kind,
+                    &observation.value,
+                    observation.file_id.as_deref(),
+                    Instant::now(),
+                    crate::protocol::now(),
+                );
                 let tx = self.db.0.unchecked_transaction()?;
                 crate::activity::append(
                     &tx,
@@ -2635,6 +2665,15 @@ impl Server {
                 {
                     return Ok(());
                 }
+                self.live.observe(
+                    id,
+                    session.integration.as_deref().unwrap_or_default(),
+                    &observation.kind,
+                    &observation.value,
+                    observation.file_id.as_deref(),
+                    Instant::now(),
+                    crate::protocol::now(),
+                );
                 let tx = self.db.0.unchecked_transaction()?;
                 crate::activity::append(
                     &tx,
@@ -2655,6 +2694,21 @@ impl Server {
             _ => {}
         }
         self.db.save_session(&session)
+    }
+    /// LM4: the code graph hears of each task's worktree changes: finished
+    /// deltas free their task, a new base lists its project's tasks again, and
+    /// the deltas now due are sent.
+    fn dispatch_live(&mut self) {
+        let (now, at) = (Instant::now(), crate::protocol::now());
+        for (session, delivered) in self.codegraph.take_finished() {
+            self.live.done(&session, delivered, now, at);
+        }
+        for project in self.codegraph.take_rebased() {
+            self.live.base_changed(&project, now, at);
+        }
+        for delta in self.live.due(now) {
+            self.codegraph.delta(&delta);
+        }
     }
     fn flush_output(&mut self, id: &str) -> Result<()> {
         if let Some((bytes, _)) = self.pending_output.remove(id) {
@@ -3109,6 +3163,7 @@ pub fn run() -> Result<()> {
                 let _ = tx.send(Message::Codegraph(event));
             }
         }),
+        live: Default::default(),
     };
     // Map folders of removed projects, and settings no version reads (CL4).
     let visible: std::collections::BTreeSet<String> = server
@@ -3235,6 +3290,10 @@ pub fn run() -> Result<()> {
                     .context("client is not consuming responses; shutting down")?;
             }
             Ok(Message::OwnWrite(session, file_id, until, ack)) => {
+                // LM4: the user's save in a task (its watcher keeps it to itself).
+                server
+                    .live
+                    .written(&session, &file_id, Instant::now(), protocol::now());
                 server.own_write(&session, file_id, until);
                 let _ = ack.try_send(());
             }
@@ -3318,6 +3377,7 @@ pub fn run() -> Result<()> {
         // base work pauses while a map is being made.
         server.codegraph.follow(server.architecture.bases());
         server.codegraph.tick(server.architecture.is_busy());
+        server.dispatch_live();
         let timed_out: Vec<_> = server
             .runners
             .iter()

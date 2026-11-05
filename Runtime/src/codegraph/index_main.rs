@@ -35,9 +35,26 @@ use std::time::{Duration, Instant};
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
     Base(Request),
-    Forget { project: String },
+    Forget {
+        project: String,
+    },
     Pause,
     Resume,
+    /// LM4: a task's worktree changed (its paths base64, or `relist`). Never
+    /// paused. LM5 indexes it; until then it is only acknowledged.
+    Delta {
+        project: String,
+        session: String,
+        worktree: PathBuf,
+        paths: Vec<String>,
+        relist: bool,
+        observed_at: i64,
+    },
+    /// LM4: a task is gone; LM5 drops its overlay.
+    Drop {
+        project: String,
+        session: String,
+    },
 }
 
 enum Input {
@@ -212,6 +229,24 @@ impl Child {
                 } else {
                     Effect::None
                 }
+            }
+            Input::Op(Op::Delta {
+                project,
+                session,
+                worktree: _,
+                paths,
+                relist,
+                observed_at,
+            }) => {
+                emit(
+                    json!({"event": "delta_done", "project": project, "session": session,
+                            "paths": paths.len(), "relist": relist, "observed_at": observed_at}),
+                );
+                Effect::None
+            }
+            Input::Op(Op::Drop { project, session }) => {
+                emit(json!({"event": "dropped", "project": project, "session": session}));
+                Effect::None
             }
             Input::Op(Op::Forget { project }) => {
                 self.pending.remove(&project);

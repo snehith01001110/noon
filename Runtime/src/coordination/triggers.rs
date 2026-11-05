@@ -1,0 +1,556 @@
+//! LM4: what each task's worktree changed since the code graph last looked,
+//! and when to tell the indexer (`delta`). Fed from what the runtime already
+//! observes, never by reading the worktree:
+//! - the workspace watcher's edits, and the Git status sampler's file states
+//!   (a changed, added or deleted path, or one that left the status);
+//! - Claude's edits with a file, and the user's own saves in a task;
+//! - a gap in either observer, and a Git operation (commit, merge, rebase,
+//!   checkout, reset, stash) finishing: these ask the indexer to list the
+//!   worktree's changes itself (`relist`), the paths seen being incomplete.
+//!
+//! A session's delta is due 1 s after its last change, or 3 s after its first
+//! under a steady stream; one is in flight per session at a time, the oldest
+//! first across sessions, with at most `MAX_PATHS` paths (the rest wait for
+//! the next). A task that starts is listed once after 2 s. A task that ends
+//! keeps its place: its footprint still matters, but nothing it does reaches
+//! it any more until a base change lists it again.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// A delta is due this long after a session's last change...
+pub const QUIET: Duration = Duration::from_secs(1);
+/// ...or this long after its first, whatever follows.
+pub const LATENCY: Duration = Duration::from_secs(3);
+/// A started task is listed once, this long after it starts.
+pub const SETTLE: Duration = Duration::from_secs(2);
+/// Paths one delta carries at most.
+pub const MAX_PATHS: usize = 64;
+
+/// One order for the indexer: these paths of a task's worktree (or all its
+/// changes, `relist`) changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Delta {
+    pub project: String,
+    pub session: String,
+    pub worktree: PathBuf,
+    /// Repository-relative paths, sorted.
+    pub paths: Vec<Vec<u8>>,
+    pub relist: bool,
+    /// When the oldest change it carries was observed (ms since the epoch).
+    pub observed_at: i64,
+}
+
+#[derive(Debug)]
+struct Live {
+    project: String,
+    worktree: PathBuf,
+    dirty: BTreeSet<Vec<u8>>,
+    relist: bool,
+    /// The first and last change since the last delta.
+    first: Option<Instant>,
+    last: Option<Instant>,
+    first_at: i64,
+    /// Not before this (a started task settles first).
+    not_before: Option<Instant>,
+    in_flight: bool,
+    /// The task runs; an ended one is only listed again on a base change.
+    running: bool,
+}
+
+#[derive(Default, Debug)]
+pub struct LiveSet {
+    sessions: BTreeMap<String, Live>,
+}
+
+/// What an observation means for a worktree.
+enum Meaning {
+    Path(Vec<u8>),
+    Relist,
+    Nothing,
+}
+
+fn meaning(source: &str, kind: &str, value: &str, file_id: Option<&str>) -> Meaning {
+    let path = || {
+        file_id
+            .and_then(|id| {
+                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, id).ok()
+            })
+            .filter(|path| !path.is_empty())
+    };
+    match (source, kind) {
+        // An edit (the watcher, or an agent's hook), or a path's Git status.
+        (_, "edit") | ("git_status", "file_state") => {
+            path().map_or(Meaning::Nothing, Meaning::Path)
+        }
+        // Paths may have gone unseen.
+        (_, "observer_gap") => Meaning::Relist,
+        // A commit, merge, rebase, checkout, reset or stash moved many paths.
+        ("git_trace2", "git_operation") => {
+            let finished = value.ends_with(":finished");
+            let moves = [
+                "commit",
+                "merge",
+                "rebase",
+                "checkout",
+                "switch",
+                "reset",
+                "stash",
+                "pull",
+                "cherry-pick",
+                "revert",
+                "am",
+            ]
+            .iter()
+            .any(|command| value.starts_with(&format!("{command}:")));
+            if finished && moves {
+                Meaning::Relist
+            } else {
+                Meaning::Nothing
+            }
+        }
+        _ => Meaning::Nothing,
+    }
+}
+
+impl LiveSet {
+    /// A task started (or resumed) in `worktree`: listed once it settles.
+    pub fn start(
+        &mut self,
+        session: &str,
+        project: &str,
+        worktree: PathBuf,
+        now: Instant,
+        at: i64,
+    ) {
+        let live = self
+            .sessions
+            .entry(session.to_owned())
+            .or_insert_with(|| Live {
+                project: project.to_owned(),
+                worktree: worktree.clone(),
+                dirty: BTreeSet::new(),
+                relist: false,
+                first: None,
+                last: None,
+                first_at: at,
+                not_before: None,
+                in_flight: false,
+                running: true,
+            });
+        live.project = project.to_owned();
+        live.worktree = worktree;
+        live.running = true;
+        live.relist = true;
+        live.first.get_or_insert(now);
+        live.last = Some(now);
+        live.first_at = at;
+        live.not_before = Some(now + SETTLE);
+    }
+
+    /// The task ended: kept, listed again only on a base change.
+    pub fn stop(&mut self, session: &str) {
+        if let Some(live) = self.sessions.get_mut(session) {
+            live.running = false;
+        }
+    }
+
+    /// The task is gone (deleted, or its workspace cleaned up): forgotten.
+    /// Its project, so the indexer drops its overlay too.
+    pub fn drop_session(&mut self, session: &str) -> Option<String> {
+        self.sessions.remove(session).map(|live| live.project)
+    }
+
+    /// An observation of a running task's worktree.
+    #[allow(clippy::too_many_arguments)]
+    pub fn observe(
+        &mut self,
+        session: &str,
+        source: &str,
+        kind: &str,
+        value: &str,
+        file_id: Option<&str>,
+        now: Instant,
+        at: i64,
+    ) {
+        let Some(live) = self.sessions.get_mut(session).filter(|l| l.running) else {
+            return;
+        };
+        match meaning(source, kind, value, file_id) {
+            Meaning::Path(path) => {
+                live.dirty.insert(path);
+            }
+            Meaning::Relist => live.relist = true,
+            Meaning::Nothing => return,
+        }
+        if live.first.is_none() {
+            live.first = Some(now);
+            live.first_at = at;
+        }
+        live.last = Some(now);
+    }
+
+    /// The user saved `file_id` (base64 of its path) in a task's worktree, which
+    /// the watcher keeps to itself: counted whether the task runs or not.
+    pub fn written(&mut self, session: &str, file_id: &str, now: Instant, at: i64) {
+        let Some(live) = self.sessions.get_mut(session) else {
+            return;
+        };
+        let Some(path) =
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, file_id)
+                .ok()
+                .filter(|p| !p.is_empty())
+        else {
+            return;
+        };
+        live.dirty.insert(path);
+        if live.first.is_none() {
+            live.first = Some(now);
+            live.first_at = at;
+        }
+        live.last = Some(now);
+    }
+
+    /// The project's code graph base changed (a new map after a commit, merge
+    /// or checkout): every task of it is listed again, ended ones included.
+    pub fn base_changed(&mut self, project: &str, now: Instant, at: i64) {
+        for live in self.sessions.values_mut().filter(|l| l.project == project) {
+            live.relist = true;
+            if live.first.is_none() {
+                live.first = Some(now);
+                live.first_at = at;
+            }
+            live.last = Some(now);
+        }
+    }
+
+    /// The deltas due at `now`, oldest first; each session's is then in flight.
+    pub fn due(&mut self, now: Instant) -> Vec<Delta> {
+        let mut ready: Vec<(&String, &mut Live)> = self
+            .sessions
+            .iter_mut()
+            .filter(|(_, l)| {
+                !l.in_flight
+                    && (l.relist || !l.dirty.is_empty())
+                    && l.not_before.is_none_or(|t| now >= t)
+                    && match (l.first, l.last) {
+                        (Some(first), Some(last)) => now >= last + QUIET || now >= first + LATENCY,
+                        _ => false,
+                    }
+            })
+            .collect();
+        ready.sort_by_key(|(id, l)| (l.first, (*id).clone()));
+        ready
+            .into_iter()
+            .map(|(id, live)| {
+                let paths: Vec<Vec<u8>> = live.dirty.iter().take(MAX_PATHS).cloned().collect();
+                for path in &paths {
+                    live.dirty.remove(path);
+                }
+                let delta = Delta {
+                    project: live.project.clone(),
+                    session: id.clone(),
+                    worktree: live.worktree.clone(),
+                    paths,
+                    relist: live.relist,
+                    observed_at: live.first_at,
+                };
+                live.relist = false;
+                live.in_flight = true;
+                live.not_before = None;
+                // What is left waits for the next delta, due at once once this one is done.
+                if live.dirty.is_empty() {
+                    live.first = None;
+                    live.last = None;
+                }
+                delta
+            })
+            .collect()
+    }
+
+    /// The indexer finished a session's delta; one that was lost (the child
+    /// ended) lists the worktree again next time, its paths being gone.
+    pub fn done(&mut self, session: &str, delivered: bool, now: Instant, at: i64) {
+        let Some(live) = self.sessions.get_mut(session) else {
+            return;
+        };
+        live.in_flight = false;
+        if !delivered {
+            live.relist = true;
+            if live.first.is_none() {
+                live.first = Some(now);
+                live.first_at = at;
+            }
+            live.last.get_or_insert(now);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(path: &str) -> String {
+        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, path)
+    }
+
+    fn started(now: Instant) -> LiveSet {
+        let mut live = LiveSet::default();
+        live.start("s", "p", PathBuf::from("/w/s"), now, 1);
+        live
+    }
+
+    #[test]
+    fn a_started_task_is_listed_once_it_settles() {
+        let t = Instant::now();
+        let mut live = started(t);
+        assert!(
+            live.due(t + Duration::from_millis(1_500)).is_empty(),
+            "not before it settles"
+        );
+        let [delta] = <[Delta; 1]>::try_from(live.due(t + SETTLE)).unwrap();
+        assert!(
+            delta.relist
+                && delta.paths.is_empty()
+                && delta.worktree == std::path::Path::new("/w/s")
+        );
+        assert!(
+            live.due(t + Duration::from_secs(10)).is_empty(),
+            "nothing more"
+        );
+    }
+
+    #[test]
+    fn edits_wait_for_a_quiet_second_or_three_seconds_and_one_is_in_flight() {
+        let t = Instant::now();
+        let mut live = started(t);
+        live.due(t + SETTLE);
+        live.done("s", true, t + SETTLE, 2);
+        let t = t + Duration::from_secs(5);
+        live.observe(
+            "s",
+            "workspace_watch",
+            "edit",
+            "write",
+            Some(&id("a.ts")),
+            t,
+            10,
+        );
+        assert!(
+            live.due(t + Duration::from_millis(900)).is_empty(),
+            "a second of quiet first"
+        );
+        // A steady stream: due 3 s after the first change, whatever follows.
+        for k in 1..=5 {
+            live.observe(
+                "s",
+                "workspace_watch",
+                "edit",
+                "write",
+                Some(&id(&format!("f{k}.ts"))),
+                t + Duration::from_millis(500 * k),
+                10,
+            );
+        }
+        assert!(live.due(t + Duration::from_millis(2_900)).is_empty());
+        let [delta] = <[Delta; 1]>::try_from(live.due(t + LATENCY)).unwrap();
+        assert_eq!(delta.paths.len(), 6);
+        assert!(!delta.relist && delta.observed_at == 10);
+        // In flight: a newer change waits for it.
+        live.observe(
+            "s",
+            "git_status",
+            "file_state",
+            "D.",
+            Some(&id("gone.ts")),
+            t + Duration::from_secs(4),
+            20,
+        );
+        assert!(
+            live.due(t + Duration::from_secs(9)).is_empty(),
+            "one in flight"
+        );
+        live.done("s", true, t + Duration::from_secs(9), 30);
+        let [next] = <[Delta; 1]>::try_from(live.due(t + Duration::from_secs(9))).unwrap();
+        assert_eq!(next.paths, [b"gone.ts".to_vec()]);
+    }
+
+    #[test]
+    fn gaps_operations_and_lost_deltas_list_the_worktree_again() {
+        let t = Instant::now();
+        let mut live = started(t);
+        live.due(t + SETTLE);
+        live.done("s", true, t + SETTLE, 2);
+        let t = t + Duration::from_secs(5);
+        live.observe(
+            "s",
+            "workspace_watch",
+            "observer_gap",
+            "tracking_limit",
+            None,
+            t,
+            1,
+        );
+        assert!(live.due(t + QUIET)[0].relist);
+        live.done("s", true, t + QUIET, 1);
+        let t = t + Duration::from_secs(5);
+        live.observe(
+            "s",
+            "git_trace2",
+            "git_operation",
+            "commit:started",
+            None,
+            t,
+            1,
+        );
+        assert!(
+            live.due(t + Duration::from_secs(5)).is_empty(),
+            "a started operation is nothing yet"
+        );
+        live.observe(
+            "s",
+            "git_trace2",
+            "git_operation",
+            "commit:finished",
+            None,
+            t,
+            1,
+        );
+        assert!(live.due(t + QUIET)[0].relist);
+        // The child ended with it: listed again.
+        live.done("s", false, t + QUIET, 1);
+        assert!(live.due(t + QUIET + QUIET)[0].relist);
+    }
+
+    #[test]
+    fn large_bursts_go_in_slices_and_sessions_take_turns() {
+        let t = Instant::now();
+        let mut live = started(t);
+        live.start("r", "p", PathBuf::from("/w/r"), t, 1);
+        for s in ["s", "r"] {
+            live.due(t + SETTLE);
+            live.done(s, true, t + SETTLE, 2);
+        }
+        let t = t + Duration::from_secs(5);
+        for k in 0..100 {
+            live.observe(
+                "s",
+                "workspace_watch",
+                "edit",
+                "write",
+                Some(&id(&format!("f{k:03}"))),
+                t,
+                1,
+            );
+        }
+        live.observe(
+            "r",
+            "workspace_watch",
+            "edit",
+            "write",
+            Some(&id("x")),
+            t + Duration::from_millis(10),
+            1,
+        );
+        let deltas = live.due(t + QUIET + Duration::from_millis(10));
+        assert_eq!(
+            deltas
+                .iter()
+                .map(|d| (d.session.as_str(), d.paths.len()))
+                .collect::<Vec<_>>(),
+            [("s", MAX_PATHS), ("r", 1)]
+        );
+        live.done("s", true, t + Duration::from_secs(2), 1);
+        let rest = live.due(t + Duration::from_secs(2));
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].paths.len(), 100 - MAX_PATHS);
+    }
+
+    #[test]
+    fn ended_tasks_hear_only_the_user_and_base_changes_and_deleted_ones_nothing() {
+        let t = Instant::now();
+        let mut live = started(t);
+        live.due(t + SETTLE);
+        live.done("s", true, t + SETTLE, 2);
+        live.stop("s");
+        let t = t + Duration::from_secs(5);
+        live.observe(
+            "s",
+            "workspace_watch",
+            "edit",
+            "write",
+            Some(&id("a")),
+            t,
+            1,
+        );
+        assert!(
+            live.due(t + Duration::from_secs(5)).is_empty(),
+            "an ended task's watcher doesn't reach it"
+        );
+        live.written("s", &id("saved.md"), t, 1);
+        assert_eq!(live.due(t + QUIET)[0].paths, [b"saved.md".to_vec()]);
+        live.done("s", true, t + QUIET, 1);
+        live.base_changed("p", t + Duration::from_secs(2), 1);
+        live.base_changed("other", t + Duration::from_secs(2), 1);
+        assert!(live.due(t + Duration::from_secs(3))[0].relist);
+        assert_eq!(live.drop_session("s"), Some("p".into()));
+        live.observe(
+            "s",
+            "workspace_watch",
+            "edit",
+            "write",
+            Some(&id("a")),
+            t,
+            1,
+        );
+        assert!(live.due(t + Duration::from_secs(60)).is_empty());
+    }
+
+    #[test]
+    fn reads_observer_states_and_empty_paths_are_nothing() {
+        let t = Instant::now();
+        let mut live = started(t);
+        live.due(t + SETTLE);
+        live.done("s", true, t + SETTLE, 2);
+        live.observe(
+            "s",
+            "claude_hooks",
+            "read",
+            "Read",
+            Some(&id("b")),
+            t + SETTLE,
+            1,
+        );
+        live.observe(
+            "s",
+            "git_status",
+            "observer_state",
+            "available",
+            None,
+            t + SETTLE,
+            1,
+        );
+        live.observe(
+            "s",
+            "workspace_watch",
+            "edit",
+            "write",
+            Some(""),
+            t + SETTLE,
+            1,
+        );
+        assert!(live.due(t + Duration::from_secs(60)).is_empty());
+        live.observe(
+            "s",
+            "workspace_watch",
+            "edit",
+            "write",
+            Some(&id("a")),
+            t + SETTLE,
+            1,
+        );
+        let [delta] = <[Delta; 1]>::try_from(live.due(t + SETTLE + QUIET)).unwrap();
+        assert_eq!(delta.paths, [b"a".to_vec()]);
+    }
+}

@@ -99,6 +99,13 @@ pub struct Indexer {
     crashes: VecDeque<Instant>,
     /// Past its respawns: no child until the runtime starts again.
     stopped: bool,
+    /// LM4: deltas sent and not yet done (session to project), those done or
+    /// lost since the server last looked, projects whose base finished, and
+    /// deltas done per project.
+    in_flight: BTreeMap<String, String>,
+    finished: Vec<(String, bool)>,
+    rebased: Vec<String>,
+    deltas: BTreeMap<String, u64>,
 }
 
 impl Indexer {
@@ -112,6 +119,10 @@ impl Indexer {
             paused: false,
             crashes: VecDeque::new(),
             stopped: false,
+            in_flight: BTreeMap::new(),
+            finished: Vec::new(),
+            rebased: Vec::new(),
+            deltas: BTreeMap::new(),
         }
     }
 
@@ -189,6 +200,10 @@ impl Indexer {
         }
         let Some(line) = event.line else {
             // The child is gone: reaped here, its work sent to the next one.
+            // Its deltas in flight are lost: their tasks are listed again.
+            for (session, _) in std::mem::take(&mut self.in_flight) {
+                self.finished.push((session, false));
+            }
             let recycled = self.running.take().is_some_and(|r| r.recycling);
             if !recycled {
                 self.crashed();
@@ -206,7 +221,15 @@ impl Indexer {
                     t.files_total = line["files_total"].as_u64().unwrap_or(0);
                 }
             }
+            Some("delta_done") => {
+                let session = line["session"].as_str().unwrap_or_default();
+                if self.in_flight.remove(session).is_some() {
+                    self.finished.push((session.to_owned(), true));
+                    *self.deltas.entry(project.to_owned()).or_default() += 1;
+                }
+            }
             Some("base_done") => {
+                self.rebased.push(project.to_owned());
                 if let Some(t) = self.projects.get_mut(project).filter(current) {
                     t.state = State::Complete;
                     t.files_total = line["files"].as_u64().unwrap_or(0);
@@ -235,6 +258,51 @@ impl Indexer {
 
     /// The project was removed: its work is dropped and its code graph closed
     /// and deleted (the project folder goes with `Jobs::forget` too).
+    /// LM4: sends a task's delta (starting the child if needed); its end
+    /// comes back from `take_finished`, delivered or lost with the child.
+    pub fn delta(&mut self, delta: &crate::coordination::triggers::Delta) {
+        if self.stopped {
+            self.finished.push((delta.session.clone(), false));
+            return;
+        }
+        if self.running.is_none() {
+            if let Err(error) = self.spawn() {
+                diag!("codegraph: the indexer didn't start: {error:#}");
+                self.crashed();
+                self.finished.push((delta.session.clone(), false));
+                return;
+            }
+        }
+        let paths: Vec<String> = delta
+            .paths
+            .iter()
+            .map(|p| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, p))
+            .collect();
+        self.send(
+            json!({"op": "delta", "project": delta.project, "session": delta.session,
+                         "worktree": delta.worktree, "paths": paths, "relist": delta.relist,
+                         "observed_at": delta.observed_at}),
+        );
+        self.in_flight
+            .insert(delta.session.clone(), delta.project.clone());
+    }
+
+    /// LM4: a task is gone; the child drops what it holds of it.
+    pub fn drop_session(&mut self, project: &str, session: &str) {
+        self.in_flight.remove(session);
+        self.send(json!({"op": "drop", "project": project, "session": session}));
+    }
+
+    /// Deltas that ended since the last call: (session, delivered).
+    pub fn take_finished(&mut self) -> Vec<(String, bool)> {
+        std::mem::take(&mut self.finished)
+    }
+
+    /// Projects whose base finished since the last call.
+    pub fn take_rebased(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.rebased)
+    }
+
     pub fn forget(&mut self, project: &str) {
         if self.projects.remove(project).is_some() {
             self.send(json!({"op": "forget", "project": project}));
@@ -261,6 +329,10 @@ impl Indexer {
             }
             if let Some(read) = t.files_read {
                 status["files_read"] = json!(read);
+            }
+            // LM4: the tasks' deltas done in this runtime.
+            if let Some(deltas) = self.deltas.get(project) {
+                status["deltas"] = json!(deltas);
             }
             out.insert(project.clone(), status);
         }
