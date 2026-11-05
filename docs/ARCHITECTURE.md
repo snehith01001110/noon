@@ -605,8 +605,11 @@ environment.
       budget walked backwards starved later pairs).
     - It is read on request only (`project.coordination.read`), and the
       base's edges are cached for one read.
-    - A walk stops at 10,000 files, and a read at 1,000,000 steps, live
-      tasks first.
+    - Every walk goes one level at a time (the repair's review: one budget
+      spent walk by walk starved later ones at depth 3), so a cut loses only
+      the deepest level reached. A walk stops at 10,000 files, and a read
+      after looking at 2,000,000 edges (about 1 s at worst, 10 tasks of 5,000
+      changed files each), live tasks first.
     - `activity.read`'s counts stay shared paths only.
   - Forecasts (CO3) and the app's use (CO4) come later.
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the

@@ -30,10 +30,11 @@ use std::path::Path;
 /// CO2: how far a dependency is followed, by default and at most.
 pub const DEFAULT_DEPTH: usize = 2;
 pub const MAX_DEPTH: usize = 3;
-/// CO2: files one changed file's walk visits at most, and steps one read
-/// takes at most across its walks (past them, `dependencies_truncated`).
+/// CO2: files one changed file's walk visits at most, and edges one read
+/// looks at across its walks (past them, `dependencies_truncated`): about a
+/// quarter of a second.
 const MAX_VISITED: usize = 10_000;
-const MAX_WORK: usize = 1_000_000;
+const MAX_WORK: usize = 2_000_000;
 
 /// Paths shown for one pair or warning, in path order.
 pub const TOP_PATHS: usize = 16;
@@ -144,14 +145,37 @@ pub struct Dependency {
     pub via: Vec<Vec<u8>>,
 }
 
-/// A task's changed paths (true: deleted) and its own changed files'
-/// outgoing import edges (targets), by source.
-struct View {
-    changed: BTreeMap<Vec<u8>, bool>,
-    imports: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+/// Paths as small ids for one read (CO2 review: every walk's state is held at
+/// once).
+#[derive(Default)]
+struct Paths {
+    ids: HashMap<Vec<u8>, u32>,
+    paths: Vec<Vec<u8>>,
 }
 
-fn view(store: &Store, session: &str) -> Result<View> {
+impl Paths {
+    fn id(&mut self, path: Vec<u8>) -> u32 {
+        if let Some(id) = self.ids.get(&path) {
+            return *id;
+        }
+        let id = self.paths.len() as u32;
+        self.ids.insert(path.clone(), id);
+        self.paths.push(path);
+        id
+    }
+    fn path(&self, id: u32) -> &[u8] {
+        &self.paths[id as usize]
+    }
+}
+
+/// A task's changed paths (true: deleted) and its own changed files' outgoing
+/// import edges (targets), by source.
+struct View {
+    changed: BTreeMap<u32, bool>,
+    imports: HashMap<u32, Vec<u32>>,
+}
+
+fn view(store: &Store, session: &str, paths: &mut Paths) -> Result<View> {
     let mut changed = BTreeMap::new();
     let mut statement = store
         .conn
@@ -160,9 +184,9 @@ fn view(store: &Store, session: &str) -> Result<View> {
         Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, bool>(1)?))
     })? {
         let (path, deleted) = row?;
-        changed.insert(path, deleted);
+        changed.insert(paths.id(path), deleted);
     }
-    let mut imports: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
+    let mut imports: HashMap<u32, Vec<u32>> = HashMap::new();
     let mut statement = store.conn.prepare_cached(
         "SELECT source, target FROM overlay_edges
          WHERE session = ?1 AND target IS NOT NULL AND kind = 'imports'",
@@ -171,127 +195,162 @@ fn view(store: &Store, session: &str) -> Result<View> {
         Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
     })? {
         let (source, target) = row?;
+        let (source, target) = (paths.id(source), paths.id(target));
         imports.entry(source).or_default().push(target);
     }
     Ok(View { changed, imports })
 }
 
 /// The base's import targets of a file, read once per read.
-struct BaseImports<'a> {
-    store: &'a Store,
-    known: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+fn base_imports<'a>(
+    store: &Store,
+    known: &'a mut HashMap<u32, Vec<u32>>,
+    paths: &mut Paths,
+    source: u32,
+) -> Result<&'a [u32]> {
+    if let std::collections::hash_map::Entry::Vacant(entry) = known.entry(source) {
+        let mut statement = store.conn.prepare_cached(
+            "SELECT e.target FROM file_edges e JOIN files f ON f.id = e.source
+             WHERE f.path = ?1 AND e.kind = 'imports' AND e.target IS NOT NULL",
+        )?;
+        let targets = statement
+            .query_map([paths.path(source)], |r| r.get::<_, Vec<u8>>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        entry.insert(targets.into_iter().map(|t| paths.id(t)).collect());
+    }
+    Ok(&known[&source])
 }
 
-impl BaseImports<'_> {
-    fn of(&mut self, source: &[u8]) -> Result<&[Vec<u8>]> {
-        if !self.known.contains_key(source) {
-            let mut statement = self.store.conn.prepare_cached(
-                "SELECT e.target FROM file_edges e JOIN files f ON f.id = e.source
-                 WHERE f.path = ?1 AND e.kind = 'imports' AND e.target IS NOT NULL",
-            )?;
-            let targets = statement
-                .query_map([source], |r| r.get::<_, Vec<u8>>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            self.known.insert(source.to_vec(), targets);
-        }
-        Ok(&self.known[source])
-    }
+/// One changed file's walk: the files it reached (with the one it was reached
+/// from, for the chain), the level to expand next, and the changers found.
+struct Walk {
+    dependent: usize,
+    seed: u32,
+    parent: HashMap<u32, u32>,
+    visited: HashSet<u32>,
+    frontier: Vec<u32>,
+    reached: BTreeSet<usize>,
+    done: bool,
 }
 
 /// CO2: the files each task of `sessions` changed that depend, through
 /// imports to `depth`, on a file another task changed (deleted or not), in
 /// the dependent task's view: the base's edges, its own changed files' edges
-/// in place of theirs. Walked forwards from each changed file of the dependent
-/// (CO2 review: a file imports a few others, so a hub's many importers cost
-/// nothing, and each file's walk is bounded on its own). One entry per
-/// (dependent file, changer), with the shortest chain. `sessions` in the order
-/// to walk them (live tasks first); true when a bound cut a walk short.
+/// in place of theirs, nothing of what it deleted. One entry per (dependent
+/// file, changer), with the shortest chain; a file the dependent changed too is
+/// a shared path, not a dependency, though its walk goes on through it.
+///
+/// Walked forwards from each changed file of the dependent (CO2 review: a file
+/// imports a few others, so a hub's many importers cost nothing), every walk
+/// one level at a time (the review of the repair): a cut only ever loses the
+/// deepest level reached, so a deeper read finds everything a shallower one
+/// does. The budget counts the edges looked at. `sessions` in the order to walk
+/// them (live tasks first); true when a bound cut a walk short.
 pub fn dependencies(
     store: &Store,
     sessions: &[String],
     depth: usize,
 ) -> Result<(Vec<Dependency>, bool)> {
+    dependencies_within(store, sessions, depth, MAX_WORK)
+}
+
+/// `dependencies` looking at `budget` edges at most.
+fn dependencies_within(
+    store: &Store,
+    sessions: &[String],
+    depth: usize,
+    budget: usize,
+) -> Result<(Vec<Dependency>, bool)> {
     let depth = depth.clamp(1, MAX_DEPTH);
-    let mut views = BTreeMap::new();
+    let mut paths = Paths::default();
+    let mut views = Vec::new();
     for session in sessions {
-        views.insert(session.clone(), view(store, session)?);
+        views.push(view(store, session, &mut paths)?);
     }
     // Who changed each path.
-    let mut changers: HashMap<Vec<u8>, Vec<String>> = HashMap::new();
-    for (session, view) in &views {
+    let mut changers: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (index, view) in views.iter().enumerate() {
         for path in view.changed.keys() {
-            changers
-                .entry(path.clone())
-                .or_default()
-                .push(session.clone());
+            changers.entry(*path).or_default().push(index);
         }
     }
-    let mut base = BaseImports {
-        store,
-        known: HashMap::new(),
-    };
+    let mut walks: Vec<Walk> = Vec::new();
+    for (index, view) in views.iter().enumerate() {
+        for (seed, deleted) in &view.changed {
+            if !deleted {
+                walks.push(Walk {
+                    dependent: index,
+                    seed: *seed,
+                    parent: HashMap::new(),
+                    visited: HashSet::from([*seed]),
+                    frontier: vec![*seed],
+                    reached: BTreeSet::new(),
+                    done: false,
+                });
+            }
+        }
+    }
+    let mut known: HashMap<u32, Vec<u32>> = HashMap::new();
     let mut found = Vec::new();
     let mut work = 0usize;
     let mut cut = false;
-    'dependents: for dependent in sessions {
-        let theirs = &views[dependent];
-        for (seed, deleted) in &theirs.changed {
-            if *deleted {
-                continue;
-            }
-            let mut parent: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
-            let mut visited: HashSet<Vec<u8>> = HashSet::from([seed.clone()]);
-            let mut frontier = vec![seed.clone()];
-            let mut reached: BTreeSet<String> = BTreeSet::new();
-            for _ in 0..depth {
-                let mut next = Vec::new();
-                for node in &frontier {
+    'levels: for _ in 0..depth {
+        for walk in walks.iter_mut().filter(|w| !w.done) {
+            let theirs = &views[walk.dependent];
+            let mut next = Vec::new();
+            for node in std::mem::take(&mut walk.frontier) {
+                let targets: Vec<u32> = match theirs.changed.get(&node) {
+                    Some(true) => Vec::new(),
+                    Some(false) => theirs.imports.get(&node).cloned().unwrap_or_default(),
+                    None => base_imports(store, &mut known, &mut paths, node)?.to_vec(),
+                };
+                for target in targets {
                     work += 1;
-                    if work > MAX_WORK {
+                    if work > budget {
                         cut = true;
-                        break 'dependents;
+                        break 'levels;
                     }
-                    // In the dependent's view: its own edges for what it changed
-                    // (none for what it deleted), the base's for the rest.
-                    let targets: Vec<Vec<u8>> = match theirs.changed.get(node) {
-                        Some(true) => Vec::new(),
-                        Some(false) => theirs.imports.get(node).cloned().unwrap_or_default(),
-                        None => base.of(node)?.to_vec(),
-                    };
-                    for target in targets {
-                        // A file the dependent deleted is no part of its view (a base
-                        // file's edge to it included).
-                        if theirs.changed.get(&target) == Some(&true)
-                            || !visited.insert(target.clone())
-                        {
+                    let own = theirs.changed.get(&target);
+                    if own == Some(&true) || !walk.visited.insert(target) {
+                        continue;
+                    }
+                    if walk.visited.len() > MAX_VISITED {
+                        cut = true;
+                        walk.done = true;
+                        break;
+                    }
+                    walk.parent.insert(target, node);
+                    next.push(target);
+                    if own.is_some() {
+                        continue;
+                    }
+                    for &changer in changers.get(&target).into_iter().flatten() {
+                        if changer == walk.dependent || !walk.reached.insert(changer) {
                             continue;
                         }
-                        if visited.len() > MAX_VISITED {
-                            cut = true;
-                            break;
+                        let mut via = vec![target];
+                        while let Some(up) = walk.parent.get(via.last().expect("not empty")) {
+                            via.push(*up);
                         }
-                        parent.insert(target.clone(), node.clone());
-                        for changer in changers.get(&target).into_iter().flatten() {
-                            if changer == dependent || !reached.insert(changer.clone()) {
-                                continue;
-                            }
-                            let mut via = vec![target.clone()];
-                            while let Some(up) = parent.get(via.last().expect("not empty")) {
-                                via.push(up.clone());
-                            }
-                            via.reverse();
-                            found.push(Dependency {
-                                dependent: dependent.clone(),
-                                file: seed.clone(),
-                                changed_by: changer.clone(),
-                                depends_on: target.clone(),
-                                via,
-                            });
-                        }
-                        next.push(target);
+                        via.reverse();
+                        found.push(Dependency {
+                            dependent: sessions[walk.dependent].clone(),
+                            file: paths.path(walk.seed).to_vec(),
+                            changed_by: sessions[changer].clone(),
+                            depends_on: paths.path(target).to_vec(),
+                            via: via.into_iter().map(|id| paths.path(id).to_vec()).collect(),
+                        });
                     }
                 }
-                frontier = next;
+                if walk.done {
+                    break;
+                }
+            }
+            if walk.done {
+                walk.frontier.clear();
+            } else {
+                walk.frontier = next;
+                walk.done = walk.frontier.is_empty();
             }
         }
     }
@@ -824,6 +883,43 @@ mod tests {
         let ids: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
         let (found, _) = dependencies(&store, &ids, 3).unwrap();
         assert!(found.iter().all(|d| d.dependent != "d"), "{found:?}");
+    }
+
+    #[test]
+    fn a_cut_loses_only_the_deepest_level() {
+        // Level 1 looks at two edges (b.ts → a.ts, c.ts → b.ts), level 2 at one
+        // (C's walk through the base's b.ts → a.ts).
+        let (_temp, _project, store) = chain();
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let shallow: BTreeSet<_> = dependencies(&store, &ids, 1)
+            .unwrap()
+            .0
+            .iter()
+            .map(key)
+            .collect();
+        let (found, cut) = dependencies_within(&store, &ids, 3, 2).unwrap();
+        assert!(cut);
+        assert_eq!(found.iter().map(key).collect::<BTreeSet<_>>(), shallow);
+        let (found, cut) = dependencies_within(&store, &ids, 3, 3).unwrap();
+        assert!(!cut && found.len() == shallow.len() + 1, "{found:?}");
+    }
+
+    #[test]
+    fn a_file_the_dependent_changed_too_is_a_shared_path_not_a_dependency() {
+        // B changes a.ts too: its b.ts imports its own a.ts, not A's; C's chain
+        // still goes through B's b.ts.
+        use OverlayStatus::*;
+        let (_temp, _project, mut store) = chain();
+        session(&mut store, "b", true, &[("a.ts", Modified)]);
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let (found, _) = dependencies(&store, &ids, 2).unwrap();
+        assert!(found.iter().all(|d| d.dependent != "b"), "{found:?}");
+        assert!(
+            found
+                .iter()
+                .any(|d| d.dependent == "c" && d.changed_by == "a"),
+            "{found:?}"
+        );
     }
 
     fn key(d: &Dependency) -> (String, Vec<u8>, String, Vec<u8>) {
