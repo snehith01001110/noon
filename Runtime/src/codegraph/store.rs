@@ -291,8 +291,9 @@ pub struct Store {
     pub(super) conn: Connection,
 }
 
-/// LM5a: an overlay row as stored: status, digest, base digest.
-pub type Existing = (OverlayStatus, Option<String>, Option<String>);
+/// LM5a: an overlay row as stored: status, digest, base digest, and (LM5b)
+/// whether it is stale.
+pub type Existing = (OverlayStatus, Option<String>, Option<String>, bool);
 /// Stored files' stamps and owners by path.
 pub type Stamps = HashMap<Vec<u8>, (String, Option<String>)>;
 /// A stored file's path, status, digest and size (LM3b).
@@ -778,6 +779,23 @@ impl Store {
             session: row.session.clone(),
             changed: false,
         })
+    }
+
+    /// LM5b: how many of a session's rows are stale.
+    pub fn stale_rows(&self, session: &str) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM overlays WHERE session = ?1 AND stale = 1",
+            [session],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// LM5b: every overlay row is stale once the base it was compared with has
+    /// changed, until a delta checks it again.
+    pub fn mark_overlays_stale(&mut self) -> Result<usize> {
+        Ok(self
+            .conn
+            .execute("UPDATE overlays SET stale = 1 WHERE stale = 0", [])?)
     }
 
     /// Removes a session and its overlay.
@@ -1368,24 +1386,146 @@ impl OverlayBatch<'_> {
             .optional()?)
     }
 
-    /// LM5a: the session's row of `path` (status, digest, base digest), if any.
+    /// LM5a: the session's row of `path` (status, digest, base digest, stale),
+    /// if any.
     pub fn existing(&self, path: &[u8]) -> Result<Option<Existing>> {
-        let row: Option<(String, Option<String>, Option<String>)> = self
+        let row: Option<(String, Option<String>, Option<String>, bool)> = self
             .tx
             .prepare_cached(
-                "SELECT status, digest, base_digest FROM overlays WHERE session = ?1 AND path = ?2",
+                "SELECT status, digest, base_digest, stale FROM overlays
+                 WHERE session = ?1 AND path = ?2",
             )?
             .query_row(params![self.session, path], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .optional()?;
-        row.map(|(status, digest, base)| Ok((OverlayStatus::parse(&status)?, digest, base)))
-            .transpose()
+        row.map(|(status, digest, base, stale)| {
+            Ok((OverlayStatus::parse(&status)?, digest, base, stale))
+        })
+        .transpose()
     }
 
     /// Whether anything was written or removed.
     pub fn changed(&self) -> bool {
         self.changed
+    }
+
+    /// LM5b: the session's view as stored files (path, status, digest, size),
+    /// in path order: the base without the session's overlaid paths, plus its
+    /// added and modified files, as this batch has written them so far.
+    pub fn view_rows(&self) -> Result<Vec<StoredFile>> {
+        let mut statement = self.tx.prepare_cached(
+            "SELECT path, status, digest, size FROM files f
+                 WHERE NOT EXISTS (SELECT 1 FROM overlays o WHERE o.session = ?1 AND o.path = f.path)
+             UNION ALL
+             SELECT path, NULL, digest, size FROM overlays WHERE session = ?1 AND status != 'deleted'
+             ORDER BY 1",
+        )?;
+        let rows = statement.query_map([&self.session], |r| {
+            Ok((
+                r.get::<_, Vec<u8>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<i64>>(3)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (path, status, digest, size) = row?;
+            let status = match status {
+                Some(status) => FileStatus::parse(&status)?,
+                // An overlaid link or special file, as the base stores one.
+                None if digest == "link" || digest == "other" => FileStatus::Skipped,
+                None => FileStatus::Extracted,
+            };
+            Ok((path, status, digest, size.unwrap_or(0)))
+        })
+        .collect()
+    }
+
+    /// LM5b: the session's added and modified files (path, digest), in path
+    /// order.
+    pub fn changed_files(&self) -> Result<Vec<(Vec<u8>, String)>> {
+        let mut statement = self.tx.prepare_cached(
+            "SELECT path, digest FROM overlays
+             WHERE session = ?1 AND status != 'deleted' ORDER BY path",
+        )?;
+        let rows = statement.query_map([&self.session], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// LM5b: a base file's cached parse result for one analyzer, when it was
+    /// parsed from `digest`'s bytes.
+    pub fn cached_parse(
+        &self,
+        path: &[u8],
+        analyzer: &str,
+        digest: &str,
+    ) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .tx
+            .prepare_cached(
+                "SELECT data FROM parsed WHERE path = ?1 AND analyzer = ?2 AND digest = ?3",
+            )?
+            .query_row(params![path, analyzer, digest], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// LM5b: an overlaid file's stored edges, in the store's order.
+    pub fn edges_of(&self, path: &[u8]) -> Result<Vec<Edge>> {
+        let mut statement = self.tx.prepare_cached(
+            "SELECT target, specifier, kind, count, confidence, resolver, reason, line
+             FROM overlay_edges WHERE session = ?1 AND source = ?2
+             ORDER BY kind, target IS NOT NULL, target, specifier",
+        )?;
+        let rows = statement.query_map(params![self.session, path], |r| {
+            Ok((
+                r.get::<_, Option<Vec<u8>>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, u32>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<String>>(6)?,
+                r.get::<_, Option<u32>>(7)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (target, specifier, kind, count, confidence, resolver, reason, line) = row?;
+            Ok(Edge {
+                target: match (target, specifier) {
+                    (Some(path), _) => Target::Path(path),
+                    (None, specifier) => Target::Unresolved(specifier.unwrap_or_default()),
+                },
+                kind: EdgeKind::parse(&kind)?,
+                count,
+                confidence: Confidence::parse(&confidence)?,
+                resolver,
+                reason,
+                line,
+            })
+        })
+        .collect()
+    }
+
+    /// LM5b: replaces an overlaid file's edges, when they differ.
+    pub fn set_edges(&mut self, path: &[u8], edges: &[Edge]) -> Result<bool> {
+        if self.edges_of(path)? == edges {
+            return Ok(false);
+        }
+        let tx = self.tx.savepoint()?;
+        tx.prepare_cached("DELETE FROM overlay_edges WHERE session = ?1 AND source = ?2")?
+            .execute(params![self.session, path])?;
+        insert_edges(
+            &tx,
+            "INSERT INTO overlay_edges(session, source, target, specifier, kind, count, confidence,
+                                       resolver, reason, line)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            &[&self.session, &path],
+            edges,
+        )?;
+        tx.commit()?;
+        self.changed = true;
+        Ok(true)
     }
 
     /// Removes a file from the session's overlay (the worktree matches the

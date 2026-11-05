@@ -388,6 +388,8 @@ pub fn live(project_dir: &Path, known: &std::collections::BTreeSet<String>) -> R
             "revision": session.revision,
             "overlay_digest": session.overlay_digest,
             "tracking_limited": session.row.tracking_limited,
+            // LM5b: rows compared with a base that has changed since.
+            "stale": store.stale_rows(&session.row.session)?,
             "listed_at": session.row.listed_at,
             "files": files.into_iter().map(|(path, status)| json!([String::from_utf8_lossy(&path), status.as_str()])).collect::<Vec<_>>(),
             "truncated": truncated,

@@ -247,6 +247,17 @@ impl Indexer {
                     let reason: String = reason.chars().take(MAX_REASON).collect();
                     diag!("codegraph: {project}: task {session}: {count} changed paths couldn't be read: {reason}");
                 }
+                // LM5b: what limited the changed files' edges.
+                for note in line["edge_notes"].as_array().into_iter().flatten() {
+                    let code = note["code"].as_str().unwrap_or_default();
+                    let message: String = note["message"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .chars()
+                        .take(MAX_REASON)
+                        .collect();
+                    diag!("codegraph: {project}: task {session}'s edges: {code}: {message}");
+                }
                 if let Some(reason) = line["failed"].as_str() {
                     // Answered: its task isn't listed again in a loop.
                     let reason: String = reason.chars().take(MAX_REASON).collect();

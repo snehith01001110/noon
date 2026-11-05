@@ -297,6 +297,8 @@ pub fn build(
     // Byte order (the listing's already), so neighbouring paths share their
     // open folders (`Parents`).
     listed.paths.sort_unstable();
+    // LM5b: whether this build changes the base, for the overlays compared with it.
+    let started_revision = store.revision()?;
     // An interrupted build of the same map and listing goes on from its last
     // committed batch.
     let resume = store.begin_base(
@@ -412,6 +414,12 @@ pub fn build(
         Status::Complete
     };
     let meta = store.finish_base(status, &notes)?;
+    // LM5b: a base that changed (or a resumed build, whose first part changed it
+    // earlier) leaves every overlay row stale until a delta checks it again: the
+    // relist each task gets after a new base (LM4).
+    if resume > 0 || store.revision()? != started_revision {
+        store.mark_overlays_stale()?;
+    }
     Ok(Some(Done {
         files: meta.files,
         edges: meta.edges,

@@ -109,6 +109,54 @@ class CodegraphOverlayTests(unittest.TestCase):
         self.assertEqual(self.files(a), [('src/app.js', 'modified'), ('src/new.js', 'added')])
         self.assertEqual(self.files(b), [('src/b.js', 'deleted')])
 
+    def oedges(self, session):
+        """A task's overlay edges in the canonical dump: (source, target)."""
+        dump = subprocess.check_output([str(runtime.BINARY), 'codegraph', 'export', '--canonical',
+                                        str(self.directory/'architecture-v1'/self.project/'codegraph.sqlite3')]).decode()
+        prefix = f"oedge {session['id']} "
+        return sorted((line.split()[2], line.split()[4]) for line in dump.splitlines() if line.startswith(prefix))
+
+    def stale(self, session):
+        return self.live().get(session['id'], {}).get('stale')
+
+    def test_changed_files_carry_their_edges_and_a_new_base_checks_them_again(self):
+        """LM5b: a task's changed files get the import edges of its view (the
+        base without what it deleted, plus what it added); a new base leaves
+        its rows stale until the relist that follows checks them again."""
+        a, b = self.start_shell(), self.start_shell()
+        wa, wb = Path(a['workspace']), Path(b['workspace'])
+        (wa/'src/app.js').write_text("import { b } from './b.js';\nimport { n } from './new.js';\n"
+                                     "import x from './later.js';\n")
+        (wa/'src/new.js').write_text("import { c } from './c.js';\nexport const n = c;\n")
+        (wb/'src/b.js').unlink()
+        expected = [('/src/app.js', '/src/b.js'), ('/src/app.js', '/src/new.js'), ('/src/app.js', '?./later.js'),
+                    ('/src/new.js', '/src/c.js')]
+        self.until(lambda: self.oedges(a) == sorted(expected), "A's edges")
+        # A deleted file has none.
+        self.until(lambda: self.files(b) == [('src/b.js', 'deleted')], "B's overlay")
+        self.assertEqual(self.oedges(b), [])
+        self.assertEqual(self.stale(a), 0)
+        # The project's own checkout gains `later.js`: a new base, A's rows stale,
+        # then checked again, its import now resolving in A's view.
+        (self.repo/'src/later.js').write_text('export default 1;\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'later')
+        seen_stale = []
+        target = self.client.call('project.architecture.refresh', {'id': self.project})['generation']
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if (self.stale(a) or 0) > 0:
+                seen_stale.append(True)
+            job = self.client.call('project.architecture.read', {'id': self.project})['job']
+            if job['state'] == 'idle' and job['generation'] >= target and seen_stale \
+                    and self.stale(a) == 0 and ('/src/app.js', '/src/later.js') in self.oedges(a):
+                break
+            time.sleep(.05)
+        self.assertTrue(seen_stale, 'a new base left the rows stale')
+        self.assertEqual(self.stale(a), 0)
+        self.assertIn(('/src/app.js', '/src/later.js'), self.oedges(a))
+        self.assertNotIn(('/src/app.js', '?./later.js'), self.oedges(a))
+
 
 if __name__ == '__main__':
     unittest.main()

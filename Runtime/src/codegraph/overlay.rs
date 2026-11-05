@@ -20,7 +20,8 @@
 //! worktree or its repository: reads are `O_RDONLY`, and Git only reads.
 
 use super::base;
-use super::store::{OverlayRow, OverlayStatus, SessionRow, Store};
+use super::live;
+use super::store::{Note, OverlayRow, OverlayStatus, SessionRow, Status, Store};
 use crate::architecture::inventory::Parents;
 use anyhow::{Context, Result};
 use std::collections::{BTreeSet, HashMap};
@@ -63,6 +64,9 @@ pub struct Applied {
     /// reason (LM5a review). The overlay is then `tracking_limited`.
     pub unread: usize,
     pub unread_reason: Option<String>,
+    /// LM5b: what limited the changed files' edges (a budget, an analyzer that
+    /// panicked), if anything.
+    pub edge_notes: Vec<Note>,
 }
 
 /// Whether `path` is in a nested repository (a submodule or an untracked
@@ -263,10 +267,15 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             listing_failed: None,
             unread: 0,
             unread_reason: None,
+            edge_notes: Vec::new(),
         });
     }
     let flipped = previous.as_ref().is_some_and(|s| s.row.live != delta.live);
-    let base_head = store.meta()?.map(|m| m.base.head).unwrap_or_default();
+    let meta = store.meta()?;
+    // LM5b: rows checked while a base is being built are stale until checked
+    // against the finished one.
+    let building = meta.as_ref().is_some_and(|m| m.status == Status::Building);
+    let base_head = meta.map(|m| m.base.head).unwrap_or_default();
     let mut paths: BTreeSet<Vec<u8>> = delta.paths.iter().filter(|p| valid(p)).cloned().collect();
     let mut row = SessionRow {
         session: delta.session.clone(),
@@ -368,7 +377,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
                 language: file.language,
                 observed_at: delta.observed_at,
                 extracted_at: Some(now),
-                stale: false,
+                stale: building,
             }),
             (None, Some(base)) => Some(OverlayRow {
                 path: path.clone(),
@@ -379,23 +388,42 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
                 language: None,
                 observed_at: delta.observed_at,
                 extracted_at: Some(now),
-                stale: false,
+                stale: building,
             }),
         };
         match wanted {
             None => batch.remove(&path)?,
             Some(row) => {
-                // Unchanged since the last delta: nothing is written.
+                // Unchanged since the last delta: nothing is written. A stale row
+                // checked again against a finished base is written (LM5b).
                 let same = batch
                     .existing(&path)?
-                    .is_some_and(|(status, digest, base)| {
-                        status == row.status && digest == row.digest && base == row.base_digest
+                    .is_some_and(|(status, digest, base, stale)| {
+                        status == row.status
+                            && digest == row.digest
+                            && base == row.base_digest
+                            && stale == row.stale
                     });
                 if !same {
                     batch.put(&row, &[])?;
                 }
             }
         }
+    }
+    // LM5b: the edges of the session's changed files, in its view as now
+    // written, whenever the view changed or the worktree was listed again.
+    let mut edge_notes = Vec::new();
+    if batch.changed() || delta.relist {
+        let sources: Vec<(Vec<u8>, String)> = batch
+            .changed_files()?
+            .into_iter()
+            .filter(|(path, _)| live::resolves(path))
+            .collect();
+        let resolved = live::resolve(&batch, &mut parents, &sources)?;
+        for (path, edges) in &resolved.edges {
+            batch.set_edges(path, edges)?;
+        }
+        edge_notes = resolved.notes;
     }
     // Its rows, or whether it runs: either is news for `project.map.live`.
     let changed = batch.changed() || flipped;
@@ -409,6 +437,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         listing_failed,
         unread,
         unread_reason,
+        edge_notes,
     })
 }
 
@@ -795,5 +824,349 @@ mod tests {
         let missing = delta(&temp.path().join("gone"), &["a.js"], true);
         assert!(apply(&mut store, &missing, 1).is_err());
         assert!(store.session("s").unwrap().is_none());
+    }
+
+    // LM5b: the edges of changed files.
+
+    use crate::codegraph::base::Step;
+    use crate::codegraph::extract;
+    use crate::codegraph::store::{Edge, Target};
+
+    /// The base's edges and parse cache, extracted as a build does.
+    fn extract_base(store: &mut Store, repo: &Path) {
+        let root = File::open(repo).unwrap();
+        let mut parents = Parents::new(&root);
+        let rows = store.file_rows().unwrap();
+        let extraction = extract::extract(store, &mut parents, &rows, &mut |_: &mut Store| {
+            Step::Continue
+        })
+        .unwrap()
+        .unwrap();
+        let mut batch = store.base_batch().unwrap();
+        for (path, edges) in &extraction.edges {
+            batch.set_edges(path, edges).unwrap();
+        }
+        batch.commit().unwrap();
+    }
+
+    /// A base with edges and a parse cache, as a build leaves it.
+    fn extracted(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf, Store) {
+        let (temp, repo, mut store) = based(files);
+        extract_base(&mut store, &repo);
+        (temp, repo, store)
+    }
+
+    fn edges(store: &mut Store, path: &str) -> Vec<Edge> {
+        store
+            .overlay_batch("s")
+            .unwrap()
+            .edges_of(path.as_bytes())
+            .unwrap()
+    }
+
+    /// What an edge reaches: a path, or `?` and what didn't resolve.
+    fn targets(edges: &[Edge]) -> Vec<String> {
+        edges
+            .iter()
+            .map(|e| match &e.target {
+                Target::Path(path) => String::from_utf8_lossy(path).into_owned(),
+                Target::Unresolved(specifier) => format!("?{specifier}"),
+            })
+            .collect()
+    }
+
+    const PROJECT: &[(&str, &str)] = &[
+        ("web/package.json", "{\"name\": \"web\"}\n"),
+        (
+            "web/tsconfig.json",
+            "{\"compilerOptions\": {\"moduleResolution\": \"bundler\"}}\n",
+        ),
+        ("web/src/a.ts", "import { b } from './b';\n"),
+        ("web/src/b.ts", "export const b = 1;\n"),
+        ("web/src/c.ts", "export const c = 1;\n"),
+        ("py/pyproject.toml", "[project]\nname = \"py\"\n"),
+        ("py/pkg/__init__.py", ""),
+        ("py/pkg/one.py", "from . import two\n"),
+        ("py/pkg/two.py", "X = 1\n"),
+    ];
+
+    #[test]
+    fn changed_files_have_the_edges_a_base_of_the_worktree_would_give_them() {
+        let (_temp, repo, mut store) = extracted(PROJECT);
+        fs::write(
+            repo.join("web/src/a.ts"),
+            "import { b } from './b';\nimport { n } from './new';\nimport x from './missing';\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.join("web/src/new.ts"),
+            "import { c } from './c';\nexport const n = c;\n",
+        )
+        .unwrap();
+        fs::remove_file(repo.join("web/src/b.ts")).unwrap();
+        fs::write(
+            repo.join("py/pkg/one.py"),
+            "from . import two\nfrom .three import y\n",
+        )
+        .unwrap();
+        fs::write(repo.join("py/pkg/three.py"), "y = 1\n").unwrap();
+        let before: Vec<_> = store.file_rows().unwrap();
+        let applied = apply(&mut store, &delta(&repo, &[], true), 1).unwrap();
+        assert!(applied.edge_notes.is_empty(), "{:?}", applied.edge_notes);
+        assert_eq!(
+            overlay(&store),
+            [
+                ("py/pkg/one.py".into(), "modified"),
+                ("py/pkg/three.py".into(), "added"),
+                ("web/src/a.ts".into(), "modified"),
+                ("web/src/b.ts".into(), "deleted"),
+                ("web/src/new.ts".into(), "added"),
+            ]
+        );
+        // What the view says: the deleted `./b` no longer resolves.
+        assert_eq!(
+            targets(&edges(&mut store, "web/src/a.ts")),
+            ["?./b", "?./missing", "web/src/new.ts"]
+        );
+        assert_eq!(
+            targets(&edges(&mut store, "web/src/new.ts")),
+            ["web/src/c.ts"]
+        );
+        assert!(
+            targets(&edges(&mut store, "py/pkg/one.py")).contains(&"py/pkg/three.py".to_owned())
+        );
+        // The oracle: a base built from the worktree as it is now.
+        let mut now: Vec<(String, String)> = Vec::new();
+        for (path, _) in PROJECT
+            .iter()
+            .chain(&[("web/src/new.ts", ""), ("py/pkg/three.py", "")])
+        {
+            if let Ok(content) = fs::read_to_string(repo.join(path)) {
+                now.push((path.to_string(), content));
+            }
+        }
+        let now: Vec<(&str, &str)> = now.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+        let (_oracle_temp, _oracle_repo, oracle) = extracted(&now);
+        for path in [
+            "web/src/a.ts",
+            "web/src/new.ts",
+            "py/pkg/one.py",
+            "py/pkg/three.py",
+        ] {
+            let expected: Vec<Edge> = oracle_edges(&oracle, path);
+            assert_eq!(edges(&mut store, path), expected, "{path}");
+        }
+        // The base's own edges and parse cache are untouched.
+        assert_eq!(store.file_rows().unwrap(), before);
+    }
+
+    /// A base file's stored edges.
+    fn oracle_edges(store: &Store, path: &str) -> Vec<Edge> {
+        let mut stored: Vec<Edge> = Vec::new();
+        let mut statement = store
+            .conn
+            .prepare(
+                "SELECT target, specifier, kind, count, confidence, resolver, reason, line
+                 FROM file_edges WHERE source = (SELECT id FROM files WHERE path = ?1)
+                 ORDER BY kind, target IS NOT NULL, target, specifier",
+            )
+            .unwrap();
+        let rows = statement
+            .query_map([path.as_bytes()], |r| {
+                Ok(Edge {
+                    target: match (
+                        r.get::<_, Option<Vec<u8>>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                    ) {
+                        (Some(path), _) => Target::Path(path),
+                        (None, specifier) => Target::Unresolved(specifier.unwrap_or_default()),
+                    },
+                    kind: crate::codegraph::store::EdgeKind::parse(&r.get::<_, String>(2)?)
+                        .unwrap(),
+                    count: r.get(3)?,
+                    confidence: crate::codegraph::store::Confidence::parse(&r.get::<_, String>(4)?)
+                        .unwrap(),
+                    resolver: r.get(5)?,
+                    reason: r.get(6)?,
+                    line: r.get(7)?,
+                })
+            })
+            .unwrap();
+        for row in rows {
+            stored.push(row.unwrap());
+        }
+        stored
+    }
+
+    #[test]
+    fn a_file_the_task_adds_resolves_its_other_changed_files_again() {
+        let (_temp, repo, mut store) = extracted(&[
+            ("package.json", "{}\n"),
+            ("a.ts", "import { b } from './b.js';\n"),
+        ]);
+        fs::write(
+            repo.join("a.ts"),
+            "// changed\nimport { b } from './b.js';\n",
+        )
+        .unwrap();
+        apply(&mut store, &delta(&repo, &["a.ts"], false), 1).unwrap();
+        assert_eq!(targets(&edges(&mut store, "a.ts")), ["?./b.js"]);
+        let revision = store.session("s").unwrap().unwrap().revision;
+        // `a.ts` isn't named again; adding `b.ts` resolves it.
+        fs::write(repo.join("b.ts"), "export const b = 1;\n").unwrap();
+        let applied = apply(&mut store, &delta(&repo, &["b.ts"], false), 2).unwrap();
+        assert!(applied.changed && applied.revision == revision + 1);
+        assert_eq!(targets(&edges(&mut store, "a.ts")), ["b.ts"]);
+        // Nothing changed: nothing is written.
+        let again = apply(&mut store, &delta(&repo, &["b.ts"], false), 3).unwrap();
+        assert!(!again.changed && again.revision == applied.revision);
+    }
+
+    #[test]
+    fn rows_are_stale_from_a_changed_or_building_base_until_checked_again() {
+        let (_temp, repo, mut store) = extracted(PROJECT);
+        fs::write(repo.join("web/src/a.ts"), "import { c } from './c';\n").unwrap();
+        apply(&mut store, &delta(&repo, &["web/src/a.ts"], false), 1).unwrap();
+        assert_eq!(store.stale_rows("s").unwrap(), 0);
+        // A base that changed leaves every row stale; a relist checks them.
+        assert_eq!(store.mark_overlays_stale().unwrap(), 1);
+        assert_eq!(store.stale_rows("s").unwrap(), 1);
+        let applied = apply(&mut store, &delta(&repo, &[], true), 2).unwrap();
+        assert!(applied.changed);
+        assert_eq!(store.stale_rows("s").unwrap(), 0);
+        assert_eq!(
+            targets(&edges(&mut store, "web/src/a.ts")),
+            ["web/src/c.ts"]
+        );
+        // Checked while a base is being built: stale until the next check.
+        let meta = store.meta().unwrap().unwrap();
+        store.begin_base(&meta.base, "sha256:another").unwrap();
+        // (Not the base's content, which would be a revert.)
+        fs::write(
+            repo.join("web/src/a.ts"),
+            "import { b } from './b';\n// building\n",
+        )
+        .unwrap();
+        apply(&mut store, &delta(&repo, &["web/src/a.ts"], false), 3).unwrap();
+        assert_eq!(store.stale_rows("s").unwrap(), 1);
+        store.finish_base(Status::Complete, &[]).unwrap();
+        apply(&mut store, &delta(&repo, &[], true), 4).unwrap();
+        assert_eq!(store.stale_rows("s").unwrap(), 0);
+    }
+
+    #[test]
+    fn a_panicking_analyzer_costs_only_its_language_s_edges() {
+        let (_temp, repo, mut store) = extracted(PROJECT);
+        fs::write(repo.join("web/src/a.ts"), "import { c } from './c';\n").unwrap();
+        fs::write(repo.join("py/pkg/one.py"), "from . import two\n# changed\n").unwrap();
+        extract::PANICKING.with(|p| p.set(Some(extract::Language::Python)));
+        let applied = apply(&mut store, &delta(&repo, &[], true), 1);
+        extract::PANICKING.with(|p| p.set(None));
+        let applied = applied.unwrap();
+        assert_eq!(
+            applied
+                .edge_notes
+                .iter()
+                .map(|n| n.code.as_str())
+                .collect::<Vec<_>>(),
+            ["analysis_panicked"]
+        );
+        assert_eq!(
+            targets(&edges(&mut store, "web/src/a.ts")),
+            ["web/src/c.ts"]
+        );
+        assert!(edges(&mut store, "py/pkg/one.py").is_empty());
+        // The next delta, without the panic, gives Python its edges (`from .
+        // import two` is the package's `__init__.py`, as a base resolves it).
+        apply(&mut store, &delta(&repo, &[], true), 2).unwrap();
+        assert_eq!(
+            targets(&edges(&mut store, "py/pkg/one.py")),
+            ["py/pkg/__init__.py"]
+        );
+    }
+
+    /// LM5b: what one delta's edges cost in a 250,000-file view (run with
+    /// `--ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn live_edges_cost_at_250k_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(repo.join("package.json"), "{}\n").unwrap();
+        fs::write(repo.join("src/a.ts"), "import { b } from './b.js';\n").unwrap();
+        let project = temp.path().join("project");
+        fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        store
+            .begin_base(
+                &BaseMeta {
+                    extractor: "test".into(),
+                    generation: 1,
+                    head: String::new(),
+                    index_sha256: String::new(),
+                    publication_id: "sha256:p".into(),
+                },
+                "sha256:listing",
+            )
+            .unwrap();
+        let mut paths: Vec<String> = (0..250_000)
+            .map(|n| format!("src/pkg{:04}/mod{n:06}.ts", n / 100))
+            .collect();
+        paths.push("package.json".into());
+        paths.push("src/a.ts".into());
+        paths.sort();
+        let mut batch = store.base_batch().unwrap();
+        for path in &paths {
+            batch
+                .put_file(
+                    &FileRow {
+                        path: path.as_bytes().to_vec(),
+                        owner: None,
+                        language: None,
+                        size: 30,
+                        lines: None,
+                        digest: digest(path.as_bytes()),
+                        flags: 0,
+                        status: FileStatus::Extracted,
+                        stamp: None,
+                    },
+                    &[],
+                )
+                .unwrap();
+        }
+        batch.commit().unwrap();
+        store.finish_base(Status::Complete, &[]).unwrap();
+        let started = Instant::now();
+        let applied = apply(&mut store, &delta(&repo, &["src/a.ts"], false), 1).unwrap();
+        let first = started.elapsed();
+        assert!(applied.changed);
+        fs::write(
+            repo.join("src/a.ts"),
+            "import { b } from './b.js';\n// again\n",
+        )
+        .unwrap();
+        let started = Instant::now();
+        apply(&mut store, &delta(&repo, &["src/a.ts"], false), 2).unwrap();
+        let second = started.elapsed();
+        println!("one changed file in a 250,002-file view: {first:?} then {second:?}");
+    }
+
+    #[test]
+    fn a_revert_removes_the_row_and_its_edges() {
+        let (_temp, repo, mut store) = extracted(PROJECT);
+        let original = fs::read(repo.join("web/src/a.ts")).unwrap();
+        fs::write(repo.join("web/src/a.ts"), "import { c } from './c';\n").unwrap();
+        apply(&mut store, &delta(&repo, &["web/src/a.ts"], false), 1).unwrap();
+        assert_eq!(edges(&mut store, "web/src/a.ts").len(), 1);
+        fs::write(repo.join("web/src/a.ts"), original).unwrap();
+        apply(&mut store, &delta(&repo, &["web/src/a.ts"], false), 2).unwrap();
+        assert!(overlay(&store).is_empty());
+        assert!(edges(&mut store, "web/src/a.ts").is_empty());
+        let count: i64 = store
+            .conn
+            .query_row("SELECT count(*) FROM overlay_edges", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
     }
 }

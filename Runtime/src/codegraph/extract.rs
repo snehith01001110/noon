@@ -49,15 +49,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The analyzers' per-file parsing limit.
-const MAX_SOURCE: i64 = 1024 * 1024;
+pub(super) const MAX_SOURCE: i64 = 1024 * 1024;
 /// A parse batch: this many files or bytes, whichever comes first.
 const PARSE_BATCH: usize = 256;
 const PARSE_BYTES: usize = 16 * 1024 * 1024;
 /// Generous: the analyzers' time budgets only matter under extreme load.
-const DEADLINE: Duration = Duration::from_secs(120);
-const FILE_TIME: Duration = Duration::from_secs(5);
+pub(super) const DEADLINE: Duration = Duration::from_secs(120);
+pub(super) const FILE_TIME: Duration = Duration::from_secs(5);
 /// The identity namespace of the analyzers' file ids.
-const PROJECT: &str = "codegraph";
+pub(super) const PROJECT: &str = "codegraph";
 
 /// One build's extraction.
 pub struct Extraction {
@@ -69,7 +69,7 @@ pub struct Extraction {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-enum Language {
+pub(super) enum Language {
     Web,
     Python,
     Go,
@@ -97,7 +97,7 @@ impl Language {
     }
 
     /// The parse cache key of this build of the runtime.
-    fn key(self) -> String {
+    pub(super) fn key(self) -> String {
         let name = match self {
             Language::Web => "js",
             Language::Python => "python",
@@ -116,7 +116,7 @@ pub fn cache_keys() -> Vec<String> {
 
 /// LM3c: the analyzers that take one file at a time and resolve at the end, as
 /// the code graph drives them (all but the web one, which keeps its own path).
-trait Resolving: Sized {
+pub(super) trait Resolving: Sized {
     const LANGUAGE: Language;
     type Parsed: serde::Serialize + serde::de::DeserializeOwned;
     fn start(deadline: Instant) -> Self;
@@ -252,11 +252,11 @@ impl Resolving for crate::swift_index::Analyzer {
 #[cfg(test)]
 thread_local! {
     /// A test makes this language's analyzer panic.
-    static PANICKING: std::cell::Cell<Option<Language>> = const { std::cell::Cell::new(None) };
+    pub(super) static PANICKING: std::cell::Cell<Option<Language>> = const { std::cell::Cell::new(None) };
 }
 
 /// A test's panic for `language`, where an analyzer would panic.
-fn test_panic(language: Language) {
+pub(super) fn test_panic(language: Language) {
     #[cfg(test)]
     if PANICKING.with(|p| p.get()) == Some(language) {
         panic!("a test's panic in {language:?}");
@@ -265,7 +265,7 @@ fn test_panic(language: Language) {
 }
 
 /// LM3c review: a panic in one language's analyzer costs only its edges.
-fn panic_note(language: Language) -> Note {
+pub(super) fn panic_note(language: Language) -> Note {
     Note {
         code: "analysis_panicked".into(),
         message: format!("The {language:?} analysis stopped unexpectedly; its edges are missing."),
@@ -325,12 +325,17 @@ fn resolve_with<A: Resolving>(
         }
     }
     let (analysis, unresolved) = analyzer.resolve(files, membership);
-    collect.add_analysis(&analysis, &unresolved, by_id, A::counts);
+    collect.add_analysis(
+        &analysis,
+        &unresolved,
+        &|id| by_id.get(id).cloned(),
+        A::counts,
+    );
     notes.extend(budget_notes(&analysis));
 }
 
 /// A listed regular file's bytes, read without following links, up to `limit`.
-fn read(parents: &mut Parents<'_>, path: &[u8], limit: i64) -> Option<Vec<u8>> {
+pub(super) fn read(parents: &mut Parents<'_>, path: &[u8], limit: i64) -> Option<Vec<u8>> {
     let (dir, name) = parents.of(path).ok()?;
     let fd = unsafe {
         libc::openat(
@@ -351,12 +356,12 @@ fn read(parents: &mut Parents<'_>, path: &[u8], limit: i64) -> Option<Vec<u8>> {
     (bytes.len() as i64 <= limit).then_some(bytes)
 }
 
-fn digest_of(bytes: &[u8]) -> String {
+pub(super) fn digest_of(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
 /// The analyzers' kind of a stored file.
-fn kind(status: FileStatus, digest: &str) -> &'static str {
+pub(super) fn kind(status: FileStatus, digest: &str) -> &'static str {
     match (status, digest) {
         (FileStatus::Skipped, "link") => "symlink",
         (FileStatus::Skipped, _) => "other",
@@ -366,7 +371,7 @@ fn kind(status: FileStatus, digest: &str) -> &'static str {
 
 /// The store's order of a file's edges (kind, target with unresolved first,
 /// specifier), so extracted and stored edges compare equal.
-fn sort(edges: &mut [Edge]) {
+pub(super) fn sort(edges: &mut [Edge]) {
     edges.sort_by(|a, b| {
         let key = |e: &Edge| {
             let (target, specifier) = match &e.target {
@@ -381,8 +386,8 @@ fn sort(edges: &mut [Edge]) {
 
 /// Collects edges per source: one per (target), counted, at its first line.
 #[derive(Default)]
-struct Collect {
-    by_source: BTreeMap<Vec<u8>, BTreeMap<Target, Edge>>,
+pub(super) struct Collect {
+    pub(super) by_source: BTreeMap<Vec<u8>, BTreeMap<Target, Edge>>,
 }
 
 impl Collect {
@@ -418,24 +423,25 @@ impl Collect {
         }
     }
 
-    fn add_analysis(
+    /// Adds an analysis's edges: `path_of` finds a file id's path (None for a
+    /// file to leave out), `code` the edge kinds that count.
+    pub(super) fn add_analysis(
         &mut self,
         analysis: &crate::js_index::Analysis,
         unresolved: &[crate::js_index::Unresolved],
-        by_id: &HashMap<String, Vec<u8>>,
+        path_of: &dyn Fn(&str) -> Option<Vec<u8>>,
         code: impl Fn(&str) -> bool,
     ) {
         for edge in analysis.edges.iter().filter(|e| code(e.kind)) {
             for item in analysis.evidence.get(&edge.id).into_iter().flatten() {
-                let (Some(source), Some(target)) = (
-                    by_id.get(&item.source_file_id),
-                    by_id.get(&item.target_file_id),
-                ) else {
+                let (Some(source), Some(target)) =
+                    (path_of(&item.source_file_id), path_of(&item.target_file_id))
+                else {
                     continue;
                 };
                 self.add(
-                    source,
-                    Target::Path(target.clone()),
+                    &source,
+                    Target::Path(target),
                     &item.resolver_kind,
                     None,
                     item.source_location.line,
@@ -644,7 +650,12 @@ pub fn extract(
     }));
     match web_step {
         Ok((analysis, unresolved)) => {
-            collect.add_analysis(&analysis, &unresolved, &by_id, |kind| CODE.contains(&kind));
+            collect.add_analysis(
+                &analysis,
+                &unresolved,
+                &|id| by_id.get(id).cloned(),
+                |kind| CODE.contains(&kind),
+            );
             notes.extend(budget_notes(&analysis));
         }
         Err(_) => {
@@ -746,7 +757,7 @@ pub fn extract(
 /// configuration folders, say: its total exceeds what files record) counts
 /// too, as in the map's `note_import_limits`; past the analyzer's per-file
 /// record (4,096 paths), its totals count, whatever the files.
-fn budget_notes(analysis: &crate::js_index::Analysis) -> Vec<Note> {
+pub(super) fn budget_notes(analysis: &crate::js_index::Analysis) -> Vec<Note> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     let mut on_paths: BTreeMap<&str, usize> = BTreeMap::new();
     for (path, codes) in &analysis.observations.paths {

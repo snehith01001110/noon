@@ -330,7 +330,10 @@ impl Child {
                                   "tracking_limited": applied.tracking_limited,
                                   "listing_failed": applied.listing_failed,
                                   "unread": applied.unread,
-                                  "unread_reason": applied.unread_reason}),
+                                  "unread_reason": applied.unread_reason,
+                                  "edge_notes": applied.edge_notes.iter()
+                                      .map(|n| json!({"code": n.code, "message": n.message}))
+                                      .collect::<Vec<_>>()}),
                         )
                     }
                     Work::Drop(_, session) => {
