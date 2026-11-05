@@ -309,6 +309,16 @@ fn path(node: Node<'_>, source: &[u8]) -> Option<(Vec<String>, bool)> {
     walk(node, source, &mut parts, &mut absolute, 0)?;
     (parts.len() <= 64).then_some((parts, absolute))
 }
+/// LM5c review: a file's parse, cacheable or not (the code graph keeps
+/// context forms of both).
+pub(crate) fn parse_any(
+    raw: &[u8],
+    source: &[u8],
+    deadline: Instant,
+    file_time: Duration,
+) -> Option<Parsed> {
+    parse(raw, source, deadline, file_time).ok()
+}
 fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> Result<Parsed> {
     let mut p = Parsed {
         cacheable: true,

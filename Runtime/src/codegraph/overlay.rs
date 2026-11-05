@@ -427,7 +427,14 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             .into_iter()
             .filter(|(path, _)| live::resolves(path))
             .collect();
-        let resolved = live::resolve(&batch, &mut parents, &sources)?;
+        // The languages this delta's paths touch, or all on a relist (LM5c review).
+        let touched: Vec<Vec<u8>> = paths.iter().cloned().collect();
+        let scope = live::Scope {
+            touched: &touched,
+            relist: delta.relist,
+            building,
+        };
+        let resolved = live::resolve(&batch, &mut parents, &sources, scope)?;
         for (path, edges) in &resolved.edges {
             batch.set_edges(path, edges)?;
         }
@@ -1238,10 +1245,16 @@ mod tests {
                 .unwrap();
             let root = File::open(&repo).unwrap();
             let mut parents = Parents::new(&root);
+            let touched = [b"web/src/a.ts".to_vec()];
             live::resolve(
                 &batch,
                 &mut parents,
                 &[(b"web/src/a.ts".to_vec(), digest(d1.as_bytes()))],
+                live::Scope {
+                    touched: &touched,
+                    relist: false,
+                    building: false,
+                },
             )
             .unwrap();
         }
@@ -1424,6 +1437,115 @@ mod tests {
         let second = started.elapsed();
         assert_eq!(edges(&mut store, "p000/f00000.go").len(), 50);
         println!("10,000 Go files: a delta {first:?}, the next {second:?}");
+    }
+
+    /// A Go project of `count` files in packages of 50, each importing the next.
+    fn go_project(count: usize, tag: &str) -> Vec<(String, String)> {
+        let packages = count.div_ceil(50);
+        let mut files = vec![(
+            "go.mod".to_owned(),
+            "module example.com/big\n\ngo 1.22\n".to_owned(),
+        )];
+        for n in 0..count {
+            let package = n / 50;
+            let import = (package + 1) % packages;
+            files.push((
+                format!("p{package:03}/f{n:05}.go"),
+                format!("package p{package:03}\n\nimport \"example.com/big/p{import:03}\"\n\n// {tag}\nfunc F{n}() {{ p{import:03}.F{}() }}\n", import * 50),
+            ));
+        }
+        files
+    }
+
+    #[test]
+    fn context_files_the_base_cache_lacks_are_parsed_once_and_at_most_512_a_delta() {
+        // LM5c review: a base whose parse cache doesn't hold the Go files (an
+        // older runtime's, or files that can't be cached).
+        use std::os::unix::fs::PermissionsExt;
+        let files = go_project(600, "lm5c-review-misses");
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, c)| (p.as_str(), c.as_str()))
+            .collect();
+        let (_temp, repo, mut store) = extracted(&refs);
+        store.conn.execute("DELETE FROM parsed", []).unwrap();
+        fs::write(
+            repo.join("p000/f00000.go"),
+            format!("{}// changed\n", files[1].1),
+        )
+        .unwrap();
+        // The first delta parses 512 and waits.
+        let first = apply(&mut store, &delta(&repo, &["p000/f00000.go"], false), 1).unwrap();
+        assert_eq!(
+            first
+                .edge_notes
+                .iter()
+                .map(|n| n.code.as_str())
+                .collect::<Vec<_>>(),
+            ["overlay_edges_deferred"]
+        );
+        assert!(edges(&mut store, "p000/f00000.go").is_empty());
+        // The next parses the rest and resolves.
+        fs::write(
+            repo.join("p000/f00001.go"),
+            format!("{}// changed\n", files[2].1),
+        )
+        .unwrap();
+        let second = apply(&mut store, &delta(&repo, &["p000/f00001.go"], false), 2).unwrap();
+        assert!(second.edge_notes.is_empty(), "{:?}", second.edge_notes);
+        assert_eq!(edges(&mut store, "p000/f00000.go").len(), 50);
+        // Then nothing is parsed again: context files unreadable change nothing.
+        for (path, _) in &files[51..] {
+            fs::set_permissions(repo.join(path), fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        fs::write(
+            repo.join("p000/f00002.go"),
+            format!("{}// changed\n", files[3].1),
+        )
+        .unwrap();
+        let third = apply(&mut store, &delta(&repo, &["p000/f00002.go"], false), 3);
+        for (path, _) in &files[51..] {
+            fs::set_permissions(repo.join(path), fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        assert!(third.unwrap().edge_notes.is_empty());
+        assert_eq!(edges(&mut store, "p000/f00002.go").len(), 50);
+    }
+
+    #[test]
+    fn go_waits_while_a_base_is_built_and_a_delta_resolves_only_what_it_touches() {
+        let files = go_project(100, "lm5c-review-scope");
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, c)| (p.as_str(), c.as_str()))
+            .collect();
+        let (_temp, repo, mut store) = extracted(&refs);
+        fs::write(
+            repo.join("p000/f00000.go"),
+            format!("{}// changed\n", files[1].1),
+        )
+        .unwrap();
+        // While a base is built: the row, stale, without edges yet.
+        let meta = store.meta().unwrap().unwrap();
+        store.begin_base(&meta.base, "sha256:another").unwrap();
+        apply(&mut store, &delta(&repo, &["p000/f00000.go"], false), 1).unwrap();
+        assert!(edges(&mut store, "p000/f00000.go").is_empty());
+        assert_eq!(store.stale_rows("s").unwrap(), 1);
+        store.finish_base(Status::Complete, &[]).unwrap();
+        apply(&mut store, &delta(&repo, &[], true), 2).unwrap();
+        assert_eq!(edges(&mut store, "p000/f00000.go").len(), 50);
+        assert_eq!(store.stale_rows("s").unwrap(), 0);
+        // A delta that touched only a README runs no analyzer (a Go panic would say).
+        fs::write(repo.join("README.md"), "changed\n").unwrap();
+        extract::PANICKING.with(|p| p.set(Some(extract::Language::Go)));
+        let readme = apply(&mut store, &delta(&repo, &["README.md"], false), 3);
+        extract::PANICKING.with(|p| p.set(None));
+        let readme = readme.unwrap();
+        assert!(
+            readme.changed && readme.edge_notes.is_empty(),
+            "{:?}",
+            readme.edge_notes
+        );
+        assert_eq!(edges(&mut store, "p000/f00000.go").len(), 50);
     }
 
     #[test]

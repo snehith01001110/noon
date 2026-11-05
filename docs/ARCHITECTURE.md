@@ -590,11 +590,27 @@ environment.
     (release).
   - Go, Rust and Swift (LM5c) resolve against every file of their language
     in the view: a Go package's members, a crate's module tree, a Swift
-    module's declarations. Those files are observed in their context form,
-    from the base's parse cache, without their own imports, `use`s or type
-    references, so they cost no import budget. A delta in a 10,000-file Go
-    project takes about 13 ms (release). Manifests aren't changed files with
-    edges.
+    module's declarations.
+    - Those files are observed in their context form, without their own
+      imports, `use`s or type references, so they cost no import budget.
+    - A context form comes from the base's parse cache. Failing that, it
+      comes from the child's own, kept by path and digest whether cacheable
+      or not, so each is parsed once per process.
+    - At most 512 are parsed afresh per language in one delta. Past that,
+      the language's changed files keep their edges this delta
+      (`overlay_edges_deferred`), and the parses done are kept for the next.
+    - Not while a base is being built: its rows are stale until the relist
+      after it, which then finds a warm cache.
+    - A delta in a 10,000-file Go project takes about 13 ms (release).
+      Manifests aren't changed files with edges.
+  - A delta resolves only the languages of the paths it named or found
+    (every language on a relist): a README-only delta resolves nothing.
+  - **Edges equal a base built from the worktree within the analyzers'
+    budgets.** Past a budget the base reached, the delta can give edges the
+    base wouldn't, because its context files spend none of it, and a delta
+    carries no note of the base's limit. Examples: Go's record and pair
+    budgets, Rust's 50,000 records, and Swift's 50,000 references, which a
+    mid-size SwiftPM app can reach.
   - **`stale`:** a build that changed the base (or resumed one) leaves every
     overlay row stale, and so does a row checked while a base is being
     built. The row is written again, not stale, when a delta checks it

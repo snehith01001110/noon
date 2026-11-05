@@ -56,6 +56,14 @@ use std::time::Instant;
 pub const MAX_SOURCES: usize = 1024;
 /// Changed files' parses kept per language, oldest out first.
 const KEPT_PARSES: usize = 4096;
+/// LM5c review: context files' parses kept per language when the base's
+/// parse cache doesn't hold them (a file that isn't cacheable, or a cache of
+/// an older runtime build), so each is parsed once per process.
+const KEPT_CONTEXT: usize = 16_384;
+/// LM5c review: at most this many context files parsed afresh per language
+/// in one delta; past it, the language's changed files keep their edges this
+/// delta (`overlay_edges_deferred`), the parses done kept for the next.
+const MAX_FRESH_CONTEXT: usize = 512;
 /// Configuration files reached through `extends` and `references` at most, as
 /// the resolver's profiles are (500).
 const MAX_FOLLOWED: usize = 500;
@@ -68,7 +76,7 @@ pub fn resolves(path: &[u8]) -> bool {
         || crate::python_index::supported(path)
         || path.ends_with(b".go")
         || path.ends_with(b".rs")
-        || path.ends_with(b".swift")
+        || (path.ends_with(b".swift") && !crate::swift_index::manifest(path))
 }
 
 fn name(path: &[u8]) -> &[u8] {
@@ -141,13 +149,18 @@ fn followed(path: &[u8], config: &serde_json::Value) -> Vec<Vec<u8>> {
 pub(super) struct Parses<T> {
     map: HashMap<(Vec<u8>, String), T>,
     order: VecDeque<(Vec<u8>, String)>,
+    kept: usize,
 }
 
 impl<T: Clone> Parses<T> {
     fn new() -> Self {
+        Self::keeping(KEPT_PARSES)
+    }
+    fn keeping(kept: usize) -> Self {
         Self {
             map: HashMap::new(),
             order: VecDeque::new(),
+            kept,
         }
     }
     fn get(&self, path: &[u8], digest: &str) -> Option<T> {
@@ -157,7 +170,7 @@ impl<T: Clone> Parses<T> {
         let key = (path.to_vec(), digest.to_owned());
         if self.map.insert(key.clone(), value).is_none() {
             self.order.push_back(key);
-            while self.order.len() > KEPT_PARSES {
+            while self.order.len() > self.kept {
                 if let Some(old) = self.order.pop_front() {
                     self.map.remove(&old);
                 }
@@ -176,6 +189,14 @@ static RUST_PARSES: LazyLock<Mutex<Parses<crate::rust_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::new()));
 static SWIFT_PARSES: LazyLock<Mutex<Parses<crate::swift_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::new()));
+static PYTHON_CONTEXT: LazyLock<Mutex<Parses<crate::python_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
+static GO_CONTEXT: LazyLock<Mutex<Parses<crate::go_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
+static RUST_CONTEXT: LazyLock<Mutex<Parses<crate::rust_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
+static SWIFT_CONTEXT: LazyLock<Mutex<Parses<crate::swift_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
 
 /// A cache's lock, also after a panic elsewhere left it poisoned (its entries
 /// are whole: each is inserted at once).
@@ -197,12 +218,24 @@ pub struct Resolved {
     pub notes: Vec<Note>,
 }
 
+/// Which languages one delta resolves (LM5c review): those of the paths it
+/// named or found (`touched`), or every one on a relist; Go, Rust and Swift not
+/// while a base is being built (its rows are stale until the relist after it,
+/// against a warm parse cache).
+pub struct Scope<'a> {
+    pub touched: &'a [Vec<u8>],
+    pub relist: bool,
+    pub building: bool,
+}
+
 /// Resolves the changed files `sources` (path, digest), all of them resolvable,
-/// in the view `batch` holds, reading through `parents` (the task's worktree).
+/// in the view `batch` holds, reading through `parents` (the task's worktree),
+/// for the languages `scope` names.
 pub fn resolve(
     batch: &OverlayBatch<'_>,
     parents: &mut Parents<'_>,
     sources: &[(Vec<u8>, String)],
+    scope: Scope<'_>,
 ) -> Result<Resolved> {
     let mut resolved = Resolved::default();
     let (sources, rest) = sources.split_at(sources.len().min(MAX_SOURCES));
@@ -238,8 +271,20 @@ pub fn resolve(
     };
     let mut collect = Collect::default();
     let mut analyzed: Vec<Vec<u8>> = Vec::new();
+    let wants = |supported: fn(&[u8]) -> bool| {
+        sources.iter().any(|(p, _)| supported(p))
+            && (scope.relist || scope.touched.iter().any(|p| supported(p)))
+    };
+    let deferred = |language: Language| {
+        Note {
+        code: "overlay_edges_deferred".into(),
+        message: format!(
+            "The {language:?} edges of the changed files wait: more than {MAX_FRESH_CONTEXT} files to parse first."
+        ),
+    }
+    };
 
-    if sources.iter().any(|(p, _)| crate::js_index::supported(p)) {
+    if wants(crate::js_index::supported) {
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             extract::test_panic(Language::Web);
             web(batch, parents, &view, &wanted, &files, &membership)
@@ -256,10 +301,7 @@ pub fn resolve(
             Err(_) => resolved.notes.push(extract::panic_note(Language::Web)),
         }
     }
-    if sources
-        .iter()
-        .any(|(p, _)| crate::python_index::supported(p))
-    {
+    if wants(crate::python_index::supported) {
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             extract::test_panic(Language::Python);
             one::<crate::python_index::Analyzer>(
@@ -270,22 +312,25 @@ pub fn resolve(
                 crate::python_index::supported,
                 python_context,
                 &PYTHON_PARSES,
+                &PYTHON_CONTEXT,
                 &files,
                 &membership,
             )
         }));
         match step {
-            Ok(result) => {
-                let (analysis, unresolved, observed) = result?;
-                collect.add_analysis(
-                    &analysis,
-                    &unresolved,
-                    &path_of,
-                    <crate::python_index::Analyzer as Resolving>::counts,
-                );
-                resolved.notes.extend(extract::budget_notes(&analysis));
-                analyzed.extend(observed);
-            }
+            Ok(result) => match result? {
+                Some((analysis, unresolved, observed)) => {
+                    collect.add_analysis(
+                        &analysis,
+                        &unresolved,
+                        &path_of,
+                        <crate::python_index::Analyzer as Resolving>::counts,
+                    );
+                    resolved.notes.extend(extract::budget_notes(&analysis));
+                    analyzed.extend(observed);
+                }
+                None => resolved.notes.push(deferred(Language::Python)),
+            },
             Err(_) => resolved.notes.push(extract::panic_note(Language::Python)),
         }
     }
@@ -293,8 +338,8 @@ pub fn resolve(
     // (a package's members, the module tree, a module's declarations), each
     // observed in its context form.
     macro_rules! language {
-        ($analyzer:ty, $language:expr, $supported:path, $parses:expr) => {
-            if sources.iter().any(|(p, _)| $supported(p)) {
+        ($analyzer:ty, $language:expr, $supported:path, $parses:expr, $context:expr) => {
+            if !scope.building && wants($supported) {
                 let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     extract::test_panic($language);
                     one::<$analyzer>(
@@ -305,22 +350,25 @@ pub fn resolve(
                         $supported,
                         |_: &[u8]| true,
                         $parses,
+                        $context,
                         &files,
                         &membership,
                     )
                 }));
                 match step {
-                    Ok(result) => {
-                        let (analysis, unresolved, observed) = result?;
-                        collect.add_analysis(
-                            &analysis,
-                            &unresolved,
-                            &path_of,
-                            <$analyzer as Resolving>::counts,
-                        );
-                        resolved.notes.extend(extract::budget_notes(&analysis));
-                        analyzed.extend(observed);
-                    }
+                    Ok(result) => match result? {
+                        Some((analysis, unresolved, observed)) => {
+                            collect.add_analysis(
+                                &analysis,
+                                &unresolved,
+                                &path_of,
+                                <$analyzer as Resolving>::counts,
+                            );
+                            resolved.notes.extend(extract::budget_notes(&analysis));
+                            analyzed.extend(observed);
+                        }
+                        None => resolved.notes.push(deferred($language)),
+                    },
                     Err(_) => resolved.notes.push(extract::panic_note($language)),
                 }
             }
@@ -330,19 +378,22 @@ pub fn resolve(
         crate::go_index::Analyzer,
         Language::Go,
         crate::go_index::supported,
-        &GO_PARSES
+        &GO_PARSES,
+        &GO_CONTEXT
     );
     language!(
         crate::rust_index::Analyzer,
         Language::Rust,
         crate::rust_index::supported,
-        &RUST_PARSES
+        &RUST_PARSES,
+        &RUST_CONTEXT
     );
     language!(
         crate::swift_index::Analyzer,
         Language::Swift,
         crate::swift_index::supported,
-        &SWIFT_PARSES
+        &SWIFT_PARSES,
+        &SWIFT_CONTEXT
     );
 
     for path in analyzed {
@@ -542,7 +593,9 @@ fn web(
 }
 
 /// The analysis by `A` (Python's, and LM5c's) of the changed files `wanted`
-/// and the files `context` names; the changed files it observed.
+/// and the files `context` names; the changed files it observed. None when
+/// more than [`MAX_FRESH_CONTEXT`] context files needed parsing afresh: the
+/// parses done are kept for the next delta (LM5c review).
 #[allow(clippy::too_many_arguments)]
 fn one<A: Resolving>(
     batch: &OverlayBatch<'_>,
@@ -552,15 +605,17 @@ fn one<A: Resolving>(
     supported: impl Fn(&[u8]) -> bool,
     context: impl Fn(&[u8]) -> bool,
     parses: &Mutex<Parses<A::Parsed>>,
+    contexts: &Mutex<Parses<A::Parsed>>,
     files: &BTreeMap<Vec<u8>, &'static str>,
     membership: &BTreeMap<Vec<u8>, String>,
-) -> Result<Analyzed>
+) -> Result<Option<Analyzed>>
 where
     A::Parsed: Clone,
 {
     let key = A::LANGUAGE.key();
     let mut analyzer = A::start(Instant::now() + DEADLINE);
     let mut observed = Vec::new();
+    let mut fresh = 0;
     for row in view.iter().filter(|row| supported(&row.0)) {
         let (path, status, digest, size) = row;
         let source = wanted.contains(path.as_slice());
@@ -575,28 +630,47 @@ where
             let _ = analyzer.observe(path, kind, None, None, None);
             continue;
         }
+        let mut length = *size as usize;
         let retained = if source {
             lock(parses).get(path, digest)
         } else {
             // A context file in its context form (LM5c): from the base's cache,
-            // or parsed now from its bytes.
+            // from this process's by the row's digest, or parsed now from its
+            // bytes, once, cacheable or not (LM5c review).
             match batch
                 .cached_parse(path, &key, digest)?
                 .and_then(|data| serde_json::from_slice::<A::Parsed>(&data).ok())
             {
                 Some(parsed) => Some(A::context(parsed)),
-                None => extract::read(parents, path, MAX_SOURCE).and_then(|content| {
-                    A::start(Instant::now() + DEADLINE)
-                        .observe(path, "regular", Some(&content), None, Some(content.len()))
-                        .ok()
-                        .flatten()
-                        .map(A::context)
-                }),
+                None => {
+                    // Bound first: the lookup's guard ends with this statement,
+                    // before the `put` below takes the lock again.
+                    let kept = lock(contexts).get(path, digest);
+                    match kept {
+                        Some(parsed) => Some(parsed),
+                        None => {
+                            fresh += 1;
+                            if fresh > MAX_FRESH_CONTEXT {
+                                return Ok(None);
+                            }
+                            extract::read(parents, path, MAX_SOURCE).and_then(|content| {
+                                let parsed = A::parse_context(path, &content)?;
+                                length = content.len();
+                                lock(contexts).put(
+                                    path,
+                                    &extract::digest_of(&content),
+                                    parsed.clone(),
+                                );
+                                Some(parsed)
+                            })
+                        }
+                    }
+                }
             }
         };
         match retained {
             Some(retained) => {
-                let _ = analyzer.observe(path, kind, None, Some(retained), Some(*size as usize));
+                let _ = analyzer.observe(path, kind, None, Some(retained), Some(length));
             }
             None => {
                 let content = extract::read(parents, path, MAX_SOURCE);
@@ -610,7 +684,7 @@ where
         }
     }
     let (analysis, unresolved) = analyzer.resolve(files, membership);
-    Ok((analysis, unresolved, observed))
+    Ok(Some((analysis, unresolved, observed)))
 }
 
 #[cfg(test)]

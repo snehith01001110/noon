@@ -141,6 +141,15 @@ pub(super) trait Resolving: Sized {
     fn context(parsed: Self::Parsed) -> Self::Parsed {
         parsed
     }
+    /// LM5c review: a file's parse in its context form, cacheable or not (the
+    /// analyzer's own `observe` keeps only cacheable ones).
+    fn parse_context(path: &[u8], content: &[u8]) -> Option<Self::Parsed> {
+        Self::start(Instant::now() + DEADLINE)
+            .observe(path, "regular", Some(content), None, Some(content.len()))
+            .ok()
+            .flatten()
+            .map(Self::context)
+    }
 }
 
 impl Resolving for crate::python_index::Analyzer {
@@ -200,6 +209,10 @@ impl Resolving for crate::go_index::Analyzer {
     fn context(parsed: Self::Parsed) -> Self::Parsed {
         parsed.context()
     }
+    fn parse_context(path: &[u8], content: &[u8]) -> Option<Self::Parsed> {
+        crate::go_index::parse_any(path, content, Instant::now() + DEADLINE, FILE_TIME)
+            .map(Self::context)
+    }
 }
 
 impl Resolving for crate::rust_index::Analyzer {
@@ -230,6 +243,10 @@ impl Resolving for crate::rust_index::Analyzer {
     }
     fn context(parsed: Self::Parsed) -> Self::Parsed {
         parsed.context()
+    }
+    fn parse_context(path: &[u8], content: &[u8]) -> Option<Self::Parsed> {
+        crate::rust_index::parse_any(path, content, Instant::now() + DEADLINE, FILE_TIME)
+            .map(Self::context)
     }
 }
 
