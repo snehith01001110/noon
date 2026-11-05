@@ -119,6 +119,19 @@ below pass. No readiness percentage or date.
     colour (a deleted file outlined). Reads follow the `overlays` count,
     with lookups by hash, marks built off the main actor, paths grown in
     place, and a retry backoff. Two repairs were confirmed.
+  - LM5b: each task's changed JS, TS and Python files carry the import
+    edges of its view (the base without what it changed, plus what it
+    added). They are what a base built from the worktree would give them.
+    - Configuration is followed through `extends` and `references`.
+    - Changed files' parses are kept in the child by path and digest: 1,024
+      changed files cost 1.4 s once, then about 27 ms a delta. Reads are
+      fingerprinted by their own bytes.
+    - A new base leaves rows `stale` until the relist that follows
+      (`project.map.live` counts them).
+    - The repair was confirmed. The design study is `build/LM5b/design.md`.
+  - LM9b: on the whole map, each agent's token stands on the tile of the
+    file it last touched, which glows in its colour while the touch is live.
+    The minors' repair was confirmed.
 - A flaky test fixed: `test_codegraph_job.py`'s owner test now holds the
   map's change watcher off and waits out the racy window (16 of 16; 1 in 8
   failed before). Its review was confirmed.
@@ -145,8 +158,33 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next: LM5b** (edges of overlaid files) and **LM9b** (agents' tokens on
-  tiles and a glow for live edits).
+- **Next: LM5c** (Go, Rust and Swift edges of overlaid files: their
+  contexts are each target package's files, the module tree, and the
+  module's type declarations, per `build/LM5b/design.md`). Then **LM5d**
+  (`project.map.live_edges`, its capability, PROTOCOL and a Core decoder).
+  - From LM5b's reviews (follow-ups):
+    - when a row says D1 but the file holds D2 as it is read, D2's edges go
+      on the row; if the file returns to D1 before its own delta, they stay
+      until the next view change or relist (skip a file whose digests
+      differ);
+    - `Parses` bounds entries (4,096 a language), not bytes;
+    - a changed file whose kept parse was evicted, and that can't be read at
+      that moment, gets empty edges;
+    - rows past the 1,024-source cap aren't marked stale, and its note is
+      logged on every delta;
+    - one delta at 250,000 files peaks about 106 MB above where it started;
+    - `mark_overlays_stale` commits after `finish_base`, so a crash between
+      them leaves rows unmarked (the relist still fixes them);
+    - an unchanged importer of a file the task added keeps the base's
+      unresolved edge (documented).
+  - From LM9b's review (follow-ups):
+    - every canvas pass on the whole map runs `overlaySessions` (about
+      0.35 ms in release, 1 ms in Debug); the glowing tiles could come from
+      the tokens;
+    - a token rises over the tile above its own and takes its clicks
+      (hands-on);
+    - a file in a frame that isn't a system's own reads "… in +3 more" or
+      "… in Files in App".
   - From LM5a's reviews (follow-ups):
     - a row written before its folder became a nested repository
       (`git init` in a subfolder) is never removed: a relist should remove
@@ -177,8 +215,14 @@ below pass. No readiness percentage or date.
 - **Then:** LM10–LM11.
 - From LM8b's review: edges need a fast lookup from a file index to its
   frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
-  frame. Edge hits go ahead of `tileHit`. LM9b's agents on tiles can use
-  LM9a's `WholeMapPathLocator` (path to file index).
+  frame. Edge hits go ahead of `tileHit`.
+- **Flaky tests:**
+  - `shell_reads::tests::claims_match_what_bash_and_zsh_actually_ran`
+    failed once in LM5b's repair run (3 of 3 alone): `head`'s error lands
+    mid-way through zsh's trace line, which the test parses.
+  - `test_codegraph_job.py`'s changed-files test is skipped under a release
+    runtime (no knob to hold the watcher off), so a release regression no
+    longer covers it.
 - From CI1's review: the shell-read socket could take a larger
   `SO_RCVBUF` so a loaded Mac drops no reads; `verify.sh` puts Homebrew's
   Git (2.56 on the runner) first on PATH, so only code naming
@@ -275,8 +319,9 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
   each with a stub server declared and report whether a prompt appears.
 - **New checklist rows:** "Map progress and Cancel (P0.8)", "Save
   Diagnostics (P0.9)", the map status lines (P0.4, SF1, "Over the file
-  limit" P0.12), and on the second Mac the Git row's LFS and sparse cases
-  (OS2).
+  limit" P0.12), the whole map's live rows (each task's changed files
+  lit, LM9a; agents' tokens on tiles and the glow, LM9b), and on the second
+  Mac the Git row's LFS and sparse cases (OS2).
 
 - **macOS 14 and 15 (OS1):** a Developer ID Release build on the second Mac
   (the latest 14.x or 15.x), checklist "Older macOS (14 and 15)", with its
