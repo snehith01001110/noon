@@ -82,11 +82,12 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
   - Codex's `config.toml` a trusted project per test repository;
   - both keep the prompts in their history.
 
-  **Noon's Codex hooks are the same for every runtime build** (AG-R4a: the
-  command is `"$ATLAS_CODEX_HOOK" codex-event`, the program in the task's
-  environment), so trusting them once, in the app, Play or this tier, covers
-  the others. Runtimes before AG-R4a named their own path in the command, so
-  the first task on a newer build asks to review the hooks once more.
+  **Noon's Codex hooks are the same for every runtime build from AG-R4a on**
+  (the command is `"${ATLAS_CODEX_HOOK:-/usr/bin/true}" codex-event`, the
+  program in the task's environment), so trusting them once, in Play or this
+  tier, covers the other. Builds before AG-R4a, the installed Noon.app until a
+  release has it, name their own path in the same hook slots: switching
+  between one of them and a newer build asks to review the hooks each time.
 
 The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
 don't have, so they run on a Mac before merging. Alone, each builds the

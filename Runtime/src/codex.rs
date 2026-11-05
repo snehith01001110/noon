@@ -27,9 +27,11 @@ const EVENTS_ENV: &str = "ATLAS_CODEX_EVENTS";
 const OWNER_ENV: &str = "ATLAS_CODEX_OWNER";
 const WORKSPACE_ENV: &str = "ATLAS_CODEX_WORKSPACE";
 const PROGRAM_ENV: &str = "ATLAS_CODEX_HOOK";
-/// The hook's command: Codex runs it with a shell, which expands the program
-/// from the task's environment (quoted: a path with spaces stays one word).
-const HOOK_COMMAND: &str = "\"$ATLAS_CODEX_HOOK\" codex-event";
+/// The hook's command: Codex runs it with the user's shell (`-c`), which
+/// expands the program from the task's environment (quoted: a path with
+/// spaces stays one word). Without the variable it runs `true`, silently, as
+/// the helper was without its variables.
+const HOOK_COMMAND: &str = "\"${ATLAS_CODEX_HOOK:-/usr/bin/true}\" codex-event";
 const TRACKING_LIMIT: usize = 256;
 // Three separate Codex startups, including config/plugin discovery, must fit.
 // A cold launch can exceed the former 450 ms total even though every
@@ -425,9 +427,12 @@ impl Observer {
         Ok(args)
     }
     /// The variables the hook reads; see `EVENTS_ENV`.
-    pub fn environment(&self) -> Result<[(&'static str, String); 4]> {
-        let program = std::env::current_exe()?.to_string_lossy().into_owned();
-        Ok([
+    pub fn environment(&self) -> [(&'static str, String); 4] {
+        // Empty if unknown: the command then runs `true` (`:-`).
+        let program = std::env::current_exe()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        [
             (
                 EVENTS_ENV,
                 self.directory
@@ -439,7 +444,7 @@ impl Observer {
             (OWNER_ENV, self.owner.clone()),
             (WORKSPACE_ENV, self.workspace.to_string_lossy().into_owned()),
             (PROGRAM_ENV, program),
-        ])
+        ]
     }
     pub fn poll(&mut self) -> Vec<Update> {
         let mut result = Vec::new();
@@ -1565,12 +1570,12 @@ mod tests {
         // the task's details are in the environment.
         let (_other_workspace, other) = observer();
         assert_eq!(other.args(prompt).unwrap(), args);
-        let environment = o.environment().unwrap();
+        let environment = o.environment();
         assert_eq!(
             environment.clone().map(|(name, _)| name),
             [EVENTS_ENV, OWNER_ENV, WORKSPACE_ENV, PROGRAM_ENV]
         );
-        assert_ne!(environment, other.environment().unwrap());
+        assert_ne!(environment, other.environment());
         assert!(environment[0].1.ends_with("/events.sock"));
         assert_eq!(
             std::path::Path::new(&environment[3].1),

@@ -52,7 +52,8 @@ def emit(event):
     event.setdefault('turn_id', 'turn-one')
     event.setdefault('cwd', os.getcwd())
     command = hooks[event['hook_event_name']][0]['hooks'][0]['command']
-    # As Codex runs hooks: through a shell (the program is `$ATLAS_CODEX_HOOK`).
+    # Through a shell, as Codex runs hooks (with the user's shell, `-c`): the
+    # program is `$ATLAS_CODEX_HOOK`.
     result = subprocess.run(['/bin/sh', '-c', command], input=json.dumps(event).encode(), capture_output=True)
     assert result.returncode == 0 and result.stdout == b'' and result.stderr == b'', result
     print('ACK:'+str(counter)+':'+str(os.getpid())+':retained-marker', flush=True)
@@ -289,7 +290,12 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertNotIn(one['workspace'], json.dumps(first))
         # AG-R4a: nor the runtime's own path, so every build's are the same.
         self.assertNotIn(str(BINARY), json.dumps(first))
-        self.assertEqual(command, '"$ATLAS_CODEX_HOOK" codex-event')
+        self.assertEqual(command, '"${ATLAS_CODEX_HOOK:-/usr/bin/true}" codex-event')
+        # Without the variable (a Codex that stopped passing it) the hook is silent.
+        for shell in ['/bin/sh', '/bin/zsh', '/bin/bash']:
+            quiet = subprocess.run([shell, '-c', command], input=b'{}', capture_output=True,
+                                   env={k: v for k, v in os.environ.items() if not k.startswith('ATLAS_CODEX_')})
+            self.assertEqual((quiet.returncode, quiet.stdout, quiet.stderr), (0, b'', b''), shell)
         self.assertEqual(set(first_env), {'ATLAS_CODEX_EVENTS','ATLAS_CODEX_OWNER','ATLAS_CODEX_WORKSPACE','ATLAS_CODEX_HOOK'})
         self.assertEqual(Path(first_env['ATLAS_CODEX_HOOK']).resolve(), Path(BINARY).resolve())
         self.assertEqual(first_env['ATLAS_CODEX_OWNER'], one['id'])

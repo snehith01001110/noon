@@ -75,7 +75,7 @@ struct LaunchSessionView: View {
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if usesCodexObservation {
-                Text("Noon sends this task to Codex. The first time, Codex says “Hooks need review”: trust Noon’s hooks (they run atlas-runtime codex-event), and later tasks won’t ask again. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
+                Text("Noon sends this task to Codex. The first time, Codex says “Hooks need review”: trust Noon’s hooks (they run Noon’s atlas-runtime codex-event, named by ATLAS_CODEX_HOOK), and later tasks won’t ask again. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal),

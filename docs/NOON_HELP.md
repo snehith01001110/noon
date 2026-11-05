@@ -81,11 +81,13 @@ Workspace Cleanup or when you remove a merged task.
 - **What Noon shows about an agent:**
   - Claude Code: what it reads, edits and asks.
   - Codex: its tools and when it needs you, through Codex hooks. The first
-    time, Codex says "Hooks need review": trust Noon's hooks (they run
-    `atlas-runtime codex-event`). Codex asks again only if Noon moves to
-    another folder. If you skip it, or a Codex version's hooks aren't
-    available, Noon shows whether Codex is running and which files it
-    writes.
+    time, Codex says "Hooks need review": trust Noon's hooks. Codex shows
+    their command as `"${ATLAS_CODEX_HOOK:-/usr/bin/true}" codex-event`: for
+    each task Noon sets `ATLAS_CODEX_HOOK` to its own `atlas-runtime`. Codex
+    asks once more after you update from an earlier Noon, and each time you
+    switch between this Noon and an earlier one. If you skip it, or a Codex
+    version's hooks aren't available, Noon shows whether Codex is running and
+    which files it writes.
   - Any other agent or command (Gemini CLI, OpenCode, your own): which files
     it writes, as it writes them, and "Working" while it writes and its
     terminal shows progress. Noon can't see what it reads.

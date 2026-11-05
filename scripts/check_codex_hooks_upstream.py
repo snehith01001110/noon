@@ -48,10 +48,15 @@ FILES = [
     'codex-rs/hooks/src/engine/matcher.rs',
     'codex-rs/hooks/src/engine/dispatcher.rs',
     # How a hook command runs, and which variables reach it (Atlas passes the
-    # task's endpoint, owner and workspace in ATLAS_CODEX_* variables).
+    # task's endpoint, owner, workspace and, from AG-R4a, its own runtime in
+    # ATLAS_CODEX_* variables; the command expands ATLAS_CODEX_HOOK, so the
+    # shell hooks run with matters, and `$CODEX_HOME/.env` can set variables).
     'codex-rs/hooks/src/registry.rs',
     'codex-rs/hooks/src/engine/command_runner.rs',
     'codex-rs/protocol/src/shell_environment.rs',
+    'codex-rs/core/src/session/mod.rs',
+    'codex-rs/core/src/shell.rs',
+    'codex-rs/arg0/src/lib.rs',
 ]
 
 

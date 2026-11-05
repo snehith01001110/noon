@@ -83,7 +83,7 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
 def hook_arguments():
     """The definitions Atlas passes (Runtime/src/codex.rs, Observer::args):
     the same for every runtime build, the program in `ATLAS_CODEX_HOOK`."""
-    command = json.dumps('"$ATLAS_CODEX_HOOK" codex-event')
+    command = json.dumps('"${ATLAS_CODEX_HOOK:-/usr/bin/true}" codex-event')
     arguments = []
     for event in EVENTS:
         arguments += ['-c', f'hooks.{event}=[{{matcher="",hooks=[{{type="command",command={command},timeout=2}}]}}]']

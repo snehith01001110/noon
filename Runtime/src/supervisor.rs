@@ -368,7 +368,7 @@ fn run_owned() -> Result<()> {
         command.args(["--no-daemon", "--", prompt]);
     }
     if let Some(Observer::Codex(observer)) = &observer {
-        for (name, value) in observer.environment()? {
+        for (name, value) in observer.environment() {
             command.env(name, value);
         }
     }

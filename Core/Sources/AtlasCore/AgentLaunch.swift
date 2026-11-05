@@ -58,7 +58,7 @@ public struct AgentChoice: Equatable, Sendable, Identifiable {
         case .claudeHooks?:
             "Noon sends your instructions to Claude Code in an isolated workspace and shows what it reads, edits and asks. Answer its questions in the terminal."
         case .codexHooks?:
-            "Noon sends your instructions to Codex in an isolated workspace and shows its tools and approvals. The first time, Codex says “Hooks need review”: trust Noon’s hooks (they run atlas-runtime codex-event), and later tasks won’t ask again."
+            "Noon sends your instructions to Codex in an isolated workspace and shows its tools and approvals. The first time, Codex says “Hooks need review”: trust Noon’s hooks (they run Noon’s atlas-runtime codex-event, named by ATLAS_CODEX_HOOK), and later tasks won’t ask again."
         case .codexTerminal?:
             "Noon sends your instructions to Codex in an isolated workspace. Answer approvals in its terminal; Noon shows whether it is running."
         case nil: problem ?? ""
