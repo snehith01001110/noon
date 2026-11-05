@@ -5,6 +5,7 @@ edition = "2021"
 rust-version = "1.88"
 
 [dependencies]
+atlas-syntax = { path = "syntax" }
 anyhow = "1"
 base64 = "0.22"
 libc = "0.2"
@@ -31,8 +32,8 @@ semver = "=1.0.28"
 yaml-rust2 = { version = "=0.13.0", default-features = false }
 
 [workspace]
-members = ["."]
-default-members = ["."]
+members = [".", "syntax"]
+default-members = [".", "syntax"]
 
 # Avoid malformed proc-macro dylibs from LLVM debug stripping with Xcode 27.
 # https://github.com/rust-lang/rust/issues/157750

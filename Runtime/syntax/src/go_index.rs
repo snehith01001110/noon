@@ -1,6 +1,6 @@
 //! Observed local Go package inputs, never a compiler or Go command result.
 use crate::{
-    graph::{hash_field, identity, Diagnostic},
+    common::{hash_field, identity, Diagnostic},
     js_index::{Analysis, Edge, Evidence, Location},
 };
 use anyhow::Result;
@@ -45,7 +45,7 @@ impl Parsed {
     /// LM5c: the parse as another file's resolution reads it (its package,
     /// module and workspace uses), without its own imports, so a context file
     /// costs no import budget and no work.
-    pub(crate) fn context(mut self) -> Self {
+    pub fn context(mut self) -> Self {
         self.imports.clear();
         self
     }
@@ -357,7 +357,7 @@ fn manifest(raw: &[u8], text: &str, p: &mut Parsed) {
 }
 /// LM5c review: a file's parse, cacheable or not (the code graph keeps
 /// context forms of both).
-pub(crate) fn parse_any(
+pub fn parse_any(
     raw: &[u8],
     source: &[u8],
     deadline: Instant,
@@ -485,7 +485,7 @@ pub struct Analyzer {
     candidates: usize,
     parsed: BTreeMap<Vec<u8>, Parsed>,
     diagnostics: BTreeMap<String, usize>,
-    observations: crate::graph_coverage::Observations,
+    observations: crate::common::Observations,
     /// A file's own parse time (100 ms; the code graph gives more, LM3c review).
     file_time: Duration,
     /// LM3c review: the code graph counts file pairs, not evidence bytes (None:

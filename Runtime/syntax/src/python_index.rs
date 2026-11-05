@@ -1,6 +1,6 @@
 //! Static Python import evidence. Repository Python/configuration is never executed.
 use crate::{
-    graph::{hash_field, identity, Diagnostic},
+    common::{hash_field, identity, Diagnostic},
     js_index::{Analysis, Edge, Evidence, Location},
 };
 use anyhow::Result;
@@ -541,7 +541,7 @@ pub struct Analyzer {
     records_remaining: usize,
     parsed: BTreeMap<Vec<u8>, Parsed>,
     diagnostics: BTreeMap<String, usize>,
-    observations: crate::graph_coverage::Observations,
+    observations: crate::common::Observations,
 }
 impl Analyzer {
     pub fn new(deadline: Instant) -> Self {
@@ -636,7 +636,7 @@ impl Analyzer {
 
     /// `finish`, with the imports that didn't resolve (LM3b: the code graph
     /// keeps them; everything else is unchanged).
-    pub(crate) fn finish_collecting(
+    pub fn finish_collecting(
         mut self,
         project: &str,
         files: &BTreeMap<Vec<u8>, &'static str>,
@@ -1134,7 +1134,7 @@ fn interpreter_module(name: &str) -> bool {
             | "__phello__"
     )
 }
-pub(crate) fn diagnostic_message(code: &str) -> &str {
+pub fn diagnostic_message(code: &str) -> &str {
     match code {
         "python_unresolved_imports"=>"Import has no exact local regular-package/module target; external and namespace imports remain unresolved.",
         "python_builtin_imports"=>"Names reserved for known CPython built-in/frozen modules do not establish repository-file dependencies; interpreter configuration is not inferred.",

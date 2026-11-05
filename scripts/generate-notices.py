@@ -70,6 +70,10 @@ def rust_components():
     components = []
     for pid in shipped:
         package = packages[pid]
+        # EN1: the workspace's own crates (`atlas-syntax`) are Noon's code,
+        # not third-party components; their dependencies are listed.
+        if package.get('source') is None:
+            continue
         directory = Path(package['manifest_path']).parent
         files = sorted(f for f in directory.iterdir()
                        if f.is_file() and f.name.lower().startswith(LICENSE_PREFIXES))

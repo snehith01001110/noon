@@ -19,34 +19,8 @@ pub fn compatible(report: &serde_json::Value) -> bool {
         && report["settings"].as_str() == Some(SETTINGS)
 }
 
-/// Sidecar attribution never changes adapter decisions or aggregate diagnostics.
-#[derive(Default)]
-pub struct Observations {
-    pub paths: BTreeMap<Vec<u8>, BTreeMap<String, usize>>,
-    pub incomplete: bool,
-    bytes: usize,
-}
-impl Observations {
-    pub fn record(&mut self, raw: &[u8], code: &str, count: usize) {
-        if !self.paths.contains_key(raw) {
-            if self.paths.len() >= 4096 || self.bytes + raw.len() + 128 > 1024 * 1024 {
-                self.incomplete = true;
-                return;
-            }
-            self.bytes += raw.len() + 128;
-        }
-        let codes = self.paths.entry(raw.to_vec()).or_default();
-        if !codes.contains_key(code) {
-            if codes.len() >= ISSUES || self.bytes + code.len() + 32 > 1024 * 1024 {
-                self.incomplete = true;
-                return;
-            }
-            self.bytes += code.len() + 32;
-        }
-        let value = codes.entry(code.into()).or_default();
-        *value = value.saturating_add(count);
-    }
-}
+/// EN1: in `atlas-syntax` (the parsers record them).
+pub use atlas_syntax::common::Observations;
 
 #[derive(Serialize)]
 pub struct Report {

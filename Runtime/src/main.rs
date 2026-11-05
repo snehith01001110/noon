@@ -9,6 +9,10 @@ macro_rules! diag {
 }
 
 mod activity;
+// EN1: the parsers, in their own crate.
+use atlas_syntax::{
+    go_index, js_index, python_index, rust_index, swift_index, swift_modules, web_resolve,
+};
 // Analysis worker (SM04); the publication store and methods arrive in SM05.
 #[cfg_attr(not(test), allow(dead_code))]
 mod architecture;
@@ -23,7 +27,6 @@ mod files;
 mod git_activity;
 mod git_ops;
 mod git_panel;
-mod go_index;
 mod graph;
 mod graph_cache;
 mod graph_config;
@@ -32,27 +35,20 @@ mod graph_index;
 mod highlight;
 mod inspection;
 mod integration;
-mod js_index;
 mod lfs;
 mod login_env;
 mod merge;
 mod private_tmp;
 mod protocol;
 mod provider;
-mod python_index;
 mod repository_identity;
 mod review;
-mod rust_index;
 mod server;
 mod shell_reads;
 mod supervisor;
-mod swift_index;
-mod swift_modules;
 mod swift_semantic;
 mod task_context;
 mod task_scope;
-mod web_resolve;
-mod web_syntax;
 mod workspace;
 mod workspace_adoption;
 mod workspace_cleanup_files;

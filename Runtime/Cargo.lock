@@ -37,6 +37,7 @@ name = "atlas-runtime"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "atlas-syntax",
  "base64",
  "iso-code",
  "libc",
@@ -60,6 +61,28 @@ dependencies = [
  "tree-sitter-typescript",
  "uuid",
  "yaml-rust2",
+]
+
+[[package]]
+name = "atlas-syntax"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+ "tree-sitter",
+ "tree-sitter-css",
+ "tree-sitter-go",
+ "tree-sitter-html",
+ "tree-sitter-javascript",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-swift",
+ "tree-sitter-typescript",
 ]
 
 [[package]]

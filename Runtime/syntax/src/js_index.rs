@@ -1,7 +1,7 @@
 //! Bounded syntax observations only. Never execute or load repository code.
+use crate::common::{hash_field, identity, Diagnostic};
 #[cfg(test)]
-use crate::code_map;
-use crate::graph::{hash_field, identity, Diagnostic};
+use crate::paths as code_map;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -60,21 +60,21 @@ pub struct Edge {
     pub evidence_sample: Vec<Evidence>,
 }
 #[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct Import {
+pub struct Import {
     pub specifier: String,
     pub location: Location,
     pub offset: usize,
     pub kind: String,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
-pub(crate) struct Parsed {
+pub struct Parsed {
     pub imports: Vec<Import>,
     pub diagnostics: BTreeMap<String, usize>,
     pub cacheable: bool,
     pub config: Option<serde_json::Value>,
 }
 impl Parsed {
-    pub(crate) fn diagnostic(&mut self, code: &str) {
+    pub fn diagnostic(&mut self, code: &str) {
         *self.diagnostics.entry(code.to_owned()).or_default() += 1;
     }
 }
@@ -150,10 +150,10 @@ pub struct Analyzer {
     records_remaining: usize,
     parsed: BTreeMap<Vec<u8>, Arc<Parsed>>,
     diagnostics: BTreeMap<String, usize>,
-    observations: crate::graph_coverage::Observations,
+    observations: crate::common::Observations,
 }
 pub struct Analysis {
-    pub observations: crate::graph_coverage::Observations,
+    pub observations: crate::common::Observations,
     pub coverage: &'static str,
     pub diagnostics: Vec<Diagnostic>,
     pub edges: Vec<Edge>,
@@ -364,7 +364,7 @@ impl Analyzer {
 
     /// `finish_membership`, with the imports that didn't resolve (LM3b: the
     /// code graph keeps them; everything else is unchanged).
-    pub(crate) fn finish_collecting(
+    pub fn finish_collecting(
         mut self,
         project: &str,
         files: &BTreeMap<Vec<u8>, &'static str>,
@@ -509,7 +509,7 @@ impl Analyzer {
 /// LM3b: an import that didn't resolve: its file, line, specifier, edge kind
 /// (as `Edge.kind`) and the resolver's reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Unresolved {
+pub struct Unresolved {
     pub source: Vec<u8>,
     pub line: usize,
     pub specifier: String,
@@ -981,7 +981,7 @@ fn commonjs_call(node: tree_sitter::Node<'_>, source: &[u8], lines: &[usize]) ->
     })
 }
 
-pub(crate) fn line_starts(source: &[u8]) -> Vec<usize> {
+pub fn line_starts(source: &[u8]) -> Vec<usize> {
     let mut starts = vec![0];
     let mut offset = 0;
     while offset < source.len() {

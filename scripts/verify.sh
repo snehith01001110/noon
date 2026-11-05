@@ -24,9 +24,9 @@ if runs fast; then
   python3 scripts/generate-notices.py --check
   python3 scripts/architecture_vectors.py --check
   python3 scripts/check_architecture_oracles.py
-  cargo fmt --manifest-path Runtime/Cargo.toml --check
-  cargo clippy --locked --manifest-path Runtime/Cargo.toml --all-targets -- -D warnings
-  cargo test --locked --manifest-path Runtime/Cargo.toml
+  cargo fmt --manifest-path Runtime/Cargo.toml --all --check
+  cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
+  cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
   cargo build --locked --manifest-path Runtime/Cargo.toml
 fi
 

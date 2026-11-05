@@ -1,6 +1,6 @@
 //! Conservative Swift syntax references, scoped by statically observed target membership.
 use crate::{
-    graph::{hash_field, identity, Diagnostic},
+    common::{hash_field, identity, Diagnostic},
     js_index::{Analysis, Edge, Evidence, Location},
     swift_modules,
 };
@@ -61,7 +61,7 @@ impl Parsed {
     /// LM5c: the parse as another file's resolution reads it (its
     /// declarations, blocked and uncertain names, flags and modules), without
     /// its own type references.
-    pub(crate) fn context(mut self) -> Self {
+    pub fn context(mut self) -> Self {
         self.references.clear();
         self
     }
@@ -69,7 +69,7 @@ impl Parsed {
 fn basename(raw: &[u8]) -> &[u8] {
     raw.rsplit(|b| *b == b'/').next().unwrap_or(raw)
 }
-pub(crate) fn manifest(raw: &[u8]) -> bool {
+pub fn manifest(raw: &[u8]) -> bool {
     basename(raw) == b"Package.swift"
         || (basename(raw).starts_with(b"Package@swift-") && raw.ends_with(b".swift"))
 }
@@ -154,10 +154,10 @@ fn member_scope(node: Node<'_>) -> (bool, bool) {
 pub fn supported(raw: &[u8]) -> bool {
     raw.ends_with(b".swift") || raw.ends_with(b".xcodeproj/project.pbxproj")
 }
-pub(crate) fn text<'a>(node: Node<'_>, source: &'a [u8]) -> &'a str {
+pub fn text<'a>(node: Node<'_>, source: &'a [u8]) -> &'a str {
     std::str::from_utf8(&source[node.byte_range()]).unwrap_or("")
 }
-pub(crate) fn children(node: Node<'_>) -> Vec<Node<'_>> {
+pub fn children(node: Node<'_>) -> Vec<Node<'_>> {
     let mut cursor = node.walk();
     node.named_children(&mut cursor).collect()
 }
@@ -168,7 +168,7 @@ fn location(node: Node<'_>) -> Location {
         column: p.column + 1,
     }
 }
-pub(crate) fn string(node: Node<'_>, source: &[u8]) -> Option<String> {
+pub fn string(node: Node<'_>, source: &[u8]) -> Option<String> {
     if node.kind() != "line_string_literal" {
         return None;
     }
@@ -178,7 +178,7 @@ pub(crate) fn string(node: Node<'_>, source: &[u8]) -> Option<String> {
     }
     Some(value.strip_prefix('"')?.strip_suffix('"')?.into())
 }
-pub(crate) fn args<'a>(node: Node<'a>, source: &[u8]) -> Option<BTreeMap<String, Node<'a>>> {
+pub fn args<'a>(node: Node<'a>, source: &[u8]) -> Option<BTreeMap<String, Node<'a>>> {
     let suffix = children(node)
         .into_iter()
         .find(|n| n.kind() == "call_suffix")?;
@@ -615,7 +615,7 @@ pub struct Analyzer {
     skipped: BTreeSet<Vec<u8>>,
     diagnostics: BTreeMap<String, usize>,
     candidates: usize,
-    observations: crate::graph_coverage::Observations,
+    observations: crate::common::Observations,
 }
 impl Analyzer {
     pub fn new(deadline: Instant) -> Self {
@@ -1004,7 +1004,7 @@ impl Analyzer {
         }
     }
 }
-fn scope_unavailable(code: &str, observations: crate::graph_coverage::Observations) -> Analysis {
+fn scope_unavailable(code: &str, observations: crate::common::Observations) -> Analysis {
     Analysis {
         observations,
         coverage: "partial",

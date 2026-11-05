@@ -153,12 +153,6 @@ struct GraphFile {
     path: String,
     kind: String,
 }
-#[derive(Serialize)]
-pub(crate) struct Diagnostic {
-    pub code: String,
-    pub count: usize,
-    pub message: String,
-}
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Inventory {
     pub overview: Value,
@@ -167,13 +161,8 @@ pub(crate) struct Inventory {
     evidence: BTreeMap<String, Vec<js_index::Evidence>>,
 }
 
-pub(crate) fn identity(kind: &str, project: &str, raw: &[u8]) -> String {
-    format!("{kind}:{project}:{}", URL_SAFE_NO_PAD.encode(raw))
-}
-pub(crate) fn hash_field(hash: &mut Sha256, bytes: &[u8]) {
-    hash.update((bytes.len() as u64).to_be_bytes());
-    hash.update(bytes);
-}
+/// EN1: in `atlas-syntax`, shared with the parsers.
+pub(crate) use atlas_syntax::common::{hash_field, identity, Diagnostic};
 pub(crate) fn check_deadline(deadline: Instant) -> Result<()> {
     if Instant::now() >= deadline {
         bail!("Graph scan timed out; refresh to try again");

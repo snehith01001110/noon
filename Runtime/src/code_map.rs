@@ -91,18 +91,5 @@ pub fn paths(git: &GitReader) -> Result<Vec<Vec<u8>>> {
     }
     Ok(paths.into_iter().map(<[u8]>::to_vec).collect())
 }
-pub fn area_key(path: &[u8]) -> Vec<u8> {
-    let parts: Vec<_> = path.split(|b| *b == b'/').collect();
-    if parts.len() < 2 {
-        return b".".to_vec();
-    }
-    if parts.len() >= 3
-        && matches!(
-            parts[0],
-            b"src" | b"sources" | b"Sources" | b"packages" | b"apps" | b"services" | b"crates"
-        )
-    {
-        return [parts[0], parts[1]].join(&b'/');
-    }
-    parts[0].to_vec()
-}
+/// EN1: in `atlas-syntax`, shared with the parsers.
+pub use atlas_syntax::paths::area_key;
