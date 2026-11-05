@@ -680,7 +680,8 @@ final class ArchitectureMapController: ObservableObject {
         let tile: (frame: String, tile: Int)?
     }
     private var tileLookup: TileLookup?
-    private var tilesSerial = 0
+    /// Moves with every new set of tiles (the hover label checks it too).
+    private(set) var tilesSerial = 0
 
     /// What a world point falls on among file cards.
     func fileHit(_ point: GraphPoint, in blocks: [ArchitectureMapBlock]) -> (projectID: String, entityID: String, hit: ArchitectureFileGrid.Hit)? {

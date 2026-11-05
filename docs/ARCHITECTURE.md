@@ -431,14 +431,18 @@ same content dumps the same whatever the order of writes.
   - From 6 pt a tile can be picked: a click selects its file and a
     double-click opens it. Below that, a click selects the frame.
   - LM8c:
-    - Hovering a pickable tile shows its file, folder and size.
+    - Resting on a pickable tile (300 ms) shows its file, folder and size.
+      The tile under the pointer is tracked without a redraw. The label
+      shows only while the camera and the tiles are those it was found
+      under.
     - From 3 pt each frame's folders are bands: consecutive tiles of one
       folder (`WholeMapTiles.Frame.folders`), alternate bands a shade
       apart.
     - From 14 pt a band's folder name sits where it starts. From 56 pt
       file names are in their tiles, nearest the middle of the view first.
-    - One redraw lays out at most 120 names (about 36 µs each, measured,
-      clipped to one line).
+    - Every frame of every project offers the names that start on screen.
+      After all are drawn, the 120 nearest the middle of the view are laid
+      out (about 36 µs each, measured, clipped to one line).
 
 The **indexer child** (`atlas-runtime index --data-dir D`, LM2) writes it:
 one per runtime, started on the first base the runtime wants, at background

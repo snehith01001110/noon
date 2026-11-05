@@ -54,8 +54,15 @@ struct WorkspaceCanvasView: View {
     /// The file card under the pointer (FC1): "<project>|<file ID>", or "<project>|more".
     @State private var hoveredFile: String?
     /// LM8c: the whole-map tile under the pointer (big enough to pick), and where.
-    struct TileHover: Equatable { let projectID: String; let frame: String; let file: Int; let point: GraphPoint }
+    /// Shown only while the camera and the tiles are those it was found under
+    /// (LM8c review: a pan, a zoom or a new set never leaves it naming another file).
+    struct TileHover: Equatable {
+        let projectID: String; let frame: String; let file: Int; let point: GraphPoint
+        let viewport: WorkspaceViewport; let serial: Int
+        func same(_ other: TileHover?) -> Bool { other.map { $0.projectID == projectID && $0.frame == frame && $0.file == file } ?? false }
+    }
     @State private var hoveredTile: TileHover?
+    @State private var tileLabelTask: Task<Void, Never>?
     @Binding var collapsed: Set<String>
     /// Behind a file's tab (WB1): still mounted, so its agent feed keeps the Tasks list
     /// live, but it draws nothing, takes no pointer or keyboard input and holds no
@@ -339,7 +346,12 @@ struct WorkspaceCanvasView: View {
         let summary: ArchitectureEdgeHoverSummary
         let point: GraphPoint
     }
-    final class PointerPosition { var point = GraphPoint(x: 0, y: 0) }
+    final class PointerPosition {
+        var point = GraphPoint(x: 0, y: 0)
+        /// LM8c review: the tile under the pointer, kept here (no redraw per tile
+        /// crossed); the label shows once the pointer rests on it.
+        var tile: TileHover?
+    }
     /// The hover while the camera is where it was found, and no agent's token or card
     /// has the pointer.
     private var activeHover: MapHover? {
@@ -386,9 +398,14 @@ struct WorkspaceCanvasView: View {
             ZStack(alignment: .topLeading) {
                 MapDrawingLayer(hidden: hidden, animating: camera != nil) { context, date in
                     let now = camera?.viewport(at: date, viewSize: viewSize) ?? layout
+                    // LM8c review: tile names are chosen across every frame and project,
+                    // nearest the middle of the view, after all of them are drawn.
+                    var labels: [TileLabel] = []
                     for block in blocks {
-                        drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil, in: &context)
+                        drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil,
+                                  labels: &labels, in: &context)
                     }
+                    drawTileLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), context: &context)
                 }
                 // The welcome scrolls; the map's gesture surface would take its scroll events.
                 // Hidden behind a file, its event monitor would take the file's.
@@ -517,7 +534,7 @@ struct WorkspaceCanvasView: View {
                         .allowsHitTesting(false)
                 }
                 // LM8c: a tile's file, at the pointer.
-                if !hidden, camera == nil, let tile = hoveredTile,
+                if !hidden, camera == nil, let tile = hoveredTile, tile.viewport == viewport, tile.serial == map.tilesSerial,
                    let details = map.tileDetails(projectID: tile.projectID, file: tile.file) {
                     MapTileHoverLabel(name: details.name, folder: details.folder, detail: details.detail)
                         .modifier(MapHoverPlacement(anchor: CGRect(x: tile.point.x - 4, y: tile.point.y - 14, width: 8, height: 28),
@@ -566,7 +583,7 @@ struct WorkspaceCanvasView: View {
             .onChange(of: hidden) { _, hidden in
                 // A file covers the map: nothing stays hovered under it.
                 guard hidden else { return }
-                hover = nil; hoveredFile = nil; hoveredTile = nil; edgeCard = nil; edgeCardTask?.cancel(); agentCard = nil; hoveredToken = nil
+                hover = nil; hoveredFile = nil; hoveredTile = nil; pointer.tile = nil; tileLabelTask?.cancel(); edgeCard = nil; edgeCardTask?.cancel(); agentCard = nil; hoveredToken = nil
                 agentCardHovered = false; agentCardTask?.cancel()
             }
             .onChange(of: store.workspace.mapRequests.back) { _, _ in back() }
@@ -698,7 +715,8 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Drawing
 
-    private func drawBlock(_ block: ArchitectureMapBlock, viewport: WorkspaceViewport, highlight: ArchitectureHoverHighlight?, in context: inout GraphicsContext) {
+    private func drawBlock(_ block: ArchitectureMapBlock, viewport: WorkspaceViewport, highlight: ArchitectureHoverHighlight?,
+                           labels: inout [TileLabel], in context: inout GraphicsContext) {
         let frame = block.frame
         let topLeft = viewport.viewPoint(from: GraphPoint(x: frame.minX - 16, y: frame.minY - 8))
         let rect = CGRect(x: topLeft.x, y: topLeft.y, width: (frame.size.width + 32) * viewport.scale, height: (frame.size.height + 24) * viewport.scale)
@@ -739,8 +757,6 @@ struct WorkspaceCanvasView: View {
             }
         }
         // LM7b: the whole map's frames that hold files, over their groups.
-        // LM8c: the labels drawn so far this redraw (each costs a text layout).
-        var labels = 0
         for frame in laidOut.scene.frames where frame.role != .group {
             guard let rect = laidOut.frames[frame.nodeID] else { continue }
             let world = block.world(rect)
@@ -815,7 +831,7 @@ struct WorkspaceCanvasView: View {
     /// show the frame itself, and the cost follows the rows and columns on screen,
     /// never the number of files. The selected file is outlined.
     private func drawTiles(_ frame: WholeMapTiles.Frame, block: ArchitectureMapBlock, viewport: WorkspaceViewport, view: CGRect,
-                           selected: Int?, files: WholeMapFileSet?, labels: inout Int, context: inout GraphicsContext) {
+                           selected: Int?, files: WholeMapFileSet?, labels: inout [TileLabel], context: inout GraphicsContext) {
         let grid = frame.grid
         guard grid.columns > 0, grid.count > 0 else { return }
         let pixels = grid.side * viewport.scale
@@ -860,8 +876,7 @@ struct WorkspaceCanvasView: View {
             clipped.clip(to: tileColumns, style: FillStyle(antialiased: false))
             clipped.fill(strips, with: .color(tone), style: FillStyle(antialiased: false))
             clipped.fill(alternate, with: .color(AtlasTheme.muted.opacity(0.36)), style: FillStyle(antialiased: false))
-            drawTileLabels(frame, files: files, left: left, top: top, pixels: pixels, rows: rows, columns: columns, view: view,
-                           budget: &labels, context: &context)
+            tileLabels(frame, files: files, left: left, top: top, pixels: pixels, rows: rows, columns: columns, into: &labels)
         }
         if let selected, selected < grid.count {
             let cell = block.world(grid.rect(selected))
@@ -873,56 +888,63 @@ struct WorkspaceCanvasView: View {
         }
     }
 
-    /// LM8c: folder names where each folder band starts once tiles are 14 pt,
-    /// and from 56 pt file names in their tiles, nearest the middle of the view
-    /// first. Each name is a text layout (about 36 µs, measured), so one redraw
-    /// lays out at most `tileLabelBudget` across the map; the hover label always
-    /// names a tile.
+    /// LM8c: a name a tile or folder band could show: its text and where.
+    struct TileLabel { let text: String; let rect: CGRect; let weight: Font.Weight }
+
+    /// LM8c: folder names where each folder band starts once tiles are 14 pt, and
+    /// from 56 pt file names in their tiles. Every frame offers the names that
+    /// start on screen (LM8c review); `drawTileLabels` lays out the ones nearest
+    /// the middle of the view.
     static let tileLabelBudget = 120
-    private func drawTileLabels(_ frame: WholeMapTiles.Frame, files: WholeMapFileSet?, left: Double, top: Double, pixels: Double,
-                                rows: Range<Int>, columns: Range<Int>, view: CGRect, budget labels: inout Int,
-                                context: inout GraphicsContext) {
-        guard let files, pixels >= 14, !rows.isEmpty, !columns.isEmpty, labels < Self.tileLabelBudget else { return }
+    private func tileLabels(_ frame: WholeMapTiles.Frame, files: WholeMapFileSet?, left: Double, top: Double, pixels: Double,
+                            rows: Range<Int>, columns: Range<Int>, into labels: inout [TileLabel]) {
+        guard let files, pixels >= 14, !rows.isEmpty, !columns.isEmpty else { return }
         let grid = frame.grid
-        func label(_ text: String, _ rect: CGRect, weight: Font.Weight) {
-            var clipped = context
-            clipped.clip(to: Path(rect))
-            clipped.draw(Text(text).font(.system(size: 10, weight: weight)).foregroundColor(AtlasTheme.text),
-                         at: CGPoint(x: rect.minX, y: rect.midY), anchor: .leading)
-            labels += 1
-        }
         if pixels >= 56 {
-            let center = CGPoint(x: view.midX, y: view.midY)
-            var cells: [(distance: Double, tile: Int, rect: CGRect)] = []
-            cells.reserveCapacity(rows.count * columns.count)
             for row in rows {
                 for column in columns {
                     let tile = row * grid.columns + column
                     guard tile < grid.count else { continue }
-                    let rect = CGRect(x: left + Double(column) * pixels + 4, y: top + Double(row) * pixels + 4,
-                                      width: pixels * 0.88 - 8, height: min(14, pixels * 0.88 - 8))
-                    let dx = rect.midX - center.x, dy = rect.midY - center.y
-                    cells.append((dx * dx + dy * dy, tile, rect))
+                    labels.append(TileLabel(text: files.files[Int(frame.files[tile])].name,
+                                            rect: CGRect(x: left + Double(column) * pixels + 4, y: top + Double(row) * pixels + 4,
+                                                         width: pixels * 0.88 - 8, height: min(14, pixels * 0.88 - 8)),
+                                            weight: .regular))
                 }
-            }
-            cells.sort { $0.distance < $1.distance }
-            for cell in cells where labels < Self.tileLabelBudget {
-                label(files.files[Int(frame.files[cell.tile])].name, cell.rect, weight: .regular)
             }
             return
         }
-        // Folder names where a band starts, on the band's first row, when it is wide enough.
+        // Folder names where a band starts on screen, on its first row, when it is wide enough.
         let first = rows.lowerBound * grid.columns, last = min(grid.count, rows.upperBound * grid.columns)
         guard first < last else { return }
-        for run in frame.folders(overlapping: first..<last) where labels < Self.tileLabelBudget {
+        for run in frame.folders(overlapping: first..<last) {
             let row = run.first / grid.columns, column = run.first % grid.columns
-            guard rows.contains(row) else { continue }
+            guard rows.contains(row), columns.contains(column) else { continue }
             let width = Double(min(grid.columns - column, run.count)) * pixels
             guard width >= 72 else { continue }
             let name = files.folderName(run.folder)
             let line = min(pixels * 0.88, 14)
-            label(name.isEmpty ? "/" : name, CGRect(x: left + Double(column) * pixels + 3, y: top + Double(row) * pixels + (pixels * 0.88 - line) / 2,
-                                                    width: width - 6, height: line), weight: .medium)
+            labels.append(TileLabel(text: name.isEmpty ? "/" : name,
+                                    rect: CGRect(x: left + Double(column) * pixels + 3, y: top + Double(row) * pixels + (pixels * 0.88 - line) / 2,
+                                                 width: width - 6, height: line),
+                                    weight: .medium))
+        }
+    }
+
+    /// Lays out at most `tileLabelBudget` of the offered names, nearest `center`
+    /// first: each is a text layout (about 36 µs, measured), one line, clipped.
+    private func drawTileLabels(_ labels: [TileLabel], center: CGPoint, context: inout GraphicsContext) {
+        guard !labels.isEmpty else { return }
+        func distance(_ label: TileLabel) -> Double {
+            let dx = label.rect.midX - center.x, dy = label.rect.midY - center.y
+            return dx * dx + dy * dy
+        }
+        let chosen = labels.count <= Self.tileLabelBudget ? labels
+            : Array(labels.map { (distance($0), $0) }.sorted { $0.0 < $1.0 }.prefix(Self.tileLabelBudget).map(\.1))
+        for label in chosen {
+            var clipped = context
+            clipped.clip(to: Path(label.rect))
+            clipped.draw(Text(label.text).font(.system(size: 10, weight: label.weight)).foregroundColor(AtlasTheme.text),
+                         at: CGPoint(x: label.rect.minX, y: label.rect.midY), anchor: .leading)
         }
     }
 
@@ -1097,6 +1119,7 @@ struct WorkspaceCanvasView: View {
         guard activeCamera == nil else {
             if hover != nil { hover = nil; showEdgeCard(for: nil) }
             if hoveredFile != nil { hoveredFile = nil }
+            pointer.tile = nil; tileLabelTask?.cancel()
             if hoveredTile != nil { hoveredTile = nil }
             return
         }
@@ -1111,8 +1134,9 @@ struct WorkspaceCanvasView: View {
         // A whole-map tile big enough to pick shows its file (LM8c).
         let tile = file == nil && frontmost
             ? point.flatMap { p in map.tileHit(viewport.worldPoint(from: p), in: blocks, scale: viewport.scale).map { (p, $0) } } : nil
-        let nextTile = tile.map { TileHover(projectID: $0.1.projectID, frame: $0.1.frame, file: $0.1.file, point: $0.0) }
-        if hoveredTile?.file != nextTile?.file || hoveredTile?.frame != nextTile?.frame { hoveredTile = nextTile }
+        let nextTile = tile.map { TileHover(projectID: $0.1.projectID, frame: $0.1.frame, file: $0.1.file, point: $0.0,
+                                            viewport: viewport, serial: map.tilesSerial) }
+        restOnTile(nextTile)
         if file == nil, let point, let found = map.hit(viewport.worldPoint(from: point), in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
             switch found.hit {
             case .card, .port: next = MapHover(projectID: found.projectID, hit: found.hit, viewport: viewport)
@@ -1123,6 +1147,21 @@ struct WorkspaceCanvasView: View {
         guard next != hover else { return }
         hover = next
         showEdgeCard(for: next)
+    }
+
+    /// LM8c review: the tile under the pointer changes no state until the pointer
+    /// rests on it (300 ms): then its label shows. Leaving the shown tile hides it.
+    private func restOnTile(_ candidate: TileHover?) {
+        if pointer.tile?.same(candidate) == true || (pointer.tile == nil && candidate == nil) { return }
+        pointer.tile = candidate
+        tileLabelTask?.cancel()
+        if let shown = hoveredTile, !shown.same(candidate) { hoveredTile = nil }
+        guard let candidate else { return }
+        tileLabelTask = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard pointer.tile?.same(candidate) == true, candidate.viewport == viewport, candidate.serial == map.tilesSerial else { return }
+            hoveredTile = candidate
+        }
     }
 
     /// A connection's card appears once the pointer has rested on it for a moment.
