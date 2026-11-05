@@ -199,7 +199,8 @@ fn supabase_declaration(path: &[u8]) -> bool {
 }
 
 /// Source code an adapter parses: web sources and JSON (`js_index`), Python,
-/// Swift, Rust and Go.
+/// Swift, Rust and Go. Its own set on purpose (JSON, `.pyi`, by suffix): what
+/// the capture reads for the adapters, not `atlas_syntax::filetypes`.
 pub fn is_source(path: &[u8]) -> bool {
     crate::js_index::supported(path)
         || [b".py".as_slice(), b".pyi", b".swift", b".rs", b".go"]

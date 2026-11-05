@@ -155,4 +155,51 @@ mod tests {
         assert!(!FileType::PythonStub.indexed() && !FileType::PythonStub.counted());
         assert!(!FileType::Java.indexed() && FileType::Java.counted());
     }
+
+    /// EN3b review: the whole table, as the map's language note says it.
+    #[test]
+    fn every_extension_names_its_language() {
+        let table = [
+            ("js mjs cjs jsx", "JavaScript", true, true),
+            ("ts mts cts tsx", "TypeScript", true, true),
+            ("py", "Python", true, true),
+            ("swift", "Swift", true, true),
+            ("go", "Go", false, true),
+            ("rs", "Rust", false, true),
+            ("java", "Java", false, false),
+            ("kt kts", "Kotlin", false, false),
+            ("cs", "C#", false, false),
+            ("c", "C", false, false),
+            ("cc cpp cxx hh hpp hxx", "C++", false, false),
+            ("m mm", "Objective-C", false, false),
+            ("rb", "Ruby", false, false),
+            ("php", "PHP", false, false),
+            ("dart", "Dart", false, false),
+            ("ex exs", "Elixir", false, false),
+            ("scala", "Scala", false, false),
+            ("hs", "Haskell", false, false),
+            ("lua", "Lua", false, false),
+            ("zig", "Zig", false, false),
+        ];
+        for (extensions, language, connected, indexed) in table {
+            for extension in extensions.split(' ') {
+                let t = FileType::of(format!("a.{extension}").as_bytes()).unwrap();
+                assert_eq!(
+                    (t.language(), t.connected(), t.indexed(), t.counted()),
+                    (language, connected, indexed, true),
+                    "{extension}"
+                );
+            }
+        }
+        let stub = FileType::of(b"a.pyi").unwrap();
+        assert_eq!(
+            (
+                stub.language(),
+                stub.connected(),
+                stub.indexed(),
+                stub.counted()
+            ),
+            ("Python", false, false, false)
+        );
+    }
 }
