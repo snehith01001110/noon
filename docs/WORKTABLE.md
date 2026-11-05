@@ -167,6 +167,23 @@ below pass. No readiness percentage or date.
     - Files pending or limited on either side aren't compared.
     - The repair of four majors was confirmed. Two of them, a file deleted
       outright and a version bump, were fixed in LM10a's repair.
+- **Phase 5, the platform:**
+  - EN2: map publications of schema version 2 are read by both decoders,
+    with their unknown fields and values kept and hashed. Writers still
+    write version 1.
+    - The runtime serves a version 2 publication as its tree, and the app
+      keeps the reassembled tree.
+    - Every key is a lowercase identifier. Each record, and the header, is
+      at most 256 KiB.
+    - The vectors come from `architecture_vectors.py`, checked against
+      `docs/architecture-publication.schema.json`. `docs/SCENE.md` is new.
+    - Two repairs were confirmed: the app couldn't receive version 2
+      publications, then their header was unbounded.
+  - EN3a: the full tier's 14 adapters are one table (`FULL_TIER`).
+    - Publications are byte-identical: the 56 oracle-case dumps match, and
+      the review's 16,218 comparisons over budget cuts, dropped layers and
+      every panic hook matched too.
+    - Confirmed with minors.
 - **Phase 2, coordination:**
   - CO6: where tasks changed the same definitions. A pair of running tasks
     lists the definitions both changed in the files they share.
@@ -326,22 +343,23 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **In progress: EN2, schema v2,** in worktree `~/Developer/atlas-en2`, branch
-  `en2-schema-v2` (on `main` `ae74a96`), uncommitted.
-  - Both decoders read version 2 and keep a document's unknown fields and
-    values. Its hashes and bytes come from its tree. Open enumerations are
-    `Unknown(&'static str)` in Rust and `ArchitectureOpenValue` structs in
-    Swift. Writers still write version 1.
-  - The v2 vectors come from `scripts/architecture_vectors.py`, which also
-    checks them against the new `docs/architecture-publication.schema.json`.
-    `docs/SCENE.md` is new, and PROTOCOL's versioning section is updated.
-  - Passed so far: Rust `cargo test architecture` and clippy, Swift
-    `ArchitectureProtocol` tests, the vector `--check`, and the Debug build.
-  - Still to do: ARCHITECTURE's line, `verify.sh fast`, the architecture
-    Python suites, Core's full `swift test`, the commit, and a fresh review.
-- **Next:** EN2 (in progress above). Phase 3 (AG1 onward) and ND2–ND3 wait
-  for the user's MCP trust spike (AG0). Then EN3, CG5, P1.13f and P1.14
-  (Phase 5).
+- **Next:** EN3's other parts:
+  - EN3b: file types in one table (`filetypes.rs`);
+  - EN3c: shared manifest parsing;
+  - EN3d: generated Swift adapter labels;
+  - EN3e: count and byte budgets in place of time caps.
+
+  Then CG5, P1.13f and P1.14 (Phase 5). Phase 3 (AG1 onward) and ND2–ND3
+  wait for the user's MCP trust spike (AG0).
+  - From EN2's reviews (follow-ups):
+    - a task's context still refuses a system of a kind this version
+      doesn't know (the runtime's rule too);
+    - children pages (`project.architecture.children`) decode closed;
+    - a version 2 publication keeps its whole tree in memory (both sides);
+    - Rust's process-wide cap of 16,384 interned unknown values has no
+      Swift twin.
+  - From EN3a's review (follow-up): `test_architecture_worker` exercises
+    only `panic:web_imports` among the full tier's hooks.
   - From CO6's reviews (follow-ups):
     - the 500,000-definition budget is spent in task order, so one large
       task can leave every pair at 0 (only `symbols_truncated` says so); the
