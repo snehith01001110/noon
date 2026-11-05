@@ -590,7 +590,9 @@ environment.
     - The session's rows are checked again.
   - OS and editor clutter (P0.7) is never part of an overlay, nor are the
     files of a nested repository (a submodule or an untracked clone: a
-    folder on the way holding `.git`), which the map doesn't hold either.
+    folder on the way holding `.git`), which the map doesn't hold either. A
+    row written before its folder became one (`git init` in a subfolder)
+    goes when the path is named or listed again (RB3).
   - A path that can't be used costs only itself. A file that can't be read
     (no permission), or whose ignore check failed, keeps the row it had, and
     the overlay is `tracking_limited`. The session's row is written in the
@@ -629,7 +631,10 @@ environment.
     - The budget is 1 MiB, of which the tasks take at most half, so the
       pairs keep room.
   - The counts are SQL over live tasks only, computed best-effort, so a
-    counting error never hides a committed delta.
+    counting error never hides a committed delta (it is logged, RB3). The
+    live tasks' rows are gathered first, so ended tasks sharing the same
+    paths cost nothing: 11 ms for two live tasks sharing 10,000 paths with
+    18 ended ones (130 ms before).
   - **Dependency overlap (CO2):** a file one task changed that depends,
     through imports, on a file another changed.
     - Found by walking forwards from each changed file of the dependent

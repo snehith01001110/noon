@@ -201,7 +201,11 @@ fn failure(work: &Work, project: &str, error: &anyhow::Error) -> Value {
 fn counts_json(store: &Store) -> Value {
     match super::coordination::counts(store) {
         Ok((pairs, warnings)) => json!({"pairs": pairs, "warnings": warnings}),
-        Err(_) => Value::Null,
+        // RB3 (CO1 review): best-effort, so a delta still lands, but said.
+        Err(error) => {
+            diag!("codegraph: the coordination couldn't be counted: {error:#}");
+            Value::Null
+        }
     }
 }
 

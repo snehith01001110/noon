@@ -89,6 +89,9 @@ impl Drop for Running {
 }
 
 pub struct Indexer {
+    /// RB3 (LM5b review): each task's edge notes last logged (code, message),
+    /// so a note that holds delta after delta is logged once.
+    notes_logged: BTreeMap<String, Vec<(String, String)>>,
     data: PathBuf,
     notify: Notify,
     running: Option<Running>,
@@ -133,6 +136,7 @@ impl Indexer {
             deltas: BTreeMap::new(),
             overlays: BTreeMap::new(),
             coordination: BTreeMap::new(),
+            notes_logged: BTreeMap::new(),
         }
     }
 
@@ -252,16 +256,37 @@ impl Indexer {
                     let reason: String = reason.chars().take(MAX_REASON).collect();
                     diag!("codegraph: {project}: task {session}: {count} changed paths couldn't be read: {reason}");
                 }
-                // LM5b: what limited the changed files' edges.
-                for note in line["edge_notes"].as_array().into_iter().flatten() {
-                    let code = note["code"].as_str().unwrap_or_default();
-                    let message: String = note["message"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .chars()
-                        .take(MAX_REASON)
+                // LM5b: what limited the changed files' edges, when it changed.
+                if line.get("edge_notes").is_some() {
+                    let notes: Vec<(String, String)> = line["edge_notes"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|note| {
+                            let code = note["code"].as_str().unwrap_or_default().to_owned();
+                            let message: String = note["message"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .chars()
+                                .take(MAX_REASON)
+                                .collect();
+                            (code, message)
+                        })
                         .collect();
-                    diag!("codegraph: {project}: task {session}'s edges: {code}: {message}");
+                    let before = self.notes_logged.get(session);
+                    for (code, message) in &notes {
+                        let logged = before.is_some_and(|b| b.iter().any(|(c, _)| c == code));
+                        if !logged {
+                            diag!(
+                                "codegraph: {project}: task {session}'s edges: {code}: {message}"
+                            );
+                        }
+                    }
+                    if notes.is_empty() {
+                        self.notes_logged.remove(session);
+                    } else {
+                        self.notes_logged.insert(session.to_owned(), notes);
+                    }
                 }
                 if let Some(reason) = line["failed"].as_str() {
                     // Answered: its task isn't listed again in a loop.
@@ -568,6 +593,45 @@ mod tests {
             json!({"event": "dropped", "project": "p", "session": "s"}),
         ));
         assert_eq!(indexer.overlays.get("p"), Some(&2));
+    }
+
+    #[test]
+    fn a_task_s_edge_note_is_logged_once_while_it_holds() {
+        // RB3 (LM5b review): the notes logged are kept, so the same note on
+        // the next delta isn't logged again, and none clears them.
+        let temp = tempfile::tempdir().unwrap();
+        let mut indexer = Indexer::new(temp.path(), |_| {});
+        let line = |value: Value| Event {
+            epoch: 0,
+            line: Some(value),
+        };
+        let note = json!([{"code": "overlay_edges_budget", "message": "6 changed files past the first 1024"}]);
+        for _ in 0..2 {
+            indexer.event(line(
+                json!({"event": "delta_done", "project": "p", "session": "s",
+                                       "changed": true, "edge_notes": note}),
+            ));
+            assert_eq!(
+                indexer.notes_logged.get("s").map(Vec::len),
+                Some(1),
+                "held, not logged again"
+            );
+        }
+        indexer.event(line(
+            json!({"event": "delta_done", "project": "p", "session": "s",
+                                   "changed": true, "edge_notes": []}),
+        ));
+        assert!(indexer.notes_logged.is_empty(), "gone with the note");
+        // A delta that says nothing of edges (a failed one) keeps them as they were.
+        indexer.event(line(
+            json!({"event": "delta_done", "project": "p", "session": "s",
+                                   "changed": true, "edge_notes": note}),
+        ));
+        indexer.event(line(
+            json!({"event": "delta_done", "project": "p", "session": "s",
+                                   "failed": "x"}),
+        ));
+        assert_eq!(indexer.notes_logged.get("s").map(Vec::len), Some(1));
     }
 
     #[test]

@@ -321,8 +321,10 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
     let mut unread = 0;
     let mut unread_reason = None;
     let mut folders = HashMap::new();
+    let mut inside_nested = Vec::new();
     for path in &paths {
         if nested(&mut parents, path, &mut folders) {
+            inside_nested.push(path.clone());
             continue;
         }
         match base::file_row(&mut parents, path, None, started) {
@@ -358,6 +360,15 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
     // LMF1 review: the paths whose presence or kind in the view this delta
     // changes, which wake the web analysis.
     let mut appeared: Vec<Vec<u8>> = Vec::new();
+    // RB3 (LM5a review): a row written before its folder became a nested
+    // repository (`git init` in a subfolder) goes, as the folder is no part of
+    // the map now; the view goes back to the base there.
+    for path in inside_nested {
+        if batch.existing(&path)?.is_some() {
+            batch.remove(&path)?;
+            appeared.push(path);
+        }
+    }
     for (path, file) in seen {
         let base_digest = batch.base_digest(&path)?;
         let prior = batch.existing(&path)?;
@@ -749,6 +760,26 @@ mod tests {
         let applied = apply(&mut store, &delta(&repo, &["a.js~"], true), 1).unwrap();
         assert!(applied.listing_failed.is_none() && !applied.tracking_limited);
         assert_eq!(overlay(&store), [("a.js".into(), "modified")]);
+    }
+
+    #[test]
+    fn a_row_inside_a_folder_that_became_a_nested_repository_goes() {
+        let (_temp, repo, mut store) = based(&[("a.js", "a\n")]);
+        fs::create_dir_all(repo.join("vendor/lib")).unwrap();
+        fs::write(repo.join("vendor/lib/x.js"), "x\n").unwrap();
+        apply(&mut store, &delta(&repo, &["vendor/lib/x.js"], false), 1).unwrap();
+        assert_eq!(overlay(&store), [("vendor/lib/x.js".into(), "added")]);
+        git(&repo.join("vendor/lib"), &["init", "-q"]);
+        // Named again, and on a relist: the row goes either way.
+        let named = apply(&mut store, &delta(&repo, &["vendor/lib/x.js"], false), 2).unwrap();
+        assert!(
+            named.changed && overlay(&store).is_empty(),
+            "{:?}",
+            overlay(&store)
+        );
+        fs::write(repo.join("vendor/lib/y.js"), "y\n").unwrap();
+        apply(&mut store, &delta(&repo, &["vendor/lib/y.js"], true), 3).unwrap();
+        assert!(overlay(&store).is_empty());
     }
 
     #[test]

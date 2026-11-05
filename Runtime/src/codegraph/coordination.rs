@@ -113,15 +113,20 @@ fn pairs(shared: Vec<Shared>) -> BTreeMap<(String, String), Pair> {
 /// What the live tasks share: (pairs, warnings), a `delete_modify` pair being
 /// a warning for each of its two tasks. The indexer child's, after a delta:
 /// counted in SQL over the live tasks' rows only (CO1 review).
+const COUNTS: &str = "WITH live(session, path, deleted) AS MATERIALIZED (
+         SELECT o.session, o.path, o.status = 'deleted'
+         -- CROSS JOIN keeps this order: the live tasks, then their rows.
+         FROM overlay_sessions s CROSS JOIN overlays o ON o.session = s.session
+         WHERE s.live = 1)
+     SELECT coalesce(sum(a.deleted != b.deleted), 0)
+     FROM live a JOIN live b ON b.path = a.path AND b.session > a.session
+     GROUP BY a.session, b.session";
+
 pub fn counts(store: &Store) -> Result<(usize, usize)> {
-    let mut statement = store.conn.prepare_cached(
-        "SELECT coalesce(sum((a.status = 'deleted') != (b.status = 'deleted')), 0)
-         FROM overlays a
-         JOIN overlays b ON b.path = a.path AND b.session > a.session
-         JOIN overlay_sessions sa ON sa.session = a.session AND sa.live = 1
-         JOIN overlay_sessions sb ON sb.session = b.session AND sb.live = 1
-         GROUP BY a.session, b.session",
-    )?;
+    // RB3 (CO1 review): only live tasks' rows, gathered first, so ended
+    // tasks sharing the same paths cost nothing (130 ms with 18 of them
+    // sharing 10,000 paths with 2 live ones, before).
+    let mut statement = store.conn.prepare_cached(COUNTS)?;
     let (mut pairs, mut warned) = (0, 0);
     for delete_modify in statement.query_map([], |r| r.get::<_, i64>(0))? {
         pairs += 1;
@@ -1051,5 +1056,40 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("b", "c", 3)]
         );
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_counts_with_ended_tasks() {
+        // CO1 review: 18 ended tasks sharing 10,000 paths with 2 live ones.
+        use OverlayStatus::*;
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        let paths: Vec<String> = (0..10_000).map(|n| format!("src/f{n:05}.ts")).collect();
+        let rows: Vec<(&str, OverlayStatus)> =
+            paths.iter().map(|p| (p.as_str(), Modified)).collect();
+        let tasks: usize = std::env::var("BENCH_TASKS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(20);
+        for k in 0..tasks {
+            session(&mut store, &format!("t{k:02}"), k < 2, &rows);
+        }
+        let plan: Vec<String> = store
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", COUNTS))
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        eprintln!("plan: {plan:?}");
+        let started = std::time::Instant::now();
+        for _ in 0..5 {
+            assert_eq!(counts(&store).unwrap(), (1, 0));
+        }
+        eprintln!("counts: {:?} a call", started.elapsed() / 5);
     }
 }
