@@ -18,6 +18,9 @@ public struct SessionFootprint: Sendable, Equatable {
     public let revision: Int
     public let systems: [System]
     public let truncated: Bool
+    /// FU3: only the first this many changed files (by path) were grouped;
+    /// nil when every one was (or an older runtime).
+    public let filesLimit: Int?
     public let nextCursor: String?
 
     /// Nil for `{"status": "none"}`: no code graph, or no overlay for the task.
@@ -46,6 +49,7 @@ public struct SessionFootprint: Sendable, Equatable {
                           deleted: int(item["deleted"]) ?? 0, filesTotal: int(item["files_total"]) ?? files.count, files: files)
         }
         if case .bool(let t) = value["truncated"] { truncated = t } else { truncated = false }
+        filesLimit = int(value["files_limit"])
         if case .string(let c) = value["next_cursor"] { nextCursor = c } else { nextCursor = nil }
     }
 }
@@ -63,8 +67,10 @@ public enum FootprintText {
     public static func summary(_ footprint: SessionFootprint?, limit: Int = 3, name: (String?) -> String) -> String? {
         guard let footprint, !footprint.systems.isEmpty else { return nil }
         var parts = footprint.systems.prefix(limit).map { "\(name($0.owner)) \($0.changed)" }
-        let more = footprint.systems.count - min(limit, footprint.systems.count) + (footprint.nextCursor == nil ? 0 : 1)
-        if more > 0 { parts.append("+\(more) more") }
+        // FU3: a next page holds more systems, not one.
+        let more = footprint.systems.count - min(limit, footprint.systems.count)
+        if footprint.nextCursor != nil { parts.append(more > 0 ? "+\(more) or more" : "more") }
+        else if more > 0 { parts.append("+\(more) more") }
         return parts.joined(separator: " · ")
     }
 

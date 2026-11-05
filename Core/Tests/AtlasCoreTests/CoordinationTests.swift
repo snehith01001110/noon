@@ -204,6 +204,17 @@ struct FootprintTests {
         #expect(FootprintText.counts(value.systems[1]) == "1 added, 1 deleted")
         #expect(try SessionFootprint(json(#"{"status": "none", "session": "t", "systems": []}"#)) == nil)
         #expect(FootprintText.summary(nil, name: name) == nil)
+        #expect(value.filesLimit == nil)
+        // FU3: the files cut on its own, and a next page as "or more".
+        let paged = try #require(try SessionFootprint(json("""
+            {"status": "complete", "session": "t", "revision": 3, "truncated": true, "files_limit": 10000, "next_cursor": "3:4",
+             "systems": [{"owner": "core", "added": 1, "modified": 0, "deleted": 0, "files_total": 1, "files": []},
+                         {"owner": "web", "added": 1, "modified": 0, "deleted": 0, "files_total": 1, "files": []},
+                         {"owner": "docs", "added": 1, "modified": 0, "deleted": 0, "files_total": 1, "files": []},
+                         {"owner": "app", "added": 1, "modified": 0, "deleted": 0, "files_total": 1, "files": []}]}
+            """)))
+        #expect(paged.filesLimit == 10_000)
+        #expect(FootprintText.summary(paged, name: name) == "Core 1 · Web 1 · Docs 1 · +1 or more")
     }
 
     @Test func definitionsBothChangedComeBeforeTheFiles() throws {

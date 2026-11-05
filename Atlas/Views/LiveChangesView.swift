@@ -581,9 +581,10 @@ private struct FootprintLine: View {
                     .menuStyle(.button).buttonStyle(.plain).fixedSize()
                 }
                 // FU3 (ND4's review): past 10,000 changed files only the first are counted.
-                if footprint.truncated {
-                    Text("· first 10,000 files").foregroundStyle(AtlasTheme.muted)
-                        .help("Noon groups a task's first 10,000 changed files, by path")
+                if let limit = footprint.filesLimit {
+                    let counted = limit.formatted(.number.locale(Locale(identifier: "en_US")))
+                    Text("· first \(counted) files").foregroundStyle(AtlasTheme.muted)
+                        .help("Noon groups a task's first \(counted) changed files, by path")
                 }
                 Spacer(minLength: 0)
             }

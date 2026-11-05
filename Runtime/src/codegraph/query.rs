@@ -753,7 +753,9 @@ fn footprint_within(
         }
     };
     let mut files = store.overlay_files(session, FOOTPRINT_TOTAL + 1)?;
-    let mut truncated = files.len() > FOOTPRINT_TOTAL;
+    // FU3 review: the files cut, said apart from the page's other limits.
+    let files_cut = files.len() > FOOTPRINT_TOTAL;
+    let mut truncated = files_cut;
     files.truncate(FOOTPRINT_TOTAL);
     // Owner by path, an added file's by its nearest folder, cached per folder.
     let mut folders: std::collections::HashMap<Vec<u8>, Option<String>> = Default::default();
@@ -821,6 +823,7 @@ fn footprint_within(
         "revision": row.revision,
         "systems": page,
         "truncated": truncated,
+        "files_limit": files_cut.then_some(FOOTPRINT_TOTAL),
         "next_cursor": (end < systems.len()).then(|| format!("{}:{end}", row.revision)),
     }))
 }
@@ -973,6 +976,31 @@ mod footprint_tests {
         more.commit().unwrap();
         let moved = footprint_within(&project, "t", &known, Some(&cursor), 2);
         assert!(moved.is_err());
+        // FU3 review: past 10,000 changed files the cut says so on its own
+        // (`truncated` also covers a system's 100 files).
+        assert!(all["files_limit"].is_null());
+        let mut many = store.overlay_batch("t").unwrap();
+        for n in 0..10_001 {
+            many.put(
+                &OverlayRow {
+                    path: format!("web/many/f{n:05}.ts").into_bytes(),
+                    base_digest: None,
+                    digest: Some("sha256:new".into()),
+                    status: OverlayStatus::Added,
+                    size: Some(1),
+                    language: None,
+                    observed_at: 1,
+                    extracted_at: Some(1),
+                    stale: false,
+                },
+                &[],
+            )
+            .unwrap();
+        }
+        many.commit().unwrap();
+        let cut = footprint(&project, "t", &known, None).unwrap();
+        assert_eq!(cut["files_limit"], 10_000);
+        assert_eq!(cut["truncated"], true);
     }
 }
 
