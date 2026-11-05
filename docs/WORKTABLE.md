@@ -88,15 +88,18 @@ below pass. No readiness percentage or date.
     activity feed's `codegraph` statuses say when). It is sized by every
     file each owner holds. A failed read retries with backoff, and a moved
     base is `invalid_cursor` from the runtime. The repair was confirmed.
+  - LM8b: files as tiles in their owners' frames. The cost follows what is
+    on screen (row strips clipped to the columns, so gaps show the frame).
+    A click picks a file from 6 pt, and a double-click opens it. The repair
+    was confirmed.
 
 ## Next
 
-**Phase 1 of the map platform plan,** the live whole map. In flight: LM8
-(tiles), split three ways.
-- **LM8b, repair in review** (worktree `~/Developer/atlas-lm8b`): tiles in
-  frames, drawn by size on screen with a cost that follows what is on
-  screen. A click picks a file from 6 pt, and a double-click opens it.
-- **LM8c, next:** folder bands, names at close zoom, and edges on demand.
+**Phase 1 of the map platform plan,** the live whole map. In flight:
+- **LM8c, being built** (worktree `~/Developer/atlas-lm8c`): a hover label
+  with a tile's path, folder bands, and file names on large tiles (capped).
+- **LM8d, next:** file-to-file edges on demand (`project.map.edges`) for
+  the frames in view.
   - From LM8b's review: edges need a fast lookup from a file index to its
     frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
     frame.
