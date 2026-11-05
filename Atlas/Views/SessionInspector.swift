@@ -487,7 +487,8 @@ private struct SessionCoordinationPanel: View {
                 if let lines = CoordinationText.mergeOrder(coordination?.mergeOrder, branch: coordination?.targetBranch,
                                                            names: store.agentNames) {
                     section("Suggested merge order") {
-                        ForEach(lines, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
+                        // By position: two lines can read the same (CO7 review).
+                        ForEach(Array(lines.enumerated()), id: \.offset) { Text($0.element).fixedSize(horizontal: false, vertical: true) }
                     }
                 }
                 ForEach(others, id: \.self) { other in

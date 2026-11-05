@@ -732,9 +732,10 @@ environment.
     - CO7: the reply's `merge_order`, made from them at each read: the
       largest set of live tasks that merge cleanly into the branch and with
       each other first, then the others by fewest predicted conflicts with
-      the branch and what was merged before. Pairwise forecasts are
-      symmetric, so no order lessens the conflicts in all; this one merges
-      the most before the first. The task's Coordination popover shows it
+      the branch and what was merged before. Only running tasks are ordered
+      (CO7 review: ended ones aren't forecast again). Under the pairwise
+      forecasts no order lessens the conflicts in all; this one merges the
+      most before the first. The task's Coordination popover shows it
       ("Codex and Claude first: they merge cleanly together", "Then Gemini:
       conflicts with Codex in 1 file").
     - The app (CO5) decodes them (`Coordination.Forecast`).

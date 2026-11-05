@@ -405,11 +405,17 @@ extension CoordinationText {
         } else if !order.first.isEmpty {
             lines.append("\(names(order.first)) first: they merge cleanly together")
         }
-        for step in order.then {
-            let parts = step.conflicts.map { c in
+        for (index, step) in order.then.enumerated() {
+            // A count of 0 is a pair that couldn't be forecast (CO7 review).
+            let known = step.conflicts.filter { $0.count > 0 }.map { c in
                 "\(c.with.map { names([$0]) } ?? "'\(branch ?? "the branch")'") in \(c.count == 1 ? "1 file" : "\(c.count) files")"
             }
-            lines.append("Then \(names([step.session]))" + (parts.isEmpty ? "" : ": conflicts with " + parts.joined(separator: ", ")))
+            let maybe = step.conflicts.filter { $0.count == 0 }.compactMap { $0.with }
+            var parts: [String] = []
+            if !known.isEmpty { parts.append("conflicts with " + known.joined(separator: ", ")) }
+            if !maybe.isEmpty { parts.append("may conflict with \(names(maybe)) (not forecast)") }
+            let lead = index == 0 && order.first.isEmpty ? "First" : "Then"
+            lines.append("\(lead) \(names([step.session]))" + (parts.isEmpty ? "" : ": " + parts.joined(separator: "; ")))
         }
         if !order.unknown.isEmpty { lines.append("Not forecast: \(names(order.unknown))") }
         return lines

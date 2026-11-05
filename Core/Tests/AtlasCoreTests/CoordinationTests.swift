@@ -175,5 +175,15 @@ struct CoordinationForecastTests {
             "Then D: conflicts with 'main' in 2 files, B in 3 files",
             "Not forecast: E"])
         #expect(CoordinationText.mergeOrder(nil, branch: "main", names: names) == nil)
+        // Nothing merges cleanly first, and a pair that couldn't be forecast.
+        let rough = try #require(try Coordination(json("""
+            {"status": "complete", "tasks": [], "pairs": [], "truncated": false,
+             "merge_order": {"first": [], "unknown": [],
+                             "then": [{"session": "a", "conflicts": [{"with": null, "count": 1}]},
+                                      {"session": "b", "conflicts": [{"with": "a", "count": 0, "unknown": true}]}]}}
+            """))?.mergeOrder)
+        #expect(CoordinationText.mergeOrder(rough, branch: "main", names: names) == [
+            "First A: conflicts with 'main' in 1 file",
+            "Then B: may conflict with A (not forecast)"])
     }
 }

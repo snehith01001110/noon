@@ -240,22 +240,31 @@ impl Reader {
                 "target_commit": f.target.as_ref().map(|t| &t.1),
             }),
         };
-        // CO7: the order to merge the live tasks in, from these forecasts.
-        if let Some(order) = found.as_ref().and_then(merge_order) {
+        // CO7: the order to merge the running tasks in, from these forecasts
+        // (CO7 review: only the reply's live tasks; ended ones aren't
+        // forecast again, so their last forecasts would freeze it).
+        let live: BTreeSet<String> = reply["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| t["live"] == true)
+            .filter_map(|t| t["session"].as_str().map(str::to_owned))
+            .collect();
+        if let Some(order) = found.as_ref().and_then(|f| merge_order_of(f, &live)) {
             reply["merge_order"] = order.json();
         }
     }
 }
 
-/// CO7: an order to merge a project's live tasks into its branch. Pairwise
-/// forecasts are symmetric, so no order changes the conflicts in all; what an
+/// CO7: an order to merge a project's live tasks into its branch. Under the
+/// pairwise forecasts no order changes the conflicts in all; what an
 /// order can do is merge as many tasks as it can before the first. `first`:
 /// the largest set of tasks that merge cleanly into the branch and with each
 /// other (in session order among equals). `then`: the others, each with the
 /// fewest conflicts with the branch and with what was merged before it, and
 /// those conflicts. `unknown`: tasks whose forecast is pending or unavailable.
 /// What one task would conflict with: a task, or the branch (None), and the
-/// files.
+/// files (0: a pair that couldn't be forecast, which may conflict).
 pub type Conflicts = Vec<(Option<String>, usize)>;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -271,8 +280,11 @@ impl MergeOrder {
             "first": self.first,
             "then": self.then.iter().map(|(session, conflicts)| json!({
                 "session": session,
-                "conflicts": conflicts.iter().map(|(with, count)| json!({"with": with, "count": count}))
-                    .collect::<Vec<_>>(),
+                "conflicts": conflicts.iter().map(|(with, count)| if *count == 0 {
+                    json!({"with": with, "count": 0, "unknown": true})
+                } else {
+                    json!({"with": with, "count": count})
+                }).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
             "unknown": self.unknown,
         })
@@ -282,22 +294,24 @@ impl MergeOrder {
 /// Tasks searched for the clean set exactly; past it, greedily.
 const EXACT_ORDER: usize = 12;
 
-/// CO7: the merge order of `forecast`'s live tasks; None for fewer than two
-/// tasks with a forecast into the branch.
-pub fn merge_order(forecast: &ProjectForecast) -> Option<MergeOrder> {
+/// CO7: the merge order of `live`'s tasks from `forecast`: a live task with
+/// no forecast yet, or an unavailable one, is `unknown`. None for fewer than
+/// two tasks with a forecast into the branch.
+pub fn merge_order_of(forecast: &ProjectForecast, live: &BTreeSet<String>) -> Option<MergeOrder> {
     let mut known = Vec::new();
     let mut unknown = Vec::new();
-    for (session, outcome) in &forecast.targets {
-        match outcome {
-            Outcome::Clean | Outcome::Conflicts { .. } => known.push(session.clone()),
-            Outcome::Unavailable(_) => unknown.push(session.clone()),
+    for session in live {
+        match forecast.targets.get(session) {
+            Some(Outcome::Clean | Outcome::Conflicts { .. }) => known.push(session.clone()),
+            _ => unknown.push(session.clone()),
         }
     }
     if known.len() < 2 {
         return None;
     }
+    // A cut-off listing can say 0 files: at least one.
     let target = |s: &str| match forecast.targets.get(s) {
-        Some(Outcome::Conflicts { count, .. }) => Some(*count),
+        Some(Outcome::Conflicts { count, .. }) => Some((*count).max(1)),
         _ => None,
     };
     // How two tasks merge with each other: files in conflict, 0, or unknown.
@@ -355,14 +369,23 @@ pub fn merge_order(forecast: &ProjectForecast) -> Option<MergeOrder> {
             if let Some(n) = target(s) {
                 conflicts.push((None, n));
             }
+            let mut total = conflicts.iter().map(|(_, n)| n).sum::<usize>();
             for m in &merged {
-                // An unknown pair counts as one file.
-                let n = pair(s, m).unwrap_or(1);
-                if n > 0 {
-                    conflicts.push((Some(m.clone()), n));
+                match pair(s, m) {
+                    Some(0) => {}
+                    Some(n) => {
+                        conflicts.push((Some(m.clone()), n));
+                        total += n;
+                    }
+                    // A pair that couldn't be forecast may conflict: weighed
+                    // as one file, said as unknown (0).
+                    None => {
+                        conflicts.push((Some(m.clone()), 0));
+                        total += 1;
+                    }
                 }
             }
-            (conflicts.iter().map(|(_, n)| n).sum(), conflicts)
+            (total, conflicts)
         };
         let (index, (_, conflicts)) = rest
             .iter()
@@ -947,7 +970,7 @@ mod tests {
     #[test]
     fn the_largest_clean_set_merges_first_then_the_others_by_fewest_conflicts() {
         // A and B conflict; C is clean with both; D conflicts with the branch;
-        // E's forecast is unavailable.
+        // E's forecast is unavailable; F runs with no forecast yet.
         let mut f = ProjectForecast::default();
         for s in ["a", "b", "c"] {
             f.targets.insert(s.into(), Outcome::Clean);
@@ -958,7 +981,8 @@ mod tests {
         f.pairs.insert(("a".into(), "b".into()), conflicts(1));
         f.pairs.insert(("b".into(), "d".into()), conflicts(3));
         f.pairs.insert(("a".into(), "c".into()), Outcome::Clean);
-        let order = merge_order(&f).unwrap();
+        let live: BTreeSet<String> = ["a", "b", "c", "d", "e", "f"].map(String::from).into();
+        let order = merge_order_of(&f, &live).unwrap();
         assert_eq!(order.first, ["a", "c"]);
         // B conflicts with A only (1); D with the branch (2), not A or C.
         assert_eq!(
@@ -968,7 +992,7 @@ mod tests {
                 ("d".to_owned(), vec![(None, 2), (Some("b".to_owned()), 3)]),
             ]
         );
-        assert_eq!(order.unknown, ["e"]);
+        assert_eq!(order.unknown, ["e", "f"]);
         let value = order.json();
         assert_eq!(
             value["then"][1]["conflicts"][0],
@@ -977,7 +1001,12 @@ mod tests {
         // One task: no order.
         let mut one = ProjectForecast::default();
         one.targets.insert("a".into(), Outcome::Clean);
-        assert!(merge_order(&one).is_none());
+        assert!(merge_order_of(&one, &["a".to_owned()].into()).is_none());
+        // Ended tasks aren't ordered (CO7 review): only A and C run.
+        let running: BTreeSet<String> = ["a", "c"].map(String::from).into();
+        let order = merge_order_of(&f, &running).unwrap();
+        assert_eq!(order.first, ["a", "c"]);
+        assert!(order.then.is_empty() && order.unknown.is_empty());
     }
 
     #[test]
@@ -989,11 +1018,33 @@ mod tests {
             ("a".into(), "b".into()),
             Outcome::Unavailable("filtered_content".into()),
         );
-        let order = merge_order(&f).unwrap();
+        let live: BTreeSet<String> = f.targets.keys().cloned().collect();
+        let order = merge_order_of(&f, &live).unwrap();
         assert_eq!(order.first, ["a"]);
+        // Said as unknown (0), weighed as one.
         assert_eq!(
             order.then,
-            [("b".to_owned(), vec![(Some("a".to_owned()), 1)])]
+            [("b".to_owned(), vec![(Some("a".to_owned()), 0)])]
         );
+        assert_eq!(
+            order.json()["then"][0]["conflicts"][0],
+            json!({"with": "a", "count": 0, "unknown": true})
+        );
+    }
+
+    #[test]
+    fn a_reply_whose_tasks_ended_gets_no_merge_order() {
+        let shared = Arc::new(Mutex::new(BTreeMap::new()));
+        let mut f = ProjectForecast::default();
+        f.targets.insert("a".into(), Outcome::Clean);
+        f.targets.insert("b".into(), Outcome::Clean);
+        lock(&shared).insert("p".into(), f);
+        let reader = Reader(shared);
+        let mut ended = json!({"tasks": [{"session": "a", "live": false}, {"session": "b", "live": false}], "pairs": []});
+        reader.annotate("p", &mut ended, Some(0));
+        assert!(ended.get("merge_order").is_none(), "{ended}");
+        let mut running = json!({"tasks": [{"session": "a", "live": true}, {"session": "b", "live": true}], "pairs": []});
+        reader.annotate("p", &mut running, Some(0));
+        assert_eq!(running["merge_order"]["first"], json!(["a", "b"]));
     }
 }
