@@ -206,8 +206,10 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
           "s":{"file_id":"\#(file)","kind":"read","at":10,"seq":4},
           "gone":{"file_id":"\#(file)","kind":"edit","at":11,"seq":5},
           "odd":{"file_id":"\#(file)","kind":"glance","at":12,"seq":6},
-          "unsafe":{"file_id":"\#(Data("../x".utf8).base64EncodedString())","kind":"read","at":13,"seq":7}}}
+          "unsafe":{"file_id":"\#(Data("../x".utf8).base64EncodedString())","kind":"read","at":13,"seq":7},
+          "broken":{"file_id":7}}}
         """#.utf8))
+    #expect(current.lastTouches?["broken"] == nil && current.lastTouches?.count == 4, "a bad entry costs only itself")
     let touches = SessionLastTouch.touches(current.lastTouches, of: ["s", "odd", "unsafe"])
     #expect(touches == ["s": ArchitectureTouch(path: Array("src/a.swift".utf8), seq: 4, at: 10, kind: .read)],
             "only shown tasks, known kinds and safe paths")

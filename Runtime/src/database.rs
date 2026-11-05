@@ -398,7 +398,11 @@ impl Database {
             tx.commit()?;
         }
         crate::merge::migrate(&conn)?;
-        crate::presence::catch_up(&conn)?;
+        // Derived data: a failure leaves the touches as they were, never the
+        // database unopened (the transaction rolls back).
+        if let Err(error) = crate::presence::catch_up(&conn) {
+            diag!("last touches not caught up: {error:#}");
+        }
         let db = Self(conn, Default::default());
         for mut session in db.sessions()? {
             if matches!(session.state.as_str(), "preparing" | "running" | "stopping") {

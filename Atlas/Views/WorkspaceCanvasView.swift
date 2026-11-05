@@ -117,7 +117,7 @@ struct WorkspaceCanvasView: View {
             // Hook reads, searches and edits, and the workspace watcher's writes (AM5);
             // a file newly in the change set stays the fallback.
             let (read, edited, observed) = ArchitectureOverlaySession.observedFiles(observations[session.id] ?? [], of: session,
-                                                                                    lastTouch: store.agentLastTouches[session.id])
+                                                                                    lastTouch: store.agentLastTouches.touches[session.id])
             var touches = observed
             if let change = store.agentChangeTouches[session.id] { touches.append(change) }
             let changed = store.sessionReviews.snapshot(sessionID: session.id).changedPaths

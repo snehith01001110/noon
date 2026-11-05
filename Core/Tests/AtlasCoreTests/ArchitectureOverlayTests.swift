@@ -347,10 +347,16 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
         "file_id": .string(Data("Runtime/src/main.rs".utf8).base64EncodedString())]).decode(ActivityObservation.self)
     let both = ArchitectureOverlaySession.observedFiles([record], of: task, lastTouch: kept)
     #expect(both.touches == [kept] && both.read == [kept.path])
-    // A newer retained record still wins.
-    let newer = ArchitectureTouch(path: raw("Core/Package.swift"), seq: 12, at: now, kind: .edit)
-    let ahead = ArchitectureOverlaySession.observedFiles([], of: task, lastTouch: kept).touches + [newer]
-    #expect(ahead.reduce(nil as ArchitectureTouch?) { n, t in n.map { t.isNewer(than: $0) ? t : $0 } ?? t } == newer)
+    // A newer retained record (the snapshot lagging the feed) still places the agent.
+    let newerRecord = try JSONValue.object(["seq": .number(12), "session_id": .string("s1"), "project_id": .string("p"),
+        "at": .number(Double(now)), "source": .string("claude_hooks"), "kind": .string("edit"), "value": .string("Edit"),
+        "file_id": .string(Data("Runtime/src/server.rs".utf8).base64EncodedString())]).decode(ActivityObservation.self)
+    let ahead = ArchitectureOverlaySession.observedFiles([newerRecord], of: task, lastTouch: kept)
+    #expect(ahead.touches.count == 2 && ahead.edited == [raw("Runtime/src/server.rs")] && ahead.read == [kept.path])
+    let moved = ArchitectureOverlay.build(laid, projection: projection, ownership: ownership,
+        sessions: [ArchitectureOverlaySession(sessionID: "s1", readFiles: ahead.read, editedFiles: ahead.edited, touches: ahead.touches)],
+        now: now)
+    #expect(moved.presence["s1"]?.touch.path == raw("Runtime/src/server.rs") && moved.presence["s1"]?.live == true)
 }
 
 @Test func anOverlayStaysTheSameForItsWholeValiditySpan() throws {

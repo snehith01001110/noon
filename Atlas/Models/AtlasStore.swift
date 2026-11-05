@@ -33,6 +33,14 @@ struct TaskDraft: Identifiable, Codable, Equatable {
     var headline: String { TaskInstructions.headline(title) }
 }
 
+/// AG-R2: each task's newest touched file as the runtime keeps it, where its agent
+/// stands even after the activity records that said so are gone. Observed only
+/// where it is read (the canvas), so a change, nearly every second while agents
+/// work, doesn't redraw the window.
+@MainActor @Observable final class AgentLastTouches {
+    var touches: [String: ArchitectureTouch] = [:]
+}
+
 /// What each agent on the map last did and where ("Read Map.swift in AtlasCore"), as
 /// the map places it, for the Tasks list. Observed only where it is read, so the map
 /// publishing it doesn't redraw the window.
@@ -131,9 +139,7 @@ final class AtlasStore: ObservableObject {
     /// Each task's newest file to appear in its change set: how a Codex edit, or a file
     /// a command wrote, moves the agent on the map.
     @Published private(set) var agentChangeTouches: [String: ArchitectureTouch] = [:]
-    /// Each task's newest touched file as the runtime keeps it (AG-R2): where its agent
-    /// stands even after the activity records that said so are gone.
-    @Published private(set) var agentLastTouches: [String: ArchitectureTouch] = [:]
+    let agentLastTouches = AgentLastTouches()
     private var agentChanges = AgentChangeLedger()
     /// The change-set observation last given to the ledger, per task.
     private var agentChangeMarks: [String: Int64] = [:]
@@ -540,7 +546,7 @@ final class AtlasStore: ObservableObject {
                          projectOrder: records.map { $0.id.uuidString.lowercased() })
         reconcileAgents(sessions)
         let lastTouches = SessionLastTouch.touches(snapshot.lastTouches, of: Set(sessions.map(\.id)))
-        if lastTouches != agentLastTouches { agentLastTouches = lastTouches }
+        if lastTouches != agentLastTouches.touches { agentLastTouches.touches = lastTouches }
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
         workspaceCommits.reconcile(sessionIDs: Set(sessions.map(\.id)))
         workspaceRecovery.update(sessions: sessions)

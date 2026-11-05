@@ -462,9 +462,17 @@ public struct RuntimeSnapshot: Decodable, Sendable {
         sessions = try container.decode([SessionRecord].self, forKey: .sessions)
         integrations = try container.decodeIfPresent([IntegrationAttempt].self, forKey: .integrations) ?? []
         integrated = try container.decodeIfPresent([IntegratedTarget].self, forKey: .integrated)
-        lastTouches = try container.decodeIfPresent([String: SessionLastTouch].self, forKey: .lastTouches)
+        // Entry by entry: one bad touch costs only its agent's place, never the snapshot.
+        lastTouches = try container.decodeIfPresent([String: Lenient<SessionLastTouch>].self, forKey: .lastTouches)?
+            .compactMapValues(\.value)
     }
     enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated; case lastTouches = "last_touches" }
+}
+
+/// A value decoded where it can be, nil where it can't.
+struct Lenient<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
 }
 
 /// A task's newest read, search or edit of a file, as the runtime keeps it (AG-R2), by

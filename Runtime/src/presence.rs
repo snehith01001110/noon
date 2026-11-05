@@ -29,9 +29,10 @@ const PREFIX_END: &str = "last_touch;";
 /// How long after a hook edit the watcher's write of the same file is that
 /// edit seen again (ms): the app's `ArchitectureOverlaySession.hookEchoWindow`.
 pub const HOOK_ECHO_MS: i64 = 2_000;
-/// Hook edits remembered for the echo rule: a task edits far fewer files in
-/// 2 s through its hooks (each is a tool call).
-const HOOK_EDITS: usize = 16;
+/// Hook edits remembered for the echo rule, at most: those older than
+/// `HOOK_ECHO_MS` before the newest record are dropped, and a task edits far
+/// fewer files in 2 s through its hooks (each is a tool call).
+const HOOK_EDITS: usize = 64;
 
 /// A task's newest touch, as the snapshot sends it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +75,9 @@ impl State {
             return false;
         }
         self.through = seq;
+        // An older hook edit can't make this record, or a later one, an echo.
+        self.hook_edits
+            .retain(|(_, at)| event.at.saturating_sub(*at) <= HOOK_ECHO_MS);
         if event.kind == "edit" {
             if event.source == crate::workspace_watch::SOURCE {
                 let echo = self
@@ -160,9 +164,10 @@ pub fn catch_up(conn: &Connection) -> Result<()> {
         let mut stmt = tx.prepare("SELECT seq,data FROM activity ORDER BY seq")?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            let seq: i64 = row.get(0)?;
-            let data: String = row.get(1)?;
             // The journal's reader reports a malformed record; here it is skipped.
+            let (Ok(seq), Ok(data)) = (row.get::<_, i64>(0), row.get::<_, String>(1)) else {
+                continue;
+            };
             let Ok(event) = serde_json::from_str::<Observation>(&data) else {
                 continue;
             };
@@ -444,6 +449,51 @@ mod tests {
         assert_eq!(
             last(&db, "quiet"),
             Some(("after.swift".into(), "read".into(), 30))
+        );
+    }
+
+    #[test]
+    fn old_hook_edits_are_forgotten_and_a_corrupt_record_never_stops_opening() {
+        let (dir, db) = fixture();
+        let edits: Vec<_> = (0..40)
+            .map(|n| {
+                event(
+                    "quiet",
+                    "claude_hooks",
+                    "edit",
+                    &format!("e{n}.swift"),
+                    1_000 + n,
+                )
+            })
+            .collect();
+        append(&db, &edits);
+        append(
+            &db,
+            &[event("quiet", "claude_hooks", "read", "late.swift", 10_000)],
+        );
+        let stored: String =
+            db.0.query_row(
+                "SELECT value FROM metadata WHERE key='last_touch:quiet'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let state: State = serde_json::from_str(&stored).unwrap();
+        assert!(
+            state.hook_edits.is_empty(),
+            "edits 9 s old can't make an echo"
+        );
+        // A record SQLite can't read as text is skipped at the next open.
+        db.0.execute(
+            "INSERT INTO activity(session_id,data,bytes) VALUES('quiet',x'ff00',2)",
+            [],
+        )
+        .unwrap();
+        drop(db);
+        let db = open(dir.path());
+        assert_eq!(
+            last(&db, "quiet"),
+            Some(("late.swift".into(), "read".into(), 10_000))
         );
     }
 
