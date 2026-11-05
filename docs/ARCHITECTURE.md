@@ -359,8 +359,8 @@ read. Adapters
   Express/Fastify, FastAPI, OpenAPI clients, Go gRPC, web, Python and Swift
   imports and references, process launches, Cloudflare Workers and Supabase.
   Its adapters are one table (`worker.rs` `FULL_TIER`, EN3): each one's
-  coverage ids and versions, its layer (deployment, code, imports, the order
-  `layered` drops them in when the map is too large), whether its entities
+  coverage ids and versions, its layer (deployment, code, imports; when the
+  map is too large, `layered` drops them in reverse), whether its entities
   own files for the imports, and what it reads from the ones before it. Each
   runs with what the earlier ones left of the budget, under its own panic
   guard.

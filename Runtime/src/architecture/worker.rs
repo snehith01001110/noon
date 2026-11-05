@@ -8,6 +8,7 @@ use super::canonical;
 use super::files;
 use super::inventory::{self, Inventory, Limits};
 use super::model::*;
+use super::packages::{Budget, Declarations};
 use super::text::{check_text, encode_path, redact, sanitize_text, thousands};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -506,7 +507,7 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         };
         match adapter.layer {
             Layer::Deployment => merge(&mut c.deployment, found),
-            Layer::Code => c.code.push((ids[0], adapter.owns, found)),
+            Layer::Code => c.code.push((adapter.versions, adapter.owns, found)),
             Layer::Imports => c.imports.push(found),
         }
     }
@@ -525,21 +526,23 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     Ok(layered(structure, c.deployment, code, c.imports, &problem))
 }
 
-use super::packages::{Budget, Declarations};
-
-/// EN3: which of `layered`'s layers an adapter's declarations are in: when the
-/// full tier is too large, imports go first, then code, then deployment.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// EN3: which of `layered`'s layers an adapter's declarations are in, in table
+/// order; when the full tier is too large, `layered` drops them in reverse
+/// (imports first, then code, then deployment).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Layer {
     Deployment,
     Code,
     Imports,
 }
 
+/// Coverage records' adapters, with their versions.
+type Versions = &'static [(&'static str, u64)];
+
 /// EN3: one adapter of the full tier.
 struct Adapter {
     /// Its coverage records' adapters, with their versions.
-    versions: &'static [(&'static str, u64)],
+    versions: Versions,
     /// What its failure note calls it.
     label: &'static str,
     layer: Layer,
@@ -561,9 +564,9 @@ struct Run<'a> {
     workloads: Vec<super::packages::WorkloadFact>,
     /// The structure and deployment entities, from the code layer on.
     known: Vec<Entity>,
-    /// The code layer so far: (its first adapter, whether it owns files, its
+    /// The code layer so far: (its adapters, whether they own files, their
     /// declarations).
-    code: Vec<(&'static str, bool, Declarations)>,
+    code: Vec<(Versions, bool, Declarations)>,
     /// Who owns files for the import adapters: `known`, then each owning
     /// code adapter's entities.
     owners: Vec<Entity>,
@@ -600,11 +603,12 @@ impl Run<'_> {
         }
     }
 
-    /// A code adapter's declarations so far (empty before it runs).
+    /// The declarations of the code adapter with `adapter` among its ids
+    /// (None before it runs).
     fn code_of(&self, adapter: &str) -> Option<&Declarations> {
         self.code
             .iter()
-            .find(|(id, _, _)| *id == adapter)
+            .find(|(versions, _, _)| versions.iter().any(|(id, _)| *id == adapter))
             .map(|(_, _, set)| set)
     }
 }
@@ -1610,6 +1614,20 @@ fn assemble(
 
 #[cfg(test)]
 mod tests {
+
+    /// EN3 review: each layer's inputs are made once as it starts, so the
+    /// table lists every layer's adapters together, in `layered`'s order;
+    /// and every id is listed once.
+    #[test]
+    fn the_full_tier_table_lists_each_layer_together_and_each_id_once() {
+        let layers: Vec<Layer> = FULL_TIER.iter().map(|a| a.layer).collect();
+        let mut sorted = layers.clone();
+        sorted.sort();
+        assert_eq!(layers, sorted);
+        let ids: Vec<&str> = full_tier_versions().map(|(id, _)| id).collect();
+        let unique: BTreeSet<&str> = ids.iter().copied().collect();
+        assert_eq!(ids.len(), unique.len(), "{ids:?}");
+    }
     use super::*;
     use crate::architecture::inventory::{Kind, DEFAULT_LIMITS};
     use crate::architecture::validate;
