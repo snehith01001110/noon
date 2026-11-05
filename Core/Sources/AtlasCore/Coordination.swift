@@ -116,6 +116,9 @@ public struct Coordination: Sendable, Equatable {
     public let tasks: [Task]
     public let pairs: [Pair]
     public let truncated: Bool
+    /// FU1: the runtime compared only part of the shared definitions (its
+    /// budget), so their counts are at least these.
+    public let symbolsTruncated: Bool
     /// CO3: the branch the tasks are forecast against ("main"), and whether the
     /// tasks changed since the forecasts were made.
     public let targetBranch: String?
@@ -203,6 +206,7 @@ public struct Coordination: Sendable, Equatable {
                         }())
         }
         if case .bool(let t) = value["truncated"] { truncated = t } else { truncated = false }
+        if case .bool(let t) = value["symbols_truncated"] { symbolsTruncated = t } else { symbolsTruncated = false }
         if let ref = string(value["forecast"]["target_ref"]) {
             targetBranch = ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
         } else {
@@ -273,6 +277,8 @@ public struct CoordinationNote: Sendable, Equatable {
     /// CO6: definitions this task and another both changed, by the other: how
     /// many, and their first names.
     public var sharedSymbols: [String: Int] = [:]
+    /// FU1: the counts are lower bounds (the runtime's budget cut them).
+    public var sharedSymbolsAtLeast = false
     public var sharedSymbolNames: [String: [String]] = [:]
     public var targetConflicts: Int?
     public var targetBranch: String?
@@ -295,6 +301,7 @@ public struct CoordinationNote: Sendable, Equatable {
         }
         targetBranch = coordination.targetBranch
         targetConflicts = coordination.task(session)?.targetForecast?.conflicts
+        sharedSymbolsAtLeast = coordination.symbolsTruncated
         for pair in coordination.pairs(of: session) {
             guard let other = pair.other(than: session) else { continue }
             if let n = pair.forecast?.conflicts { forecastConflicts[other] = n }
@@ -348,7 +355,9 @@ public struct CoordinationNote: Sendable, Equatable {
         // CO6: the definitions both changed, the narrower overlap, before files.
         for (other, n) in sharedSymbols.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }) {
             let listed = (sharedSymbolNames[other] ?? []).prefix(3).joined(separator: ", ")
-            lines.append("\(n == 1 ? "A definition" : "\(n) definitions") also changed by \(names([other]))"
+            let counted = n == 1 ? "a definition" : "\(n) definitions"
+            let phrase = sharedSymbolsAtLeast ? "At least \(counted)" : counted.prefix(1).uppercased() + counted.dropFirst()
+            lines.append("\(phrase) also changed by \(names([other]))"
                          + (listed.isEmpty ? "" : ": \(listed)"))
         }
         if !shared.isEmpty {

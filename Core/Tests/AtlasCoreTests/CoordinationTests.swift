@@ -225,4 +225,19 @@ struct FootprintTests {
             """)))
         #expect(old.pairs.first?.sharedSymbolCount == 0 && old.pairs.first?.sharedSymbols.isEmpty == true)
     }
+
+    /// FU1: a count the runtime's budget cut reads as a lower bound.
+    @Test func definitionsPastTheBudgetReadAsAtLeast() throws {
+        let value = try #require(try Coordination(json("""
+            {"status": "complete", "truncated": false, "symbols_truncated": true,
+             "tasks": [{"session": "a", "live": true, "warnings": []}, {"session": "b", "live": true, "warnings": []}],
+             "pairs": [{"a": "a", "b": "b", "live": true, "paths": {"count": 1, "top": ["src/lib.py"], "delete_modify": 0},
+                        "symbols": {"count": 2, "top": [{"path": "src/lib.py", "name": "alpha", "kind": "function"},
+                                                         {"path": "src/lib.py", "name": "beta", "kind": "function"}]}}]}
+            """)))
+        #expect(value.symbolsTruncated)
+        let names: ([String]) -> String = { $0.map { $0.uppercased() }.joined(separator: " and ") }
+        let note = CoordinationNote(session: "a", partners: ["f": ["b"]], coordination: value)
+        #expect(note.lines(names: names).first == "At least 2 definitions also changed by B: alpha, beta")
+    }
 }

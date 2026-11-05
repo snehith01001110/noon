@@ -530,9 +530,12 @@ pub fn read(
     // Only shared paths are compared, within `SYMBOL_ROWS` definitions read
     // (CO6 review), and not for a forecast's read.
     let mut changed_symbols: HashMap<String, BTreeSet<(Vec<u8>, String, String)>> = HashMap::new();
-    let mut symbol_rows = SYMBOL_ROWS;
     let mut symbols_truncated = false;
+    // FU1 (CO6's review): each task its share, so one large task can't leave
+    // every pair at none.
+    let share = SYMBOL_ROWS / shared_paths.len().max(1);
     for (session, paths) in shared_paths {
+        let mut symbol_rows = share;
         let changes = super::symbols::changes_in(
             &store,
             &session,

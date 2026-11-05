@@ -425,6 +425,13 @@ fn spent(set: &super::packages::Declarations) -> usize {
         .sum()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// FU1: a unit test's panic hook (the environment's is process-wide, and
+    /// tests run in parallel).
+    static TEST_PANIC: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
 /// P0.5: runs one step of the analysis; `None` when it panicked, so the
 /// caller leaves that step's part of the map out instead of failing the run.
 /// Adapters only read the inventory and what earlier steps returned (callers
@@ -435,6 +442,10 @@ fn spent(set: &super::packages::Declarations) -> usize {
 /// when `id` is one of `ids`.
 fn caught<T>(ids: &[&str], run: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        #[cfg(test)]
+        if TEST_PANIC.with(|hook| hook.borrow().as_deref().is_some_and(|id| ids.contains(&id))) {
+            panic!("a test panic");
+        }
         #[cfg(debug_assertions)]
         if std::env::var("ATLAS_ARCHITECTURE_WORKER_HOOK")
             .ok()
@@ -3484,6 +3495,40 @@ both-b = ["dep:gated"]
     /// A committed repository with `files`, and its full publication.
     fn full_tier(files: &[(&str, &[u8])]) -> Publication {
         tiers(files).1
+    }
+
+    /// FU1 (EN3a's review): a panic in any full-tier adapter costs only its
+    /// part: an `adapter_failed` note on its coverage, a valid publication.
+    #[test]
+    fn every_full_tier_adapter_s_panic_costs_only_its_part() {
+        let files: &[(&str, &[u8])] = &[
+            ("package.json", br#"{"name": "web", "private": true}"#),
+            ("src/app.js", b"import './util.js';\n"),
+            ("src/util.js", b"export const util = 1;\n"),
+        ];
+        let ids: Vec<&str> = full_tier_versions().map(|(id, _)| id).collect();
+        for id in &ids {
+            TEST_PANIC.with(|hook| *hook.borrow_mut() = Some((*id).to_owned()));
+            let full = full_tier(files);
+            TEST_PANIC.with(|hook| *hook.borrow_mut() = None);
+            let coverage = full
+                .coverage
+                .iter()
+                .find(|c| c.adapter == *id)
+                .unwrap_or_else(|| panic!("{id} has no coverage"));
+            assert!(
+                coverage.notes.iter().any(|n| n.code == "adapter_failed"),
+                "{id}: {:?}",
+                coverage.notes
+            );
+            // The structure's part stays.
+            assert!(
+                full.entities
+                    .iter()
+                    .any(|e| e.kind == EntityKind::Repository),
+                "{id}"
+            );
+        }
     }
 
     /// EN3e: which Package.swift files are read is decided by their count and
