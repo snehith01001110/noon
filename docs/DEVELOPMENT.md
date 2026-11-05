@@ -54,6 +54,19 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
   harness scripts.
 - `full` (the default): all three in that order, exactly the steps before
   the tiers; the release checkpoint's regression.
+- `agents` (AG-R1, opt-in, never part of `full`): real Claude Code and Codex
+  started through the runtime as the app starts them, on your own login (a
+  few cents a run), in disposable repositories with private app data
+  (`scripts/test_real_agents.py`, `ATLAS_REAL_AGENTS=1`). It answers their
+  trust and update dialogs by typing, and checks:
+  - the states Noon reports, and the hook and watcher activity;
+  - Stop ending the agent and a command it left in the background;
+  - Resume continuing the conversation into a next prompt.
+
+  Transcripts, states and activity go to `build/Agents/<run>/`
+  (`ATLAS_AGENTS_LOG`). Run it on every candidate, and after an agent update.
+  Trusting a folder or Noon's hooks is saved in the agent's own settings, as
+  in the app.
 
 The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
 don't have, so they run on a Mac before merging. Alone, each builds the
