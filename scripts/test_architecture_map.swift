@@ -127,7 +127,7 @@ struct ArchitectureMapFixtures {
         try await fileCards(map, atlas: atlas, fixtures: fixtures)
         try await wholeMap(map, fastapi: fastapi, atlas: atlas)
         try await wholeFiles(map)
-        try await wholeTiles(map, atlas: atlas)
+        try await wholeTiles(map, atlas: atlas, atlasFull: try publication("atlas.full"), fastapi: fastapi)
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
                   && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
@@ -539,7 +539,8 @@ struct ArchitectureMapFixtures {
 
     /// LM8b: a read set becomes tiles in the frames it sized; tiles big enough hit
     /// back to their files, select them, and the selected file finds its tile.
-    @MainActor static func wholeTiles(_ map: ArchitectureMapController, atlas: ArchitecturePublication) async throws {
+    @MainActor static func wholeTiles(_ map: ArchitectureMapController, atlas: ArchitecturePublication,
+                                      atlasFull: ArchitecturePublication, fastapi: ArchitecturePublication) async throws {
         let id = "p-atlas"
         map.update(publications: ["p-atlas": atlas])
         await map.settle()
@@ -583,6 +584,20 @@ struct ArchitectureMapFixtures {
         let selected = try unwrap(map.selectedTile(projectID: id, path: path), "the selected file's tile")
         try check(selected.frame == node && selected.tile == 17, "the selected file finds its tile")
         try check(map.selectedTile(projectID: id, path: Array("src/none.swift".utf8)) == nil, "a file not in the set has none")
+        // A new map relays out the same set: the selected file's tile follows the new
+        // tiles, never the last answer (LM8b review). The other tier places these
+        // owners alike; a map without them places none.
+        for other in [atlasFull, fastapi] {
+            map.update(publications: ["p-atlas": other])
+            await map.settle()
+            let now = map.tiles[id]
+            let fresh = now?.tile(ofFile: hit.file)
+            let asked = map.selectedTile(projectID: id, path: path)
+            try check(asked?.frame == fresh?.frame && asked?.tile == fresh?.tile, "the selected tile is the new tiles' one")
+        }
+        try check(map.selectedTile(projectID: id, path: path) == nil, "a map without the owners has no tile for it")
+        map.update(publications: ["p-atlas": atlas])
+        await map.settle()
         // The title band is no tile.
         let band = block.world(GraphPoint(x: frame.grid.content.x + 1, y: frame.grid.content.y - 2))
         try check(map.tileHit(band, in: blocks, scale: 10) == nil, "the title band is no tile")

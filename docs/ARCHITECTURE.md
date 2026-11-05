@@ -422,11 +422,12 @@ same content dumps the same whatever the order of writes.
     file order. A point's tile comes back from its row and column.
   - `WholeMapTiles` is built off the main actor with each whole layout.
   - Drawing follows size on screen. Under 3 pt the occupied rows are one
-    faint fill. From 3 pt each visible row is one unantialiased strip, and
-    the visible column gaps are painted over it on whole device pixels. The
-    cost follows the rows and columns on screen, not the file count: about
-    11 ms above the renderer's fixed cost for a full 6K view at 6 pt, in
-    a software renderer.
+    faint fill. From 3 pt each visible row is one unantialiased strip, the
+    last row only as long as its files. The strips are clipped, aliased, to
+    the visible columns less their gaps, so the gaps show the frame itself.
+    The cost follows the rows and columns on screen, not the file count:
+    about 11 ms above the renderer's fixed cost for a full 6K view at
+    6 pt, in a software renderer.
   - From 6 pt a tile can be picked: a click selects its file and a
     double-click opens it. Below that, a click selects the frame.
 

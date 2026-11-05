@@ -335,7 +335,7 @@ final class ArchitectureMapController: ObservableObject {
                 }
                 self.outlineRows[projectID] = rows; self.outlineTargets[projectID] = targets
                 self.connectionCounts[projectID] = counts
-                if self.tiles[projectID] != tiles { self.tiles[projectID] = tiles }
+                if self.tiles[projectID] != tiles { self.tiles[projectID] = tiles; self.tilesSerial &+= 1 }
                 if tiles != nil { self.tileFiles[projectID] = fileSet } else { self.tileFiles[projectID] = nil }
                 self.updateFolderFiles(projectID)
             case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
@@ -653,18 +653,21 @@ final class ArchitectureMapController: ObservableObject {
     /// canvas asks every redraw: the answer is kept until the file or tiles change.
     func selectedTile(projectID: String, path: [UInt8]) -> (frame: String, tile: Int)? {
         guard let set = tileFiles[projectID], let tiles = tiles[projectID] else { return nil }
-        let key = TileLookup.Key(projectID: projectID, path: path, revision: tiles.revision, frames: tiles.frames.count)
+        let key = TileLookup.Key(projectID: projectID, path: path, serial: tilesSerial)
         if let lookup = tileLookup, lookup.key == key { return lookup.tile }
         let tile = set.index(ofPath: String(decoding: path, as: UTF8.self)).flatMap { tiles.tile(ofFile: $0) }
         tileLookup = TileLookup(key: key, tile: tile)
         return tile
     }
     private struct TileLookup {
-        struct Key: Equatable { let projectID: String; let path: [UInt8]; let revision: Int; let frames: Int }
+        /// `serial` moves with every new set of tiles (LM8b review: a relayout can move
+        /// owners between frames under the same revision).
+        struct Key: Equatable { let projectID: String; let path: [UInt8]; let serial: Int }
         let key: Key
         let tile: (frame: String, tile: Int)?
     }
     private var tileLookup: TileLookup?
+    private var tilesSerial = 0
 
     /// What a world point falls on among file cards.
     func fileHit(_ point: GraphPoint, in blocks: [ArchitectureMapBlock]) -> (projectID: String, entityID: String, hit: ArchitectureFileGrid.Hit)? {

@@ -797,8 +797,9 @@ struct WorkspaceCanvasView: View {
 
     /// LM8b: a frame's files as tiles, by size on screen. Under 3 pt its occupied
     /// rows are one faint fill. From 3 pt each row in view is one strip (its gap
-    /// left out) and the column gaps in view are painted over it, unantialiased
-    /// on whole device pixels: the cost follows the rows and columns on screen,
+    /// left out, the last row only as long as its files), clipped, unantialiased
+    /// on whole device pixels, to the columns in view less their gaps: the gaps
+    /// show the frame itself, and the cost follows the rows and columns on screen,
     /// never the number of files. The selected file is outlined.
     private func drawTiles(_ frame: WholeMapTiles.Frame, block: ArchitectureMapBlock, viewport: WorkspaceViewport, view: CGRect,
                            selected: Int?, context: inout GraphicsContext) {
@@ -829,13 +830,14 @@ struct WorkspaceCanvasView: View {
                 guard n > 0 else { continue }
                 strips.addRect(CGRect(x: left, y: top + Double(row) * pixels, width: Double(n) * pixels, height: pixels - gap))
             }
-            context.fill(strips, with: .color(tone), style: FillStyle(antialiased: false))
-            var gaps = Path()
-            let gapTop = max(view.minY, top), gapBottom = min(view.maxY, bottom)
-            for column in columns where gapBottom > gapTop {
-                gaps.addRect(CGRect(x: left + Double(column + 1) * pixels - gap, y: gapTop, width: gap, height: gapBottom - gapTop))
+            var tileColumns = Path()
+            let clipTop = max(view.minY, top), clipBottom = min(view.maxY, bottom)
+            for column in columns where clipBottom > clipTop {
+                tileColumns.addRect(CGRect(x: left + Double(column) * pixels, y: clipTop, width: pixels - gap, height: clipBottom - clipTop))
             }
-            context.fill(gaps, with: .color(AtlasTheme.background), style: FillStyle(antialiased: false))
+            var clipped = context
+            clipped.clip(to: tileColumns, style: FillStyle(antialiased: false))
+            clipped.fill(strips, with: .color(tone), style: FillStyle(antialiased: false))
         }
         if let selected, selected < grid.count {
             let cell = block.world(grid.rect(selected))
