@@ -143,6 +143,10 @@ class CodegraphJobTests(unittest.TestCase):
             cut = cut.rsplit('/', 1)[0]
 
     def test_files_carry_the_map_s_owner_language_and_lines(self):
+        # Only this test's maps build bases: the change watcher's own runs
+        # (SM13.1) would come at times it doesn't control, one of them reading
+        # the new package.json before the map that counts it (debug knob).
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
         for name in ('web', 'api'):
             folder = self.repo / 'apps' / name / 'src'
             folder.mkdir(parents=True)
@@ -172,7 +176,9 @@ class CodegraphJobTests(unittest.TestCase):
             (lib / f'm{n}.ts').write_text(f'export const m{n} = {n};\n')
         self.git('add', '-A')
         self.git('commit', '-qm', 'lib')
-        time.sleep(2.5)
+        # Stamps compare whole seconds, so a file is trusted only once a build
+        # starts 3 s after its write (RACY is 2 s): these must be stamped.
+        time.sleep(3.1)
         full = self.map()
         self.complete(full['generation'])
         before = {l.split()[1]: l for l in self.dump().splitlines() if l.startswith('file /lib/')}
@@ -183,7 +189,8 @@ class CodegraphJobTests(unittest.TestCase):
         time.sleep(2.5)
         full = self.map()
         status = self.complete(full['generation'])
-        self.assertEqual(status['files_read'], 1, 'only the new package.json')
+        if DEBUG:  # a release runtime has no knob to hold the watcher off
+            self.assertEqual(status['files_read'], 1, 'only the new package.json')
         publication = self.published(full['generation'])
         after = {l.split()[1]: l for l in self.dump().splitlines() if l.startswith('file /lib/')}
         for n in range(3):
