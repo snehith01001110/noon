@@ -595,8 +595,16 @@ environment.
       pairs keep room.
   - The counts are SQL over live tasks only, computed best-effort, so a
     counting error never hides a committed delta.
-  - Forecasts (CO3), dependency overlap (CO2) and the app's use (CO4) come
-    later.
+  - **Dependency overlap (CO2):** a file one task changed that depends,
+    through imports, on a file another changed.
+    - Found by walking backwards from the second task's changed files, to
+      depth 2 by default and 3 at most, through the first task's view: the
+      base's edges, with its own changed files' edges in their place.
+    - It is read on request only (`project.coordination.read`), and the
+      base's reverse edges are cached for one read.
+    - A walk stops at 10,000 files a pair, and a read at 200,000 steps.
+    - `activity.read`'s counts stay shared paths only.
+  - Forecasts (CO3) and the app's use (CO4) come later.
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the
   view, or a relist, resolves the task's changed JavaScript, TypeScript and
   Python files again (up to 1,024 a delta, in path order) with the base's

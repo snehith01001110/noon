@@ -2302,6 +2302,8 @@ impl Server {
             #[serde(deny_unknown_fields)]
             struct CoordinationRead {
                 id: String,
+                /// CO2: how far dependencies are followed (2 by default, 3 at most).
+                depth: Option<usize>,
             }
             let p: CoordinationRead = serde_json::from_value(request.params.clone())?;
             self.known_project(&p.id)?;
@@ -2315,8 +2317,11 @@ impl Server {
             let dir = crate::architecture::jobs::project_directory(self.architecture.data(), &p.id);
             let id = request.id.clone();
             let project = p.id.clone();
+            let depth = p
+                .depth
+                .unwrap_or(crate::codegraph::coordination::DEFAULT_DEPTH);
             return self.queue_inspection(id, move || {
-                let mut reply = crate::codegraph::coordination::read(&dir, &known)?;
+                let mut reply = crate::codegraph::coordination::read(&dir, &known, depth)?;
                 reply["project_id"] = serde_json::json!(project);
                 Ok(reply)
             });

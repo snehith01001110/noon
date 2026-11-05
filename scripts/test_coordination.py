@@ -81,5 +81,25 @@ class CoordinationTests(overlay.CodegraphOverlayTests):
         self.assertFalse(next(iter(ended.values()))['live'])
 
 
+    def test_a_change_another_task_s_changed_file_imports_is_a_dependency(self):
+        """CO2: B's changed `app.js` imports `b.js`, which A changed: a pair
+        with that dependency and its chain, though they share no path."""
+        a, b = self.start_shell(), self.start_shell()
+        wa, wb = Path(a['workspace']), Path(b['workspace'])
+        (wa/'src/b.js').write_text('export const b = 2;\n')
+        (wb/'src/app.js').write_text("import { b } from './b.js';\nexport const app = b;\n")
+        key = tuple(sorted((a['id'], b['id'])))
+        def pair():
+            return next((p for p in self.coordination()['pairs'] if (p['a'], p['b']) == key), None)
+        self.until(lambda: (pair() or {}).get('dependencies', {}).get('count') == 1, 'the dependency', 20)
+        found = pair()
+        self.assertEqual(found['paths']['count'], 0)
+        top = found['dependencies']['top'][0]
+        self.assertEqual((top['dependent'], top['file'], top['changed_by'], top['depends_on'], top['via']),
+                         (b['id'], 'src/app.js', a['id'], 'src/b.js', ['src/app.js', 'src/b.js']))
+        reply = self.client.call('project.coordination.read', {'id': self.project, 'depth': 1})
+        self.assertEqual(reply['depth'], 1)
+        self.assertFalse(reply['dependencies_truncated'])
+
 if __name__ == '__main__':
     unittest.main()

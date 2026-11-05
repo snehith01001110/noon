@@ -7,8 +7,15 @@
 //! - **`delete_modify`:** a path one task deleted and another added or
 //!   modified, a warning for both.
 //!
+//! - **Dependency overlap (CO2):** a file one task changed that depends on a
+//!   file another task changed, through imports to depth N (2 by default, 3
+//!   at most), in the dependent task's view: the base's edges, its own changed
+//!   files' edges in place of theirs ([`dependencies`]). One evidence chain
+//!   each (`b.ts` imports `x.ts` imports `a.ts`).
+//!
 //! The indexer child counts what live tasks share after each delta that
-//! changes an overlay ([`counts`]), for `activity.read`'s `coordination`;
+//! changes an overlay ([`counts`], shared paths only), for `activity.read`'s
+//! `coordination`;
 //! `project.coordination.read` reads it in full ([`read`]) on the inspection
 //! lane. Both compare overlays, so tasks are compared as changed against the
 //! same base: the project checkout's files as of its newest full map (its
@@ -17,8 +24,16 @@
 use super::store::Store;
 use anyhow::Result;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+
+/// CO2: how far a dependency is followed, by default and at most.
+pub const DEFAULT_DEPTH: usize = 2;
+pub const MAX_DEPTH: usize = 3;
+/// CO2: files one pair's walk visits at most, and expansions one read makes
+/// at most across its pairs (past them, `dependencies_truncated`).
+const MAX_VISITED: usize = 10_000;
+const MAX_WORK: usize = 200_000;
 
 /// Paths shown for one pair or warning, in path order.
 pub const TOP_PATHS: usize = 16;
@@ -116,14 +131,172 @@ pub fn counts(store: &Store) -> Result<(usize, usize)> {
     Ok((pairs, warned * 2))
 }
 
+/// CO2: one file a task changed that depends on a file another task changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dependency {
+    /// The task whose changed file depends on the other's.
+    pub dependent: String,
+    pub file: Vec<u8>,
+    /// The task that changed what it depends on, and that file.
+    pub changed_by: String,
+    pub depends_on: Vec<u8>,
+    /// The chain from `file` to `depends_on`, both included.
+    pub via: Vec<Vec<u8>>,
+}
+
+/// A task's changed paths (deleted ones included) and its own changed
+/// files' outgoing import edges, by target.
+struct View {
+    changed: BTreeMap<Vec<u8>, bool>,
+    importers: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+}
+
+fn view(store: &Store, session: &str) -> Result<View> {
+    let mut changed = BTreeMap::new();
+    let mut statement = store
+        .conn
+        .prepare_cached("SELECT path, status = 'deleted' FROM overlays WHERE session = ?1")?;
+    for row in statement.query_map([session], |r| {
+        Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, bool>(1)?))
+    })? {
+        let (path, deleted) = row?;
+        changed.insert(path, deleted);
+    }
+    let mut importers: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
+    let mut statement = store.conn.prepare_cached(
+        "SELECT target, source FROM overlay_edges
+         WHERE session = ?1 AND target IS NOT NULL AND kind = 'imports'",
+    )?;
+    for row in statement.query_map([session], |r| {
+        Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
+    })? {
+        let (target, source) = row?;
+        importers.entry(target).or_default().push(source);
+    }
+    Ok(View { changed, importers })
+}
+
+/// The base's importers of a file, read once per read.
+struct BaseImporters<'a> {
+    store: &'a Store,
+    known: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+}
+
+impl BaseImporters<'_> {
+    fn of(&mut self, target: &[u8]) -> Result<&[Vec<u8>]> {
+        if !self.known.contains_key(target) {
+            let mut statement = self.store.conn.prepare_cached(
+                "SELECT f.path FROM file_edges e JOIN files f ON f.id = e.source
+                 WHERE e.target = ?1 AND e.kind = 'imports'",
+            )?;
+            let sources = statement
+                .query_map([target], |r| r.get::<_, Vec<u8>>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            self.known.insert(target.to_vec(), sources);
+        }
+        Ok(&self.known[target])
+    }
+}
+
+/// CO2: for every ordered pair of `sessions`, the files the second changed
+/// that depend, through imports to `depth`, on files the first changed, in
+/// the second's view. Each file once, with the shortest chain found. True
+/// when a bound cut a walk short.
+pub fn dependencies(
+    store: &Store,
+    sessions: &[String],
+    depth: usize,
+) -> Result<(Vec<Dependency>, bool)> {
+    let depth = depth.clamp(1, MAX_DEPTH);
+    let mut views = BTreeMap::new();
+    for session in sessions {
+        views.insert(session.clone(), view(store, session)?);
+    }
+    let mut base = BaseImporters {
+        store,
+        known: HashMap::new(),
+    };
+    let mut found = Vec::new();
+    let mut work = 0usize;
+    let mut cut = false;
+    for changer in sessions {
+        let seeds: Vec<Vec<u8>> = views[changer].changed.keys().cloned().collect();
+        if seeds.is_empty() {
+            continue;
+        }
+        for dependent in sessions.iter().filter(|d| *d != changer) {
+            let theirs = &views[dependent];
+            if theirs.changed.values().all(|deleted| *deleted) {
+                continue;
+            }
+            // Backwards from the changer's files, through the dependent's view.
+            let mut parent: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
+            let mut visited: HashSet<Vec<u8>> = seeds.iter().cloned().collect();
+            let mut frontier = seeds.clone();
+            let mut reached = BTreeSet::new();
+            'walk: for _ in 0..depth {
+                let mut next = Vec::new();
+                for node in &frontier {
+                    work += 1;
+                    if work > MAX_WORK {
+                        cut = true;
+                        break 'walk;
+                    }
+                    // The base's importers the dependent didn't change, then its own.
+                    let mut sources: Vec<Vec<u8>> = base
+                        .of(node)?
+                        .iter()
+                        .filter(|s| !theirs.changed.contains_key(*s))
+                        .cloned()
+                        .collect();
+                    if let Some(own) = theirs.importers.get(node) {
+                        sources.extend(own.iter().cloned());
+                    }
+                    for source in sources {
+                        if !visited.insert(source.clone()) {
+                            continue;
+                        }
+                        if visited.len() > MAX_VISITED {
+                            cut = true;
+                            break 'walk;
+                        }
+                        parent.insert(source.clone(), node.clone());
+                        if theirs.changed.get(&source) == Some(&false) {
+                            reached.insert(source.clone());
+                        }
+                        next.push(source);
+                    }
+                }
+                frontier = next;
+            }
+            for file in reached {
+                let mut via = vec![file.clone()];
+                while let Some(up) = parent.get(via.last().expect("not empty")) {
+                    via.push(up.clone());
+                }
+                let depends_on = via.last().expect("not empty").clone();
+                found.push(Dependency {
+                    dependent: dependent.clone(),
+                    file,
+                    changed_by: changer.clone(),
+                    depends_on,
+                    via,
+                });
+            }
+        }
+    }
+    Ok((found, cut))
+}
+
 fn lossy(path: &[u8]) -> String {
     String::from_utf8_lossy(path).into_owned()
 }
 
 /// `project.coordination.read`: the tasks the runtime has (`known`), each with
 /// its overlay's counts and warnings, and every pair of them that shares a
-/// path. `{"status": "none"}` while the project has no code graph.
-pub fn read(project_dir: &Path, known: &BTreeSet<String>) -> Result<Value> {
+/// path or a dependency (CO2, to `depth`). `{"status": "none"}` while the
+/// project has no code graph.
+pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Result<Value> {
     let Some(store) = super::query::open(project_dir)? else {
         return Ok(json!({"status": "none", "tasks": [], "pairs": []}));
     };
@@ -170,8 +343,33 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>) -> Result<Value> {
             ));
         }
     }
-    // The most shared paths first, then by the tasks' order.
-    listed.sort_by(|x, y| y.1.count.cmp(&x.1.count).then_with(|| x.0.cmp(&y.0)));
+    // CO2: dependencies between the known tasks, by unordered pair; a pair that
+    // shares only dependencies is listed too.
+    let ids: Vec<String> = sessions.iter().map(|s| s.row.session.clone()).collect();
+    let (found, dependencies_truncated) = dependencies(&store, &ids, depth)?;
+    let mut by_pair: BTreeMap<(String, String), Vec<Dependency>> = BTreeMap::new();
+    for d in found {
+        let key = if d.dependent < d.changed_by {
+            (d.dependent.clone(), d.changed_by.clone())
+        } else {
+            (d.changed_by.clone(), d.dependent.clone())
+        };
+        by_pair.entry(key).or_default().push(d);
+    }
+    for key in by_pair.keys() {
+        if !listed.iter().any(|(k, _)| k == key) {
+            listed.push((key.clone(), Pair::default()));
+        }
+    }
+    // The most shared paths first, then the most dependencies, then by the
+    // tasks' order.
+    let dependency_count = |key: &(String, String)| by_pair.get(key).map_or(0, Vec::len);
+    listed.sort_by(|x, y| {
+        y.1.count
+            .cmp(&x.1.count)
+            .then_with(|| dependency_count(&y.0).cmp(&dependency_count(&x.0)))
+            .then_with(|| x.0.cmp(&y.0))
+    });
     let mut bytes = 1024usize;
     let mut tasks = Vec::new();
     let mut truncated = false;
@@ -231,6 +429,16 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>) -> Result<Value> {
                 "top": pair.top.iter().map(|p| lossy(p)).collect::<Vec<_>>(),
                 "delete_modify": pair.delete_modify.len(),
             },
+            "dependencies": {
+                "count": by_pair.get(&(a.clone(), b.clone())).map_or(0, Vec::len),
+                "top": by_pair.get(&(a.clone(), b.clone())).into_iter().flatten().take(TOP_PATHS).map(|d| json!({
+                    "dependent": d.dependent,
+                    "file": lossy(&d.file),
+                    "changed_by": d.changed_by,
+                    "depends_on": lossy(&d.depends_on),
+                    "via": d.via.iter().map(|p| lossy(p)).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+            },
         });
         let size = serde_json::to_vec(&entry)?.len() + 1;
         if out_pairs.len() == MAX_PAIRS || bytes + size > MAX_BYTES {
@@ -243,8 +451,9 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>) -> Result<Value> {
     let revision = store.revision()?;
     snapshot.finish()?;
     Ok(
-        json!({"status": "complete", "base_revision": revision, "tasks": tasks,
-              "pairs": out_pairs, "truncated": truncated}),
+        json!({"status": "complete", "base_revision": revision, "depth": depth.clamp(1, MAX_DEPTH),
+              "tasks": tasks, "pairs": out_pairs, "truncated": truncated,
+              "dependencies_truncated": dependencies_truncated}),
     )
 }
 
@@ -316,7 +525,7 @@ mod tests {
         // Live tasks: a and b share two paths, one deleted by b.
         assert_eq!(counts(&store).unwrap(), (1, 2));
         let known: BTreeSet<String> = ["a", "b", "c", "d"].map(String::from).into();
-        let reply = read(&project, &known).unwrap();
+        let reply = read(&project, &known, DEFAULT_DEPTH).unwrap();
         let pairs = reply["pairs"].as_array().unwrap();
         // a–b (2 paths), then a–d and b–d (1 each); d isn't live.
         assert_eq!(pairs.len(), 3);
@@ -345,7 +554,7 @@ mod tests {
         assert!(task("c")["warnings"].as_array().unwrap().is_empty());
         // Only the tasks the runtime has.
         let some: BTreeSet<String> = ["a", "c"].map(String::from).into();
-        let reply = read(&project, &some).unwrap();
+        let reply = read(&project, &some, DEFAULT_DEPTH).unwrap();
         assert!(reply["pairs"].as_array().unwrap().is_empty());
         assert_eq!(reply["tasks"].as_array().unwrap().len(), 2);
     }
@@ -367,7 +576,7 @@ mod tests {
                 paths.iter().map(|p| (p.as_str(), Modified)).collect();
             session(&mut store, id, true, &rows);
         }
-        let reply = read(&project, &known).unwrap();
+        let reply = read(&project, &known, DEFAULT_DEPTH).unwrap();
         assert!(serde_json::to_vec(&reply).unwrap().len() <= MAX_BYTES);
         assert_eq!(reply["truncated"], true);
         assert!(reply["pairs"].as_array().unwrap().len() <= MAX_PAIRS);
@@ -393,7 +602,7 @@ mod tests {
                 paths.iter().map(|p| (p.as_str(), status)).collect();
             session(&mut store, id, true, &rows);
         }
-        let reply = read(&project, &known).unwrap();
+        let reply = read(&project, &known, DEFAULT_DEPTH).unwrap();
         let size = serde_json::to_vec(&reply).unwrap().len();
         assert!(size <= MAX_BYTES, "{size} bytes");
         assert_eq!(reply["truncated"], true);
@@ -408,5 +617,160 @@ mod tests {
             .all(|t| t["warnings"].as_array().unwrap().len() <= MAX_WARNINGS));
         assert!(tasks.iter().all(|t| t["warnings_total"] == 15));
         assert_eq!(counts(&store).unwrap(), (435, 450));
+    }
+
+    /// CO2: a base where `c.ts` imports `b.ts` imports `a.ts`, and three tasks
+    /// changing one each (B's and C's with their own edges).
+    fn chain() -> (tempfile::TempDir, std::path::PathBuf, Store) {
+        use crate::codegraph::store::{
+            BaseMeta, Confidence, Edge, EdgeKind, FileRow, FileStatus, Status, Target,
+        };
+        use OverlayStatus::*;
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        let edge = |target: &str| Edge {
+            target: Target::Path(target.as_bytes().to_vec()),
+            kind: EdgeKind::Imports,
+            count: 1,
+            confidence: Confidence::Exact,
+            resolver: "test".into(),
+            reason: None,
+            line: Some(1),
+        };
+        store
+            .begin_base(
+                &BaseMeta {
+                    extractor: "test".into(),
+                    generation: 1,
+                    head: String::new(),
+                    index_sha256: String::new(),
+                    publication_id: "sha256:p".into(),
+                },
+                "sha256:listing",
+            )
+            .unwrap();
+        let mut batch = store.base_batch().unwrap();
+        for (path, imports) in [
+            ("a.ts", vec![]),
+            ("b.ts", vec![edge("a.ts")]),
+            ("c.ts", vec![edge("b.ts")]),
+        ] {
+            batch
+                .put_file(
+                    &FileRow {
+                        path: path.as_bytes().to_vec(),
+                        owner: None,
+                        language: None,
+                        size: 1,
+                        lines: None,
+                        digest: format!("sha256:{path}"),
+                        flags: 0,
+                        status: FileStatus::Extracted,
+                        stamp: None,
+                    },
+                    &imports,
+                )
+                .unwrap();
+        }
+        batch.commit().unwrap();
+        store.finish_base(Status::Complete, &[]).unwrap();
+        session(&mut store, "a", true, &[("a.ts", Modified)]);
+        session(&mut store, "b", true, &[("b.ts", Modified)]);
+        session(&mut store, "c", true, &[("c.ts", Modified)]);
+        // B's and C's changed files keep their imports (as LM5b stores them).
+        for (id, path, target) in [("b", "b.ts", "a.ts"), ("c", "c.ts", "b.ts")] {
+            let mut batch = store.overlay_batch(id).unwrap();
+            batch.set_edges(path.as_bytes(), &[edge(target)]).unwrap();
+            batch.commit().unwrap();
+        }
+        (temp, project, store)
+    }
+
+    #[test]
+    fn a_changed_file_depending_on_another_task_s_change_is_a_dependency_with_its_chain() {
+        let (_temp, project, store) = chain();
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let (found, cut) = dependencies(&store, &ids, 1).unwrap();
+        assert!(!cut);
+        let short = |d: &Dependency| {
+            (
+                d.dependent.clone(),
+                String::from_utf8(d.file.clone()).unwrap(),
+                d.changed_by.clone(),
+                d.via
+                    .iter()
+                    .map(|p| String::from_utf8(p.clone()).unwrap())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let mut one: Vec<_> = found.iter().map(short).collect();
+        one.sort();
+        // At depth 1: B's b.ts imports A's a.ts; C's c.ts imports B's b.ts.
+        assert_eq!(
+            one,
+            [
+                (
+                    "b".into(),
+                    "b.ts".into(),
+                    "a".into(),
+                    vec!["b.ts".to_owned(), "a.ts".to_owned()]
+                ),
+                (
+                    "c".into(),
+                    "c.ts".into(),
+                    "b".into(),
+                    vec!["c.ts".to_owned(), "b.ts".to_owned()]
+                ),
+            ]
+        );
+        // At depth 2 also C's c.ts on A's a.ts, through the base's b.ts.
+        let (found, _) = dependencies(&store, &ids, 2).unwrap();
+        let two: Vec<_> = found.iter().map(short).collect();
+        assert!(two.contains(&(
+            "c".into(),
+            "c.ts".into(),
+            "a".into(),
+            vec!["c.ts".to_owned(), "b.ts".to_owned(), "a.ts".to_owned()]
+        )));
+        // The read: A and C share no path, only that dependency, and are a pair.
+        let known: BTreeSet<String> = ["a", "b", "c"].map(String::from).into();
+        let reply = read(&project, &known, 2).unwrap();
+        let pairs = reply["pairs"].as_array().unwrap();
+        let ac = pairs
+            .iter()
+            .find(|p| p["a"] == "a" && p["b"] == "c")
+            .unwrap();
+        assert_eq!(ac["paths"]["count"], 0);
+        assert_eq!(ac["dependencies"]["count"], 1);
+        assert_eq!(
+            ac["dependencies"]["top"][0]["via"],
+            json!(["c.ts", "b.ts", "a.ts"])
+        );
+        assert_eq!(ac["dependencies"]["top"][0]["dependent"], "c");
+        assert_eq!(reply["depth"], 2);
+        assert_eq!(reply["dependencies_truncated"], false);
+        // Depth 1: no A–C pair.
+        let reply = read(&project, &known, 1).unwrap();
+        assert!(!reply["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["a"] == "a" && p["b"] == "c"));
+    }
+
+    #[test]
+    fn a_file_the_dependent_task_deleted_is_no_dependency() {
+        use OverlayStatus::*;
+        let (_temp, _project, mut store) = chain();
+        // B deletes b.ts instead: nothing of B's depends on anything.
+        let mut batch = store.overlay_batch("b").unwrap();
+        batch.remove(b"b.ts").unwrap();
+        batch.commit().unwrap();
+        session(&mut store, "b", true, &[("b.ts", Deleted)]);
+        let ids: Vec<String> = ["a", "b"].map(String::from).to_vec();
+        let (found, _) = dependencies(&store, &ids, 3).unwrap();
+        assert!(found.iter().all(|d| d.dependent != "b"), "{found:?}");
     }
 }
