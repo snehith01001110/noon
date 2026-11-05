@@ -203,6 +203,9 @@ class CodegraphJobTests(unittest.TestCase):
         return sorted(line for line in self.dump().splitlines() if line.startswith('edge '))
 
     def test_imports_become_file_edges_and_follow_their_targets(self):
+        # Only this test's maps build bases (the change watcher's own runs would
+        # come at times it doesn't control; debug knob), as in the owner test.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
         web = self.repo / 'web' / 'src'
         web.mkdir(parents=True)
         (self.repo / 'web' / 'package.json').write_text(json.dumps({'name': 'web'}) + '\n')
@@ -218,7 +221,7 @@ class CodegraphJobTests(unittest.TestCase):
         (pkg / 'other.py').write_text('x = 1\n')
         self.git('add', '-A')
         self.git('commit', '-qm', 'imports')
-        time.sleep(2.5)  # stamps are trusted 2 s after a change
+        time.sleep(3.1)  # stamps compare whole seconds: trusted 3 s after a change
         full = self.map()
         status = self.complete(full['generation'])
         edges = self.edges()
@@ -238,7 +241,9 @@ class CodegraphJobTests(unittest.TestCase):
         self.git('add', '-A')
         self.git('commit', '-qm', 'no b')
         full = self.map()
-        self.assertEqual(self.complete(full['generation'])['files_read'], 0)
+        status_read = self.complete(full['generation'])['files_read']
+        if DEBUG:  # a release runtime has no knob to hold the watcher off
+            self.assertEqual(status_read, 0)
         edges = self.edges()
         self.assertIsNone(edge('web/src/a.ts', '/web/src/b.ts'), edges)
         self.assertIsNotNone(edge('web/src/a.ts', '?./b'), edges)
@@ -253,15 +258,20 @@ class CodegraphJobTests(unittest.TestCase):
         self.assertIsNone(edge('web/src/a.ts', '?./b'), edges)
         self.assertEqual(status['state'], 'complete')
 
+    @unittest.skipUnless(DEBUG, 'holding the change watcher off needs a debug runtime')
     def test_a_new_map_reads_only_the_files_that_changed(self):
+        # Only this test's maps build bases (the change watcher's own runs would
+        # come at times it doesn't control; debug knob), as in the owner test.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
         self.fixture(300)
-        # Files changed in the two seconds before a build aren't trusted by stamp.
-        time.sleep(2.5)
+        # Files changed in the two seconds before a build aren't trusted by stamp
+        # (whole seconds: 3 s after the change).
+        time.sleep(3.1)
         full = self.map()
         self.assertEqual(self.complete(full['generation'])['files_read'], 301)
         changed = self.repo / 'src' / 'pkg001' / 'mod00150.py'
         changed.write_text('value = 999\n')
-        time.sleep(2.5)
+        time.sleep(3.1)
         full = self.map()
         status = self.complete(full['generation'])
         self.assertEqual(status['files_read'], 1, status)
@@ -270,7 +280,7 @@ class CodegraphJobTests(unittest.TestCase):
         self.assertIn(f'digest={digest}', line)
         # A same-size rewrite is seen (its times change), and only it is read.
         changed.write_text('value = 998\n')
-        time.sleep(2.5)
+        time.sleep(3.1)
         full = self.map()
         self.assertEqual(self.complete(full['generation'])['files_read'], 1)
         digest = 'sha256:' + hashlib.sha256(changed.read_bytes()).hexdigest()
