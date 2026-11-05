@@ -1,10 +1,12 @@
 name: Fast gate
-# P0.10: static checks and the Rust crate (fmt, clippy, tests, debug build) on
-# every push and pull request: `scripts/verify.sh fast`. The runtime and app
-# tiers need Git 2.54 and Xcode 27, which hosted runners don't have, so they
-# run on a Mac before merging (`scripts/verify.sh runtime`, `app` or `full`).
+# P0.10: static checks and the Rust crate (fmt, clippy, tests, debug build):
+# `scripts/verify.sh fast`. On pushes to `main`, pull requests and by hand,
+# not on every task branch: the repository is private, where macOS runner
+# minutes count ten times. The runtime tier runs by hand (runtime.yml); the
+# app tier needs Xcode 27, so it runs on a Mac before merging.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:

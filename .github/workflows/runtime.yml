@@ -1,0 +1,27 @@
+name: Runtime tier
+# The runtime tier (`scripts/verify.sh runtime`: the Python suites against a
+# debug runtime) on GitHub's runner, started by hand: it takes about an hour,
+# and the repository is private, where macOS minutes count ten times. The
+# runner has Homebrew's Git 2.56 first on PATH (verify.sh puts it there) and
+# `/usr/bin/git` 2.39.5, the Git of macOS 14.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: runtime-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  runtime:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # P0.17's upgrade tests build an older runtime from history.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - name: Show the Git, Python and Rust the tier runs with
+        run: git --version; /usr/bin/git --version; python3 --version; rustc --version
+      - name: Runtime tier
+        run: ./scripts/verify.sh runtime
