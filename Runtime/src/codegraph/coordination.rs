@@ -485,7 +485,8 @@ pub fn read(
         + listed
             .iter()
             .filter(|(key, _)| both_live(key))
-            .map(|((a, b), _)| a.len() + b.len() + 8)
+            // `{"a":…,"b":…}` and room for a forecast's outcome (annotate).
+            .map(|((a, b), _)| a.len() + b.len() + 96)
             .sum::<usize>();
     let mut tasks = Vec::new();
     let mut truncated = false;
@@ -628,10 +629,10 @@ pub fn read(
             .filter(|(a, b)| *a == id || *b == id)
             .count());
     }
-    let unlisted_live: Vec<[&String; 2]> = unlisted
+    let unlisted_live: Vec<Value> = unlisted
         .iter()
         .filter(|(a, b)| live[a] && live[b])
-        .map(|(a, b)| [a, b])
+        .map(|(a, b)| json!({"a": a, "b": b}))
         .collect();
     let revision = store.revision()?;
     snapshot.finish()?;
@@ -802,6 +803,7 @@ mod tests {
             &pairs[..15]
         );
         assert_eq!(reply["unlisted_live"], json!([]), "none of them cut");
+        assert!(pairs[15..].iter().all(|p| p["live"] == false));
         // Each task says how many of its pairs aren't listed.
         let per_task: usize = reply["tasks"]
             .as_array()
@@ -850,11 +852,12 @@ mod tests {
                 )
             })
             .collect();
-        all.extend(
-            named
-                .iter()
-                .map(|p| (p[0].as_str().unwrap().into(), p[1].as_str().unwrap().into())),
-        );
+        all.extend(named.iter().map(|p| {
+            (
+                p["a"].as_str().unwrap().into(),
+                p["b"].as_str().unwrap().into(),
+            )
+        }));
         assert_eq!(all.len(), 190, "each pair once");
     }
 

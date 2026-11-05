@@ -517,7 +517,7 @@ private struct SessionCoordinationPanel: View {
                 }
                 // TR1: what wasn't checked or isn't shown.
                 if note.unchecked {
-                    section("Not checked") {
+                    section("Not checked or not shown") {
                         ForEach(CoordinationNote(uncheckedOf: note).lines(names: store.agentNames), id: \.self) {
                             Text($0).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                         }

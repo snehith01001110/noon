@@ -54,24 +54,43 @@ struct CoordinationTests {
                {"session": "b", "live": true, "overlay": {"files": 1}, "warnings": [], "warnings_total": 0},
                {"session": "c", "live": true, "overlay": {"files": 1}, "warnings": [], "warnings_total": 0}],
              "pairs": [{"a": "a", "b": "b", "live": true, "paths": {"count": 1, "top": [], "delete_modify": 1}}],
-             "truncated": true, "pairs_unlisted": 2, "unlisted_live": [["a", "c"]],
+             "truncated": true, "pairs_unlisted": 2,
+             "unlisted_live": [{"a": "a", "b": "c", "forecast": {"result": "conflicts", "count": 2, "paths": [], "truncated": true}}],
              "dependencies_truncated": true}
             """))
         #expect(value?.task("a")?.pairsUnlisted == 2 && value?.dependenciesTruncated == true)
         // A's warnings were dropped for the budget: the pair's count still warns.
         let a = CoordinationNote(session: "a", partners: [:], coordination: value)
         #expect(a.deleteModifyWith == ["b": 1] && a.warns && a.deleteModify && !a.isEmpty && a.unchecked)
+        // The cut pair's forecast (A and C) still says its conflict.
+        #expect(a.forecastConflicts == ["c": 2])
         #expect(a.lines(names: names) == [
+            "Merging with C is predicted to conflict in 2 files",
             "A file deleted by this task or B and changed by the other",
-            "3 more warnings not shown",
-            "What it shares with 2 more tasks isn't shown (too many to list)",
+            "2 more warnings not shown",
+            "What it has in common with 2 other tasks isn't listed (too many to list)",
             "Not every import was followed (too many changed files)",
         ])
         #expect(CoordinationNote(uncheckedOf: a).lines(names: names).count == 3)
         #expect(CoordinationNote(warningsOf: a).lines(names: names) == ["A file deleted by this task or B and changed by the other"])
-        // C shares nothing listed, but the walk was cut: never empty, never a warning.
+        // C shares nothing listed, but the walk was cut: never empty; its cut
+        // pair with A forecasts a conflict.
         let c = CoordinationNote(session: "c", partners: [:], coordination: value)
-        #expect(!c.isEmpty && !c.warns && c.lines(names: names) == ["Not every import was followed (too many changed files)"])
+        #expect(!c.isEmpty && c.warns && c.lines(names: names) == [
+            "Merging with A is predicted to conflict in 2 files", "Not every import was followed (too many changed files)"])
+        // A task with no changes of its own isn't told about the walk's cut.
+        let idle = try Coordination(json("""
+            {"status": "complete", "tasks": [{"session": "d", "live": true, "overlay": {"files": 0}, "warnings": [],
+              "warnings_total": 0}], "pairs": [], "truncated": false, "dependencies_truncated": true}
+            """))
+        #expect(CoordinationNote(session: "d", partners: [:], coordination: idle).isEmpty)
+        // Warnings dropped with their pair cut too still warn.
+        let dropped = try Coordination(json("""
+            {"status": "complete", "tasks": [{"session": "e", "live": true, "overlay": {"files": 1}, "warnings": [],
+              "warnings_total": 1}], "pairs": [], "truncated": true}
+            """))
+        let e = CoordinationNote(session: "e", partners: [:], coordination: dropped)
+        #expect(e.warns && e.lines(names: names) == ["1 more warning not shown"])
         let links = CoordinationLink.between(["a", "b"], notes: ["a": a])
         #expect(links.first?.clash == true)
         // An older runtime's reply has none of these.

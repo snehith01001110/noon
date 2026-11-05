@@ -118,6 +118,13 @@ public struct Coordination: Sendable, Equatable {
     }
     public let tasks: [Task]
     public let pairs: [Pair]
+    /// TR1: a pair of running tasks the reply's cut left out, with its forecast.
+    public struct UnlistedPair: Sendable, Equatable {
+        public let a: String
+        public let b: String
+        public let forecast: Forecast?
+    }
+    public let unlistedLive: [UnlistedPair]
     public let truncated: Bool
     /// TR1: the runtime followed only part of the imports (its walk budget), so
     /// a task with none listed may still import another's changes.
@@ -215,6 +222,14 @@ public struct Coordination: Sendable, Equatable {
         if case .bool(let t) = value["truncated"] { truncated = t } else { truncated = false }
         if case .bool(let t) = value["symbols_truncated"] { symbolsTruncated = t } else { symbolsTruncated = false }
         if case .bool(let t) = value["dependencies_truncated"] { dependenciesTruncated = t } else { dependenciesTruncated = false }
+        if case .array(let list) = value["unlisted_live"] {
+            unlistedLive = list.compactMap { item in
+                guard let a = string(item["a"]), let b = string(item["b"]) else { return nil }
+                return UnlistedPair(a: a, b: b, forecast: Forecast(item["forecast"]))
+            }
+        } else {
+            unlistedLive = []
+        }
         if let ref = string(value["forecast"]["target_ref"]) {
             targetBranch = ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
         } else {
@@ -317,11 +332,13 @@ public struct CoordinationNote: Sendable, Equatable {
         }
         targetBranch = coordination.targetBranch
         targetConflicts = coordination.task(session)?.targetForecast?.conflicts
-        if let task = coordination.task(session) {
-            unlistedPairs = task.pairsUnlisted
-            warningsUnshown = max(0, task.warningsTotal - task.warnings.count)
+        let task = coordination.task(session)
+        unlistedPairs = task?.pairsUnlisted ?? 0
+        // The walk's cut matters only to a task with changes of its own.
+        importsNotAllFollowed = coordination.dependenciesTruncated && (task?.files ?? 0) > 0
+        for pair in coordination.unlistedLive where pair.a == session || pair.b == session {
+            if let n = pair.forecast?.conflicts { forecastConflicts[pair.a == session ? pair.b : pair.a] = n }
         }
-        importsNotAllFollowed = coordination.dependenciesTruncated
         sharedSymbolsAtLeast = coordination.symbolsTruncated
         for pair in coordination.pairs(of: session) {
             guard let other = pair.other(than: session) else { continue }
@@ -341,6 +358,10 @@ public struct CoordinationNote: Sendable, Equatable {
             dependencies += pair.dependencies
         }
         dependencies.sort { ($0.via.count, $0.file, $0.dependsOn) < ($1.via.count, $1.file, $1.dependsOn) }
+        // Warnings past those listed, less those a pair's count already says.
+        if let task {
+            warningsUnshown = max(0, task.warningsTotal - task.warnings.count - deleteModifyWith.count)
+        }
     }
 
     public var isEmpty: Bool {
@@ -354,7 +375,8 @@ public struct CoordinationNote: Sendable, Equatable {
     public var deleteModify: Bool { !deletedTheirs.isEmpty || !changedTheirDeleted.isEmpty || !deleteModifyWith.isEmpty }
     /// Whether a merge is predicted to conflict, or another task deleted what
     /// this one changed (or the other way round).
-    public var warns: Bool { deleteModify || !forecastConflicts.isEmpty || targetConflicts != nil }
+    /// Warnings not shown are delete/modify ones too.
+    public var warns: Bool { deleteModify || warningsUnshown > 0 || !forecastConflicts.isEmpty || targetConflicts != nil }
 
     /// Every line, the most serious first: what the task deleted or changed against
     /// another's deletion, files both changed, then imports. `names` joins agents'
@@ -396,7 +418,7 @@ public struct CoordinationNote: Sendable, Equatable {
         // TR1: what wasn't checked or shown, last; never left to read as clean.
         if warningsUnshown > 0 { lines.append("\(warningsUnshown) more \(warningsUnshown == 1 ? "warning" : "warnings") not shown") }
         if unlistedPairs > 0 {
-            lines.append("What it shares with \(unlistedPairs) more \(unlistedPairs == 1 ? "task" : "tasks") isn't shown (too many to list)")
+            lines.append("What it has in common with \(unlistedPairs) other \(unlistedPairs == 1 ? "task" : "tasks") isn't listed (too many to list)")
         }
         if importsNotAllFollowed { lines.append("Not every import was followed (too many changed files)") }
         return lines

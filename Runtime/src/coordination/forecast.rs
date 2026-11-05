@@ -203,6 +203,23 @@ impl Reader {
     pub fn annotate(&self, project: &str, reply: &mut Value, revision: Option<u64>) {
         let found = lock(&self.0).get(project).cloned();
         let pending = json!({"result": "pending"});
+        // TR1: the cut pairs of running tasks carry theirs too, the outcome
+        // only (a conflict's paths are for the listed pairs).
+        if let Some(pairs) = reply["unlisted_live"].as_array_mut() {
+            for pair in pairs {
+                let key = (
+                    pair["a"].as_str().unwrap_or_default().to_owned(),
+                    pair["b"].as_str().unwrap_or_default().to_owned(),
+                );
+                pair["forecast"] = match found.as_ref().and_then(|f| f.pairs.get(&key)) {
+                    Some(Outcome::Conflicts { count, .. }) => {
+                        json!({"result": "conflicts", "count": count, "paths": [], "truncated": true})
+                    }
+                    Some(outcome) => outcome.json(),
+                    None => pending.clone(),
+                };
+            }
+        }
         if let Some(pairs) = reply["pairs"].as_array_mut() {
             for pair in pairs {
                 if pair["live"] != true {
@@ -585,7 +602,7 @@ fn forecast(order: &Order, memo: &mut Memo) -> Result<ProjectForecast> {
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|p| Some((p[0].as_str()?.to_owned(), p[1].as_str()?.to_owned()))),
+            .filter_map(|p| Some((p["a"].as_str()?.to_owned(), p["b"].as_str()?.to_owned()))),
     );
     let live = live_tasks(order, &known)?;
     let unavailable = |reason: &str, out: &mut ProjectForecast| {

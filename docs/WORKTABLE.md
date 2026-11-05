@@ -421,7 +421,7 @@ below pass. No readiness percentage or date.
      the week; this list stays under 20 items.
   Small: MT1 a file-size ratchet in `verify.sh fast`; P1.13a one capability
   table, with the first ticket that adds a capability.
-- **Next:** TR1 (in review next: the coordination's cuts said, never clean), then AG-R4's tickets, SK1, RS1. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
+- **Next:** TR1b: a task's changed files whose imports weren't resolved (past a delta's 1,024 sources, LM5b, or deferred, LM5c) are counted per task in the code graph and said on its row, card and popover, as TR1a does for the pair cut. Then AG-R4's tickets, SK1 (note: 190 live pairs at 0.5 s each pass the forecaster's 60 s deadline, so late pairs read `merge_failed` until a later round), RS1. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
   onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
   - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
     the app, which move to the map's systems before it can go:
