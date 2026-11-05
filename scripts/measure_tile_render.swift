@@ -11,16 +11,20 @@ import SwiftUI
 // 2× (its transform scaled, as a Retina layer's is) 40 times after 5
 // warm-ups, at user-interactive QoS, as the app's main thread runs.
 //
-// A JSON report goes to stdout (and stderr on a failure). The exit status is
-// 1 when a case draws nothing (no frames, tile cells or lit pixels: the probe
-// would be measuring nothing), or when its p95 exceeds the budget (8 ms, the
-// plan's per-frame budget; built -O) in three measurements in a row (a
-// loaded machine can push one over).
+// A JSON report goes to stdout (and stderr on a failure or a warning). The
+// exit status is 1 when a case draws nothing (no frames, tile cells or lit
+// pixels: the probe would be measuring nothing), or when its p95, the best of
+// three measurements, exceeds the ceiling: three times the budget, a real
+// regression (a per-file loop) and not a busy machine (LM11 review: one busy
+// process per core already pushes the p95 past 8 ms). Over the budget (8 ms,
+// the plan's per-frame budget; built -O) it warns. `--strict` fails at the
+// budget itself, for an acceptance run on an idle Mac.
+//
+// Usage: measure-tile-render <fixtures/Architecture dir> [budget ms] [--strict]
 //
 // Frames' rectangles, titles, labels, marks and tokens aren't drawn: this is
 // the tile layer, the part that grows with the files.
-//
-// Usage: measure-tile-render <fixtures/Architecture dir> [budget ms]
+
 
 private let view = CGRect(x: 0, y: 0, width: 1440, height: 900)
 private let displayScale = 2.0
@@ -156,12 +160,16 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
     @MainActor static func main() throws {
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
         let arguments = CommandLine.arguments
-        guard arguments.count >= 2 else { FileHandle.standardError.write(Data("usage: measure-tile-render <dir> [ms]\n".utf8)); exit(2) }
-        let budget = arguments.count >= 3 ? Double(arguments[2]) ?? 8 : 8
+        guard arguments.count >= 2 else {
+            FileHandle.standardError.write(Data("usage: measure-tile-render <dir> [budget ms] [--strict]\n".utf8)); exit(2)
+        }
+        let strict = arguments.contains("--strict")
+        let numbers = arguments.dropFirst(2).compactMap(Double.init)
+        let budget = numbers.first ?? 8, ceiling = strict ? budget : 3 * budget
         let url = URL(fileURLWithPath: arguments[1]).appendingPathComponent("excalidraw.structure.json")
         let publication = try ArchitecturePublication.decode(Data(contentsOf: url))
         var rows: [[String: Any]] = []
-        var over = false
+        var over = false, failed = false
         for total in [10_000, 100_000] {
             let tiles = try map(total: total, publication: publication)
             let placed = tiles.frames.values.reduce(0) { $0 + $1.grid.count }
@@ -174,7 +182,8 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
                     attempts += 1
                 }
                 let empty = result.drawn == 0 || result.tiles == 0 || result.litPixels == 0 || !result.oncePerRun
-                over = over || result.p95 > budget || empty
+                over = over || result.p95 > budget
+                failed = failed || empty || result.p95 > ceiling
                 rows.append(["files": total, "placed": placed, "frames": tiles.frames.count, "zoom": zoom.name,
                              "frames_drawn": result.drawn, "tile_cells_in_view": result.tiles, "lit_pixels": result.litPixels,
                              "drew_once_a_run": result.oncePerRun, "attempts": attempts,
@@ -182,11 +191,15 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
                              "closure_p95_ms": (result.closureP95 * 100).rounded() / 100])
             }
         }
-        let report: [String: Any] = ["budget_ms": budget, "view": [view.width, view.height], "scale": displayScale,
-                                     "over_budget": over, "runs": rows]
+        let report: [String: Any] = ["budget_ms": budget, "ceiling_ms": ceiling, "strict": strict,
+                                     "view": [view.width, view.height], "scale": displayScale,
+                                     "over_budget": over, "failed": failed, "runs": rows]
         let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         print(String(decoding: data, as: UTF8.self))
-        if over { FileHandle.standardError.write(data + Data("\n".utf8)) }
-        exit(over ? 1 : 0)
+        if failed || over {
+            let note = failed ? "FAIL" : "WARNING: a p95 is over the \(budget) ms budget (a busy machine, or a regression)"
+            FileHandle.standardError.write(Data("\(note)\n".utf8) + data + Data("\n".utf8))
+        }
+        exit(failed ? 1 : 0)
     }
 }

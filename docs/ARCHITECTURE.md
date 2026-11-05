@@ -447,8 +447,13 @@ same content dumps the same whatever the order of writes.
       pitch (at least 2, 6 and 16 times fit), into a 1440 × 900 pt bitmap
       at 2× (its transform scaled), built `-O`, at user-interactive QoS.
     - It fails when a case draws nothing (no frames, tile cells or lit
-      pixels), or when a p95 exceeds 8 ms in three measurements in a row.
-      Each run is a new renderer, so its setup is counted.
+      pixels), or when a p95 (the best of three measurements) passes 24 ms,
+      three times the 8 ms budget: a real regression, not a busy machine.
+      Past 8 ms it warns. `--strict` fails at 8 ms, for an acceptance run
+      on an idle Mac. Each run is a new renderer, so its setup is counted.
+    - The review measured one busy process per core pushing the p95 to
+      8–12 ms, and twice that to 21–32 ms: the render is single-threaded
+      and moves to the efficiency cores.
     - On this Mac the worst p95 is 6.05 ms (100,000 files at 12 pt, 4 M lit
       pixels): the margin is about 1.3×, and the cost follows the pixels
       filled. The canvas closure is under 0.1 ms.

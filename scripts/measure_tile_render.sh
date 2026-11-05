@@ -1,6 +1,7 @@
 #!/bin/bash
 # LM11: the whole map's tile render probe, optimized as a Release build is.
-# Usage: scripts/measure_tile_render.sh [budget ms] (exit 1 over budget).
+# Usage: scripts/measure_tile_render.sh [budget ms] [--strict]: exit 1 when a
+# case draws nothing or a p95 is over 3× the budget (--strict: the budget).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-lm11-build.XXXXXX")
@@ -11,4 +12,4 @@ swiftc -O -swift-version 6 -parse-as-library -emit-library -emit-module -module-
 swiftc -O -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore \
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Views/WholeMapTileDrawing.swift \
     scripts/measure_tile_render.swift -o "$task_directory/measure-tile-render"
-"$task_directory/measure-tile-render" Core/Tests/AtlasCoreTests/Fixtures/Architecture "${1:-8}"
+"$task_directory/measure-tile-render" Core/Tests/AtlasCoreTests/Fixtures/Architecture "$@"
