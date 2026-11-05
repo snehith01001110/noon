@@ -168,6 +168,16 @@ below pass. No readiness percentage or date.
     - The repair of four majors was confirmed. Two of them, a file deleted
       outright and a version bump, were fixed in LM10a's repair.
 - **Phase 2, coordination:**
+  - CO6: where tasks changed the same definitions. A pair of running tasks
+    lists the definitions both changed in the files they share.
+    - Definitions are named by their container (`A.__init__`, `Foo.new`,
+      Go's receiver, a Swift extension's type; `symbols-3`, schema 6).
+    - The rows, the hover card and the Coordination popover say them before
+      shared files.
+    - At most 500,000 definitions are compared a read; a forecast's read
+      skips them.
+    - The repair of three majors was confirmed (same-name methods of
+      different types, removals named from another class, no budget).
   - CO1: where tasks' changes meet. Pairs of tasks that changed a same path
     and `delete_modify` warnings (both tasks) come from their overlays.
     - `activity.read`'s `coordination` counts the live tasks' (the child
@@ -315,15 +325,31 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **In review: CO6, symbol overlap,** branch `co6-symbol-overlap-2`
-  (worktree `~/Developer/atlas-co6`): `project.coordination.read`'s pairs
-  list the definitions both tasks changed in the files they share, by their
-  names within their enclosing ones (`A.__init__`). Only shared paths are
-  compared. Tasks' rows, cards and the Coordination popover say them before
-  shared files.
-- **Next:** CO6 (in review above). Phase 3 (AG1 onward) and ND2–ND3 wait
-  for the user's MCP trust spike (AG0). Then EN2, EN3, CG5, P1.13f and P1.14
+- **In progress: EN2, schema v2,** in worktree `~/Developer/atlas-en2`, branch
+  `en2-schema-v2` (on `main` `ae74a96`), uncommitted.
+  - Both decoders read version 2 and keep a document's unknown fields and
+    values. Its hashes and bytes come from its tree. Open enumerations are
+    `Unknown(&'static str)` in Rust and `ArchitectureOpenValue` structs in
+    Swift. Writers still write version 1.
+  - The v2 vectors come from `scripts/architecture_vectors.py`, which also
+    checks them against the new `docs/architecture-publication.schema.json`.
+    `docs/SCENE.md` is new, and PROTOCOL's versioning section is updated.
+  - Passed so far: Rust `cargo test architecture` and clippy, Swift
+    `ArchitectureProtocol` tests, the vector `--check`, and the Debug build.
+  - Still to do: ARCHITECTURE's line, `verify.sh fast`, the architecture
+    Python suites, Core's full `swift test`, the commit, and a fresh review.
+- **Next:** EN2 (in progress above). Phase 3 (AG1 onward) and ND2–ND3 wait
+  for the user's MCP trust spike (AG0). Then EN3, CG5, P1.13f and P1.14
   (Phase 5).
+  - From CO6's reviews (follow-ups):
+    - the 500,000-definition budget is spent in task order, so one large
+      task can leave every pair at 0 (only `symbols_truncated` says so); the
+      app doesn't decode `symbols_truncated`;
+    - same-name definitions still collide in two TS `namespace`s, in two
+      object literals' methods, and in `X.prototype.m = function`
+      assignments;
+    - renaming a class lists it and everything inside it as removed and
+      added.
   - From LM10a's reviews (follow-ups):
     - a `time` record isn't retried while the content stays the same, so a
       large file slowed past 2 s by throttling stays empty;
