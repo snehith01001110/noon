@@ -569,6 +569,7 @@ fn forecast(order: &Order, memo: &mut Memo) -> Result<ProjectForecast> {
         &order.project_dir,
         &known,
         crate::codegraph::coordination::DEFAULT_DEPTH,
+        false,
     )?;
     let pairs: Vec<(String, String)> = coordination["pairs"]
         .as_array()

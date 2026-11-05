@@ -695,6 +695,10 @@ environment.
     - A definition two patterns match keeps its more precise kind (a method,
       not also a function). Its digest leaves out the definitions inside it,
       so a class whose method changed keeps its own.
+    - Its container (CO6 review, `symbols-3`, schema 6) is what it is defined
+      in, from the syntax tree: enclosing named declarations, a Rust `impl`'s
+      type (`<Foo as Display>`), a Go method's receiver type, a Swift
+      extension's type. JavaScript constructors are definitions too.
     - Each side records what its symbols came from (`symbol_files`,
       `overlay_symbol_files`: the file's digest, the extraction's version,
       what limited them). A read whose record doesn't match the file is
@@ -717,10 +721,13 @@ environment.
       (`__init__`) is one addition, then by name and kind in order. A file
       the base holds is compared with the base's symbols whatever its row
       says; a file pending or limited on either side isn't compared.
-    - CO6: `project.coordination.read`'s pairs list the definitions both
-      tasks changed in the files they share (`symbols`). A task's row, card
-      and Coordination popover say them before the shared files ("2
-      definitions also changed by Codex: alpha, beta").
+    - CO6: `project.coordination.read`'s pairs of running tasks list the
+      definitions both changed in the files they share (`symbols`), by
+      container and name, so `Foo::new` and `Bar::new` stay apart. Only
+      shared paths are compared, at most 500,000 definitions a read, and a
+      forecast's read skips it. A task's row, hover card and Coordination
+      popover say them before the shared files ("2 definitions also changed
+      by Codex: alpha, beta").
   - **A task's footprint (ND4, `session.footprint`).** Its changed files
     by the system owning them, the most changed first: a file the base
     holds takes its owner, an added one the system owning most of the

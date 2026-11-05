@@ -28,7 +28,8 @@ pub const MAX_SYMBOLS: usize = 5_000;
 pub const FILE_TIME: Duration = Duration::from_secs(2);
 /// The version of this extraction: a stored file's symbols are made again
 /// when it moves.
-pub const VERSION: &str = "symbols-2";
+/// 3 (CO6 review): containers, and JavaScript constructors.
+pub const VERSION: &str = "symbols-3";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Language {
@@ -142,6 +143,10 @@ fn without_docs(query: &str) -> String {
         if trimmed.starts_with("(#") && trimmed.contains("@doc") {
             continue;
         }
+        // CO6 review: a JavaScript constructor is a definition too.
+        if trimmed == "(#not-eq? @name \"constructor\")" {
+            continue;
+        }
         out.push_str(line);
         out.push('\n');
     }
@@ -152,6 +157,11 @@ fn without_docs(query: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Symbol {
     pub name: String,
+    /// CO6 review: what it is defined in, outermost first and joined by `.`:
+    /// enclosing named declarations (a class, a function, a module, a trait),
+    /// a Rust `impl`'s type (`<Foo as Display>` for a trait's), a Go method's
+    /// receiver type, a Swift extension's type. None at a file's top level.
+    pub container: Option<String>,
     /// The capture's kind: `function`, `method`, `class`, `interface`,
     /// `module`, `type`, `macro`, `constant`…
     pub kind: String,
@@ -235,6 +245,62 @@ fn declared<'a>(name: Node<'a>, outer: Node<'a>) -> Node<'a> {
         node = parent;
     }
     outer
+}
+
+/// A node's `field` text, if it has one.
+fn field_text(node: Node<'_>, field: &str, source: &[u8]) -> Option<String> {
+    let child = node.child_by_field_name(field)?;
+    child
+        .utf8_text(source)
+        .ok()
+        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// A Go receiver's type without pointer and type arguments (`*T[K]` is `T`).
+fn receiver_type(method: Node<'_>, source: &[u8]) -> Option<String> {
+    let receiver = method.child_by_field_name("receiver")?;
+    let mut cursor = receiver.walk();
+    let parameter = receiver
+        .named_children(&mut cursor)
+        .find(|n| n.kind() == "parameter_declaration")?;
+    let text = field_text(parameter, "type", source)?;
+    let text = text.trim_start_matches('*');
+    Some(text.split('[').next().unwrap_or(text).trim().to_owned())
+}
+
+/// What a definition's node is defined in (`Symbol::container`).
+fn container_of(node: Node<'_>, source: &[u8]) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if node.kind() == "method_declaration" {
+        // Go: the receiver is the method's container.
+        if let Some(receiver) = receiver_type(node, source) {
+            parts.push(receiver);
+        }
+    }
+    let mut at = node.parent();
+    while let Some(ancestor) = at {
+        let kind = ancestor.kind();
+        let part = if kind == "impl_item" {
+            match (
+                field_text(ancestor, "type", source),
+                field_text(ancestor, "trait", source),
+            ) {
+                (Some(ty), Some(tr)) => Some(format!("<{ty} as {tr}>")),
+                (Some(ty), None) => Some(ty),
+                _ => None,
+            }
+        } else if declares(kind) || matches!(kind, "class_body" | "mod_item" | "trait_item") {
+            field_text(ancestor, "name", source)
+        } else {
+            None
+        };
+        if let Some(part) = part.filter(|p| !p.is_empty()) {
+            parts.push(part);
+        }
+        at = ancestor.parent();
+    }
+    parts.reverse();
+    (!parts.is_empty()).then(|| parts.join("."))
 }
 
 /// A kind another pattern can name more precisely for the same definition
@@ -337,6 +403,7 @@ fn extract(language: Language, source: &[u8], deadline: Instant) -> Definitions 
         found.push((
             Symbol {
                 name: text.to_owned(),
+                container: container_of(node, source),
                 kind: kind.to_owned(),
                 line: node.start_position().row as u32 + 1,
                 end_line: node.end_position().row as u32 + 1,
@@ -564,6 +631,57 @@ mod tests {
         }
         let go = format!("package p\n{}func F() {{}}\n", "// c\n".repeat(20_000));
         assert_eq!(definitions(Language::Go, go.as_bytes()).symbols.len(), 1);
+    }
+
+    #[test]
+    fn a_definition_knows_what_it_is_defined_in() {
+        // CO6 review: methods of different types stay apart.
+        let named = |language: Language, source: &str| -> Vec<String> {
+            definitions(language, source.as_bytes())
+                .symbols
+                .into_iter()
+                .map(|s| match s.container {
+                    Some(c) => format!("{c}.{}", s.name),
+                    None => s.name,
+                })
+                .collect()
+        };
+        let rust = named(
+            Language::Rust,
+            "struct Foo;\nstruct Bar;\nimpl Foo {\n    fn new() {}\n}\nimpl Bar {\n    fn new() {}\n}\nimpl std::fmt::Display for Foo {\n    fn fmt(&self) {}\n}\n",
+        );
+        assert!(rust.contains(&"Foo.new".to_owned()), "{rust:?}");
+        assert!(rust.contains(&"Bar.new".to_owned()), "{rust:?}");
+        assert!(
+            rust.contains(&"<Foo as std::fmt::Display>.fmt".to_owned()),
+            "{rust:?}"
+        );
+        let go = named(
+            Language::Go,
+            "package p\n\ntype A struct{}\ntype B struct{}\n\nfunc (a A) String() string { return \"\" }\n\nfunc (b *B[K]) String() string { return \"\" }\n",
+        );
+        assert!(
+            go.contains(&"A.String".to_owned()) && go.contains(&"B.String".to_owned()),
+            "{go:?}"
+        );
+        let swift = named(
+            Language::Swift,
+            "extension A {\n    func go() {}\n}\nclass K {\n    func run() {}\n}\n",
+        );
+        assert!(
+            swift.contains(&"A.go".to_owned()) && swift.contains(&"K.run".to_owned()),
+            "{swift:?}"
+        );
+        let python = named(Language::Python, "class A:\n    def __init__(self):\n        pass\n\ndef f():\n    def inner():\n        pass\n");
+        assert_eq!(python, ["A", "A.__init__", "f", "f.inner"]);
+        let js = named(
+            Language::JavaScript,
+            "class C {\n  constructor() {}\n  run() {}\n}\n",
+        );
+        assert!(
+            js.contains(&"C.constructor".to_owned()) && js.contains(&"C.run".to_owned()),
+            "{js:?}"
+        );
     }
 
     #[test]

@@ -139,6 +139,11 @@ class CoordinationTests(overlay.CodegraphOverlayTests):
                     f'class A:\n    def __init__(self):\n        self.v = {a_init}\n\n'
                     f'class B:\n    def __init__(self):\n        self.v = {b_init}\n')
         (self.repo/'src/lib.py').write_text(lib(1, 1, 1, 1, 1))
+        # CO6 review: Go methods of two types, one name.
+        def types(a, b):
+            return (f'package src\n\ntype A struct{{}}\ntype B struct{{}}\n\n'
+                    f'func (x A) String() string {{ return "{a}" }}\n\nfunc (y *B) String() string {{ return "{b}" }}\n')
+        (self.repo/'src/types.go').write_text(types(1, 1))
         self.git('add', '-A')
         self.git('commit', '-qm', 'lib')
         self.mapped()
@@ -147,11 +152,18 @@ class CoordinationTests(overlay.CodegraphOverlayTests):
         a, b = self.start_shell(), self.start_shell()
         (Path(a['workspace'])/'src/lib.py').write_text(lib(2, 2, 1, 2, 1))
         (Path(b['workspace'])/'src/lib.py').write_text(lib(3, 1, 3, 1, 3))
+        (Path(a['workspace'])/'src/types.go').write_text(types(2, 1))
+        (Path(b['workspace'])/'src/types.go').write_text(types(1, 2))
         def shared():
             pairs = self.coordination()['pairs']
             return pairs[0]['symbols'] if pairs else None
-        self.until(lambda: (shared() or {}).get('count') == 1, 'the shared definition', 30)
+        def changed_go():
+            reply = self.client.call('session.symbol_changes', {'id': b['id']})
+            return [c[0] for f in reply['files'] if f['path'] == 'src/types.go' for c in f['changes']]
+        self.until(lambda: changed_go() == ['String'] and (shared() or {}).get('count') == 1, 'the shared definition', 30)
+        # A's `String` and B's aren't one definition.
         self.assertEqual(shared()['top'], [{'path': 'src/lib.py', 'name': 'alpha', 'kind': 'function'}])
+        self.assertFalse(self.coordination().get('symbols_truncated'))
         # Both now change A's: `A.__init__` is shared, B's and the classes not.
         (Path(b['workspace'])/'src/lib.py').write_text(lib(3, 1, 3, 3, 3))
         self.until(lambda: (shared() or {}).get('count') == 2, 'the shared method', 30)

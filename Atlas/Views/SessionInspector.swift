@@ -495,7 +495,10 @@ private struct SessionCoordinationPanel: View {
                     let pair = coordination?.pairs(of: session.id).first { $0.other(than: session.id) == other }
                     section(store.agentNames([other])) {
                         if let forecast = pair?.forecast { self.forecast(forecast) }
-                        // CO6: the definitions both changed.
+                        let name = store.agentNames([other])
+                        if let n = note.deletedTheirs[other] { Text("This task deleted \(n == 1 ? "a file" : "\(n) files") \(name) changed") }
+                        if let n = note.changedTheirDeleted[other] { Text("\(name) deleted \(n == 1 ? "a file" : "\(n) files") this task changed") }
+                        // CO6: the definitions both changed (after a delete/modify, CO6 review).
                         if let n = note.sharedSymbols[other] {
                             let named = (note.sharedSymbolNames[other] ?? []).prefix(5).joined(separator: ", ")
                             Text("Both changed \(n == 1 ? "a definition" : "\(n) definitions")" + (named.isEmpty ? "" : ": \(named)"))
@@ -503,9 +506,6 @@ private struct SessionCoordinationPanel: View {
                         if let n = note.shared[other] {
                             Text("\(n == 1 ? "1 file" : "\(n) files") changed by both")
                         }
-                        let name = store.agentNames([other])
-                        if let n = note.deletedTheirs[other] { Text("This task deleted \(n == 1 ? "a file" : "\(n) files") \(name) changed") }
-                        if let n = note.changedTheirDeleted[other] { Text("\(name) deleted \(n == 1 ? "a file" : "\(n) files") this task changed") }
                         ForEach(note.dependencies.filter { $0.changedBy == other || ($0.changedBy == session.id && $0.dependent == other) }
                             .prefix(2), id: \.self) { dependency in
                             Text(CoordinationText.chain(dependency)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)

@@ -180,51 +180,50 @@ pub struct Changes {
 }
 
 /// One file's changes from `base` to `mine`. Definitions are matched in two
-/// passes (LM10b review): the same name, kind and text first (unchanged,
-/// wherever they moved), then what is left by name and kind in order
-/// (modified); the rest were added or removed. So a class added above
-/// others with an `__init__` adds one `__init__`.
+/// passes (LM10b review), each by what they're defined in too (CO6 review:
+/// `A`'s `__init__` is never `B`'s): the same container, name, kind and text
+/// first (unchanged, wherever they moved), then what is left by container,
+/// name and kind in order (modified); the rest were added or removed. So a
+/// class added above others with an `__init__` adds one `__init__`.
 pub fn diff(
     base: Vec<atlas_syntax::symbols::Symbol>,
     mine: Vec<atlas_syntax::symbols::Symbol>,
 ) -> FileChanges {
     use std::collections::{HashMap, VecDeque};
-    type Exact = (String, String, String);
-    let key = |s: &atlas_syntax::symbols::Symbol| -> Exact {
-        (s.name.clone(), s.kind.clone(), s.digest.clone())
+    type Named = (Option<String>, String, String);
+    type Exact = (Named, String);
+    let named = |s: &atlas_syntax::symbols::Symbol| -> Named {
+        (s.container.clone(), s.name.clone(), s.kind.clone())
     };
+    let exact = |s: &atlas_syntax::symbols::Symbol| -> Exact { (named(s), s.digest.clone()) };
     let mut available: HashMap<Exact, usize> = HashMap::new();
     for symbol in &base {
-        *available.entry(key(symbol)).or_default() += 1;
+        *available.entry(exact(symbol)).or_default() += 1;
     }
-    // First pass: the same name, kind and text, unchanged.
+    // First pass: the same container, name, kind and text, unchanged.
     let mut matched: HashMap<Exact, usize> = HashMap::new();
     let mut unmatched_mine = Vec::new();
     for symbol in mine {
-        match available.get_mut(&key(&symbol)) {
+        match available.get_mut(&exact(&symbol)) {
             Some(n) if *n > 0 => {
                 *n -= 1;
-                *matched.entry(key(&symbol)).or_default() += 1;
+                *matched.entry(exact(&symbol)).or_default() += 1;
             }
             _ => unmatched_mine.push(symbol),
         }
     }
-    // The base's not matched, in line order, by name and kind.
-    let mut left: HashMap<(String, String), VecDeque<atlas_syntax::symbols::Symbol>> =
-        HashMap::new();
+    // The base's not matched, in line order, by container, name and kind.
+    let mut left: HashMap<Named, VecDeque<atlas_syntax::symbols::Symbol>> = HashMap::new();
     for symbol in base {
-        if let Some(n) = matched.get_mut(&key(&symbol)).filter(|n| **n > 0) {
+        if let Some(n) = matched.get_mut(&exact(&symbol)).filter(|n| **n > 0) {
             *n -= 1;
             continue;
         }
-        left.entry((symbol.name.clone(), symbol.kind.clone()))
-            .or_default()
-            .push_back(symbol);
+        left.entry(named(&symbol)).or_default().push_back(symbol);
     }
     let mut changed: FileChanges = Vec::new();
     for symbol in unmatched_mine {
-        let key = (symbol.name.clone(), symbol.kind.clone());
-        match left.get_mut(&key).and_then(VecDeque::pop_front) {
+        match left.get_mut(&named(&symbol)).and_then(VecDeque::pop_front) {
             Some(_) => changed.push((symbol, Change::Modified)),
             None => changed.push((symbol, Change::Added)),
         }
@@ -235,6 +234,14 @@ pub fn diff(
     changed.sort_by(|(a, _), (b, _)| (a.line, &a.name, &a.kind).cmp(&(b.line, &b.name, &b.kind)));
     changed.extend(removed.into_iter().map(|symbol| (symbol, Change::Removed)));
     changed
+}
+
+/// A definition's name within what it's defined in (`A.__init__`).
+pub fn qualified(symbol: &atlas_syntax::symbols::Symbol) -> String {
+    match &symbol.container {
+        Some(container) => format!("{container}.{}", symbol.name),
+        None => symbol.name.clone(),
+    }
 }
 
 /// Whether a limit leaves a file's symbols incomparable: not a link's (a
@@ -255,7 +262,7 @@ pub fn changes(store: &Store, session: &str, max: usize) -> Result<Changes> {
         .overlay_files(session, usize::MAX >> 1)?
         .into_iter()
         .map(|(path, _)| path);
-    changes_in(store, session, paths, max)
+    changes_in(store, session, paths, max, &mut usize::MAX.clone())
 }
 
 /// CO6: `changes` in `paths` only (in path order), those of the task's
@@ -265,6 +272,7 @@ pub fn changes_in(
     session: &str,
     paths: impl IntoIterator<Item = Vec<u8>>,
     max: usize,
+    rows: &mut usize,
 ) -> Result<Changes> {
     let mut out = Changes::default();
     let mut count = 0;
@@ -305,6 +313,13 @@ pub fn changes_in(
             Vec::new()
         };
         let after = store.overlay_symbols_of(session, &path)?;
+        // CO6 review: the definitions read are budgeted (`rows`).
+        let read = before.len() + after.len();
+        if read > *rows {
+            out.truncated = true;
+            break;
+        }
+        *rows -= read;
         let mut changed = diff(before, after);
         if changed.is_empty() {
             continue;
@@ -322,28 +337,4 @@ pub fn changes_in(
         }
     }
     Ok(out)
-}
-
-/// CO6: each definition's name within those enclosing it (`A.__init__`), by
-/// their lines, for `symbols` (one file's, all of them).
-pub fn qualified(symbols: &[atlas_syntax::symbols::Symbol]) -> Vec<String> {
-    let mut order: Vec<usize> = (0..symbols.len()).collect();
-    order.sort_by_key(|&i| (symbols[i].line, std::cmp::Reverse(symbols[i].end_line)));
-    let mut names = vec![String::new(); symbols.len()];
-    // The enclosing definitions, outermost first: (index, first, last line).
-    let mut open: Vec<(usize, u32, u32)> = Vec::new();
-    for i in order {
-        let symbol = &symbols[i];
-        while open.last().is_some_and(|&(_, first, last)| {
-            last < symbol.end_line || (first, last) == (symbol.line, symbol.end_line)
-        }) {
-            open.pop();
-        }
-        names[i] = match open.last() {
-            Some(&(outer, _, _)) => format!("{}.{}", names[outer], symbol.name),
-            None => symbol.name.clone(),
-        };
-        open.push((i, symbol.line, symbol.end_line));
-    }
-    names
 }

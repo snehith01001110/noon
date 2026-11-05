@@ -1001,7 +1001,7 @@ pub fn symbols(
     let list = |symbols: Vec<atlas_syntax::symbols::Symbol>| -> Vec<Value> {
         symbols
             .into_iter()
-            .map(|s| json!([s.name, s.kind, s.line, s.end_line]))
+            .map(|s| json!([s.name, s.kind, s.line, s.end_line, s.container]))
             .collect()
     };
     let bytes = path.as_bytes();
@@ -1102,7 +1102,7 @@ pub fn symbol_changes(project_dir: &Path, session: &str) -> Result<Value> {
         let entry = json!({
             "path": String::from_utf8_lossy(&path),
             "changes": changed.into_iter()
-                .map(|(s, change)| json!([s.name, s.kind, s.line, s.end_line, change.as_str()]))
+                .map(|(s, change)| json!([s.name, s.kind, s.line, s.end_line, change.as_str(), s.container]))
                 .collect::<Vec<_>>(),
         });
         let size = serde_json::to_vec(&entry)?.len() + 1;

@@ -335,7 +335,7 @@ class CodegraphJobTests(unittest.TestCase):
         for n in (0, 550, 1099):
             path = f'src/pkg{n // 100:03}/mod{n:05}.py'
             reply = self.client.call('project.map.symbols', {'id': self.project, 'path': path})
-            self.assertEqual((reply['status'], reply['symbols']), ('complete', [['value', 'constant', 1, 1]]), path)
+            self.assertEqual((reply['status'], reply['symbols']), ('complete', [['value', 'constant', 1, 1, None]]), path)
 
     @unittest.skipUnless(DEBUG, 'the delays exist only in debug runtimes')
     def test_a_map_run_pauses_base_work(self):

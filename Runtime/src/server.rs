@@ -2339,7 +2339,7 @@ impl Server {
             let forecasts = self.forecasts.reader();
             let revision = self.codegraph.coordination()[&project]["revision"].as_u64();
             return self.queue_inspection(id, move || {
-                let mut reply = crate::codegraph::coordination::read(&dir, &known, depth)?;
+                let mut reply = crate::codegraph::coordination::read(&dir, &known, depth, true)?;
                 reply["project_id"] = serde_json::json!(project);
                 forecasts.annotate(&project, &mut reply, revision);
                 Ok(reply)

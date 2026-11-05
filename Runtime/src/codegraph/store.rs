@@ -34,7 +34,8 @@ use std::path::{Path, PathBuf};
 pub const FILE_NAME: &str = "codegraph.sqlite3";
 /// `PRAGMA user_version` of this schema. 2: a build's resume point (LM2).
 /// 3: the parse cache (LM3b). 4: the base's revision (LM6). 5: symbols (LM10).
-pub const SCHEMA: i64 = 5;
+/// 6: a definition's container (CO6 review).
+pub const SCHEMA: i64 = 6;
 const SIDECARS: [&str; 2] = ["-wal", "-shm"];
 
 const SCHEMA_SQL: &str = "
@@ -156,6 +157,7 @@ CREATE TABLE symbol_files(
 CREATE TABLE symbols(
     file INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
+    container TEXT,
     kind TEXT NOT NULL,
     line INTEGER NOT NULL,
     end_line INTEGER NOT NULL,
@@ -167,6 +169,7 @@ CREATE TABLE overlay_symbols(
     session TEXT NOT NULL,
     path BLOB NOT NULL,
     name TEXT NOT NULL,
+    container TEXT,
     kind TEXT NOT NULL,
     line INTEGER NOT NULL,
     end_line INTEGER NOT NULL,
@@ -359,6 +362,7 @@ fn symbol_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<atlas_syntax::symbols::
         line: r.get(2)?,
         end_line: r.get(3)?,
         digest: r.get(4)?,
+        container: r.get(5)?,
     })
 }
 /// One analyzer's parse cache: path → (digest, data) (LM3b).
@@ -565,6 +569,16 @@ impl Store {
                     .map_err(|e| classify(e, "add the code graph's symbols"))?;
                 tx.pragma_update(None, "user_version", SCHEMA)?;
             }
+            (5, _) => {
+                // CO6 review: containers; the extraction's version moved, so
+                // every file's symbols are made again.
+                tx.execute_batch(
+                    "ALTER TABLE symbols ADD COLUMN container TEXT;
+                     ALTER TABLE overlay_symbols ADD COLUMN container TEXT;",
+                )
+                .map_err(|e| classify(e, "add the code graph's containers"))?;
+                tx.pragma_update(None, "user_version", SCHEMA)?;
+            }
             (0, _) => return Err(Untrusted("a database without a code graph schema".into()).into()),
             (SCHEMA, _) => {}
             (other, _) => return Err(Untrusted(format!("code graph schema {other}")).into()),
@@ -612,7 +626,7 @@ impl Store {
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         // A schema 4 one is read until the indexer adds its symbols (LM10a
         // review); its symbol reads say `pending`.
-        if version != SCHEMA && version != 4 {
+        if !(4..=SCHEMA).contains(&version) {
             bail!("the code graph has schema {version}, not {SCHEMA}");
         }
         Ok(Store { conn })
@@ -1000,7 +1014,7 @@ impl Store {
     /// or doesn't hold), in line order.
     pub fn symbols_of(&self, path: &[u8]) -> Result<Vec<atlas_syntax::symbols::Symbol>> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT s.name, s.kind, s.line, s.end_line, s.digest FROM symbols s JOIN files f ON f.id = s.file
+            "SELECT s.name, s.kind, s.line, s.end_line, s.digest, s.container FROM symbols s JOIN files f ON f.id = s.file
              WHERE f.path = ?1 ORDER BY s.line, s.name, s.kind",
         )?;
         let rows = statement.query_map([path], symbol_row)?;
@@ -1013,7 +1027,7 @@ impl Store {
         let version: i64 = self
             .conn
             .pragma_query_value(None, "user_version", |r| r.get(0))?;
-        Ok(version >= 5)
+        Ok(version >= SCHEMA)
     }
 
     /// LM10: where the base's symbols of a file came from, if made.
@@ -1089,7 +1103,7 @@ impl Store {
         path: &[u8],
     ) -> Result<Vec<atlas_syntax::symbols::Symbol>> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT name, kind, line, end_line, digest FROM overlay_symbols
+            "SELECT name, kind, line, end_line, digest, container FROM overlay_symbols
              WHERE session = ?1 AND path = ?2 ORDER BY line, name, kind",
         )?;
         let rows = statement.query_map(params![session, path], symbol_row)?;
@@ -1552,7 +1566,7 @@ impl BaseBatch<'_> {
             .execute([id])?;
         {
             let mut insert = tx.prepare_cached(
-                "INSERT INTO symbols(file, name, kind, line, end_line, digest) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO symbols(file, name, kind, line, end_line, digest, container) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?;
             for symbol in symbols {
                 insert.execute(params![
@@ -1561,7 +1575,8 @@ impl BaseBatch<'_> {
                     symbol.kind,
                     symbol.line,
                     symbol.end_line,
-                    symbol.digest
+                    symbol.digest,
+                    symbol.container
                 ])?;
             }
         }
@@ -1850,8 +1865,8 @@ impl OverlayBatch<'_> {
             .execute(params![self.session, path])?;
         {
             let mut insert = tx.prepare_cached(
-                "INSERT INTO overlay_symbols(session, path, name, kind, line, end_line, digest)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO overlay_symbols(session, path, name, kind, line, end_line, digest, container)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
             for symbol in symbols {
                 insert.execute(params![
@@ -1861,7 +1876,8 @@ impl OverlayBatch<'_> {
                     symbol.kind,
                     symbol.line,
                     symbol.end_line,
-                    symbol.digest
+                    symbol.digest,
+                    symbol.container
                 ])?;
             }
         }

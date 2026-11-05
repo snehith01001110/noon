@@ -343,6 +343,20 @@ struct AgentHoverCard: View {
                 } icon: { Image(systemName: "trash") }
                     .foregroundStyle(AtlasTheme.amber)
             }
+            // CO6: definitions this task and another both changed.
+            if !note.sharedSymbols.isEmpty {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(note.sharedSymbols.sorted { $0.key < $1.key }, id: \.key) { entry in
+                            let listed = (note.sharedSymbolNames[entry.key] ?? []).prefix(3).joined(separator: ", ")
+                            Text("\(entry.value == 1 ? "A definition" : "\(entry.value) definitions") also changed by \(names([entry.key]))"
+                                 + (listed.isEmpty ? "" : ": \(listed)"))
+                                .lineLimit(2).truncationMode(.middle)
+                        }
+                    }
+                } icon: { Image(systemName: "curlybraces") }
+                    .foregroundStyle(AtlasTheme.amber)
+            }
             if !note.importsFrom.isEmpty || !note.importedBy.isEmpty {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {

@@ -370,7 +370,17 @@ fn lossy(path: &[u8]) -> String {
 /// its overlay's counts and warnings, and every pair of them that shares a
 /// path or a dependency (CO2, to `depth`). `{"status": "none"}` while the
 /// project has no code graph.
-pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Result<Value> {
+/// CO6 review: definitions a read compares at most, both sides counted.
+pub const SYMBOL_ROWS: usize = 500_000;
+
+/// `symbols`: list the definitions pairs share (CO6); a forecast's read,
+/// which needs only the pairs, doesn't.
+pub fn read(
+    project_dir: &Path,
+    known: &BTreeSet<String>,
+    depth: usize,
+    symbols: bool,
+) -> Result<Value> {
     let Some(store) = super::query::open(project_dir)? else {
         return Ok(json!({"status": "none", "tasks": [], "pairs": []}));
     };
@@ -390,7 +400,7 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Resul
     let mut shared_paths: BTreeMap<String, BTreeSet<Vec<u8>>> = BTreeMap::new();
     for row in shared_rows
         .iter()
-        .filter(|r| live.contains_key(&r.a) && live.contains_key(&r.b))
+        .filter(|r| symbols && live.get(&r.a) == Some(&true) && live.get(&r.b) == Some(&true))
     {
         for session in [&row.a, &row.b] {
             shared_paths
@@ -514,35 +524,36 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Resul
         bytes += size;
         tasks.push(task);
     }
-    // CO6: the definitions each task changed (LM10b) in the paths it shares,
-    // by their names within their enclosing ones (`A.__init__`, so two
-    // classes' `__init__`s stay apart); a pair's shared ones are those both
-    // changed. Only shared paths are compared.
+    // CO6: the definitions each running task changed (LM10b) in the paths it
+    // shares with another, by their names within what they're defined in
+    // (`A.__init__`, `Foo.new`); a pair's shared ones are those both changed.
+    // Only shared paths are compared, within `SYMBOL_ROWS` definitions read
+    // (CO6 review), and not for a forecast's read.
     let mut changed_symbols: HashMap<String, BTreeSet<(Vec<u8>, String, String)>> = HashMap::new();
+    let mut symbol_rows = SYMBOL_ROWS;
+    let mut symbols_truncated = false;
     for (session, paths) in shared_paths {
-        let changes =
-            super::symbols::changes_in(&store, &session, paths, super::query::SYMBOL_CHANGES)?;
-        let mut keys = BTreeSet::new();
-        for (path, list) in changes.files {
-            let mine = store.overlay_symbols_of(&session, &path)?;
-            let base = store.symbols_of(&path)?;
-            let (mine_names, base_names) = (
-                super::symbols::qualified(&mine),
-                super::symbols::qualified(&base),
-            );
-            for (symbol, change) in list {
-                let (from, names) = if change == super::symbols::Change::Removed {
-                    (&base, &base_names)
-                } else {
-                    (&mine, &mine_names)
-                };
-                let name = from
-                    .iter()
-                    .position(|s| *s == symbol)
-                    .map_or_else(|| symbol.name.clone(), |i| names[i].clone());
-                keys.insert((path.clone(), name, symbol.kind));
-            }
-        }
+        let changes = super::symbols::changes_in(
+            &store,
+            &session,
+            paths,
+            super::query::SYMBOL_CHANGES,
+            &mut symbol_rows,
+        )?;
+        symbols_truncated |= changes.truncated;
+        let keys = changes
+            .files
+            .into_iter()
+            .flat_map(|(path, list)| {
+                list.into_iter().map(move |(symbol, _)| {
+                    (
+                        path.clone(),
+                        super::symbols::qualified(&symbol),
+                        symbol.kind,
+                    )
+                })
+            })
+            .collect();
         changed_symbols.insert(session, keys);
     }
     let mut out_pairs = Vec::new();
@@ -595,7 +606,8 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Resul
     Ok(
         json!({"status": "complete", "base_revision": revision, "depth": depth.clamp(1, MAX_DEPTH),
               "tasks": tasks, "pairs": out_pairs, "truncated": truncated,
-              "dependencies_truncated": dependencies_truncated}),
+              "dependencies_truncated": dependencies_truncated,
+              "symbols_truncated": symbols_truncated}),
     )
 }
 
@@ -667,7 +679,7 @@ mod tests {
         // Live tasks: a and b share two paths, one deleted by b.
         assert_eq!(counts(&store).unwrap(), (1, 2));
         let known: BTreeSet<String> = ["a", "b", "c", "d"].map(String::from).into();
-        let reply = read(&project, &known, DEFAULT_DEPTH).unwrap();
+        let reply = read(&project, &known, DEFAULT_DEPTH, true).unwrap();
         let pairs = reply["pairs"].as_array().unwrap();
         // a–b (2 paths), then a–d and b–d (1 each); d isn't live.
         assert_eq!(pairs.len(), 3);
@@ -696,7 +708,7 @@ mod tests {
         assert!(task("c")["warnings"].as_array().unwrap().is_empty());
         // Only the tasks the runtime has.
         let some: BTreeSet<String> = ["a", "c"].map(String::from).into();
-        let reply = read(&project, &some, DEFAULT_DEPTH).unwrap();
+        let reply = read(&project, &some, DEFAULT_DEPTH, true).unwrap();
         assert!(reply["pairs"].as_array().unwrap().is_empty());
         assert_eq!(reply["tasks"].as_array().unwrap().len(), 2);
     }
@@ -718,7 +730,7 @@ mod tests {
                 paths.iter().map(|p| (p.as_str(), Modified)).collect();
             session(&mut store, id, true, &rows);
         }
-        let reply = read(&project, &known, DEFAULT_DEPTH).unwrap();
+        let reply = read(&project, &known, DEFAULT_DEPTH, true).unwrap();
         assert!(serde_json::to_vec(&reply).unwrap().len() <= MAX_BYTES);
         assert_eq!(reply["truncated"], true);
         assert!(reply["pairs"].as_array().unwrap().len() <= MAX_PAIRS);
@@ -744,7 +756,7 @@ mod tests {
                 paths.iter().map(|p| (p.as_str(), status)).collect();
             session(&mut store, id, true, &rows);
         }
-        let reply = read(&project, &known, DEFAULT_DEPTH).unwrap();
+        let reply = read(&project, &known, DEFAULT_DEPTH, true).unwrap();
         let size = serde_json::to_vec(&reply).unwrap().len();
         assert!(size <= MAX_BYTES, "{size} bytes");
         assert_eq!(reply["truncated"], true);
@@ -878,7 +890,7 @@ mod tests {
         )));
         // The read: A and C share no path, only that dependency, and are a pair.
         let known: BTreeSet<String> = ["a", "b", "c"].map(String::from).into();
-        let reply = read(&project, &known, 2).unwrap();
+        let reply = read(&project, &known, 2, true).unwrap();
         let pairs = reply["pairs"].as_array().unwrap();
         let ac = pairs
             .iter()
@@ -901,7 +913,7 @@ mod tests {
         assert_eq!(reply["depth"], 2);
         assert_eq!(reply["dependencies_truncated"], false);
         // Depth 1: no A–C pair.
-        let reply = read(&project, &known, 1).unwrap();
+        let reply = read(&project, &known, 1, true).unwrap();
         assert!(!reply["pairs"]
             .as_array()
             .unwrap()

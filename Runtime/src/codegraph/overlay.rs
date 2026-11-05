@@ -952,8 +952,7 @@ mod tests {
         let symbols = defs("class A:\n    def __init__(self):\n        pass\n    class In:\n        def m(self):\n            pass\n\ndef __init__():\n    pass\n");
         let names: Vec<(String, String)> = symbols
             .iter()
-            .map(|s| s.name.clone())
-            .zip(crate::codegraph::symbols::qualified(&symbols))
+            .map(|s| (s.name.clone(), crate::codegraph::symbols::qualified(s)))
             .collect();
         assert_eq!(
             names,
@@ -986,6 +985,33 @@ mod tests {
         assert_eq!(
             shape(&diff(defs(two), defs(one))),
             [("f".to_owned(), 1, "removed")]
+        );
+        // CO6 review: a removal is named from its own class, not another's.
+        let both = "class A:\n    def __init__(self):\n        pass\n\nclass B:\n    def __init__(self):\n        pass\n";
+        let only_b = "class A:\n    pass\n\nclass B:\n    def __init__(self):\n        pass\n";
+        let named =
+            |changes: crate::codegraph::symbols::FileChanges| -> Vec<(String, &'static str)> {
+                changes
+                    .iter()
+                    .map(|(s, c)| (crate::codegraph::symbols::qualified(s), c.as_str()))
+                    .collect()
+            };
+        assert_eq!(
+            named(diff(defs(both), defs(only_b))),
+            [
+                ("A".to_owned(), "modified"),
+                ("A.__init__".to_owned(), "removed")
+            ]
+        );
+        let edited_b =
+            "class A:\n    pass\n\nclass B:\n    def __init__(self):\n        self.b = 1\n";
+        assert_eq!(
+            named(diff(defs(both), defs(edited_b))),
+            [
+                ("A".to_owned(), "modified"),
+                ("B.__init__".to_owned(), "modified"),
+                ("A.__init__".to_owned(), "removed")
+            ]
         );
         // A changed body is modified, by the task's line; a moved one unchanged.
         let before = "def a():\n    return 1\n\ndef b():\n    return 1\n";

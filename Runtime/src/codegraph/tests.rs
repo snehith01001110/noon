@@ -1131,6 +1131,7 @@ fn found(symbols: Vec<atlas_syntax::symbols::Symbol>) -> atlas_syntax::symbols::
 
 fn symbol(name: &str, line: u32) -> atlas_syntax::symbols::Symbol {
     atlas_syntax::symbols::Symbol {
+        container: None,
         name: name.into(),
         kind: "function".into(),
         line,
@@ -1210,4 +1211,38 @@ fn a_schema_4_code_graph_gains_its_symbol_tables_and_keeps_the_rest() {
     assert!(store.has_symbols().unwrap());
     assert_eq!(store.file_rows().unwrap().len(), 1);
     assert_eq!(store.symbol_source(b"a.py").unwrap(), None);
+}
+
+#[test]
+fn a_schema_5_code_graph_gains_its_containers() {
+    // CO6 review: the column added in place; the extraction's version moved,
+    // so the symbols are made again.
+    let (_temp, project) = folder();
+    let mut store = open(&project);
+    store.begin_base(&base(), "sha256:listing").unwrap();
+    let mut batch = store.base_batch().unwrap();
+    batch.put_file(&file("a.py", "sha256:1"), &[]).unwrap();
+    batch.commit().unwrap();
+    store
+        .conn
+        .execute_batch(
+            "ALTER TABLE symbols DROP COLUMN container; ALTER TABLE overlay_symbols DROP COLUMN container;
+             PRAGMA user_version = 5;",
+        )
+        .unwrap();
+    drop(store);
+    let reader = Store::open_read_only(&crate::codegraph::store::database_path(&project)).unwrap();
+    assert!(!reader.has_symbols().unwrap(), "read as pending");
+    drop(reader);
+    let opened = Store::open(&project).unwrap();
+    assert_eq!(opened.rebuilt, None);
+    let mut store = opened.store;
+    let mut batch = store.base_batch().unwrap();
+    let mut held = symbol("m", 2);
+    held.container = Some("A".into());
+    batch
+        .set_symbols(b"a.py", "sha256:1", "v", &found(vec![held.clone()]))
+        .unwrap();
+    batch.commit().unwrap();
+    assert_eq!(store.symbols_of(b"a.py").unwrap(), [held]);
 }
