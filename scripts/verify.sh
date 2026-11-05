@@ -62,6 +62,7 @@ if runs runtime; then
   python3 scripts/test_whole_map_protocol.py
   python3 scripts/test_coordination_triggers.py
   python3 scripts/test_codegraph_overlay.py
+  python3 scripts/test_coordination.py
   # Synthetic oracle cases always; corpus cases need --corpus (see the script's docstring).
   python3 scripts/run_architecture_oracles.py --ticket AM3
   # AM6: every file of the checked-in publications has a drawn home on the

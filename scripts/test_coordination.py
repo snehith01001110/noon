@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""CO1: where tasks' changes meet. Three real tasks change files of one
+project: two share a file, two meet where one deleted what the other changed.
+`project.coordination.read` lists the pairs, their shared paths and the
+delete/modify warnings for both tasks; `activity.read`'s `coordination`
+counts those of live tasks (an ended task's pair stays in the read, not live); and the shared paths equal the overlaps the app computes from
+the tasks' own changes (`WorkspaceAttribution.overlaps`: files by path that
+more than one task changed). Real runtime, real PTY sessions, real files."""
+import time
+import unittest
+from pathlib import Path
+
+import test_codegraph_overlay as overlay
+
+
+class CoordinationTests(overlay.CodegraphOverlayTests):
+    # Only this file's test, not the overlay suite's.
+    test_tasks_overlays_follow_their_worktrees = None
+    test_changed_files_carry_their_edges_and_a_new_base_checks_them_again = None
+
+    def coordination(self):
+        return self.client.call('project.coordination.read', {'id': self.project})
+
+    def counts(self):
+        return self.client.call('activity.read', {'limit': 1}).get('coordination', {}).get(self.project)
+
+    def test_shared_paths_and_delete_modify_between_tasks(self):
+        self.assertIn('coordination_v1', self.client.call('hello')['capabilities'])
+        a, b, c = self.start_shell(), self.start_shell(), self.start_shell()
+        wa, wb, wc = (Path(s['workspace']) for s in (a, b, c))
+        (wa/'src/app.js').write_text('export const app = 2;\n')
+        (wa/'src/b.js').write_text('export const b = 2;\n')
+        (wb/'src/b.js').write_text('export const b = 3;\n')
+        (wb/'src/c.js').unlink()
+        (wc/'src/c.js').write_text('export const c = 3;\n')
+        ids = sorted(s['id'] for s in (a, b, c))
+        def pairs():
+            return {(p['a'], p['b']): p for p in self.coordination()['pairs']}
+        self.until(lambda: len(pairs()) == 2, 'two pairs', 20)
+        found = pairs()
+        ab = found[tuple(sorted((a['id'], b['id'])))]
+        bc = found[tuple(sorted((b['id'], c['id'])))]
+        self.assertEqual(ab['paths'], {'count': 1, 'top': ['src/b.js'], 'delete_modify': 0})
+        self.assertEqual(bc['paths'], {'count': 1, 'top': ['src/c.js'], 'delete_modify': 1})
+        self.assertTrue(ab['live'] and bc['live'])
+        reply = self.coordination()
+        self.assertEqual(reply['project_id'], self.project)
+        tasks = {t['session']: t for t in reply['tasks']}
+        self.assertEqual(sorted(tasks), ids)
+        self.assertEqual(tasks[a['id']]['warnings'], [])
+        for task, other in ((b, c), (c, b)):
+            warnings = tasks[task['id']]['warnings']
+            self.assertEqual([(w['kind'], w['other'], w['count'], w['paths']) for w in warnings],
+                             [('delete_modify', other['id'], 1, ['src/c.js'])])
+        self.assertEqual(tasks[b['id']]['warnings'][0]['deleted'], ['src/c.js'])
+        self.assertEqual(tasks[c['id']]['warnings'][0]['deleted'], [])
+        self.assertEqual(tasks[b['id']]['overlay']['deleted'], 1)
+        # activity.read counts what the live tasks share.
+        self.until(lambda: (self.counts() or {}).get('pairs') == 2, 'the counts', 12)
+        self.assertEqual(self.counts()['warnings'], 2)
+        # The app's own overlaps, from each task's changes: the same paths.
+        by_path = {}
+        for task in (a, b, c):
+            for f in self.client.call('session.changes', {'id': task['id']})['files']:
+                by_path.setdefault(f['path'], set()).add(task['id'])
+        app_overlaps = {path for path, sessions in by_path.items() if len(sessions) > 1}
+        runtime_overlaps = {path for p in pairs().values() for path in p['paths']['top']}
+        self.assertEqual(runtime_overlaps, app_overlaps)
+        # A reverts: its pair goes, and the counts follow.
+        (wa/'src/b.js').write_text('export const b = 1;\n')
+        self.until(lambda: len(pairs()) == 1, "A's pair gone", 20)
+        self.until(lambda: (self.counts() or {}).get('pairs') == 1, 'the counts after the revert', 12)
+        # C ends: its pair stays in the read, not live, and leaves the counts.
+        self.client.call('session.stop', {'id': c['id']})
+        self.wait_state(c['id'], {'exited', 'stopped'})
+        self.until(lambda: (self.counts() or {}).get('pairs') == 0, 'the counts after C ended', 12)
+        self.assertEqual((self.counts() or {}).get('warnings'), 0)
+        ended = pairs()
+        self.assertEqual(len(ended), 1)
+        self.assertFalse(next(iter(ended.values()))['live'])
+
+
+if __name__ == '__main__':
+    unittest.main()

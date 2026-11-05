@@ -110,6 +110,9 @@ pub struct Indexer {
     deltas: BTreeMap<String, u64>,
     /// LM5a: per project, the deltas that changed an overlay.
     overlays: BTreeMap<String, u64>,
+    /// CO1: what each project's live tasks share (pairs, warnings), as the
+    /// child last counted.
+    coordination: BTreeMap<String, (u64, u64)>,
 }
 
 impl Indexer {
@@ -129,6 +132,7 @@ impl Indexer {
             rebased: Vec::new(),
             deltas: BTreeMap::new(),
             overlays: BTreeMap::new(),
+            coordination: BTreeMap::new(),
         }
     }
 
@@ -234,6 +238,7 @@ impl Indexer {
                 // A task's overlay gone is a change too (LM9a review): readers of
                 // `project.map.live` stop showing it.
                 *self.overlays.entry(project.to_owned()).or_default() += 1;
+                self.adopt_coordination(project, &line["coordination"]);
             }
             Some("delta_done") => {
                 let session = line["session"].as_str().unwrap_or_default();
@@ -273,6 +278,7 @@ impl Indexer {
                 if line["changed"].as_bool() == Some(true) {
                     *self.overlays.entry(project.to_owned()).or_default() += 1;
                 }
+                self.adopt_coordination(project, &line["coordination"]);
             }
             Some("base_done") => {
                 self.rebased.push(project.to_owned());
@@ -352,9 +358,37 @@ impl Indexer {
     }
 
     pub fn forget(&mut self, project: &str) {
+        self.coordination.remove(project);
         if self.projects.remove(project).is_some() {
             self.send(json!({"op": "forget", "project": project}));
         }
+    }
+
+    /// CO1: a project's counts as the child sent them (none sent: unchanged).
+    fn adopt_coordination(&mut self, project: &str, counts: &Value) {
+        if let (Some(pairs), Some(warnings)) =
+            (counts["pairs"].as_u64(), counts["warnings"].as_u64())
+        {
+            self.coordination
+                .insert(project.to_owned(), (pairs, warnings));
+        }
+    }
+
+    /// CO1: `activity.read`'s `coordination`: for each followed project whose
+    /// live tasks' overlays were counted, `{revision, pairs, warnings}`, where
+    /// `revision` is its `overlays` count (it moves when a pair can have).
+    pub fn coordination(&self) -> Value {
+        let mut out = Map::new();
+        for (project, (pairs, warnings)) in &self.coordination {
+            if self.projects.contains_key(project) {
+                out.insert(
+                    project.clone(),
+                    json!({"revision": self.overlays.get(project).copied().unwrap_or(0),
+                           "pairs": pairs, "warnings": warnings}),
+                );
+            }
+        }
+        Value::Object(out)
     }
 
     /// `activity.read`'s `codegraph`: each followed project's state.
@@ -509,5 +543,34 @@ mod tests {
             json!({"event": "dropped", "project": "p", "session": "s"}),
         ));
         assert_eq!(indexer.overlays.get("p"), Some(&2));
+    }
+
+    #[test]
+    fn the_child_s_coordination_counts_are_kept_until_the_next_and_go_with_the_project() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut indexer = Indexer::new(temp.path(), |_| {});
+        let line = |value: Value| Event {
+            epoch: 0,
+            line: Some(value),
+        };
+        // Only followed projects are reported.
+        indexer.event(line(
+            json!({"event": "delta_done", "project": "p", "session": "s",
+                                   "changed": true, "coordination": {"pairs": 1, "warnings": 2}}),
+        ));
+        assert_eq!(indexer.coordination, [("p".to_owned(), (1, 2))].into());
+        // A delta that changed nothing sends none: the counts stay.
+        indexer.event(line(
+            json!({"event": "delta_done", "project": "p", "session": "s",
+                                   "changed": false, "coordination": null}),
+        ));
+        assert_eq!(indexer.coordination.get("p"), Some(&(1, 2)));
+        indexer.event(line(
+            json!({"event": "dropped", "project": "p", "session": "s",
+                                   "coordination": {"pairs": 0, "warnings": 0}}),
+        ));
+        assert_eq!(indexer.coordination.get("p"), Some(&(0, 0)));
+        indexer.forget("p");
+        assert!(indexer.coordination.is_empty());
     }
 }

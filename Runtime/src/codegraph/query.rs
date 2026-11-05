@@ -27,7 +27,7 @@ const ORDERED: &str = "SELECT f.id, f.path, f.owner, d.path, f.language, f.size,
      FROM files f JOIN folders d ON d.id = f.folder
      ORDER BY f.owner IS NULL, f.owner, d.path, f.path";
 
-fn open(project_dir: &Path) -> Result<Option<Store>> {
+pub(super) fn open(project_dir: &Path) -> Result<Option<Store>> {
     let path = super::store::database_path(project_dir);
     if std::fs::symlink_metadata(&path).is_err() {
         return Ok(None);

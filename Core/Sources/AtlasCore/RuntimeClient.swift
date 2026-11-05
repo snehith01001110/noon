@@ -72,6 +72,8 @@ public final class RuntimeClient: @unchecked Sendable {
         "project.map.files", "project.map.edges", "project.map.live",
         // LM5d review: and each task's overlay edges.
         "project.map.live_edges",
+        // CO1: and where the tasks' changes meet.
+        "project.coordination.read",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
     // In-memory architecture reads (SM05): the same local-only timeout and duplicate

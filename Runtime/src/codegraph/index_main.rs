@@ -321,6 +321,13 @@ impl Child {
                 match &work {
                     Work::Delta(_, delta) => {
                         let applied = overlay::apply(store, delta, crate::protocol::now())?;
+                        // CO1: what the live tasks now share, when an overlay moved.
+                        let coordination = if applied.changed {
+                            let (pairs, warnings) = super::coordination::counts(store)?;
+                            json!({"pairs": pairs, "warnings": warnings})
+                        } else {
+                            Value::Null
+                        };
                         Ok(
                             json!({"event": "delta_done", "project": project, "session": delta.session,
                                   "paths": delta.paths.len(), "relist": delta.relist,
@@ -331,6 +338,7 @@ impl Child {
                                   "listing_failed": applied.listing_failed,
                                   "unread": applied.unread,
                                   "unread_reason": applied.unread_reason,
+                                  "coordination": coordination,
                                   "edge_notes": applied.edge_notes.iter()
                                       .map(|n| json!({"code": n.code, "message": n.message}))
                                       .collect::<Vec<_>>()}),
@@ -338,7 +346,11 @@ impl Child {
                     }
                     Work::Drop(_, session) => {
                         store.drop_session(session)?;
-                        Ok(json!({"event": "dropped", "project": project, "session": session}))
+                        let (pairs, warnings) = super::coordination::counts(store)?;
+                        Ok(
+                            json!({"event": "dropped", "project": project, "session": session,
+                                  "coordination": {"pairs": pairs, "warnings": warnings}}),
+                        )
                     }
                 }
             };

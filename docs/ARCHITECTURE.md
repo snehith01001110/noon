@@ -562,6 +562,21 @@ environment.
     untouched.
   - `project.map.live` serves the overlays of the tasks the runtime still
     has.
+- **Coordination (CO1, `codegraph/coordination.rs`).** Where the tasks'
+  changes meet, from their overlays, so tasks are compared as changed
+  against the same base (the project checkout's HEAD; the app's own
+  overlaps compare each task with its creation baseline, the same while the
+  base hasn't moved).
+  - A pair is two tasks that changed a same path. A `delete_modify` warning
+    goes to both tasks where one deleted a path the other changed.
+  - The child counts what the live tasks share after each delta that
+    changed an overlay, and after a drop, in `delta_done` and `dropped`.
+    `activity.read`'s `coordination` carries the counts.
+  - `project.coordination.read` reads it all on the inspection lane: each
+    known task's overlay and warnings, and the pairs (200 and 1 MiB at
+    most, the most shared first).
+  - Forecasts (CO3), dependency overlap (CO2) and the app's use (CO4) come
+    later.
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the
   view, or a relist, resolves the task's changed JavaScript, TypeScript and
   Python files again (up to 1,024 a delta, in path order) with the base's
