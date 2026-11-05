@@ -29,6 +29,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var architectureRunsAvailable = false
     private var wholeMapAvailable = false
     private var wholeMapLiveAvailable = false
+    private var wholeMapLiveEdgesAvailable = false
     /// The task service's version from its handshake (for diagnostics, P0.9).
     private var connectedRuntimeVersion: String?
     private var taskContextAvailable = false
@@ -530,6 +531,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     architectureRunsAvailable = capabilities.contains(.string("architecture_runs_v1"))
                     wholeMapAvailable = capabilities.contains(.string("whole_map_v1"))
                     wholeMapLiveAvailable = capabilities.contains(.string("whole_map_live_v1"))
+                    wholeMapLiveEdgesAvailable = capabilities.contains(.string("whole_map_live_edges_v1"))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
                     toolsCheckAvailable = capabilities.contains(.string("tools_check_v1"))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
@@ -677,6 +679,12 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsWholeMapLive() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: wholeMapLiveAvailable) }
+        }
+    }
+    /// LM5d: the runtime serves each task's overlay edges (`project.map.live_edges`).
+    public func supportsWholeMapLiveEdges() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: wholeMapLiveEdgesAvailable) }
         }
     }
     /// The connected task service's version, once its handshake finished.

@@ -132,6 +132,14 @@ class CodegraphOverlayTests(unittest.TestCase):
         expected = [('/src/app.js', '/src/b.js'), ('/src/app.js', '/src/new.js'), ('/src/app.js', '?./later.js'),
                     ('/src/new.js', '/src/c.js')]
         self.until(lambda: self.oedges(a) == sorted(expected), "A's edges")
+        # LM5d: the same resolved edges served by `project.map.live_edges`.
+        self.assertIn('whole_map_live_edges_v1', self.client.call('hello')['capabilities'])
+        page = self.client.call('project.map.live_edges', {'id': self.project, 'session': a['id']})
+        served = sorted(('/' + page['paths'][s], '/' + page['paths'][t]) for s, t, _, _ in page['edges'])
+        self.assertEqual(served, sorted(e for e in expected if not e[1].startswith('?')))
+        self.assertIsNone(page['next_cursor'])
+        self.assertEqual(page['stale'], 0)
+        self.assertEqual(self.client.call('project.map.live_edges', {'id': self.project, 'session': 'nobody'})['status'], 'none')
         # A deleted file has none.
         self.until(lambda: self.files(b) == [('src/b.js', 'deleted')], "B's overlay")
         self.assertEqual(self.oedges(b), [])

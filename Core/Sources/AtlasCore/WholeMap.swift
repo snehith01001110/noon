@@ -250,6 +250,45 @@ public struct WholeMapLive: Sendable, Equatable {
     }
 }
 
+/// LM5d: one page of a task's overlay edges (`project.map.live_edges`): the
+/// resolved imports of the files it changed, each `[source, target, count,
+/// confidence]` with indexes into the page's `paths`.
+public struct WholeMapLiveEdges: Sendable, Equatable {
+    public struct Edge: Sendable, Equatable {
+        public let source: String
+        public let target: String
+        public let count: Int
+        public let likely: Bool
+    }
+    public let session: String
+    public let revision: Int
+    /// The task's files compared with a base that has changed since.
+    public let stale: Int
+    public let edges: [Edge]
+    public let nextCursor: String?
+
+    /// Nil for `{"status": "none"}`: a task the runtime doesn't have, or no code graph.
+    public init?(_ value: JSONValue) throws {
+        let invalid = ArchitectureError(.invalidValue, "invalid code graph overlay edges")
+        if case .string("none") = value["status"] { return nil }
+        guard case .string(let session) = value["session"], case .number(let r) = value["revision"], let revision = Int(exactly: r),
+              case .array(let paths) = value["paths"], case .array(let edges) = value["edges"] else { throw invalid }
+        let names: [String] = try paths.map { guard case .string(let path) = $0 else { throw invalid }; return path }
+        self.session = session
+        self.revision = revision
+        self.stale = if case .number(let s) = value["stale"], let stale = Int(exactly: s) { stale } else { 0 }
+        self.edges = try edges.map { edge in
+            guard case .array(let row) = edge, row.count == 4, case .number(let s) = row[0], case .number(let t) = row[1],
+                  case .number(let c) = row[2], case .string(let confidence) = row[3],
+                  let source = Int(exactly: s), let target = Int(exactly: t), let count = Int(exactly: c),
+                  names.indices.contains(source), names.indices.contains(target), count > 0,
+                  confidence == "exact" || confidence == "likely" else { throw invalid }
+            return Edge(source: names[source], target: names[target], count: count, likely: confidence == "likely")
+        }
+        self.nextCursor = if case .string(let cursor) = value["next_cursor"] { cursor } else { nil }
+    }
+}
+
 /// LM9a: a request for a project's overlays; a new read is a new request.
 public struct WholeMapLiveRequest: Hashable, Sendable {
     public let projectID: String

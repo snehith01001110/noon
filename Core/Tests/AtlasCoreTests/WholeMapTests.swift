@@ -97,3 +97,21 @@ private func json(_ text: String) throws -> JSONValue {
     let b = CodeGraphStatus(state: "complete", generation: 4, filesDone: 9, filesTotal: 9, overlays: 5)
     #expect(a != b && a.filesKey == b.filesKey, "the overlays moving is no reason to read the files again")
 }
+
+@Test func wholeMapOverlayEdgesDecodeTheirInternedPaths() throws {
+    // LM5d: `project.map.live_edges` pages.
+    let page = try #require(try WholeMapLiveEdges(json("""
+    {"status":"complete","session":"s1","revision":4,"stale":1,"paths":["src/a.ts","src/b.ts","src/new.ts"],
+     "edges":[[0,1,2,"exact"],[0,2,1,"likely"],[2,1,1,"exact"]],"next_cursor":"4:3"}
+    """)))
+    #expect(page.session == "s1" && page.revision == 4 && page.stale == 1 && page.nextCursor == "4:3")
+    #expect(page.edges.map { "\($0.source)>\($0.target)" } == ["src/a.ts>src/b.ts", "src/a.ts>src/new.ts", "src/new.ts>src/b.ts"])
+    #expect(page.edges[0].count == 2 && !page.edges[0].likely && page.edges[1].likely)
+    #expect(try WholeMapLiveEdges(json(#"{"status":"none"}"#)) == nil)
+    // An index past the paths, a bad confidence or a short row is refused.
+    for bad in [#"[[0,5,1,"exact"]]"#, #"[[0,0,1,"maybe"]]"#, #"[[0,0,1]]"#, #"[[0,0,0,"exact"]]"#] {
+        #expect(throws: (any Error).self) {
+            try WholeMapLiveEdges(json(#"{"status":"complete","session":"s","revision":1,"paths":["a"],"edges":"# + bad + "}"))
+        }
+    }
+}

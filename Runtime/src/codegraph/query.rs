@@ -399,6 +399,103 @@ pub fn live(project_dir: &Path, known: &std::collections::BTreeSet<String>) -> R
     Ok(json!({"status": "complete", "revision": revision, "sessions": sessions}))
 }
 
+/// LM5d: the most edges one `live_edges` page holds.
+pub const MAX_LIVE_EDGES: usize = 50_000;
+
+/// LM5d: one page of a task's overlay edges, the resolved import edges of the
+/// files it changed (LM5b), in source then target order, from `cursor` (or the
+/// first). Each page interns its paths: an edge is `[source, target, count,
+/// confidence]` with indexes into `paths`. A cursor names the session's
+/// revision and the next edge, and is refused once that revision has moved.
+/// `{"status": "none"}` for a task the runtime doesn't have, or a project
+/// without a code graph.
+pub fn live_edges(
+    project_dir: &Path,
+    session: &str,
+    known: &std::collections::BTreeSet<String>,
+    cursor: Option<&str>,
+) -> Result<Value> {
+    live_edges_within(project_dir, session, known, cursor, PAGE_BYTES)
+}
+
+/// `live_edges` with a page budget of `page_bytes`.
+pub(super) fn live_edges_within(
+    project_dir: &Path,
+    session: &str,
+    known: &std::collections::BTreeSet<String>,
+    cursor: Option<&str>,
+    page_bytes: usize,
+) -> Result<Value> {
+    let Some(store) = open(project_dir)? else {
+        return Ok(json!({"status": "none"}));
+    };
+    if !known.contains(session) {
+        return Ok(json!({"status": "none"}));
+    }
+    let snapshot = store.conn.unchecked_transaction()?;
+    let Some(found) = store.session(session)? else {
+        return Ok(json!({"status": "none"}));
+    };
+    let revision = found.revision;
+    let start = match cursor {
+        None => 0,
+        Some(cursor) => {
+            let (at, index) = parse_cursor(cursor)?;
+            if at != revision {
+                return Err(anyhow::Error::new(MethodError::InvalidCursor).context(format!(
+                    "the task's overlay changed since this cursor (revision {at}, now {revision}); start again"
+                )));
+            }
+            index
+        }
+    };
+    let mut statement = store.conn.prepare(
+        "SELECT source, target, count, confidence FROM overlay_edges
+         WHERE session = ?1 AND target IS NOT NULL
+         ORDER BY source, target LIMIT -1 OFFSET ?2",
+    )?;
+    let mut rows = statement.query(rusqlite::params![session, start as i64])?;
+    let mut paths: Vec<String> = Vec::new();
+    let mut index: HashMap<Vec<u8>, usize> = HashMap::new();
+    let mut edges: Vec<Value> = Vec::new();
+    // The page's JSON: its frame, then each new path (escaped, twice its
+    // length at worst for what paths hold) and each edge.
+    let mut bytes = 1024usize;
+    let mut next = None;
+    while let Some(row) = rows.next()? {
+        let source: Vec<u8> = row.get(0)?;
+        let target: Vec<u8> = row.get(1)?;
+        let new: usize = [&source, &target]
+            .iter()
+            .filter(|p| !index.contains_key(p.as_slice()))
+            .map(|p| 8 + String::from_utf8_lossy(p).len() * 2)
+            .sum();
+        if edges.len() == MAX_LIVE_EDGES || bytes + new + 48 > page_bytes {
+            next = Some(format!("{revision}:{}", start + edges.len()));
+            break;
+        }
+        bytes += new + 48;
+        let mut intern = |path: Vec<u8>| -> usize {
+            *index.entry(path.clone()).or_insert_with(|| {
+                paths.push(String::from_utf8_lossy(&path).into_owned());
+                paths.len() - 1
+            })
+        };
+        let (s, t) = (intern(source), intern(target));
+        let count: i64 = row.get(2)?;
+        let confidence: String = row.get(3)?;
+        edges.push(json!([s, t, count, confidence]));
+    }
+    drop(rows);
+    drop(statement);
+    let stale = store.stale_rows(session)?;
+    snapshot.finish()?;
+    Ok(
+        json!({"status": "complete", "session": session, "revision": revision, "stale": stale,
+              "paths": paths, "edges": edges, "next_cursor": next}),
+    )
+}
+
 #[cfg(test)]
 mod live_tests {
     use super::*;
@@ -456,5 +553,100 @@ mod live_tests {
         let reply = live(&project, &only).unwrap();
         assert_eq!(reply["sessions"].as_array().unwrap().len(), 1);
         assert_eq!(reply["sessions"][0]["session"], "b");
+    }
+
+    #[test]
+    fn live_edges_page_a_task_s_resolved_edges_by_interned_paths() {
+        use crate::codegraph::store::{Confidence, Edge, EdgeKind, Target};
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        store
+            .put_session(&SessionRow {
+                session: "t".into(),
+                worktree: b"/w".to_vec(),
+                head: None,
+                merge_base: None,
+                live: true,
+                listed_at: None,
+                tracking_limited: false,
+            })
+            .unwrap();
+        let edge = |target: Target| Edge {
+            target,
+            kind: EdgeKind::Imports,
+            count: 1,
+            confidence: Confidence::Exact,
+            resolver: "test".into(),
+            reason: None,
+            line: Some(1),
+        };
+        let mut batch = store.overlay_batch("t").unwrap();
+        for n in 0..300 {
+            let row = OverlayRow {
+                path: format!("src/m{n:03}.ts").into_bytes(),
+                base_digest: None,
+                digest: Some("sha256:x".into()),
+                status: OverlayStatus::Added,
+                size: Some(1),
+                language: None,
+                observed_at: 1,
+                extracted_at: Some(1),
+                stale: false,
+            };
+            let edges = [
+                edge(Target::Path(b"src/shared.ts".to_vec())),
+                edge(Target::Unresolved("react".into())),
+            ];
+            batch.put(&row, &edges).unwrap();
+        }
+        let (revision, _) = batch.commit().unwrap();
+        let known: std::collections::BTreeSet<String> = ["t".to_owned()].into();
+        // Pages of about 4 KiB: every resolved edge once, none unresolved.
+        let mut cursor: Option<String> = None;
+        let mut seen = Vec::new();
+        let mut pages = 0;
+        loop {
+            let page = live_edges_within(&project, "t", &known, cursor.as_deref(), 4096).unwrap();
+            assert!(serde_json::to_vec(&page).unwrap().len() <= 4096);
+            assert_eq!(page["revision"], revision);
+            let paths: Vec<String> = serde_json::from_value(page["paths"].clone()).unwrap();
+            for e in page["edges"].as_array().unwrap() {
+                let (s, t) = (
+                    e[0].as_u64().unwrap() as usize,
+                    e[1].as_u64().unwrap() as usize,
+                );
+                seen.push((paths[s].clone(), paths[t].clone()));
+            }
+            pages += 1;
+            match page["next_cursor"].as_str() {
+                Some(next) => cursor = Some(next.to_owned()),
+                None => break,
+            }
+        }
+        assert!(pages > 1, "{pages} pages");
+        assert_eq!(seen.len(), 300);
+        assert!(seen.iter().all(|(_, t)| t == "src/shared.ts"));
+        assert_eq!(seen[0].0, "src/m000.ts");
+        // The overlay moves: an old cursor is refused.
+        let old = live_edges_within(&project, "t", &known, None, 4096).unwrap()["next_cursor"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut batch = store.overlay_batch("t").unwrap();
+        batch.remove(b"src/m000.ts").unwrap();
+        batch.commit().unwrap();
+        let error = live_edges_within(&project, "t", &known, Some(&old), 4096).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<MethodError>(),
+            Some(MethodError::InvalidCursor)
+        ));
+        // A task the runtime doesn't have has none.
+        let none: std::collections::BTreeSet<String> = Default::default();
+        assert_eq!(
+            live_edges(&project, "t", &none, None).unwrap()["status"],
+            "none"
+        );
     }
 }
