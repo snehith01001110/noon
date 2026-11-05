@@ -1531,7 +1531,14 @@ mod tests {
         assert!(reader.disabled_filters.contains("lfs"));
         let paths = b"a.bin\0a.txt\0".to_vec();
         let pair = |path: &str, value: &str| (path.as_bytes().to_vec(), value.as_bytes().to_vec());
-        for has_source in [true, false] {
+        // `--source` only where this Git has it (GitHub's macOS runner has
+        // 2.39.5); the fallback everywhere.
+        let ways: &[bool] = if check_attr_has_source() {
+            &[true, false]
+        } else {
+            &[false]
+        };
+        for &has_source in ways {
             let values = |source: &str| {
                 reader
                     .filter_values_with(paths.clone(), Some(source), has_source)

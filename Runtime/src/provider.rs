@@ -972,7 +972,10 @@ mod tests {
             commands: 0,
         };
         // The command's own return, then a file per packet: more than the socket's
-        // 4 KiB buffer holds, drained as the supervisor does, every 10 ms.
+        // 4 KiB buffer holds, drained while the sender waits. The supervisor
+        // drains every 10 ms; here every 2 ms, because the sender's 100 ms budget
+        // drops a suffix on a slower host (GitHub's runner lost 5 of 65 at 10 ms),
+        // a designed loss this test isn't about.
         let mut packets = vec![HookEvent {
             event: "PostToolUse".into(),
             file_id: None,
@@ -988,7 +991,7 @@ mod tests {
                     seen.push((a.kind, a.file_id));
                 }
             }
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(2));
         }
         sender.join().unwrap().unwrap();
         assert_eq!(seen.len(), crate::shell_reads::FILE_LIMIT + 1);
