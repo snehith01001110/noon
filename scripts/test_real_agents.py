@@ -20,9 +20,9 @@ Typing into a real agent is kept from changing the user's machine:
   Resume, gone quiet, and shows no dialog's footer, and Enter follows only once
   the typed text is on screen;
 - a permission dialog is answered only for what the test asked for.
-Trusting a folder or Noon's hooks is saved in the agent's own settings; the
-hooks' trust is per runtime build, so this tier's replaces the app's (see
-DEVELOPMENT, the agents tier)."""
+Trusting a folder or Noon's hooks is saved in the agent's own settings, as in
+the app; Noon's hooks are the same for every runtime build (AG-R4a), so their
+trust here and in the app is one (see DEVELOPMENT, the agents tier)."""
 import base64
 import json
 import os

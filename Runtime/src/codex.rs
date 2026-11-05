@@ -19,9 +19,17 @@ const PACKET_BYTES: usize = 2048;
 /// (`--no-daemon` keeps the session in the process Atlas starts). Keeping them
 /// out of the command keeps every task's hook definitions identical, so
 /// Codex's trust in Atlas's hooks lasts beyond one task.
+/// AG-R4a: the hook's program, the task's own runtime, is one of them too, so
+/// the definitions are identical for every runtime build (Noon.app, a Play
+/// build, a test's debug runtime) and Codex's trust in them is given once,
+/// not replaced by each build in turn (Codex keeps one trust per hook slot).
 const EVENTS_ENV: &str = "ATLAS_CODEX_EVENTS";
 const OWNER_ENV: &str = "ATLAS_CODEX_OWNER";
 const WORKSPACE_ENV: &str = "ATLAS_CODEX_WORKSPACE";
+const PROGRAM_ENV: &str = "ATLAS_CODEX_HOOK";
+/// The hook's command: Codex runs it with a shell, which expands the program
+/// from the task's environment (quoted: a path with spaces stays one word).
+const HOOK_COMMAND: &str = "\"$ATLAS_CODEX_HOOK\" codex-event";
 const TRACKING_LIMIT: usize = 256;
 // Three separate Codex startups, including config/plugin discovery, must fit.
 // A cold launch can exceed the former 450 ms total even though every
@@ -407,10 +415,7 @@ impl Observer {
     /// `--no-daemon` and the hook configuration, without a prompt (for `codex
     /// resume`, which takes the same options).
     pub fn hook_args(&self) -> Result<Vec<String>> {
-        let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-        let executable = std::env::current_exe()?;
-        let command = format!("{} codex-event", quote(&executable.to_string_lossy()));
-        let command = toml::Value::String(command).to_string();
+        let command = toml::Value::String(HOOK_COMMAND.into()).to_string();
         let mut args = vec!["--no-daemon".into()];
         for event in EVENTS {
             // Codex gathers hook sources per config layer; this invocation layer
@@ -420,8 +425,9 @@ impl Observer {
         Ok(args)
     }
     /// The variables the hook reads; see `EVENTS_ENV`.
-    pub fn environment(&self) -> [(&'static str, String); 3] {
-        [
+    pub fn environment(&self) -> Result<[(&'static str, String); 4]> {
+        let program = std::env::current_exe()?.to_string_lossy().into_owned();
+        Ok([
             (
                 EVENTS_ENV,
                 self.directory
@@ -432,7 +438,8 @@ impl Observer {
             ),
             (OWNER_ENV, self.owner.clone()),
             (WORKSPACE_ENV, self.workspace.to_string_lossy().into_owned()),
-        ]
+            (PROGRAM_ENV, program),
+        ])
     }
     pub fn poll(&mut self) -> Vec<Update> {
         let mut result = Vec::new();
@@ -1551,22 +1558,25 @@ mod tests {
                 .unwrap();
             assert_eq!(entry["type"].as_str(), Some("command"));
             assert_eq!(entry["timeout"].as_integer(), Some(2));
-            assert!(entry["command"]
-                .as_str()
-                .unwrap()
-                .ends_with("' codex-event"));
+            // AG-R4a: no path of this runtime's in it.
+            assert_eq!(entry["command"].as_str(), Some(HOOK_COMMAND));
         }
         // Every task's hooks are identical, so Codex's trust in them persists;
         // the task's details are in the environment.
         let (_other_workspace, other) = observer();
         assert_eq!(other.args(prompt).unwrap(), args);
-        let environment = o.environment();
+        let environment = o.environment().unwrap();
         assert_eq!(
             environment.clone().map(|(name, _)| name),
-            [EVENTS_ENV, OWNER_ENV, WORKSPACE_ENV]
+            [EVENTS_ENV, OWNER_ENV, WORKSPACE_ENV, PROGRAM_ENV]
         );
-        assert_ne!(environment, other.environment());
+        assert_ne!(environment, other.environment().unwrap());
         assert!(environment[0].1.ends_with("/events.sock"));
+        assert_eq!(
+            std::path::Path::new(&environment[3].1),
+            std::env::current_exe().unwrap()
+        );
+        assert!(!args.iter().any(|s| s.contains(&environment[3].1)));
         assert!(!args.iter().any(|s| s.contains("bypass")
             || s.contains("approval_policy")
             || s.contains("sandbox_mode")));

@@ -81,8 +81,9 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
 
 
 def hook_arguments():
-    """The definitions Atlas passes (Runtime/src/codex.rs, Observer::args)."""
-    command = json.dumps(f"'{BINARY}' codex-event")
+    """The definitions Atlas passes (Runtime/src/codex.rs, Observer::args):
+    the same for every runtime build, the program in `ATLAS_CODEX_HOOK`."""
+    command = json.dumps('"$ATLAS_CODEX_HOOK" codex-event')
     arguments = []
     for event in EVENTS:
         arguments += ['-c', f'hooks.{event}=[{{matcher="",hooks=[{{type="command",command={command},timeout=2}}]}}]']
@@ -213,11 +214,19 @@ trust_level = "trusted"
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         listener.bind(str(endpoint))
         listener.settimeout(.2)
+        # AG-R4a: the later task runs another build of the runtime (a copy at
+        # another path, as Noon.app's beside a Play build): the definitions
+        # are the same, so the trust given once covers it, and its hooks run it.
+        other_build = root / 'another build' / 'atlas-runtime'
+        other_build.parent.mkdir()
+        shutil.copy2(BINARY, other_build)
         later = AppServer(options.codex, home, repo, dict(environment, ATLAS_CODEX_EVENTS=str(endpoint),
-                                                          ATLAS_CODEX_OWNER='later-task', ATLAS_CODEX_WORKSPACE=str(repo)))
+                                                          ATLAS_CODEX_OWNER='later-task', ATLAS_CODEX_WORKSPACE=str(repo),
+                                                          ATLAS_CODEX_HOOK=str(other_build)))
         _, trusted = later.atlas_hooks(repo)
         check(len(trusted) == len(EVENTS) and all(h['trustStatus'] == 'trusted' for h in trusted),
-              'trust given once covers a later task', json.dumps([h['trustStatus'] for h in trusted]))
+              'trust given once covers a later task run by another runtime build',
+              json.dumps([h['trustStatus'] for h in trusted]))
         thread = later.call('thread/start', {'cwd': str(repo)})['thread']['id']
         later.call('turn/start', {'threadId': thread, 'approvalPolicy': 'untrusted',
                                   'input': [{'type': 'text', 'text': 'atlas hooks check', 'text_elements': []}]})

@@ -398,9 +398,6 @@ below pass. No readiness percentage or date.
   merge, push, Play.
   1. **Real agents, then truthful presence:** AG-R1–AG-R3 landed (State);
      AG-R4 what the tier found:
-     - Noon's Codex hooks name the runtime's path, so each build (app, Play,
-       a debug runtime) replaces the others' trust: make the hook command
-       path-independent (one stable shim), so they're trusted once;
      - Claude Code asks to trust every new task workspace with "No, exit"
        selected (Noon shows Needs input): decide whether Noon says what to
        press, or records the trust for its own workspaces;
