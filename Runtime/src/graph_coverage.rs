@@ -12,7 +12,8 @@ pub const VERSION: u32 = 1;
 pub const SETTINGS: &str = "observed-scope-v5/rust-local-inputs-and-omissions";
 const REPORT_BYTES: usize = 64 * 1024;
 const SCOPES: usize = 256;
-const ISSUES: usize = 32;
+/// EN1 review: one value, the parsers' (`atlas-syntax`).
+use atlas_syntax::common::ISSUES;
 
 pub fn compatible(report: &serde_json::Value) -> bool {
     report["version"].as_u64() == Some(u64::from(VERSION))
