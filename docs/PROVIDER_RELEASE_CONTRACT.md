@@ -76,7 +76,14 @@ searched (`grep`, `rg`). This is
     later relative read can be credited to the wrong folder.
   - A read whose redirection fails, such as a write outside Codex's sandbox,
     never runs, but its files are still credited. A command that ran but
-  failed before reading (a bad `sed` script) still counts.
+    failed before reading (a bad `sed` script) still counts.
+  - A command's reads (up to 64 files, a packet each) go through a Unix
+    datagram socket with macOS's 4 KiB buffer. The supervisor drains it
+    every 10 ms, and the hook gives the batch 100 ms, because the agent waits
+    for it. On a loaded Mac the batch's tail can be dropped: GitHub's runner
+    lost 5 of 65 (CI1). The command's own return goes first, so a task's
+    state is never affected. A larger `SO_RCVBUF` on the receiver would
+    remove the loss (follow-up).
 - A relative path resolves from the directory the hook reports. In a command
   with any `cd`, `pushd` or `popd`, it counts only after a `cd` to an absolute
   path.
