@@ -196,6 +196,31 @@ below pass. No readiness percentage or date.
       border is dashed amber.
     - Notes are built once per change. The repair was confirmed (the ring
       looked like a selection).
+  - CO3: merge forecasts. Each live task's state (its HEAD plus its changed
+    files as they are now) becomes a commit through a private index, and
+    `merge-tree` forecasts live pairs that meet and each task against the
+    project's branch (`project.coordination.read`'s `forecast` and
+    `target_forecast`, capability `coordination_forecast_v1`).
+    - Everything a forecast writes goes to a private object store, with the
+      repository's as an alternate. The private index writes nothing
+      beside the agent's, and Git through `GitReader` is never the task's
+      own operation. A merge driver, a partial clone or a filtered file
+      makes it unavailable.
+    - The test checks each forecast against a real `git merge`, the agents'
+      indexes byte-identical (a stat-dirty file and a split index
+      included), and the user's object count unchanged.
+    - Two repairs were confirmed (objects in the user's store, a split
+      index written into the agent's gitdir, memoized commits for another
+      state; then porcelain `diff` refreshing the agent's index).
+  - CO5: the app shows the forecasts. Predicted conflicts come first on a
+    task's row and card and make a map link solid. The task's status bar
+    has a Coordination popover (the forecast into the branch, then each
+    other task: its forecast with Open links, shared files, delete/modify,
+    import chains). The merge line adds the forecast with uncommitted
+    changes.
+    - A finished forecast moves `activity.read`'s `forecasts`, so it is
+      read again (the review's major), and one task's forecast is read too.
+      The repair was confirmed.
   - LM11: the whole map's tile render probe (`measure_tile_render.sh`, in
     `verify.sh app`), at 10,000 and 100,000 files and four zooms, 2×.
     - The worst p95 is 6.05 ms on this idle Mac (8 ms budget). It warns past
@@ -249,9 +274,23 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next:** CO3 (merge forecasts, in progress on `co3-forecasts`), then
-  CO5 (the inspector's Coordination section and the forecast). LM10
-  (symbols) waits for EN1 (the `atlas-syntax` crate).
+- **Next:** RB3 (code graph follow-ups, in review), then CO7 (merge-order
+  advice from the forecasts), then EN1 (the `atlas-syntax` crate) and LM10
+  (symbols), which CO6 (symbol overlap) waits for. Phase 3 (AG1 onward)
+  waits for the user's MCP trust spike (AG0).
+  - From CO3's reviews (follow-ups): the forecast's Git runs outside the
+    inspection jobs, so shutdown doesn't drain it (a `noon-forecast-*`
+    folder can stay until the next start); `stale` ignores a moved branch
+    for up to 30 s; each order runs the whole coordination read (CO2's walk
+    included) for its pair keys; the paths `diff-index` adds don't count
+    toward the 256 MiB limit, and many stat-dirty files can make a task
+    `too_many_changes`; a sparse checkout and Git 2.39 aren't covered by its
+    test.
+  - From CO5's reviews (follow-ups): outside the popover a forecast shows
+    without a stale mark in the 3–10 s before the next one; a modify/delete
+    conflict path this task deleted opens a file that isn't there; the
+    popover is attached inside the button's condition, so it could reopen
+    by itself if the note empties and refills while shown (unverified).
   - From LM11's reviews (follow-ups): twice as many busy processes as cores
     can pass the 24 ms ceiling; a FAIL line doesn't name the case or the
     load average; a 6K view isn't probed; the script recompiles Core `-O`
@@ -449,7 +488,8 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
   lit, LM9a; agents' tokens on tiles and the glow, LM9b), the coordination
   line on task rows and the hover card's warnings and imports (CO4a), the
   map's amber links between tokens and the shared tiles' rings and frames
-  (CO4b), and on the second Mac the Git row's LFS and sparse cases (OS2).
+  (CO4b), the forecasts on rows and cards, the task's Coordination popover
+  and the merge line's forecast (CO5), and on the second Mac the Git row's LFS and sparse cases (OS2).
 
 - **macOS 14 and 15 (OS1):** a Developer ID Release build on the second Mac
   (the latest 14.x or 15.x), checklist "Older macOS (14 and 15)", with its
