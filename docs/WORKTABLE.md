@@ -132,6 +132,14 @@ below pass. No readiness percentage or date.
   - LM9b: on the whole map, each agent's token stands on the tile of the
     file it last touched, which glows in its colour while the touch is live.
     The minors' repair was confirmed.
+  - LM5c: the same edges for Go, Rust and Swift files. Context files (every
+    file of the language) are read in a context form, without their own
+    imports, `use`s or type references.
+    - Context parses missing from the base's cache are kept in the child,
+      and at most 512 are parsed afresh a delta (`overlay_edges_deferred`).
+    - Nothing resolves while a base builds, and a delta resolves only the
+      languages it touched.
+    - About 13 ms a delta at 10,000 Go files. The repair was confirmed.
 - A flaky test fixed: `test_codegraph_job.py`'s owner test now holds the
   map's change watcher off and waits out the racy window (16 of 16; 1 in 8
   failed before). Its review was confirmed.
@@ -158,10 +166,26 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next: LM5c** (Go, Rust and Swift edges of overlaid files: their
-  contexts are each target package's files, the module tree, and the
-  module's type declarations, per `build/LM5b/design.md`). Then **LM5d**
-  (`project.map.live_edges`, its capability, PROTOCOL and a Core decoder).
+- **In review: LM5d** (`project.map.live_edges`, branch `lm5d-live-edges`,
+  worktree `~/Developer/atlas-lm5d`): its repair (`6212300`: pages counted
+  as JSON escapes them, the client's inspection slots) awaits confirmation.
+  Then rebase on `main`, merge and push.
+- **Next:** CO1 (path and delete/modify overlap of tasks in the indexer,
+  `project.coordination.read`, capability `coordination_v1`), which needs
+  LM5 (done). LM11 (the tile render probe) is small. LM10 (symbols) waits
+  for EN1 (the `atlas-syntax` crate).
+  - From LM5c's reviews (follow-ups):
+    - a change to only `setup.cfg` or `.cargo/config(.toml)` doesn't wake
+      its language (they aren't the analyzers' supported files), until the
+      next relist;
+    - the deferral never converges past 16,384 uncached files of one
+      language while no base build comes (a cancelled or failed re-map
+      after an update);
+    - a deferred language isn't retried: its rows aren't marked stale;
+    - the context caches are shared by every project and never cleared, and
+      keep Go and Rust parses that hit the time limit;
+    - past the analyzers' budgets a delta's edges can differ from a base's,
+      with no note (documented).
   - From LM5b's reviews (follow-ups):
     - when a row says D1 but the file holds D2 as it is read, D2's edges go
       on the row; if the file returns to D1 before its own delta, they stay
