@@ -221,6 +221,16 @@ below pass. No readiness percentage or date.
     - A finished forecast moves `activity.read`'s `forecasts`, so it is
       read again (the review's major), and one task's forecast is read too.
       The repair was confirmed.
+  - CO7: merge-order advice (`project.coordination.read`'s `merge_order`):
+    the largest set of running tasks that merge cleanly into the branch and
+    with each other first, then the others by fewest predicted conflicts,
+    shown in the task's Coordination popover. The repair was confirmed
+    (ended tasks kept a frozen order).
+  - RB3: the coordination counts start from the live tasks (11 ms with 18
+    ended tasks sharing 10,000 paths, was 130 ms); a counting error is
+    logged; a row inside a folder that became a nested repository goes,
+    unless the base tracks that folder (the repair: Git still lists its
+    changes); a held edge note is logged once. The repair was confirmed.
   - LM11: the whole map's tile render probe (`measure_tile_render.sh`, in
     `verify.sh app`), at 10,000 and 100,000 files and four zooms, 2×.
     - The worst p95 is 6.05 ms on this idle Mac (8 ms budget). It warns past
@@ -274,10 +284,21 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next:** RB3 (code graph follow-ups, in review), then CO7 (merge-order
-  advice from the forecasts), then EN1 (the `atlas-syntax` crate) and LM10
-  (symbols), which CO6 (symbol overlap) waits for. Phase 3 (AG1 onward)
-  waits for the user's MCP trust spike (AG0).
+- **Next:** ND4 (a task's footprint by system, `session.footprint`, in
+  progress on `nd4-footprint`), then ND1 (merge order on the project's
+  panes), EN1 (the `atlas-syntax` crate) and LM10 (symbols), which CO6
+  (symbol overlap) waits for. Phase 3 (AG1 onward) and ND2–ND3 wait for the
+  user's MCP trust spike (AG0).
+  - From CO7's reviews (follow-ups): a task just started reads "Not
+    forecast" for up to 30 s (it isn't yet); a pair left out of the
+    coordination's 200-pair cut counts as clean; the plan's checked order
+    (each next task forecast against the previous merges' result) isn't
+    made, only the pairwise one.
+  - From RB3's review (follow-ups): a tracked folder turned into a
+    submodule makes `git check-ignore` fail for the delta's added paths (it
+    recovers at the next relist); the 1,024-source note's count changes its
+    message, so it's logged again as it moves; rows past that cap still
+    aren't marked stale.
   - From CO3's reviews (follow-ups): the forecast's Git runs outside the
     inspection jobs, so shutdown doesn't drain it (a `noon-forecast-*`
     folder can stay until the next start); `stale` ignores a moved branch
@@ -314,11 +335,8 @@ below pass. No readiness percentage or date.
     forgotten; a build that fails at once while the child is over its
     limit recycles only after the next delta.
   - From CO1's reviews (follow-ups):
-    - the counts' query still visits ended tasks' rows (140 ms with 18
-      ended tasks sharing 10,000 paths);
     - between bases, an orphaned live overlay is counted but not listed
       (RB1 sweeps it at the next base);
-    - a counting error is null, with no log line;
     - the coordination is the overlays' and so the base's: it differs
       from the app's own overlaps after a merge or commit on the project's
       branch until the next map, and on uncommitted files in the checkout.
@@ -339,8 +357,6 @@ below pass. No readiness percentage or date.
     - `Parses` bounds entries (4,096 a language), not bytes;
     - a changed file whose kept parse was evicted, and that can't be read at
       that moment, gets empty edges;
-    - rows past the 1,024-source cap aren't marked stale, and its note is
-      logged on every delta;
     - one delta at 250,000 files peaks about 106 MB above where it started
       (RB1 recycles the child after it when past the limit);
     - `mark_overlays_stale` commits after `finish_base`, so a crash between
@@ -356,15 +372,10 @@ below pass. No readiness percentage or date.
     - a file in a frame that isn't a system's own reads "… in +3 more" or
       "… in Files in App".
   - From LM5a's reviews (follow-ups):
-    - a row written before its folder became a nested repository
-      (`git init` in a subfolder) is never removed: a relist should remove
-      it, not skip it (`overlay.rs`, `nested`);
     - deltas wait through a build's setup (store open, publication,
       listing) before its first batch;
     - deltas during a rebuild compare against a half-built base until its
       `base_done` relist;
-    - names with control characters can exceed `project.map.live`'s size
-      estimate (escaped 6×);
     - a corrupt kept store isn't reopened until the next base build;
     - relists re-read every listed file with no stamp skip (a blind
       sampler relists every 10 s, up to 10,000 files).
