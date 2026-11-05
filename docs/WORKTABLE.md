@@ -146,6 +146,18 @@ below pass. No readiness percentage or date.
     (`WholeMapLiveEdges`) and counts it against the client's inspection
     slots; nothing in the app reads it yet (CO1–CO2). The repair was
     confirmed.
+  - LMF1 (from LM5c's review): `setup.cfg` and `.cargo/config(.toml)` wake
+    their language, and a path appearing or going in the view (an
+    `App.vue`, a link) wakes the web analysis. The repair was confirmed.
+- **Phase 2, coordination:**
+  - CO1: where tasks' changes meet. Pairs of tasks that changed a same path
+    and `delete_modify` warnings (both tasks) come from their overlays.
+    - `activity.read`'s `coordination` counts the live tasks' (the child
+      counts after each changing delta).
+    - `project.coordination.read` (capability `coordination_v1`) gives them
+      in full, within 1 MiB, the tasks at most half.
+    - The shared paths equal the app's own overlaps on the same base.
+    - The repair was confirmed.
 - A flaky test fixed: `test_codegraph_job.py`'s owner test now holds the
   map's change watcher off and waits out the racy window (16 of 16; 1 in 8
   failed before). Its review was confirmed.
@@ -172,14 +184,24 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next:** CO1 (path and delete/modify overlap of tasks in the indexer,
-  `project.coordination.read`, capability `coordination_v1`), which needs
-  LM5 (done). LM11 (the tile render probe) is small. LM10 (symbols) waits
-  for EN1 (the `atlas-syntax` crate).
+- **Next:** CO2 (dependency overlap to depth N with one evidence path,
+  over `file_edges` and `overlay_edges`), then CO3 (merge forecasts) and CO4
+  (the app shows the `coordination` status: links between tokens, amber
+  outlines, a conflict chip). LM11 (the tile render probe) is small. LM10
+  (symbols) waits for EN1 (the `atlas-syntax` crate).
+  - From CO1's reviews (follow-ups):
+    - a project followed only after its first map has no `coordination`
+      entry until its next changing delta (counts for unfollowed projects
+      are dropped; nothing recounts on follow);
+    - the counts' query still visits ended tasks' rows (140 ms with 18
+      ended tasks sharing 10,000 paths);
+    - `counts` sees every live overlay, `read` only known tasks, so an
+      orphaned live overlay is counted but not listed;
+    - a counting error is null, with no log line;
+    - the coordination is the overlays' and so the base's: it differs
+      from the app's own overlaps after a merge or commit on the project's
+      branch until the next map, and on uncommitted files in the checkout.
   - From LM5c's reviews (follow-ups):
-    - a change to only `setup.cfg` or `.cargo/config(.toml)` doesn't wake
-      its language (they aren't the analyzers' supported files), until the
-      next relist;
     - the deferral never converges past 16,384 uncached files of one
       language while no base build comes (a cancelled or failed re-map
       after an update);
