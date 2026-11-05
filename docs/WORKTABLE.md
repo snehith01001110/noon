@@ -102,6 +102,12 @@ below pass. No readiness percentage or date.
     the code graph's time. Go keeps up to 250,000 file pairs, measured at
     about 0.9 KB each. A panicking analyzer costs only its language. Two
     repairs were confirmed.
+  - LM4: each task's worktree changes reach the indexer as deltas (1 s
+    quiet, 3 s cap, 64 paths; re-lists on gaps, Git operations, Git panel
+    writes, new bases, and every 10 s while the Git status sampler is
+    blind). Ended tasks are followed for saves, after a restart too. Drops
+    are kept until confirmed. The child only acknowledges deltas. The
+    repair was confirmed.
 
 ## Next
 
@@ -114,12 +120,17 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **LM4, in review** (worktree `~/Developer/atlas-lm4`): each running
-  task's worktree changes reach the indexer as deltas (1 s quiet, 3 s cap,
-  64 paths; re-lists on gaps and Git operations). The child only
-  acknowledges them.
-- **Then:** LM5 (indexing deltas into overlays), LM9 (agents on tiles),
-  LM10–LM11.
+- **LM5, next:** the child indexes each delta into its task's overlay
+  (no-follow reads, digest diff against the base, edges, `stale`,
+  `overlay_digest`).
+  - Notes from LM4's review:
+    - drops still pending at shutdown are lost, so orphaned overlays need
+      a sweep at startup;
+    - a new base re-lists every retained workspace of the project, each a
+      `git status` once LM5 lists for real;
+    - a `queue_pressure` gap marks a task blind until its next sampler
+      batch.
+- **Then:** LM9 (agents and live edits on tiles), LM10–LM11.
 - **A flaky test, on `main` too:**
   `test_codegraph_job.py`'s `test_files_carry_the_map_s_owner_language_and_lines`
   fails about one run in four, reading 0 or 4 files where it expects 1.
