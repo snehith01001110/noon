@@ -58,6 +58,8 @@ pub fn append(tx: &Transaction<'_>, event: &Observation) -> Result<()> {
         "INSERT INTO activity(session_id,data,bytes) VALUES(?1,?2,?3)",
         params![event.session_id, data, data.len() as i64],
     )?;
+    // The task's last touch outlives the record (AG-R2).
+    crate::presence::observe(tx, tx.last_insert_rowid(), event)?;
     let cutoff: Option<i64> = tx.query_row("SELECT max(seq) FROM (SELECT seq, row_number() OVER (ORDER BY seq DESC) AS ordinal, sum(bytes) OVER (ORDER BY seq DESC) AS total FROM activity) WHERE ordinal>?1 OR total>?2", params![RETENTION_COUNT, RETENTION_BYTES], |r| r.get(0))?;
     if let Some(cutoff) = cutoff {
         tx.execute("DELETE FROM activity WHERE seq<=?1", [cutoff])?;

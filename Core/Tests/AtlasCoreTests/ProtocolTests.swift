@@ -196,3 +196,19 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
     let legacy = try JSONValue.object(["id": .string("p"), "name": .string("Project"), "path": .string("/fixture"), "requires_folder_confirmation": .bool(true)]).decode(ProjectRecord.self)
     #expect(legacy.requiresFolderConfirmation == true)
 }
+
+@Test func snapshotsCarryEachTasksLastTouchFromRuntimesThatKeepIt() throws {
+    let old = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[]}"#.utf8))
+    #expect(old.lastTouches == nil && SessionLastTouch.touches(old.lastTouches, of: ["s"]).isEmpty)
+    let file = Data("src/a.swift".utf8).base64EncodedString()
+    let current = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"""
+        {"projects":[],"drafts":[],"sessions":[],"last_touches":{
+          "s":{"file_id":"\#(file)","kind":"read","at":10,"seq":4},
+          "gone":{"file_id":"\#(file)","kind":"edit","at":11,"seq":5},
+          "odd":{"file_id":"\#(file)","kind":"glance","at":12,"seq":6},
+          "unsafe":{"file_id":"\#(Data("../x".utf8).base64EncodedString())","kind":"read","at":13,"seq":7}}}
+        """#.utf8))
+    let touches = SessionLastTouch.touches(current.lastTouches, of: ["s", "odd", "unsafe"])
+    #expect(touches == ["s": ArchitectureTouch(path: Array("src/a.swift".utf8), seq: 4, at: 10, kind: .read)],
+            "only shown tasks, known kinds and safe paths")
+}

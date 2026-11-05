@@ -323,6 +323,36 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
     #expect(later.touches.count == 2 && later.edited.count == 2)
 }
 
+@Test func anAgentStandsOnTheRuntimesLastTouchOnceItsRecordsAreGone() throws {
+    // AG-R2: another task's flood pushed this one's records out of the app's 512.
+    let p = try fixture("atlas.full")
+    let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+    let task = try JSONValue.object(["id": .string("s1"), "project_id": .string("p"), "title": .string("Claude"), "provider": .string("Claude Code"),
+        "integration": .string("claude_hooks"), "program": .string("/bin/claude"), "args": .array([]), "workspace": .string("/fixture"),
+        "branch": .string("atlas/s1"), "state": .string("running"), "created_at": .number(1), "attention": .bool(false)]).decode(SessionRecord.self)
+    let kept = ArchitectureTouch(path: raw("Runtime/src/main.rs"), seq: 9, at: now - 60_000, kind: .read)
+    let observed = ArchitectureOverlaySession.observedFiles([], of: task, lastTouch: kept)
+    #expect(observed.touches == [kept] && observed.read == [kept.path] && observed.edited.isEmpty)
+    let overview = projection.scene(.initialOverview(p))
+    let laid = ArchitectureLaidOutScene(scene: overview, geometry: try NativeSceneLayout.layout(overview.input))
+    let session = ArchitectureOverlaySession(sessionID: "s1", readFiles: observed.read, touches: observed.touches)
+    let overlay = ArchitectureOverlay.build(laid, projection: projection, ownership: ownership, sessions: [session], now: now)
+    var homes = ArchitectureDrawnHomes(overview, projection: projection, ownership: ownership)
+    let home = homes.node(of: kept.path)
+    let node = try #require(home)
+    #expect(overlay.presence["s1"]?.node == node && overlay.presence["s1"]?.live == false, "placed, not glowing")
+    // While the record is still retained, the runtime's touch is the same one, not a second.
+    let record = try JSONValue.object(["seq": .number(9), "session_id": .string("s1"), "project_id": .string("p"), "at": .number(Double(kept.at)),
+        "source": .string("claude_hooks"), "kind": .string("read"), "value": .string("Read"),
+        "file_id": .string(Data("Runtime/src/main.rs".utf8).base64EncodedString())]).decode(ActivityObservation.self)
+    let both = ArchitectureOverlaySession.observedFiles([record], of: task, lastTouch: kept)
+    #expect(both.touches == [kept] && both.read == [kept.path])
+    // A newer retained record still wins.
+    let newer = ArchitectureTouch(path: raw("Core/Package.swift"), seq: 12, at: now, kind: .edit)
+    let ahead = ArchitectureOverlaySession.observedFiles([], of: task, lastTouch: kept).touches + [newer]
+    #expect(ahead.reduce(nil as ArchitectureTouch?) { n, t in n.map { t.isNewer(than: $0) ? t : $0 } ?? t } == newer)
+}
+
 @Test func anOverlayStaysTheSameForItsWholeValiditySpan() throws {
     let p = try atlasPublication()
     let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)

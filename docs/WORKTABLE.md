@@ -902,9 +902,9 @@ without that evidence.
   Resources phases don't count.
 - **Workspace writes (AM4/AM5):**
   - the 4,096-record activity journal fills sooner (one flooding task turns
-    it over in about 4 minutes, three in about 80 s), and the app keeps 512
-    records for every task's map touches, so a continuous writer can push a
-    quiet agent's last touch out in about 30 s;
+    it over in about 4 minutes, three in about 80 s), so a quiet task's
+    activity history goes sooner; its place on the map stays, from the
+    runtime's last touch (AG-R2);
   - FSEvents keeps a file's created/modified flags for a few seconds, so a
     `chmod`, `touch` or xattr change on a file written moments before counts
     as an edit (also in a session's first seconds, after checkout);

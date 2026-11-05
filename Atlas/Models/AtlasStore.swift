@@ -131,6 +131,9 @@ final class AtlasStore: ObservableObject {
     /// Each task's newest file to appear in its change set: how a Codex edit, or a file
     /// a command wrote, moves the agent on the map.
     @Published private(set) var agentChangeTouches: [String: ArchitectureTouch] = [:]
+    /// Each task's newest touched file as the runtime keeps it (AG-R2): where its agent
+    /// stands even after the activity records that said so are gone.
+    @Published private(set) var agentLastTouches: [String: ArchitectureTouch] = [:]
     private var agentChanges = AgentChangeLedger()
     /// The change-set observation last given to the ledger, per task.
     private var agentChangeMarks: [String: Int64] = [:]
@@ -536,6 +539,8 @@ final class AtlasStore: ObservableObject {
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions,
                          projectOrder: records.map { $0.id.uuidString.lowercased() })
         reconcileAgents(sessions)
+        let lastTouches = SessionLastTouch.touches(snapshot.lastTouches, of: Set(sessions.map(\.id)))
+        if lastTouches != agentLastTouches { agentLastTouches = lastTouches }
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
         workspaceCommits.reconcile(sessionIDs: Set(sessions.map(\.id)))
         workspaceRecovery.update(sessions: sessions)

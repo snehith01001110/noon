@@ -445,6 +445,10 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     /// Every (session, target) with a completed merge, beyond the recent attempts; `nil` from
     /// runtimes before this field, which then derive labels from `integrations` alone.
     public let integrated: [IntegratedTarget]?
+    /// AG-R2: each task's newest touched file, kept by the runtime beside the activity
+    /// journal, so a task whose records the journal (or the app's 512) no longer holds
+    /// still stands where it last worked. `nil` from runtimes before it.
+    public let lastTouches: [String: SessionLastTouch]?
     public struct IntegratedTarget: Decodable, Sendable, Equatable {
         public let sessionID: String; public let targetRef: String
         public init(sessionID: String, targetRef: String) { self.sessionID = sessionID; self.targetRef = targetRef }
@@ -458,8 +462,31 @@ public struct RuntimeSnapshot: Decodable, Sendable {
         sessions = try container.decode([SessionRecord].self, forKey: .sessions)
         integrations = try container.decodeIfPresent([IntegrationAttempt].self, forKey: .integrations) ?? []
         integrated = try container.decodeIfPresent([IntegratedTarget].self, forKey: .integrated)
+        lastTouches = try container.decodeIfPresent([String: SessionLastTouch].self, forKey: .lastTouches)
     }
-    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated }
+    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated; case lastTouches = "last_touches" }
+}
+
+/// A task's newest read, search or edit of a file, as the runtime keeps it (AG-R2), by
+/// the rule `ArchitectureOverlaySession.observedFiles` applies to the records.
+public struct SessionLastTouch: Decodable, Equatable, Sendable {
+    public let fileID: String; public let kind: String; public let at: Int64; public let seq: Int64
+    public init(fileID: String, kind: String, at: Int64, seq: Int64) {
+        self.fileID = fileID; self.kind = kind; self.at = at; self.seq = seq
+    }
+    /// As the overlay's touch; nil for an unsafe file ID or an unknown kind.
+    public var touch: ArchitectureTouch? {
+        let kinds: [String: ArchitectureTouchKind] = ["read": .read, "search": .search, "edit": .edit]
+        guard let kind = kinds[kind], let path = ArchitectureOverlaySession.path(fileID: fileID), seq > 0 else { return nil }
+        return ArchitectureTouch(path: path, seq: seq, at: at, kind: kind)
+    }
+    /// The snapshot's touches of the given tasks, as the overlay's.
+    public static func touches(_ wire: [String: SessionLastTouch]?, of sessions: Set<String>) -> [String: ArchitectureTouch] {
+        (wire ?? [:]).reduce(into: [:]) { result, entry in
+            if sessions.contains(entry.key), let touch = entry.value.touch { result[entry.key] = touch }
+        }
+    }
+    enum CodingKeys: String, CodingKey { case kind, at, seq; case fileID = "file_id" }
 }
 
 /// One journaled `session.integration.merge` attempt. Merges run on the runtime's merge

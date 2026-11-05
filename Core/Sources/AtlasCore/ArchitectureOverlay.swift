@@ -93,7 +93,10 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
     /// sessions' and invalid records are ignored. A watcher write of a file a hook
     /// reported edited within `hookEchoWindow` is that edit seen again (it arrives about
     /// 300 ms later) and is skipped, so it can't pull the agent back from a later read.
-    public static func observedFiles(_ events: [ActivityObservation], of session: SessionRecord)
+    /// `lastTouch` is the runtime's newest touch of the task (AG-R2), by the same rule:
+    /// it counts too when the retained records no longer hold it.
+    public static func observedFiles(_ events: [ActivityObservation], of session: SessionRecord,
+                                     lastTouch: ArchitectureTouch? = nil)
         -> (read: [[UInt8]], edited: [[UInt8]], touches: [ArchitectureTouch]) {
         var read: [[UInt8]] = [], edited: [[UInt8]] = [], touches: [ArchitectureTouch] = []
         var hookEdits: [[UInt8]: Int64] = [:]
@@ -110,6 +113,14 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
             default: continue
             }
             touches.append(ArchitectureTouch(path: path, seq: event.seq, at: event.at, kind: kind))
+        }
+        if let lastTouch, !touches.contains(lastTouch) {
+            switch lastTouch.kind {
+            case .read: read.append(lastTouch.path)
+            case .edit: edited.append(lastTouch.path)
+            case .search, .changed: break
+            }
+            touches.append(lastTouch)
         }
         return (read, edited, touches)
     }

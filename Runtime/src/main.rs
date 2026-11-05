@@ -38,6 +38,7 @@ mod integration;
 mod lfs;
 mod login_env;
 mod merge;
+mod presence;
 mod private_tmp;
 mod protocol;
 mod provider;

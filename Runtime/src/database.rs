@@ -398,6 +398,7 @@ impl Database {
             tx.commit()?;
         }
         crate::merge::migrate(&conn)?;
+        crate::presence::catch_up(&conn)?;
         let db = Self(conn, Default::default());
         for mut session in db.sessions()? {
             if matches!(session.state.as_str(), "preparing" | "running" | "stopping") {
@@ -571,6 +572,7 @@ impl Database {
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [id])?;
         }
+        crate::presence::forget(&tx, id)?;
         for prefix in [
             "workspace_cleanup",
             "worktree_identity",
@@ -719,8 +721,15 @@ impl Database {
             }
             drafts.push(draft);
         }
+        // Each task's last touched file (AG-R2), whatever the journal still holds.
+        let mut touches = crate::presence::all(&self.0)?;
+        let last_touches: serde_json::Map<String, Value> = sessions
+            .iter()
+            .filter_map(|s| touches.remove(&s.id).map(|t| (s.id.clone(), json!(t))))
+            .collect();
         Ok(json!({"projects":projects,"drafts":drafts,
             "sessions":sessions.iter().map(snapshot_session).collect::<Result<Vec<_>>>()?,
+            "last_touches":last_touches,
             "integrations":crate::merge::recent(&self.0)?,
             "integrated":crate::merge::integrated(&self.0)?}))
     }

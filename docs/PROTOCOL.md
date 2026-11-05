@@ -14,7 +14,7 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | Method | Parameters | Behavior |
 | --- | --- | --- |
 | `hello` | `{}` | Protocol/runtime versions, capabilities, maximum sessions |
-| `snapshot` | `{}` | Visible projects, the drafts that can still launch, and retained session records, including archived sessions. A draft that a task not `failed` or `interrupted` started from is left out, since it can't start another. Instructions over 4 KiB are cut to their first 4 KiB at a character boundary, with `instructions_truncated: true` and no `effective_prompt`; the stored record and `session.start` keep them whole |
+| `snapshot` | `{}` | Visible projects, the drafts that can still launch, and retained session records, including archived sessions. A draft that a task not `failed` or `interrupted` started from is left out, since it can't start another. Instructions over 4 KiB are cut to their first 4 KiB at a character boundary, with `instructions_truncated: true` and no `effective_prompt`; the stored record and `session.start` keep them whole. From AG-R2 also `last_touches`: `{<session id>: {file_id, kind, at, seq}}`, each listed task's newest `read`, `search` or `edit` record naming a file (see "Last touches" below); absent from older runtimes |
 | `providers` | `{}` | Known executables and honest capability descriptors |
 | `project.add` | `path` | Explicit canonical Git registration and historical filesystem binding; returns stable `id`. Re-adding a retained removed project restores its visibility, not removed chats |
 | `project.remove` | `id` | Refuses preparing/running/stopping tasks. Unregisters unreferenced projects; otherwise hides the project/drafts and archives inactive sessions. Preserves source files, workspaces and referenced history |
@@ -441,6 +441,14 @@ Transport stays at version 1. Additive SQLite schema 4 introduces a separate jou
 Current producers emit actual `runtime/process_state` transitions, `runtime/session_error` with the generic value `reported`, and changed `claude_hooks/provider_state` observations (`ready`, `working`, `background`, `approval`, `input`, `review`, `error`; for Codex, `background` is the supervisor's, from the process tree). Initial `connecting` is a waiting state, not a hook observation. Repeated saves and acknowledgements do not invent state transitions. Output, prompts, raw tool arguments/responses and raw error text are excluded. Codex emits bounded tool/approval/turn metadata as described below. `codex_hooks/read|search|edit` are rejected: this adapter has no verified file-attribution schema. G11-D adds separately validated `git_status/file_state` and `git_trace2/git_operation` observations. AM4 adds `workspace_watch/edit` (any program's writes in the workspace, for every integration), described below. Historical events never override authoritative session snapshots or imply task completion.
 
 The G11-E presentation consumes this same feed without a protocol change. It validates exact owner/integration, bounds direct projection input to 512 records and displays up to 20 recent provider/Git rows. Tool outcomes do not imply file access, historical starts do not establish live commands, and retained Git transitions cannot establish complete worktree state. Session snapshots and creation-baseline changes remain separate. The UI exposes feed failure, pending pages, history loss and observer gaps rather than reconstructing missing state.
+
+### Last touches (AG-R2)
+
+Where an agent stands on the map is its newest touch: a `read`, `search` or `edit` record naming a file, the newest by `at` and then `seq`. A `workspace_watch/edit` of a file whose newest hook `edit` came at most 2,000 ms before it doesn't count (the same edit seen again). The journal keeps 4,096 records and the app 512, so a task writing continuously used to push a quiet task's records out in about 30 s, and that agent lost its place.
+
+The runtime now keeps each task's newest touch beside the journal, by that rule, in the same transaction as the record. The snapshot sends it as `last_touches`. The app adds it to the touches it reads from its retained records, so the newest of either places the agent.
+
+The touches are stored in `metadata` (`last_touch:<session id>`), so the schema stays 5 and an older runtime still opens the database. When this runtime opens it, it applies the records an older runtime appended meanwhile (idempotently: each task remembers the newest record applied) and forgets the touches of deleted tasks. Deleting a task removes its touch. The value is derived data: an unreadable one starts again and never stops the runtime.
 
 ### Git observations (G11-D; Astra correctness review verified)
 
