@@ -597,12 +597,16 @@ environment.
     counting error never hides a committed delta.
   - **Dependency overlap (CO2):** a file one task changed that depends,
     through imports, on a file another changed.
-    - Found by walking backwards from the second task's changed files, to
-      depth 2 by default and 3 at most, through the first task's view: the
-      base's edges, with its own changed files' edges in their place.
+    - Found by walking forwards from each changed file of the dependent
+      task, to depth 2 by default and 3 at most, through that task's view:
+      the base's edges, with its own changed files' edges in their place.
+    - A file imports a few others, so a hub's many importers cost nothing,
+      and each file's walk is bounded on its own (CO2 review: one shared
+      budget walked backwards starved later pairs).
     - It is read on request only (`project.coordination.read`), and the
-      base's reverse edges are cached for one read.
-    - A walk stops at 10,000 files a pair, and a read at 200,000 steps.
+      base's edges are cached for one read.
+    - A walk stops at 10,000 files, and a read at 1,000,000 steps, live
+      tasks first.
     - `activity.read`'s counts stay shared paths only.
   - Forecasts (CO3) and the app's use (CO4) come later.
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the

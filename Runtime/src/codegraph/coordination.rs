@@ -30,10 +30,10 @@ use std::path::Path;
 /// CO2: how far a dependency is followed, by default and at most.
 pub const DEFAULT_DEPTH: usize = 2;
 pub const MAX_DEPTH: usize = 3;
-/// CO2: files one pair's walk visits at most, and expansions one read makes
-/// at most across its pairs (past them, `dependencies_truncated`).
+/// CO2: files one changed file's walk visits at most, and steps one read
+/// takes at most across its walks (past them, `dependencies_truncated`).
 const MAX_VISITED: usize = 10_000;
-const MAX_WORK: usize = 200_000;
+const MAX_WORK: usize = 1_000_000;
 
 /// Paths shown for one pair or warning, in path order.
 pub const TOP_PATHS: usize = 16;
@@ -144,11 +144,11 @@ pub struct Dependency {
     pub via: Vec<Vec<u8>>,
 }
 
-/// A task's changed paths (deleted ones included) and its own changed
-/// files' outgoing import edges, by target.
+/// A task's changed paths (true: deleted) and its own changed files'
+/// outgoing import edges (targets), by source.
 struct View {
     changed: BTreeMap<Vec<u8>, bool>,
-    importers: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+    imports: HashMap<Vec<u8>, Vec<Vec<u8>>>,
 }
 
 fn view(store: &Store, session: &str) -> Result<View> {
@@ -162,46 +162,50 @@ fn view(store: &Store, session: &str) -> Result<View> {
         let (path, deleted) = row?;
         changed.insert(path, deleted);
     }
-    let mut importers: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
+    let mut imports: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
     let mut statement = store.conn.prepare_cached(
-        "SELECT target, source FROM overlay_edges
+        "SELECT source, target FROM overlay_edges
          WHERE session = ?1 AND target IS NOT NULL AND kind = 'imports'",
     )?;
     for row in statement.query_map([session], |r| {
         Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
     })? {
-        let (target, source) = row?;
-        importers.entry(target).or_default().push(source);
+        let (source, target) = row?;
+        imports.entry(source).or_default().push(target);
     }
-    Ok(View { changed, importers })
+    Ok(View { changed, imports })
 }
 
-/// The base's importers of a file, read once per read.
-struct BaseImporters<'a> {
+/// The base's import targets of a file, read once per read.
+struct BaseImports<'a> {
     store: &'a Store,
     known: HashMap<Vec<u8>, Vec<Vec<u8>>>,
 }
 
-impl BaseImporters<'_> {
-    fn of(&mut self, target: &[u8]) -> Result<&[Vec<u8>]> {
-        if !self.known.contains_key(target) {
+impl BaseImports<'_> {
+    fn of(&mut self, source: &[u8]) -> Result<&[Vec<u8>]> {
+        if !self.known.contains_key(source) {
             let mut statement = self.store.conn.prepare_cached(
-                "SELECT f.path FROM file_edges e JOIN files f ON f.id = e.source
-                 WHERE e.target = ?1 AND e.kind = 'imports'",
+                "SELECT e.target FROM file_edges e JOIN files f ON f.id = e.source
+                 WHERE f.path = ?1 AND e.kind = 'imports' AND e.target IS NOT NULL",
             )?;
-            let sources = statement
-                .query_map([target], |r| r.get::<_, Vec<u8>>(0))?
+            let targets = statement
+                .query_map([source], |r| r.get::<_, Vec<u8>>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            self.known.insert(target.to_vec(), sources);
+            self.known.insert(source.to_vec(), targets);
         }
-        Ok(&self.known[target])
+        Ok(&self.known[source])
     }
 }
 
-/// CO2: for every ordered pair of `sessions`, the files the second changed
-/// that depend, through imports to `depth`, on files the first changed, in
-/// the second's view. Each file once, with the shortest chain found. True
-/// when a bound cut a walk short.
+/// CO2: the files each task of `sessions` changed that depend, through
+/// imports to `depth`, on a file another task changed (deleted or not), in
+/// the dependent task's view: the base's edges, its own changed files' edges
+/// in place of theirs. Walked forwards from each changed file of the dependent
+/// (CO2 review: a file imports a few others, so a hub's many importers cost
+/// nothing, and each file's walk is bounded on its own). One entry per
+/// (dependent file, changer), with the shortest chain. `sessions` in the order
+/// to walk them (live tasks first); true when a bound cut a walk short.
 pub fn dependencies(
     store: &Store,
     sessions: &[String],
@@ -212,76 +216,82 @@ pub fn dependencies(
     for session in sessions {
         views.insert(session.clone(), view(store, session)?);
     }
-    let mut base = BaseImporters {
+    // Who changed each path.
+    let mut changers: HashMap<Vec<u8>, Vec<String>> = HashMap::new();
+    for (session, view) in &views {
+        for path in view.changed.keys() {
+            changers
+                .entry(path.clone())
+                .or_default()
+                .push(session.clone());
+        }
+    }
+    let mut base = BaseImports {
         store,
         known: HashMap::new(),
     };
     let mut found = Vec::new();
     let mut work = 0usize;
     let mut cut = false;
-    for changer in sessions {
-        let seeds: Vec<Vec<u8>> = views[changer].changed.keys().cloned().collect();
-        if seeds.is_empty() {
-            continue;
-        }
-        for dependent in sessions.iter().filter(|d| *d != changer) {
-            let theirs = &views[dependent];
-            if theirs.changed.values().all(|deleted| *deleted) {
+    'dependents: for dependent in sessions {
+        let theirs = &views[dependent];
+        for (seed, deleted) in &theirs.changed {
+            if *deleted {
                 continue;
             }
-            // Backwards from the changer's files, through the dependent's view.
             let mut parent: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
-            let mut visited: HashSet<Vec<u8>> = seeds.iter().cloned().collect();
-            let mut frontier = seeds.clone();
-            let mut reached = BTreeSet::new();
-            'walk: for _ in 0..depth {
+            let mut visited: HashSet<Vec<u8>> = HashSet::from([seed.clone()]);
+            let mut frontier = vec![seed.clone()];
+            let mut reached: BTreeSet<String> = BTreeSet::new();
+            for _ in 0..depth {
                 let mut next = Vec::new();
                 for node in &frontier {
                     work += 1;
                     if work > MAX_WORK {
                         cut = true;
-                        break 'walk;
+                        break 'dependents;
                     }
-                    // The base's importers the dependent didn't change, then its own.
-                    let mut sources: Vec<Vec<u8>> = base
-                        .of(node)?
-                        .iter()
-                        .filter(|s| !theirs.changed.contains_key(*s))
-                        .cloned()
-                        .collect();
-                    if let Some(own) = theirs.importers.get(node) {
-                        sources.extend(own.iter().cloned());
-                    }
-                    for source in sources {
-                        if !visited.insert(source.clone()) {
+                    // In the dependent's view: its own edges for what it changed
+                    // (none for what it deleted), the base's for the rest.
+                    let targets: Vec<Vec<u8>> = match theirs.changed.get(node) {
+                        Some(true) => Vec::new(),
+                        Some(false) => theirs.imports.get(node).cloned().unwrap_or_default(),
+                        None => base.of(node)?.to_vec(),
+                    };
+                    for target in targets {
+                        // A file the dependent deleted is no part of its view (a base
+                        // file's edge to it included).
+                        if theirs.changed.get(&target) == Some(&true)
+                            || !visited.insert(target.clone())
+                        {
                             continue;
                         }
                         if visited.len() > MAX_VISITED {
                             cut = true;
-                            break 'walk;
+                            break;
                         }
-                        parent.insert(source.clone(), node.clone());
-                        if theirs.changed.get(&source) == Some(&false) {
-                            reached.insert(source.clone());
+                        parent.insert(target.clone(), node.clone());
+                        for changer in changers.get(&target).into_iter().flatten() {
+                            if changer == dependent || !reached.insert(changer.clone()) {
+                                continue;
+                            }
+                            let mut via = vec![target.clone()];
+                            while let Some(up) = parent.get(via.last().expect("not empty")) {
+                                via.push(up.clone());
+                            }
+                            via.reverse();
+                            found.push(Dependency {
+                                dependent: dependent.clone(),
+                                file: seed.clone(),
+                                changed_by: changer.clone(),
+                                depends_on: target.clone(),
+                                via,
+                            });
                         }
-                        next.push(source);
+                        next.push(target);
                     }
                 }
                 frontier = next;
-            }
-            for file in reached {
-                let mut via = vec![file.clone()];
-                while let Some(up) = parent.get(via.last().expect("not empty")) {
-                    via.push(up.clone());
-                }
-                let depends_on = via.last().expect("not empty").clone();
-                found.push(Dependency {
-                    dependent: dependent.clone(),
-                    file,
-                    changed_by: changer.clone(),
-                    depends_on,
-                    via,
-                });
             }
         }
     }
@@ -345,7 +355,9 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Resul
     }
     // CO2: dependencies between the known tasks, by unordered pair; a pair that
     // shares only dependencies is listed too.
-    let ids: Vec<String> = sessions.iter().map(|s| s.row.session.clone()).collect();
+    // Live tasks walk first (CO2 review): a cut falls on ended ones.
+    let mut ids: Vec<String> = sessions.iter().map(|s| s.row.session.clone()).collect();
+    ids.sort_by_key(|id| !live[id]);
     let (found, dependencies_truncated) = dependencies(&store, &ids, depth)?;
     let mut by_pair: BTreeMap<(String, String), Vec<Dependency>> = BTreeMap::new();
     for d in found {
@@ -355,6 +367,12 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Resul
             (d.changed_by.clone(), d.dependent.clone())
         };
         by_pair.entry(key).or_default().push(d);
+    }
+    // Each pair's shortest chains first, either way (CO2 review).
+    for list in by_pair.values_mut() {
+        list.sort_by(|x, y| {
+            (x.via.len(), &x.file, &x.depends_on).cmp(&(y.via.len(), &y.file, &y.depends_on))
+        });
     }
     for key in by_pair.keys() {
         if !listed.iter().any(|(k, _)| k == key) {
@@ -431,6 +449,9 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Resul
             },
             "dependencies": {
                 "count": by_pair.get(&(a.clone(), b.clone())).map_or(0, Vec::len),
+                // CO4: how many of `a`'s changed files depend on `b`'s, and of `b`'s on `a`'s.
+                "a_depends": by_pair.get(&(a.clone(), b.clone())).into_iter().flatten().filter(|d| d.dependent == *a).count(),
+                "b_depends": by_pair.get(&(a.clone(), b.clone())).into_iter().flatten().filter(|d| d.dependent == *b).count(),
                 "top": by_pair.get(&(a.clone(), b.clone())).into_iter().flatten().take(TOP_PATHS).map(|d| json!({
                     "dependent": d.dependent,
                     "file": lossy(&d.file),
@@ -745,6 +766,13 @@ mod tests {
         assert_eq!(ac["paths"]["count"], 0);
         assert_eq!(ac["dependencies"]["count"], 1);
         assert_eq!(
+            (
+                ac["dependencies"]["a_depends"].as_u64(),
+                ac["dependencies"]["b_depends"].as_u64()
+            ),
+            (Some(0), Some(1))
+        );
+        assert_eq!(
             ac["dependencies"]["top"][0]["via"],
             json!(["c.ts", "b.ts", "a.ts"])
         );
@@ -772,5 +800,160 @@ mod tests {
         let ids: Vec<String> = ["a", "b"].map(String::from).to_vec();
         let (found, _) = dependencies(&store, &ids, 3).unwrap();
         assert!(found.iter().all(|d| d.dependent != "b"), "{found:?}");
+    }
+
+    #[test]
+    fn a_file_the_dependent_deleted_is_no_part_of_its_chains() {
+        // D added x.ts importing b.ts, which D deleted (and B changed).
+        use crate::codegraph::store::{Confidence, Edge, EdgeKind, Target};
+        use OverlayStatus::*;
+        let (_temp, _project, mut store) = chain();
+        session(&mut store, "d", true, &[("x.ts", Added), ("b.ts", Deleted)]);
+        let mut batch = store.overlay_batch("d").unwrap();
+        let edge = Edge {
+            target: Target::Path(b"b.ts".to_vec()),
+            kind: EdgeKind::Imports,
+            count: 1,
+            confidence: Confidence::Exact,
+            resolver: "test".into(),
+            reason: None,
+            line: Some(1),
+        };
+        batch.set_edges(b"x.ts", &[edge]).unwrap();
+        batch.commit().unwrap();
+        let ids: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
+        let (found, _) = dependencies(&store, &ids, 3).unwrap();
+        assert!(found.iter().all(|d| d.dependent != "d"), "{found:?}");
+    }
+
+    fn key(d: &Dependency) -> (String, Vec<u8>, String, Vec<u8>) {
+        (
+            d.dependent.clone(),
+            d.file.clone(),
+            d.changed_by.clone(),
+            d.depends_on.clone(),
+        )
+    }
+
+    #[test]
+    fn a_deeper_walk_finds_everything_a_shallower_one_does() {
+        // CO2 review: depth 1's dependencies are among depth 2's and 3's.
+        let (_temp, _project, store) = chain();
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let mut previous: BTreeSet<_> = BTreeSet::new();
+        for depth in 1..=MAX_DEPTH {
+            let (found, cut) = dependencies(&store, &ids, depth).unwrap();
+            assert!(!cut);
+            let now: BTreeSet<_> = found.iter().map(key).collect();
+            assert!(previous.is_subset(&now), "depth {depth}");
+            previous = now;
+        }
+    }
+
+    #[test]
+    fn a_changed_file_s_own_imports_replace_the_base_s() {
+        // B's b.ts no longer imports a.ts (the base's) but c.ts.
+        use crate::codegraph::store::{Confidence, Edge, EdgeKind, Target};
+        let (_temp, _project, mut store) = chain();
+        let mut batch = store.overlay_batch("b").unwrap();
+        let edge = Edge {
+            target: Target::Path(b"c.ts".to_vec()),
+            kind: EdgeKind::Imports,
+            count: 1,
+            confidence: Confidence::Exact,
+            resolver: "test".into(),
+            reason: None,
+            line: Some(1),
+        };
+        batch.set_edges(b"b.ts", &[edge]).unwrap();
+        batch.commit().unwrap();
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let (found, _) = dependencies(&store, &ids, 1).unwrap();
+        let mine: Vec<_> = found
+            .iter()
+            .filter(|d| d.dependent == "b")
+            .map(|d| (d.changed_by.as_str(), d.depends_on.as_slice()))
+            .collect();
+        assert_eq!(mine, [("c", b"c.ts".as_slice())]);
+    }
+
+    #[test]
+    fn a_hub_with_thousands_of_importers_costs_no_walk_its_budget() {
+        // A changed hub.ts, which 5,000 base files import; C changed z.ts,
+        // which B's x.ts reaches through y.ts.
+        use crate::codegraph::store::{
+            BaseMeta, Confidence, Edge, EdgeKind, FileRow, FileStatus, Status, Target,
+        };
+        use OverlayStatus::*;
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        let edge = |target: &str| Edge {
+            target: Target::Path(target.as_bytes().to_vec()),
+            kind: EdgeKind::Imports,
+            count: 1,
+            confidence: Confidence::Exact,
+            resolver: "test".into(),
+            reason: None,
+            line: Some(1),
+        };
+        store
+            .begin_base(
+                &BaseMeta {
+                    extractor: "test".into(),
+                    generation: 1,
+                    head: String::new(),
+                    index_sha256: String::new(),
+                    publication_id: "sha256:p".into(),
+                },
+                "sha256:listing",
+            )
+            .unwrap();
+        let mut files: Vec<(String, Vec<Edge>)> = (0..5000)
+            .map(|n| (format!("lib/m{n:04}.ts"), vec![edge("hub.ts")]))
+            .collect();
+        files.push(("hub.ts".into(), vec![]));
+        files.push(("x.ts".into(), vec![edge("y.ts")]));
+        files.push(("y.ts".into(), vec![edge("z.ts")]));
+        files.push(("z.ts".into(), vec![]));
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut batch = store.base_batch().unwrap();
+        for (path, imports) in &files {
+            batch
+                .put_file(
+                    &FileRow {
+                        path: path.as_bytes().to_vec(),
+                        owner: None,
+                        language: None,
+                        size: 1,
+                        lines: None,
+                        digest: format!("sha256:{path}"),
+                        flags: 0,
+                        status: FileStatus::Extracted,
+                        stamp: None,
+                    },
+                    imports,
+                )
+                .unwrap();
+        }
+        batch.commit().unwrap();
+        store.finish_base(Status::Complete, &[]).unwrap();
+        session(&mut store, "a", true, &[("hub.ts", Modified)]);
+        session(&mut store, "b", true, &[("x.ts", Modified)]);
+        session(&mut store, "c", true, &[("z.ts", Modified)]);
+        let mut batch = store.overlay_batch("b").unwrap();
+        batch.set_edges(b"x.ts", &[edge("y.ts")]).unwrap();
+        batch.commit().unwrap();
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let (found, cut) = dependencies(&store, &ids, 2).unwrap();
+        assert!(!cut);
+        assert_eq!(
+            found
+                .iter()
+                .map(|d| (d.dependent.as_str(), d.changed_by.as_str(), d.via.len()))
+                .collect::<Vec<_>>(),
+            [("b", "c", 3)]
+        );
     }
 }
