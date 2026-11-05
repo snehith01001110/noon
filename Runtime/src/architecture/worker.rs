@@ -3485,6 +3485,49 @@ both-b = ["dep:gated"]
         tiers(files).1
     }
 
+    /// EN3e: which Package.swift files are read is decided by their count and
+    /// bytes, not the clock: past 2,000 the rest aren't, with a note; one over
+    /// 1 MiB is withheld.
+    #[test]
+    fn package_manifests_are_read_within_a_count_and_byte_budget() {
+        let bodies: Vec<(String, Vec<u8>)> = (0..2_001)
+            .map(|i| {
+                (
+                    format!("pkg{i:04}/Package.swift"),
+                    format!("// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: \"p{i}\")\n").into_bytes(),
+                )
+            })
+            .chain(std::iter::once((
+                "big/Package.swift".to_owned(),
+                format!("// swift-tools-version:5.9\n{}", " ".repeat(1024 * 1024)).into_bytes(),
+            )))
+            .collect();
+        let files: Vec<(&str, &[u8])> = bodies
+            .iter()
+            .map(|(p, b)| (p.as_str(), b.as_slice()))
+            .collect();
+        let (structure, _, _) = tiers(&files);
+        let swiftpm = structure
+            .coverage
+            .iter()
+            .find(|c| c.adapter == "swiftpm")
+            .unwrap();
+        assert!(
+            swiftpm
+                .notes
+                .iter()
+                .any(|n| n.code == "analysis_budget" && n.message.contains("2000 manifests")),
+            "{:?}",
+            swiftpm.notes
+        );
+        let packages = structure
+            .entities
+            .iter()
+            .filter(|e| e.adapter == "swiftpm" && e.id.starts_with("swiftpm:pkg:"))
+            .count();
+        assert!(packages <= 2_000, "{packages}");
+    }
+
     /// A committed repository with `files`: its structure and full
     /// publications and the inventory's regular files.
     fn tiers(files: &[(&str, &[u8])]) -> (Publication, Publication, Vec<Vec<u8>>) {

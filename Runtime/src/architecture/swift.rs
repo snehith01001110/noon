@@ -30,9 +30,15 @@ use tree_sitter::{Node, ParseOptions, Parser};
 
 type Span = (usize, usize);
 
-/// Total time for parsing manifests, and per manifest.
-const PARSE_BUDGET: Duration = Duration::from_secs(10);
-const PARSE_FILE: Duration = Duration::from_secs(1);
+/// EN3e: what decides which `Package.swift` files are read: how many, and
+/// their bytes (deterministic, so a busy Mac maps what an idle one does). A
+/// manifest over `MAX_MANIFEST_BYTES` is withheld.
+const MAX_MANIFESTS: usize = 2_000;
+const MAX_MANIFESTS_BYTES: usize = 16 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+/// Safety time limits far above normal use; the budgets above decide.
+const PARSE_BUDGET: Duration = Duration::from_secs(60);
+const PARSE_FILE: Duration = Duration::from_secs(5);
 
 fn span(node: Node) -> Span {
     (node.start_byte(), node.end_byte())
@@ -141,6 +147,10 @@ fn read_manifest(path: &[u8], source: &[u8], deadline: Instant) -> Manifest {
         remote: Vec::new(),
         withheld: Vec::new(),
     };
+    if source.len() > MAX_MANIFEST_BYTES {
+        m.withheld.push("the manifest is larger than 1 MiB");
+        return m;
+    }
     if std::str::from_utf8(source).is_err() {
         m.withheld.push("the manifest is not UTF-8");
         return m;
@@ -377,10 +387,27 @@ impl SwiftPm {
     pub(super) fn read(b: &mut Builder) -> SwiftPm {
         let deadline = Instant::now() + PARSE_BUDGET;
         let mut manifests = BTreeMap::new();
+        let (mut read, mut bytes_read) = (0usize, 0usize);
         for (path, bytes) in &b.inventory.kept {
             if path.rsplit(|c| *c == b'/').next() != Some(b"Package.swift") {
                 continue;
             }
+            if read == MAX_MANIFESTS
+                || bytes_read + bytes.len().min(MAX_MANIFEST_BYTES) > MAX_MANIFESTS_BYTES
+            {
+                b.note(
+                    "swiftpm",
+                    "analysis_budget",
+                    format!(
+                        "Further Package.swift files are not read: the budget ({MAX_MANIFESTS} manifests, {} MiB) is spent.",
+                        MAX_MANIFESTS_BYTES >> 20
+                    ),
+                    Some(path),
+                );
+                break;
+            }
+            read += 1;
+            bytes_read += bytes.len().min(MAX_MANIFEST_BYTES);
             if Instant::now() >= deadline {
                 b.note(
                     "swiftpm",
@@ -1148,6 +1175,20 @@ impl Xcode {
 #[cfg(test)]
 mod remote_tests {
     use super::*;
+
+    #[test]
+    fn a_manifest_over_a_mebibyte_is_withheld() {
+        let source = format!(
+            "// swift-tools-version:5.9\n{}",
+            " ".repeat(MAX_MANIFEST_BYTES)
+        );
+        let m = read_manifest(
+            b"Package.swift",
+            source.as_bytes(),
+            Instant::now() + PARSE_BUDGET,
+        );
+        assert_eq!(m.withheld, ["the manifest is larger than 1 MiB"]);
+    }
 
     #[test]
     fn remote_packages_have_an_identity_a_name_and_a_requirement_in_words() {
