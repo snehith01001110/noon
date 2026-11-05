@@ -191,6 +191,10 @@ below pass. No readiness percentage or date.
     `SWIFTPM_VERSION` 2. The repair (the version bump) was confirmed.
   - All three keep publications' meaning: the oracle dumps' 56 semantic
     revisions are equal.
+  - FU1: every full-tier adapter's panic is unit-tested, the
+    shared-definitions budget is split equally by task, and a cut count
+    reads "at least" on the row, hover card and popover. The repair (two
+    views missed it) was confirmed.
   - P1.14a: the legacy `project.map` method is removed, with its capability,
     `code_map::index` and Core's `ProjectMap`. No app ever called it. The
     review was confirmed.
@@ -396,12 +400,10 @@ below pass. No readiness percentage or date.
     - a version 2 publication keeps its whole tree in memory (both sides);
     - Rust's process-wide cap of 16,384 interned unknown values has no
       Swift twin.
-  - From EN3a's review (follow-up): `test_architecture_worker` exercises
-    only `panic:web_imports` among the full tier's hooks.
-  - From CO6's reviews (follow-ups):
-    - the 500,000-definition budget is spent in task order, so one large
-      task can leave every pair at 0 (only `symbols_truncated` says so); the
-      app doesn't decode `symbols_truncated`;
+  - From CO6's and FU1's reviews (follow-ups):
+    - `symbols_truncated` covers the whole reply, so pairs compared in full
+      also read "at least"; rows a small task leaves unused aren't passed
+      on;
     - same-name definitions still collide in two TS `namespace`s, in two
       object literals' methods, and in `X.prototype.m = function`
       assignments;
