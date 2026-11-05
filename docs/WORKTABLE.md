@@ -231,6 +231,19 @@ below pass. No readiness percentage or date.
     logged; a row inside a folder that became a nested repository goes,
     unless the base tracks that folder (the repair: Git still lists its
     changes); a held edge note is logged once. The repair was confirmed.
+  - ND4: a task's footprint by system (`session.footprint`): its changed
+    files grouped by the system owning them (an added file takes its nearest
+    folder's), shown in its Changes tab ("Runtime 12 · Core 3 · +2 more",
+    each selecting the system on the map). The repair was confirmed (a
+    failed read looped; a second file in a new folder lost its system; the
+    read lagged the overlay).
+  - ND1: the suggested merge order under the running tasks in the Tasks
+    list, and as the first part of the project's Repository pane list. Two
+    repairs were confirmed (it overflowed a short pane, then was squeezed to
+    its label).
+  - EN1: the parsers in their own crate, `atlas-syntax` (`Runtime/syntax`),
+    the three cycles broken through `common.rs` and `paths.rs`; the gates
+    run `--workspace`. Confirmed with minors only.
   - LM11: the whole map's tile render probe (`measure_tile_render.sh`, in
     `verify.sh app`), at 10,000 and 100,000 files and four zooms, 2×.
     - The worst p95 is 6.05 ms on this idle Mac (8 ms budget). It warns past
@@ -284,11 +297,26 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next:** ND4 (a task's footprint by system, `session.footprint`, in
-  progress on `nd4-footprint`), then ND1 (merge order on the project's
-  panes), EN1 (the `atlas-syntax` crate) and LM10 (symbols), which CO6
-  (symbol overlap) waits for. Phase 3 (AG1 onward) and ND2–ND3 wait for the
-  user's MCP trust spike (AG0).
+- **Next:** LM10 (symbols, in progress on `lm10a-symbols`: LM10a the
+  definitions of the base and the overlays, LM10b a task's changed
+  symbols), then CO6 (symbol overlap). Phase 3 (AG1 onward) and ND2–ND3
+  wait for the user's MCP trust spike (AG0). Then EN2, EN3, CG5, P1.13f and
+  P1.14 (Phase 5).
+  - From ND4's reviews (follow-ups): a project whose coordination count
+    failed keys its footprint without the overlay revision; a new base can
+    regroup owners without a re-read; past 10,000 changed files only the
+    first by path are counted, and the app doesn't say `truncated`; "+N
+    more" counts a whole next page as one.
+  - From ND1's reviews (follow-ups): the order's tall first row skews the
+    lazy list's scroll estimate (a plain stack ahead of it would not); the
+    note says "as they are now" while forecasts are updating; notes are
+    ordered by project ID, not name.
+  - From EN1's review (follow-ups): the notices script skips any package
+    without a source, not only workspace members; the runtime's manifest
+    still lists grammars only `atlas-syntax` uses.
+  - Seen in ND4's review (unconfirmed): under heavy polling (50 Hz of
+    `session.changes` and `activity.read`) one of five writes took 20 s to
+    reach the overlay; unloaded, all landed in 1.7–2.9 s.
   - From CO7's reviews (follow-ups): a task just started reads "Not
     forecast" for up to 30 s (it isn't yet); a pair left out of the
     coordination's 200-pair cut counts as clean; the plan's checked order
