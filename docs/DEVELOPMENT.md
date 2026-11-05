@@ -66,10 +66,12 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
   Transcripts, states and activity go to `build/Agents/<run>/`
   (`ATLAS_AGENTS_LOG`). Run it on every candidate, and after an agent update.
 
-  Typing can't change the machine:
+  Typing is kept from changing the machine:
   - Codex starts through a wrapper whose PATH begins with refusing stand-ins
     for `npm`, `bun`, `pnpm`, `yarn` and `brew` (an early version's stray
-    Enter accepted Codex's "Update now"); a test fails if any was called;
+    Enter accepted Codex's "Update now"); a test fails if any was called. A
+    Codex from its standalone installer updates through `curl`, which only the
+    rules below stop;
   - update offers get Esc;
   - a prompt is typed only on a quiet screen with no dialog footer, and Enter
     only once the text shows;

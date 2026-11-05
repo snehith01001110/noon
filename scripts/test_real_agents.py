@@ -9,17 +9,20 @@ prompts by typing, as a person would, records every state the runtime reports
 and the activity it observed, and keeps a transcript under
 `build/Agents/<run>/` (`ATLAS_AGENTS_LOG`).
 
-Typing into a real agent can't change the user's machine:
+Typing into a real agent is kept from changing the user's machine:
 - Codex starts through a wrapper whose PATH begins with stand-in `npm`, `bun`,
   `pnpm`, `yarn` and `brew` that refuse and record (`update-attempts.txt`), so
-  no key that lands on an update offer can install anything;
+  a key that lands on an update offer can't install through a package manager
+  (a Codex from its standalone installer updates through `curl`, which only
+  the next rules stop);
 - an update offer is answered with Esc, never Enter;
 - a prompt is typed only once the agent has drawn its own screen after a
   Resume, gone quiet, and shows no dialog's footer, and Enter follows only once
   the typed text is on screen;
 - a permission dialog is answered only for what the test asked for.
-Trusting a folder or Noon's hooks is saved in the agent's own settings, as in
-the app (see DEVELOPMENT, the agents tier)."""
+Trusting a folder or Noon's hooks is saved in the agent's own settings; the
+hooks' trust is per runtime build, so this tier's replaces the app's (see
+DEVELOPMENT, the agents tier)."""
 import base64
 import json
 import os
@@ -243,7 +246,8 @@ class RealAgentTests(unittest.TestCase):
         worked on and observed (Working, then Review)."""
         resumed_at = len(agent.raw)
         self.client.call('session.resume', {'id': agent.id}, timeout=60)
-        agent.submit('Now create a file named hi.txt whose only content is the word hi. Do nothing else.',
+        # Its ending differs from the first prompt's, which the resumed screen shows.
+        agent.submit('Now create a file named hi.txt whose only content is the word hi. That is all.',
                      'next prompt', prompts, resumed_at)
         shown = flat(agent.raw[resumed_at:])
         self.assertIn(flat(PROMPT.encode()), shown, 'the resumed screen shows the earlier conversation')
@@ -328,7 +332,9 @@ class RealAgentTests(unittest.TestCase):
         `expected` (in default mode Enter would approve anything)."""
         return [
             (r'Itrustthisfolder', ['\x1b[B', '\r'], 'trust'),
-            (rf'Doyouwantto(create|makethiseditto|overwrite){expected}|{expected}[^?]{{0,400}}Doyouwanttoproceed\?',
+            # The dialog's own body: the command under "Bash command" (the
+            # user's prompt line above names it too).
+            (rf'Doyouwantto(create|makethiseditto|overwrite){expected}|Bashcommand[^?]{{0,200}}{expected}[^?]{{0,300}}Doyouwanttoproceed\?',
              '\r', 'permission'),
         ]
 
@@ -386,9 +392,13 @@ class RealAgentTests(unittest.TestCase):
         started = agent.run(finished, prompts(re.escape(command.replace(' ', ''))), 180)
         agent.save(label)
         if may_end_it and started and not self.sleeps(command):
-            ran = command.replace(' ', '') in flat(agent.raw)
+            # Its screen says it ran the command ("Ran nohup sleep 600.NNN …"),
+            # not only the prompt naming it.
+            ran = re.search(r'Ran.{0,40}' + re.escape(command.replace(' ', '')), flat(agent.raw)) is not None
             (LOG / f'{label}.ended-by-agent.json').write_text(json.dumps({'ran': ran, 'seen': sorted(ours)}))
-            self.skipTest(f'{provider} ended `{command}` with its own shell command (ran: {ran}): nothing outlived its turn')
+            self.assertTrue(ran, f'{provider} never ran `{command}`: {agent.screen()[-1500:]}')
+            self.skipTest(f'{provider} ran `{command}` in the background, but it wasn\'t running once its turn '
+                          f'finished (seen running: {sorted(ours)}): nothing for Stop to end')
         try:
             self.assertIsNotNone(started, f'no background {command}: {agent.states}\n{agent.screen()[-1500:]}')
             self.assertTrue(ours, f'{command} never ran')
