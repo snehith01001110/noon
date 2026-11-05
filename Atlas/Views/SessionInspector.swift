@@ -501,7 +501,7 @@ private struct SessionCoordinationPanel: View {
                         // CO6: the definitions both changed (after a delete/modify, CO6 review).
                         if let n = note.sharedSymbols[other] {
                             let named = (note.sharedSymbolNames[other] ?? []).prefix(5).joined(separator: ", ")
-                            Text("Both changed \(n == 1 ? "a definition" : "\(n) definitions")" + (named.isEmpty ? "" : ": \(named)"))
+                            Text("Both changed \(CoordinationText.definitions(n, atLeast: note.sharedSymbolsAtLeast))" + (named.isEmpty ? "" : ": \(named)"))
                         }
                         if let n = note.shared[other] {
                             Text("\(n == 1 ? "1 file" : "\(n) files") changed by both")

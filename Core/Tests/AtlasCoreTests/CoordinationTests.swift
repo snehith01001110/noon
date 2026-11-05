@@ -239,5 +239,8 @@ struct FootprintTests {
         let names: ([String]) -> String = { $0.map { $0.uppercased() }.joined(separator: " and ") }
         let note = CoordinationNote(session: "a", partners: ["f": ["b"]], coordination: value)
         #expect(note.lines(names: names).first == "At least 2 definitions also changed by B: alpha, beta")
+        #expect(CoordinationText.definitions(1, atLeast: false) == "one definition")
+        #expect(CoordinationText.definitionsSentence(1, atLeast: true) == "At least one definition")
+        #expect(CoordinationText.definitionsSentence(3, atLeast: false) == "3 definitions")
     }
 }

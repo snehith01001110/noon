@@ -349,7 +349,7 @@ struct AgentHoverCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(note.sharedSymbols.sorted { $0.key < $1.key }, id: \.key) { entry in
                             let listed = (note.sharedSymbolNames[entry.key] ?? []).prefix(3).joined(separator: ", ")
-                            Text("\(entry.value == 1 ? "A definition" : "\(entry.value) definitions") also changed by \(names([entry.key]))"
+                            Text("\(CoordinationText.definitionsSentence(entry.value, atLeast: note.sharedSymbolsAtLeast)) also changed by \(names([entry.key]))"
                                  + (listed.isEmpty ? "" : ": \(listed)"))
                                 .lineLimit(2).truncationMode(.middle)
                         }

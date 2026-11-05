@@ -355,9 +355,7 @@ public struct CoordinationNote: Sendable, Equatable {
         // CO6: the definitions both changed, the narrower overlap, before files.
         for (other, n) in sharedSymbols.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }) {
             let listed = (sharedSymbolNames[other] ?? []).prefix(3).joined(separator: ", ")
-            let counted = n == 1 ? "a definition" : "\(n) definitions"
-            let phrase = sharedSymbolsAtLeast ? "At least \(counted)" : counted.prefix(1).uppercased() + counted.dropFirst()
-            lines.append("\(phrase) also changed by \(names([other]))"
+            lines.append("\(CoordinationText.definitionsSentence(n, atLeast: sharedSymbolsAtLeast)) also changed by \(names([other]))"
                          + (listed.isEmpty ? "" : ": \(listed)"))
         }
         if !shared.isEmpty {
@@ -392,6 +390,20 @@ extension CoordinationNote {
 extension Coordination.Dependency: Hashable { }
 
 public enum CoordinationText {
+    /// FU1: how many definitions, as each place that says them words it: "one
+    /// definition", "2 definitions", "at least 2 definitions" (the runtime's
+    /// budget cut the count).
+    public static func definitions(_ n: Int, atLeast: Bool) -> String {
+        let counted = n == 1 ? "one definition" : "\(n) definitions"
+        return atLeast ? "at least \(counted)" : counted
+    }
+
+    /// The same at the start of a sentence.
+    public static func definitionsSentence(_ n: Int, atLeast: Bool) -> String {
+        let text = definitions(n, atLeast: atLeast)
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
     /// "app.ts → mid.ts → a.ts": a dependency's chain by file name, its file first.
     public static func chain(_ dependency: Coordination.Dependency) -> String {
         let names = (dependency.via.isEmpty ? [dependency.file, dependency.dependsOn] : dependency.via)
