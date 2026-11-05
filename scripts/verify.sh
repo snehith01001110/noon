@@ -44,6 +44,7 @@ if runs runtime; then
   python3 scripts/test_git_activity.py
   python3 scripts/test_workspace_watch.py
   python3 scripts/test_last_touch.py
+  python3 scripts/test_terminal_busy.py
   python3 scripts/test_integration.py
   python3 scripts/test_files.py
   python3 scripts/test_files_write.py

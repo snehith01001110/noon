@@ -922,11 +922,11 @@ without that evidence.
   - a Claude Write is both a hook edit and a workspace edit in the journal
     (the map skips the watcher's copy within 2 s); writes outside the
     workspace aren't seen;
-  - a terminal task's Working comes from the map's live touches, so it shows
-    only while its project is on the canvas (Focus Details clears it); a
-    Codex task that is "connecting" (hooks not trusted, or observation lost
-    until the next prompt) looks busy whenever its workspace is written,
-    including a save from the user's editor;
+  - a terminal task (or a Codex task still "connecting") looks busy from the
+    runtime (AG-R3): a write in its workspace while its terminal printed,
+    both within 5 s. So an agent that writes without printing doesn't look
+    busy, and the user's save counts if it comes while the agent prints (a
+    spinner, a redraw on focus);
   - files in subfolders a synchronized Xcode test target owns (wikipedia-ios
     `WikipediaUITests/Config`) go to the repository card, though the
     parent folder's card is drawn (ownership ranks predate the sprint).

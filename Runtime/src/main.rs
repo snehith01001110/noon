@@ -17,6 +17,7 @@ use atlas_syntax::{
 #[cfg_attr(not(test), allow(dead_code))]
 mod architecture;
 mod background;
+mod busy;
 mod code_map;
 mod codegraph;
 mod codex;

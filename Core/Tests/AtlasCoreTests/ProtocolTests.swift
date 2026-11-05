@@ -214,3 +214,10 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
     #expect(touches == ["s": ArchitectureTouch(path: Array("src/a.swift".utf8), seq: 4, at: 10, kind: .read)],
             "only shown tasks, known kinds and safe paths")
 }
+
+@Test func snapshotsSayWhichTerminalTasksLookBusy() throws {
+    let old = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[]}"#.utf8))
+    #expect(old.busy == nil, "older runtimes: the map's live touches decide")
+    let current = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[],"busy":["t"]}"#.utf8))
+    #expect(current.busy == ["t"])
+}

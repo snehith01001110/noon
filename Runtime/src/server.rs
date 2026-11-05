@@ -190,6 +190,8 @@ struct Server {
     codegraph: crate::codegraph::indexer::Indexer,
     /// LM4: each task's worktree changes the code graph hasn't seen.
     live: crate::coordination::triggers::LiveSet,
+    /// AG-R3: which terminal tasks look busy (a write while printing).
+    busy: crate::busy::Busy,
     /// CO3: merge forecasts, and the coordination revision each project was
     /// last ordered at, with when (and when the projects were last looked at).
     forecasts: crate::coordination::forecast::Forecasts,
@@ -237,7 +239,18 @@ impl Server {
             "hello" => Ok(
                 json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","architecture_cancel_v1","architecture_runs_v1","tools_check_v1","session_resume_v1","files_v1","files_find_v1","architecture_files_v1","whole_map_v1","whole_map_live_v1","whole_map_live_edges_v1","coordination_v1","coordination_forecast_v1","session_footprint_v1","map_symbols_v1","session_symbols_v1","workspace_commit_v1","frames_v2","files_write_v1","files_highlight_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::git_panel::OPERATIONS_V2_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
-            "snapshot" => self.db.snapshot(),
+            "snapshot" => {
+                let mut snapshot = self.db.snapshot()?;
+                // AG-R3: the terminal tasks that look busy, as of this reply.
+                let busy = self.busy.sessions(
+                    snapshot["sessions"]
+                        .as_array()
+                        .map_or(&[][..], Vec::as_slice),
+                    Instant::now(),
+                );
+                snapshot["busy"] = json!(busy);
+                Ok(snapshot)
+            }
             "activity.read" => {
                 let mut reply = crate::activity::read(
                     &self.db,
@@ -2699,6 +2712,7 @@ impl Server {
         }
         if let Event::Output { data } = event {
             let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
+            self.busy.printed(id, Instant::now());
             let (pending, _) = self
                 .pending_output
                 .entry(id.to_owned())
@@ -2781,6 +2795,11 @@ impl Server {
             Event::Git { observation } | Event::Workspace { observation } => {
                 if session.state != "running" {
                     return Ok(());
+                }
+                if observation.source == crate::workspace_watch::SOURCE
+                    && observation.kind == "edit"
+                {
+                    self.busy.wrote(id, Instant::now());
                 }
                 self.live.observe(
                     id,
@@ -3001,6 +3020,7 @@ impl Server {
     /// typing would move. Shutdown waits for these too (`shutdown_fallback`),
     /// so no supervisor outlives the runtime.
     fn reap(&mut self, id: &str) {
+        self.busy.forget(id);
         if let Some(runner) = self.runners.remove(id) {
             self.reaping.retain(|reaper| !reaper.is_finished());
             self.reaping.push(std::thread::spawn(move || drop(runner)));
@@ -3410,6 +3430,7 @@ pub fn run() -> Result<()> {
             }
         }),
         live: Default::default(),
+        busy: Default::default(),
         forecasts: crate::coordination::forecast::Forecasts::new(),
         forecasted: HashMap::new(),
         forecast_check: None,

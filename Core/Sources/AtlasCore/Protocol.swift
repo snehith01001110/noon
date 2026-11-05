@@ -185,9 +185,10 @@ extension SessionRecord {
     public var isWorking: Bool { state == .running && (agentState == "working" || agentState == "background") }
     /// The agent looks busy (AM5): an observed agent working on a turn, or, with no
     /// provider state yet (a terminal task, or hooks that never reported, such as Codex
-    /// hooks not trusted), one whose files changed recently (`liveTouch`: a write within
-    /// `ArchitectureTouch.liveWindow`). An observed agent that finished its turn never
-    /// glows from a late write.
+    /// hooks not trusted), one whose files changed recently (`liveTouch`: from AG-R3 the
+    /// runtime's `busy`, a write while its terminal printed, both within 5 s; before, a
+    /// write within `ArchitectureTouch.liveWindow` on the map). An observed agent that
+    /// finished its turn never glows from a late write.
     public func isBusy(liveTouch: Bool) -> Bool {
         isWorking || (state == .running && (agentState == nil || agentState == "connecting") && liveTouch)
     }
@@ -449,6 +450,10 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     /// journal, so a task whose records the journal (or the app's 512) no longer holds
     /// still stands where it last worked. `nil` from runtimes before it.
     public let lastTouches: [String: SessionLastTouch]?
+    /// AG-R3: running tasks with no provider state (a terminal provider, or hooks not
+    /// reporting yet) that wrote in their workspace while their terminal printed, both
+    /// within the last 5 s. `nil` from runtimes before it.
+    public let busy: [String]?
     public struct IntegratedTarget: Decodable, Sendable, Equatable {
         public let sessionID: String; public let targetRef: String
         public init(sessionID: String, targetRef: String) { self.sessionID = sessionID; self.targetRef = targetRef }
@@ -465,8 +470,9 @@ public struct RuntimeSnapshot: Decodable, Sendable {
         // Entry by entry: one bad touch costs only its agent's place, never the snapshot.
         lastTouches = try container.decodeIfPresent([String: Lenient<SessionLastTouch>].self, forKey: .lastTouches)?
             .compactMapValues(\.value)
+        busy = try container.decodeIfPresent([String].self, forKey: .busy)
     }
-    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated; case lastTouches = "last_touches" }
+    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated, busy; case lastTouches = "last_touches" }
 }
 
 /// A value decoded where it can be, nil where it can't.
