@@ -365,7 +365,8 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next:** P1.14's other parts, then CG5 (Phase 5). Phase 3 (AG1
+- **Next:** the review follow-ups below. P1.14b–c, CG5 and RS1 wait on the
+  user's decisions (Waiting on the user). Phase 3 (AG1
   onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
   - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
     the app, which move to the map's systems before it can go:
@@ -627,6 +628,22 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 
 ## Waiting on the user
 
+- **Three decisions (November 5), each a change to what Noon shows:**
+  1. **RS1, the code graph's Rust analyzer.** It certifies only provable
+     edges: any attribute or macro withholds a file, and most `Cargo.toml`
+     files are refused. ripgrep has 0 edges (4,794 attribute or macro
+     sites, 12 manifests outside the subset). The proposal is best effort:
+     - ignore attributes that don't change a crate's files;
+     - expand grouped and glob `use`s;
+     - accept common `Cargo.toml` sections;
+     - edges marked with a confidence.
+  2. **P1.14b–c, removing the legacy graph.** This removes the new-task
+     sheet's area picker, used while a project has no map yet (such a task
+     would start without systems), and the legacy area inspector. The
+     legacy graph's types are shared with the canvas's connection filter.
+  3. **CG5.** The systems map's import connections would come from the code
+     graph (Go and Rust included), retiring the separate import analyzers
+     once the corpus agrees.
 - **GitHub Actions billing (November 5):** since 09:36 every hosted run is
   refused before starting ("recent account payments have failed or your
   spending limit needs to be increased"). The code passes the same gate
