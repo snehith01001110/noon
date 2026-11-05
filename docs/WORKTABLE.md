@@ -571,6 +571,12 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 
 ## Waiting on the user
 
+- **GitHub Actions billing (November 5):** since 09:36 every hosted run is
+  refused before starting ("recent account payments have failed or your
+  spending limit needs to be increased"). The code passes the same gate
+  locally (`verify.sh fast` on `ae74a96`, `build/CI-billing/`). Fix the
+  payment or raise the limit in GitHub's Billing settings. Documentation-only
+  pushes no longer run the gate (`b92a62b`).
 - **The Sparkle private key (P0.1):** move `noon-sparkle-key.txt` out of the
   repository folder to offline storage; then `.gitignore` patterns and a
   secrets check follow.
