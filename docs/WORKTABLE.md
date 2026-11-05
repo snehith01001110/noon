@@ -158,6 +158,22 @@ below pass. No readiness percentage or date.
       in full, within 1 MiB, the tasks at most half.
     - The shared paths equal the app's own overlaps on the same base.
     - The repair was confirmed.
+- **RID1 (the user's app, November 5):** after a restart, macOS gave the
+  Data volume another device number (…230 became …232), and every project
+  read as "replaced".
+  - A directory is now the same while its path and inode are; the device
+    number is information only.
+  - That applies in Atlas (project and workspace bindings, owner intents,
+    cleanup journals and restores) and in ISO-Framework (`0cb6ee8`,
+    `117b573`, pushed to its `main` with the user's go-ahead).
+  - `test_repository_renumbering.py` shifts every stored device number and
+    checks the map, merge, a new task, Resume, cleanup before and after,
+    and Finish. A real replacement and a mounted volume are still refused.
+  - Two reviews; both repairs were confirmed.
+- **CI (November 5):** the fast gate runs on `main`, pull requests and by
+  hand, not task branches (macOS minutes count ten times on a private
+  repository). The runtime tier is a manual workflow (`runtime.yml`), not
+  yet run.
 - A flaky test fixed: `test_codegraph_job.py`'s owner test now holds the
   map's change watcher off and waits out the racy window (16 of 16; 1 in 8
   failed before). Its review was confirmed.
