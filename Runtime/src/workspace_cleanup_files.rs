@@ -884,7 +884,9 @@ fn bound_root(identity: &DirectoryIdentity) -> Result<File> {
     identity.validate()?;
     let root = directory(&identity.path)?;
     let opened = root.metadata()?;
-    if opened.dev() != identity.device || opened.ino() != identity.inode {
+    // RID1: the recorded folder by inode; its device number can be an earlier
+    // boot's.
+    if opened.ino() != identity.inode {
         bail!("The workspace folder changed; nothing was changed");
     }
     Ok(root)
@@ -933,6 +935,9 @@ pub(crate) fn absent_files(
     deadline: Instant,
 ) -> Result<Vec<usize>> {
     let top = bound_root(root)?;
+    // The root's volume as opened now (RID1: the recorded device number can be
+    // an earlier boot's).
+    let volume = top.metadata()?.dev();
     let mut absent = Vec::new();
     'files: for (index, file) in files.iter().enumerate() {
         live(deadline)?;
@@ -942,7 +947,7 @@ pub(crate) fn absent_files(
         for leaf in &parts[..parts.len() - 1] {
             walked.push(leaf);
             match open_at(&folder, leaf, true) {
-                Ok(next) if next.metadata()?.dev() == root.device => folder = next,
+                Ok(next) if next.metadata()?.dev() == volume => folder = next,
                 Ok(_) => return Err(other_volume(&walked)),
                 Err(error) if not_found(&error) => {
                     absent.push(index);
@@ -1023,7 +1028,9 @@ pub(crate) fn remove_leftovers(
     let parent = directory(parent_path)?;
     let folder = open_at(&parent, leaf, true)?;
     let opened = folder.metadata()?;
-    if opened.dev() != root.device || opened.ino() != root.inode {
+    // RID1: the recorded folder by inode; its device number can be an earlier
+    // boot's.
+    if opened.ino() != root.inode {
         bail!("The workspace folder changed; nothing was changed");
     }
     let names = children(&folder, deadline)?;
@@ -1039,7 +1046,9 @@ pub(crate) fn remove_leftovers(
         let regular = stat.st_mode & libc::S_IFMT == libc::S_IFREG && stat.st_nlink == 1;
         let expected = if entry == OsStr::new(".git") {
             check_pointer()?;
-            pointer.is_some_and(|p| p == identity)
+            // The recorded pointer file by inode (RID1: its recorded device
+            // number can be an earlier boot's).
+            pointer.is_some_and(|(_, inode)| inode == identity.1)
         } else {
             true
         };
@@ -1084,6 +1093,8 @@ pub(crate) fn restore_file(
     }
     let parts = components(&file.path)?;
     let mut folder = bound_root(root)?;
+    // The root's volume as opened now (RID1).
+    let volume = folder.metadata()?.dev();
     let mut walked = PathBuf::new();
     for leaf in &parts[..parts.len() - 1] {
         walked.push(leaf);
@@ -1101,7 +1112,7 @@ pub(crate) fn restore_file(
             Err(error) => return Err(in_the_way(&walked, error)),
             Ok(next) => next,
         };
-        if next.metadata()?.dev() != root.device {
+        if next.metadata()?.dev() != volume {
             return Err(other_volume(&walked));
         }
         folder = next;

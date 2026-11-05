@@ -70,8 +70,14 @@ schema fails closed and is never replaced with an empty store.
   - A directory is the same while its path and inode are (RID1). The device
     number is kept as information: macOS numbers a volume when it mounts it,
     so after a restart the same folders can have another one.
-  - ISO compares the same way (`DirectoryIdentity::same_directory`), and so
-    do the checks of a task's owner intent against its project's binding.
+  - ISO compares the same way (`DirectoryIdentity::same_directory`,
+    `OwnerIntent::same_owner`), and so do Atlas's checks of a task's owner
+    intent against its project's binding and its stored owner (resume,
+    cleanup preview and commit, reconciliation, adoption).
+  - Cleanup's journal fingerprints a path by inode (and digest), and a
+    restore checks that each folder is on the workspace root's volume as
+    opened now, so a cleanup recorded or interrupted before a restart is
+    finished after it.
 - **Tasks (sessions)** have a client-generated UUID, the workspace
   `workspaces/<uuid>` and the branch `atlas/<uuid>`. Intent is committed
   before any side effect. Repeating a launch UUID returns the existing record.

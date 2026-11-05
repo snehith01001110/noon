@@ -134,10 +134,9 @@ impl DatabaseFiles {
         &self,
         original: &DirectoryIdentity,
     ) -> Result<()> {
-        if original.path != self.data.path
-            || original.device != self.data.device
-            || original.inode != self.data.inode
-        {
+        // RID1: path and inode; the volume's device number can change after a
+        // restart.
+        if original.path != self.data.path || original.inode != self.data.inode {
             bail!(
                 "Cleanup owner data identity differs from runtime-original private data; retained"
             );
@@ -260,7 +259,8 @@ fn entry(
     owner.intent.validate()?;
     let mut comparable = intent;
     comparable.extra = owner.intent.extra.clone();
-    if owner.intent != comparable
+    // RID1: the same directories by path and inode, whatever the device number.
+    if !owner.intent.same_owner(&comparable)
         || entry.path != session.workspace
         || entry.branch != session.branch
         || entry.base_commit != owner.base_commit

@@ -177,8 +177,15 @@ impl FileProof {
             limit,
         })
     }
+    /// The same file with the same bytes: path, inode, digest and limit. The
+    /// device number can change after a restart (RID1).
     fn validate(&self) -> Result<()> {
-        if Self::capture(&self.path, self.limit)? != *self {
+        let current = Self::capture(&self.path, self.limit)?;
+        if current.path != self.path
+            || current.inode != self.inode
+            || current.digest != self.digest
+            || current.limit != self.limit
+        {
             bail!("Original administrative bytes or identity changed; retained");
         }
         Ok(())
@@ -204,9 +211,12 @@ enum NamedProof {
 }
 
 #[derive(PartialEq, Eq)]
+/// What a recorded path is: a directory's inode, or a file's inode and digest.
+/// Not its device number (RID1): the owner can have been recorded before a
+/// restart renumbered the volume, the cleanup's proofs after.
 enum OriginalFingerprint {
-    Directory(u64, u64),
-    File(u64, u64, String),
+    Directory(u64),
+    File(u64, String),
 }
 
 fn bind_original_path(
@@ -231,7 +241,7 @@ fn bind_original_directory(
     bind_original_path(
         paths,
         &directory.path,
-        OriginalFingerprint::Directory(directory.device, directory.inode),
+        OriginalFingerprint::Directory(directory.inode),
     )
 }
 impl NamedProof {
@@ -348,9 +358,10 @@ impl Journal {
             (1, "git_dir", self.worktree.git_dir()),
         ] {
             let directory = &self.directories[index];
+            // RID1: path and inode; the worktree binding can be from before a
+            // restart renumbered the volume, the cleanup's proof from after.
             if directory.path != path
                 || !absolute_metadata_path(path)
-                || worktree[key]["device"].as_u64() != Some(directory.device)
                 || worktree[key]["inode"].as_u64() != Some(directory.inode)
             {
                 bail!("Original directory proof contradicts historical workspace; retained");
@@ -446,11 +457,7 @@ impl Journal {
         bind_original_path(
             &mut paths,
             &self.iso_state.path,
-            OriginalFingerprint::File(
-                self.iso_state.device,
-                self.iso_state.inode,
-                self.iso_state.digest.clone(),
-            ),
+            OriginalFingerprint::File(self.iso_state.inode, self.iso_state.digest.clone()),
         )?;
         let mut absent = Vec::new();
         for proof in &self.administrative {
@@ -460,7 +467,7 @@ impl Journal {
                     bind_original_path(
                         &mut paths,
                         &file.path,
-                        OriginalFingerprint::File(file.device, file.inode, file.digest.clone()),
+                        OriginalFingerprint::File(file.inode, file.digest.clone()),
                     )?;
                 }
                 NamedProof::Directory { directory } => {
@@ -786,8 +793,9 @@ fn original_journal(
         ("root", &original.owner.intent.root, repository.root()),
         ("common", &original.owner.intent.common, repository.common()),
     ] {
+        // RID1: path and inode; the owner can have been captured after a
+        // restart renumbered the volume, the repository binding before.
         if directory.path != path
-            || repository_value[name]["device"].as_u64() != Some(directory.device)
             || repository_value[name]["inode"].as_u64() != Some(directory.inode)
         {
             bail!("Original owner contradicts historical repository identity; retained");
@@ -912,7 +920,8 @@ fn record_until(
     )?;
     let mut comparable = intent;
     comparable.extra = owner.intent.extra.clone();
-    if owner.intent != comparable
+    // RID1: the same directories by path and inode, whatever the device number.
+    if !owner.intent.same_owner(&comparable)
         || owner.base_commit != request.base_commit
         || !worktree.agrees(
             Path::new(&expected.workspace),
@@ -1422,9 +1431,8 @@ pub fn finish_interrupted(
         }
         Err(error) => return Err(error.into()),
         Ok(meta)
-            if meta.is_dir()
-                && meta.dev() == original_root.device
-                && meta.ino() == original_root.inode =>
+            // RID1: the same folder by inode, whatever the device number now.
+            if meta.is_dir() && meta.ino() == original_root.inode =>
         {
             let mut names = Vec::new();
             for item in fs::read_dir(&workspace)? {
@@ -1810,7 +1818,9 @@ fn forget_and_complete(
         }
         held()?;
         let parent = DirectoryIdentity::capture(&worktrees)?;
-        if parent.device != journal.directories[1].device {
+        // On the common Git directory's volume, both seen now (RID1: a stored
+        // device number can be an earlier boot's).
+        if parent.device != DirectoryIdentity::capture(repository.common())?.device {
             bail!("Registration parent is on another volume; retained");
         }
         crate::workspace_cleanup_files::remove_folder(
@@ -2983,16 +2993,28 @@ mod tests {
             Recorded::AlreadyCompleted(CompletedOutcome::Removed)
         );
         let before = f.tables();
-        for case in [
-            "root",
-            "common",
-            "device",
-            "inode",
-            "data-device",
-            "data-inode",
-            "unknown",
-            "format",
-        ] {
+        // RID1: a device number alone is no contradiction (macOS can number a
+        // volume differently after a restart); the same directories' replay
+        // completes.
+        for case in ["device", "data-device"] {
+            let mut renumbered = valid.clone();
+            match case {
+                "device" => renumbered.owner.intent.root.device ^= 1,
+                _ => renumbered.owner.intent.data.device ^= 1,
+            }
+            renumbered.entry.extra.insert(
+                OWNER_KEY.into(),
+                serde_json::to_value(&renumbered.owner).unwrap(),
+            );
+            f.set_record(&serde_json::to_string(&renumbered).unwrap());
+            assert_eq!(
+                f.record().unwrap(),
+                Recorded::AlreadyCompleted(CompletedOutcome::Removed),
+                "{case}"
+            );
+        }
+        f.set_record(&original);
+        for case in ["root", "common", "inode", "data-inode", "unknown", "format"] {
             let mut corrupt = valid.clone();
             match case {
                 "root" => {
@@ -3001,9 +3023,7 @@ mod tests {
                 "common" => {
                     corrupt.owner.intent.common.path = PathBuf::from("/unrelated-original-common")
                 }
-                "device" => corrupt.owner.intent.root.device ^= 1,
                 "inode" => corrupt.owner.intent.common.inode ^= 1,
-                "data-device" => corrupt.owner.intent.data.device ^= 1,
                 "data-inode" => corrupt.owner.intent.data.inode ^= 1,
                 "unknown" => {
                     let mut raw: serde_json::Value =
@@ -3229,7 +3249,13 @@ mod tests {
                 f.db.0.execute_batch("BEGIN IMMEDIATE").unwrap();
                 let result = f.record();
                 f.db.0.execute_batch("ROLLBACK").unwrap();
-                assert!(result.is_err(), "linked={linked}, case={case}: {result:?}");
+                if case.ends_with("-device") {
+                    // RID1: a device number alone is no contradiction (macOS can
+                    // number a volume differently after a restart).
+                    assert!(result.is_ok(), "linked={linked}, case={case}: {result:?}");
+                } else {
+                    assert!(result.is_err(), "linked={linked}, case={case}: {result:?}");
+                }
                 assert_eq!(f.stored().unwrap(), bytes, "{case}");
                 assert_eq!(f.tables(), before, "{case}");
                 assert!(!Path::new(&f.session.workspace).exists());

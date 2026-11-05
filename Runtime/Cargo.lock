@@ -472,7 +472,7 @@ dependencies = [
 [[package]]
 name = "iso-code"
 version = "0.2.0"
-source = "git+https://github.com/snehith01001110/ISO-Framework.git?rev=0cb6ee86165d0cec6d15f2e418845203230140a6#0cb6ee86165d0cec6d15f2e418845203230140a6"
+source = "git+https://github.com/snehith01001110/ISO-Framework.git?rev=117b573b70b85186bd0662c8021f4360ccc70c4f#117b573b70b85186bd0662c8021f4360ccc70c4f"
 dependencies = [
  "chrono",
  "dunce",

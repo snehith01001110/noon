@@ -166,7 +166,8 @@ pub fn adopt(
             || journal.session_id != expected.id
             || journal.project_id != expected.project_id
             || !equal(&journal.repository, &repository)?
-            || journal.owner.intent != intent
+            // RID1: the same directories by path and inode.
+            || !journal.owner.intent.same_owner(&intent)
             || journal.entry.state != WorktreeState::Locked
             || journal.entry.extra.contains_key(OWNER_KEY)
             || journal.entry.path != current.workspace

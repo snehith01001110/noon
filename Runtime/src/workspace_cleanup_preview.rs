@@ -719,7 +719,8 @@ fn preview_inner(
         owner.intent.validate()?;
         let mut comparable = intent.clone();
         comparable.extra = owner.intent.extra.clone();
-        if owner.intent != comparable
+        // RID1: the same directories by path and inode, whatever the device number.
+        if !owner.intent.same_owner(&comparable)
             || entry.state != iso_code::types::WorktreeState::Locked
             || entry.path != current.workspace
             || entry.branch != current.branch

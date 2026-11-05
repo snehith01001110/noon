@@ -14,7 +14,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
 uuid = { version = "1", features = ["v4"] }
-iso-code = { git = "https://github.com/snehith01001110/ISO-Framework.git", rev = "0cb6ee86165d0cec6d15f2e418845203230140a6", default-features = false }
+iso-code = { git = "https://github.com/snehith01001110/ISO-Framework.git", rev = "117b573b70b85186bd0662c8021f4360ccc70c4f", default-features = false }
 tempfile = "3"
 tree-sitter = "=0.26.3"
 tree-sitter-javascript = "=0.25.0"
