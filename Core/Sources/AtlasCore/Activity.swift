@@ -142,6 +142,18 @@ public struct CodeGraphStatus: Codable, Sendable, Equatable {
     public var finished: Bool { state == "complete" }
 }
 
+/// CO4: what a project's live tasks share, as activity pages carry it (CO1):
+/// pairs that changed a same path, and delete/modify warnings. `revision` moves
+/// when an overlay does; `project.coordination.read` is read again then.
+public struct CoordinationCounts: Codable, Sendable, Equatable {
+    public let revision: Int
+    public let pairs: Int
+    public let warnings: Int
+    public init(revision: Int, pairs: Int, warnings: Int) {
+        self.revision = revision; self.pairs = pairs; self.warnings = warnings
+    }
+}
+
 /// The map worker's latest report (P0.8): `listing`, `reading` (`done` of `total`
 /// files), `structure` or `connections`.
 public struct ArchitectureProgressReport: Codable, Sendable, Equatable {
@@ -225,8 +237,10 @@ public struct ActivityPage: Codable, Sendable {
     /// LM8a: each followed project's code graph base (LM2); the whole map reads its
     /// files again when a build finishes. Absent before.
     public let codegraph: [String: CodeGraphStatus]?
+    /// CO4: each project's coordination counts (CO1). Absent before.
+    public let coordination: [String: CoordinationCounts]?
     enum CodingKeys: String, CodingKey {
-        case gap, reset, events, architecture, codegraph
+        case gap, reset, events, architecture, codegraph, coordination
         case schemaVersion = "schema_version", streamID = "stream_id", requestedCursor = "requested_cursor"
         case nextCursor = "next_cursor", highWatermark = "high_watermark", droppedThrough = "dropped_through"
         case hasMore = "has_more", retentionCount = "retention_count", retentionBytes = "retention_bytes"
@@ -254,7 +268,8 @@ public struct ActivityTimeline: Equatable, Sendable {
               // The budget is the events' (the runtime keeps 2 KiB for the envelope):
               // the statuses riding along grow with the projects (LM8a).
               try activityWireSize(page) - (page.architecture.map(activityWireSize) ?? 0)
-                - (page.codegraph.map(activityWireSize) ?? 0) <= 32 * 1024 else {
+                - (page.codegraph.map(activityWireSize) ?? 0)
+                - (page.coordination.map(activityWireSize) ?? 0) <= 32 * 1024 else {
             throw RuntimeFailure("Invalid or stale activity page")
         }
         let next = try Self.position(page.nextCursor)

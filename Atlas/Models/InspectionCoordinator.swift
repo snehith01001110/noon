@@ -167,6 +167,19 @@ final class InspectionCoordinator: ObservableObject {
     var onWholeMapLive: ((WholeMapLiveRequest, Result<WholeMapLive, any Error>) -> Void)?
     /// The runtime serves each task's overlay (`whole_map_live_v1`).
     @Published private(set) var wholeMapLiveAvailable = false
+    /// CO4: each project's coordination (CO1, CO2), read when the activity page's
+    /// revision for it moves while the project has two tasks or more. A project with
+    /// fewer, or no code graph, has none.
+    @Published private(set) var coordination: [String: Coordination] = [:]
+    /// The activity page's counts, the revision last asked for and when (a failure
+    /// forgets the revision, so it is asked again after the interval), and the
+    /// revision of what is shown (a slower, older reply never replaces it).
+    private var coordinationCounts: [String: CoordinationCounts] = [:]
+    private struct CoordinationAsked { var revision: Int?; var at: Date }
+    private var coordinationAsked: [String: CoordinationAsked] = [:]
+    private var coordinationShown: [String: Int] = [:]
+    /// CO4 (CO2's review): a busy project is read at most this often.
+    static let coordinationInterval: TimeInterval = 3
     /// The runtime serves the whole map's files (`whole_map_v1`).
     @Published private(set) var wholeMapAvailable = false
     /// The runtime searches files (`files_find_v1`): Go to File.
@@ -354,6 +367,7 @@ final class InspectionCoordinator: ObservableObject {
                 if activityError != nil { activityError = nil }
                 adoptArchitectureStatuses(page.architecture)
                 onCodeGraph?(page.codegraph)
+                if let counts = page.coordination, counts != coordinationCounts { coordinationCounts = counts }
                 if changed { rebuildActivityTargets() }
             }
         } catch {
@@ -537,7 +551,7 @@ final class InspectionCoordinator: ObservableObject {
             case .repository(let id): !knownProjects.contains(id)
             // Managed by `scheduleLookups` (and `scheduleBufferHighlight`): a reply in
             // flight is dropped there, not here.
-            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: false
+            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: false
             }
         }
         finishedAt = finishedAt.filter {
@@ -550,7 +564,7 @@ final class InspectionCoordinator: ObservableObject {
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: filesKeyWanted($0.key)
             case .repository(let id): knownProjects.contains(id)
-            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: false
+            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: false
             }
         }
         recency = recency.filter {
@@ -561,7 +575,7 @@ final class InspectionCoordinator: ObservableObject {
             case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: false
-            case .repository, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: false
+            case .repository, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: false
             }
         }
         syncEvidence()
@@ -721,9 +735,35 @@ final class InspectionCoordinator: ObservableObject {
         setExpandedAreas(areas, projectID: projectID)
     }
 
+    /// CO4: each project's coordination when its revision moves, while it has two
+    /// tasks or more, at most every `coordinationInterval`; one read a project. Only
+    /// a runtime with `coordination_v1` sends the counts (CO1).
+    private func scheduleCoordination(now: Date) {
+        let tasks = Dictionary(grouping: sessions, by: \.projectID).mapValues(\.count)
+        var kept = coordination.filter { projectIDs.contains($0.key) }
+        for id in projectIDs {
+            guard (tasks[id] ?? 0) >= 2, let counts = coordinationCounts[id] else {
+                kept[id] = nil; coordinationAsked[id] = nil; coordinationShown[id] = nil
+                continue
+            }
+            let asked = coordinationAsked[id]
+            if asked?.revision == counts.revision { continue }
+            if let asked, now.timeIntervalSince(asked.at) < Self.coordinationInterval { continue }
+            let request = CoordinationRequest(projectID: id, revision: counts.revision)
+            guard queue.pendingCount < queue.maximumPending - Self.queueHeadroom else { continue }
+            queue.cancelPending { if case .coordination(let other) = $0 { return other.projectID == id }; return false }
+            coordinationAsked[id] = CoordinationAsked(revision: counts.revision, at: now)
+            queue.enqueue(.coordination(request), projectID: id, priority: .background)
+        }
+        let known = Set(projectIDs)
+        coordinationAsked = coordinationAsked.filter { known.contains($0.key) }
+        coordinationShown = coordinationShown.filter { known.contains($0.key) }
+        if kept != coordination { coordination = kept }
+    }
+
     /// One timer calls this; redraws do not create tasks or queues.
     func tick(now: Date = Date()) {
-        scheduleLookups()
+        scheduleLookups(now: now)
         pumpActivityRecovery()
         pumpEvidenceRecovery()
         // A selected page rejected while its obsolete same-key RPC still held
@@ -825,7 +865,7 @@ final class InspectionCoordinator: ObservableObject {
     /// document and forced refreshes are always accepted. What no longer is wanted and
     /// hasn't started is dropped; a reply in flight is dropped when it arrives. Called on
     /// every change, reply and tick; nothing here repeats a read by itself.
-    func scheduleLookups() {
+    func scheduleLookups(now: Date = Date()) {
         let page = entityFiles.listing?.requested
         let folders = folderFileRequests().filter { projectIDs.contains($0.projectID) }
         let isPage: (InspectionKey) -> Bool = { if case .entityFiles(let request) = $0 { return !folders.contains(request) }; return false }
@@ -854,6 +894,7 @@ final class InspectionCoordinator: ObservableObject {
             && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
             queue.enqueue(.wholeMapLive(request), projectID: request.projectID, priority: .selected)
         }
+        scheduleCoordination(now: now)
         // Its edges for the frames in view (LM8d), the same way.
         let wholeEdges = wholeMapEdgeRequests().filter { projectIDs.contains($0.projectID) }
         queue.cancelPending { if case .wholeMapEdges(let request) = $0 { return !wholeEdges.contains(request) }; return false }
@@ -996,7 +1037,7 @@ final class InspectionCoordinator: ObservableObject {
         case .graph(let id): missingSelected = priority == .selected && graphs[id]?.snapshot == nil && graphs[id]?.error == nil
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
-        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: missingSelected = false
+        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: missingSelected = false
         case .highlightedFile(let root, let fileID):
             // A changed file's spans are due at once; a first read as `.file`'s (a failed
             // one waits for the interval).
@@ -1059,7 +1100,7 @@ final class InspectionCoordinator: ObservableObject {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
-        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: break
+        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: break
         case .highlightedFile(let root, let fileID):
             // It serves as the document's poll too.
             finishedAt[.file(root: root, fileID: fileID)] = finishedAt[key]
@@ -1169,6 +1210,12 @@ final class InspectionCoordinator: ObservableObject {
                 onWholeMapEdges?(request, Result { try reply.wholeMapEdges?.get() ?? WholeMapEdges(json) })
             case .wholeMapLive(let request):
                 onWholeMapLive?(request, Result { try reply.wholeMapLive?.get() ?? WholeMapLive(json) })
+            case .coordination(let request):
+                let value = try reply.coordination?.get() ?? Coordination(json)
+                let id = request.projectID
+                guard coordinationAsked[id] != nil, request.revision >= coordinationShown[id] ?? .min else { break }
+                coordinationShown[id] = request.revision
+                if coordination[id] != value { coordination[id] = value }
             case .highlightedFile(let root, let fileID):
                 let document = FilesKey(root: root, id: fileID)
                 guard activeDocument == document else { break }
@@ -1397,6 +1444,11 @@ final class InspectionCoordinator: ObservableObject {
         case .wholeMapFiles(let request): onWholeMapFiles?(request, .failure(error))
         case .wholeMapEdges(let request): onWholeMapEdges?(request, .failure(error))
         case .wholeMapLive(let request): onWholeMapLive?(request, .failure(error))
+        case .coordination(let request):
+            // Asked again after the interval; what is shown stays.
+            if coordinationAsked[request.projectID]?.revision == request.revision {
+                coordinationAsked[request.projectID]?.revision = nil
+            }
         case .highlightedFile(let root, let fileID):
             // The document's read failed: as a poll's, and its spans aren't asked again
             // until the file changes (the text shows plain).

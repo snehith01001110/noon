@@ -316,6 +316,32 @@ struct AgentHoverCard: View {
                 } icon: { Image(systemName: "exclamationmark.triangle") }
                     .foregroundStyle(AtlasTheme.amber)
             }
+            // CO4: what the runtime finds that the app can't: a deletion against another
+            // task's change, and imports of another task's changes.
+            let note = store.coordinationNote(session), names = store.agentNames
+            if note.warns {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(CoordinationNote(warningsOf: note).lines(names: names), id: \.self) { Text($0) }
+                        let paths = note.deleteModifyPaths.values.joined().sorted()
+                        Text(ArchitectureHoverText.fileNames(paths.map { Array($0.utf8) }, limit: Self.sharedFileLimit))
+                            .foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                    }
+                } icon: { Image(systemName: "trash") }
+                    .foregroundStyle(AtlasTheme.amber)
+            }
+            if !note.importsFrom.isEmpty || !note.importedBy.isEmpty {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(CoordinationNote(importsOf: note).lines(names: names), id: \.self) { Text($0) }
+                        ForEach(note.dependencies.prefix(2), id: \.self) { dependency in
+                            Text(CoordinationText.chain(dependency))
+                                .foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                } icon: { Image(systemName: "arrow.triangle.merge") }
+                    .foregroundStyle(AtlasTheme.amber)
+            }
             HStack(spacing: 8) {
                 Button("Open Task", action: open)
                 Button("Show Changes", action: showChanges)
@@ -476,6 +502,7 @@ struct AgentTaskRow: View {
         // What it is doing while it works (or runs unobserved); otherwise its state.
         let activity = session.isWorking || (session.state == .running && session.agentState == nil)
             ? store.agentBoard.activity[session.id] : nil
+        let note = store.coordinationNote(session), coordination = note.lines(names: store.agentNames)
         HStack(alignment: .top, spacing: 0) {
             Button { store.selectLiveSession(session) } label: {
                 HStack(alignment: .top, spacing: 9) {
@@ -491,6 +518,12 @@ struct AgentTaskRow: View {
                             .font(.system(size: 11)).foregroundStyle(activity == nil ? status.color : AtlasTheme.muted)
                             .lineLimit(1).truncationMode(.middle)
                         Text(meta(changed: changed)).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                        // CO4: where its changes meet another task's, the most serious first.
+                        if let first = coordination.first {
+                            Label(first + (coordination.count > 1 ? " · +\(coordination.count - 1)" : ""),
+                                  systemImage: note.warns ? "exclamationmark.triangle.fill" : "arrow.triangle.merge")
+                                .font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(1).truncationMode(.tail)
+                        }
                         if let integrated = store.integratedTargets[session.id] {
                             Label("Merged into \(integrated.joined(separator: ", "))", systemImage: "checkmark.circle")
                                 .font(.system(size: 10)).foregroundStyle(AtlasTheme.success).lineLimit(1)
@@ -501,9 +534,11 @@ struct AgentTaskRow: View {
                 .padding(.vertical, 8).padding(.leading, 16).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("\(session.headline)\n\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
+            .help(([session.headline, "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)"]
+                   + coordination).joined(separator: "\n"))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibility(status: status.text, activity: activity, changed: changed))
+            .accessibilityLabel(([accessibility(status: status.text, activity: activity, changed: changed)] + coordination)
+                .joined(separator: ", "))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(named: Text("Locate on Map")) { store.locateAgent(session) }
             .accessibilityAction(named: Text(session.state.isActive ? "Stop and Remove" : "Remove")) { store.removeSession(session) }

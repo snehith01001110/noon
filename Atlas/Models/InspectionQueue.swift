@@ -53,6 +53,9 @@ enum InspectionKey: Hashable, Sendable {
     /// Each task's overlay for the whole map (`project.map.live`, LM9a). On demand
     /// only, one per project at a time.
     case wholeMapLive(WholeMapLiveRequest)
+    /// Where a project's tasks' changes meet (`project.coordination.read`, CO4): when
+    /// its `coordination` revision moves, at most every few seconds.
+    case coordination(CoordinationRequest)
 }
 
 protocol InspectionLoading: Sendable {
@@ -126,6 +129,10 @@ struct RuntimeInspectionLoader: InspectionLoading {
         case .wholeMapLive(let request):
             guard await client.supportsWholeMapLive() else { throw RuntimeFailure("This copy of Noon can’t show the agents’ changes.") }
             method = "project.map.live"
+            params = .object(["id": .string(request.projectID)])
+        case .coordination(let request):
+            guard await client.supportsCoordination() else { throw RuntimeFailure("This copy of Noon can’t compare the tasks’ changes.") }
+            method = "project.coordination.read"
             params = .object(["id": .string(request.projectID)])
         case .wholeMapEdges(let request):
             guard await client.supportsWholeMap() else { throw RuntimeFailure("This copy of Noon can’t show the whole map.") }
@@ -215,6 +222,8 @@ struct InspectionReply: Sendable {
     var wholeMapEdges: Result<WholeMapEdges, any Error>? = nil
     /// Up to 50,000 changed files (LM9a), decoded off the main actor.
     var wholeMapLive: Result<WholeMapLive, any Error>? = nil
+    /// Up to 1 MiB of coordination (CO4), decoded off the main actor (nil: no code graph).
+    var coordination: Result<Coordination?, any Error>? = nil
     /// `files.highlight`'s spans (HL1), unpacked here, off the main actor.
     var highlight: Result<HighlightResult, any Error>? = nil
 
@@ -223,7 +232,7 @@ struct InspectionReply: Sendable {
             // A whole-map page (up to 6 MiB) is charged to no cache: not encoded to size it.
             let cost: Int
             switch key {
-            case .wholeMapFiles, .wholeMapEdges, .wholeMapLive: cost = 0
+            case .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: cost = 0
             default: cost = try JSONEncoder().encode(json).count * 3
             }
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
@@ -235,6 +244,7 @@ struct InspectionReply: Sendable {
             var wholeMapFiles: Result<WholeMapFiles, any Error>?
             var wholeMapEdges: Result<WholeMapEdges, any Error>?
             var wholeMapLive: Result<WholeMapLive, any Error>?
+            var coordination: Result<Coordination?, any Error>?
             switch key {
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
             case .diff:
@@ -253,12 +263,13 @@ struct InspectionReply: Sendable {
             case .wholeMapFiles: wholeMapFiles = Result { try WholeMapFiles(json) }
             case .wholeMapEdges: wholeMapEdges = Result { try WholeMapEdges(json) }
             case .wholeMapLive: wholeMapLive = Result { try WholeMapLive(json) }
+            case .coordination: coordination = Result { try Coordination(json) }
             default: break
             }
             return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
                                    fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found,
                                    wholeMapFiles: wholeMapFiles, wholeMapEdges: wholeMapEdges, wholeMapLive: wholeMapLive,
-                                   highlight: highlight)
+                                   coordination: coordination, highlight: highlight)
         }.value
     }
 }

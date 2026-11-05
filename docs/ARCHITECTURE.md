@@ -618,7 +618,18 @@ environment.
       after looking at 2,000,000 edges (about 1 s at worst, 10 tasks of 5,000
       changed files each), live tasks first.
     - `activity.read`'s counts stay shared paths only.
-  - Forecasts (CO3) and the app's use (CO4) come later.
+  - The app (CO4a) reads `project.coordination.read` when a project's
+    `coordination` revision moves while it has two tasks or more, at most
+    every 3 s, one read a project, an older reply never replacing a newer.
+    - It keeps its own per-file overlaps for files both tasks changed: exact
+      per file, following the checkout, and not capped at 16 paths a pair.
+    - From the runtime it takes what it can't work out itself: delete/modify
+      warnings and dependencies (CO2).
+    - A task's row says the most serious in amber ("Deleted a file Codex
+      changed", "2 files also changed by Codex", "Imports changes by
+      Codex"), all of them in its help. The agent's hover card lists the
+      warnings' files and up to two import chains.
+  - Forecasts (CO3) and the map's links and outlines (CO4b) come later.
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the
   view, or a relist, resolves the task's changed JavaScript, TypeScript and
   Python files again (up to 1,024 a delta, in path order) with the base's

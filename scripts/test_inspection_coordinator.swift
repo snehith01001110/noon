@@ -82,15 +82,17 @@ private actor FixtureLoader: InspectionLoading {
         case .architecture: .null
         case .evidence: .null
         case .integration(let id): preflight(id)
-        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: .null
+        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination: .null
         }
     }
 }
 
 private let activityStream = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 private func activityPage(_ seq: Int, requested: String?, dropped: Int = 0, gap: Bool = false,
-                          reset: Bool = false, stream: String = activityStream, codegraph: JSONValue = .null) throws -> ActivityPage {
+                          reset: Bool = false, stream: String = activityStream, codegraph: JSONValue = .null,
+                          coordination: JSONValue = .null) throws -> ActivityPage {
     try JSONValue.object(["schema_version": .number(1), "stream_id": .string(stream), "codegraph": codegraph,
+        "coordination": coordination,
         "requested_cursor": requested.map(JSONValue.string) ?? .null, "next_cursor": .string("\(stream):\(seq)"),
         "high_watermark": .number(Double(seq)), "dropped_through": .number(Double(dropped)),
         "gap": .bool(gap), "reset": .bool(reset), "has_more": .bool(false),
@@ -195,6 +197,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await cacheFixtures()
         try await onDemandGraphFixtures()
         try await activityFixtures()
+        try await coordinationFixtures()
         try await activityRecoveryAdmissionFixture()
         try await integrationFixtures()
         try await automaticMergeCheckFixtures()
@@ -699,6 +702,83 @@ private actor FixtureActivityLoader: ActivityLoading {
         try check(countAfter == countBefore, "snapshot/redraw updates bypassed retry cooldown")
         pages.shutdown()
         print("PASS bounded pagination, repeated-cursor rejection and failure retry cooldown")
+    }
+
+    /// CO4: a project's coordination is read when its page revision moves while it has
+    /// two tasks, at most every `coordinationInterval`; a failure is asked again after
+    /// it, and a slower, older reply never replaces a newer one.
+    @MainActor static func coordinationFixtures() async throws {
+        let loader = FixtureLoader(), feed = FixtureActivityLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, activityLoader: feed)
+        let one = [try session("s", project: "a")], two = one + [try session("t", project: "a")]
+        workspace.update(projectIDs: ["a"], sessions: one)
+        coordinator.update(projectIDs: ["a"], sessions: one)
+        try await settle(coordinator)
+        func key(_ revision: Int) -> InspectionKey { .coordination(CoordinationRequest(projectID: "a", revision: revision)) }
+        func reply(_ shared: Int) -> JSONValue {
+            .object(["status": .string("complete"), "tasks": .array([]), "truncated": .bool(false),
+                     "pairs": .array([.object(["a": .string("s"), "b": .string("t"), "live": .bool(true),
+                                               "paths": .object(["count": .number(Double(shared)), "top": .array([]),
+                                                                 "delete_modify": .number(0)])])])])
+        }
+        var seq = 0
+        func counts(_ revision: Int) async throws {
+            seq += 1
+            await feed.configure(try activityPage(seq, requested: coordinator.activity.cursor, coordination: .object(["a": .object([
+                "revision": .number(Double(revision)), "pairs": .number(1), "warnings": .number(0)])])))
+            await coordinator.pollActivity()
+        }
+        func reads() async -> [InspectionKey] {
+            await loader.stats().history.filter { if case .coordination = $0 { return true }; return false }
+        }
+        let start = Date()
+        var read: [InspectionKey] = []
+        for revision in 1...6 { await loader.set(key(revision), value: reply(revision)) }
+        try await counts(1)
+        coordinator.tick(now: start); try await settle(coordinator)
+        read = await reads()
+        try check(read.isEmpty && coordinator.coordination.isEmpty, "a project with one task was read")
+        workspace.update(projectIDs: ["a"], sessions: two)
+        coordinator.update(projectIDs: ["a"], sessions: two)
+        coordinator.tick(now: start); try await settle(coordinator)
+        read = await reads()
+        try check(read == [key(1)] && coordinator.coordination["a"]?.pairs.first?.sharedCount == 1,
+                  "two tasks' coordination wasn't read: \(read)")
+        try await counts(2)
+        coordinator.tick(now: start.addingTimeInterval(1)); try await settle(coordinator)
+        read = await reads()
+        try check(read == [key(1)], "a moved revision was read before the interval")
+        coordinator.tick(now: start.addingTimeInterval(4)); try await settle(coordinator)
+        read = await reads()
+        try check(read == [key(1), key(2)] && coordinator.coordination["a"]?.pairs.first?.sharedCount == 2,
+                  "a moved revision wasn't read after the interval")
+        // A failure keeps what is shown and is asked again after the interval.
+        await loader.fail(key(3))
+        try await counts(3)
+        coordinator.tick(now: start.addingTimeInterval(8)); try await settle(coordinator)
+        coordinator.tick(now: start.addingTimeInterval(9)); try await settle(coordinator)
+        read = await reads()
+        try check(read == [key(1), key(2), key(3)] && coordinator.coordination["a"]?.pairs.first?.sharedCount == 2,
+                  "a failed read replaced the shown coordination or was retried at once")
+        coordinator.tick(now: start.addingTimeInterval(12)); try await settle(coordinator)
+        read = await reads()
+        try check(read.count == 4, "a failed read wasn't retried after the interval")
+        // An older reply that arrives last doesn't replace a newer one.
+        await loader.hold(key(4))
+        try await counts(4)
+        coordinator.tick(now: start.addingTimeInterval(16)); try await started(loader, key(4))
+        try await counts(5)
+        coordinator.tick(now: start.addingTimeInterval(20))
+        for _ in 0..<50 where coordinator.coordination["a"]?.pairs.first?.sharedCount != 5 { await Task.yield() }
+        await loader.release(key(4)); try await settle(coordinator)
+        try check(coordinator.coordination["a"]?.pairs.first?.sharedCount == 5,
+                  "an older reply replaced a newer one: \(String(describing: coordinator.coordination["a"]?.pairs.first?.sharedCount))")
+        // Back to one task: nothing is shown.
+        workspace.update(projectIDs: ["a"], sessions: one)
+        coordinator.update(projectIDs: ["a"], sessions: one)
+        coordinator.tick(now: start.addingTimeInterval(24)); try await settle(coordinator)
+        try check(coordinator.coordination.isEmpty, "a project down to one task kept its coordination")
+        print("PASS coordination read on a moved revision with two tasks, rate-limited, retried, never replaced by an older reply")
     }
 
     @MainActor static func activityFixtures() async throws {

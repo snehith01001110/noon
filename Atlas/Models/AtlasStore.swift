@@ -595,6 +595,13 @@ final class AtlasStore: ObservableObject {
 
     /// Agents by name in slot order, joined for a sentence ("Agent 2 and Agent 4"); a
     /// task without an agent (removed) is "another task".
+    /// CO4: where this task's changes meet other tasks': the files both changed (the
+    /// app's own overlaps), and the runtime's delete/modify warnings and imports.
+    func coordinationNote(_ session: SessionRecord) -> CoordinationNote {
+        CoordinationNote(session: session.id, partners: inspections.overlapPartners[session.id] ?? [:],
+                         coordination: inspections.coordination[session.projectID])
+    }
+
     func agentNames(_ sessionIDs: [String]) -> String {
         let ordered = Set(sessionIDs).sorted { (agent($0)?.slot ?? .max, $0) < (agent($1)?.slot ?? .max, $1) }
         // Agents are listed even when two share a name; tasks without one are said once.
