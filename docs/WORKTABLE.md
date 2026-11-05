@@ -191,6 +191,16 @@ below pass. No readiness percentage or date.
     `SWIFTPM_VERSION` 2. The repair (the version bump) was confirmed.
   - All three keep publications' meaning: the oracle dumps' 56 semantic
     revisions are equal.
+  - P1.14a: the legacy `project.map` method is removed, with its capability,
+    `code_map::index` and Core's `ProjectMap`. No app ever called it. The
+    review was confirmed.
+  - P1.13f: the canvas's lookups (kinds, frames and edges by id, the group
+    nodes) are built once with each laid-out scene, not on every drawing
+    pass. Confirmed. Follow-ups:
+    - the per-pass agent overlays (`overlaySessions`, `liveTiles`, about
+      0.35 ms) need their inputs' revisions to be memoized;
+    - the whole map's non-group frames could be precomputed like the groups;
+    - a few event-time linear scans could use the new lookups.
   - EN3a: the full tier's 14 adapters are one table (`FULL_TIER`).
     - Publications are byte-identical: the 56 oracle-case dumps match, and
       the review's 16,218 comparisons over budget cuts, dropped layers and
@@ -355,9 +365,7 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **In review: P1.14a,** the legacy `project.map` method removed (branch
-  `p114a-legacy-project-map`, worktree `~/Developer/atlas-p114a`).
-- **Next:** P1.14's other parts, then P1.13f and CG5 (Phase 5). Phase 3 (AG1
+- **Next:** P1.14's other parts, then CG5 (Phase 5). Phase 3 (AG1
   onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
   - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
     the app, which move to the map's systems before it can go:
