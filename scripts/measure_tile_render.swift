@@ -170,6 +170,8 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
         let publication = try ArchitecturePublication.decode(Data(contentsOf: url))
         var rows: [[String: Any]] = []
         var over = false, failed = false
+        // FU3 (LM11's review): which cases went over or drew nothing, for the line that says so.
+        var named: [String] = []
         for total in [10_000, 100_000] {
             let tiles = try map(total: total, publication: publication)
             let placed = tiles.frames.values.reduce(0) { $0 + $1.grid.count }
@@ -184,6 +186,8 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
                 let empty = result.drawn == 0 || result.tiles == 0 || result.litPixels == 0 || !result.oncePerRun
                 over = over || result.p95 > budget
                 failed = failed || empty || result.p95 > ceiling
+                if empty { named.append("\(total) files at \(zoom.name): drew nothing") }
+                else if result.p95 > budget { named.append("\(total) files at \(zoom.name): p95 \((result.p95 * 100).rounded() / 100) ms") }
                 rows.append(["files": total, "placed": placed, "frames": tiles.frames.count, "zoom": zoom.name,
                              "frames_drawn": result.drawn, "tile_cells_in_view": result.tiles, "lit_pixels": result.litPixels,
                              "drew_once_a_run": result.oncePerRun, "attempts": attempts,
@@ -197,7 +201,10 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
         let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         print(String(decoding: data, as: UTF8.self))
         if failed || over {
-            let note = failed ? "FAIL" : "WARNING: a p95 is over the \(budget) ms budget (a busy machine, or a regression)"
+            var load = [Double](repeating: 0, count: 3)
+            let loaded = getloadavg(&load, 3) == 3 ? String(format: "load %.2f %.2f %.2f", load[0], load[1], load[2]) : "load unknown"
+            let verdict = failed ? "FAIL (ceiling \(ceiling) ms)" : "WARNING: over the \(budget) ms budget (a busy machine, or a regression)"
+            let note = "\(verdict); \(named.joined(separator: "; ")); \(loaded)"
             FileHandle.standardError.write(Data("\(note)\n".utf8) + data + Data("\n".utf8))
         }
         exit(failed ? 1 : 0)

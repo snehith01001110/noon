@@ -574,9 +574,16 @@ private struct FootprintLine: View {
                                 .disabled(system.owner == nil)
                         }
                     } label: {
-                        Text("+\(footprint.systems.count - Self.shown + (footprint.nextCursor == nil ? 0 : 1)) more")
+                        // FU3 (ND4's review): a next page holds more systems, not one.
+                        let beyond = max(0, footprint.systems.count - Self.shown)
+                        Text(footprint.nextCursor == nil ? "+\(beyond) more" : beyond > 0 ? "+\(beyond) or more" : "More")
                     }
                     .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                }
+                // FU3 (ND4's review): past 10,000 changed files only the first are counted.
+                if footprint.truncated {
+                    Text("· first 10,000 files").foregroundStyle(AtlasTheme.muted)
+                        .help("Noon groups a task's first 10,000 changed files, by path")
                 }
                 Spacer(minLength: 0)
             }

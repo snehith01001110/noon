@@ -397,7 +397,10 @@ struct ContentView: View {
                     agentSection("Running", sessions: tasks.filter { $0.state.isActive })
                     // ND1: each project's suggested merge order for its running tasks.
                     if agentQuery.isEmpty {
-                        ForEach(Array(Set(tasks.filter { $0.state.isActive }.map(\.projectID))).sorted(), id: \.self) { projectID in
+                        // FU3 (ND1's review): in project name order, as people read them.
+                        let projects = Array(Set(tasks.filter { $0.state.isActive }.map(\.projectID)))
+                            .sorted { (store.projectName(projectID: $0).localizedLowercase, $0) < (store.projectName(projectID: $1).localizedLowercase, $1) }
+                        ForEach(projects, id: \.self) { projectID in
                             if let lines = store.mergeOrderLines(projectID: projectID) {
                                 MergeOrderNote(lines: lines,
                                                project: realProjects.count > 1 ? store.projectName(projectID: projectID) : nil)
