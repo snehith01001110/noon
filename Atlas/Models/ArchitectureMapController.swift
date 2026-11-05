@@ -53,10 +53,16 @@ struct WholeMapEdgeListing: Equatable {
 /// answer, and the `overlays` count it answered.
 struct WholeMapLiveListing: Equatable {
     var requested: WholeMapLiveRequest?
+    /// The `overlays` count the request in flight was sent for.
+    var requestedFor: Int?
     var live: WholeMapLive?
     var attempt = 0
+    /// The count the last answer was read for, once one landed (LM9a review:
+    /// never when it was only sent).
     var readFor: Int?
     var read = false
+    /// Failed reads in a row (the retry's backoff).
+    var failures = 0
 }
 
 /// LM9a: a tile a task changed: its file's change and the task.
@@ -230,6 +236,7 @@ final class ArchitectureMapController: ObservableObject {
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
             fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; wholeEdges[id] = nil
             wholeLive[id] = nil; liveMarks[id] = nil; tileLocators[id] = nil
+            wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
@@ -724,8 +731,7 @@ final class ArchitectureMapController: ObservableObject {
         }
         let count = codeGraph?[projectID]?.overlays
         guard listing.requested == nil, !listing.read || count != listing.readFor else { return }
-        listing.readFor = count
-        listing.read = true
+        listing.requestedFor = count
         listing.attempt += 1
         listing.requested = WholeMapLiveRequest(projectID: projectID, attempt: listing.attempt)
     }
@@ -734,35 +740,81 @@ final class ArchitectureMapController: ObservableObject {
         guard var listing = wholeLive[request.projectID], listing.requested == request else { return }
         listing.requested = nil
         listing.live = live
+        // Read now: this answer stands for the count it was asked for.
+        listing.read = true
+        listing.readFor = listing.requestedFor
+        listing.failures = 0
         wholeLive[request.projectID] = listing
         rebuildLiveMarks(request.projectID)
         // A change counted while this read ran is read next.
         updateWholeLive(request.projectID)
     }
 
-    /// A failure: the overlays are read again when they next change.
+    /// LM9a review: how long after the n-th failed read in a row it is made again.
+    var wholeLiveRetryDelay: (Int) -> Duration = { n in .seconds(min(60, 2 * [1, 3, 9, 27, 81][min(n, 5) - 1])) }
+    private var wholeLiveRetries: [String: Task<Void, Never>] = [:]
+
+    /// A failure: read again after a backoff (a quiet project may not change
+    /// for a long time), or when the overlays next change.
     func failWholeLive(for request: WholeMapLiveRequest) {
         guard var listing = wholeLive[request.projectID], listing.requested == request else { return }
         listing.requested = nil
-        listing.readFor = nil
+        listing.failures += 1
         wholeLive[request.projectID] = listing
+        let delay = wholeLiveRetryDelay(listing.failures)
+        let projectID = request.projectID
+        wholeLiveRetries[projectID]?.cancel()
+        wholeLiveRetries[projectID] = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.wholeLiveRetries[projectID] = nil
+            guard var listing = self.wholeLive[projectID], listing.requested == nil else { return }
+            listing.read = false
+            self.wholeLive[projectID] = listing
+            self.updateWholeLive(projectID)
+        }
     }
 
     /// The tiles the tasks changed, by frame: a changed or deleted file of the
-    /// set the tiles index (an added file has no tile yet). Few, so on the main actor.
+    /// set the tiles index (an added file has no tile yet). Built off the main
+    /// actor (up to 50,000 paths, LM9a review); a newer build wins.
+    private var markTokens: [String: Int] = [:]
+    /// Mark builds still running.
+    private var marksPending = 0
     private func rebuildLiveMarks(_ projectID: String) {
-        var marks: [String: [LiveMark]] = [:]
-        if let live = wholeLive[projectID]?.live, let tiles = tiles[projectID], let set = tileFiles[projectID],
-           let locator = tileLocators[projectID] {
-            for session in live.sessions {
-                for (path, change) in session.files where change != .added {
-                    guard let file = locator.index(of: path, in: set), let place = tiles.tile(ofFile: file) else { continue }
-                    marks[place.frame, default: []].append(LiveMark(tile: place.tile, session: session.session, change: change))
-                }
-            }
+        let token = (markTokens[projectID] ?? 0) &+ 1
+        markTokens[projectID] = token
+        guard let live = wholeLive[projectID]?.live, let tiles = tiles[projectID], let set = tileFiles[projectID],
+              let locator = tileLocators[projectID] else {
+            if liveMarks[projectID] != nil { liveMarks[projectID] = nil }
+            return
         }
-        let next: [String: [LiveMark]]? = marks.isEmpty ? nil : marks
-        if liveMarks[projectID] != next { liveMarks[projectID] = next }
+        marksPending += 1
+        Task { [weak self] in
+            defer { self?.marksPending -= 1 }
+            let marks = await Task.detached(priority: .userInitiated) { () -> [String: [LiveMark]] in
+                var marks: [String: [LiveMark]] = [:]
+                for session in live.sessions {
+                    for (path, change) in session.files where change != .added {
+                        guard let file = locator.index(of: path, in: set), let place = tiles.tile(ofFile: file) else { continue }
+                        marks[place.frame, default: []].append(LiveMark(tile: place.tile, session: session.session, change: change))
+                    }
+                }
+                return marks
+            }.value
+            guard let self, self.markTokens[projectID] == token else { return }
+            let next: [String: [LiveMark]]? = marks.isEmpty ? nil : marks
+            if self.liveMarks[projectID] != next { self.liveMarks[projectID] = next }
+        }
+    }
+
+    /// Lets the tests wait for the marks being built.
+    func settleMarks() async {
+        for _ in 0..<200 {
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(5))
+            if marksPending == 0 { return }
+        }
     }
 
     // MARK: The whole map's edges (LM8d)

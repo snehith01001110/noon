@@ -894,19 +894,25 @@ struct WorkspaceCanvasView: View {
             tileLabels(frame, files: files, left: left, top: top, pixels: pixels, rows: rows, columns: columns, into: &labels)
         }
         // LM9a: the files the tasks changed, in their agent's colour, big enough to
-        // see at any zoom (a deleted file outlined).
-        for mark in marks ?? [] where mark.tile < grid.count {
-            let cell = block.world(grid.rect(mark.tile))
-            let at = viewport.viewPoint(from: cell.origin)
-            let width = cell.size.width * viewport.scale
-            let side = max(4, width)
-            let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
-            guard rect.intersects(view) else { continue }
-            let color = store.agent(mark.session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent
-            if mark.change == .deleted {
-                context.stroke(Path(rect.insetBy(dx: 0.75, dy: 0.75)), with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
-            } else {
-                context.fill(Path(rect), with: .color(color.opacity(0.9)))
+        // see at any zoom (a deleted file outlined): one path per task and kind,
+        // filled once (LM9a review).
+        if let marks, !marks.isEmpty {
+            var paths: [String: (filled: Path, outlined: Path)] = [:]
+            for mark in marks where mark.tile < grid.count {
+                let cell = block.world(grid.rect(mark.tile))
+                let at = viewport.viewPoint(from: cell.origin)
+                let width = cell.size.width * viewport.scale
+                let side = max(4, width)
+                let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
+                guard rect.intersects(view) else { continue }
+                var pair = paths[mark.session] ?? (Path(), Path())
+                if mark.change == .deleted { pair.outlined.addRect(rect.insetBy(dx: 0.75, dy: 0.75)) } else { pair.filled.addRect(rect) }
+                paths[mark.session] = pair
+            }
+            for (session, pair) in paths {
+                let color = store.agent(session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent
+                context.fill(pair.filled, with: .color(color.opacity(0.9)))
+                context.stroke(pair.outlined, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
             }
         }
         if let selected, selected < grid.count {

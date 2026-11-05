@@ -654,6 +654,7 @@ struct ArchitectureMapFixtures {
                      "files": .array([.array([.string(changed), .string("modified")]), .array([.string(deleted), .string("deleted")]),
                                       .array([.string("src/brand-new.swift"), .string("added")])])])])])
         map.applyWholeLive(try WholeMapLive(liveJSON), for: firstLive)
+        await map.settleMarks()
         let marks = try unwrap(map.liveMarks[id]?[node], "marks on the frame")
         try check(marks == [LiveMark(tile: 3, session: "task-a", change: .modified), LiveMark(tile: 5, session: "task-a", change: .deleted)],
                   "the changed and deleted files' tiles, no tile for an added file: \(marks)")
@@ -663,9 +664,28 @@ struct ArchitectureMapFixtures {
         try check(map.wholeFileRequests.isEmpty, "an overlay change never reads the files again")
         map.applyWholeLive(try WholeMapLive(.object(["status": .string("complete"), "revision": .number(1), "sessions": .array([])])),
                            for: secondLive)
+        await map.settleMarks()
         try check(map.liveMarks[id] == nil, "no overlays, no marks")
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 1)])
         try check(map.wholeLiveRequests.isEmpty, "the same count reads nothing")
+        // Leaving before the reply: coming back reads again (LM9a review).
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 2)])
+        let abandoned = try unwrap(map.wholeLiveRequests.first, "a read for count 2")
+        map.setLevel(projectID: id, .standard)
+        await map.settle()
+        map.applyWholeLive(try WholeMapLive(liveJSON), for: abandoned)
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        let again = try unwrap(map.wholeLiveRequests.first, "coming back reads what was never read")
+        // A failure reads again after a backoff.
+        map.wholeLiveRetryDelay = { _ in .milliseconds(30) }
+        map.failWholeLive(for: again)
+        try check(map.wholeLiveRequests.isEmpty, "not at once")
+        try await until("the overlays are read again after a failure") { !map.wholeLiveRequests.isEmpty }
+        let retriedLive = map.wholeLiveRequests[0]
+        map.applyWholeLive(try WholeMapLive(liveJSON), for: retriedLive)
+        await map.settleMarks()
+        try check(map.liveMarks[id]?[node]?.count == 2 && map.wholeLiveRequests.isEmpty, "read, and marked again")
         // The systems map has no tiles.
         map.setLevel(projectID: id, .standard)
         await map.settle()
