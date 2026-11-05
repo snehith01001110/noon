@@ -448,7 +448,8 @@ same content dumps the same whatever the order of writes.
       at 2× (its transform scaled), built `-O`, at user-interactive QoS.
     - It fails when a case draws nothing (no frames, tile cells or lit
       pixels), or when a p95 (the best of three measurements) passes 24 ms,
-      three times the 8 ms budget: a real regression, not a busy machine.
+      three times the 8 ms budget: a real regression, not a machine busy
+      with up to about one process per core (twice that can pass it).
       Past 8 ms it warns. `--strict` fails at 8 ms, for an acceptance run
       on an idle Mac. Each run is a new renderer, so its setup is counted.
     - The review measured one busy process per core pushing the p95 to
