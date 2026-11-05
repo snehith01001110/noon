@@ -749,6 +749,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     a few seconds after it writes, even when the whole project is in view
     (LM9a). A deleted file shows a dashed outline. A file reverted to its
     original content goes dark again.
+  - Each agent's token stands on the tile of the file it last read or
+    edited (LM9b), and moves to the next file it touches. While that touch
+    is live (about 5 seconds), the tile glows in the agent's colour; the
+    glow then stops without flickering, also with Reduce Motion on. A file
+    the whole map doesn't show (an added one) leaves the token on its
+    system's frame.
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

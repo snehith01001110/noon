@@ -273,3 +273,38 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
     #expect(frame.folders(overlapping: 9..<12).isEmpty && frame.folders(overlapping: 4..<4).isEmpty)
     #expect(set.folderName(1) == "b" && set.folderName(0) == "a")
 }
+
+@Test func agentsFindTheTilesOfTheFilesTheyTouch() throws {
+    // LM9b: a touched path's tile, and the tiles touched live, by frame.
+    let p = try publication("atlas.structure")
+    let projection = ArchitectureProjection(p)
+    let owner = try #require(projection.scene(whole()).frames.first { $0.role == .entity }?.entityID)
+    let folders = ["a", "a/b"]
+    let rows: [(Int, String)] = [(0, "x"), (0, "y"), (1, "p"), (1, "q")]
+    let page = try WholeMapFiles(.object(["status": .string("complete"), "generation": .number(1), "revision": .number(1),
+        "files_total": .number(4), "first": .number(0), "owners": .array([.string(owner)]),
+        "folders": .array(folders.map(JSONValue.string)), "languages": .array([]),
+        "runs": .array([.array([.number(0), .number(0), .number(4)])]),
+        "files": .array(rows.map { .array([.number(Double($0.0)), .string($0.1), .number(-1), .number(1), .number(-1)]) }),
+        "next_cursor": .null]))
+    let set = try #require(WholeMapFileSet(page))
+    let scene = projection.scene(whole(), fileCounts: [owner: 4])
+    let tiles = WholeMapTiles(scene: scene, geometry: try WholeSceneLayout.layout(scene.input), files: set)
+    let locator = WholeMapPathLocator(set)
+    let node = try #require(scene.frameByOwner[owner])
+    let frame = try #require(tiles.frames[node])
+    let place = try #require(tiles.place(ofPath: "a/b/q", in: set, locator: locator))
+    #expect(place.frame == node && place.tile == 3 && place.file == 3 && place.rect == frame.grid.rect(3))
+    #expect(tiles.place(ofPath: "a/b/nope", in: set, locator: locator) == nil)
+    #expect(tiles.place(ofPath: "elsewhere/x", in: set, locator: locator) == nil)
+    // Live touches only, a tile once per session, sessions in order.
+    let now: Int64 = 1_000_000
+    let touch = { (path: String, at: Int64) in ArchitectureTouch(path: Array(path.utf8), seq: at, at: at, kind: .edit) }
+    let live = tiles.liveTiles([
+        "t2": [touch("a/x", now - 100), touch("a/x", now - 50), touch("a/b/p", now - ArchitectureTouch.liveWindow - 1)],
+        "t1": [touch("a/y", now), touch("a/b/nope", now)],
+        "t3": [touch("a/b/q", now - ArchitectureTouch.liveWindow - 10)],
+    ], now: now, in: set, locator: locator)
+    #expect(live == [node: [.init(tile: 1, session: "t1"), .init(tile: 0, session: "t2")]])
+    #expect(tiles.liveTiles([:], now: now, in: set, locator: locator).isEmpty)
+}

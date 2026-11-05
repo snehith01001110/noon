@@ -185,6 +185,48 @@ public struct WholeMapTiles: Equatable, Sendable {
         let placement = placements[low]
         return (placement.frame, placement.offset + index - placement.first)
     }
+
+    /// LM9b: where a file of the set is drawn.
+    public struct Place: Equatable, Sendable {
+        public let frame: String
+        public let tile: Int
+        /// The file's index in the set.
+        public let file: Int
+        /// The tile, in scene points.
+        public let rect: SceneRect
+    }
+
+    /// LM9b: where the file at `path` is drawn, if a frame holds it.
+    public func place(ofPath path: String, in set: WholeMapFileSet, locator: WholeMapPathLocator) -> Place? {
+        guard let file = locator.index(of: path, in: set), let found = tile(ofFile: file),
+              let frame = frames[found.frame], found.tile < frame.grid.count else { return nil }
+        return Place(frame: found.frame, tile: found.tile, file: file, rect: frame.grid.rect(found.tile))
+    }
+
+    /// LM9b: a tile an agent is working on now.
+    public struct LiveTile: Equatable, Sendable {
+        public let tile: Int
+        public let session: String
+    }
+
+    /// LM9b: the tiles of the files each session touched live (within
+    /// `ArchitectureTouch.liveWindow` of `now`), by frame: a tile once per
+    /// session, sessions in order. Touches of files no frame holds, or whose
+    /// path isn't UTF-8, are left out.
+    public func liveTiles(_ touches: [String: [ArchitectureTouch]], now: Int64, in set: WholeMapFileSet,
+                          locator: WholeMapPathLocator) -> [String: [LiveTile]] {
+        var live: [String: [LiveTile]] = [:]
+        for session in touches.keys.sorted() {
+            var seen: Set<Int> = []
+            for touch in touches[session] ?? [] where ArchitectureTouch.isLive(at: touch.at, now: now) {
+                guard let path = String(bytes: touch.path, encoding: .utf8),
+                      let place = place(ofPath: path, in: set, locator: locator),
+                      seen.insert(place.file).inserted else { continue }
+                live[place.frame, default: []].append(LiveTile(tile: place.tile, session: session))
+            }
+        }
+        return live
+    }
 }
 
 /// LM9a: a set's files by path, through their folder: each folder's files by

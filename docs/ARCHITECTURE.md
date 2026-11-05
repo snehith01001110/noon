@@ -464,6 +464,13 @@ same content dumps the same whatever the order of writes.
     - A changed path finds its file through its folder
       (`WholeMapPathLocator`, built with the tiles). Added files have no
       tile yet.
+  - LM9b:
+    - An agent's token stands on the tile of the file it last touched
+      (`WholeMapTiles.place(ofPath:)`), when that tile's frame is drawn;
+      otherwise on its system's frame, as before.
+    - That tile glows in the agent's colour while the touch is live
+      (`liveTiles`, the 5-second window). It is redrawn when the window
+      ends, so there is no animation.
 
 The **indexer child** (`atlas-runtime index --data-dir D`, LM2) writes it:
 one per runtime, started on the first base the runtime wants, at background

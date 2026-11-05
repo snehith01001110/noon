@@ -97,6 +97,20 @@ struct WorkspaceCanvasView: View {
     private var blocks: [ArchitectureMapBlock] { map.blocks(order: order, collapsed: collapsed) }
     /// Each shown session's changed and observed files, its touches (history
     /// included; the overlay decides what is live) and requested context.
+    /// LM9b: the tiles of each agent's newest touch while it is live, by frame:
+    /// where its token stands on the whole map. The live check (`liveUntil`)
+    /// redraws when the first of them ends.
+    private func liveTiles(_ projectID: String) -> [String: [WholeMapTiles.LiveTile]] {
+        guard let tiles = map.tiles[projectID], let set = map.tileFiles[projectID], let locator = map.tileLocators[projectID] else { return [:] }
+        let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+        var newest: [String: [ArchitectureTouch]] = [:]
+        for session in overlaySessions(projectID) {
+            if let touch = session.touches.reduce(nil as ArchitectureTouch?, { newest, touch in newest.map { touch.isNewer(than: $0) ? touch : $0 } ?? touch }) {
+                newest[session.sessionID] = [touch]
+            }
+        }
+        return tiles.liveTiles(newest, now: now, in: set, locator: locator)
+    }
     private func overlaySessions(_ projectID: String) -> [ArchitectureOverlaySession] {
         let observations = Dictionary(grouping: store.inspections.activity.observations, by: \.sessionID)
         return mapSessions.filter { $0.projectID == projectID }.map { session in
@@ -198,6 +212,19 @@ struct WorkspaceCanvasView: View {
                 }
                 return key
             }
+            // LM9b: on the whole map, on the tile of that file.
+            let tiles = map.tiles[block.projectID], tileSet = map.tileFiles[block.projectID], locator = map.tileLocators[block.projectID]
+            func tileHost(_ presence: ArchitecturePresence?) -> String? {
+                guard let presence, let tiles, let tileSet, let locator, let path = String(bytes: presence.touch.path, encoding: .utf8),
+                      let place = tiles.place(ofPath: path, in: tileSet, locator: locator),
+                      laidOut?.frames[place.frame] != nil else { return nil }
+                let key = "\(block.projectID)|tile|\(place.file)"
+                if hosts[key] == nil {
+                    hosts[key] = .init(rect: block.world(place.rect), kind: .system)
+                    titles[key] = tileSet.files[place.file].name
+                }
+                return key
+            }
             func host(_ node: String?) -> String? {
                 guard let node, let laidOut, let frame = laidOut.frames[node] else { return nil }
                 let key = "\(block.projectID)|\(node)"
@@ -215,7 +242,7 @@ struct WorkspaceCanvasView: View {
                 scenes[session.id] = scene
                 let slot = store.agent(session.id)?.slot ?? Int.max
                 let presence = overlay?.presence[session.id] ?? unplaced[session.id]
-                if let presence, let key = fileHost(presence) ?? host(presence.node) {
+                if let presence, let key = fileHost(presence) ?? tileHost(presence) ?? host(presence.node) {
                     presences[session.id] = presence
                     tokens.append(.init(sessionID: session.id, slot: slot, host: key))
                 } else if presence == nil, let key = host(overlay?.anchors[session.id]) {
@@ -764,6 +791,8 @@ struct WorkspaceCanvasView: View {
                              with: .color(AtlasTheme.muted.opacity(0.7)))
             }
         }
+        // LM9b: the tiles agents work on now (each one's newest touch, while live).
+        let glowing = liveTiles(block.projectID)
         // LM7b: the whole map's frames that hold files, over their groups.
         for frame in laidOut.scene.frames where frame.role != .group {
             guard let rect = laidOut.frames[frame.nodeID] else { continue }
@@ -783,7 +812,7 @@ struct WorkspaceCanvasView: View {
             if let tiles = map.tiles[block.projectID]?.frames[frame.nodeID] {
                 drawTiles(tiles, block: block, viewport: viewport, view: view, selected: selectedTile?.frame == frame.nodeID ? selectedTile?.tile : nil,
                           files: map.tileFiles[block.projectID], marks: map.liveMarks[block.projectID]?[frame.nodeID],
-                          labels: &labels, context: &context)
+                          live: glowing[frame.nodeID], labels: &labels, context: &context)
             }
         }
         // LM8d: file-to-file edges among the frames in view, over the tiles.
@@ -845,7 +874,8 @@ struct WorkspaceCanvasView: View {
     /// show the frame itself, and the cost follows the rows and columns on screen,
     /// never the number of files. The selected file is outlined.
     private func drawTiles(_ frame: WholeMapTiles.Frame, block: ArchitectureMapBlock, viewport: WorkspaceViewport, view: CGRect,
-                           selected: Int?, files: WholeMapFileSet?, marks: [LiveMark]?, labels: inout [TileLabel],
+                           selected: Int?, files: WholeMapFileSet?, marks: [LiveMark]?, live: [WholeMapTiles.LiveTile]?,
+                           labels: inout [TileLabel],
                            context: inout GraphicsContext) {
         let grid = frame.grid
         guard grid.columns > 0, grid.count > 0 else { return }
@@ -919,6 +949,20 @@ struct WorkspaceCanvasView: View {
                 context.fill(pair.filled, with: .color(color.opacity(0.9)))
                 context.stroke(pair.outlined, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
             }
+        }
+        // LM9b: the tile an agent is working on now glows in its colour, a soft
+        // ring around a bright one, at least 8 pt wide (no animation: it lasts
+        // while the touch is live, so Reduce Motion needs nothing more).
+        for item in live ?? [] where item.tile < grid.count {
+            let cell = block.world(grid.rect(item.tile))
+            let at = viewport.viewPoint(from: cell.origin)
+            let width = cell.size.width * viewport.scale
+            let side = max(8, width)
+            let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
+            guard rect.insetBy(dx: -6, dy: -6).intersects(view) else { continue }
+            let color = store.agent(item.session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent
+            context.stroke(Path(roundedRect: rect.insetBy(dx: -3, dy: -3), cornerRadius: 3), with: .color(color.opacity(0.35)), lineWidth: 5)
+            context.stroke(Path(roundedRect: rect, cornerRadius: 2), with: .color(color), lineWidth: 2)
         }
         if let selected, selected < grid.count {
             let cell = block.world(grid.rect(selected))
