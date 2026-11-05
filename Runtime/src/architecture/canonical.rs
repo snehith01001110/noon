@@ -386,6 +386,8 @@ pub fn publication_bytes(p: &Publication) -> Vec<u8> {
 /// EN2: which of a version 2 tree's fields a form covers.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Form {
+    /// Everything as the tree has it (a record, a header).
+    Raw,
     /// Everything, the envelope as the typed publication has it.
     Whole,
     /// What `publication_id` covers: all but the envelope.
@@ -411,20 +413,28 @@ const NOT_SEMANTIC: [&str; 5] = [
     "evidence",
 ];
 
+/// EN2: any part of a version 2 tree's canonical bytes, as it is (a record
+/// the store serves, one whose size is checked).
+pub fn tree_value_bytes(value: &serde_json::Value) -> Vec<u8> {
+    let mut out = Vec::new();
+    write_tree(value, Form::Raw, None, &mut Vec::new(), &mut out);
+    out
+}
+
 /// A tree's canonical bytes in `form`: keys sorted by bytes, spelled as
 /// `Canon` writes them (the lexical stage leaves only objects, arrays,
 /// strings, integers and booleans).
 fn tree_bytes(tree: &serde_json::Value, form: Form, p: &Publication) -> Vec<u8> {
     let mut out = Vec::new();
     let mut path = Vec::new();
-    write_tree(tree, form, p, &mut path, &mut out);
+    write_tree(tree, form, Some(p), &mut path, &mut out);
     out
 }
 
 fn write_tree<'a>(
     value: &'a serde_json::Value,
     form: Form,
-    p: &Publication,
+    p: Option<&Publication>,
     path: &mut Vec<&'a str>,
     out: &mut Vec<u8>,
 ) {
@@ -438,7 +448,7 @@ fn write_tree<'a>(
             for key in keys {
                 let top = path.is_empty();
                 let skip = match form {
-                    Form::Whole => false,
+                    Form::Raw | Form::Whole => false,
                     Form::Identity => top && ENVELOPE.contains(&key.as_str()),
                     Form::Semantic => {
                         (top && (ENVELOPE.contains(&key.as_str())
@@ -457,18 +467,20 @@ fn write_tree<'a>(
                 }
                 write_text(key, out);
                 out.push(b':');
-                match (top, form, key.as_str()) {
-                    (true, Form::Semantic, "schema") => {
+                match (top, form, key.as_str(), p) {
+                    (true, Form::Semantic, "schema", _) => {
                         write_text("atlas.architecture-semantic", out)
                     }
-                    (true, Form::Whole, "project_id") => write_text(&p.project_id, out),
-                    (true, Form::Whole, "generation") => {
+                    (true, Form::Whole, "project_id", Some(p)) => write_text(&p.project_id, out),
+                    (true, Form::Whole, "generation", Some(p)) => {
                         out.extend_from_slice(p.generation.to_string().as_bytes())
                     }
-                    (true, Form::Whole, "input_fingerprint") => {
+                    (true, Form::Whole, "input_fingerprint", Some(p)) => {
                         write_text(&p.input_fingerprint, out)
                     }
-                    (true, Form::Whole, "publication_id") => write_text(&p.publication_id, out),
+                    (true, Form::Whole, "publication_id", Some(p)) => {
+                        write_text(&p.publication_id, out)
+                    }
                     _ => {
                         path.push(key);
                         write_tree(&map[key.as_str()], form, p, path, out);

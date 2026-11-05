@@ -549,6 +549,15 @@ def version_2_vectors():
             lambda p: find(p, "entities", kind="workflow").update(kind="Work Flow"))
     variant("v2-unknown-tier", "invalid_value", lambda p: p.update(tier="deep"))
     variant("schema-version-3", "unsupported_schema", lambda p: p.update(schema_version=3))
+    # EN2 review: every key a lowercase identifier (Unicode-equivalent keys,
+    # which Swift merges, can't occur), and each record within 256 KiB with
+    # its unknown fields.
+    variant("v2-key-spelling", "unknown_field",
+            lambda p: find(p, "entities", kind="workflow").update({"Future": 1}))
+    variant("v2-key-unicode", "unknown_field",
+            lambda p: find(p, "entities", kind="workflow").update({"caf\u00e9": 1, "cafe\u0301": 2}))
+    variant("v2-record-too-large", "too_large",
+            lambda p: find(p, "entities", kind="workflow").update(future_text="x" * (256 * 1024)))
     return out
 
 

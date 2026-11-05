@@ -190,20 +190,24 @@ pub fn unknown_value(text: &str) -> Option<&'static str> {
     })
 }
 
-fn keep_unknown(text: &str) -> Option<&'static str> {
-    use std::collections::BTreeSet;
-    use std::sync::Mutex;
-    static VALUES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+/// EN2: a lowercase identifier (`[a-z][a-z0-9_]{0,63}`): how a newer
+/// schema's values and every version 2 key are spelled.
+pub fn unknown_spelling(text: &str) -> Option<&str> {
     let bytes = text.as_bytes();
-    let spelled = !bytes.is_empty()
+    (!bytes.is_empty()
         && bytes.len() <= 64
         && bytes[0].is_ascii_lowercase()
         && bytes
             .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_');
-    if !spelled {
-        return None;
-    }
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_'))
+    .then_some(text)
+}
+
+fn keep_unknown(text: &str) -> Option<&'static str> {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    static VALUES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    unknown_spelling(text)?;
     let mut values = VALUES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(&known) = values.get(text) {
         return Some(known);

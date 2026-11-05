@@ -106,6 +106,24 @@ private func withArchitectureFixture(_ body: (RuntimeClient) async throws -> Voi
     #expect(throws: ArchitectureError.self) { try ArchitecturePublication.assemble(header: header, records: dropped) }
 }
 
+/// EN2 review: a version 2 publication reassembled from its header and pages
+/// keeps what this version doesn't know, and its hashes hold.
+@Test func assemblyReadsAVersion2PublicationWithItsUnknownFields() throws {
+    let data = try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Runtime/fixtures/architecture/vectors/valid-v2-extended.json"))
+    let full = try JSONDecoder().decode(JSONValue.self, from: data)
+    guard case .object(var fields) = full else { Issue.record("fixture is not an object"); return }
+    var records: [String: [JSONValue]] = [:]
+    for name in ArchitecturePublication.collections {
+        if case .array(let items) = fields.removeValue(forKey: name) { records[name] = items }
+    }
+    let header = try ArchitectureHeader(.object(fields))
+    let publication = try ArchitecturePublication.assemble(header: header, records: records)
+    #expect(publication.publicationID == header.publicationID)
+    #expect(publication.entities.contains { $0.kind.rawValue == "workflow" && !$0.kind.isKnown })
+    #expect(publication.canonicalJSON() == data)
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] != nil, "Set ATLAS_RUNTIME for the live architecture bridge"))
 func liveRuntimePublishesAndTheClientReassemblesAVerifiedPublication() async throws {
     guard let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] else { return }

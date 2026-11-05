@@ -1050,7 +1050,17 @@ repository entity and inventory coverage.
   `kind`, relation `family`, condition `kind`, context `kind`, coverage
   `status`, technology `basis.kind`) that this reader doesn't know: they must
   be lowercase identifiers (`[a-z][a-z0-9_]{0,63}`), at most 256 distinct a
-  document, else `invalid_value`. `tier` stays closed.
+  document, else `invalid_value`. `tier` stays closed. Every object key in a
+  version 2 document is a lowercase identifier too, as every key of version 1
+  is (else `unknown_field`, before the typed walk), so no two keys are
+  Unicode-equivalent; then each record, unknown fields included, is at most
+  256 KiB (`too_large`).
+  - **Served whole.** The runtime serves a version 2 publication's header
+    and records from its tree (`project.architecture.read`'s header,
+    `project.architecture.records`), so the app's reassembly holds every
+    field, and the app keeps the reassembled tree for its hashes. A stored
+    version 2 publication (a newer runtime's, after a downgrade) is restored
+    and shown.
   - **Kept and hashed.** A reader keeps the document's tree. `publication_id`
     is the SHA-256 of its canonical bytes without the envelope
     (`project_id`, `generation`, `input_fingerprint`, `publication_id`).

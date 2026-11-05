@@ -64,25 +64,41 @@ impl fmt::Display for MethodError {
 
 impl std::error::Error for MethodError {}
 
-/// The publication without its record arrays.
+/// The publication without its record arrays. EN2 review: a version 2
+/// publication's is its tree's (fields this runtime doesn't know kept), with
+/// the envelope as `p` has it.
 pub fn header(p: &Publication) -> Value {
+    if let Some(tree) = &p.extended {
+        let mut header = tree.as_ref().clone();
+        if let Value::Object(map) = &mut header {
+            for collection in COLLECTIONS {
+                map.remove(collection);
+            }
+            map.insert("project_id".into(), json!(p.project_id));
+            map.insert("generation".into(), json!(p.generation));
+            map.insert("input_fingerprint".into(), json!(p.input_fingerprint));
+            map.insert("publication_id".into(), json!(p.publication_id));
+        }
+        return header;
+    }
     let Canon::Object(fields) = canonical::publication(p) else {
         unreachable!("a publication is an object")
     };
-    let collections = [
-        "entities",
-        "relations",
-        "evidence",
-        "contexts",
-        "coverage",
-        "occurrences",
-    ];
     let kept: Vec<_> = fields
         .into_iter()
-        .filter(|(key, _)| !collections.contains(key))
+        .filter(|(key, _)| !COLLECTIONS.contains(key))
         .collect();
     serde_json::from_slice(&Canon::Object(kept).bytes()).expect("canonical bytes are JSON")
 }
+
+const COLLECTIONS: [&str; 6] = [
+    "entities",
+    "relations",
+    "evidence",
+    "contexts",
+    "coverage",
+    "occurrences",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Collection {
@@ -130,6 +146,16 @@ impl Collection {
     }
 
     fn record(self, p: &Publication, index: usize) -> Vec<u8> {
+        // EN2 review: a version 2 publication's record is its tree's element
+        // (the walk keeps array order, so indexes are the typed ones).
+        if let Some(element) = p
+            .extended
+            .as_ref()
+            .and_then(|tree| tree.get(self.as_str()))
+            .and_then(|items| items.get(index))
+        {
+            return canonical::tree_value_bytes(element);
+        }
         match self {
             Self::Entities => canonical::entity(&p.entities[index], true),
             Self::Relations => canonical::relation(&p.relations[index], true),
@@ -668,5 +694,32 @@ mod tests {
             proof_page(&p, None, None, None, 5),
             Err(MethodError::InvalidValue(_))
         ));
+    }
+
+    /// EN2 review: a version 2 publication is served as its tree: its header
+    /// and record pages, put back together, are the document.
+    #[test]
+    fn a_version_2_publication_is_served_as_its_tree() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures/architecture/vectors/valid-v2-extended.json");
+        let bytes = std::fs::read(path).unwrap();
+        let p = crate::architecture::validate::decode_publication(&bytes).unwrap();
+        let mut document = header(&p);
+        assert!(document.get("future_collection").is_some(), "{document}");
+        for collection in COLLECTIONS {
+            let collection = Collection::parse(collection).unwrap();
+            let mut all = Vec::new();
+            let mut cursor: Option<String> = None;
+            loop {
+                let page = records(&p, collection, cursor.as_deref()).unwrap();
+                all.extend(page["records"].as_array().unwrap().iter().cloned());
+                match page.get("next_cursor").and_then(Value::as_str) {
+                    Some(next) => cursor = Some(next.to_owned()),
+                    None => break,
+                }
+            }
+            document[collection.as_str()] = Value::Array(all);
+        }
+        assert_eq!(canonical::tree_value_bytes(&document), bytes);
     }
 }

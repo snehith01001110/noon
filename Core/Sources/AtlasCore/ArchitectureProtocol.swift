@@ -419,11 +419,17 @@ enum ArchitectureDecoder {
     @TaskLocal static var openness = Openness(open: false)
     static let maxUnknownValues = 256
 
-    /// A value a newer schema added: a lowercase identifier, at most 64 bytes.
-    static func unknownValue(_ text: String) -> Bool {
+    /// A lowercase identifier, at most 64 bytes: how a newer schema's values
+    /// and every version 2 key are spelled.
+    static func unknownSpelling(_ text: String) -> Bool {
         let bytes = Array(text.utf8)
         guard let first = bytes.first, bytes.count <= 64, (0x61...0x7A).contains(first) else { return false }
-        guard bytes.allSatisfy({ (0x61...0x7A).contains($0) || (0x30...0x39).contains($0) || $0 == UInt8(ascii: "_") }) else { return false }
+        return bytes.allSatisfy { (0x61...0x7A).contains($0) || (0x30...0x39).contains($0) || $0 == UInt8(ascii: "_") }
+    }
+
+    /// A value a newer schema added, counted against the document's limit.
+    static func unknownValue(_ text: String) -> Bool {
+        guard unknownSpelling(text) else { return false }
         let state = openness
         state.unknown.insert(text)
         return state.unknown.count <= maxUnknownValues
@@ -512,7 +518,40 @@ enum ArchitectureDecoder {
     static func publication(_ document: ArchitectureJSON) throws -> ArchitecturePublication {
         var version = ArchitecturePublication.schemaVersion
         if case .object(let map) = document, case .integer(let v)? = map[Array("schema_version".utf8)] { version = v }
+        if version >= 2 { try extendedChecks(document) }
         return try $openness.withValue(Openness(open: version >= 2)) { try walk(document) }
+    }
+
+    /// EN2 review: what a version 2 tree must be before the walk (Rust's
+    /// `extended_checks`, in its order): every object key a lowercase
+    /// identifier (so keys Swift would merge as Unicode-equivalent can't
+    /// occur), then each record, unknown fields included, at most 256 KiB.
+    static func extendedChecks(_ document: ArchitectureJSON) throws {
+        func identifier(_ key: [UInt8]) -> Bool {
+            guard let first = key.first, key.count <= 64, (0x61...0x7A).contains(first) else { return false }
+            return key.allSatisfy { (0x61...0x7A).contains($0) || (0x30...0x39).contains($0) || $0 == UInt8(ascii: "_") }
+        }
+        func keys(_ value: ArchitectureJSON) throws {
+            switch value {
+            case .object(let map):
+                for (key, child) in map {
+                    if !identifier(key) {
+                        throw ArchitectureError(.unknownField, "publication has field \(ArchitectureText.clip(String(decoding: key, as: UTF8.self))) that isn't a lowercase identifier")
+                    }
+                    try keys(child)
+                }
+            case .array(let items): for item in items { try keys(item) }
+            default: break
+            }
+        }
+        try keys(document)
+        guard case .object(let map) = document else { return }
+        for name in ArchitecturePublication.collections {
+            guard case .array(let items)? = map[Array(name.utf8)] else { continue }
+            for (index, item) in items.enumerated() where ArchitectureCanonical.raw(item).bytes.count > ArchitectureLimits.recordBytes {
+                throw ArchitectureError(.tooLarge, "\(name)[\(index)] is larger than 256 KiB")
+            }
+        }
     }
 
     private static func walk(_ document: ArchitectureJSON) throws -> ArchitecturePublication {

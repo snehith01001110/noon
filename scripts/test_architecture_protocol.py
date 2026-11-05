@@ -226,6 +226,25 @@ class ArchitectureProtocolTests(unittest.TestCase):
         (directory / '50.full.json').write_bytes(hashlib.sha256(body).hexdigest().encode() + b'\n' + body)
         return publication
 
+    def test_a_version_2_publication_is_restored_and_served_whole(self):
+        """EN2 review: a stored version 2 publication (a newer runtime's) is
+        restored and served as its tree: its header and record pages hold
+        every field and value this version doesn't know."""
+        planted = json.loads((reference.OUT / 'valid-v2-extended.json').read_bytes())
+        planted['project_id'] = self.project
+        planted['generation'] = 51
+        body = reference.canon(planted)
+        directory = self.directory / 'architecture-v1' / self.project / 'publications'
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / '51.full.json').write_bytes(hashlib.sha256(body).hexdigest().encode() + b'\n' + body)
+        self.restart()
+        state = self.wait_read(lambda s: 'full' in s, message='restored version 2 publication')
+        header = state['full']
+        self.assertEqual((header['publication_id'], header['schema_version']), (planted['publication_id'], 2))
+        self.assertEqual(header['future_collection'], planted['future_collection'])
+        # Reassembled from its pages, it hashes to its header and is the document.
+        self.assertEqual(reference.canon(self.assemble(header)), body)
+
     def test_children_and_evidence_on_a_full_publication(self):
         installed = self.install_full_publication()
         self.restart()

@@ -167,6 +167,17 @@ enum ArchitectureCanonical {
         return ArchitectureBytes.sha256Label(ArchitectureCanon.object(identityFields(p)).bytes)
     }
 
+    /// EN2: any part of a version 2 tree as it is (a record whose size is checked).
+    static func raw(_ value: ArchitectureJSON) -> ArchitectureCanon {
+        switch value {
+        case .object(let map): return .object(map.map { (String(decoding: $0.key, as: UTF8.self), raw($0.value)) })
+        case .array(let items): return .array(items.map(raw))
+        case .string(let text): return .text(text)
+        case .integer(let value): return .integer(value)
+        case .bool(let value): return .bool(value)
+        }
+    }
+
     /// EN2: which of a version 2 tree's fields a form covers (Rust's `Form`).
     enum TreeForm { case whole, identity, semantic }
     private static let envelope: Set<String> = ["project_id", "generation", "input_fingerprint", "publication_id"]

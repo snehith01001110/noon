@@ -119,6 +119,18 @@
    "expect": "unsupported_schema"
   },
   {
+   "file": "v2-key-spelling.json",
+   "expect": "unknown_field"
+  },
+  {
+   "file": "v2-key-unicode.json",
+   "expect": "unknown_field"
+  },
+  {
+   "file": "v2-record-too-large.json",
+   "expect": "too_large"
+  },
+  {
    "file": "schema-name.json",
    "expect": "unsupported_schema"
   },

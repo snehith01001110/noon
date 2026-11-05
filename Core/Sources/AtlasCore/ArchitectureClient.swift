@@ -226,7 +226,9 @@ extension ArchitecturePublication {
         }
         let document = try ArchitectureJSON(.object(fields))
         try ArchitectureDecoder.envelope(document)
-        let publication = try ArchitectureDecoder.publication(document)
+        var publication = try ArchitectureDecoder.publication(document)
+        // EN2 review: a version 2 publication's hashes come from its tree.
+        if publication.schemaVersion >= 2 { publication.extended = document }
         try ArchitectureValidator.validate(publication)
         guard publication.publicationID == header.publicationID else {
             throw ArchitectureError(.hashMismatch, "reassembled publication does not match its header")

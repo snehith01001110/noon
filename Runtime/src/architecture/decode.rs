@@ -180,11 +180,71 @@ pub fn publication(document: &Value) -> Result<Publication> {
         .get("schema_version")
         .and_then(Value::as_u64)
         .unwrap_or(SCHEMA_VERSION);
+    if version >= 2 {
+        extended_checks(document)?;
+    }
+    // Reset however the walk ends (a panic included).
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            OPEN.with(|open| open.set(false));
+        }
+    }
+    let _reset = Reset;
     OPEN.with(|open| open.set(version >= 2));
     super::model::begin_document();
-    let walked = walk(document);
-    OPEN.with(|open| open.set(false));
-    walked
+    walk(document)
+}
+
+/// EN2 review: what a version 2 tree must be, before the typed walk (both
+/// decoders, in this order). Every object key is a lowercase identifier
+/// (`[a-z][a-z0-9_]{0,63}`, as every key this version knows is), so readers
+/// that compare keys as text (Unicode-equivalent ones merge in Swift) read
+/// the same document; then each record, unknown fields included, is at most
+/// 256 KiB.
+fn extended_checks(document: &Value) -> Result<()> {
+    fn keys(value: &Value, at: &str) -> Result<()> {
+        match value {
+            Value::Object(map) => {
+                for (key, child) in map {
+                    if super::model::unknown_spelling(key).is_none() {
+                        return fail(
+                            Code::UnknownField,
+                            format!(
+                                "{at} has field {} that isn't a lowercase identifier",
+                                clip(key)
+                            ),
+                        );
+                    }
+                    keys(child, at)?;
+                }
+                Ok(())
+            }
+            Value::Array(items) => items.iter().try_for_each(|item| keys(item, at)),
+            _ => Ok(()),
+        }
+    }
+    keys(document, "publication")?;
+    for collection in [
+        "entities",
+        "relations",
+        "evidence",
+        "contexts",
+        "coverage",
+        "occurrences",
+    ] {
+        if let Some(Value::Array(items)) = document.get(collection) {
+            for (index, item) in items.iter().enumerate() {
+                if super::canonical::tree_value_bytes(item).len() > MAX_RECORD_BYTES {
+                    return fail(
+                        Code::TooLarge,
+                        format!("{collection}[{index}] is larger than 256 KiB"),
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn walk(document: &Value) -> Result<Publication> {
