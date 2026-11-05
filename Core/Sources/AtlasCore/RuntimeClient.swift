@@ -70,6 +70,8 @@ public final class RuntimeClient: @unchecked Sendable {
         "files.find", "project.architecture.files", "files.highlight",
         // LM8a review: the whole map's reads run on the same two workers.
         "project.map.files", "project.map.edges", "project.map.live",
+        // LM5d review: and each task's overlay edges.
+        "project.map.live_edges",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
     // In-memory architecture reads (SM05): the same local-only timeout and duplicate

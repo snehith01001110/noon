@@ -4,7 +4,8 @@ import Testing
 
 private let inspectionMethods = ["project.map", "project.graph", "project.graph.files", "project.graph.evidence",
                                  "session.changes", "session.diff", "session.integration.preflight",
-                                 "files.list", "files.read", "files.find", "project.architecture.files"]
+                                 "files.list", "files.read", "files.find", "project.architecture.files",
+                                 "project.map.files", "project.map.edges", "project.map.live", "project.map.live_edges"]
 
 private func withInspectionFixture(_ body: (RuntimeClient) async throws -> Void) async throws {
     let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
@@ -17,7 +18,8 @@ private func withInspectionFixture(_ body: (RuntimeClient) async throws -> Void)
     held, count, released = [], 0, False
     methods = {'project.map', 'project.graph', 'project.graph.files', 'project.graph.evidence',
                'session.changes', 'session.diff', 'session.integration.preflight',
-               'files.list', 'files.read', 'files.find', 'project.architecture.files'}
+               'files.list', 'files.read', 'files.find', 'project.architecture.files',
+               'project.map.files', 'project.map.edges', 'project.map.live', 'project.map.live_edges'}
     def send(request):
         print(json.dumps({'version': 1, 'id': request['id'], 'result': {'pid': os.getpid(), 'inspection_count': count}}), flush=True)
     for line in sys.stdin:

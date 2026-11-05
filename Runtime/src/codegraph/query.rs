@@ -367,12 +367,12 @@ pub fn live(project_dir: &Path, known: &std::collections::BTreeSet<String>) -> R
         let mut files = store.overlay_files(&session.row.session, limit + 1)?;
         let mut truncated = files.len() > limit;
         files.truncate(limit);
-        // Each entry's JSON: its path (escaped, twice its length at worst for
-        // what paths hold) and status.
+        // Each entry's JSON: its path, escaped as JSON escapes it (LM5d review:
+        // a control character takes six bytes), and status.
         bytes += 512;
         let mut kept = 0;
         for (path, _) in &files {
-            let size = 24 + String::from_utf8_lossy(path).len() * 2;
+            let size = 24 + crate::files::json_len(&String::from_utf8_lossy(path));
             if bytes + size > MAX_LIVE_BYTES {
                 truncated = true;
                 break;
@@ -449,17 +449,21 @@ pub(super) fn live_edges_within(
             index
         }
     };
+    // Import edges only, so (source, target) is unique: a total order to page by.
+    let offset = i64::try_from(start).map_err(|_| {
+        anyhow::Error::new(MethodError::InvalidCursor).context("a code graph cursor out of range")
+    })?;
     let mut statement = store.conn.prepare(
         "SELECT source, target, count, confidence FROM overlay_edges
-         WHERE session = ?1 AND target IS NOT NULL
+         WHERE session = ?1 AND target IS NOT NULL AND kind = 'imports'
          ORDER BY source, target LIMIT -1 OFFSET ?2",
     )?;
-    let mut rows = statement.query(rusqlite::params![session, start as i64])?;
+    let mut rows = statement.query(rusqlite::params![session, offset])?;
     let mut paths: Vec<String> = Vec::new();
     let mut index: HashMap<Vec<u8>, usize> = HashMap::new();
     let mut edges: Vec<Value> = Vec::new();
-    // The page's JSON: its frame, then each new path (escaped, twice its
-    // length at worst for what paths hold) and each edge.
+    // The page's JSON: its frame, then each new path as JSON escapes it (LM5d
+    // review) and each edge.
     let mut bytes = 1024usize;
     let mut next = None;
     while let Some(row) = rows.next()? {
@@ -468,9 +472,10 @@ pub(super) fn live_edges_within(
         let new: usize = [&source, &target]
             .iter()
             .filter(|p| !index.contains_key(p.as_slice()))
-            .map(|p| 8 + String::from_utf8_lossy(p).len() * 2)
+            .map(|p| 1 + crate::files::json_len(&String::from_utf8_lossy(p)))
             .sum();
-        if edges.len() == MAX_LIVE_EDGES || bytes + new + 48 > page_bytes {
+        // A page holds at least one edge, so a cursor always moves on.
+        if !edges.is_empty() && (edges.len() == MAX_LIVE_EDGES || bytes + new + 48 > page_bytes) {
             next = Some(format!("{revision}:{}", start + edges.len()));
             break;
         }
@@ -642,6 +647,42 @@ mod live_tests {
             error.downcast_ref::<MethodError>(),
             Some(MethodError::InvalidCursor)
         ));
+        // LM5d review: paths of control characters, six bytes each in JSON,
+        // still keep a page within its budget.
+        let mut batch = store.overlay_batch("t").unwrap();
+        for n in 0..100 {
+            let row = OverlayRow {
+                path: format!("src/{}{n:03}.ts", "\u{1}".repeat(200)).into_bytes(),
+                base_digest: None,
+                digest: Some("sha256:x".into()),
+                status: OverlayStatus::Added,
+                size: Some(1),
+                language: None,
+                observed_at: 1,
+                extracted_at: Some(1),
+                stale: false,
+            };
+            batch
+                .put(
+                    &row,
+                    &[edge(Target::Path(
+                        format!("src/{}t.ts", "\u{2}".repeat(200)).into_bytes(),
+                    ))],
+                )
+                .unwrap();
+        }
+        batch.commit().unwrap();
+        let mut cursor: Option<String> = None;
+        loop {
+            let page =
+                live_edges_within(&project, "t", &known, cursor.as_deref(), 16 * 1024).unwrap();
+            let size = serde_json::to_vec(&page).unwrap().len();
+            assert!(size <= 16 * 1024, "{size} bytes");
+            match page["next_cursor"].as_str() {
+                Some(next) => cursor = Some(next.to_owned()),
+                None => break,
+            }
+        }
         // A task the runtime doesn't have has none.
         let none: std::collections::BTreeSet<String> = Default::default();
         assert_eq!(
