@@ -4,10 +4,14 @@ name: Fast gate
 # not on every task branch: the repository is private, where macOS runner
 # minutes count ten times. The runtime tier runs by hand (runtime.yml); the
 # app tier needs Xcode 27, so it runs on a Mac before merging.
+# Pushes that change only documentation (the worktable, most often) don't
+# run it (November 5: GitHub stopped starting jobs at the spending limit).
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
   pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
   workflow_dispatch:
 permissions:
   contents: read
