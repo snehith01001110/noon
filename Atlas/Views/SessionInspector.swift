@@ -535,14 +535,24 @@ private struct SessionCoordinationPanel: View {
         Label(forecast.text, systemImage: forecast.conflicts == nil ? "arrow.triangle.merge" : "exclamationmark.triangle")
             .foregroundStyle(forecast.conflicts == nil ? AtlasTheme.muted : AtlasTheme.amber)
         if case .conflicts(let count, let paths, _) = forecast {
+            // FU2 (CO5's review): a path this task deleted (a modify/delete
+            // conflict) has no file to open here.
+            let deleted = Set((store.sessionReviews.snapshot(sessionID: session.id).changes?.files ?? [])
+                .filter { $0.status == "D" }.map(\.path))
             ForEach(paths.prefix(Self.pathLimit), id: \.self) { path in
-                Button { store.workspace.showFile(sessionID: session.id, path: Array(path.utf8)) } label: {
-                    Text(path).underline().lineLimit(1).truncationMode(.middle)
+                if deleted.contains(path) {
+                    Text("\(path) · deleted in this task").foregroundStyle(AtlasTheme.muted)
+                        .lineLimit(1).truncationMode(.middle).padding(.leading, 18)
+                        .help("This task deleted \(path); the other side changed it")
+                } else {
+                    Button { store.workspace.showFile(sessionID: session.id, path: Array(path.utf8)) } label: {
+                        Text(path).underline().lineLimit(1).truncationMode(.middle)
+                    }
+                    .buttonStyle(.plain).padding(.leading, 18)
+                    .help("Open \(path) in this task")
+                    // A path that isn't UTF-8 came lossily: its bytes aren't known.
+                    .disabled(!store.inspections.filesAvailable || path.contains("\u{FFFD}"))
                 }
-                .buttonStyle(.plain).padding(.leading, 18)
-                .help("Open \(path) in this task")
-                // A path that isn't UTF-8 came lossily: its bytes aren't known.
-                .disabled(!store.inspections.filesAvailable || path.contains("\u{FFFD}"))
             }
             if count > min(paths.count, Self.pathLimit) {
                 Text("and \(count - min(paths.count, Self.pathLimit)) more").foregroundStyle(AtlasTheme.muted).padding(.leading, 18)
