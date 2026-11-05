@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""LM5a: each task's overlay in the code graph, from its worktree's changes
+(LM4's deltas): `project.map.live` lists, per task, the files it changed
+against the base (`added`, `modified`, `deleted`), a moment after it writes.
+Three stand-in tasks write, add, delete and revert; an ignored file never
+counts; a commit keeps what differs from the base; a stopped task's overlay
+is kept and no longer live, also after a restart; the agent's index isn't
+touched. Real runtime, real PTY sessions, real files."""
+import base64
+import subprocess
+import time
+import unittest
+from pathlib import Path
+
+import test_runtime as runtime
+import test_git_activity as git_activity
+import test_workspace_watch as workspace_watch
+
+
+class CodegraphOverlayTests(unittest.TestCase):
+    setUp_runtime = runtime.RuntimeTests.setUp
+    tearDown = runtime.RuntimeTests.tearDown
+    git = runtime.RuntimeTests.git
+    state = runtime.RuntimeTests.state
+    wait_state = runtime.RuntimeTests.wait_state
+    output = runtime.RuntimeTests.output
+    launch = runtime.RuntimeTests.launch
+    wait_output = runtime.RuntimeTests.wait_output
+    events = git_activity.GitActivityTests.events
+    command = git_activity.GitActivityTests.command
+    wait_event = git_activity.GitActivityTests.wait_event
+    start_shell = workspace_watch.WorkspaceWatchTests.start_shell
+
+    def setUp(self):
+        self.setUp_runtime()
+        (self.repo/'.gitignore').write_text('build/\n')
+        (self.repo/'src').mkdir()
+        for name in ('app', 'b', 'c'):
+            (self.repo/f'src/{name}.js').write_text(f'export const {name} = 1;\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'fixture')
+        self.mapped()
+
+    def mapped(self):
+        target = self.client.call('project.architecture.refresh', {'id': self.project})['generation']
+        self.until(lambda: (j := self.client.call('project.architecture.read', {'id': self.project})['job'])['state'] == 'idle'
+                   and j['generation'] >= target, 'the map', 120)
+        self.until(lambda: (self.status() or {}).get('state') == 'complete', 'the base', 120)
+
+    def status(self):
+        return self.client.call('activity.read', {'limit': 1}).get('codegraph', {}).get(self.project)
+
+    def live(self):
+        return {s['session']: s for s in self.client.call('project.map.live', {'id': self.project})['sessions']}
+
+    def files(self, session):
+        return sorted(tuple(f) for f in self.live().get(session['id'], {}).get('files', []))
+
+    def until(self, predicate, message, timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return
+            time.sleep(.1)
+        self.fail(f'timed out waiting for {message}')
+
+    def index_of(self, workspace):
+        path = subprocess.run(['git', '-C', str(workspace), 'rev-parse', '--path-format=absolute', '--git-path', 'index'],
+                              check=True, capture_output=True, text=True).stdout.strip()
+        return Path(path).read_bytes()
+
+    def test_tasks_overlays_follow_their_worktrees(self):
+        self.assertIn('whole_map_live_v1', self.client.call('hello')['capabilities'])
+        a, b, c = self.start_shell(), self.start_shell(), self.start_shell()
+        wa, wb, wc = (Path(s['workspace']) for s in (a, b, c))
+        index = self.index_of(wa)
+        (wa/'src/app.js').write_text('export const app = 2;\n')
+        (wa/'src/new.js').write_text('export const n = 1;\n')
+        (wa/'build').mkdir()
+        (wa/'build/out.js').write_text('ignored\n')
+        (wb/'src/b.js').unlink()
+        (wc/'src/c.js').write_text('changed\n')
+        self.until(lambda: self.files(a) == [('src/app.js', 'modified'), ('src/new.js', 'added')], "A's overlay")
+        self.until(lambda: self.files(b) == [('src/b.js', 'deleted')], "B's overlay")
+        self.until(lambda: self.files(c) == [('src/c.js', 'modified')], "C's overlay")
+        overlays = (self.status() or {}).get('overlays', 0)
+        self.assertGreaterEqual(overlays, 3)
+        # C reverts: its row goes.
+        (wc/'src/c.js').write_text('export const c = 1;\n')
+        self.until(lambda: self.files(c) == [], "C's revert")
+        # The overlay only read A's worktree: its index is as it was.
+        self.assertEqual(self.index_of(wa), index, "the agent's index wasn't touched")
+        # A commits: what differs from the base stays.
+        self.command(a, 'git add -A && git commit -qm wip')
+        time.sleep(5)
+        self.assertEqual(self.files(a), [('src/app.js', 'modified'), ('src/new.js', 'added')])
+        self.assertTrue(self.live()[a['id']]['live'])
+        # B ends: its overlay is kept, no longer live.
+        self.client.call('session.input', {'id': b['id'], 'data': base64.b64encode(b'exit 0\n').decode()})
+        self.wait_state(b['id'], {'exited', 'stopped'})
+        self.until(lambda: self.live().get(b['id'], {}).get('live') is False, "B's overlay no longer live")
+        self.assertEqual(self.files(b), [('src/b.js', 'deleted')])
+        # Noon reopens: every overlay is kept and none is live.
+        self.client.close()
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        self.mapped()
+        self.until(lambda: all(not s['live'] for s in self.live().values()) and len(self.live()) >= 2, 'overlays after a restart', 20)
+        self.assertEqual(self.files(a), [('src/app.js', 'modified'), ('src/new.js', 'added')])
+        self.assertEqual(self.files(b), [('src/b.js', 'deleted')])
+
+
+if __name__ == '__main__':
+    unittest.main()

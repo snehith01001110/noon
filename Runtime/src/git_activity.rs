@@ -232,7 +232,7 @@ impl Binding {
     }
 }
 
-fn porcelain(raw: &[u8]) -> Result<BTreeMap<String, String>> {
+pub(crate) fn porcelain(raw: &[u8]) -> Result<BTreeMap<String, String>> {
     if !raw.is_empty() && !raw.ends_with(&[0]) {
         bail!("Truncated porcelain status");
     }

@@ -108,6 +108,8 @@ pub struct Indexer {
     finished: Vec<(String, bool)>,
     rebased: Vec<String>,
     deltas: BTreeMap<String, u64>,
+    /// LM5a: per project, the deltas that changed an overlay.
+    overlays: BTreeMap<String, u64>,
 }
 
 impl Indexer {
@@ -126,6 +128,7 @@ impl Indexer {
             finished: Vec::new(),
             rebased: Vec::new(),
             deltas: BTreeMap::new(),
+            overlays: BTreeMap::new(),
         }
     }
 
@@ -231,9 +234,20 @@ impl Indexer {
             }
             Some("delta_done") => {
                 let session = line["session"].as_str().unwrap_or_default();
+                if let Some(reason) = line["failed"].as_str() {
+                    // Answered: its task isn't listed again in a loop.
+                    let reason: String = reason.chars().take(MAX_REASON).collect();
+                    diag!(
+                        "codegraph: {project}: task {session}'s changes weren't indexed: {reason}"
+                    );
+                }
                 if self.in_flight.remove(session).is_some() {
                     self.finished.push((session.to_owned(), true));
                     *self.deltas.entry(project.to_owned()).or_default() += 1;
+                }
+                // LM5a: an overlay that changed moves its project's `overlays`.
+                if line["changed"].as_bool() == Some(true) {
+                    *self.overlays.entry(project.to_owned()).or_default() += 1;
                 }
             }
             Some("base_done") => {
@@ -288,7 +302,7 @@ impl Indexer {
             .collect();
         self.send(
             json!({"op": "delta", "project": delta.project, "session": delta.session,
-                         "worktree": delta.worktree, "paths": paths, "relist": delta.relist,
+                         "worktree": delta.worktree, "paths": paths, "relist": delta.relist, "live": delta.live,
                          "observed_at": delta.observed_at}),
         );
         self.in_flight
@@ -343,6 +357,10 @@ impl Indexer {
             // LM4: the tasks' deltas done in this runtime.
             if let Some(deltas) = self.deltas.get(project) {
                 status["deltas"] = json!(deltas);
+            }
+            // LM5a: moves when a task's overlay changes; `project.map.live` has it.
+            if let Some(overlays) = self.overlays.get(project) {
+                status["overlays"] = json!(overlays);
             }
             out.insert(project.clone(), status);
         }

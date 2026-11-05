@@ -291,6 +291,8 @@ pub struct Store {
     pub(super) conn: Connection,
 }
 
+/// LM5a: an overlay row as stored: status, digest, base digest.
+pub type Existing = (OverlayStatus, Option<String>, Option<String>);
 /// Stored files' stamps and owners by path.
 pub type Stamps = HashMap<Vec<u8>, (String, Option<String>)>;
 /// A stored file's path, status, digest and size (LM3b).
@@ -836,6 +838,78 @@ impl Store {
         })
     }
 
+    /// LM5a: the paths a session's overlay holds, in path order.
+    pub fn overlay_paths(&self, session: &str) -> Result<Vec<Vec<u8>>> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT path FROM overlays WHERE session = ?1 ORDER BY path")?;
+        let rows = statement.query_map([session], |r| r.get::<_, Vec<u8>>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// LM5a: the base's digests of those of `paths` it holds.
+    pub fn base_digests<'p>(
+        &self,
+        paths: impl Iterator<Item = &'p [u8]>,
+    ) -> Result<HashMap<Vec<u8>, String>> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT digest FROM files WHERE path = ?1")?;
+        let mut out = HashMap::new();
+        for path in paths {
+            if let Some(digest) = statement
+                .query_row([path], |r| r.get::<_, String>(0))
+                .optional()?
+            {
+                out.insert(path.to_vec(), digest);
+            }
+        }
+        Ok(out)
+    }
+
+    /// LM5a: every session's overlay row and file count, for `project.map.live`.
+    pub fn sessions(&self) -> Result<Vec<Session>> {
+        let mut statement = self.conn.prepare(
+            "SELECT session, worktree, head, merge_base, live, listed_at, tracking_limited,
+                    overlay_digest, revision FROM overlay_sessions ORDER BY session",
+        )?;
+        let rows = statement.query_map([], |r| {
+            Ok(Session {
+                row: SessionRow {
+                    session: r.get(0)?,
+                    worktree: r.get(1)?,
+                    head: r.get(2)?,
+                    merge_base: r.get(3)?,
+                    live: r.get(4)?,
+                    listed_at: r.get(5)?,
+                    tracking_limited: r.get(6)?,
+                },
+                overlay_digest: r.get(7)?,
+                revision: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// LM5a: a session's overlay rows (path, status), in path order, at most `limit`.
+    pub fn overlay_files(
+        &self,
+        session: &str,
+        limit: usize,
+    ) -> Result<Vec<(Vec<u8>, OverlayStatus)>> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT path, status FROM overlays WHERE session = ?1 ORDER BY path LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![session, limit as i64], |r| {
+            Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (path, status) = row?;
+            Ok((path, OverlayStatus::parse(&status)?))
+        })
+        .collect()
+    }
+
     /// The session's view: base files its overlay didn't delete or change, and
     /// the files it added or changed, in path order.
     pub fn view(&self, session: &str) -> Result<Vec<ViewFile>> {
@@ -1266,6 +1340,35 @@ impl OverlayBatch<'_> {
         tx.commit()?;
         self.changed = true;
         Ok(())
+    }
+
+    /// LM5a: the base's digest of `path`, if it holds it.
+    pub fn base_digest(&self, path: &[u8]) -> Result<Option<String>> {
+        Ok(self
+            .tx
+            .prepare_cached("SELECT digest FROM files WHERE path = ?1")?
+            .query_row([path], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// LM5a: the session's row of `path` (status, digest, base digest), if any.
+    pub fn existing(&self, path: &[u8]) -> Result<Option<Existing>> {
+        let row: Option<(String, Option<String>, Option<String>)> = self
+            .tx
+            .prepare_cached(
+                "SELECT status, digest, base_digest FROM overlays WHERE session = ?1 AND path = ?2",
+            )?
+            .query_row(params![self.session, path], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .optional()?;
+        row.map(|(status, digest, base)| Ok((OverlayStatus::parse(&status)?, digest, base)))
+            .transpose()
+    }
+
+    /// Whether anything was written or removed.
+    pub fn changed(&self) -> bool {
+        self.changed
     }
 
     /// Removes a file from the session's overlay (the worktree matches the

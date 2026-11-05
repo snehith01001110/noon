@@ -508,7 +508,7 @@ pub fn extract(
     store: &mut Store,
     parents: &mut Parents<'_>,
     rows: &[super::store::StoredFile],
-    between: &mut dyn FnMut() -> Step,
+    between: &mut dyn FnMut(&mut Store) -> Step,
 ) -> Result<Option<Extraction>> {
     let keys: HashMap<Language, String> = LANGUAGES.iter().map(|l| (*l, l.key())).collect();
     let mut caches: HashMap<Language, ParseCache> = HashMap::new();
@@ -540,7 +540,7 @@ pub fn extract(
     }
     let mut next = 0;
     while next < todo.len() {
-        if let Step::Stop = between() {
+        if let Step::Stop = between(store) {
             return Ok(None);
         }
         let mut parsed: Vec<(&[u8], Language, &str, Vec<u8>)> = Vec::new();
@@ -852,9 +852,11 @@ mod tests {
         let root = fs::File::open(&repo).unwrap();
         let mut parents = Parents::new(&root);
         let rows = store.file_rows().unwrap();
-        extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
-            .unwrap()
-            .unwrap()
+        extract(&mut store, &mut parents, &rows, &mut |_: &mut Store| {
+            Step::Continue
+        })
+        .unwrap()
+        .unwrap()
     }
 
     fn resolved(extraction: &Extraction, source: &str) -> Vec<(String, String, u32)> {
@@ -1121,9 +1123,11 @@ mod tests {
         let root = fs::File::open(&repo).unwrap();
         let mut parents = Parents::new(&root);
         let rows = store.file_rows().unwrap();
-        let extraction = extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
-            .unwrap()
-            .unwrap();
+        let extraction = extract(&mut store, &mut parents, &rows, &mut |_: &mut Store| {
+            Step::Continue
+        })
+        .unwrap()
+        .unwrap();
         let targets = |source: &str| -> Vec<Target> {
             extraction.edges[source.as_bytes()]
                 .iter()
@@ -1225,7 +1229,7 @@ mod tests {
         let root = fs::File::open(&repo).unwrap();
         let rows = store.file_rows().unwrap();
         let mut calls = 0;
-        let mut stop_second = || {
+        let mut stop_second = |_: &mut Store| {
             calls += 1;
             if calls >= 2 {
                 Step::Stop
@@ -1244,7 +1248,7 @@ mod tests {
         );
         // The next build parses only the rest.
         let mut seen = 0;
-        let mut count = || {
+        let mut count = |_: &mut Store| {
             seen += 1;
             Step::Continue
         };
@@ -1278,9 +1282,11 @@ mod tests {
         let root = fs::File::open(&repo).unwrap();
         let rows = store.file_rows().unwrap();
         let mut parents = Parents::new(&root);
-        let extraction = extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
-            .unwrap()
-            .unwrap();
+        let extraction = extract(&mut store, &mut parents, &rows, &mut |_: &mut Store| {
+            Step::Continue
+        })
+        .unwrap()
+        .unwrap();
         let a = &extraction.edges[b"legacy/pkg/a.py".as_slice()];
         assert_eq!(a.len(), 2, "{a:?}");
         assert!(a.iter().all(|e| matches!(e.target, Target::Unresolved(_))
@@ -1300,9 +1306,11 @@ mod tests {
         let root = fs::File::open(&repo).unwrap();
         let rows = store.file_rows().unwrap();
         let mut parents = Parents::new(&root);
-        let extraction = extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
-            .unwrap()
-            .unwrap();
+        let extraction = extract(&mut store, &mut parents, &rows, &mut |_: &mut Store| {
+            Step::Continue
+        })
+        .unwrap()
+        .unwrap();
         assert!(
             extraction
                 .notes
@@ -1350,9 +1358,11 @@ mod tests {
         let root = fs::File::open(&repo).unwrap();
         let rows = store.file_rows().unwrap();
         let mut parents = Parents::new(&root);
-        let extraction = extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
-            .unwrap()
-            .unwrap();
+        let extraction = extract(&mut store, &mut parents, &rows, &mut |_: &mut Store| {
+            Step::Continue
+        })
+        .unwrap()
+        .unwrap();
         assert!(
             extraction
                 .notes

@@ -128,7 +128,7 @@ pub fn project_dir(data: &Path, project: &str) -> Result<PathBuf> {
 
 /// One listed path as a base row; None when it vanished or can't be reached
 /// without following a link (a replaced parent).
-fn file_row(
+pub(super) fn file_row(
     parents: &mut inventory::Parents<'_>,
     path: &[u8],
     owner: Option<String>,
@@ -245,7 +245,7 @@ pub fn build(
     data: &Path,
     request: &Request,
     progress: &mut dyn FnMut(usize, usize),
-    between: &mut dyn FnMut() -> Step,
+    between: &mut dyn FnMut(&mut Store) -> Step,
 ) -> Result<Option<Done>> {
     let started = std::time::SystemTime::now();
     let dir = project_dir(data, &request.project)?;
@@ -325,7 +325,7 @@ pub fn build(
         progress(done, total);
     }
     for chunk in listed.paths[resume..].chunks(BATCH) {
-        if let Step::Stop = between() {
+        if let Step::Stop = between(&mut store) {
             return Ok(None);
         }
         let mut batch = store.base_batch()?;
@@ -359,7 +359,7 @@ pub fn build(
         .filter(|path| !listed.contains(path.as_slice()))
         .collect();
     for chunk in stale.chunks(BATCH) {
-        if let Step::Stop = between() {
+        if let Step::Stop = between(&mut store) {
             return Ok(None);
         }
         let mut batch = store.base_batch()?;
@@ -385,7 +385,7 @@ pub fn build(
     // Files that had edges and no longer have an analyzer.
     changed.extend(stored.into_keys().map(|path| (path, Vec::new())));
     for chunk in changed.chunks(BATCH) {
-        if let Step::Stop = between() {
+        if let Step::Stop = between(&mut store) {
             return Ok(None);
         }
         let mut batch = store.base_batch()?;

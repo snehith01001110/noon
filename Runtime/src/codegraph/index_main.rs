@@ -22,6 +22,7 @@
 //! case within two seconds.
 
 use super::base::{self, Request, Step};
+use super::overlay;
 use super::store::{self, Store};
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
@@ -41,13 +42,16 @@ enum Op {
     Pause,
     Resume,
     /// LM4: a task's worktree changed (its paths base64, or `relist`). Never
-    /// paused. LM5 indexes it; until then it is only acknowledged.
+    /// paused: LM5a indexes it into the task's overlay before base work, and
+    /// between a base's batches.
     Delta {
         project: String,
         session: String,
         worktree: PathBuf,
         paths: Vec<String>,
         relist: bool,
+        /// LM5a: the task runs (an ended one's overlay is kept, not live).
+        live: bool,
         observed_at: i64,
     },
     /// LM4: a task is gone; LM5 drops its overlay.
@@ -138,6 +142,7 @@ pub fn run() -> Result<()> {
     Child {
         data,
         rx,
+        work: VecDeque::new(),
         queue: VecDeque::new(),
         pending: BTreeMap::new(),
         paused: false,
@@ -157,9 +162,17 @@ enum Effect {
     Interrupts,
 }
 
+/// LM5a: a task's delta or drop, run before base work and between batches.
+enum Work {
+    Delta(String, overlay::Delta),
+    Drop(String, String),
+}
+
 struct Child {
     data: PathBuf,
     rx: mpsc::Receiver<Input>,
+    /// Deltas and drops in arrival order.
+    work: VecDeque<Work>,
     /// Projects with a base to build, oldest order first.
     queue: VecDeque<String>,
     pending: BTreeMap<String, Request>,
@@ -178,6 +191,8 @@ impl Child {
                     return;
                 }
             }
+            // Deltas first, paused or not.
+            self.run_work(None);
             if self.paused || self.queue.is_empty() {
                 let Ok(input) = self.rx.recv() else { return };
                 if let Effect::End = self.take(input, None) {
@@ -233,19 +248,33 @@ impl Child {
             Input::Op(Op::Delta {
                 project,
                 session,
-                worktree: _,
+                worktree,
                 paths,
                 relist,
+                live,
                 observed_at,
             }) => {
-                emit(
-                    json!({"event": "delta_done", "project": project, "session": session,
-                            "paths": paths.len(), "relist": relist, "observed_at": observed_at}),
-                );
+                let paths = paths
+                    .iter()
+                    .filter_map(|p| {
+                        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, p).ok()
+                    })
+                    .collect();
+                self.work.push_back(Work::Delta(
+                    project,
+                    overlay::Delta {
+                        session,
+                        worktree,
+                        paths,
+                        relist,
+                        live,
+                        observed_at,
+                    },
+                ));
                 Effect::None
             }
             Input::Op(Op::Drop { project, session }) => {
-                emit(json!({"event": "dropped", "project": project, "session": session}));
+                self.work.push_back(Work::Drop(project, session));
                 Effect::None
             }
             Input::Op(Op::Forget { project }) => {
@@ -259,6 +288,51 @@ impl Child {
                 self.forget(&project);
                 Effect::None
             }
+        }
+    }
+
+    /// Runs the deltas and drops queued, in order: with `current`'s store for
+    /// its project (a base being built holds it), another project's opened for
+    /// it. A failed delta still answers, with its reason, so its task isn't
+    /// listed again in a loop.
+    fn run_work(&mut self, mut current: Option<(&str, &mut Store)>) {
+        while let Some(work) = self.work.pop_front() {
+            let project = match &work {
+                Work::Delta(project, _) | Work::Drop(project, _) => project.clone(),
+            };
+            let run = |store: &mut Store| -> Result<Value> {
+                match &work {
+                    Work::Delta(_, delta) => {
+                        let applied = overlay::apply(store, delta, crate::protocol::now())?;
+                        Ok(
+                            json!({"event": "delta_done", "project": project, "session": delta.session,
+                                  "paths": delta.paths.len(), "relist": delta.relist,
+                                  "observed_at": delta.observed_at, "revision": applied.revision,
+                                  "changed": applied.changed, "files": applied.files,
+                                  "overlay_digest": applied.overlay_digest,
+                                  "tracking_limited": applied.tracking_limited}),
+                        )
+                    }
+                    Work::Drop(_, session) => {
+                        store.drop_session(session)?;
+                        Ok(json!({"event": "dropped", "project": project, "session": session}))
+                    }
+                }
+            };
+            let result = match current.as_mut().filter(|(p, _)| *p == project) {
+                Some((_, store)) => run(store),
+                None => base::project_dir(&self.data, &project)
+                    .and_then(|dir| Ok(Store::open(&dir)?.store))
+                    .and_then(|mut store| run(&mut store)),
+            };
+            emit(match (result, &work) {
+                (Ok(event), _) => event,
+                (Err(error), Work::Delta(_, delta)) => json!({
+                    "event": "delta_done", "project": project, "session": delta.session,
+                    "paths": delta.paths.len(), "relist": delta.relist, "failed": format!("{error:#}")}),
+                (Err(error), Work::Drop(_, session)) => json!({
+                    "event": "error", "project": project, "session": session, "message": format!("{error:#}")}),
+            });
         }
     }
 
@@ -298,7 +372,7 @@ impl Child {
             }
         };
         let result = {
-            let mut between = || -> Step {
+            let mut between = |store: &mut Store| -> Step {
                 if let Some(delay) = self.batch_delay {
                     std::thread::sleep(delay);
                 }
@@ -326,6 +400,8 @@ impl Child {
                         Effect::None => {}
                     }
                 }
+                // Deltas wait at most one batch (LM5a).
+                self.run_work(Some((&project, store)));
                 batches += 1;
                 if batches > 1 {
                     if let Some(bytes) = resident().filter(|bytes| *bytes > self.rss_limit) {

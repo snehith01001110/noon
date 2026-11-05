@@ -338,3 +338,44 @@ fn dedup(owners: &[String]) -> Vec<String> {
     out.dedup();
     out
 }
+
+/// LM5a: files one task's part of `live` lists at most, and all tasks together.
+pub const MAX_LIVE_FILES: usize = 10_000;
+pub const MAX_LIVE_TOTAL: usize = 50_000;
+
+/// LM5a: each of `known`'s overlays (tasks the runtime still has; any other
+/// row is a leftover): whether it runs, its revision, and the files it changed
+/// against the base, `[path, status]` in path order (`added`, `modified`,
+/// `deleted`), at most `MAX_LIVE_FILES` a task and `MAX_LIVE_TOTAL` in all.
+pub fn live(project_dir: &Path, known: &std::collections::BTreeSet<String>) -> Result<Value> {
+    let Some(store) = open(project_dir)? else {
+        return Ok(json!({"status": "none", "sessions": []}));
+    };
+    let snapshot = store.conn.unchecked_transaction()?;
+    let revision = store.revision()?;
+    let mut left = MAX_LIVE_TOTAL;
+    let mut sessions = Vec::new();
+    for session in store
+        .sessions()?
+        .into_iter()
+        .filter(|s| known.contains(&s.row.session))
+    {
+        let limit = MAX_LIVE_FILES.min(left);
+        let mut files = store.overlay_files(&session.row.session, limit + 1)?;
+        let truncated = files.len() > limit;
+        files.truncate(limit);
+        left -= files.len();
+        sessions.push(json!({
+            "session": session.row.session,
+            "live": session.row.live,
+            "revision": session.revision,
+            "overlay_digest": session.overlay_digest,
+            "tracking_limited": session.row.tracking_limited,
+            "listed_at": session.row.listed_at,
+            "files": files.into_iter().map(|(path, status)| json!([String::from_utf8_lossy(&path), status.as_str()])).collect::<Vec<_>>(),
+            "truncated": truncated,
+        }));
+    }
+    snapshot.finish()?;
+    Ok(json!({"status": "complete", "revision": revision, "sessions": sessions}))
+}

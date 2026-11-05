@@ -42,6 +42,8 @@ pub struct Delta {
     /// Repository-relative paths, sorted.
     pub paths: Vec<Vec<u8>>,
     pub relist: bool,
+    /// LM5a: the task runs (an ended task's overlay is kept, not live).
+    pub live: bool,
     /// When the oldest change it carries was observed (ms since the epoch).
     pub observed_at: i64,
 }
@@ -65,6 +67,8 @@ struct Live {
     blind: bool,
     /// When it was last listed whole.
     listed: Option<Instant>,
+    /// LM5a: whether it runs is to be told (it ended, or was found at startup).
+    announce: bool,
 }
 
 #[derive(Default, Debug)]
@@ -148,6 +152,7 @@ impl LiveSet {
                 running: true,
                 blind: false,
                 listed: None,
+                announce: false,
             });
         live.project = project.to_owned();
         live.worktree = worktree;
@@ -163,6 +168,7 @@ impl LiveSet {
     /// (after a restart): followed as ended, for the user's saves, its Git panel
     /// writes and base changes.
     pub fn retain(&mut self, session: &str, project: &str, worktree: PathBuf) {
+        let now = Instant::now();
         self.sessions
             .entry(session.to_owned())
             .or_insert_with(|| Live {
@@ -170,14 +176,16 @@ impl LiveSet {
                 worktree,
                 dirty: BTreeSet::new(),
                 relist: false,
-                first: None,
-                last: None,
+                // LM5a: its overlay, if it has one, is told it doesn't run.
+                first: Some(now),
+                last: Some(now),
                 first_at: 0,
                 not_before: None,
                 in_flight: false,
                 running: false,
                 blind: false,
                 listed: None,
+                announce: true,
             });
     }
 
@@ -199,6 +207,11 @@ impl LiveSet {
     pub fn stop(&mut self, session: &str) {
         if let Some(live) = self.sessions.get_mut(session) {
             live.running = false;
+            // LM5a: its overlay is told it no longer runs.
+            live.announce = true;
+            let now = Instant::now();
+            live.first.get_or_insert(now);
+            live.last = Some(now);
         }
     }
 
@@ -304,7 +317,7 @@ impl LiveSet {
             .iter_mut()
             .filter(|(_, l)| {
                 !l.in_flight
-                    && (l.relist || !l.dirty.is_empty())
+                    && (l.relist || !l.dirty.is_empty() || l.announce)
                     && l.not_before.is_none_or(|t| now >= t)
                     && match (l.first, l.last) {
                         (Some(first), Some(last)) => now >= last + QUIET || now >= first + LATENCY,
@@ -326,11 +339,13 @@ impl LiveSet {
                     worktree: live.worktree.clone(),
                     paths,
                     relist: live.relist,
+                    live: live.running,
                     observed_at: live.first_at,
                 };
                 if live.relist {
                     live.listed = Some(now);
                 }
+                live.announce = false;
                 live.relist = false;
                 live.in_flight = true;
                 live.not_before = None;
@@ -549,6 +564,10 @@ mod tests {
         live.due(t + SETTLE);
         live.done("s", true, t + SETTLE, 2);
         live.stop("s");
+        // LM5a: its overlay is told, once, that it no longer runs.
+        let told = live.due(t + Duration::from_secs(4));
+        assert!(told.len() == 1 && !told[0].live && told[0].paths.is_empty() && !told[0].relist);
+        live.done("s", true, t + Duration::from_secs(4), 1);
         let t = t + Duration::from_secs(5);
         live.observe(
             "s",
@@ -634,6 +653,10 @@ mod tests {
         let t = Instant::now();
         let mut live = LiveSet::default();
         live.retain("old", "p", PathBuf::from("/w/old"));
+        // LM5a: told it doesn't run, once.
+        let told = live.due(t + QUIET + QUIET);
+        assert!(told.len() == 1 && !told[0].live && told[0].paths.is_empty());
+        live.done("old", true, t + QUIET + QUIET, 1);
         assert!(
             live.due(t + Duration::from_secs(60)).is_empty(),
             "nothing until something changes"
@@ -753,6 +776,12 @@ mod tests {
             1,
         );
         live.stop("s");
-        assert!(live.due(t + Duration::from_secs(200)).is_empty());
+        let told = live.due(t + Duration::from_secs(200));
+        assert!(
+            told.len() == 1 && !told[0].relist && !told[0].live,
+            "told it ended, not listed"
+        );
+        live.done("s", true, t + Duration::from_secs(200), 1);
+        assert!(live.due(t + Duration::from_secs(300)).is_empty());
     }
 }

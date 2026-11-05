@@ -508,8 +508,28 @@ environment.
   - A task deleted, or whose workspace a cleanup removed, is dropped. The
     drop waits until the child confirms it (`dropped`), and is sent to
     each new child.
-  - The child acknowledges deltas (`delta_done`) and drops, never paused.
-    LM5 indexes them into the overlay.
+  - The child runs deltas and drops, never paused: before base work, and
+    between a base's batches with the build's own store (a delta waits at
+    most one batch, and the build isn't interrupted).
+- **Overlays (LM5a, `codegraph/overlay.rs`).** Each path a delta names is
+  read from the task's worktree as the base reads a file (no link
+  followed, the same digests) and compared with the base:
+  - an equal digest, or a file gone that the base never had, is no row (a
+    revert removes its row);
+  - otherwise the file is `modified`, `added` (unless the repository's own
+    ignore rules ignore it) or `deleted`.
+  - A `relist` also asks Git for the worktree's status and for what the
+    branch committed since its merge base with the base's commit, up to
+    10,000 paths (`tracking_limited` past them). The session's rows are
+    checked again.
+  - Unchanged rows aren't written, so a session's revision moves only when
+    its overlay does.
+  - An ended task, and every task found at startup, tells its overlay it no
+    longer runs. The overlay is kept.
+  - Only reads, with optional locks off: the agent's index and worktree are
+    untouched.
+  - `project.map.live` serves the overlays of the tasks the runtime still
+    has. Edges come with LM5b.
 - The runtime's `codegraph::indexer::Indexer`, beside `Jobs`:
   - it wants a base for each project's newest full map (`Jobs::bases`, once
     the project was refreshed in this runtime);
