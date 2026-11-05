@@ -280,8 +280,19 @@ impl Indexer {
                 }
                 self.adopt_coordination(project, &line["coordination"]);
             }
+            Some("retained") => {
+                // RB1: orphaned overlays gone; readers of `project.map.live` read again.
+                let dropped = line["dropped"].as_array().map_or(0, Vec::len);
+                if dropped > 0 {
+                    *self.overlays.entry(project.to_owned()).or_default() += dropped as u64;
+                    diag!("codegraph: {project}: {dropped} overlays of tasks Noon no longer has were dropped");
+                }
+                self.adopt_coordination(project, &line["coordination"]);
+            }
             Some("base_done") => {
                 self.rebased.push(project.to_owned());
+                // RB1: the counts against the new base.
+                self.adopt_coordination(project, &line["coordination"]);
                 if let Some(t) = self.projects.get_mut(project).filter(current) {
                     t.state = State::Complete;
                     t.files_total = line["files"].as_u64().unwrap_or(0);
@@ -345,6 +356,13 @@ impl Indexer {
         self.in_flight.remove(session);
         self.drops.insert(session.to_owned(), project.to_owned());
         self.send(json!({"op": "drop", "project": project, "session": session}));
+    }
+
+    /// RB1: the tasks the runtime has in `project`; the child drops every
+    /// other overlay. Sent after each new base (a running child only: the next
+    /// base sends it again).
+    pub fn retain(&mut self, project: &str, sessions: Vec<String>) {
+        self.send(json!({"op": "retain", "project": project, "sessions": sessions}));
     }
 
     /// Deltas that ended since the last call: (session, delivered).
@@ -588,6 +606,26 @@ mod tests {
         assert_eq!(indexer.coordination.get("p"), Some(&(0, 0)));
         indexer.forget("p");
         assert!(indexer.coordination.is_empty());
+        // RB1: a base's counts and a retain's drops count too.
+        indexer.follow(vec![Request {
+            project: "p".into(),
+            generation: 2,
+            publication_id: "sha256:p".into(),
+            root: temp.path().into(),
+            common: temp.path().into(),
+        }]);
+        let before = indexer.overlays.get("p").copied().unwrap_or(0);
+        indexer.event(line(
+            json!({"event": "retained", "project": "p", "dropped": ["x", "y"],
+                                   "coordination": {"pairs": 0, "warnings": 0}}),
+        ));
+        assert_eq!(indexer.overlays.get("p").copied().unwrap_or(0), before + 2);
+        indexer.event(line(
+            json!({"event": "base_done", "project": "p", "generation": 2,
+                                   "coordination": {"pairs": 3, "warnings": 2}}),
+        ));
+        assert_eq!(indexer.coordination.get("p"), Some(&(3, 2)));
+        indexer.forget("p");
         // A late event after `forget` doesn't bring them back.
         indexer.event(line(
             json!({"event": "delta_done", "project": "p", "session": "s",

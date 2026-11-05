@@ -515,6 +515,13 @@ environment.
     resolved against the current files.
 - Past 512 MiB of resident memory the child says `recycle` after a batch and
   exits.
+  - RB1: memory is also checked after deltas ran, outside a build: their
+    answers have gone out, and the next child goes on from there.
+- RB1: after each new base, the runtime sends the child the project's tasks
+  it has (`retain`). The child drops every other overlay (orphans of drops
+  lost at a shutdown) and says so (`retained`).
+- RB1: `base_done` carries the coordination counts against the new base, so
+  a project followed after its tasks changed has them too.
 - **Live deltas (LM4, `coordination/triggers.rs`).** The server's `LiveSet`
   keeps, per running task, the worktree paths changed since the indexer last
   heard. It is fed from what the runtime already observes: the watcher's

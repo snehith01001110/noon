@@ -7,11 +7,13 @@ counts; a commit keeps what differs from the base; a stopped task's overlay
 is kept and no longer live, also after a restart; the agent's index isn't
 touched. Real runtime, real PTY sessions, real files."""
 import base64
+import sqlite3
 import subprocess
 import time
 import unittest
 from pathlib import Path
 
+import test_architecture_worker as worker
 import test_runtime as runtime
 import test_git_activity as git_activity
 import test_workspace_watch as workspace_watch
@@ -165,6 +167,54 @@ class CodegraphOverlayTests(unittest.TestCase):
         self.assertIn(('/src/app.js', '/src/later.js'), self.oedges(a))
         self.assertNotIn(('/src/app.js', '?./later.js'), self.oedges(a))
 
+
+    def database(self):
+        return self.directory/'architecture-v1'/self.project/'codegraph.sqlite3'
+
+    def test_overlays_of_tasks_the_runtime_no_longer_has_go_after_a_base(self):
+        """RB1: an overlay left by a drop lost at a shutdown (here written
+        with the runtime stopped) goes once the next base is built; the
+        project's coordination counts come with that base."""
+        counts = self.client.call('activity.read', {'limit': 1}).get('coordination', {})
+        self.assertEqual(counts.get(self.project, {}).get('pairs'), 0, 'counted with the first base')
+        a = self.start_shell()
+        (Path(a['workspace'])/'src/app.js').write_text('export const app = 2;\n')
+        self.until(lambda: self.files(a) == [('src/app.js', 'modified')], "A's overlay")
+        self.client.close()
+        orphan = '00000000-0000-4000-8000-000000000001'
+        with sqlite3.connect(self.database()) as db:
+            db.execute("INSERT INTO overlay_sessions(session, worktree, head, merge_base, live, listed_at, "
+                       "tracking_limited, overlay_digest, revision) VALUES (?, ?, NULL, NULL, 1, NULL, 0, 'x', 1)",
+                       (orphan, b'/gone'))
+            db.execute("INSERT INTO overlays(session, path, base_digest, digest, status, size, language, "
+                       "observed_at, extracted_at, stale) VALUES (?, ?, 'sha256:b', 'sha256:o', 'modified', 1, "
+                       "NULL, 1, 1, 0)", (orphan, b'src/app.js'))
+        db.close()
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        (self.repo/'src/later.js').write_text('export default 1;\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'later')
+        self.mapped()
+        def sessions():
+            with sqlite3.connect(self.database()) as db:
+                return {r[0] for r in db.execute('SELECT session FROM overlay_sessions')}
+        self.until(lambda: orphan not in sessions(), 'the orphan gone', 30)
+        self.assertIn(a['id'], sessions(), "a task the runtime has keeps its overlay")
+
+    def test_a_child_past_its_memory_limit_after_deltas_recycles_and_the_overlays_land(self):
+        """RB1: memory is checked after deltas too; the child recycles once
+        their answers are out, and the next one goes on."""
+        self.client.close()
+        self.client = worker.client_with(self.directory, {'ATLAS_CODEGRAPH_RSS_LIMIT_MB': '1'})
+        self.client.call('hello')
+        self.mapped()
+        a = self.start_shell()
+        (Path(a['workspace'])/'src/app.js').write_text('export const app = 3;\n')
+        self.until(lambda: self.files(a) == [('src/app.js', 'modified')], "A's overlay through recycles", 30)
+        (Path(a['workspace'])/'src/b.js').write_text('export const b = 3;\n')
+        self.until(lambda: self.files(a) == [('src/app.js', 'modified'), ('src/b.js', 'modified')],
+                   "A's next change after a recycle", 30)
 
 if __name__ == '__main__':
     unittest.main()

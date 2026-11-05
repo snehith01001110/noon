@@ -59,6 +59,12 @@ enum Op {
         project: String,
         session: String,
     },
+    /// RB1: the tasks the runtime has in a project; every other overlay is
+    /// dropped (orphans of drops lost at a shutdown).
+    Retain {
+        project: String,
+        sessions: Vec<String>,
+    },
 }
 
 enum Input {
@@ -172,6 +178,8 @@ fn failure(work: &Work, project: &str, error: &anyhow::Error) -> Value {
             "paths": delta.paths.len(), "relist": delta.relist, "failed": format!("{error:#}")}),
         Work::Drop(_, session) => json!({
             "event": "error", "project": project, "session": session, "message": format!("{error:#}")}),
+        Work::Retain(..) => json!({
+            "event": "error", "project": project, "message": format!("{error:#}")}),
     }
 }
 
@@ -186,6 +194,8 @@ fn counts_json(store: &Store) -> Value {
 /// LM5a: a task's delta or drop, run before base work and between batches.
 enum Work {
     Delta(String, overlay::Delta),
+    /// RB1: the project's tasks the runtime has; other overlays go.
+    Retain(String, Vec<String>),
     Drop(String, String),
 }
 
@@ -216,8 +226,15 @@ impl Child {
                     return;
                 }
             }
-            // Deltas first, paused or not.
-            self.run_work(None);
+            // Deltas first, paused or not. RB1: once some ran, their peak counts
+            // too (a 250,000-file view, the parse caches), not only a build's
+            // batches. Their answers have gone out, so the next child goes on
+            // from there.
+            let ran = self.run_work(None);
+            if let Some(bytes) = resident().filter(|bytes| ran > 0 && *bytes > self.rss_limit) {
+                emit(json!({"event": "recycle", "resident_bytes": bytes}));
+                return;
+            }
             if self.paused || self.queue.is_empty() {
                 let Ok(input) = self.rx.recv() else { return };
                 if let Effect::End = self.take(input, None) {
@@ -302,6 +319,10 @@ impl Child {
                 self.work.push_back(Work::Drop(project, session));
                 Effect::None
             }
+            Input::Op(Op::Retain { project, sessions }) => {
+                self.work.push_back(Work::Retain(project, sessions));
+                Effect::None
+            }
             Input::Op(Op::Forget { project }) => {
                 self.pending.remove(&project);
                 self.queue.retain(|p| *p != project);
@@ -320,10 +341,15 @@ impl Child {
     /// its project (a base being built holds it), another project's opened for
     /// it. A failed delta still answers, with its reason, so its task isn't
     /// listed again in a loop.
-    fn run_work(&mut self, mut current: Option<(&str, &mut Store)>) {
+    /// How many it ran.
+    fn run_work(&mut self, mut current: Option<(&str, &mut Store)>) -> usize {
+        let mut ran = 0;
         while let Some(work) = self.work.pop_front() {
+            ran += 1;
             let project = match &work {
-                Work::Delta(project, _) | Work::Drop(project, _) => project.clone(),
+                Work::Delta(project, _) | Work::Drop(project, _) | Work::Retain(project, _) => {
+                    project.clone()
+                }
             };
             let run = |store: &mut Store| -> Result<Value> {
                 match &work {
@@ -360,6 +386,23 @@ impl Child {
                                   "coordination": counts_json(store)}),
                         )
                     }
+                    Work::Retain(_, keep) => {
+                        // RB1: overlays of tasks the runtime no longer has
+                        // (a drop lost at a shutdown) go.
+                        let gone: Vec<String> = store
+                            .sessions()?
+                            .into_iter()
+                            .map(|s| s.row.session)
+                            .filter(|s| !keep.contains(s))
+                            .collect();
+                        for session in &gone {
+                            store.drop_session(session)?;
+                        }
+                        Ok(
+                            json!({"event": "retained", "project": project, "dropped": gone,
+                                  "coordination": counts_json(store)}),
+                        )
+                    }
                 }
             };
             let result = match current.as_mut().filter(|(p, _)| *p == project) {
@@ -381,6 +424,9 @@ impl Child {
                                 "event": "delta_done", "project": project, "session": delta.session,
                                 "paths": delta.paths.len(), "relist": delta.relist,
                                 "changed": false, "no_base": true}),
+                            Work::Retain(..) => {
+                                json!({"event": "retained", "project": project, "dropped": []})
+                            }
                         });
                         continue;
                     }
@@ -405,6 +451,21 @@ impl Child {
                 Err(error) => failure(&work, &project, &error),
             });
         }
+        ran
+    }
+
+    /// A project's store, opened and kept for its deltas; None when it has no
+    /// code graph or can't be opened.
+    fn store(&mut self, project: &str) -> Option<&Store> {
+        if !self.stores.contains_key(project) {
+            let dir = base::project_dir(&self.data, project).ok()?;
+            if !super::store::database_path(&dir).exists() {
+                return None;
+            }
+            let store = Store::open(&dir).ok()?.store;
+            self.stores.insert(project.to_owned(), store);
+        }
+        self.stores.get(project)
     }
 
     fn forget(&mut self, project: &str) {
@@ -494,12 +555,19 @@ impl Child {
             base::build(&data, &request, &mut progress, &mut between)
         };
         match result {
-            Ok(Some(done)) => emit(json!({
-                "event": "base_done", "project": project, "generation": generation,
-                "files": done.files, "edges": done.edges, "read": done.read,
-                "status": done.status.as_str(),
-                "rebuilt": done.rebuilt,
-            })),
+            Ok(Some(done)) => {
+                // RB1: what the tasks share against the new base, so a project
+                // followed after its tasks changed gets its counts (its store
+                // is kept for the deltas that follow).
+                let coordination = self.store(&project).map_or(Value::Null, counts_json);
+                emit(json!({
+                    "event": "base_done", "project": project, "generation": generation,
+                    "files": done.files, "edges": done.edges, "read": done.read,
+                    "status": done.status.as_str(),
+                    "rebuilt": done.rebuilt,
+                    "coordination": coordination,
+                }))
+            }
             Ok(None) => {}
             Err(error) => {
                 // A damaged database is deleted; the runtime's next order builds

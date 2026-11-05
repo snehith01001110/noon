@@ -2781,6 +2781,19 @@ impl Server {
         }
         for project in self.codegraph.take_rebased() {
             self.live.base_changed(&project, now, at);
+            // RB1: overlays of tasks this runtime no longer has go (a drop
+            // lost at a shutdown leaves one).
+            match self.db.sessions() {
+                Ok(sessions) => {
+                    let known = sessions
+                        .into_iter()
+                        .filter(|s| s.project_id == project)
+                        .map(|s| s.id)
+                        .collect();
+                    self.codegraph.retain(&project, known);
+                }
+                Err(error) => diag!("codegraph: {project}: the tasks couldn't be read: {error:#}"),
+            }
         }
         for delta in self.live.due(now) {
             self.codegraph.delta(&delta);
