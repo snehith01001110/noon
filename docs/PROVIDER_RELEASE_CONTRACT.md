@@ -18,10 +18,12 @@ acceptance.
   searches, approvals and finished turns, plus every workspace write.
 - **Tier B, workspace** (any command in the terminal: Codex without hooks,
   Gemini CLI, OpenCode, custom commands): edits and Git state; the task looks
-  busy (Working, a glowing token) while a write is under five seconds old and
-  its project is on the map. No reads, approvals or finished turns. A Codex
-  task whose hooks weren't trusted stays "Waiting for Codex status" and
-  counts as this tier: it moves on edits and looks busy while it writes.
+  busy (Working, a glowing token) while it writes in its workspace and its
+  terminal prints, both within five seconds (AG-R3, the runtime's rule,
+  wherever the project is shown); the user's own save while the agent prints
+  nothing doesn't count. No reads, approvals or finished turns. A Codex task
+  whose hooks weren't trusted stays "Waiting for Codex status" and counts as
+  this tier: it moves on edits and looks busy while it writes and prints.
 - **Tier C, manual:** observation unavailable (the watcher couldn't start); process
   status only.
 

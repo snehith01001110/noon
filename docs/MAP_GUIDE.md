@@ -88,8 +88,9 @@ values (for `.env` files it reads the names only).
     formatter) moves the agent's token within about a second, unless the
     repository ignores the file. A task Noon has no hooks for (Gemini CLI,
     OpenCode, a custom command, Codex without hooks) shows Working, with the
-    token glowing, while its files change and its project is on the map, and
-    a terminal mark otherwise; Noon sees its edits but not its reads.
+    token glowing, while its files change and its terminal prints (your own
+    save into an idle task's folder doesn't count), and a terminal mark
+    otherwise; Noon sees its edits but not its reads.
   - **Tasks** in the navigator lists each agent with what it last did and how
     many files it changed; Locate shows it on the map. Shared-file details
     appear in Changes. Click a token or a row to open the task.

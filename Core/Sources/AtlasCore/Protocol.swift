@@ -470,7 +470,7 @@ public struct RuntimeSnapshot: Decodable, Sendable {
         // Entry by entry: one bad touch costs only its agent's place, never the snapshot.
         lastTouches = try container.decodeIfPresent([String: Lenient<SessionLastTouch>].self, forKey: .lastTouches)?
             .compactMapValues(\.value)
-        busy = try container.decodeIfPresent([String].self, forKey: .busy)
+        busy = try container.decodeIfPresent([Lenient<String>].self, forKey: .busy)?.compactMap(\.value)
     }
     enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated, busy; case lastTouches = "last_touches" }
 }

@@ -168,6 +168,10 @@ struct AgentTokenView: View {
     /// at its selected system or beside the project before any activity.
     let touch: ArchitectureTouch?
     let live: Bool
+    /// Working, or a terminal task writing files right now: the store's rule
+    /// (`AtlasStore.isBusy`, AG-R3), the same as the Tasks row's. `live` only
+    /// emphasizes the file's name.
+    let busy: Bool
     /// Where it stands: the system's title, or nil beside the project.
     let place: String?
     let scale: Double
@@ -212,8 +216,6 @@ struct AgentTokenView: View {
             .accessibilityAction(.default, open)
     }
 
-    /// Working, or a terminal task writing files right now (AM5).
-    private var busy: Bool { session.isBusy(liveTouch: live) }
 
     @ViewBuilder private var label: some View {
         let glyph = agentStateGlyph(session, busy: busy)

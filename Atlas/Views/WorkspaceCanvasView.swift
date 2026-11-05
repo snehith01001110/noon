@@ -559,7 +559,8 @@ struct WorkspaceCanvasView: View {
                     let rect = token.placed.rect, origin = layout.viewPoint(from: rect.origin)
                     AgentTokenView(session: token.session, identity: store.agent(token.session.id), width: rect.size.width,
                                    touch: token.presence?.touch,
-                                   live: token.presence?.live ?? false, place: token.place, scale: layout.scale,
+                                   live: token.presence?.live ?? false, busy: store.isBusy(token.session),
+                                   place: token.place, scale: layout.scale,
                                    selected: token.session.id == store.selectedLiveSessionID,
                                    open: { openTask(token.session) },
                                    showChanges: { showChanges(token.session) },

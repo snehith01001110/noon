@@ -26,11 +26,17 @@ pub struct Busy(HashMap<String, Seen>);
 impl Busy {
     /// The workspace watcher reported a write (`workspace_watch/edit`).
     pub fn wrote(&mut self, session: &str, at: Instant) {
-        self.0.entry(session.to_owned()).or_default().wrote = Some(at);
+        self.seen(session).wrote = Some(at);
     }
-    /// The task's terminal printed.
+    /// The task's terminal printed (every output chunk: no allocation once seen).
     pub fn printed(&mut self, session: &str, at: Instant) {
-        self.0.entry(session.to_owned()).or_default().printed = Some(at);
+        self.seen(session).printed = Some(at);
+    }
+    fn seen(&mut self, session: &str) -> &mut Seen {
+        if !self.0.contains_key(session) {
+            self.0.insert(session.to_owned(), Seen::default());
+        }
+        self.0.get_mut(session).expect("inserted")
     }
     pub fn forget(&mut self, session: &str) {
         self.0.remove(session);

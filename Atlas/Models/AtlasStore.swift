@@ -52,6 +52,9 @@ struct TaskDraft: Identifiable, Codable, Equatable {
     /// Each agent's newest touched file on the map (raw path), for a file card's
     /// inspector (FC1).
     var lastFiles: [String: [UInt8]] = [:]
+    /// AG-R3: the terminal tasks the runtime sees busy (a write while printing); nil
+    /// from older runtimes, whose tasks look busy from `live` instead.
+    var terminalBusy: Set<String>?
 }
 
 @MainActor
@@ -140,9 +143,6 @@ final class AtlasStore: ObservableObject {
     /// a command wrote, moves the agent on the map.
     @Published private(set) var agentChangeTouches: [String: ArchitectureTouch] = [:]
     let agentLastTouches = AgentLastTouches()
-    /// AG-R3: the terminal tasks the runtime sees busy (a write while printing); nil
-    /// from older runtimes, whose tasks look busy from the map's live touches instead.
-    @Published private(set) var terminalBusy: Set<String>?
     private var agentChanges = AgentChangeLedger()
     /// The change-set observation last given to the ledger, per task.
     private var agentChangeMarks: [String: Int64] = [:]
@@ -551,7 +551,7 @@ final class AtlasStore: ObservableObject {
         let lastTouches = SessionLastTouch.touches(snapshot.lastTouches, of: Set(sessions.map(\.id)))
         if lastTouches != agentLastTouches.touches { agentLastTouches.touches = lastTouches }
         let busy = snapshot.busy.map(Set.init)
-        if busy != terminalBusy { terminalBusy = busy }
+        if busy != agentBoard.terminalBusy { agentBoard.terminalBusy = busy }
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
         workspaceCommits.reconcile(sessionIDs: Set(sessions.map(\.id)))
         workspaceRecovery.update(sessions: sessions)
@@ -610,7 +610,7 @@ final class AtlasStore: ObservableObject {
     /// Whether a task's agent looks busy: working on a turn, or, for a terminal task,
     /// writing files right now (the map's live touches, AM5).
     func isBusy(_ session: SessionRecord) -> Bool {
-        session.isBusy(liveTouch: terminalBusy.map { $0.contains(session.id) } ?? agentBoard.live.contains(session.id))
+        session.isBusy(liveTouch: agentBoard.terminalBusy.map { $0.contains(session.id) } ?? agentBoard.live.contains(session.id))
     }
     func isBusy(sessionID: String) -> Bool { liveSessions.first { $0.id == sessionID }.map(isBusy) ?? false }
 

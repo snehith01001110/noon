@@ -631,6 +631,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     …" and the token glows and pulses with "Working"; a few seconds later it
     settles with a terminal mark and "Terminal open". Its Recent observations
     say "Edits are observed from the workspace; reads need hooks";
+  - AG-R3: with that task idle, save a file into its workspace from your
+    editor: neither its row nor its token shows Working. Then run
+    `for i in 1 2 3 4 5; do echo $i >> README.md; echo tick; sleep 1; done`
+    with Focus Details open (the map hidden): its row shows Working while the
+    loop runs;
   - in a Claude Code task, ask for an edit made with `sed -i`: its token moves
     to the file's card. A Codex task in terminal mode (hooks not trusted)
     moves on edits too and shows Working while it writes;

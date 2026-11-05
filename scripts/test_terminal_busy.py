@@ -54,10 +54,9 @@ class TerminalBusyTests(unittest.TestCase):
         self.send(session, 'i=0; while [ $i -lt 8 ]; do i=$((i+1)); echo "tick $i"; echo $i > "w$i.txt"; sleep 0.5; done')
         self.assertTrue(self.ever_busy(session, 4), 'writing while printing')
         self.wait_event(session, 'workspace_watch', 'edit', 'write', 'w8.txt')
-        # Quiet again 5 s after the last write.
-        deadline = time.monotonic() + 8
-        while self.busy(session) and time.monotonic() < deadline:
-            time.sleep(.2)
+        # Quiet again 5 s after the last write (counted from its report, which
+        # can come late on a loaded Mac).
+        time.sleep(5.5)
         self.assertFalse(self.busy(session), 'idle again past the window')
 
         # Printing alone (a prompt typed, a redraw, a log) is no work on files.
