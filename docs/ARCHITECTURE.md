@@ -526,10 +526,18 @@ environment.
       repository) or a path no delta may name is skipped.
     - A listing that fails still applies the named paths, as limited.
     - The session's rows are checked again.
-  - OS and editor clutter (P0.7) is never part of an overlay.
+  - OS and editor clutter (P0.7) is never part of an overlay, nor are the
+    files of a nested repository (a submodule or an untracked clone: a
+    folder on the way holding `.git`), which the map doesn't hold either.
+  - A path that can't be used costs only itself. A file that can't be read
+    (no permission), or whose ignore check failed, keeps the row it had, and
+    the overlay is `tracking_limited`. The session's row is written in the
+    same transaction as its overlay rows.
   - The child keeps each project's store open for deltas (an open checks
     the whole database), closing it before that project's base is built
-    and when it is forgotten.
+    and when it is forgotten. A project with no code graph gets none from a
+    delta (it waits for the base, whose end lists every task again) or a
+    drop (nothing to remove).
   - Unchanged rows aren't written, so a session's revision moves only when
     its overlay does.
   - An ended task, and every task found at startup, tells its overlay it no

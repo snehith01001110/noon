@@ -23,10 +23,11 @@ use super::base;
 use super::store::{OverlayRow, OverlayStatus, SessionRow, Store};
 use crate::architecture::inventory::Parents;
 use anyhow::{Context, Result};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -57,6 +58,58 @@ pub struct Applied {
     pub tracking_limited: bool,
     /// Why Git couldn't list the worktree, when it couldn't.
     pub listing_failed: Option<String>,
+    /// Paths left as they were because they couldn't be read (a file with no
+    /// read permission) or checked against the ignore rules, and the first
+    /// reason (LM5a review). The overlay is then `tracking_limited`.
+    pub unread: usize,
+    pub unread_reason: Option<String>,
+}
+
+/// Whether `path` is in a nested repository (a submodule or an untracked
+/// clone), or is one: a folder on its way, or the path itself, holds `.git`.
+/// The map never holds their files (the inventory doesn't look inside), so an
+/// overlay doesn't either; Git refuses them as pathspecs (LM5a review). Read
+/// without following links, like the files. `folders` keeps each folder's
+/// answer for one delta, so a folder is asked once however many paths it holds.
+fn nested(parents: &mut Parents<'_>, path: &[u8], folders: &mut HashMap<Vec<u8>, bool>) -> bool {
+    let mut end = 0;
+    loop {
+        let cut = path[end..]
+            .iter()
+            .position(|b| *b == b'/')
+            .map_or(path.len(), |i| end + i);
+        let leaf = cut == path.len();
+        let holds = match folders.get(&path[..cut]) {
+            Some(holds) => *holds,
+            None => {
+                let mut probe = path[..cut].to_vec();
+                probe.extend_from_slice(b"/.git");
+                // A folder that is gone or isn't one (a file) holds nothing.
+                let holds = parents.of(&probe).is_ok_and(|(dir, name)| {
+                    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+                    unsafe {
+                        libc::fstatat(
+                            dir.as_raw_fd(),
+                            name.as_ptr(),
+                            &mut stat,
+                            libc::AT_SYMLINK_NOFOLLOW,
+                        ) == 0
+                    }
+                });
+                if !leaf {
+                    folders.insert(path[..cut].to_vec(), holds);
+                }
+                holds
+            }
+        };
+        if holds {
+            return true;
+        }
+        if leaf {
+            return false;
+        }
+        end = cut + 1;
+    }
 }
 
 /// A path a delta may name: relative, no empty, `.` or `..` part, nothing in
@@ -208,6 +261,8 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             overlay_digest: super::ids::overlay_digest([]),
             tracking_limited: false,
             listing_failed: None,
+            unread: 0,
+            unread_reason: None,
         });
     }
     let flipped = previous.as_ref().is_some_and(|s| s.row.live != delta.live);
@@ -247,30 +302,50 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             }
         }
     }
-    store.put_session(&row)?;
-
-    // Read each path as the base reads it, before writing anything.
+    // Read each path as the base reads it, before writing anything. One path
+    // that can't be used costs only itself (LM5a review): a file in a nested
+    // repository is no part of the map, and one that can't be read keeps the
+    // row it had, the overlay limited.
     let started = SystemTime::now();
     let mut parents = Parents::new(&root);
     let mut seen = Vec::with_capacity(paths.len());
+    let mut unread = 0;
+    let mut unread_reason = None;
+    let mut folders = HashMap::new();
     for path in &paths {
-        seen.push((
-            path.clone(),
-            base::file_row(&mut parents, path, None, started)?,
-        ));
+        if nested(&mut parents, path, &mut folders) {
+            continue;
+        }
+        match base::file_row(&mut parents, path, None, started) {
+            Ok(file) => seen.push((path.clone(), file)),
+            Err(error) => {
+                unread += 1;
+                unread_reason.get_or_insert_with(|| format!("{error:#}"));
+            }
+        }
     }
-    let added: Vec<Vec<u8>> = {
+    let added: BTreeSet<Vec<u8>> = {
         let known = store.base_digests(seen.iter().map(|(p, _)| p.as_slice()))?;
-        let candidates: Vec<Vec<u8>> = seen
-            .iter()
+        seen.iter()
             .filter(|(p, file)| file.is_some() && !known.contains_key(p))
             .map(|(p, _)| p.clone())
-            .collect();
-        candidates
+            .collect()
     };
-    let ignored = ignored(&delta.worktree, &added)?;
+    let candidates: Vec<Vec<u8>> = added.iter().cloned().collect();
+    let ignored = match ignored(&delta.worktree, &candidates) {
+        Ok(ignored) => ignored,
+        // Whether they're ignored is unknown, so none of them is written.
+        Err(error) => {
+            unread += added.len();
+            unread_reason.get_or_insert_with(|| format!("{error:#}"));
+            seen.retain(|(p, _)| !added.contains(p));
+            BTreeSet::new()
+        }
+    };
+    row.tracking_limited |= unread > 0;
 
-    let mut batch = store.overlay_batch(&delta.session)?;
+    // The session's row is written with its overlay, in one transaction.
+    let mut batch = store.overlay_batch_for(&row)?;
     for (path, file) in seen {
         let base_digest = batch.base_digest(&path)?;
         let wanted = match (file, base_digest) {
@@ -332,6 +407,8 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         overlay_digest,
         tracking_limited: row.tracking_limited,
         listing_failed,
+        unread,
+        unread_reason,
     })
 }
 
@@ -615,6 +692,101 @@ mod tests {
         let applied = apply(&mut store, &delta(&plain, &["a.js"], true), 1).unwrap();
         assert!(applied.listing_failed.is_some() && applied.tracking_limited);
         assert_eq!(overlay(&store), [("a.js".into(), "modified")]);
+    }
+
+    #[test]
+    fn a_submodule_s_files_are_no_part_of_an_overlay_and_dont_stop_the_others() {
+        let (temp, repo, mut store) = based(&[("a.js", "a\n")]);
+        let upstream = temp.path().join("upstream");
+        fs::create_dir(&upstream).unwrap();
+        git(&upstream, &["init", "-q", "-b", "main"]);
+        fs::write(upstream.join("lib.js"), "lib\n").unwrap();
+        git(&upstream, &["add", "-A"]);
+        git(&upstream, &["commit", "-qm", "lib"]);
+        let url = upstream.to_str().unwrap();
+        git(
+            &repo,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "--quiet",
+                "add",
+                url,
+                "sub",
+            ],
+        );
+        git(&repo, &["commit", "-qm", "sub"]);
+        fs::write(repo.join("a.js"), "changed\n").unwrap();
+        fs::write(repo.join("b.js"), "added\n").unwrap();
+        // Git refuses `sub/new.js` as a pathspec; it used to fail the delta.
+        fs::write(repo.join("sub/new.js"), "new\n").unwrap();
+        let named = delta(
+            &repo,
+            &["a.js", "b.js", "sub/new.js", "sub/lib.js", "sub"],
+            false,
+        );
+        let applied = apply(&mut store, &named, 1).unwrap();
+        assert!(!applied.tracking_limited && applied.unread == 0);
+        assert_eq!(
+            overlay(&store),
+            [("a.js".into(), "modified"), ("b.js".into(), "added")]
+        );
+        // A relist: the committed `.gitmodules` counts, the gitlink doesn't.
+        let applied = apply(&mut store, &delta(&repo, &[], true), 2).unwrap();
+        assert!(applied.listing_failed.is_none() && !applied.tracking_limited);
+        assert_eq!(
+            overlay(&store),
+            [
+                (".gitmodules".into(), "added"),
+                ("a.js".into(), "modified"),
+                ("b.js".into(), "added")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_file_that_cant_be_read_keeps_its_row_and_limits_the_overlay() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_temp, repo, mut store) = based(&[("a.js", "a\n"), ("c.js", "c\n")]);
+        let mode = |path: &str, bits: u32| {
+            fs::set_permissions(repo.join(path), fs::Permissions::from_mode(bits)).unwrap()
+        };
+        fs::write(repo.join("c.js"), "changed\n").unwrap();
+        apply(&mut store, &delta(&repo, &["c.js"], false), 1).unwrap();
+        let before = store.session("s").unwrap().unwrap();
+        fs::write(repo.join("a.js"), "changed\n").unwrap();
+        fs::write(repo.join("locked.js"), "secret\n").unwrap();
+        mode("locked.js", 0o000);
+        mode("c.js", 0o000);
+        let named = delta(&repo, &["a.js", "locked.js", "c.js"], false);
+        let applied = apply(&mut store, &named, 2).unwrap();
+        assert_eq!(applied.unread, 2);
+        assert!(applied.tracking_limited && applied.unread_reason.is_some());
+        // The readable file counts; the unreadable one keeps its row.
+        assert_eq!(
+            overlay(&store),
+            [("a.js".into(), "modified"), ("c.js".into(), "modified")]
+        );
+        let after = store.session("s").unwrap().unwrap();
+        assert!(after.row.tracking_limited && after.revision == before.revision + 1);
+        // A relist lists the unreadable file, and the rest still count.
+        mode("c.js", 0o644);
+        let applied = apply(&mut store, &delta(&repo, &[], true), 3).unwrap();
+        assert!(applied.listing_failed.is_none());
+        assert!(applied.unread == 1 && applied.tracking_limited);
+        // Readable again: read, and the overlay is no longer limited.
+        mode("locked.js", 0o644);
+        let applied = apply(&mut store, &delta(&repo, &[], true), 4).unwrap();
+        assert!(applied.unread == 0 && !applied.tracking_limited);
+        assert_eq!(
+            overlay(&store),
+            [
+                ("a.js".into(), "modified"),
+                ("c.js".into(), "modified"),
+                ("locked.js".into(), "added")
+            ]
+        );
     }
 
     #[test]

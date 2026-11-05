@@ -328,7 +328,9 @@ impl Child {
                                   "changed": applied.changed, "files": applied.files,
                                   "overlay_digest": applied.overlay_digest,
                                   "tracking_limited": applied.tracking_limited,
-                                  "listing_failed": applied.listing_failed}),
+                                  "listing_failed": applied.listing_failed,
+                                  "unread": applied.unread,
+                                  "unread_reason": applied.unread_reason}),
                         )
                     }
                     Work::Drop(_, session) => {
@@ -340,6 +342,25 @@ impl Child {
             let result = match current.as_mut().filter(|(p, _)| *p == project) {
                 Some((_, store)) => run(store),
                 None => {
+                    let database = base::project_dir(&self.data, &project)
+                        .map(|dir| super::store::database_path(&dir));
+                    if !self.stores.contains_key(&project)
+                        && database.as_ref().is_ok_and(|path| !path.exists())
+                    {
+                        // No code graph (yet, or any more), and none is created
+                        // (LM5a review): a drop has nothing to remove, and a delta
+                        // waits for the base, whose end lists every task again.
+                        emit(match &work {
+                            Work::Drop(_, session) => {
+                                json!({"event": "dropped", "project": project, "session": session})
+                            }
+                            Work::Delta(_, delta) => json!({
+                                "event": "delta_done", "project": project, "session": delta.session,
+                                "paths": delta.paths.len(), "relist": delta.relist,
+                                "changed": false, "no_base": true}),
+                        });
+                        continue;
+                    }
                     if !self.stores.contains_key(&project) {
                         match base::project_dir(&self.data, &project)
                             .and_then(|dir| Ok(Store::open(&dir)?.store))

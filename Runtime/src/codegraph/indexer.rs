@@ -241,6 +241,12 @@ impl Indexer {
                     let reason: String = reason.chars().take(MAX_REASON).collect();
                     diag!("codegraph: {project}: task {session}'s worktree couldn't be listed: {reason}");
                 }
+                if let Some(reason) = line["unread_reason"].as_str() {
+                    // LM5a review: these paths kept their rows; the others counted.
+                    let count = line["unread"].as_u64().unwrap_or(0);
+                    let reason: String = reason.chars().take(MAX_REASON).collect();
+                    diag!("codegraph: {project}: task {session}: {count} changed paths couldn't be read: {reason}");
+                }
                 if let Some(reason) = line["failed"].as_str() {
                     // Answered: its task isn't listed again in a loop.
                     let reason: String = reason.chars().take(MAX_REASON).collect();

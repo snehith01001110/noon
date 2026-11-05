@@ -765,25 +765,19 @@ impl Store {
 
     /// Adds a session, or updates its row keeping its overlay.
     pub fn put_session(&mut self, row: &SessionRow) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO overlay_sessions(session, worktree, head, merge_base, live, listed_at,
-                                          tracking_limited, overlay_digest, revision)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)
-             ON CONFLICT(session) DO UPDATE SET worktree = excluded.worktree,
-                 head = excluded.head, merge_base = excluded.merge_base, live = excluded.live,
-                 listed_at = excluded.listed_at, tracking_limited = excluded.tracking_limited",
-            params![
-                row.session,
-                row.worktree,
-                row.head,
-                row.merge_base,
-                row.live,
-                row.listed_at,
-                row.tracking_limited,
-                ids::overlay_digest([])
-            ],
-        )?;
-        Ok(())
+        upsert_session(&self.conn, row)
+    }
+
+    /// LM5a review: [`Self::overlay_batch`] with the session's row written in
+    /// the same transaction, so a delta that fails leaves its session as it was.
+    pub fn overlay_batch_for(&mut self, row: &SessionRow) -> Result<OverlayBatch<'_>> {
+        let tx = self.write()?;
+        upsert_session(&tx, row)?;
+        Ok(OverlayBatch {
+            tx,
+            session: row.session.clone(),
+            changed: false,
+        })
     }
 
     /// Removes a session and its overlay.
@@ -974,6 +968,29 @@ pub(super) fn parent_of(path: &[u8]) -> &[u8] {
     path.iter()
         .rposition(|b| *b == b'/')
         .map_or(&path[..0], |end| &path[..end])
+}
+
+/// Adds a session, or updates its row keeping its overlay and revision.
+fn upsert_session(conn: &Connection, row: &SessionRow) -> Result<()> {
+    conn.execute(
+        "INSERT INTO overlay_sessions(session, worktree, head, merge_base, live, listed_at,
+                                      tracking_limited, overlay_digest, revision)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)
+         ON CONFLICT(session) DO UPDATE SET worktree = excluded.worktree,
+             head = excluded.head, merge_base = excluded.merge_base, live = excluded.live,
+             listed_at = excluded.listed_at, tracking_limited = excluded.tracking_limited",
+        params![
+            row.session,
+            row.worktree,
+            row.head,
+            row.merge_base,
+            row.live,
+            row.listed_at,
+            row.tracking_limited,
+            ids::overlay_digest([])
+        ],
+    )?;
+    Ok(())
 }
 
 /// Inserts `edges` with `insert`, whose parameters are `keys` and then the
