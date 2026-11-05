@@ -911,6 +911,12 @@ struct WorkspaceCanvasView: View {
         edgeWant?.cancel()
         edgeWant = Task { @MainActor in
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            // A glide still running (a drill, Fit, Back: under half a second) is
+            // waited out: it sets the target viewport once, when it starts, so
+            // nothing would ask again when it lands (LM8d review).
+            for _ in 0..<20 where activeCamera != nil {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            }
             guard activeCamera == nil else { return }
             let viewport = layoutViewport
             for block in blocks {
