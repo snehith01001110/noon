@@ -191,6 +191,11 @@ below pass. No readiness percentage or date.
     `SWIFTPM_VERSION` 2. The repair (the version bump) was confirmed.
   - All three keep publications' meaning: the oracle dumps' 56 semantic
     revisions are equal.
+  - FU3: merge orders by project name; the footprint says when only the
+    first 10,000 files were grouped (`files_limit`, its own field) and reads
+    "+N or more" for a next page; the render probe's failure line names its
+    cases and the load. The repair (`truncated` also meant 100 files a
+    system) was confirmed.
   - FU2: in the Coordination popover, a conflict path the task deleted reads
     "deleted in this task" instead of opening a missing file. Confirmed.
   - FU1: every full-tier adapter's panic is unit-tested, the
@@ -425,13 +430,10 @@ below pass. No readiness percentage or date.
     the enclosing names CO6 computes).
   - From ND4's reviews (follow-ups): a project whose coordination count
     failed keys its footprint without the overlay revision; a new base can
-    regroup owners without a re-read; past 10,000 changed files only the
-    first by path are counted, and the app doesn't say `truncated`; "+N
-    more" counts a whole next page as one.
+    regroup owners without a re-read.
   - From ND1's reviews (follow-ups): the order's tall first row skews the
     lazy list's scroll estimate (a plain stack ahead of it would not); the
-    note says "as they are now" while forecasts are updating; notes are
-    ordered by project ID, not name.
+    note says "as they are now" while forecasts are updating.
   - From EN1's review (follow-ups): the notices script skips any package
     without a source, not only workspace members; the runtime's manifest
     still lists grammars only `atlas-syntax` uses.
@@ -461,8 +463,7 @@ below pass. No readiness percentage or date.
     popover is attached inside the button's condition, so it could reopen
     by itself if the note empties and refills while shown (unverified).
   - From LM11's reviews (follow-ups): twice as many busy processes as cores
-    can pass the 24 ms ceiling; a FAIL line doesn't name the case or the
-    load average; a 6K view isn't probed; the script recompiles Core `-O`
+    can pass the 24 ms ceiling; a 6K view isn't probed; the script recompiles Core `-O`
     each run (about 50 s of `verify.sh app`).
   - From CO4b's reviews (follow-ups): under about 6 pt the selection's
     square covers most of a selected shared tile's ring; the ring's halo can
