@@ -17,6 +17,9 @@ pub const PREVIOUS_SETTINGS: &str = "rust-v1/tree-sitter-rust-0.24.2/conventiona
 pub const SETTINGS: &str = "rust-v2/tree-sitter-rust-0.24.2/semver-1.0.28/complete-ownership/supported-aliases/conventional-cargo/file-mod-qualified-use/path-crate-input/no-attrs-macros-build/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000/64-20000-2000000";
 pub const SCOPE: &str = "Rust static inputs: conventional explicit-edition Cargo crate roots, unconditional file modules, qualified crate/self/super use module prefixes and literal local Cargo dependency crate roots. Evidence retains module declarations and Cargo proof; trailing items, visibility and compiler/build success are unverified. Attributes/conditional configuration, macros, inline/nested imports, grouped/glob/unsupported identifiers, custom targets/build scripts/configuration, external/generated/ignored/ambiguous inputs remain omissions. Observed inventory cannot prove missing competing or generated files. No Cargo, rustc, repository program, build or fetch runs.";
 const RECORDS: usize = 50_000;
+/// LM3c review: file pairs one code graph extraction keeps (a Go import is a
+/// pair with each file of its package).
+pub const PAIR_BUDGET: usize = 1_000_000;
 const EVIDENCE_BYTES: usize = 16 * 1024 * 1024;
 fn parent(raw: &[u8]) -> &[u8] {
     raw.iter()
@@ -299,7 +302,7 @@ fn path(node: Node<'_>, source: &[u8]) -> Option<(Vec<String>, bool)> {
     walk(node, source, &mut parts, &mut absolute, 0)?;
     (parts.len() <= 64).then_some((parts, absolute))
 }
-fn parse(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
+fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> Result<Parsed> {
     let mut p = Parsed {
         cacheable: true,
         ..Default::default()
@@ -312,7 +315,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
         manifest(text, &mut p);
         return Ok(p);
     }
-    let end = deadline.min(Instant::now() + Duration::from_millis(100));
+    let end = deadline.min(Instant::now() + file_time);
     let mut parser = Parser::new();
     parser.set_language(&tree_sitter_rust::LANGUAGE.into())?;
     let mut progress = |_: &tree_sitter::ParseState| {
@@ -480,15 +483,23 @@ pub struct Analyzer {
     parsed: BTreeMap<Vec<u8>, Parsed>,
     diagnostics: BTreeMap<String, usize>,
     observations: crate::graph_coverage::Observations,
+    /// A file's own parse time (100 ms; the code graph gives more, LM3c review).
+    file_time: Duration,
+    /// LM3c review: the code graph counts file pairs, not evidence bytes (None:
+    /// the project graph's budgets).
+    pair_budget: Option<usize>,
 }
 impl Analyzer {
     /// The code graph's analyzer (LM3c): its results depend on its input only,
-    /// `deadline` being a safety limit the caller sets far above normal use, not
-    /// the 3-second scan budget. The byte, record and resolution budgets are
-    /// unchanged.
-    pub fn for_architecture(deadline: Instant) -> Self {
+    /// `deadline` and `file_time` being safety limits the caller sets far above
+    /// normal use, not the 3-second scan and 100 ms file budgets (a background
+    /// child parses slowly). It counts file pairs up to `PAIR_BUDGET` instead of
+    /// evidence bytes; the byte and resolution budgets are unchanged.
+    pub fn for_architecture(deadline: Instant, file_time: Duration) -> Self {
         Self {
             deadline,
+            file_time,
+            pair_budget: Some(PAIR_BUDGET),
             ..Self::new(deadline)
         }
     }
@@ -501,6 +512,8 @@ impl Analyzer {
             parsed: BTreeMap::new(),
             diagnostics: BTreeMap::new(),
             observations: Default::default(),
+            file_time: Duration::from_millis(100),
+            pair_budget: None,
         }
     }
     fn diagnostic_at(&mut self, raw: &[u8], code: &str) {
@@ -538,7 +551,7 @@ impl Analyzer {
         let mut p = if let Some(p) = retained {
             p
         } else if let Some(bytes) = source {
-            parse(raw, bytes, self.deadline)?
+            parse(raw, bytes, self.deadline, self.file_time)?
         } else {
             self.diagnostic_at(raw, "rust_analysis_unavailable");
             return Ok(None);
@@ -919,10 +932,12 @@ impl Analyzer {
                 continue;
             }
             count += 1;
-            if count > RECORDS || Instant::now() >= self.deadline {
+            if count > self.pair_budget.unwrap_or(RECORDS) || Instant::now() >= self.deadline {
                 self.diagnostic_at(&input.source, "rust_evidence_budget");
                 break;
             }
+            // The code graph keeps the pair, not the proof (LM3c review).
+            let lean = self.pair_budget.is_some();
             input.proof.sort();
             input.proof.dedup();
             let sa = &membership[&input.source];
@@ -966,18 +981,22 @@ impl Analyzer {
                     .map(|r| identity("file", project, r)),
                 target_module: Some(input.module),
                 symbol_usr: None,
-                configuration_file_ids: Some(
+                configuration_file_ids: (!lean).then(|| {
                     input
                         .proof
                         .iter()
                         .map(|r| identity("file", project, r))
-                        .collect(),
-                ),
+                        .collect()
+                }),
                 specifier_suffix: None,
             };
-            let size = serde_json::to_vec(&item)
-                .expect("serializable evidence")
-                .len();
+            let size = if lean {
+                0
+            } else {
+                serde_json::to_vec(&item)
+                    .expect("serializable evidence")
+                    .len()
+            };
             if bytes + size > EVIDENCE_BYTES {
                 self.diagnostic_at(&input.source, "rust_evidence_budget");
                 break;
@@ -1103,6 +1122,7 @@ mod tests {
                 b"Cargo.toml",
                 b"[package]\nname='app'\nversion='1.0.0'\nedition='2021'",
                 deadline(),
+                Duration::from_millis(100),
             )
             .unwrap(),
         );
@@ -1127,7 +1147,13 @@ mod tests {
     #[test]
     fn literal_configuration_rejects_unknown_targets_and_accepts_renaming() {
         let positive=b"[package]\nname=\"app\"\nversion=\"0.1.0\"\nedition=\"2021\"\n[dependencies]\ndata={path=\"../model\",package=\"model\"}\n";
-        let p = parse(b"Cargo.toml", positive, deadline()).unwrap();
+        let p = parse(
+            b"Cargo.toml",
+            positive,
+            deadline(),
+            Duration::from_millis(100),
+        )
+        .unwrap();
         assert!(p.valid);
         assert_eq!(
             p.configuration.unwrap().dependencies["data"].package,
@@ -1152,6 +1178,7 @@ mod tests {
             b"src/lib.rs",
             b"mod model; use crate::model::Store as Alias; fn run(){use crate::model::Store;}",
             deadline(),
+            Duration::from_millis(100),
         )
         .unwrap();
         assert!(p.valid);
@@ -1161,12 +1188,23 @@ mod tests {
         assert!(p.bindings.contains_key("Alias"));
         assert!(p.diagnostics.contains_key("rust_nested_uses_unsupported"));
         assert!(
-            !parse(b"src/lib.rs", b"#[cfg(unix)] mod model;", deadline())
-                .unwrap()
-                .valid
+            !parse(
+                b"src/lib.rs",
+                b"#[cfg(unix)] mod model;",
+                deadline(),
+                Duration::from_millis(100),
+            )
+            .unwrap()
+            .valid
         );
         let deep = format!("use crate::{}::Store;", vec!["module"; 1000].join("::"));
-        let p = parse(b"src/lib.rs", deep.as_bytes(), deadline()).unwrap();
+        let p = parse(
+            b"src/lib.rs",
+            deep.as_bytes(),
+            deadline(),
+            Duration::from_millis(100),
+        )
+        .unwrap();
         assert!(p.uses.is_empty());
         assert!(p.diagnostics.contains_key("rust_use_forms_unsupported"));
     }

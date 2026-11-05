@@ -17,6 +17,9 @@ pub const PREVIOUS_SETTINGS: &str = "go-v1/tree-sitter-go-0.25.0/observed-local-
 pub const SETTINGS: &str = "go-v2/module-internal-build-tags-version-validation/tree-sitter-go-0.25.0/observed-local-package-members/literal-mod-work/no-replace-vendor-build-cgo/1MiB-64KiB-32MiB/512-50000-16MiB/3s-100ms-200000";
 pub const SCOPE: &str = "Go static package inputs: located literal imports to every observed regular source member of an unambiguous local package, within the nearest go.mod or explicit nearest go.work use membership. Evidence includes package declarations and module/workspace configuration. Tests, platform/build-conditioned files, cgo, replacements, exclusions, vendoring, ambiguous/invalid packages, external/standard-library and unavailable inputs remain omissions. Non-domain module prefixes other than example/test/fixture are withheld to avoid standard-library collisions. This is observed inventory structure, not compiled package membership, symbols or runtime/build success. Ignored files, GOENV/GOWORK overrides, overlays and generated inputs are not proven. No Go command, repository program, build or fetch runs.";
 const RECORDS: usize = 50_000;
+/// LM3c review: file pairs one code graph extraction keeps (a Go import is a
+/// pair with each file of its package).
+pub const PAIR_BUDGET: usize = 1_000_000;
 const EVIDENCE_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Clone, Serialize, Deserialize)]
 struct Import {
@@ -344,7 +347,7 @@ fn manifest(raw: &[u8], text: &str, p: &mut Parsed) {
         p.diagnostic("go_configuration_unsupported");
     }
 }
-fn parse(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
+fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> Result<Parsed> {
     let mut p = Parsed {
         cacheable: true,
         ..Default::default()
@@ -374,7 +377,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
     }
     let mut parser = Parser::new();
     parser.set_language(&tree_sitter_go::LANGUAGE.into())?;
-    let parse_deadline = deadline.min(Instant::now() + Duration::from_millis(100));
+    let parse_deadline = deadline.min(Instant::now() + file_time);
     let mut progress = |_: &tree_sitter::ParseState| {
         if Instant::now() >= parse_deadline {
             ControlFlow::Break(())
@@ -465,15 +468,24 @@ pub struct Analyzer {
     parsed: BTreeMap<Vec<u8>, Parsed>,
     diagnostics: BTreeMap<String, usize>,
     observations: crate::graph_coverage::Observations,
+    /// A file's own parse time (100 ms; the code graph gives more, LM3c review).
+    file_time: Duration,
+    /// LM3c review: the code graph counts file pairs, not evidence bytes (None:
+    /// the project graph's budgets).
+    pair_budget: Option<usize>,
 }
 impl Analyzer {
     /// The code graph's analyzer (LM3c): its results depend on its input only,
-    /// `deadline` being a safety limit the caller sets far above normal use, not
-    /// the 3-second scan budget. The byte, record and resolution budgets are
-    /// unchanged.
-    pub fn for_architecture(deadline: Instant) -> Self {
+    /// `deadline` and `file_time` being safety limits the caller sets far above
+    /// normal use, not the 3-second scan and 100 ms file budgets (a background
+    /// child parses slowly). It counts file pairs up to `PAIR_BUDGET` instead of
+    /// evidence bytes; the byte and resolution budgets are unchanged.
+    pub fn for_architecture(deadline: Instant, file_time: Duration) -> Self {
         Self {
             deadline,
+            file_time,
+            records: PAIR_BUDGET,
+            pair_budget: Some(PAIR_BUDGET),
             ..Self::new(deadline)
         }
     }
@@ -486,6 +498,8 @@ impl Analyzer {
             parsed: BTreeMap::new(),
             diagnostics: BTreeMap::new(),
             observations: Default::default(),
+            file_time: Duration::from_millis(100),
+            pair_budget: None,
         }
     }
     fn diagnostic_at(&mut self, raw: &[u8], code: &str) {
@@ -523,7 +537,7 @@ impl Analyzer {
         let mut p = if let Some(p) = retained {
             p
         } else if let Some(source) = source {
-            parse(raw, source, self.deadline)?
+            parse(raw, source, self.deadline, self.file_time)?
         } else {
             self.diagnostic_at(raw, "go_analysis_unavailable");
             return Ok(None);
@@ -718,10 +732,12 @@ impl Analyzer {
                     proof.dedup();
                     for target in members {
                         count += 1;
-                        if count > RECORDS {
+                        if count > self.pair_budget.unwrap_or(RECORDS) {
                             self.diagnostic_at(source, "go_record_budget");
                             break;
                         }
+                        // The code graph keeps the pair, not the proof (LM3c review).
+                        let lean = self.pair_budget.is_some();
                         let sa = &membership[source];
                         let ta = &membership[target];
                         let mut h = Sha256::new();
@@ -751,20 +767,23 @@ impl Analyzer {
                             import_specifier: import.path.clone(),
                             target_file_id: identity("file", project, target),
                             resolver_kind: "go_local_package_member".into(),
-                            target_location: Some(
-                                parsed[target].package.as_ref().unwrap().1.clone(),
-                            ),
+                            target_location: (!lean)
+                                .then(|| parsed[target].package.as_ref().unwrap().1.clone()),
                             module_evidence_file_id: None,
                             target_module: Some(package.clone()),
                             symbol_usr: None,
-                            configuration_file_ids: Some(
-                                proof.iter().map(|r| identity("file", project, r)).collect(),
-                            ),
+                            configuration_file_ids: (!lean).then(|| {
+                                proof.iter().map(|r| identity("file", project, r)).collect()
+                            }),
                             specifier_suffix: None,
                         };
-                        let size = serde_json::to_vec(&item)
-                            .expect("serializable evidence")
-                            .len();
+                        let size = if lean {
+                            0
+                        } else {
+                            serde_json::to_vec(&item)
+                                .expect("serializable evidence")
+                                .len()
+                        };
                         if bytes + size > EVIDENCE_BYTES {
                             self.diagnostic_at(source, "go_evidence_budget");
                             break;
@@ -870,14 +889,15 @@ mod tests {
     #[test]
     fn strict_manifest_subset_rejects_duplicates_and_invalid_versions() {
         for text in ["module example.com/app\ngo 1.23\nrequire example.com/lib v1.2\n", "module example.com/app\ngo 1.23\nrequire example.com/lib v1.2.3\nrequire example.com/lib v2.0.0\n", "module example.com/app\ngo 0.23\n", "module example.com/app\ngo 1.23\nreplace example.com/lib => ../lib\n"] {
-            let p = parse(b"go.mod", text.as_bytes(), deadline()).unwrap();
+            let p = parse(b"go.mod", text.as_bytes(), deadline(),    Duration::from_millis(100),).unwrap();
             assert!(!p.valid); assert!(p.diagnostics.contains_key("go_configuration_unsupported"));
         }
         assert!(
             parse(
                 b"go.mod",
                 b"module example.com/app\ngo 1.23\nrequire example.com/lib v1.2.3\n",
-                deadline()
+                deadline(),
+                Duration::from_millis(100),
             )
             .unwrap()
             .valid
@@ -994,7 +1014,13 @@ mod tests {
     }
     #[test]
     fn underscore_package_is_not_importable_and_escape_omissions_are_explicit() {
-        let p = parse(b"lib/model.go", b"package _\n", deadline()).unwrap();
+        let p = parse(
+            b"lib/model.go",
+            b"package _\n",
+            deadline(),
+            Duration::from_millis(100),
+        )
+        .unwrap();
         assert!(!p.valid);
         let p = parse(
             b"main.go",
@@ -1002,6 +1028,7 @@ mod tests {
 import "example.com/app/\x6cib"
 "#,
             deadline(),
+            Duration::from_millis(100),
         )
         .unwrap();
         assert!(p.diagnostics.contains_key("go_import_path_unsupported"));

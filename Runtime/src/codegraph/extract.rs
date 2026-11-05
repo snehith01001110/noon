@@ -117,6 +117,7 @@ pub fn cache_keys() -> Vec<String> {
 /// LM3c: the analyzers that take one file at a time and resolve at the end, as
 /// the code graph drives them (all but the web one, which keeps its own path).
 trait Resolving: Sized {
+    const LANGUAGE: Language;
     type Parsed: serde::Serialize + serde::de::DeserializeOwned;
     fn start(deadline: Instant) -> Self;
     fn observe(
@@ -137,6 +138,7 @@ trait Resolving: Sized {
 }
 
 impl Resolving for crate::python_index::Analyzer {
+    const LANGUAGE: Language = Language::Python;
     type Parsed = crate::python_index::Parsed;
     fn start(deadline: Instant) -> Self {
         Self::for_architecture(deadline, FILE_TIME)
@@ -164,9 +166,10 @@ impl Resolving for crate::python_index::Analyzer {
 }
 
 impl Resolving for crate::go_index::Analyzer {
+    const LANGUAGE: Language = Language::Go;
     type Parsed = crate::go_index::Parsed;
     fn start(deadline: Instant) -> Self {
-        Self::for_architecture(deadline)
+        Self::for_architecture(deadline, FILE_TIME)
     }
     fn observe(
         &mut self,
@@ -191,9 +194,10 @@ impl Resolving for crate::go_index::Analyzer {
 }
 
 impl Resolving for crate::rust_index::Analyzer {
+    const LANGUAGE: Language = Language::Rust;
     type Parsed = crate::rust_index::Parsed;
     fn start(deadline: Instant) -> Self {
-        Self::for_architecture(deadline)
+        Self::for_architecture(deadline, FILE_TIME)
     }
     fn observe(
         &mut self,
@@ -218,6 +222,7 @@ impl Resolving for crate::rust_index::Analyzer {
 }
 
 impl Resolving for crate::swift_index::Analyzer {
+    const LANGUAGE: Language = Language::Swift;
     type Parsed = crate::swift_index::Parsed;
     fn start(deadline: Instant) -> Self {
         Self::for_architecture(deadline, FILE_TIME)
@@ -241,6 +246,29 @@ impl Resolving for crate::swift_index::Analyzer {
     }
     fn counts(kind: &str) -> bool {
         kind == "swift_type_reference"
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test makes this language's analyzer panic.
+    static PANICKING: std::cell::Cell<Option<Language>> = const { std::cell::Cell::new(None) };
+}
+
+/// A test's panic for `language`, where an analyzer would panic.
+fn test_panic(language: Language) {
+    #[cfg(test)]
+    if PANICKING.with(|p| p.get()) == Some(language) {
+        panic!("a test's panic in {language:?}");
+    }
+    let _ = language;
+}
+
+/// LM3c review: a panic in one language's analyzer costs only its edges.
+fn panic_note(language: Language) -> Note {
+    Note {
+        code: "analysis_panicked".into(),
+        message: format!("The {language:?} analysis stopped unexpectedly; its edges are missing."),
     }
 }
 
@@ -273,6 +301,7 @@ fn resolve_with<A: Resolving>(
 ) {
     let deadline = Instant::now() + DEADLINE;
     let mut analyzer = A::start(deadline);
+    test_panic(A::LANGUAGE);
     for (path, status, digest, size) in rows.iter().filter(|r| supported(&r.0)) {
         analyzed.push(path.clone());
         let kind = kind(*status, digest);
@@ -449,6 +478,7 @@ fn own_code(path: &[u8]) -> bool {
 /// Parses `path` with a fresh analyzer of `language`: the result to cache, if
 /// it is cacheable and the bytes are those the base hashed.
 fn parse(language: Language, path: &[u8], content: &[u8], digest: &str) -> Result<Option<Vec<u8>>> {
+    test_panic(language);
     let read_digest = digest_of(content);
     let deadline = Instant::now() + DEADLINE;
     let durable = match language {
@@ -489,6 +519,9 @@ pub fn extract(
         kind(status, digest) == "regular" && size <= MAX_SOURCE
     };
 
+    // Languages whose analyzer panicked: their edges are missing (said in a note).
+    let mut panicked: std::collections::BTreeSet<Language> = Default::default();
+
     // 1. Parse what isn't cached, in committed batches.
     let mut todo: Vec<(&[u8], Language, &str)> = Vec::new();
     for (path, status, digest, size) in rows {
@@ -520,8 +553,18 @@ pub fn extract(
                 continue;
             };
             bytes += content.len();
-            if let Some(data) = parse(language, path, &content, digest)? {
-                parsed.push((path, language, digest, data));
+            let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                parse(language, path, &content, digest)
+            }));
+            match attempt {
+                Ok(result) => {
+                    if let Some(data) = result? {
+                        parsed.push((path, language, digest, data));
+                    }
+                }
+                Err(_) => {
+                    panicked.insert(language);
+                }
             }
         }
         let mut batch = store.base_batch()?;
@@ -553,99 +596,135 @@ pub fn extract(
     let mut analyzed: Vec<Vec<u8>> = Vec::new();
     let mut collect = Collect::default();
 
-    let mut web = crate::js_index::Analyzer::for_architecture(deadline, FILE_TIME);
-    for (path, status, digest, size) in rows.iter().filter(|r| crate::js_index::supported(&r.0)) {
-        analyzed.push(path.clone());
-        let kind = kind(*status, digest);
-        let retained = caches[&Language::Web]
-            .get(path)
-            .filter(|(cached, _)| cached == digest)
-            .and_then(|(_, data)| serde_json::from_slice::<crate::js_index::Parsed>(data).ok())
-            .map(Arc::new);
-        let length = readable(*status, digest, *size).then_some(*size as usize);
-        match (retained, length) {
-            (Some(retained), Some(length)) => {
-                let _ = web.observe_cached(
-                    path,
-                    kind,
-                    digest.as_bytes(),
-                    None,
-                    Some(retained),
-                    Some(length),
-                );
-            }
-            // Not cacheable, or changed since the base hashed it: parsed here.
-            (None, Some(_)) => {
-                let content = read(parents, path, MAX_SOURCE);
-                let length = content.as_ref().map(Vec::len);
-                let _ = web.observe_cached(
-                    path,
-                    kind,
-                    digest.as_bytes(),
-                    content.as_deref(),
-                    None,
-                    length,
-                );
-            }
-            // Over the per-file limit or not a regular file: the analyzer notes it.
-            (_, None) => {
-                let _ = web.observe_cached(path, kind, digest.as_bytes(), None, None, None);
+    let mut notes = Vec::new();
+    let web_step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        test_panic(Language::Web);
+        let mut web = crate::js_index::Analyzer::for_architecture(deadline, FILE_TIME);
+        for (path, status, digest, size) in rows.iter().filter(|r| crate::js_index::supported(&r.0))
+        {
+            analyzed.push(path.clone());
+            let kind = kind(*status, digest);
+            let retained = caches[&Language::Web]
+                .get(path)
+                .filter(|(cached, _)| cached == digest)
+                .and_then(|(_, data)| serde_json::from_slice::<crate::js_index::Parsed>(data).ok())
+                .map(Arc::new);
+            let length = readable(*status, digest, *size).then_some(*size as usize);
+            match (retained, length) {
+                (Some(retained), Some(length)) => {
+                    let _ = web.observe_cached(
+                        path,
+                        kind,
+                        digest.as_bytes(),
+                        None,
+                        Some(retained),
+                        Some(length),
+                    );
+                }
+                // Not cacheable, or changed since the base hashed it: parsed here.
+                (None, Some(_)) => {
+                    let content = read(parents, path, MAX_SOURCE);
+                    let length = content.as_ref().map(Vec::len);
+                    let _ = web.observe_cached(
+                        path,
+                        kind,
+                        digest.as_bytes(),
+                        content.as_deref(),
+                        None,
+                        length,
+                    );
+                }
+                // Over the per-file limit or not a regular file: the analyzer notes it.
+                (_, None) => {
+                    let _ = web.observe_cached(path, kind, digest.as_bytes(), None, None, None);
+                }
             }
         }
+        web.finish_collecting(PROJECT, &files, &membership)
+    }));
+    match web_step {
+        Ok((analysis, unresolved)) => {
+            collect.add_analysis(&analysis, &unresolved, &by_id, |kind| CODE.contains(&kind));
+            notes.extend(budget_notes(&analysis));
+        }
+        Err(_) => {
+            panicked.insert(Language::Web);
+        }
     }
-    let (analysis, unresolved) = web.finish_collecting(PROJECT, &files, &membership);
-    collect.add_analysis(&analysis, &unresolved, &by_id, |kind| CODE.contains(&kind));
-    let mut notes = budget_notes(&analysis);
 
-    resolve_with::<crate::python_index::Analyzer>(
-        rows,
-        parents,
-        &caches[&Language::Python],
-        crate::python_index::supported,
-        &files,
-        &membership,
-        &by_id,
-        &mut analyzed,
-        &mut collect,
-        &mut notes,
-    );
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        resolve_with::<crate::python_index::Analyzer>(
+            rows,
+            parents,
+            &caches[&Language::Python],
+            crate::python_index::supported,
+            &files,
+            &membership,
+            &by_id,
+            &mut analyzed,
+            &mut collect,
+            &mut notes,
+        )
+    }))
+    .is_err()
+    {
+        panicked.insert(Language::Python);
+    }
     // LM3c: Go, Rust and Swift.
-    resolve_with::<crate::go_index::Analyzer>(
-        rows,
-        parents,
-        &caches[&Language::Go],
-        crate::go_index::supported,
-        &files,
-        &membership,
-        &by_id,
-        &mut analyzed,
-        &mut collect,
-        &mut notes,
-    );
-    resolve_with::<crate::rust_index::Analyzer>(
-        rows,
-        parents,
-        &caches[&Language::Rust],
-        crate::rust_index::supported,
-        &files,
-        &membership,
-        &by_id,
-        &mut analyzed,
-        &mut collect,
-        &mut notes,
-    );
-    resolve_with::<crate::swift_index::Analyzer>(
-        rows,
-        parents,
-        &caches[&Language::Swift],
-        crate::swift_index::supported,
-        &files,
-        &membership,
-        &by_id,
-        &mut analyzed,
-        &mut collect,
-        &mut notes,
-    );
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        resolve_with::<crate::go_index::Analyzer>(
+            rows,
+            parents,
+            &caches[&Language::Go],
+            crate::go_index::supported,
+            &files,
+            &membership,
+            &by_id,
+            &mut analyzed,
+            &mut collect,
+            &mut notes,
+        )
+    }))
+    .is_err()
+    {
+        panicked.insert(Language::Go);
+    }
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        resolve_with::<crate::rust_index::Analyzer>(
+            rows,
+            parents,
+            &caches[&Language::Rust],
+            crate::rust_index::supported,
+            &files,
+            &membership,
+            &by_id,
+            &mut analyzed,
+            &mut collect,
+            &mut notes,
+        )
+    }))
+    .is_err()
+    {
+        panicked.insert(Language::Rust);
+    }
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        resolve_with::<crate::swift_index::Analyzer>(
+            rows,
+            parents,
+            &caches[&Language::Swift],
+            crate::swift_index::supported,
+            &files,
+            &membership,
+            &by_id,
+            &mut analyzed,
+            &mut collect,
+            &mut notes,
+        )
+    }))
+    .is_err()
+    {
+        panicked.insert(Language::Swift);
+    }
 
     let mut edges: BTreeMap<Vec<u8>, Vec<Edge>> = analyzed
         .into_iter()
@@ -656,6 +735,7 @@ pub fn extract(
         sort(&mut list);
         edges.insert(source, list);
     }
+    notes.extend(panicked.into_iter().map(panic_note));
     notes.sort_by(|a, b| (&a.code, &a.message).cmp(&(&b.code, &b.message)));
     notes.dedup();
     Ok(Some(Extraction { edges, notes }))
@@ -854,6 +934,83 @@ mod tests {
             format!("{:?}", again.edges),
             format!("{:?}", extraction.edges)
         );
+    }
+
+    #[test]
+    fn go_keeps_every_pair_of_a_dense_module() {
+        // 60 packages of 10 files, each importing 8 others: 48,000 file pairs,
+        // past the project graph's evidence budget (about 38,000; LM3c review).
+        let mut owned: Vec<(String, String)> = vec![(
+            "go.mod".into(),
+            "module example.com/app\n\ngo 1.22\n".into(),
+        )];
+        for p in 0..60 {
+            for f in 0..10 {
+                let imports: String = (1..=8)
+                    .map(|k| format!("\t\"example.com/app/p{:02}\"\n", (p + k) % 60))
+                    .collect();
+                owned.push((
+                    format!("p{p:02}/f{f}.go"),
+                    format!("package p{p:02}\n\nimport (\n{imports})\n"),
+                ));
+            }
+        }
+        let files: Vec<(&str, &str)> = owned
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let extraction = extracted(&files);
+        let pairs: usize = extraction
+            .edges
+            .values()
+            .map(|edges| {
+                edges
+                    .iter()
+                    .filter(|e| matches!(e.target, Target::Path(_)))
+                    .count()
+            })
+            .sum();
+        assert_eq!(pairs, 48_000);
+        assert!(extraction.notes.is_empty(), "{:?}", extraction.notes);
+    }
+
+    #[test]
+    fn a_panicking_analyzer_costs_only_its_language() {
+        let files: &[(&str, &str)] = &[
+            ("go/go.mod", "module example.com/app\n\ngo 1.22\n"),
+            (
+                "go/main.go",
+                "package main\n\nimport \"example.com/app/util\"\n\nfunc main() { util.Do() }\n",
+            ),
+            ("go/util/util.go", "package util\n\nfunc Do() {}\n"),
+            (
+                "rs/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("rs/src/main.rs", "mod util;\n\nfn main() {}\n"),
+            ("rs/src/util.rs", "pub fn helper() {}\n"),
+        ];
+        PANICKING.with(|p| p.set(Some(Language::Go)));
+        let extraction = extracted(files);
+        PANICKING.with(|p| p.set(None));
+        assert!(
+            resolved(&extraction, "go/main.go").is_empty(),
+            "Go's edges are missing"
+        );
+        assert_eq!(
+            resolved(&extraction, "rs/src/main.rs").len(),
+            1,
+            "Rust's are not"
+        );
+        assert_eq!(
+            extraction
+                .notes
+                .iter()
+                .map(|n| n.code.as_str())
+                .collect::<Vec<_>>(),
+            ["analysis_panicked"]
+        );
+        assert!(extraction.notes[0].message.contains("Go"));
     }
 
     #[test]
