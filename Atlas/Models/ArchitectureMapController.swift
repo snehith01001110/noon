@@ -49,6 +49,23 @@ struct WholeMapEdgeListing: Equatable {
     var failed = false
 }
 
+/// LM9a: a project's task overlays for the whole map: what was asked, the last
+/// answer, and the `overlays` count it answered.
+struct WholeMapLiveListing: Equatable {
+    var requested: WholeMapLiveRequest?
+    var live: WholeMapLive?
+    var attempt = 0
+    var readFor: Int?
+    var read = false
+}
+
+/// LM9a: a tile a task changed: its file's change and the task.
+struct LiveMark: Equatable, Sendable {
+    let tile: Int
+    let session: String
+    let change: WholeMapLive.Change
+}
+
 /// One outline row: an entity (with its children and connections), or a connection.
 struct ArchitectureOutlineRow: Identifiable, Hashable, Sendable {
     let id: String
@@ -120,6 +137,14 @@ final class ArchitectureMapController: ObservableObject {
     /// layout was sized by, which a newer read doesn't replace until relaid out).
     @Published private(set) var tiles: [String: WholeMapTiles] = [:]
     private(set) var tileFiles: [String: WholeMapFileSet] = [:]
+    /// LM9a: each whole map's task overlays, the runtime's support for them, the
+    /// tiles they mark (project → frame → marks), and the hook that sends a read.
+    @Published private(set) var wholeLive: [String: WholeMapLiveListing] = [:]
+    @Published private(set) var wholeLiveAvailable = false
+    @Published private(set) var liveMarks: [String: [String: [LiveMark]]] = [:]
+    var onWholeLiveWant: (() -> Void)?
+    /// Each tiles' path locator (built with the tiles, off the main actor).
+    private(set) var tileLocators: [String: WholeMapPathLocator] = [:]
     /// LM8d: each whole map's edges among the frames in view, and the hook that sends a request.
     @Published private(set) var wholeEdges: [String: WholeMapEdgeListing] = [:]
     var onWholeEdgesWant: (() -> Void)?
@@ -204,6 +229,7 @@ final class ArchitectureMapController: ObservableObject {
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
             fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; wholeEdges[id] = nil
+            wholeLive[id] = nil; liveMarks[id] = nil; tileLocators[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
@@ -296,7 +322,7 @@ final class ArchitectureMapController: ObservableObject {
         change(&path)
         guard path != before else { return }
         navigation[projectID] = path
-        if path.level != before.level { updateWholeFiles(projectID) }
+        if path.level != before.level { updateWholeFiles(projectID); updateWholeLive(projectID) }
         // A frame step is a camera move on the same scene (LM7b).
         if path.current != before.current { relayout(projectID) } else if path.frames != before.frames { stepFrame(projectID) }
     }
@@ -314,9 +340,9 @@ final class ArchitectureMapController: ObservableObject {
         tokens[projectID] = token
         let layouts = self.layouts
         tasks[projectID] = Task { [weak self] in
-            let (result, rows, targets, counts, tiles) = await Task.detached(priority: .userInitiated) {
+            let (result, rows, targets, counts, tiles, locator) = await Task.detached(priority: .userInitiated) {
                 () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String], ArchitectureConnectionCounts,
-                       WholeMapTiles?) in
+                       WholeMapTiles?, WholeMapPathLocator?) in
                 let scene = request.level == .whole ? projection.scene(request, fileCounts: fileCounts) : projection.scene(request)
                 // LM7b: the whole map packs in under a millisecond: no helper, no cache.
                 if request.level == .whole {
@@ -326,8 +352,10 @@ final class ArchitectureMapController: ObservableObject {
                         let geometry = try WholeSceneLayout.layout(scene.input)
                         // LM8b: the files as tiles in the frames the set sized.
                         let tiles = fileSet.map { WholeMapTiles(scene: scene, geometry: geometry, files: $0) }
-                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, targets, counts, tiles)
-                    } catch { return (.failure(error), rows, targets, counts, nil) }
+                        // LM9a: the tasks' changed paths find their tiles through it.
+                        let locator = fileSet.map(WholeMapPathLocator.init)
+                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, targets, counts, tiles, locator)
+                    } catch { return (.failure(error), rows, targets, counts, nil, nil) }
                 }
                 let counts = projection.connectionCounts(request, scene: scene)
                 let (rows, targets) = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
@@ -337,9 +365,9 @@ final class ArchitectureMapController: ObservableObject {
                     if let folder = ArchitectureFileGrid.folder(scene, projection: projection) {
                         laidOut = ArchitectureFileGrid.fitting(laidOut, fileCount: Int(clamping: folder.fileCount ?? 0))
                     }
-                    return (.success(laidOut), rows, targets, counts, nil)
+                    return (.success(laidOut), rows, targets, counts, nil, nil)
                 }
-                catch { return (.failure(error), rows, targets, counts, nil) }
+                catch { return (.failure(error), rows, targets, counts, nil, nil) }
             }.value
             guard let self, self.tokens[projectID] == token else { return }
             switch result {
@@ -352,6 +380,8 @@ final class ArchitectureMapController: ObservableObject {
                 self.connectionCounts[projectID] = counts
                 if self.tiles[projectID] != tiles { self.tiles[projectID] = tiles; self.tilesSerial &+= 1 }
                 if tiles != nil { self.tileFiles[projectID] = fileSet } else { self.tileFiles[projectID] = nil }
+                self.tileLocators[projectID] = tiles != nil ? locator : nil
+                self.rebuildLiveMarks(projectID)
                 // Edges are file indexes of one revision: another set (or none) drops them.
                 if let listing = self.wholeEdges[projectID], tiles == nil || listing.shownFor.map({ $0.revision != fileSet?.revision }) == true {
                     self.wholeEdges[projectID] = nil
@@ -510,7 +540,7 @@ final class ArchitectureMapController: ObservableObject {
     func adoptCodeGraph(_ statuses: [String: CodeGraphStatus]?) {
         guard codeGraph != statuses else { return }
         codeGraph = statuses
-        for id in navigation.keys.sorted() { updateWholeFiles(id) }
+        for id in navigation.keys.sorted() { updateWholeFiles(id); updateWholeLive(id) }
     }
 
     /// Reads a project's files while its whole map is shown: once, then again
@@ -530,7 +560,8 @@ final class ArchitectureMapController: ObservableObject {
             return
         }
         guard listing.requested == nil else { return }
-        let status = codeGraph?[projectID]
+        // The base's status only: the tasks' overlays moving never reads the files again (LM9a).
+        let status = codeGraph?[projectID]?.filesKey
         if let status {
             // Once per status; a build in progress (or queued, or paused) keeps the set.
             guard status != listing.readFor || !listing.read, status.finished || status.state == "failed" else { return }
@@ -666,6 +697,72 @@ final class ArchitectureMapController: ObservableObject {
         let owner = set.runs.last { $0.first <= hit.file }?.owner
             ?? laidOut[hit.projectID]?.scene.frames.first { $0.nodeID == hit.frame }?.entityID ?? ""
         return .file(projectID: hit.projectID, entityID: owner, path: Array(set.path(of: hit.file).utf8))
+    }
+
+    // MARK: The tasks' overlays on the whole map (LM9a)
+
+    var wholeLiveRequests: [WholeMapLiveRequest] { wholeLive.keys.sorted().compactMap { wholeLive[$0]?.requested } }
+
+    func setWholeLiveAvailable(_ available: Bool) {
+        guard wholeLiveAvailable != available else { return }
+        wholeLiveAvailable = available
+        for id in navigation.keys.sorted() { updateWholeLive(id) }
+    }
+
+    /// Reads a shown whole map's overlays: once, then whenever its code graph
+    /// says an overlay changed (`overlays`), one read at a time.
+    private func updateWholeLive(_ projectID: String) {
+        var listing = wholeLive[projectID] ?? WholeMapLiveListing()
+        let asked = listing.requested
+        defer {
+            if wholeLive[projectID] != listing { wholeLive[projectID] = listing }
+            if let wanted = listing.requested, wanted != asked { onWholeLiveWant?() }
+        }
+        guard wholeLiveAvailable, wholeMapAvailable, projections[projectID] != nil, navigation[projectID]?.level == .whole else {
+            listing.requested = nil
+            return
+        }
+        let count = codeGraph?[projectID]?.overlays
+        guard listing.requested == nil, !listing.read || count != listing.readFor else { return }
+        listing.readFor = count
+        listing.read = true
+        listing.attempt += 1
+        listing.requested = WholeMapLiveRequest(projectID: projectID, attempt: listing.attempt)
+    }
+
+    func applyWholeLive(_ live: WholeMapLive, for request: WholeMapLiveRequest) {
+        guard var listing = wholeLive[request.projectID], listing.requested == request else { return }
+        listing.requested = nil
+        listing.live = live
+        wholeLive[request.projectID] = listing
+        rebuildLiveMarks(request.projectID)
+        // A change counted while this read ran is read next.
+        updateWholeLive(request.projectID)
+    }
+
+    /// A failure: the overlays are read again when they next change.
+    func failWholeLive(for request: WholeMapLiveRequest) {
+        guard var listing = wholeLive[request.projectID], listing.requested == request else { return }
+        listing.requested = nil
+        listing.readFor = nil
+        wholeLive[request.projectID] = listing
+    }
+
+    /// The tiles the tasks changed, by frame: a changed or deleted file of the
+    /// set the tiles index (an added file has no tile yet). Few, so on the main actor.
+    private func rebuildLiveMarks(_ projectID: String) {
+        var marks: [String: [LiveMark]] = [:]
+        if let live = wholeLive[projectID]?.live, let tiles = tiles[projectID], let set = tileFiles[projectID],
+           let locator = tileLocators[projectID] {
+            for session in live.sessions {
+                for (path, change) in session.files where change != .added {
+                    guard let file = locator.index(of: path, in: set), let place = tiles.tile(ofFile: file) else { continue }
+                    marks[place.frame, default: []].append(LiveMark(tile: place.tile, session: session.session, change: change))
+                }
+            }
+        }
+        let next: [String: [LiveMark]]? = marks.isEmpty ? nil : marks
+        if liveMarks[projectID] != next { liveMarks[projectID] = next }
     }
 
     // MARK: The whole map's edges (LM8d)

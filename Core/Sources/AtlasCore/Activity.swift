@@ -122,13 +122,21 @@ public struct CodeGraphStatus: Codable, Sendable, Equatable {
     public let filesTotal: Int?
     public let filesRead: Int?
     public let reason: String?
+    /// LM9a: how many deltas changed a task's overlay (LM5a); `project.map.live`
+    /// is read again when it moves.
+    public let overlays: Int?
     enum CodingKeys: String, CodingKey {
-        case state, generation, reason, filesDone = "files_done", filesTotal = "files_total", filesRead = "files_read"
+        case state, generation, reason, overlays, filesDone = "files_done", filesTotal = "files_total", filesRead = "files_read"
     }
     public init(state: String, generation: UInt64, filesDone: Int? = nil, filesTotal: Int? = nil, filesRead: Int? = nil,
-                reason: String? = nil) {
+                reason: String? = nil, overlays: Int? = nil) {
         self.state = state; self.generation = generation; self.filesDone = filesDone; self.filesTotal = filesTotal
-        self.filesRead = filesRead; self.reason = reason
+        self.filesRead = filesRead; self.reason = reason; self.overlays = overlays
+    }
+    /// What the whole map's files are read again for: the base, never its overlays.
+    public var filesKey: CodeGraphStatus {
+        CodeGraphStatus(state: state, generation: generation, filesDone: filesDone, filesTotal: filesTotal,
+                        filesRead: filesRead, reason: reason)
     }
     /// A finished build: its files can be read (a build in progress keeps the last).
     public var finished: Bool { state == "complete" }

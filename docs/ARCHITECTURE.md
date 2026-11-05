@@ -455,6 +455,15 @@ same content dumps the same whatever the order of writes.
       (`WholeMapTiles.tile(ofFile:)`).
     - Edges are context, not clickable. A new file set drops them, and no
       frames in view drops them.
+  - LM9a:
+    - While a whole map is shown, the app reads `project.map.live` (LM5a)
+      once, then again each time the code graph's `overlays` count moves.
+      The files are read only on the base's own status (`filesKey`).
+    - Each task's changed and deleted files are marked on their tiles in the
+      agent's colour, at least 4 pt at any zoom, a deleted file outlined.
+    - A changed path finds its file through its folder
+      (`WholeMapPathLocator`, built with the tiles). Added files have no
+      tile yet.
 
 The **indexer child** (`atlas-runtime index --data-dir D`, LM2) writes it:
 one per runtime, started on the first base the runtime wants, at background

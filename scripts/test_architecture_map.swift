@@ -557,6 +557,7 @@ struct ArchitectureMapFixtures {
                             for: request)
         await map.settle()
         let tiles = try unwrap(map.tiles[id], "tiles once the set sized the map")
+        let set0 = try unwrap(map.tileFiles[id], "the set the tiles index")
         try check(tiles.frames.values.reduce(0) { $0 + $1.files.count } == 347 && tiles.unplaced == 5, "every owned file is a tile")
         let laidOut = try requireScene(map, id)
         for owner in owners {
@@ -640,11 +641,36 @@ struct ArchitectureMapFixtures {
         try check(map.wholeEdges[id]?.failed == false, "a moved base waits for the files")
         map.wantEdges(projectID: id, frames: [])
         try check(map.wholeEdges[id]?.edges == nil && map.wholeEdgeRequests.isEmpty, "no frames, no edges")
+        // LM9a: the tasks' overlays mark their changed tiles; read once, then on each change.
+        var liveWants = 0
+        map.onWholeLiveWant = { liveWants += 1 }
+        map.setWholeLiveAvailable(true)
+        let firstLive = try unwrap(map.wholeLiveRequests.first, "the overlays are read")
+        try check(liveWants == 1, "one read")
+        let changed = set0.path(of: Int(frame.files[3]))
+        let deleted = set0.path(of: Int(frame.files[5]))
+        let liveJSON: JSONValue = .object(["status": .string("complete"), "revision": .number(1), "sessions": .array([
+            .object(["session": .string("task-a"), "live": .bool(true), "revision": .number(2), "truncated": .bool(false),
+                     "files": .array([.array([.string(changed), .string("modified")]), .array([.string(deleted), .string("deleted")]),
+                                      .array([.string("src/brand-new.swift"), .string("added")])])])])])
+        map.applyWholeLive(try WholeMapLive(liveJSON), for: firstLive)
+        let marks = try unwrap(map.liveMarks[id]?[node], "marks on the frame")
+        try check(marks == [LiveMark(tile: 3, session: "task-a", change: .modified), LiveMark(tile: 5, session: "task-a", change: .deleted)],
+                  "the changed and deleted files' tiles, no tile for an added file: \(marks)")
+        try check(map.wholeLiveRequests.isEmpty, "nothing more to read")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 1)])
+        let secondLive = try unwrap(map.wholeLiveRequests.first, "an overlay change reads again")
+        try check(map.wholeFileRequests.isEmpty, "an overlay change never reads the files again")
+        map.applyWholeLive(try WholeMapLive(.object(["status": .string("complete"), "revision": .number(1), "sessions": .array([])])),
+                           for: secondLive)
+        try check(map.liveMarks[id] == nil, "no overlays, no marks")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 10, overlays: 1)])
+        try check(map.wholeLiveRequests.isEmpty, "the same count reads nothing")
         // The systems map has no tiles.
         map.setLevel(projectID: id, .standard)
         await map.settle()
         try check(map.tiles[id] == nil, "no tiles off the whole map")
-        print("PASS LM8b tiles: every owned file a tile in its owner's frame, inside it; a big enough tile picks and selects its file, the selected file finds its tile; none off the whole map")
+        print("PASS LM8b tiles: every owned file a tile in its owner's frame, inside it; a big enough tile picks and selects its file, the selected file finds its tile; LM9a: the tasks' changed tiles marked, read on each overlay change only; none off the whole map")
     }
 
     @MainActor static func requireScene(_ map: ArchitectureMapController, _ project: String) throws -> ArchitectureLaidOutScene {

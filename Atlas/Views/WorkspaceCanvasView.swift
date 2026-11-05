@@ -782,7 +782,8 @@ struct WorkspaceCanvasView: View {
             // LM8b: its files as tiles.
             if let tiles = map.tiles[block.projectID]?.frames[frame.nodeID] {
                 drawTiles(tiles, block: block, viewport: viewport, view: view, selected: selectedTile?.frame == frame.nodeID ? selectedTile?.tile : nil,
-                          files: map.tileFiles[block.projectID], labels: &labels, context: &context)
+                          files: map.tileFiles[block.projectID], marks: map.liveMarks[block.projectID]?[frame.nodeID],
+                          labels: &labels, context: &context)
             }
         }
         // LM8d: file-to-file edges among the frames in view, over the tiles.
@@ -844,7 +845,8 @@ struct WorkspaceCanvasView: View {
     /// show the frame itself, and the cost follows the rows and columns on screen,
     /// never the number of files. The selected file is outlined.
     private func drawTiles(_ frame: WholeMapTiles.Frame, block: ArchitectureMapBlock, viewport: WorkspaceViewport, view: CGRect,
-                           selected: Int?, files: WholeMapFileSet?, labels: inout [TileLabel], context: inout GraphicsContext) {
+                           selected: Int?, files: WholeMapFileSet?, marks: [LiveMark]?, labels: inout [TileLabel],
+                           context: inout GraphicsContext) {
         let grid = frame.grid
         guard grid.columns > 0, grid.count > 0 else { return }
         let pixels = grid.side * viewport.scale
@@ -890,6 +892,22 @@ struct WorkspaceCanvasView: View {
             clipped.fill(strips, with: .color(tone), style: FillStyle(antialiased: false))
             clipped.fill(alternate, with: .color(AtlasTheme.muted.opacity(0.36)), style: FillStyle(antialiased: false))
             tileLabels(frame, files: files, left: left, top: top, pixels: pixels, rows: rows, columns: columns, into: &labels)
+        }
+        // LM9a: the files the tasks changed, in their agent's colour, big enough to
+        // see at any zoom (a deleted file outlined).
+        for mark in marks ?? [] where mark.tile < grid.count {
+            let cell = block.world(grid.rect(mark.tile))
+            let at = viewport.viewPoint(from: cell.origin)
+            let width = cell.size.width * viewport.scale
+            let side = max(4, width)
+            let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
+            guard rect.intersects(view) else { continue }
+            let color = store.agent(mark.session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent
+            if mark.change == .deleted {
+                context.stroke(Path(rect.insetBy(dx: 0.75, dy: 0.75)), with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+            } else {
+                context.fill(Path(rect), with: .color(color.opacity(0.9)))
+            }
         }
         if let selected, selected < grid.count {
             let cell = block.world(grid.rect(selected))

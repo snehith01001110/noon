@@ -82,3 +82,18 @@ private func json(_ text: String) throws -> JSONValue {
     #expect(!otherRevision && WholeMapFileSet(second) == nil)
     #expect(WholeMapFileSet(try WholeMapFiles(json(#"{"status":"none"}"#))) == nil)
 }
+
+@Test func wholeMapOverlaysDecodeAndTheFilesKeyIgnoresThem() throws {
+    let live = try WholeMapLive(json("""
+    {"status":"complete","revision":3,"sessions":[
+      {"session":"s1","live":true,"revision":2,"overlay_digest":"x","tracking_limited":false,"listed_at":null,
+       "files":[["src/a.ts","modified"],["src/new.ts","added"],["old.py","deleted"]],"truncated":false},
+      {"session":"s2","live":false,"revision":0,"files":[],"truncated":true}]}
+    """))
+    #expect(live.sessions.count == 2 && live.sessions[0].files.map(\.change) == [.modified, .added, .deleted])
+    #expect(live.sessions[1].truncated && !live.sessions[1].live)
+    #expect(throws: (any Error).self) { try WholeMapLive(json(#"{"sessions":[{"session":"s","live":true,"revision":1,"files":[["a","renamed"]]}]}"#)) }
+    let a = CodeGraphStatus(state: "complete", generation: 4, filesDone: 9, filesTotal: 9, overlays: 1)
+    let b = CodeGraphStatus(state: "complete", generation: 4, filesDone: 9, filesTotal: 9, overlays: 5)
+    #expect(a != b && a.filesKey == b.filesKey, "the overlays moving is no reason to read the files again")
+}

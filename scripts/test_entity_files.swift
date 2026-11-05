@@ -67,6 +67,7 @@ private actor Loader: InspectionLoading {
         case .fileFind(let request): "find:" + request.query
         case .wholeMapFiles(let request): "whole:" + (request.cursor ?? "first")
         case .wholeMapEdges: "edges"
+        case .wholeMapLive: "live"
         case .diff: "diff"
         case .changes: "changes"
         default: "other"
@@ -103,6 +104,10 @@ private actor Loader: InspectionLoading {
                             "runs": .array([.array([.number(0), .number(first ? 0 : 1), .number(1)])]),
                             "files": .array([.array([.number(0), .string(first ? "a.swift" : "b.swift"), .number(-1), .number(4), .number(-1)])]),
                             "next_cursor": first ? .string("9:1") : .null])
+        case .wholeMapLive:
+            return .object(["status": .string("complete"), "revision": .number(1), "sessions": .array([
+                .object(["session": .string("t"), "live": .bool(true), "revision": .number(1), "truncated": .bool(false),
+                         "files": .array([.array([.string("src/a.swift"), .string("modified")])])])])])
         case .wholeMapEdges(let request):
             return .object(["revision": .number(Double(request.revision)), "truncated": .bool(false),
                             "edges": .array([.array([.number(0), .number(1), .number(2), .string("exact")])])])
@@ -580,7 +585,21 @@ private struct SectionHost: View {
     try check(edgeKeys == [.wholeMapEdges(edges)], "one edges read per request: \(edgeKeys)")
     try check(edgeReplies.count == 1 && edgeReplies[0].1?.edges.first?.count == 2, "the edges reached the map, decoded")
     coordinator.wholeMapEdgeRequests = { [] }; coordinator.onWholeMapEdges = nil
-    print("PASS LM8a whole-map pages: one read per request, decoded, failures reach the map, an unwanted page is dropped before it starts; LM8d edges the same way")
+    // LM9a: the tasks' overlays, the same way.
+    var wantedLive: [WholeMapLiveRequest] = []
+    var liveReplies: [WholeMapLive?] = []
+    coordinator.wholeMapLiveRequests = { wantedLive }
+    coordinator.onWholeMapLive = { request, result in liveReplies.append(try? result.get()); wantedLive.removeAll { $0 == request } }
+    await loader.clear()
+    let live = WholeMapLiveRequest(projectID: "p", attempt: 1)
+    wantedLive = [live]
+    coordinator.scheduleLookups(); coordinator.scheduleLookups()
+    try await idle(coordinator.queue)
+    let liveKeys = await loader.stats().filter { if case .wholeMapLive = $0 { return true }; return false }
+    try check(liveKeys == [.wholeMapLive(live)], "one overlay read per request: \(liveKeys)")
+    try check(liveReplies.count == 1 && liveReplies[0]?.sessions.first?.files.first?.change == .modified, "decoded overlays reached the map")
+    coordinator.wholeMapLiveRequests = { [] }; coordinator.onWholeMapLive = nil
+    print("PASS LM8a whole-map pages: one read per request, decoded, failures reach the map, an unwanted page is dropped before it starts; LM8d edges and LM9a overlays the same way")
 }
 
 /// Return before the search for the query typed is answered never opens a row of an

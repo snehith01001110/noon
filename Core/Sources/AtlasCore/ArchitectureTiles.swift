@@ -187,6 +187,32 @@ public struct WholeMapTiles: Equatable, Sendable {
     }
 }
 
+/// LM9a: a set's files by path, through their folder: each folder's files in
+/// set order. Built off the main actor with the tiles; a path is found among
+/// its folder's files only.
+public struct WholeMapPathLocator: Sendable, Equatable {
+    private let folders: [String: Int]
+    private let byFolder: [[Int32]]
+
+    public init(_ set: WholeMapFileSet) {
+        var folders: [String: Int] = [:]
+        for (index, folder) in set.folders.enumerated() { folders[folder] = index }
+        var byFolder = [[Int32]](repeating: [], count: set.folders.count)
+        for (index, file) in set.files.enumerated() { byFolder[file.folder].append(Int32(index)) }
+        self.folders = folders
+        self.byFolder = byFolder
+    }
+
+    /// The set's index of the file at `path`, if it holds it.
+    public func index(of path: String, in set: WholeMapFileSet) -> Int? {
+        let slash = path.lastIndex(of: "/")
+        let folder = slash.map { String(path[..<$0]) } ?? ""
+        let name = slash.map { String(path[path.index(after: $0)...]) } ?? path
+        guard let f = folders[folder], f < byFolder.count else { return nil }
+        return byFolder[f].first { set.files[Int($0)].name == name }.map(Int.init)
+    }
+}
+
 extension WholeMapFileSet {
     /// A folder's last component ("" for the repository's root).
     public func folderName(_ index: Int) -> String {

@@ -745,6 +745,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     dashed.
   - Resting on a file, or selecting it, brightens its own lines. Zooming
     out removes them.
+  - While agents work, the files each one changed light up in its colour
+    a few seconds after it writes, even when the whole project is in view
+    (LM9a). A deleted file shows a dashed outline. A file reverted to its
+    original content goes dark again.
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

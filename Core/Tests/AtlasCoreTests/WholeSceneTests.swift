@@ -239,6 +239,12 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
         }
         #expect(tiles.tile(ofFile: at) == nil && tiles.tile(ofFile: -1) == nil)
         #expect(set.index(ofPath: "src/f0") == 0 && set.index(ofPath: "src/nope") == nil && set.index(ofPath: "f0") == nil)
+        // LM9a: the locator finds what the linear search finds.
+        let locator = WholeMapPathLocator(set)
+        for probe in [0, at / 2, at - 1] {
+            #expect(locator.index(of: set.path(of: probe), in: set) == probe)
+        }
+        #expect(locator.index(of: "src/nope", in: set) == nil && locator.index(of: "elsewhere/f0", in: set) == nil)
     }
 }
 

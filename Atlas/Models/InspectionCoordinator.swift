@@ -162,6 +162,11 @@ final class InspectionCoordinator: ObservableObject {
     /// LM8d: the edges the whole map's frames in view want, and where their replies go.
     var wholeMapEdgeRequests: () -> [WholeMapEdgesRequest] = { [] }
     var onWholeMapEdges: ((WholeMapEdgesRequest, Result<WholeMapEdges, any Error>) -> Void)?
+    /// LM9a: the overlays the whole map wants, and where their replies go.
+    var wholeMapLiveRequests: () -> [WholeMapLiveRequest] = { [] }
+    var onWholeMapLive: ((WholeMapLiveRequest, Result<WholeMapLive, any Error>) -> Void)?
+    /// The runtime serves each task's overlay (`whole_map_live_v1`).
+    @Published private(set) var wholeMapLiveAvailable = false
     /// The runtime serves the whole map's files (`whole_map_v1`).
     @Published private(set) var wholeMapAvailable = false
     /// The runtime searches files (`files_find_v1`): Go to File.
@@ -268,6 +273,7 @@ final class InspectionCoordinator: ObservableObject {
             if await client.supportsRepositoryPanel() { self?.setRepositoryAvailable(true) }
             if await client.supportsArchitectureFiles() { self?.entityFilesAvailable = true }
             if await client.supportsWholeMap() { self?.wholeMapAvailable = true }
+            if await client.supportsWholeMapLive() { self?.wholeMapLiveAvailable = true }
             if await client.supportsFilesFind() { self?.goToFileAvailable = true }
             if await client.supportsReadHighlights() { self?.readHighlightsAvailable = true }
             if await client.supportsFilesHighlight() { self?.bufferHighlightsAvailable = true }
@@ -531,7 +537,7 @@ final class InspectionCoordinator: ObservableObject {
             case .repository(let id): !knownProjects.contains(id)
             // Managed by `scheduleLookups` (and `scheduleBufferHighlight`): a reply in
             // flight is dropped there, not here.
-            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges: false
+            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: false
             }
         }
         finishedAt = finishedAt.filter {
@@ -544,7 +550,7 @@ final class InspectionCoordinator: ObservableObject {
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: filesKeyWanted($0.key)
             case .repository(let id): knownProjects.contains(id)
-            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges: false
+            case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: false
             }
         }
         recency = recency.filter {
@@ -555,7 +561,7 @@ final class InspectionCoordinator: ObservableObject {
             case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: false
-            case .repository, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges: false
+            case .repository, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: false
             }
         }
         syncEvidence()
@@ -841,6 +847,13 @@ final class InspectionCoordinator: ObservableObject {
             && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
             queue.enqueue(.wholeMapFiles(request), projectID: request.projectID, priority: .selected)
         }
+        // The tasks' overlays (LM9a), the same way.
+        let wholeLive = wholeMapLiveRequests().filter { projectIDs.contains($0.projectID) }
+        queue.cancelPending { if case .wholeMapLive(let request) = $0 { return !wholeLive.contains(request) }; return false }
+        for request in wholeLive where !queue.contains(.wholeMapLive(request))
+            && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            queue.enqueue(.wholeMapLive(request), projectID: request.projectID, priority: .selected)
+        }
         // Its edges for the frames in view (LM8d), the same way.
         let wholeEdges = wholeMapEdgeRequests().filter { projectIDs.contains($0.projectID) }
         queue.cancelPending { if case .wholeMapEdges(let request) = $0 { return !wholeEdges.contains(request) }; return false }
@@ -983,7 +996,7 @@ final class InspectionCoordinator: ObservableObject {
         case .graph(let id): missingSelected = priority == .selected && graphs[id]?.snapshot == nil && graphs[id]?.error == nil
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
-        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges: missingSelected = false
+        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: missingSelected = false
         case .highlightedFile(let root, let fileID):
             // A changed file's spans are due at once; a first read as `.file`'s (a failed
             // one waits for the interval).
@@ -1046,7 +1059,7 @@ final class InspectionCoordinator: ObservableObject {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
-        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapEdges: break
+        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapEdges, .wholeMapLive: break
         case .highlightedFile(let root, let fileID):
             // It serves as the document's poll too.
             finishedAt[.file(root: root, fileID: fileID)] = finishedAt[key]
@@ -1154,6 +1167,8 @@ final class InspectionCoordinator: ObservableObject {
                 onWholeMapFiles?(request, Result { try reply.wholeMapFiles?.get() ?? WholeMapFiles(json) })
             case .wholeMapEdges(let request):
                 onWholeMapEdges?(request, Result { try reply.wholeMapEdges?.get() ?? WholeMapEdges(json) })
+            case .wholeMapLive(let request):
+                onWholeMapLive?(request, Result { try reply.wholeMapLive?.get() ?? WholeMapLive(json) })
             case .highlightedFile(let root, let fileID):
                 let document = FilesKey(root: root, id: fileID)
                 guard activeDocument == document else { break }
@@ -1381,6 +1396,7 @@ final class InspectionCoordinator: ObservableObject {
         case .fileFind(let request): goToFile.fail(error, for: request)
         case .wholeMapFiles(let request): onWholeMapFiles?(request, .failure(error))
         case .wholeMapEdges(let request): onWholeMapEdges?(request, .failure(error))
+        case .wholeMapLive(let request): onWholeMapLive?(request, .failure(error))
         case .highlightedFile(let root, let fileID):
             // The document's read failed: as a poll's, and its spans aren't asked again
             // until the file changes (the text shows plain).

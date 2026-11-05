@@ -216,6 +216,47 @@ public struct WholeMapFileSet: Sendable, Equatable {
     }
 }
 
+/// LM9a: each task's overlay (`project.map.live`): the files its worktree
+/// changed against the base.
+public struct WholeMapLive: Sendable, Equatable {
+    public enum Change: String, Sendable { case added, modified, deleted }
+    public struct Session: Sendable, Equatable {
+        public let session: String
+        public let live: Bool
+        public let revision: Int
+        public let files: [(path: String, change: Change)]
+        public let truncated: Bool
+        public static func == (a: Session, b: Session) -> Bool {
+            a.session == b.session && a.live == b.live && a.revision == b.revision && a.truncated == b.truncated
+                && a.files.elementsEqual(b.files) { $0.path == $1.path && $0.change == $1.change }
+        }
+    }
+    public let sessions: [Session]
+
+    public init(_ value: JSONValue) throws {
+        let invalid = ArchitectureError(.invalidValue, "invalid code graph overlays")
+        guard case .array(let sessions) = value["sessions"] else { throw invalid }
+        self.sessions = try sessions.map { item in
+            guard case .string(let session) = item["session"], case .bool(let live) = item["live"],
+                  case .number(let r) = item["revision"], let revision = Int(exactly: r),
+                  case .array(let files) = item["files"] else { throw invalid }
+            let truncated: Bool = if case .bool(let t) = item["truncated"] { t } else { false }
+            return Session(session: session, live: live, revision: revision, files: try files.map { file in
+                guard case .array(let pair) = file, pair.count == 2, case .string(let path) = pair[0],
+                      case .string(let status) = pair[1], let change = Change(rawValue: status) else { throw invalid }
+                return (path, change)
+            }, truncated: truncated)
+        }
+    }
+}
+
+/// LM9a: a request for a project's overlays; a new read is a new request.
+public struct WholeMapLiveRequest: Hashable, Sendable {
+    public let projectID: String
+    public let attempt: Int
+    public init(projectID: String, attempt: Int) { self.projectID = projectID; self.attempt = attempt }
+}
+
 /// LM6: file-to-file edges between two owners' files (`project.map.edges`) at
 /// one revision, highest count first, by file index (as `WholeMapFiles` orders
 /// files, across its pages).

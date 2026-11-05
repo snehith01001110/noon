@@ -138,6 +138,7 @@ final class AtlasStore: ObservableObject {
     private var architectureObservation: AnyCancellable?
     private var folderFilesObservation: AnyCancellable?
     private var wholeMapObservation: AnyCancellable?
+    private var wholeLiveObservation: AnyCancellable?
     /// Projects mapped automatically this session because they had no map yet.
     private var autoMapped: Set<String> = []
     lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true,
@@ -289,6 +290,18 @@ final class AtlasStore: ObservableObject {
             }
         }
         architectureMap.onWholeEdgesWant = { [weak self] in self?.inspections.scheduleLookups() }
+        // The tasks' overlays (LM9a), the same way.
+        inspections.wholeMapLiveRequests = { [weak self] in self?.architectureMap.wholeLiveRequests ?? [] }
+        inspections.onWholeMapLive = { [weak self] request, result in
+            switch result {
+            case .success(let live): self?.architectureMap.applyWholeLive(live, for: request)
+            case .failure: self?.architectureMap.failWholeLive(for: request)
+            }
+        }
+        architectureMap.onWholeLiveWant = { [weak self] in self?.inspections.scheduleLookups() }
+        wholeLiveObservation = inspections.$wholeMapLiveAvailable.removeDuplicates().sink { [weak self] available in
+            self?.architectureMap.setWholeLiveAvailable(available)
+        }
         wholeMapObservation = inspections.$wholeMapAvailable.removeDuplicates().sink { [weak self] available in
             self?.architectureMap.setWholeMapAvailable(available)
         }
