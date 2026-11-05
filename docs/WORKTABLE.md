@@ -140,6 +140,12 @@ below pass. No readiness percentage or date.
     - Nothing resolves while a base builds, and a delta resolves only the
       languages it touched.
     - About 13 ms a delta at 10,000 Go files. The repair was confirmed.
+  - LM5d: `project.map.live_edges` (capability `whole_map_live_edges_v1`)
+    serves a task's resolved overlay edges, page by page with interned
+    paths, counted as JSON escapes them. Core decodes it
+    (`WholeMapLiveEdges`) and counts it against the client's inspection
+    slots; nothing in the app reads it yet (CO1–CO2). The repair was
+    confirmed.
 - A flaky test fixed: `test_codegraph_job.py`'s owner test now holds the
   map's change watcher off and waits out the racy window (16 of 16; 1 in 8
   failed before). Its review was confirmed.
@@ -166,10 +172,6 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **In review: LM5d** (`project.map.live_edges`, branch `lm5d-live-edges`,
-  worktree `~/Developer/atlas-lm5d`): its repair (`6212300`: pages counted
-  as JSON escapes them, the client's inspection slots) awaits confirmation.
-  Then rebase on `main`, merge and push.
 - **Next:** CO1 (path and delete/modify overlap of tasks in the indexer,
   `project.coordination.read`, capability `coordination_v1`), which needs
   LM5 (done). LM11 (the tile render probe) is small. LM10 (symbols) waits
