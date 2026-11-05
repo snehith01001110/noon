@@ -42,6 +42,26 @@ private func replacing(_ data: Data, _ old: String, _ new: String) throws -> Dat
     #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
 }
 
+/// EN2: a version 2 document keeps what this reader doesn't know: its
+/// unknown fields count in its hashes, its unknown values are kept as written.
+@Test func aVersion2DocumentKeepsWhatThisReaderDoesNotKnow() throws {
+    let data = try vector("valid-v2-extended.json")
+    let publication = try ArchitecturePublication.decode(data)
+    #expect(publication.canonicalJSON() == data)
+    let workflow = try #require(publication.entities.first { $0.kind.rawValue == "workflow" })
+    #expect(!workflow.kind.isKnown && workflow.kind != .component)
+    #expect(publication.relations.contains { $0.family.rawValue == "awaits_health" && !$0.family.isKnown })
+    #expect(publication.contexts.contains { $0.kind.rawValue == "nomad" })
+    #expect(ArchitectureProjection.kindLabel(workflow.kind) == "Workflow")
+    // A version 1 document's tree gives its typed hashes.
+    let base = try vector("valid-base.json")
+    var typed = try ArchitecturePublication.decode(base)
+    let expected = (typed.publicationID, typed.semanticRevision)
+    typed.extended = try ArchitectureJSON.parse(base)
+    #expect((ArchitectureCanonical.publicationID(typed), ArchitectureCanonical.semanticRevision(typed)) == expected)
+    #expect(typed.canonicalJSON() == base)
+}
+
 @Test func architectureDecodingIgnoresWhitespaceAndKeyOrder() throws {
     let data = try vector("valid-base.json")
     let object = try JSONSerialization.jsonObject(with: data)

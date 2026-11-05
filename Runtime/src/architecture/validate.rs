@@ -22,8 +22,13 @@ pub fn decode_publication(bytes: &[u8]) -> Result<Publication> {
     let document: serde_json::Value = serde_json::from_slice(bytes)
         .map_err(|error| ArchitectureError::new(Code::MalformedJson, error.to_string()))?;
     decode::envelope(&document)?;
-    let publication = decode::publication(&document)?;
-    drop(document);
+    let mut publication = decode::publication(&document)?;
+    // EN2: a version 2 document keeps its tree (its unknown fields).
+    if publication.schema_version >= 2 {
+        publication.extended = Some(std::sync::Arc::new(document));
+    } else {
+        drop(document);
+    }
     validate(&publication)?;
     Ok(publication)
 }
@@ -94,7 +99,7 @@ pub fn exceeds_limits(p: &Publication) -> Option<String> {
 
 /// Canonical bytes of a valid publication.
 pub fn encode_publication(p: &Publication) -> Vec<u8> {
-    canonical::publication(p).bytes()
+    canonical::publication_bytes(p)
 }
 
 // --- stage 5: field grammar -------------------------------------------------
@@ -278,9 +283,13 @@ pub(super) fn entity_grammar(e: &Entity) -> Result<()> {
         // The root is owned by the repository and by packages declared at the root.
         decode_path(
             path,
+            // EN2: rules about specific kinds leave a newer schema's alone.
             matches!(
                 e.kind,
-                EntityKind::Repository | EntityKind::Application | EntityKind::Library
+                EntityKind::Repository
+                    | EntityKind::Application
+                    | EntityKind::Library
+                    | EntityKind::Unknown(_)
             ),
         )?;
     }
@@ -307,7 +316,7 @@ pub(super) fn entity_grammar(e: &Entity) -> Result<()> {
         use EntityKind::*;
         if !matches!(
             e.kind,
-            Interface | ExternalEndpoint | Ingress | Setting | BuildStep
+            Interface | ExternalEndpoint | Ingress | Setting | BuildStep | Unknown(_)
         ) {
             return invalid(format!(
                 "{at} kind {} cannot be unresolved",
@@ -325,7 +334,9 @@ pub(super) fn entity_grammar(e: &Entity) -> Result<()> {
     }
     match (e.file_count, e.source_file_count) {
         (None, None) => {}
-        (Some(files), Some(source)) if e.kind == EntityKind::SourceGroup && source <= files => {}
+        (Some(files), Some(source))
+            if matches!(e.kind, EntityKind::SourceGroup | EntityKind::Unknown(_))
+                && source <= files => {}
         _ => {
             return invalid(format!(
                 "{at} file counts need a source_group, both counts and source_file_count at most file_count"
@@ -362,7 +373,7 @@ fn relation_grammar(r: &Relation) -> Result<()> {
 
 pub(super) fn condition_grammar(c: &Condition, at: &str) -> Result<()> {
     let at = format!("{at} condition {}", c.kind.as_str());
-    if (c.kind == ConditionKind::EnvironmentEquals) != c.value.is_some() {
+    if c.kind.is_known() && (c.kind == ConditionKind::EnvironmentEquals) != c.value.is_some() {
         return invalid(format!(
             "{at}: value is required exactly for environment_equals"
         ));
@@ -390,7 +401,7 @@ pub(super) fn condition_grammar(c: &Condition, at: &str) -> Result<()> {
                 return invalid(format!("{at} subject is not package/feature"));
             }
         }
-        ConditionKind::TargetMatches | ConditionKind::Expression => {
+        ConditionKind::TargetMatches | ConditionKind::Expression | ConditionKind::Unknown(_) => {
             check_text(&c.subject, 1, 256, &at)?
         }
     }
@@ -710,7 +721,7 @@ fn structure(p: &Publication) -> Result<()> {
         if let Some(r) = p.relations.iter().find(|r| {
             !matches!(
                 r.family,
-                Contains | Builds | Packages | Imports | References | StartsAfter
+                Contains | Builds | Packages | Imports | References | StartsAfter | Unknown(_)
             )
         }) {
             return fail(
@@ -1158,6 +1169,77 @@ mod tests {
         std::fs::write(dir.join("rust-messages.txt"), messages).unwrap();
     }
 
+    /// EN2: a version 2 document's hashes come from its tree; on every valid
+    /// version 1 vector, the tree's are the typed ones.
+    #[test]
+    fn tree_hashes_are_the_typed_ones_on_version_1_documents() {
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(vectors().join("manifest.json")).unwrap())
+                .unwrap();
+        let mut checked = 0;
+        for item in manifest["vectors"].as_array().unwrap() {
+            if item["expect"] != "valid" {
+                continue;
+            }
+            let bytes = std::fs::read(vectors().join(item["file"].as_str().unwrap())).unwrap();
+            let typed = decode_publication(&bytes).unwrap();
+            if typed.extended.is_some() {
+                continue;
+            }
+            let mut tree = typed.clone();
+            tree.extended = Some(std::sync::Arc::new(serde_json::from_slice(&bytes).unwrap()));
+            assert_eq!(
+                canonical::publication_id(&tree),
+                typed.publication_id,
+                "{item}"
+            );
+            assert_eq!(
+                canonical::semantic_revision(&tree),
+                typed.semantic_revision,
+                "{item}"
+            );
+            assert_eq!(encode_publication(&tree), bytes, "{item}");
+            checked += 1;
+        }
+        assert!(checked >= 5, "{checked}");
+    }
+
+    /// EN2: what a version 2 document's tree is checked against: unknown
+    /// fields count in its hashes, and unknown values are kept as written.
+    #[test]
+    fn a_version_2_document_keeps_what_this_reader_doesn_t_know() {
+        let bytes = std::fs::read(vectors().join("valid-v2-extended.json")).unwrap();
+        let publication = decode_publication(&bytes).unwrap();
+        assert_eq!(encode_publication(&publication), bytes);
+        assert!(publication
+            .entities
+            .iter()
+            .any(|e| e.kind == EntityKind::Unknown("workflow")));
+        assert!(publication
+            .relations
+            .iter()
+            .any(|r| r.family.as_str() == "awaits_health"));
+        // An unknown field's value is in both hashes.
+        let mut tree: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let workflow = tree["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|e| e["kind"] == "workflow")
+            .unwrap();
+        tree["entities"][workflow]["future_score"] = serde_json::json!(8);
+        let mut changed = publication.clone();
+        changed.extended = Some(std::sync::Arc::new(tree));
+        assert_ne!(
+            canonical::publication_id(&changed),
+            publication.publication_id
+        );
+        assert_ne!(
+            canonical::semantic_revision(&changed),
+            publication.semantic_revision
+        );
+    }
+
     #[test]
     fn decoding_is_independent_of_whitespace_and_key_order() {
         let bytes = std::fs::read(vectors().join("valid-base.json")).unwrap();
@@ -1245,6 +1327,7 @@ mod tests {
             });
         }
         let publication = Publication {
+            extended: None,
             schema: SCHEMA.into(),
             schema_version: 1,
             project_id: String::new(),

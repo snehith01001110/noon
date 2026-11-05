@@ -17,6 +17,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "Runtime/fixtures/architecture/vectors"
+SCHEMA = ROOT / "docs/architecture-publication.schema.json"
 
 
 # --- canonical bytes -------------------------------------------------------
@@ -75,9 +76,18 @@ def raw_path(encoded: str) -> bytes:
 
 # --- derived identities and hashes -----------------------------------------
 
+CONDITION_FIELDS = ("kind", "subject", "value", "negated")
+
+
+def known_condition(c):
+    """EN2: a condition as ids and order see it, without fields a newer schema added."""
+    return {k: v for k, v in c.items() if k in CONDITION_FIELDS}
+
+
 def relation_id(r):
     return "relation:" + H("atlas.relation.v1", r["adapter"], r["family"], r["source"], r["target"],
-                           r.get("context_id"), r.get("label"), r.get("protocol"), canon(r["conditions"]))
+                           r.get("context_id"), r.get("label"), r.get("protocol"),
+                           canon([known_condition(c) for c in r["conditions"]]))
 
 
 def evidence_id(e):
@@ -115,7 +125,7 @@ def canonicalize(pub):
             n["evidence_ids"] = [evidence_map.get(x, x) for x in n["evidence_ids"]]
     relation_map = {}
     for r in pub["relations"]:
-        r["conditions"].sort(key=canon)
+        r["conditions"].sort(key=lambda c: canon(known_condition(c)))
         new = relation_id(r)
         if "id" in r:
             relation_map[r["id"]] = new
@@ -141,21 +151,27 @@ def canonicalize(pub):
     return pub
 
 
+ENVELOPE = ("project_id", "generation", "input_fingerprint", "publication_id")
+NOT_SEMANTIC = ("semantic_revision", "tier", "profile", "adapters", "evidence")
+
+
 def semantic(pub):
+    """The records under the semantic schema's name, without proof, evidence
+    counts and note evidence; a version 2 document's unknown fields kept (EN2)."""
     strip = lambda rec, keys: {k: v for k, v in rec.items() if k not in keys}
-    return {
-        "schema": "atlas.architecture-semantic", "schema_version": 1,
+    out = strip(pub, ENVELOPE + NOT_SEMANTIC)
+    out.update({
+        "schema": "atlas.architecture-semantic",
         "entities": [strip(e, ("proof", "evidence_count")) for e in pub["entities"]],
         "relations": [strip(r, ("proof", "evidence_count")) for r in pub["relations"]],
-        "contexts": pub["contexts"],
         "coverage": [dict(c, notes=[strip(n, ("evidence_ids",)) for n in c["notes"]]) for c in pub["coverage"]],
-        "occurrences": pub["occurrences"],
-    }
+    })
+    return out
 
 
 def rehash(pub):
     pub["semantic_revision"] = sha(canon(semantic(pub)))
-    body = {k: v for k, v in pub.items() if k not in ("project_id", "generation", "input_fingerprint", "publication_id")}
+    body = {k: v for k, v in pub.items() if k not in ENVELOPE}
     pub["publication_id"] = sha(canon(body))
 
 
@@ -326,8 +342,10 @@ def vectors():
     out.append(raw("struct-as-array", "invalid_value", lambda b: b.replace(b'"profile":{"id":"default","version":1}', b'"profile":["default",1]', 1)))
 
     # Envelope stage.
-    out.append(raw("schema-version-2", "unsupported_schema", lambda b: b.replace(b'"schema_version":1', b'"schema_version":2', 1)))
-    out.append(raw("schema-version-2-unknown-field", "unsupported_schema", lambda b: b.replace(b'"schema_version":1', b'"schema_version":2,"zzz_future":1', 1)))
+    # EN2: version 2 is read, so a version 1 document relabeled 2 fails its hashes.
+    out.append(raw("schema-version-2", "hash_mismatch", lambda b: b.replace(b'"schema_version":1', b'"schema_version":2', 1)))
+    out.append(raw("schema-version-2-unknown-field", "hash_mismatch", lambda b: b.replace(b'"schema_version":1', b'"schema_version":2,"zzz_future":1', 1)))
+    out.extend(version_2_vectors())
     out.append(raw("schema-name", "unsupported_schema", lambda b: b.replace(b'"atlas.architecture-publication"', b'"atlas.architecture-other"', 1)))
 
     # Typed decode.
@@ -495,6 +513,45 @@ def vectors():
     return out
 
 
+def version_2_vectors():
+    """EN2: a version 2 document with fields and values this version doesn't
+    know, at every level; and what stays invalid in one."""
+    import copy
+    pub = base_publication()
+    pub["schema_version"] = 2
+    pub["future_collection"] = [{"id": "x", "weight": 3}]
+    pub["profile"]["future"] = True
+    component = find(pub, "entities", kind="component")
+    component["kind"] = "workflow"
+    component["future_score"] = 7
+    find(pub, "entities", kind="datastore")["future_flags"] = ["a", "b"]
+    registers = find(pub, "relations", family="registers")
+    registers["confidence"] = 90
+    registers["conditions"][-1]["future"] = {"nested": [1, 2]}
+    find(pub, "relations", family="starts_after")["family"] = "awaits_health"
+    deploy = find(pub, "contexts", is_default=False)
+    deploy["kind"] = "nomad"
+    deploy["future_region"] = "eu"
+    pub["coverage"][0]["status"] = "deferred"
+    pub["coverage"][0]["future_weight"] = 1
+    pub["evidence"][0]["future_hint"] = "x"
+    pub["occurrences"][0]["future"] = 1
+    canonicalize(pub)
+    out = [("valid-v2-extended", "valid", canon(pub))]
+    def variant(name, code, change):
+        other = copy.deepcopy(pub)
+        change(other)
+        out.append((name, code, canon(other)))
+    # An unknown field counts in the hashes.
+    variant("v2-unknown-field-tampered", "hash_mismatch",
+            lambda p: find(p, "entities", kind="workflow").update(future_score=8))
+    variant("v2-unknown-value-spelling", "invalid_value",
+            lambda p: find(p, "entities", kind="workflow").update(kind="Work Flow"))
+    variant("v2-unknown-tier", "invalid_value", lambda p: p.update(tier="deep"))
+    variant("schema-version-3", "unsupported_schema", lambda p: p.update(schema_version=3))
+    return out
+
+
 def _drop_key(data: bytes, key: bytes) -> bytes:
     marker = b',"' + key + b'":'
     start = data.index(marker)
@@ -510,6 +567,83 @@ def _drop_key(data: bytes, key: bytes) -> bytes:
         i += 1
 
 
+# --- the JSON Schema (EN2) -------------------------------------------------
+
+def conforms(value, node, defs, strict, at="$"):
+    """The first way `value` falls outside `node` (a subset of JSON Schema:
+    $ref, anyOf, const, enum, type, minimum/maximum, pattern, maxItems,
+    required, properties), or None. `strict` (version 1): no unlisted field,
+    and an open enumeration's known values only."""
+    import re
+    if "$ref" in node:
+        return conforms(value, defs[node["$ref"].rsplit("/", 1)[1]], defs, strict, at)
+    if "anyOf" in node:
+        errors = [conforms(value, option, defs, strict, at) for option in node["anyOf"][:1 if strict else None]]
+        return None if None in errors else errors[0]
+    if "const" in node and value != node["const"]:
+        return f"{at}: {value!r} is not {node['const']!r}"
+    if "enum" in node and value not in node["enum"]:
+        return f"{at}: {value!r} is not one of {node['enum']}"
+    kind = node.get("type")
+    python = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int}
+    if kind and (not isinstance(value, python[kind]) or (kind != "boolean" and isinstance(value, bool))):
+        return f"{at}: not a {kind}"
+    if kind == "integer" and not node.get("minimum", 0) <= value <= node.get("maximum", value):
+        return f"{at}: {value} out of range"
+    if kind == "string" and "pattern" in node and not re.fullmatch(node["pattern"], value):
+        return f"{at}: {value!r} doesn't match {node['pattern']}"
+    if kind == "array":
+        if len(value) > node.get("maxItems", len(value)):
+            return f"{at}: more than {node['maxItems']} items"
+        for index, item in enumerate(value):
+            if (error := conforms(item, node.get("items", {}), defs, strict, f"{at}[{index}]")) is not None:
+                return error
+    if kind == "object":
+        for key in node.get("required", []):
+            if key not in value:
+                return f"{at}: missing {key}"
+        properties = node.get("properties", {})
+        for key, item in value.items():
+            if key in properties:
+                if (error := conforms(item, properties[key], defs, strict, f"{at}.{key}")) is not None:
+                    return error
+            elif strict:
+                return f"{at}: {key} isn't in the schema"
+    return None
+
+
+def schema_errors(items):
+    """Every valid vector conforms to the schema (version 1 strictly), and
+    the schema's value lists are the model's."""
+    import re
+    schema = json.loads(SCHEMA.read_text())
+    errors = []
+    for name, code, data in items:
+        if code != "valid":
+            continue
+        document = json.loads(data)
+        error = conforms(document, schema, schema["$defs"], document["schema_version"] == 1)
+        if error:
+            errors.append(f"{name}: {error}")
+    model = (ROOT / "Runtime/src/architecture/model.rs").read_text()
+    wanted = {tuple(sorted(re.findall(r'=> "(\w+)"', body)))
+              for body in re.findall(r"(?:open_)?names!\(\w+ \{(.*?)\}\);", model, re.S)}
+    found = set()
+    def walk(node):
+        if isinstance(node, dict):
+            if isinstance(node.get("enum"), list) and all(isinstance(v, str) for v in node["enum"]):
+                found.add(tuple(sorted(node["enum"])))
+            for child in node.values():
+                walk(child)
+        elif isinstance(node, list):
+            for child in node:
+                walk(child)
+    walk(schema)
+    if found != wanted:
+        errors.append(f"the schema's value lists aren't the model's: {sorted(found ^ wanted)}")
+    return errors
+
+
 def main():
     check = "--check" in sys.argv
     items = vectors()
@@ -522,6 +656,9 @@ def main():
                 "vectors": [{"file": f"{n}.json", "expect": c} for n, c, _ in items]}
     files = {f"{n}.json": data for n, _, data in items}
     files["manifest.json"] = json.dumps(manifest, indent=1).encode() + b"\n"
+    if errors := schema_errors(items):
+        print("the schema and the vectors disagree:", *errors, sep="\n  ")
+        return 1
     if check:
         stale = [f for f, data in files.items() if not (OUT / f).exists() or (OUT / f).read_bytes() != data]
         extra = sorted(p.name for p in OUT.glob("*.json") if p.name not in files)

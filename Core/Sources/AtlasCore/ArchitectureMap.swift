@@ -771,6 +771,8 @@ extension ArchitectureProjection {
         case .launches: "A literal process launch."
         case .binds: "A configuration value bound to this."
         case .startsAfter: "Deployment ordering only."
+        // EN2: a newer schema's.
+        default: "A \(family.spokenName) connection this version of Noon doesn’t describe."
         }
     }
 
@@ -793,6 +795,7 @@ extension ArchitectureProjection {
         case .profileActive: return "\(not)with profile \(c.subject)"
         case .environmentEquals: return "\(not)when \(c.subject) = \(c.value ?? "")"
         case .expression: return c.negated ? "not (\(c.subject))" : c.subject
+        default: return "\(not)\(c.kind.spokenName) \(c.subject)" + (c.value.map { " = \($0)" } ?? "")
         }
     }
 

@@ -356,6 +356,9 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 pub fn semantic_revision(p: &Publication) -> String {
+    if let Some(tree) = &p.extended {
+        return sha256_label(&tree_bytes(tree, Form::Semantic, p));
+    }
     let mut fields = vec![
         ("schema", Canon::Text("atlas.architecture-semantic".into())),
         ("schema_version", Canon::Integer(SCHEMA_VERSION)),
@@ -365,7 +368,136 @@ pub fn semantic_revision(p: &Publication) -> String {
 }
 
 pub fn publication_id(p: &Publication) -> String {
+    if let Some(tree) = &p.extended {
+        return sha256_label(&tree_bytes(tree, Form::Identity, p));
+    }
     sha256_label(&Canon::Object(identity_fields(p)).bytes())
+}
+
+/// The whole publication's canonical bytes: a version 2 document's from its
+/// tree (EN2), with the envelope as `p` has it.
+pub fn publication_bytes(p: &Publication) -> Vec<u8> {
+    match &p.extended {
+        Some(tree) => tree_bytes(tree, Form::Whole, p),
+        None => publication(p).bytes(),
+    }
+}
+
+/// EN2: which of a version 2 tree's fields a form covers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// Everything, the envelope as the typed publication has it.
+    Whole,
+    /// What `publication_id` covers: all but the envelope.
+    Identity,
+    /// What `semantic_revision` covers: the records (and any field this
+    /// reader doesn't know), without proof, evidence counts and note
+    /// evidence, under the semantic schema's name.
+    Semantic,
+}
+
+const ENVELOPE: [&str; 4] = [
+    "project_id",
+    "generation",
+    "input_fingerprint",
+    "publication_id",
+];
+/// Top-level fields the semantic form leaves out (besides the envelope).
+const NOT_SEMANTIC: [&str; 5] = [
+    "semantic_revision",
+    "tier",
+    "profile",
+    "adapters",
+    "evidence",
+];
+
+/// A tree's canonical bytes in `form`: keys sorted by bytes, spelled as
+/// `Canon` writes them (the lexical stage leaves only objects, arrays,
+/// strings, integers and booleans).
+fn tree_bytes(tree: &serde_json::Value, form: Form, p: &Publication) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut path = Vec::new();
+    write_tree(tree, form, p, &mut path, &mut out);
+    out
+}
+
+fn write_tree<'a>(
+    value: &'a serde_json::Value,
+    form: Form,
+    p: &Publication,
+    path: &mut Vec<&'a str>,
+    out: &mut Vec<u8>,
+) {
+    use serde_json::Value;
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+            out.push(b'{');
+            let mut first = true;
+            for key in keys {
+                let top = path.is_empty();
+                let skip = match form {
+                    Form::Whole => false,
+                    Form::Identity => top && ENVELOPE.contains(&key.as_str()),
+                    Form::Semantic => {
+                        (top && (ENVELOPE.contains(&key.as_str())
+                            || NOT_SEMANTIC.contains(&key.as_str())))
+                            || (matches!(path.as_slice(), ["entities", "*"] | ["relations", "*"])
+                                && matches!(key.as_str(), "proof" | "evidence_count"))
+                            || (path.as_slice() == ["coverage", "*", "notes", "*"]
+                                && key == "evidence_ids")
+                    }
+                };
+                if skip {
+                    continue;
+                }
+                if !std::mem::take(&mut first) {
+                    out.push(b',');
+                }
+                write_text(key, out);
+                out.push(b':');
+                match (top, form, key.as_str()) {
+                    (true, Form::Semantic, "schema") => {
+                        write_text("atlas.architecture-semantic", out)
+                    }
+                    (true, Form::Whole, "project_id") => write_text(&p.project_id, out),
+                    (true, Form::Whole, "generation") => {
+                        out.extend_from_slice(p.generation.to_string().as_bytes())
+                    }
+                    (true, Form::Whole, "input_fingerprint") => {
+                        write_text(&p.input_fingerprint, out)
+                    }
+                    (true, Form::Whole, "publication_id") => write_text(&p.publication_id, out),
+                    _ => {
+                        path.push(key);
+                        write_tree(&map[key.as_str()], form, p, path, out);
+                        path.pop();
+                    }
+                }
+            }
+            out.push(b'}');
+        }
+        Value::Array(items) => {
+            out.push(b'[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(b',');
+                }
+                path.push("*");
+                write_tree(item, form, p, path, out);
+                path.pop();
+            }
+            out.push(b']');
+        }
+        Value::String(text) => write_text(text, out),
+        Value::Number(n) => {
+            out.extend_from_slice(n.as_u64().unwrap_or_default().to_string().as_bytes())
+        }
+        Value::Bool(value) => out.extend_from_slice(if *value { b"true" } else { b"false" }),
+        // Refused by the lexical stage.
+        Value::Null => out.extend_from_slice(b"null"),
+    }
 }
 
 /// `H(tag, fields…)`: SHA-256 over each part as an 8-byte big-endian length then its

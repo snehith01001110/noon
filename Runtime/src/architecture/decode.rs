@@ -23,8 +23,36 @@ pub fn envelope(document: &Value) -> Result<()> {
     }
     match map.get("schema_version") {
         None => fail(Code::MissingField, "missing schema_version"),
-        Some(Value::Number(n)) if n.as_u64() == Some(SCHEMA_VERSION) => Ok(()),
+        // EN2: version 1, or 2 (fields and values this reader doesn't know).
+        Some(Value::Number(n))
+            if n.as_u64()
+                .is_some_and(|v| (SCHEMA_VERSION..=MAX_SCHEMA_VERSION).contains(&v)) =>
+        {
+            Ok(())
+        }
         Some(_) => fail(Code::UnsupportedSchema, "unsupported schema_version"),
+    }
+}
+
+thread_local! {
+    /// EN2: the walk is of a version 2 document: an object's unknown fields
+    /// are kept (in its tree), and an enumeration's unknown values too.
+    static OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn open() -> bool {
+    OPEN.with(std::cell::Cell::get)
+}
+
+/// The strict parse for version 1, the open one for version 2.
+fn pick<T>(
+    strict: fn(&str) -> Option<T>,
+    open_parse: fn(&str) -> Option<T>,
+) -> fn(&str) -> Option<T> {
+    if open() {
+        open_parse
+    } else {
+        strict
     }
 }
 
@@ -38,7 +66,10 @@ fn object<'a>(value: &'a Value, allowed: &[&str], at: String) -> Result<Obj<'a>>
         return fail(Code::InvalidValue, format!("{at} is not an object"));
     };
     // serde_json's map is ordered by key bytes, so the first unknown key is the smallest.
-    if let Some(key) = map.keys().find(|key| !allowed.contains(&key.as_str())) {
+    if let Some(key) = map
+        .keys()
+        .find(|key| !open() && !allowed.contains(&key.as_str()))
+    {
         return fail(
             Code::UnknownField,
             format!("{at} has unknown field {}", clip(key)),
@@ -145,6 +176,18 @@ fn as_string(value: &Value, at: &str) -> Result<String> {
 
 /// Stage 4: the typed walk. Call after `envelope`.
 pub fn publication(document: &Value) -> Result<Publication> {
+    let version = document
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .unwrap_or(SCHEMA_VERSION);
+    OPEN.with(|open| open.set(version >= 2));
+    super::model::begin_document();
+    let walked = walk(document);
+    OPEN.with(|open| open.set(false));
+    walked
+}
+
+fn walk(document: &Value) -> Result<Publication> {
     let o = object(
         document,
         &[
@@ -184,6 +227,7 @@ pub fn publication(document: &Value) -> Result<Publication> {
         contexts: o.array("contexts", MAX_CONTEXTS, context)?,
         coverage: o.array("coverage", MAX_COVERAGE, coverage)?,
         occurrences: o.array("occurrences", MAX_OCCURRENCES, occurrence)?,
+        extended: None,
     };
     let owned: usize = publication
         .entities
@@ -239,7 +283,7 @@ fn entity(value: &Value, at: String) -> Result<Entity> {
     )?;
     Ok(Entity {
         id: o.string("id")?,
-        kind: o.enumeration("kind", EntityKind::parse)?,
+        kind: o.enumeration("kind", pick(EntityKind::parse, EntityKind::parse_open))?,
         name: o.string("name")?,
         adapter: o.string("adapter")?,
         owned_paths: o.strings("owned_paths", MAX_OWNED_PATHS)?,
@@ -266,7 +310,7 @@ fn technology(value: &Value, at: String) -> Result<Technology> {
     let label = o.string("label")?;
     let b = object(o.required("basis")?, &["kind", "key"], o.path("basis"))?;
     let basis = Basis {
-        kind: b.enumeration("kind", BasisKind::parse)?,
+        kind: b.enumeration("kind", pick(BasisKind::parse, BasisKind::parse_open))?,
         key: b.string("key")?,
     };
     Ok(Technology { id, label, basis })
@@ -275,7 +319,10 @@ fn technology(value: &Value, at: String) -> Result<Technology> {
 fn condition(value: &Value, at: String) -> Result<Condition> {
     let o = object(value, &["kind", "subject", "value", "negated"], at)?;
     Ok(Condition {
-        kind: o.enumeration("kind", ConditionKind::parse)?,
+        kind: o.enumeration(
+            "kind",
+            pick(ConditionKind::parse, ConditionKind::parse_open),
+        )?,
         subject: o.string("subject")?,
         value: o.opt_string("value")?,
         negated: o.boolean("negated")?,
@@ -302,7 +349,7 @@ fn relation(value: &Value, at: String) -> Result<Relation> {
     )?;
     Ok(Relation {
         id: o.string("id")?,
-        family: o.enumeration("family", Family::parse)?,
+        family: o.enumeration("family", pick(Family::parse, Family::parse_open))?,
         source: o.string("source")?,
         target: o.string("target")?,
         adapter: o.string("adapter")?,
@@ -358,7 +405,7 @@ fn context(value: &Value, at: String) -> Result<Context> {
     )?;
     Ok(Context {
         id: o.string("id")?,
-        kind: o.enumeration("kind", ContextKind::parse)?,
+        kind: o.enumeration("kind", pick(ContextKind::parse, ContextKind::parse_open))?,
         name: o.string("name")?,
         adapter: o.string("adapter")?,
         inputs: o.strings("inputs", MAX_INPUTS)?,
@@ -403,7 +450,10 @@ fn coverage(value: &Value, at: String) -> Result<Coverage> {
         id: o.string("id")?,
         entity_id: o.string("entity_id")?,
         adapter: o.string("adapter")?,
-        status: o.enumeration("status", CoverageStatus::parse)?,
+        status: o.enumeration(
+            "status",
+            pick(CoverageStatus::parse, CoverageStatus::parse_open),
+        )?,
         declarations: o.integer("declarations")?,
         relations: o.integer("relations")?,
         notes: o.array("notes", MAX_NOTES, note)?,

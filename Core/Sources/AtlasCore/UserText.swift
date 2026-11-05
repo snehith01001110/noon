@@ -119,6 +119,8 @@ public enum ArchitectureCoverageText {
         case .partial: "partial"
         case .unsupported: "not analyzed"
         case .excluded: "excluded"
+        // EN2: a newer schema's, as written.
+        default: status.spokenName
         }
     }
 }
@@ -157,6 +159,7 @@ extension ArchitectureCoverageText {
         case .traefik: "Traefik"
         case .cloudflare: "Cloudflare Workers"
         case .supabase: "Supabase project"
+        default: kind.spokenName
         }
     }
 }

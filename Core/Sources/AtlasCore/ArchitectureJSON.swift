@@ -5,7 +5,7 @@ import Foundation
 /// lexical stage while it builds a tree, and the canonical writer. Foundation is not
 /// used for either: it accepts `1.0` as an integer, a byte-order mark and repeated
 /// keys, and Swift `String` equality is canonical equivalence, so keys stay bytes.
-indirect enum ArchitectureJSON {
+indirect enum ArchitectureJSON: Equatable, Sendable {
     case object([[UInt8]: ArchitectureJSON])
     case array([ArchitectureJSON])
     case string(String)

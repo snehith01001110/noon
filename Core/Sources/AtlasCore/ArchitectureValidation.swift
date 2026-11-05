@@ -147,13 +147,15 @@ enum ArchitectureCanonical {
     }
 
     static func publication(_ p: ArchitecturePublication) -> ArchitectureCanon {
-        .object([
+        if let tree = p.extended { return Self.tree(tree, .whole, p) }
+        return .object([
             ("project_id", .text(p.projectID)), ("generation", .integer(p.generation)),
             ("input_fingerprint", .text(p.inputFingerprint)), ("publication_id", .text(p.publicationID)),
         ] + identityFields(p))
     }
 
     static func semanticRevision(_ p: ArchitecturePublication) -> String {
+        if let tree = p.extended { return ArchitectureBytes.sha256Label(Self.tree(tree, .semantic, p).bytes) }
         let fields: [(String, ArchitectureCanon)] = [
             ("schema", .text("atlas.architecture-semantic")), ("schema_version", .integer(ArchitecturePublication.schemaVersion)),
         ] + records(p, full: false)
@@ -161,7 +163,53 @@ enum ArchitectureCanonical {
     }
 
     static func publicationID(_ p: ArchitecturePublication) -> String {
-        ArchitectureBytes.sha256Label(ArchitectureCanon.object(identityFields(p)).bytes)
+        if let tree = p.extended { return ArchitectureBytes.sha256Label(Self.tree(tree, .identity, p).bytes) }
+        return ArchitectureBytes.sha256Label(ArchitectureCanon.object(identityFields(p)).bytes)
+    }
+
+    /// EN2: which of a version 2 tree's fields a form covers (Rust's `Form`).
+    enum TreeForm { case whole, identity, semantic }
+    private static let envelope: Set<String> = ["project_id", "generation", "input_fingerprint", "publication_id"]
+    private static let notSemantic: Set<String> = ["semantic_revision", "tier", "profile", "adapters", "evidence"]
+
+    /// A version 2 document's tree as a canonical value in `form`: the whole
+    /// (its envelope as `p` has it), what `publication_id` covers (all but the
+    /// envelope), or what `semantic_revision` covers (the records and any
+    /// field this reader doesn't know, without proof, evidence counts and
+    /// note evidence, under the semantic schema's name).
+    static func tree(_ value: ArchitectureJSON, _ form: TreeForm, _ p: ArchitecturePublication, _ path: [String] = []) -> ArchitectureCanon {
+        switch value {
+        case .object(let map):
+            let top = path.isEmpty
+            var fields: [(String, ArchitectureCanon)] = []
+            for (raw, child) in map {
+                let key = String(decoding: raw, as: UTF8.self)
+                switch form {
+                case .whole: break
+                case .identity: if top && envelope.contains(key) { continue }
+                case .semantic:
+                    if top && (envelope.contains(key) || notSemantic.contains(key)) { continue }
+                    if (path == ["entities", "*"] || path == ["relations", "*"]) && (key == "proof" || key == "evidence_count") { continue }
+                    if path == ["coverage", "*", "notes", "*"] && key == "evidence_ids" { continue }
+                }
+                if top {
+                    switch (form, key) {
+                    case (.semantic, "schema"): fields.append((key, .text("atlas.architecture-semantic"))); continue
+                    case (.whole, "project_id"): fields.append((key, .text(p.projectID))); continue
+                    case (.whole, "generation"): fields.append((key, .integer(p.generation))); continue
+                    case (.whole, "input_fingerprint"): fields.append((key, .text(p.inputFingerprint))); continue
+                    case (.whole, "publication_id"): fields.append((key, .text(p.publicationID))); continue
+                    default: break
+                    }
+                }
+                fields.append((key, tree(child, form, p, path + [key])))
+            }
+            return .object(fields)
+        case .array(let items): return .array(items.map { tree($0, form, p, path + ["*"]) })
+        case .string(let text): return .text(text)
+        case .integer(let value): return .integer(value)
+        case .bool(let value): return .bool(value)
+        }
     }
 
     private static func utf8(_ value: String?) -> [UInt8]? { value.map { Array($0.utf8) } }
@@ -256,7 +304,10 @@ enum ArchitectureValidator {
         let at = "entity \(T.clip(e.id))"
         try T.checkText(e.name, min: 1, max: 256, "\(at) name")
         // The root is owned by the repository and by packages declared at the root.
-        for path in e.ownedPaths { _ = try T.decodePath(path, allowRoot: [.repository, .application, .library].contains(e.kind)) }
+        // EN2: rules about specific kinds leave a newer schema's alone.
+        for path in e.ownedPaths {
+            _ = try T.decodePath(path, allowRoot: [.repository, .application, .library].contains(e.kind) || !e.kind.isKnown)
+        }
         try proofGrammar(e.proof, e.evidenceCount, at)
         if let context = e.contextID { try T.checkRecordID(context, adapter: nil, "\(at) context_id") }
         try optionalText(e.detail, max: 256, "\(at) detail")
@@ -268,7 +319,7 @@ enum ArchitectureValidator {
         }
         if let code = e.unresolved {
             if !T.isNoteCode(code) { throw invalid("\(at) unresolved is not a code") }
-            if ![.interface, .externalEndpoint, .ingress, .setting, .buildStep].contains(e.kind) {
+            if ![.interface, .externalEndpoint, .ingress, .setting, .buildStep].contains(e.kind) && e.kind.isKnown {
                 throw invalid("\(at) kind \(e.kind.rawValue) cannot be unresolved")
             }
         }
@@ -277,7 +328,7 @@ enum ArchitectureValidator {
         }
         switch (e.fileCount, e.sourceFileCount) {
         case (nil, nil): break
-        case let (files?, source?) where e.kind == .sourceGroup && source <= files: break
+        case let (files?, source?) where (e.kind == .sourceGroup || !e.kind.isKnown) && source <= files: break
         default: throw invalid("\(at) file counts need a source_group, both counts and source_file_count at most file_count")
         }
         try recordSize(ArchitectureCanonical.entity(e, full: true), at)
@@ -300,7 +351,9 @@ enum ArchitectureValidator {
 
     static func conditionGrammar(_ c: ArchitectureCondition, _ at: String) throws {
         let at = "\(at) condition \(c.kind.rawValue)"
-        if (c.kind == .environmentEquals) != (c.value != nil) { throw invalid("\(at): value is required exactly for environment_equals") }
+        if c.kind.isKnown && (c.kind == .environmentEquals) != (c.value != nil) {
+            throw invalid("\(at): value is required exactly for environment_equals")
+        }
         switch c.kind {
         case .environmentEquals:
             if !T.isEnvironmentName(c.subject) { throw invalid("\(at) subject is not an environment variable name") }
@@ -314,7 +367,8 @@ enum ArchitectureValidator {
             try T.checkText(c.subject, min: 1, max: 256, at)
             let parts = Array(c.subject.utf8).split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
             if parts.count != 2 || parts.contains(where: \.isEmpty) { throw invalid("\(at) subject is not package/feature") }
-        case .targetMatches, .expression:
+        default:
+            // `target_matches`, `expression`, and a newer schema's (EN2).
             try T.checkText(c.subject, min: 1, max: 256, at)
         }
         if let value = c.value {
@@ -489,7 +543,9 @@ enum ArchitectureValidator {
         try containment(p, index)
         for r in p.relations { try incompatible(r.conditions, r.id) }
         if p.tier == .structure,
-           let r = p.relations.first(where: { ![.contains, .builds, .packages, .imports, .references, .startsAfter].contains($0.family) }) {
+           let r = p.relations.first(where: {
+               $0.family.isKnown && ![.contains, .builds, .packages, .imports, .references, .startsAfter].contains($0.family)
+           }) {
             throw ArchitectureError(.tierViolation, "a structure publication cannot contain \(r.family.rawValue) relations")
         }
         var defaults = Set<String>()

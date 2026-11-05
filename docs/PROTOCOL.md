@@ -1044,6 +1044,33 @@ repository entity and inventory coverage.
   capability.
 - Persisted publications and caches of an older `schema_version` are discarded
   and recomputed, never decoded leniently.
+- **Version 2 (EN2).** Both decoders read `schema_version` 1 and 2; writers
+  still write 1. A version 2 document may carry, anywhere, fields this reader
+  doesn't know. It may also carry values of the open enumerations (entity
+  `kind`, relation `family`, condition `kind`, context `kind`, coverage
+  `status`, technology `basis.kind`) that this reader doesn't know: they must
+  be lowercase identifiers (`[a-z][a-z0-9_]{0,63}`), at most 256 distinct a
+  document, else `invalid_value`. `tier` stays closed.
+  - **Kept and hashed.** A reader keeps the document's tree. `publication_id`
+    is the SHA-256 of its canonical bytes without the envelope
+    (`project_id`, `generation`, `input_fingerprint`, `publication_id`).
+    `semantic_revision` hashes the tree without the envelope,
+    `semantic_revision`, `tier`, `profile`, `adapters`, `evidence`, the
+    entities' and relations' `proof` and `evidence_count`, and the notes'
+    `evidence_ids`, under the schema `atlas.architecture-semantic`, unknown
+    fields kept. On a version 1 document both equal the typed hashes. The
+    canonical bytes are the tree's, with the envelope as the reader has it.
+  - **Ids and order.** Derived ids and the order of arrays use the fields
+    listed here only: a condition's unknown fields aren't in its relation's
+    id or in the conditions' order.
+  - **Rules.** Rules about specific values leave unknown ones alone. An
+    unknown entity kind may own the root, be `unresolved` and have file
+    counts; an unknown family needs no context and may be in a structure
+    tier; an unknown condition kind may have a `value`. Every other rule
+    holds (references, ids, proof, text, limits).
+  - The app shows an unknown kind by its value ("Workflow").
+  - `docs/architecture-publication.schema.json` describes the shape;
+    `docs/SCENE.md` is the compatibility contract for other readers.
 
 ### Capability and methods
 

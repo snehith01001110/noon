@@ -2105,7 +2105,7 @@ Deno.serve(async () => {
             .filter(|r| matches!(r.family, Family::Reads | Family::Writes))
             .map(|r| (name(&r.source), r.family, r.label.clone(), r.evidence_count))
             .collect();
-        links.sort_by(|a, b| (&a.0, a.1 as u8).cmp(&(&b.0, b.1 as u8)));
+        links.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
         assert_eq!(
             links,
             [

@@ -1,0 +1,635 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://thenoonlight.dev/schemas/atlas.architecture-publication.json",
+ "title": "Noon's map publication (atlas.architecture-publication, versions 1 and 2)",
+ "description": "The shape of a publication. The decoders (Runtime/src/architecture/validate.rs, Core/Sources/AtlasCore/ArchitectureValidation.swift) check more: canonical order, derived ids, hashes, references, text grammar and the rules in docs/PROTOCOL.md. Version 1 allows no field beyond those listed, and only the listed values; version 2 (EN2) may add fields anywhere and values to the open enumerations (newer_value), which a reader keeps and counts in the hashes. See docs/SCENE.md.",
+ "type": "object",
+ "required": [
+  "schema",
+  "schema_version",
+  "project_id",
+  "generation",
+  "tier",
+  "profile",
+  "input_fingerprint",
+  "semantic_revision",
+  "publication_id",
+  "adapters",
+  "entities",
+  "relations",
+  "evidence",
+  "contexts",
+  "coverage",
+  "occurrences"
+ ],
+ "properties": {
+  "schema": {
+   "const": "atlas.architecture-publication"
+  },
+  "schema_version": {
+   "enum": [
+    1,
+    2
+   ]
+  },
+  "project_id": {
+   "type": "string"
+  },
+  "generation": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 9007199254740991
+  },
+  "tier": {
+   "enum": [
+    "full",
+    "structure"
+   ],
+   "description": "Closed in every version: a reader can't decode a tier it doesn't know."
+  },
+  "profile": {
+   "$ref": "#/$defs/versioned"
+  },
+  "input_fingerprint": {
+   "$ref": "#/$defs/digest"
+  },
+  "semantic_revision": {
+   "$ref": "#/$defs/digest"
+  },
+  "publication_id": {
+   "$ref": "#/$defs/digest"
+  },
+  "adapters": {
+   "type": "array",
+   "maxItems": 64,
+   "items": {
+    "$ref": "#/$defs/versioned"
+   }
+  },
+  "entities": {
+   "type": "array",
+   "maxItems": 50000,
+   "items": {
+    "$ref": "#/$defs/entity"
+   }
+  },
+  "relations": {
+   "type": "array",
+   "maxItems": 100000,
+   "items": {
+    "$ref": "#/$defs/relation"
+   }
+  },
+  "evidence": {
+   "type": "array",
+   "maxItems": 100000,
+   "items": {
+    "$ref": "#/$defs/evidence"
+   }
+  },
+  "contexts": {
+   "type": "array",
+   "maxItems": 1000,
+   "items": {
+    "$ref": "#/$defs/context"
+   }
+  },
+  "coverage": {
+   "type": "array",
+   "maxItems": 10000,
+   "items": {
+    "$ref": "#/$defs/coverage"
+   }
+  },
+  "occurrences": {
+   "type": "array",
+   "maxItems": 100000,
+   "items": {
+    "$ref": "#/$defs/occurrence"
+   }
+  }
+ },
+ "$defs": {
+  "newer_value": {
+   "type": "string",
+   "pattern": "^[a-z][a-z0-9_]{0,63}$",
+   "description": "Version 2 only: a value a newer schema added (at most 256 distinct ones a document)."
+  },
+  "digest": {
+   "type": "string",
+   "pattern": "^sha256:[0-9a-f]{64}$"
+  },
+  "integer": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 9007199254740991
+  },
+  "versioned": {
+   "type": "object",
+   "required": [
+    "id",
+    "version"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "version": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    }
+   }
+  },
+  "proof_step": {
+   "type": "object",
+   "required": [
+    "evidence_id"
+   ],
+   "properties": {
+    "evidence_id": {
+     "type": "string"
+    },
+    "claim": {
+     "type": "string"
+    }
+   }
+  },
+  "entity": {
+   "type": "object",
+   "required": [
+    "id",
+    "kind",
+    "name",
+    "adapter",
+    "owned_paths",
+    "proof",
+    "evidence_count"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "application",
+        "build_step",
+        "channel",
+        "component",
+        "datastore",
+        "external_endpoint",
+        "ingress",
+        "interface",
+        "library",
+        "repository",
+        "setting",
+        "source_group"
+       ]
+      },
+      {
+       "$ref": "#/$defs/newer_value"
+      }
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "adapter": {
+     "type": "string"
+    },
+    "owned_paths": {
+     "type": "array",
+     "maxItems": 256,
+     "items": {
+      "type": "string"
+     }
+    },
+    "proof": {
+     "type": "array",
+     "maxItems": 64,
+     "items": {
+      "$ref": "#/$defs/proof_step"
+     }
+    },
+    "evidence_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "context_id": {
+     "type": "string"
+    },
+    "detail": {
+     "type": "string"
+    },
+    "reference": {
+     "type": "string"
+    },
+    "technology": {
+     "type": "object",
+     "required": [
+      "id",
+      "label",
+      "basis"
+     ],
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "label": {
+       "type": "string"
+      },
+      "basis": {
+       "type": "object",
+       "required": [
+        "kind",
+        "key"
+       ],
+       "properties": {
+        "kind": {
+         "anyOf": [
+          {
+           "enum": [
+            "image_repository",
+            "package"
+           ]
+          },
+          {
+           "$ref": "#/$defs/newer_value"
+          }
+         ]
+        },
+        "key": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    },
+    "unresolved": {
+     "type": "string"
+    },
+    "legacy_area_key": {
+     "type": "string"
+    },
+    "file_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "source_file_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    }
+   }
+  },
+  "condition": {
+   "type": "object",
+   "required": [
+    "kind",
+    "subject",
+    "negated"
+   ],
+   "properties": {
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "build_scope",
+        "environment_equals",
+        "expression",
+        "feature_enabled",
+        "profile_active",
+        "target_matches"
+       ]
+      },
+      {
+       "$ref": "#/$defs/newer_value"
+      }
+     ]
+    },
+    "subject": {
+     "type": "string"
+    },
+    "value": {
+     "type": "string"
+    },
+    "negated": {
+     "type": "boolean"
+    }
+   }
+  },
+  "relation": {
+   "type": "object",
+   "required": [
+    "id",
+    "family",
+    "source",
+    "target",
+    "adapter",
+    "proof",
+    "evidence_count",
+    "conditions"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "family": {
+     "anyOf": [
+      {
+       "enum": [
+        "binds",
+        "builds",
+        "calls",
+        "configured_endpoint",
+        "contains",
+        "imports",
+        "launches",
+        "packages",
+        "publishes",
+        "reads",
+        "receives",
+        "references",
+        "registers",
+        "routes",
+        "serves",
+        "starts_after",
+        "writes"
+       ]
+      },
+      {
+       "$ref": "#/$defs/newer_value"
+      }
+     ]
+    },
+    "source": {
+     "type": "string"
+    },
+    "target": {
+     "type": "string"
+    },
+    "adapter": {
+     "type": "string"
+    },
+    "proof": {
+     "type": "array",
+     "maxItems": 64,
+     "items": {
+      "$ref": "#/$defs/proof_step"
+     }
+    },
+    "evidence_count": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "context_id": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
+    "protocol": {
+     "type": "string"
+    },
+    "conditions": {
+     "type": "array",
+     "maxItems": 16,
+     "items": {
+      "$ref": "#/$defs/condition"
+     }
+    }
+   }
+  },
+  "evidence": {
+   "type": "object",
+   "required": [
+    "id",
+    "path",
+    "digest",
+    "start",
+    "end",
+    "line_start",
+    "line_end"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "digest": {
+     "$ref": "#/$defs/digest"
+    },
+    "start": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "end": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "line_start": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "line_end": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    }
+   }
+  },
+  "context": {
+   "type": "object",
+   "required": [
+    "id",
+    "kind",
+    "name",
+    "adapter",
+    "inputs",
+    "is_default",
+    "profiles"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "cargo",
+        "cloudflare",
+        "compose",
+        "dockerfile",
+        "go",
+        "kubernetes",
+        "kustomize",
+        "npm",
+        "python",
+        "skaffold",
+        "supabase",
+        "swiftpm",
+        "traefik",
+        "xcode"
+       ]
+      },
+      {
+       "$ref": "#/$defs/newer_value"
+      }
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "adapter": {
+     "type": "string"
+    },
+    "inputs": {
+     "type": "array",
+     "maxItems": 64,
+     "items": {
+      "type": "string"
+     }
+    },
+    "is_default": {
+     "type": "boolean"
+    },
+    "profiles": {
+     "type": "array",
+     "maxItems": 16,
+     "items": {
+      "type": "string"
+     }
+    },
+    "parent_id": {
+     "type": "string"
+    },
+    "instantiated_by": {
+     "type": "string"
+    }
+   }
+  },
+  "note": {
+   "type": "object",
+   "required": [
+    "code",
+    "message",
+    "evidence_ids"
+   ],
+   "properties": {
+    "code": {
+     "type": "string"
+    },
+    "message": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "subject_id": {
+     "type": "string"
+    },
+    "evidence_ids": {
+     "type": "array",
+     "maxItems": 16,
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "coverage": {
+   "type": "object",
+   "required": [
+    "id",
+    "entity_id",
+    "adapter",
+    "status",
+    "declarations",
+    "relations",
+    "notes",
+    "omitted_notes"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "entity_id": {
+     "type": "string"
+    },
+    "adapter": {
+     "type": "string"
+    },
+    "status": {
+     "anyOf": [
+      {
+       "enum": [
+        "excluded",
+        "partial",
+        "supported",
+        "unsupported"
+       ]
+      },
+      {
+       "$ref": "#/$defs/newer_value"
+      }
+     ]
+    },
+    "declarations": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "relations": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "notes": {
+     "type": "array",
+     "maxItems": 64,
+     "items": {
+      "$ref": "#/$defs/note"
+     }
+    },
+    "omitted_notes": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    }
+   }
+  },
+  "occurrence": {
+   "type": "object",
+   "required": [
+    "id",
+    "entity_id",
+    "context_id"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "entity_id": {
+     "type": "string"
+    },
+    "context_id": {
+     "type": "string"
+    },
+    "parent_entity_id": {
+     "type": "string"
+    }
+   }
+  }
+ }
+}

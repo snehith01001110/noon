@@ -1440,6 +1440,7 @@ fn assemble(
     };
     coverage.id = canonical::coverage_id(&coverage);
     let mut publication = Publication {
+        extended: None,
         schema: SCHEMA.into(),
         schema_version: SCHEMA_VERSION,
         project_id: input.project_id.clone(),

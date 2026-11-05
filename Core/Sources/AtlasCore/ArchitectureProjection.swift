@@ -882,6 +882,8 @@ public struct ArchitectureProjection: Sendable {
         case .sourceGroup: "Folder"
         case .externalEndpoint: "External endpoint"
         case .buildStep: "Build step"
+        // EN2: a newer schema's, as written.
+        default: kind.spokenName.prefix(1).uppercased() + kind.spokenName.dropFirst()
         }
     }
 

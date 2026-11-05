@@ -20,6 +20,8 @@ extension ArchitectureEntityKind {
         case .sourceGroup: "folder"
         case .externalEndpoint: "globe"
         case .buildStep: "hammer"
+        // EN2: a newer schema's kind.
+        default: "square.dashed"
         }
     }
 }

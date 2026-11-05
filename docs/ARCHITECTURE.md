@@ -361,7 +361,9 @@ read. Adapters
 
 A relation is published only when its whole chain of evidence is proven.
 Anything short of that becomes a coverage note. The runtime verifies each
-publication (`architecture_map_v1`, in [PROTOCOL](PROTOCOL.md)), keeps the
+publication (`architecture_map_v1`, in [PROTOCOL](PROTOCOL.md)); both it and
+the app also read schema version 2 (EN2: fields and values a newer writer
+added are kept and hashed, [SCENE](SCENE.md)), while writing 1. It keeps the
 last good one per tier and serves records, children and evidence with
 redacted excerpts. A watcher reruns analysis 150 ms after changes settle,
 ignoring paths the repository's ignore rules exclude.

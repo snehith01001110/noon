@@ -56,32 +56,147 @@ extension ArchitectureError: LocalizedError {
 
 public enum ArchitectureTier: String, Sendable { case structure, full }
 
-public enum ArchitectureEntityKind: String, Sendable {
-    case repository, application, library, component, interface, setting, datastore, channel, ingress
-    case sourceGroup = "source_group", externalEndpoint = "external_endpoint", buildStep = "build_step"
+/// EN2: an enumeration a version 2 document may extend: one of the values
+/// this version knows (its static members), or one a newer schema added,
+/// kept as written (`isKnown` false). Rules about specific values leave
+/// unknown ones alone.
+public protocol ArchitectureOpenValue: RawRepresentable, Hashable, Sendable where RawValue == String {
+    init(unknown rawValue: String)
+    static var knownValues: Set<String> { get }
 }
 
-public enum ArchitectureFamily: String, Sendable {
-    case contains, builds, packages, imports, references, registers, serves, routes, calls, reads, writes
-    case publishes, receives, launches, binds
-    case configuredEndpoint = "configured_endpoint", startsAfter = "starts_after"
+extension ArchitectureOpenValue {
+    public var isKnown: Bool { Self.knownValues.contains(rawValue) }
+    /// A value as words (`awaits_health` is "awaits health"), for one the app
+    /// has no name for.
+    public var spokenName: String { rawValue.replacingOccurrences(of: "_", with: " ") }
 }
 
-public enum ArchitectureConditionKind: String, Sendable {
-    case expression
-    case environmentEquals = "environment_equals", profileActive = "profile_active"
-    case featureEnabled = "feature_enabled", targetMatches = "target_matches", buildScope = "build_scope"
+public struct ArchitectureEntityKind: ArchitectureOpenValue {
+    public let rawValue: String
+    public init?(rawValue: String) {
+        guard Self.knownValues.contains(rawValue) else { return nil }
+        self.rawValue = rawValue
+    }
+    public init(unknown rawValue: String) { self.rawValue = rawValue }
+    private init(known rawValue: String) { self.rawValue = rawValue }
+    public static let repository = ArchitectureEntityKind(known: "repository")
+    public static let application = ArchitectureEntityKind(known: "application")
+    public static let library = ArchitectureEntityKind(known: "library")
+    public static let component = ArchitectureEntityKind(known: "component")
+    public static let interface = ArchitectureEntityKind(known: "interface")
+    public static let setting = ArchitectureEntityKind(known: "setting")
+    public static let datastore = ArchitectureEntityKind(known: "datastore")
+    public static let channel = ArchitectureEntityKind(known: "channel")
+    public static let ingress = ArchitectureEntityKind(known: "ingress")
+    public static let sourceGroup = ArchitectureEntityKind(known: "source_group")
+    public static let externalEndpoint = ArchitectureEntityKind(known: "external_endpoint")
+    public static let buildStep = ArchitectureEntityKind(known: "build_step")
+    public static let all: [ArchitectureEntityKind] = [.repository, .application, .library, .component, .interface, .setting, .datastore, .channel, .ingress, .sourceGroup, .externalEndpoint, .buildStep]
+    public static let knownValues: Set<String> = Set(all.map(\.rawValue))
 }
 
-public enum ArchitectureContextKind: String, Sendable {
-    case compose, kubernetes, kustomize, skaffold, cargo, swiftpm, xcode, npm, python, go, dockerfile, traefik, cloudflare, supabase
+public struct ArchitectureFamily: ArchitectureOpenValue {
+    public let rawValue: String
+    public init?(rawValue: String) {
+        guard Self.knownValues.contains(rawValue) else { return nil }
+        self.rawValue = rawValue
+    }
+    public init(unknown rawValue: String) { self.rawValue = rawValue }
+    private init(known rawValue: String) { self.rawValue = rawValue }
+    public static let contains = ArchitectureFamily(known: "contains")
+    public static let builds = ArchitectureFamily(known: "builds")
+    public static let packages = ArchitectureFamily(known: "packages")
+    public static let imports = ArchitectureFamily(known: "imports")
+    public static let references = ArchitectureFamily(known: "references")
+    public static let registers = ArchitectureFamily(known: "registers")
+    public static let serves = ArchitectureFamily(known: "serves")
+    public static let routes = ArchitectureFamily(known: "routes")
+    public static let calls = ArchitectureFamily(known: "calls")
+    public static let reads = ArchitectureFamily(known: "reads")
+    public static let writes = ArchitectureFamily(known: "writes")
+    public static let publishes = ArchitectureFamily(known: "publishes")
+    public static let receives = ArchitectureFamily(known: "receives")
+    public static let launches = ArchitectureFamily(known: "launches")
+    public static let binds = ArchitectureFamily(known: "binds")
+    public static let configuredEndpoint = ArchitectureFamily(known: "configured_endpoint")
+    public static let startsAfter = ArchitectureFamily(known: "starts_after")
+    public static let all: [ArchitectureFamily] = [.contains, .builds, .packages, .imports, .references, .registers, .serves, .routes, .calls, .reads, .writes, .publishes, .receives, .launches, .binds, .configuredEndpoint, .startsAfter]
+    public static let knownValues: Set<String> = Set(all.map(\.rawValue))
 }
 
-public enum ArchitectureCoverageStatus: String, Sendable { case supported, partial, unsupported, excluded }
+public struct ArchitectureConditionKind: ArchitectureOpenValue {
+    public let rawValue: String
+    public init?(rawValue: String) {
+        guard Self.knownValues.contains(rawValue) else { return nil }
+        self.rawValue = rawValue
+    }
+    public init(unknown rawValue: String) { self.rawValue = rawValue }
+    private init(known rawValue: String) { self.rawValue = rawValue }
+    public static let expression = ArchitectureConditionKind(known: "expression")
+    public static let environmentEquals = ArchitectureConditionKind(known: "environment_equals")
+    public static let profileActive = ArchitectureConditionKind(known: "profile_active")
+    public static let featureEnabled = ArchitectureConditionKind(known: "feature_enabled")
+    public static let targetMatches = ArchitectureConditionKind(known: "target_matches")
+    public static let buildScope = ArchitectureConditionKind(known: "build_scope")
+    public static let all: [ArchitectureConditionKind] = [.expression, .environmentEquals, .profileActive, .featureEnabled, .targetMatches, .buildScope]
+    public static let knownValues: Set<String> = Set(all.map(\.rawValue))
+}
 
-public enum ArchitectureBasisKind: String, Sendable {
-    case package
-    case imageRepository = "image_repository"
+public struct ArchitectureContextKind: ArchitectureOpenValue {
+    public let rawValue: String
+    public init?(rawValue: String) {
+        guard Self.knownValues.contains(rawValue) else { return nil }
+        self.rawValue = rawValue
+    }
+    public init(unknown rawValue: String) { self.rawValue = rawValue }
+    private init(known rawValue: String) { self.rawValue = rawValue }
+    public static let compose = ArchitectureContextKind(known: "compose")
+    public static let kubernetes = ArchitectureContextKind(known: "kubernetes")
+    public static let kustomize = ArchitectureContextKind(known: "kustomize")
+    public static let skaffold = ArchitectureContextKind(known: "skaffold")
+    public static let cargo = ArchitectureContextKind(known: "cargo")
+    public static let swiftpm = ArchitectureContextKind(known: "swiftpm")
+    public static let xcode = ArchitectureContextKind(known: "xcode")
+    public static let npm = ArchitectureContextKind(known: "npm")
+    public static let python = ArchitectureContextKind(known: "python")
+    public static let go = ArchitectureContextKind(known: "go")
+    public static let dockerfile = ArchitectureContextKind(known: "dockerfile")
+    public static let traefik = ArchitectureContextKind(known: "traefik")
+    public static let cloudflare = ArchitectureContextKind(known: "cloudflare")
+    public static let supabase = ArchitectureContextKind(known: "supabase")
+    public static let all: [ArchitectureContextKind] = [.compose, .kubernetes, .kustomize, .skaffold, .cargo, .swiftpm, .xcode, .npm, .python, .go, .dockerfile, .traefik, .cloudflare, .supabase]
+    public static let knownValues: Set<String> = Set(all.map(\.rawValue))
+}
+
+public struct ArchitectureCoverageStatus: ArchitectureOpenValue {
+    public let rawValue: String
+    public init?(rawValue: String) {
+        guard Self.knownValues.contains(rawValue) else { return nil }
+        self.rawValue = rawValue
+    }
+    public init(unknown rawValue: String) { self.rawValue = rawValue }
+    private init(known rawValue: String) { self.rawValue = rawValue }
+    public static let supported = ArchitectureCoverageStatus(known: "supported")
+    public static let partial = ArchitectureCoverageStatus(known: "partial")
+    public static let unsupported = ArchitectureCoverageStatus(known: "unsupported")
+    public static let excluded = ArchitectureCoverageStatus(known: "excluded")
+    public static let all: [ArchitectureCoverageStatus] = [.supported, .partial, .unsupported, .excluded]
+    public static let knownValues: Set<String> = Set(all.map(\.rawValue))
+}
+
+public struct ArchitectureBasisKind: ArchitectureOpenValue {
+    public let rawValue: String
+    public init?(rawValue: String) {
+        guard Self.knownValues.contains(rawValue) else { return nil }
+        self.rawValue = rawValue
+    }
+    public init(unknown rawValue: String) { self.rawValue = rawValue }
+    private init(known rawValue: String) { self.rawValue = rawValue }
+    public static let package = ArchitectureBasisKind(known: "package")
+    public static let imageRepository = ArchitectureBasisKind(known: "image_repository")
+    public static let all: [ArchitectureBasisKind] = [.package, .imageRepository]
+    public static let knownValues: Set<String> = Set(all.map(\.rawValue))
 }
 
 public struct ArchitectureVersioned: Equatable, Sendable {
@@ -194,6 +309,10 @@ public struct ArchitectureOccurrence: Equatable, Sendable {
 public struct ArchitecturePublication: Equatable, Sendable {
     public static let schema = "atlas.architecture-publication"
     public static let schemaVersion: UInt64 = 1
+    /// EN2: the newest version this reader accepts. A version 2 document may
+    /// carry fields and enumeration values it doesn't know: they're kept (in
+    /// `extended`, its tree) and counted in its hashes.
+    public static let maxSchemaVersion: UInt64 = 2
 
     public let schema: String
     public let schemaVersion: UInt64
@@ -211,13 +330,18 @@ public struct ArchitecturePublication: Equatable, Sendable {
     public let contexts: [ArchitectureContext]
     public let coverage: [ArchitectureCoverage]
     public let occurrences: [ArchitectureOccurrence]
+    /// EN2: a version 2 document's own tree (fields and values this reader
+    /// doesn't know included): its hashes and canonical bytes come from it.
+    var extended: ArchitectureJSON? = nil
 
     /// Decodes and fully validates one whole publication document.
     public static func decode(_ data: Data) throws -> ArchitecturePublication {
         if data.count > ArchitectureLimits.bytes { throw ArchitectureError(.tooLarge, "publication is larger than 64 MiB") }
         let document = try ArchitectureJSON.parse(data)
         try ArchitectureDecoder.envelope(document)
-        let publication = try ArchitectureDecoder.publication(document)
+        var publication = try ArchitectureDecoder.publication(document)
+        // EN2: a version 2 document keeps its tree (its unknown fields).
+        if publication.schemaVersion >= 2 { publication.extended = document }
         try ArchitectureValidator.validate(publication)
         return publication
     }
@@ -279,9 +403,30 @@ enum ArchitectureDecoder {
         }
         switch map[Array("schema_version".utf8)] {
         case nil: throw ArchitectureError(.missingField, "missing schema_version")
-        case .integer(ArchitecturePublication.schemaVersion)?: break
+        case .integer(let version)? where (ArchitecturePublication.schemaVersion...ArchitecturePublication.maxSchemaVersion).contains(version): break
         default: throw ArchitectureError(.unsupportedSchema, "unsupported schema_version")
         }
+    }
+
+    /// EN2: what the walk of a version 2 document keeps: its objects' unknown
+    /// fields (in its tree) and its enumerations' unknown values, at most
+    /// `maxUnknownValues` distinct ones.
+    final class Openness: @unchecked Sendable {
+        let open: Bool
+        var unknown: Set<String> = []
+        init(open: Bool) { self.open = open }
+    }
+    @TaskLocal static var openness = Openness(open: false)
+    static let maxUnknownValues = 256
+
+    /// A value a newer schema added: a lowercase identifier, at most 64 bytes.
+    static func unknownValue(_ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        guard let first = bytes.first, bytes.count <= 64, (0x61...0x7A).contains(first) else { return false }
+        guard bytes.allSatisfy({ (0x61...0x7A).contains($0) || (0x30...0x39).contains($0) || $0 == UInt8(ascii: "_") }) else { return false }
+        let state = openness
+        state.unknown.insert(text)
+        return state.unknown.count <= maxUnknownValues
     }
 
     struct Object {
@@ -291,7 +436,7 @@ enum ArchitectureDecoder {
         init(_ value: ArchitectureJSON, allowed: [String], at: String) throws {
             guard case .object(let map) = value else { throw ArchitectureError(.invalidValue, "\(at) is not an object") }
             let allowedKeys = Set(allowed.map { Array($0.utf8) })
-            if let unknown = map.keys.filter({ !allowedKeys.contains($0) }).min(by: ArchitectureBytes.less) {
+            if !ArchitectureDecoder.openness.open, let unknown = map.keys.filter({ !allowedKeys.contains($0) }).min(by: ArchitectureBytes.less) {
                 throw ArchitectureError(.unknownField, "\(at) has unknown field \(ArchitectureText.clip(String(decoding: unknown, as: UTF8.self)))")
             }
             self.map = map
@@ -334,6 +479,15 @@ enum ArchitectureDecoder {
             return value
         }
 
+        /// EN2: an open enumeration: a known value, or (version 2) one spelled
+        /// like a value.
+        func openEnumeration<E: ArchitectureOpenValue>(_ key: String) throws -> E {
+            let text = try string(key)
+            if text.utf8.allSatisfy({ $0 < 0x80 }), let value = E(rawValue: text) { return value }
+            if ArchitectureDecoder.openness.open, ArchitectureDecoder.unknownValue(text) { return E(unknown: text) }
+            throw ArchitectureError(.invalidValue, "\(path(key)) has unknown value \(ArchitectureText.clip(text))")
+        }
+
         func array<T>(_ key: String, limit: Int, _ element: (ArchitectureJSON, String) throws -> T) throws -> [T] {
             let at = path(key)
             guard case .array(let items) = try required(key) else { throw ArchitectureError(.invalidValue, "\(at) is not an array") }
@@ -356,6 +510,12 @@ enum ArchitectureDecoder {
     }
 
     static func publication(_ document: ArchitectureJSON) throws -> ArchitecturePublication {
+        var version = ArchitecturePublication.schemaVersion
+        if case .object(let map) = document, case .integer(let v)? = map[Array("schema_version".utf8)] { version = v }
+        return try $openness.withValue(Openness(open: version >= 2)) { try walk(document) }
+    }
+
+    private static func walk(_ document: ArchitectureJSON) throws -> ArchitecturePublication {
         let o = try Object(document, allowed: [
             "schema", "schema_version", "project_id", "generation", "tier", "profile", "input_fingerprint", "semantic_revision",
             "publication_id", "adapters", "entities", "relations", "evidence", "contexts", "coverage", "occurrences",
@@ -400,7 +560,7 @@ enum ArchitectureDecoder {
         ], at: at)
         return ArchitectureEntity(
             id: try o.string("id"),
-            kind: try o.enumeration("kind"),
+            kind: try o.openEnumeration("kind"),
             name: try o.string("name"),
             adapter: try o.string("adapter"),
             ownedPaths: try o.strings("owned_paths", limit: ArchitectureLimits.ownedPaths),
@@ -421,13 +581,13 @@ enum ArchitectureDecoder {
         let id = try o.string("id")
         let label = try o.string("label")
         let basis = try Object(o.required("basis"), allowed: ["kind", "key"], at: o.path("basis"))
-        return ArchitectureTechnology(id: id, label: label, basisKind: try basis.enumeration("kind"), basisKey: try basis.string("key"))
+        return ArchitectureTechnology(id: id, label: label, basisKind: try basis.openEnumeration("kind"), basisKey: try basis.string("key"))
     }
 
     static func condition(_ value: ArchitectureJSON, _ at: String) throws -> ArchitectureCondition {
         let o = try Object(value, allowed: ["kind", "subject", "value", "negated"], at: at)
         return ArchitectureCondition(
-            kind: try o.enumeration("kind"), subject: try o.string("subject"), value: try o.optionalString("value"),
+            kind: try o.openEnumeration("kind"), subject: try o.string("subject"), value: try o.optionalString("value"),
             negated: try o.boolean("negated"))
     }
 
@@ -437,7 +597,7 @@ enum ArchitectureDecoder {
         ], at: at)
         return ArchitectureRelation(
             id: try o.string("id"),
-            family: try o.enumeration("family"),
+            family: try o.openEnumeration("family"),
             source: try o.string("source"),
             target: try o.string("target"),
             adapter: try o.string("adapter"),
@@ -462,7 +622,7 @@ enum ArchitectureDecoder {
         ], at: at)
         return ArchitectureContext(
             id: try o.string("id"),
-            kind: try o.enumeration("kind"),
+            kind: try o.openEnumeration("kind"),
             name: try o.string("name"),
             adapter: try o.string("adapter"),
             inputs: try o.strings("inputs", limit: ArchitectureLimits.inputs),
@@ -487,7 +647,7 @@ enum ArchitectureDecoder {
             id: try o.string("id"),
             entityID: try o.string("entity_id"),
             adapter: try o.string("adapter"),
-            status: try o.enumeration("status"),
+            status: try o.openEnumeration("status"),
             declarations: try o.integer("declarations"),
             relations: try o.integer("relations"),
             notes: try o.array("notes", limit: ArchitectureLimits.notes, note),

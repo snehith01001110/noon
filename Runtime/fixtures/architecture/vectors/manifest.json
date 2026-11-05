@@ -92,10 +92,30 @@
   },
   {
    "file": "schema-version-2.json",
-   "expect": "unsupported_schema"
+   "expect": "hash_mismatch"
   },
   {
    "file": "schema-version-2-unknown-field.json",
+   "expect": "hash_mismatch"
+  },
+  {
+   "file": "valid-v2-extended.json",
+   "expect": "valid"
+  },
+  {
+   "file": "v2-unknown-field-tampered.json",
+   "expect": "hash_mismatch"
+  },
+  {
+   "file": "v2-unknown-value-spelling.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "v2-unknown-tier.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "schema-version-3.json",
    "expect": "unsupported_schema"
   },
   {

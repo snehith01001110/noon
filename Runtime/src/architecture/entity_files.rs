@@ -286,6 +286,7 @@ mod tests {
 
     fn publication(entities: Vec<Entity>, relations: Vec<Relation>) -> Publication {
         Publication {
+            extended: None,
             schema: SCHEMA.into(),
             schema_version: SCHEMA_VERSION,
             project_id: "p".into(),
