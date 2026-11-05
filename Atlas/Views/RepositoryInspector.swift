@@ -49,15 +49,11 @@ struct RepositoryPane: View {
                                  refresh: refresh)
                 RepositoryOperationArea(projectID: projectID, starting: model.starting[projectID],
                                         operation: model.operation(projectID), banner: model.banner(projectID), model: model)
-                if let mergeOrder {
-                    // It gives way first in a short pane (ND1 review).
-                    RepositoryMergeOrder(lines: mergeOrder).layoutPriority(-1)
-                }
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 RepositorySections(status: status, busy: busy, operationsAvailable: model.operationsAvailable,
                                    agents: agentLabels(status), liveTasks: Set(status.branches.compactMap(\.taskID).filter(taskIsLive)),
                                    showTask: showTask,
-                                   requestSwitch: { switchTarget = $0 })
+                                   requestSwitch: { switchTarget = $0 }, mergeOrder: mergeOrder)
                     .equatable()
                     // The list keeps room to scroll; a long banner gives way first.
                     .frame(minHeight: RepositorySections.minimumHeight)
@@ -431,6 +427,10 @@ struct RepositorySections: View, Equatable {
     let liveTasks: Set<String>
     let showTask: ((String) -> Void)?
     let requestSwitch: (String) -> Void
+    /// ND1: the suggested merge order, the list's first part, so it scrolls
+    /// with the branches (ND1 review: on its own it either overflowed a short
+    /// pane or was squeezed to its label).
+    var mergeOrder: [String]? = nil
     @State private var copied: String?
     /// Removed tasks' branches stay out of the way until asked for.
     @State private var showsRemoved = false
@@ -447,13 +447,17 @@ struct RepositorySections: View, Equatable {
             && lhs.status.branchesTruncated == rhs.status.branchesTruncated && lhs.status.commitsTruncated == rhs.status.commitsTruncated
             && lhs.status.remoteBranches == rhs.status.remoteBranches
             && lhs.busy == rhs.busy && lhs.operationsAvailable == rhs.operationsAvailable && lhs.agents == rhs.agents
-            && lhs.liveTasks == rhs.liveTasks
+            && lhs.liveTasks == rhs.liveTasks && lhs.mergeOrder == rhs.mergeOrder
     }
 
     var body: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 let groups = RepositoryBranchGroups(status.branches, liveTasks: liveTasks)
+                if let mergeOrder {
+                    RepositoryMergeOrder(lines: mergeOrder)
+                    Rectangle().fill(AtlasTheme.line).frame(height: 1).padding(.horizontal, 14).padding(.bottom, 4)
+                }
                 header("Branches", count: status.branches.count, more: branchesNote)
                 if status.branches.isEmpty {
                     Text("No local branches yet.").foregroundStyle(AtlasTheme.muted).padding(.horizontal, 14).padding(.vertical, 4)
@@ -828,35 +832,24 @@ struct MergePushOffer: View {
     }
 }
 
-/// ND1: the project's suggested merge order (CO7) above its branches, kept here
-/// apart from the store so the pane's harness builds it alone. Bounded like the
-/// operation area (ND1 review): as tall as its lines up to `maximumHeight`, then
-/// it scrolls, so a short pane keeps its header and branches.
+/// ND1: the project's suggested merge order (CO7), the first part of the
+/// pane's scrolling list (above its branches), kept apart from the store so the
+/// pane's harness builds it alone.
 struct RepositoryMergeOrder: View {
     let lines: [String]
-    @State private var contentHeight: CGFloat = 0
-
-    static let maximumHeight: CGFloat = 96
-    static let minimumHeight: CGFloat = 22
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 3) {
-                Label("Suggested merge order", systemImage: "arrow.triangle.merge")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
-                }
-                Text("Predicted from the tasks' files as they are now; not a merge verdict.")
-                    .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 3) {
+            Label("Suggested merge order", systemImage: "arrow.triangle.merge")
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            Text("Predicted from the tasks' files as they are now; not a merge verdict.")
+                .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(minHeight: min(contentHeight, Self.minimumHeight), idealHeight: min(contentHeight, Self.maximumHeight),
-               maxHeight: min(contentHeight, Self.maximumHeight))
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }

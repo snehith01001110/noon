@@ -626,12 +626,7 @@ private struct Hosted {
         try check(shown.needed.height <= height + 0.5, "the pane needs \(shown.needed.height) pt of \(height)")
         let scrolls = all(NSScrollView.self, in: shown.host)
         try check(scrolls.count >= 2, "\(scrolls.count) scroll views (banner and sections expected)")
-        if merge {
-            try check(scrolls.count >= 3, "\(scrolls.count) scroll views (banner, merge order and sections expected)")
-            try check(scrolls.contains { $0.convert($0.bounds, to: shown.host).height <= RepositoryMergeOrder.maximumHeight + 0.5
-                                          && ($0.documentView?.frame.height ?? 0) > RepositoryMergeOrder.maximumHeight },
-                      "the merge order isn't bounded")
-        }
+
         let clips = scrolls.map { ($0.convert($0.bounds, to: shown.host), $0.documentView?.frame.height ?? 0) }
         let banner = try clips.min { $0.0.minY < $1.0.minY }.unwrap("no scroll views")
         let sections = try clips.max { $0.0.height < $1.0.height }.unwrap("no sections")
@@ -642,8 +637,23 @@ private struct Hosted {
         try check(sections.1 > sections.0.height, "the history doesn't scroll (\(sections.1) in \(sections.0.height))")
         print("  \(Int(width))×\(Int(height)): banner \(Int(banner.0.height)) pt, sections \(Int(sections.0.height)) pt of \(Int(sections.1))")
     }
+    // ND1 review: in a roomy idle pane the order shows in full, its lines on
+    // screen above the branches, in the list that scrolls.
+    let idle = RepositoryModel()
+    idle.setPanelAvailable(true)
+    idle.publishStatus(status(), projectID: "p", cost: 1)
+    func listHeight(_ mergeOrder: [String]?) throws -> CGFloat {
+        let shown = hosted(pane(idle, mergeOrder: mergeOrder), width: 340, height: 900)
+        defer { shown.window.close() }
+        try withinBounds(shown, width: 340, height: 900, "roomy pane")
+        let scrolls = all(NSScrollView.self, in: shown.host)
+        return try scrolls.map { $0.documentView?.frame.height ?? 0 }.max().unwrap("no list")
+    }
+    let without = try listHeight(nil), with = try listHeight(Array(order.prefix(2)))
+    try check(with - without >= 50, "the order isn't shown in full in the list (\(without) pt without, \(with) pt with)")
+    print("  roomy 340×900: the list is \(Int(with - without)) pt taller with a 2-line order")
     repository.disconnect()
-    print("PASS a short pane holds the header, a long failure with 200 files (bounded), and a scrolling history")
+    print("PASS a short pane holds the header, a long failure with 200 files (bounded), and a scrolling history; a merge order scrolls with the branches")
 }
 
 /// The confirmation shows the command the runtime will run and what Push never does.
