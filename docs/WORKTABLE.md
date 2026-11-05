@@ -102,11 +102,25 @@ below pass. No readiness percentage or date.
 ## Next
 
 **Phase 1 of the map platform plan,** the live whole map. In flight:
-- **LM3c, being checked** (worktree `~/Developer/atlas-lm3c`): Go, Rust and
-  Swift edges in the code graph, through the project graph's analyzers.
-  Swift's are explicit type references; there are few on Xcode projects
-  whose target membership the analyzer can't see (firefox-ios: 12).
-- **Then:** LM4–LM5 (live deltas), LM9 (agents on tiles), LM10–LM11.
+- **LM3c, repair in review** (worktree `~/Developer/atlas-lm3c`): Go, Rust
+  and Swift edges in the code graph, through the project graph's analyzers.
+  - Swift's are explicit type references. There are few on Xcode projects
+    whose target membership the analyzer can't see (firefox-ios: 12).
+  - Rust's analyzer reads a narrow subset (no attributes or macros, literal
+    `Cargo.toml`), so typical crates get few or none.
+- **LM4, in review** (worktree `~/Developer/atlas-lm4`): each running
+  task's worktree changes reach the indexer as deltas (1 s quiet, 3 s cap,
+  64 paths; re-lists on gaps and Git operations). The child only
+  acknowledges them.
+- **Then:** LM5 (indexing deltas into overlays), LM9 (agents on tiles),
+  LM10–LM11.
+- **A flaky test, on `main` too:**
+  `test_codegraph_job.py`'s `test_files_carry_the_map_s_owner_language_and_lines`
+  fails about one run in four, reading 0 or 4 files where it expects 1.
+  The map's own change watcher (SM13.1) builds a base inside the 2 s racy
+  window, which uses mtime and ctime (`base.rs`, `RACY`). It needs either
+  that watcher held off in the test, or a stamp rule that tolerates a
+  racy-window build.
   - From LM8b's review: edges need a fast lookup from a file index to its
     frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
     frame.
