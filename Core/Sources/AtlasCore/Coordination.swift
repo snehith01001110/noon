@@ -5,6 +5,61 @@ import Foundation
 /// each other's, and the delete/modify warnings of each task. Compared from the
 /// tasks' overlays, against the project's base.
 public struct Coordination: Sendable, Equatable {
+    /// CO3: what a merge is predicted to do, from the tasks' uncommitted state
+    /// (a prediction, not a merge verdict).
+    public enum Forecast: Sendable, Equatable {
+        case pending
+        case clean
+        case conflicts(count: Int, paths: [String], truncated: Bool)
+        case unavailable(reason: String)
+
+        init?(_ value: JSONValue) {
+            guard case .string(let result) = value["result"] else { return nil }
+            switch result {
+            case "pending": self = .pending
+            case "clean": self = .clean
+            case "conflicts":
+                var paths: [String] = []
+                if case .array(let list) = value["paths"] {
+                    for item in list { if case .string(let path) = item["path"] { paths.append(path) } }
+                }
+                var count = paths.count
+                if case .number(let n) = value["count"], let i = Int(exactly: n) { count = i }
+                var truncated = false
+                if case .bool(let t) = value["truncated"] { truncated = t }
+                self = .conflicts(count: count, paths: paths, truncated: truncated)
+            case "unavailable":
+                var reason = "unavailable"
+                if case .string(let r) = value["reason"] { reason = r }
+                self = .unavailable(reason: reason)
+            default: return nil
+            }
+        }
+        /// How many files a merge is predicted to conflict on, when it is.
+        public var conflicts: Int? { if case .conflicts(let count, _, _) = self { count } else { nil } }
+        /// CO5: the forecast in a sentence.
+        public var text: String {
+            switch self {
+            case .pending: "Forecasting…"
+            case .clean: "Predicted to merge cleanly"
+            case .conflicts(let count, _, _): "Predicted to conflict in \(count == 1 ? "1 file" : "\(count) files")"
+            case .unavailable(let reason): "Not forecast: " + Self.reasonText(reason)
+            }
+        }
+        static func reasonText(_ reason: String) -> String {
+            switch reason {
+            case "merge_driver_configured": "the repository configures a merge driver"
+            case "filtered_content": "a changed file uses a Git filter"
+            case "tracking_limited": "not all of its changes are tracked"
+            case "too_many_changes": "over 5,000 changed files"
+            case "too_large": "its changes are over 256 MB"
+            case "target_detached": "the project isn't on a branch"
+            case "head_missing": "its workspace has no commit"
+            case "workspace_unavailable": "its workspace can't be read"
+            default: reason.hasPrefix("merge_failed") || reason.hasPrefix("commit_failed") ? "Git couldn't compute it" : "unavailable"
+            }
+        }
+    }
     public struct Warning: Sendable, Equatable {
         public let kind: String
         public let other: String
@@ -21,6 +76,8 @@ public struct Coordination: Sendable, Equatable {
         public let stale: Int
         public let warnings: [Warning]
         public let warningsTotal: Int
+        /// CO3: merging this task into the project's branch, when it runs.
+        public let targetForecast: Forecast?
     }
     /// A file `dependent` changed that imports, through `via`, a file
     /// `changedBy` changed.
@@ -45,6 +102,8 @@ public struct Coordination: Sendable, Equatable {
         public let bDepends: Int
         /// The shortest chains, either way (at most 16).
         public let dependencies: [Dependency]
+        /// CO3: merging `b` into `a`, when both run.
+        public let forecast: Forecast?
         public func other(than session: String) -> String? {
             session == a ? b : session == b ? a : nil
         }
@@ -52,6 +111,10 @@ public struct Coordination: Sendable, Equatable {
     public let tasks: [Task]
     public let pairs: [Pair]
     public let truncated: Bool
+    /// CO3: the branch the tasks are forecast against ("main"), and whether the
+    /// tasks changed since the forecasts were made.
+    public let targetBranch: String?
+    public let forecastStale: Bool
 
     /// Nil for `{"status": "none"}`: no code graph yet.
     public init?(_ value: JSONValue) throws {
@@ -84,7 +147,8 @@ public struct Coordination: Sendable, Equatable {
             }()
             return Task(session: session, live: live, files: int(item["overlay"]["files"]) ?? 0,
                         stale: int(item["overlay"]["stale"]) ?? 0, warnings: warnings,
-                        warningsTotal: int(item["warnings_total"]) ?? warnings.count)
+                        warningsTotal: int(item["warnings_total"]) ?? warnings.count,
+                        targetForecast: Forecast(item["target_forecast"]))
         }
         self.pairs = try pairs.map { item in
             guard let a = string(item["a"]), let b = string(item["b"]), case .bool(let live) = item["live"]
@@ -106,9 +170,15 @@ public struct Coordination: Sendable, Equatable {
                             ?? dependencies.filter { $0.dependent == a }.count,
                         bDepends: int(item["dependencies"]["b_depends"])
                             ?? dependencies.filter { $0.dependent == b }.count,
-                        dependencies: dependencies)
+                        dependencies: dependencies, forecast: Forecast(item["forecast"]))
         }
         if case .bool(let t) = value["truncated"] { truncated = t } else { truncated = false }
+        if let ref = string(value["forecast"]["target_ref"]) {
+            targetBranch = ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
+        } else {
+            targetBranch = nil
+        }
+        if case .bool(let stale) = value["forecast"]["stale"] { forecastStale = stale } else { forecastStale = false }
     }
 
     /// The pairs `session` is in, the most shared first (as the runtime sends them).
@@ -146,6 +216,11 @@ public struct CoordinationNote: Sendable, Equatable {
     public var dependencies: [Coordination.Dependency] = []
     /// Paths of the delete/modify warnings, by the other task.
     public var deleteModifyPaths: [String: [String]] = [:]
+    /// CO3: how many files merging with another task is predicted to conflict
+    /// on, by the other, and merging into the project's branch (named).
+    public var forecastConflicts: [String: Int] = [:]
+    public var targetConflicts: Int?
+    public var targetBranch: String?
 
     public init() { }
 
@@ -163,8 +238,11 @@ public struct CoordinationNote: Sendable, Equatable {
             if warning.count > warning.deleted { changedTheirDeleted[warning.other, default: 0] += warning.count - warning.deleted }
             deleteModifyPaths[warning.other, default: []] += warning.paths
         }
+        targetBranch = coordination.targetBranch
+        targetConflicts = coordination.task(session)?.targetForecast?.conflicts
         for pair in coordination.pairs(of: session) {
             guard let other = pair.other(than: session) else { continue }
+            if let n = pair.forecast?.conflicts { forecastConflicts[other] = n }
             let mine = session == pair.a ? pair.aDepends : pair.bDepends
             let theirs = session == pair.a ? pair.bDepends : pair.aDepends
             if mine > 0 { importsFrom[other] = mine }
@@ -176,9 +254,15 @@ public struct CoordinationNote: Sendable, Equatable {
 
     public var isEmpty: Bool {
         shared.isEmpty && deletedTheirs.isEmpty && changedTheirDeleted.isEmpty && importsFrom.isEmpty && importedBy.isEmpty
+            && forecastConflicts.isEmpty && targetConflicts == nil
     }
     /// Whether another task deleted what this one changed, or the other way round.
-    public var warns: Bool { !deletedTheirs.isEmpty || !changedTheirDeleted.isEmpty }
+    public var deleteModify: Bool { !deletedTheirs.isEmpty || !changedTheirDeleted.isEmpty }
+    /// Whether a merge is predicted to conflict, or another task deleted what
+    /// this one changed (or the other way round).
+    public var warns: Bool {
+        !deletedTheirs.isEmpty || !changedTheirDeleted.isEmpty || !forecastConflicts.isEmpty || targetConflicts != nil
+    }
 
     /// Every line, the most serious first: what the task deleted or changed against
     /// another's deletion, files both changed, then imports. `names` joins agents'
@@ -188,6 +272,14 @@ public struct CoordinationNote: Sendable, Equatable {
         func total(_ counts: [String: Int]) -> Int { counts.values.reduce(0, +) }
         func others(_ counts: [String: Int]) -> String { names(counts.keys.sorted()) }
         var lines: [String] = []
+        // CO3: predicted conflicts first (a prediction, not a merge verdict).
+        func counted(_ n: Int) -> String { n == 1 ? "1 file" : "\(n) files" }
+        if !forecastConflicts.isEmpty {
+            lines.append("Merging with \(others(forecastConflicts)) is predicted to conflict in \(counted(total(forecastConflicts)))")
+        }
+        if let n = targetConflicts {
+            lines.append("Merging into '\(targetBranch ?? "the branch")' is predicted to conflict in \(counted(n))")
+        }
         if !deletedTheirs.isEmpty { lines.append("Deleted \(files(total(deletedTheirs))) \(others(deletedTheirs)) changed") }
         if !changedTheirDeleted.isEmpty {
             lines.append("Changed \(files(total(changedTheirDeleted))) \(others(changedTheirDeleted)) deleted")
@@ -208,6 +300,11 @@ extension CoordinationNote {
         self.init()
         deletedTheirs = note.deletedTheirs; changedTheirDeleted = note.changedTheirDeleted
         deleteModifyPaths = note.deleteModifyPaths
+    }
+    /// Only the forecasts of `note`.
+    public init(forecastsOf note: CoordinationNote) {
+        self.init()
+        forecastConflicts = note.forecastConflicts; targetConflicts = note.targetConflicts; targetBranch = note.targetBranch
     }
     /// Only the imports of `note`.
     public init(importsOf note: CoordinationNote) {
@@ -248,6 +345,7 @@ public struct CoordinationLink: Sendable, Equatable {
                 let files = max(note.shared[b] ?? 0, theirs?.shared[a] ?? 0)
                 let clash = note.deletedTheirs[b] != nil || note.changedTheirDeleted[b] != nil
                     || theirs?.deletedTheirs[a] != nil || theirs?.changedTheirDeleted[a] != nil
+                    || note.forecastConflicts[b] != nil || theirs?.forecastConflicts[a] != nil
                 let imports = note.importsFrom[b] != nil || note.importedBy[b] != nil
                     || theirs?.importsFrom[a] != nil || theirs?.importedBy[a] != nil
                 if files > 0 || clash || imports {

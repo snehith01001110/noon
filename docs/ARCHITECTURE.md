@@ -721,7 +721,22 @@ environment.
     - `project.coordination.read` adds each live pair's `forecast` and each
       live task's `target_forecast` (`pending` before the first), and
       `forecast: {revision, stale, computed_at, target_ref, target_commit}`.
-      It is a prediction, not a merge verdict (CO5 shows it).
+      It is a prediction, not a merge verdict.
+    - The app (CO5) decodes them (`Coordination.Forecast`).
+      - A task's note puts predicted conflicts first: "Merging with Codex
+        is predicted to conflict in 2 files", then "Merging into 'main' is
+        predicted to conflict in 1 file". A predicted conflict makes the
+        pair's map link solid.
+      - The hover card lists them, "predicted from uncommitted changes".
+      - The task's status bar gets a Coordination button when there is
+        something to say. Its popover shows the forecast into the branch,
+        then each other task: its forecast (conflicted paths open this
+        task's file), the files both changed, the delete/modify warnings
+        and the import chains. It says forecasts are predictions, and when
+        they're being updated.
+      - The merge line adds "With its uncommitted changes, merging into
+        'main' is predicted to conflict in N files" beside the committed
+        check.
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the
   view, or a relist, resolves the task's changed JavaScript, TypeScript and
   Python files again (up to 1,024 a delta, in path order) with the base's

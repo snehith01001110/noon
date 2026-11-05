@@ -319,7 +319,17 @@ struct AgentHoverCard: View {
             // CO4: what the runtime finds that the app can't: a deletion against another
             // task's change, and imports of another task's changes.
             let note = store.coordinationNote(session), names = store.agentNames
-            if note.warns {
+            // CO5: predicted conflicts (CO3), not a merge verdict.
+            if !note.forecastConflicts.isEmpty || note.targetConflicts != nil {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(CoordinationNote(forecastsOf: note).lines(names: names), id: \.self) { Text($0) }
+                        Text("Predicted from uncommitted changes").foregroundStyle(AtlasTheme.muted)
+                    }
+                } icon: { Image(systemName: "arrow.triangle.merge") }
+                    .foregroundStyle(AtlasTheme.amber)
+            }
+            if note.deleteModify {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(CoordinationNote(warningsOf: note).lines(names: names), id: \.self) { Text($0) }

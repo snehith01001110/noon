@@ -176,6 +176,7 @@ struct SessionInspector: View {
                       : "This terminal reports process state; agent progress is not observed.")
                 .accessibilityLabel(observed ? "Agent progress observed" : "Agent progress not observed")
             SessionActivityButton(session: session).id(session.id)
+            SessionCoordinationButton(session: session).id(session.id + ":coordination")
             if !session.state.isActive && !session.isArchived {
                 SessionWorkspaceRecoveryButton(session: session, recovery: store.workspaceRecovery).id(session.id + ":recovery")
             }
@@ -437,5 +438,100 @@ private struct RequestedScopeButton: View {
                 }.padding(16).frame(width: 340)
                 .task { await store.inspections.holdGraph(projectID: session.projectID) }
             }
+    }
+}
+
+/// CO5: where this task's changes meet the others', and what merging it is
+/// predicted to do (CO3), in a popover from the status bar, shown when there is
+/// something to say.
+private struct SessionCoordinationButton: View {
+    @EnvironmentObject private var store: AtlasStore
+    let session: SessionRecord
+    @State private var shown = false
+
+    var body: some View {
+        let note = store.coordinationNote(session)
+        if !note.isEmpty {
+            let lines = note.lines(names: store.agentNames)
+            Button { shown.toggle() } label: {
+                Image(systemName: note.warns ? "exclamationmark.triangle" : "arrow.triangle.merge").foregroundStyle(AtlasTheme.amber)
+            }
+            .buttonStyle(.plain)
+            .help(lines.joined(separator: "\n"))
+            .accessibilityLabel("Where this task's changes meet others': " + (lines.first ?? ""))
+            .popover(isPresented: $shown, arrowEdge: .top) { SessionCoordinationPanel(session: session).frame(width: 340) }
+        }
+    }
+}
+
+private struct SessionCoordinationPanel: View {
+    @EnvironmentObject private var store: AtlasStore
+    let session: SessionRecord
+    /// Paths named per forecast; the rest are counted.
+    static let pathLimit = 5
+
+    var body: some View {
+        let coordination = store.inspections.coordination[session.projectID]
+        let note = store.coordinationNote(session)
+        let others = Set(note.shared.keys).union(note.deletedTheirs.keys).union(note.changedTheirDeleted.keys)
+            .union(note.importsFrom.keys).union(note.importedBy.keys)
+            .union(coordination?.pairs(of: session.id).compactMap { $0.other(than: session.id) } ?? [])
+            .sorted { store.agentNames([$0]) < store.agentNames([$1]) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Where its changes meet").font(.system(size: 13, weight: .semibold))
+                if let target = coordination?.task(session.id)?.targetForecast {
+                    section("Into '\(coordination?.targetBranch ?? "the branch")'") { forecast(target) }
+                }
+                ForEach(others, id: \.self) { other in
+                    let pair = coordination?.pairs(of: session.id).first { $0.other(than: session.id) == other }
+                    section(store.agentNames([other])) {
+                        if let forecast = pair?.forecast { self.forecast(forecast) }
+                        if let n = note.shared[other] {
+                            Text("\(n == 1 ? "1 file" : "\(n) files") changed by both")
+                        }
+                        if let n = note.deletedTheirs[other] { Text("This task deleted \(n == 1 ? "a file" : "\(n) files") it changed") }
+                        if let n = note.changedTheirDeleted[other] { Text("It deleted \(n == 1 ? "a file" : "\(n) files") this task changed") }
+                        ForEach(note.dependencies.filter { $0.changedBy == other || ($0.changedBy == session.id && $0.dependent == other) }
+                            .prefix(2), id: \.self) { dependency in
+                            Text(CoordinationText.chain(dependency)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                }
+                Text(coordination?.forecastStale == true
+                     ? "The tasks changed since: updating the forecasts."
+                     : "Forecasts merge each task's uncommitted changes as they are now. They are predictions, not a merge verdict.")
+                    .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+        }
+        .frame(maxHeight: 420)
+        .font(.system(size: 11))
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.system(size: 11, weight: .semibold))
+            content()
+        }
+    }
+
+    /// A forecast, with its first conflicted paths opening this task's file.
+    @ViewBuilder private func forecast(_ forecast: Coordination.Forecast) -> some View {
+        Label(forecast.text, systemImage: forecast.conflicts == nil ? "arrow.triangle.merge" : "exclamationmark.triangle")
+            .foregroundStyle(forecast.conflicts == nil ? AtlasTheme.muted : AtlasTheme.amber)
+        if case .conflicts(let count, let paths, _) = forecast {
+            ForEach(paths.prefix(Self.pathLimit), id: \.self) { path in
+                Button { store.workspace.showFile(sessionID: session.id, path: Array(path.utf8)) } label: {
+                    Text(path).underline().lineLimit(1).truncationMode(.middle)
+                }
+                .buttonStyle(.plain).padding(.leading, 18)
+                .help("Open \(path) in this task")
+                .disabled(!store.inspections.filesAvailable)
+            }
+            if count > min(paths.count, Self.pathLimit) {
+                Text("and \(count - min(paths.count, Self.pathLimit)) more").foregroundStyle(AtlasTheme.muted).padding(.leading, 18)
+            }
+        }
     }
 }

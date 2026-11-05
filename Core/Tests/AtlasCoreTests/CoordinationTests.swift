@@ -110,3 +110,48 @@ struct CoordinationLinkTests {
                 [CoordinationLink(a: "x", b: "y", files: 2, clash: false, imports: false)])
     }
 }
+
+struct CoordinationForecastTests {
+    @Test func forecastsDecodeAndComeFirst() throws {
+        let value = try #require(try Coordination(json("""
+            {"status": "complete", "truncated": false,
+             "forecast": {"revision": 4, "stale": false, "computed_at": 1, "target_ref": "refs/heads/main", "target_commit": "abc"},
+             "tasks": [{"session": "a", "live": true, "warnings": [],
+                        "target_forecast": {"result": "conflicts", "count": 1, "paths": [{"path": "x.ts", "kinds": ["content"]}], "truncated": false}},
+                       {"session": "b", "live": true, "warnings": [], "target_forecast": {"result": "clean"}},
+                       {"session": "c", "live": true, "warnings": [], "target_forecast": {"result": "unavailable", "reason": "filtered_content"}}],
+             "pairs": [{"a": "a", "b": "b", "live": true, "paths": {"count": 1, "top": ["x.ts"], "delete_modify": 0},
+                        "forecast": {"result": "conflicts", "count": 2, "paths": [{"path": "x.ts", "kinds": ["content"]},
+                                                                                  {"path": "y.ts", "kinds": ["content"]}], "truncated": false}},
+                       {"a": "b", "b": "c", "live": true, "paths": {"count": 1, "top": ["z.ts"], "delete_modify": 0},
+                        "forecast": {"result": "pending"}}]}
+            """)))
+        #expect(value.targetBranch == "main" && !value.forecastStale)
+        #expect(value.task("a")?.targetForecast == .conflicts(count: 1, paths: ["x.ts"], truncated: false))
+        #expect(value.task("c")?.targetForecast == .unavailable(reason: "filtered_content"))
+        #expect(value.pairs[1].forecast == .pending && value.pairs[0].forecast?.conflicts == 2)
+        let names: ([String]) -> String = { $0.map { $0.uppercased() }.joined(separator: " and ") }
+        let a = CoordinationNote(session: "a", partners: ["f": ["b"]], coordination: value)
+        #expect(a.lines(names: names) == ["Merging with B is predicted to conflict in 2 files",
+                                          "Merging into 'main' is predicted to conflict in 1 file",
+                                          "1 file also changed by B"])
+        #expect(a.warns && !a.deleteModify)
+        let c = CoordinationNote(session: "c", partners: [:], coordination: value)
+        #expect(c.isEmpty, "a pending or unavailable forecast says nothing")
+        // A predicted conflict makes the pair's link solid.
+        let b = CoordinationNote(session: "b", partners: ["f": ["a"]], coordination: value)
+        #expect(CoordinationLink.between(["a", "b"], notes: ["a": a, "b": b]).first?.clash == true)
+        #expect(CoordinationNote(forecastsOf: a).lines(names: names).count == 2)
+    }
+
+    @Test func eachForecastSaysItselfInASentence() {
+        #expect(Coordination.Forecast.clean.text == "Predicted to merge cleanly")
+        #expect(Coordination.Forecast.pending.text == "Forecasting…")
+        #expect(Coordination.Forecast.conflicts(count: 1, paths: [], truncated: false).text == "Predicted to conflict in 1 file")
+        #expect(Coordination.Forecast.conflicts(count: 3, paths: [], truncated: false).text == "Predicted to conflict in 3 files")
+        #expect(Coordination.Forecast.unavailable(reason: "merge_driver_configured").text
+                == "Not forecast: the repository configures a merge driver")
+        #expect(Coordination.Forecast.unavailable(reason: "merge_failed: x").text == "Not forecast: Git couldn't compute it")
+        #expect(Coordination.Forecast.unavailable(reason: "new_reason").text == "Not forecast: unavailable")
+    }
+}

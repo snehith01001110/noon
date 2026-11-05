@@ -370,6 +370,16 @@ private struct MergeLine: View {
                     }
                 }
             }
+            // CO5: with its uncommitted changes too (CO3), a prediction.
+            if let session = store.liveSessions.first(where: { $0.id == sessionID }) {
+                let note = store.coordinationNote(session)
+                if let n = note.targetConflicts {
+                    Label("With its uncommitted changes, merging into '\(note.targetBranch ?? target)' is predicted to conflict in \(n == 1 ? "1 file" : "\(n) files").",
+                          systemImage: "arrow.triangle.merge")
+                        .foregroundStyle(AtlasTheme.amber)
+                        .help("A forecast of the task's files as they are now, not a merge verdict.")
+                }
+            }
             if let attempt { MergeAttemptView(attempt: attempt) }
             if let error = store.mergeErrors[sessionID] {
                 Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
