@@ -1549,6 +1549,44 @@ mod tests {
     }
 
     #[test]
+    fn a_setup_cfg_alone_wakes_python_and_its_files_resolve_as_a_base_would() {
+        // LM5c review: `setup.cfg` isn't a Python file the analyzer reads, but
+        // its presence withholds the package's scope.
+        let (_temp, repo, mut store) = extracted(PROJECT);
+        fs::write(repo.join("py/pkg/one.py"), "from . import two\n# changed\n").unwrap();
+        apply(&mut store, &delta(&repo, &["py/pkg/one.py"], false), 1).unwrap();
+        assert_eq!(
+            targets(&edges(&mut store, "py/pkg/one.py")),
+            ["py/pkg/__init__.py"]
+        );
+        // Only `setup.cfg` is named: Python resolves again.
+        fs::write(repo.join("py/setup.cfg"), "[metadata]\nname = py\n").unwrap();
+        apply(&mut store, &delta(&repo, &["py/setup.cfg"], false), 2).unwrap();
+        let mut now: Vec<(&str, &str)> = PROJECT
+            .iter()
+            .map(|(p, c)| {
+                (
+                    *p,
+                    if *p == "py/pkg/one.py" {
+                        "from . import two\n# changed\n"
+                    } else {
+                        *c
+                    },
+                )
+            })
+            .collect();
+        now.push(("py/setup.cfg", "[metadata]\nname = py\n"));
+        let (_oracle_temp, _oracle_repo, oracle) = extracted(&now);
+        let expected = oracle_edges(&oracle, "py/pkg/one.py");
+        assert_ne!(
+            targets(&expected),
+            ["py/pkg/__init__.py"],
+            "setup.cfg changes the base's answer"
+        );
+        assert_eq!(edges(&mut store, "py/pkg/one.py"), expected);
+    }
+
+    #[test]
     fn a_revert_removes_the_row_and_its_edges() {
         let (_temp, repo, mut store) = extracted(PROJECT);
         let original = fs::read(repo.join("web/src/a.ts")).unwrap();

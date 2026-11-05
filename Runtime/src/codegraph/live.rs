@@ -96,6 +96,21 @@ fn web_context(path: &[u8]) -> bool {
     name(path) == b"package.json" || project_file(path)
 }
 
+/// Configuration an analyzer reads by its name in the file list, not among
+/// its supported files, whose change still changes what resolves: Python's
+/// `setup.cfg` (a package boundary, legacy setuptools), Rust's
+/// `.cargo/config(.toml)` (custom roots). A delta touching one wakes its
+/// language (LM5c review).
+fn python_wakes(path: &[u8]) -> bool {
+    name(path) == b"setup.cfg"
+}
+fn rust_wakes(path: &[u8]) -> bool {
+    path.ends_with(b".cargo/config") || path.ends_with(b".cargo/config.toml")
+}
+fn nothing_wakes(_: &[u8]) -> bool {
+    false
+}
+
 /// A file whose parse the Python resolution reads: project files and package
 /// markers.
 fn python_context(path: &[u8]) -> bool {
@@ -271,9 +286,9 @@ pub fn resolve(
     };
     let mut collect = Collect::default();
     let mut analyzed: Vec<Vec<u8>> = Vec::new();
-    let wants = |supported: fn(&[u8]) -> bool| {
+    let wants = |supported: fn(&[u8]) -> bool, wakes: fn(&[u8]) -> bool| {
         sources.iter().any(|(p, _)| supported(p))
-            && (scope.relist || scope.touched.iter().any(|p| supported(p)))
+            && (scope.relist || scope.touched.iter().any(|p| supported(p) || wakes(p)))
     };
     let deferred = |language: Language| {
         Note {
@@ -284,7 +299,7 @@ pub fn resolve(
     }
     };
 
-    if wants(crate::js_index::supported) {
+    if wants(crate::js_index::supported, nothing_wakes) {
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             extract::test_panic(Language::Web);
             web(batch, parents, &view, &wanted, &files, &membership)
@@ -301,7 +316,7 @@ pub fn resolve(
             Err(_) => resolved.notes.push(extract::panic_note(Language::Web)),
         }
     }
-    if wants(crate::python_index::supported) {
+    if wants(crate::python_index::supported, python_wakes) {
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             extract::test_panic(Language::Python);
             one::<crate::python_index::Analyzer>(
@@ -338,8 +353,8 @@ pub fn resolve(
     // (a package's members, the module tree, a module's declarations), each
     // observed in its context form.
     macro_rules! language {
-        ($analyzer:ty, $language:expr, $supported:path, $parses:expr, $context:expr) => {
-            if !scope.building && wants($supported) {
+        ($analyzer:ty, $language:expr, $supported:path, $wakes:expr, $parses:expr, $context:expr) => {
+            if !scope.building && wants($supported, $wakes) {
                 let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     extract::test_panic($language);
                     one::<$analyzer>(
@@ -378,6 +393,7 @@ pub fn resolve(
         crate::go_index::Analyzer,
         Language::Go,
         crate::go_index::supported,
+        nothing_wakes,
         &GO_PARSES,
         &GO_CONTEXT
     );
@@ -385,6 +401,7 @@ pub fn resolve(
         crate::rust_index::Analyzer,
         Language::Rust,
         crate::rust_index::supported,
+        rust_wakes,
         &RUST_PARSES,
         &RUST_CONTEXT
     );
@@ -392,6 +409,7 @@ pub fn resolve(
         crate::swift_index::Analyzer,
         Language::Swift,
         crate::swift_index::supported,
+        nothing_wakes,
         &SWIFT_PARSES,
         &SWIFT_CONTEXT
     );
