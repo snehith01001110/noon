@@ -216,7 +216,6 @@ struct AgentTokenView: View {
             .accessibilityAction(.default, open)
     }
 
-
     @ViewBuilder private var label: some View {
         let glyph = agentStateGlyph(session, busy: busy)
         HStack(spacing: 5 * scale) {

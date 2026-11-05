@@ -87,8 +87,8 @@ Workspace Cleanup or when you remove a merged task.
     available, Noon shows whether Codex is running and which files it
     writes.
   - Any other agent or command (Gemini CLI, OpenCode, your own): which files
-    it writes, as it writes them, and "Working" while it does. Noon can't
-    see what it reads.
+    it writes, as it writes them, and "Working" while it writes and its
+    terminal shows progress. Noon can't see what it reads.
   - When an agent's reply ends while a command it started still runs (tests,
     a build, a dev server), the task shows **Running in background** and
     notifies you only when the command ends. A command still running when
