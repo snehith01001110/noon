@@ -149,6 +149,24 @@ below pass. No readiness percentage or date.
   - LMF1 (from LM5c's review): `setup.cfg` and `.cargo/config(.toml)` wake
     their language, and a path appearing or going in the view (an
     `App.vue`, a link) wakes the web analysis. The repair was confirmed.
+  - LM10a: each file's definitions in the code graph (`atlas-syntax`'s
+    `symbols`, from the grammars' `tags.scm`), the base's and each task's
+    own, read by `project.map.symbols` (capability `map_symbols_v1`).
+    - Schema 5 adds the tables to a schema 4 code graph in place.
+    - The base's pass is the indexer child's own work after `base_done`,
+      sent to each new child until `symbols_done`.
+    - Only definition patterns run, with no doc-comment parts, and a file
+      stops at 2 s.
+    - A read whose symbols aren't made for the file's content says
+      `pending`; `limited` says what cut them.
+    - A definition's digest leaves out those inside it.
+    - The repair of three majors was confirmed.
+  - LM10b: a task's added, modified and removed definitions against the
+    base (`session.symbol_changes`, capability `session_symbols_v1`).
+    - Matched by text first, then by name and kind in order.
+    - Files pending or limited on either side aren't compared.
+    - The repair of four majors was confirmed. Two of them, a file deleted
+      outright and a version bump, were fixed in LM10a's repair.
 - **Phase 2, coordination:**
   - CO1: where tasks' changes meet. Pairs of tasks that changed a same path
     and `delete_modify` warnings (both tasks) come from their overlays.
@@ -297,47 +315,27 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Paused (November 5, 2026): LM10a, symbols,** in worktree
-  `~/Developer/atlas-lm10`, branch `lm10a-symbols` (on `main` `ec3f77c`),
-  all uncommitted, written by this chat (it needs its fresh review):
-  - `Runtime/syntax/src/symbols.rs` (new): definitions from each grammar's
-    `tags.scm` (JS, TS/TSX, Python, Go, Rust, Swift): name, kind, lines,
-    and a digest of the definition's text, with 3 unit tests and an
-    ignored benchmark (3.1 ms a file over this repository's 455 files);
-    `syntax/src/lib.rs` adds the module.
-  - `Runtime/src/codegraph/store.rs`: schema 5 (`symbol_files`, `symbols`,
-    `overlay_symbols`), `BaseBatch::symbol_sources`/`set_symbols`,
-    `OverlayBatch::set_symbols`, `symbols_of`, `overlay_symbols_of`.
-  - `codegraph/symbols.rs` (new): the base's pass (files whose digest or
-    the extraction's version moved) and a changed file's.
-  - `base.rs`: `build` takes `finished` and emits `base_done` before the
-    symbol pass (`after`, also on the unchanged-base path); a pass
-    failure is logged. `index_main.rs`: `base_done` emitted from that
-    callback.
-  - `overlay.rs`: a changed file's symbols when its digest moves (none when
-    deleted), with a unit test. `tests.rs`: symbols replaced whole and gone
-    with their file.
-  - `query.rs`: `symbols(...)`. `server.rs`: `project.map.symbols {id,
-    path, session?}` on the inspection lane, capability `map_symbols_v1`.
-    `RuntimeClient.swift`: the method on the inspection list.
-  - `scripts/test_codegraph_overlay.py`: a new end-to-end test (the base's
-    definitions, then a task's own).
-  - Docs: PROTOCOL's `project.map.symbols`, ARCHITECTURE's Symbols.
-  - Passed before the pause (`build/LM10/`, on this source): fmt `--all`,
-    clippy `--workspace`, `cargo test --workspace` (536 in the runtime),
-    `test_codegraph_overlay` (new test included), `test_coordination_triggers`,
-    `test_codegraph_job`.
-  - Stopped, not run: `test_whole_map_protocol`, the Debug build,
-    `test_coordination`, `test_coordination_forecast`,
-    `test_architecture_worker`.
-  - To continue: rerun those (the scratchpad's `runtime-checks-ws.sh` and
-    the loop after it, or each by hand), commit, push the branch, then a
-    fresh review. Then LM10b (a task's changed symbols against the base)
-    and CO6 (symbol overlap).
-- **Next:** LM10 (symbols: LM10a paused above, LM10b a task's changed
-  symbols), then CO6 (symbol overlap). Phase 3 (AG1 onward) and ND2–ND3
-  wait for the user's MCP trust spike (AG0). Then EN2, EN3, CG5, P1.13f and
-  P1.14 (Phase 5).
+- **In review: CO6, symbol overlap,** branch `co6-symbol-overlap-2`
+  (worktree `~/Developer/atlas-co6`): `project.coordination.read`'s pairs
+  list the definitions both tasks changed in the files they share, by their
+  names within their enclosing ones (`A.__init__`). Only shared paths are
+  compared. Tasks' rows, cards and the Coordination popover say them before
+  shared files.
+- **Next:** CO6 (in review above). Phase 3 (AG1 onward) and ND2–ND3 wait
+  for the user's MCP trust spike (AG0). Then EN2, EN3, CG5, P1.13f and P1.14
+  (Phase 5).
+  - From LM10a's reviews (follow-ups):
+    - a `time` record isn't retried while the content stays the same, so a
+      large file slowed past 2 s by throttling stays empty;
+    - `overlay::apply` has no per-delta budget for symbols: after the
+      schema 4 migration, a task's first relist makes every changed file in
+      one delta (10,000 files about 30 s);
+    - `make_symbols` opens the store with `Store::open`, which creates a
+      database if the folder lost it after `base_done`.
+  - From LM10b's review (follow-up): when a task both adds and modifies
+    same-named definitions in one file (a new `Z.__init__` plus edits to
+    `A`'s), the second pass can pair the wrong ones (the changes don't carry
+    the enclosing names CO6 computes).
   - From ND4's reviews (follow-ups): a project whose coordination count
     failed keys its footprint without the overlay revision; a new base can
     regroup owners without a re-read; past 10,000 changed files only the
@@ -455,7 +453,6 @@ below pass. No readiness percentage or date.
       `git status` once LM5 lists for real;
     - a `queue_pressure` gap marks a task blind until its next sampler
       batch.
-- **Then:** LM10.
 - From LM8b's review: edges need a fast lookup from a file index to its
   frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
   frame. Edge hits go ahead of `tileHit`.
