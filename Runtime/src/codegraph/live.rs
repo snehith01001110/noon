@@ -4,22 +4,35 @@
 //!
 //! The analyzers are the base's (`extract`). Each delta runs them on two kinds
 //! of files, in path order:
-//! - the task's changed files (up to [`MAX_SOURCES`]), read from its worktree;
-//! - the files their resolution reads: JavaScript and TypeScript configuration
-//!   (`package.json`, `tsconfig*.json`, `jsconfig*.json`), and Python's
-//!   `pyproject.toml`, `setup.py` and `__init__.py`. These are taken from the
-//!   base's parse cache, or read when uncached or changed.
+//! - the task's changed code files (up to [`MAX_SOURCES`]);
+//! - the files their resolution reads:
+//!   - JavaScript and TypeScript configuration: `package.json`,
+//!     `tsconfig*.json`, `jsconfig*.json`, and every file their relative
+//!     `extends` and `references` reach, followed as the resolver does
+//!     (LM5b review);
+//!   - Python's `pyproject.toml`, `setup.py` and `__init__.py`.
+//!
+//! **Where parses come from.**
+//! - A base file's parse comes from the base's parse cache when its digest is
+//!   the base's.
+//! - A changed file's parse comes from [`Parses`], this process's cache by
+//!   path and digest, so a delta parses only the files whose digest moved
+//!   (LM5b review).
+//! - Anything else is read from the worktree, and is fingerprinted by the
+//!   bytes read, never by its row's digest: the analyzers' own cache is keyed
+//!   by that fingerprint (LM5b review).
 //!
 //! Every other file only needs to be present: the view's file list.
 //!
-//! What is stored are the changed files' outgoing edges, unresolved imports
-//! included, as the base stores a file's. A file the task didn't change keeps
-//! the base's edges: an edge into a file the task deleted is the reader's to
-//! drop, and an unchanged importer of a file the task added stays as the base
-//! resolved it.
+//! **What is stored** are the changed files' outgoing edges, unresolved
+//! imports included, as the base stores a file's.
+//! - A file the task didn't change keeps the base's edges.
+//! - An edge into a file the task deleted is the reader's to drop.
+//! - An unchanged importer of a file the task added stays as the base resolved
+//!   it.
 //!
 //! Go, Rust and Swift are LM5c. The analyzers' budgets apply to what one delta
-//! observes. Nothing here writes to the parse cache: it is the base's.
+//! observes. Nothing here writes to the base's parse cache.
 
 use super::extract::{
     self, Collect, Language, Resolving, DEADLINE, FILE_TIME, MAX_SOURCE, PROJECT,
@@ -29,36 +42,133 @@ use crate::architecture::inventory::Parents;
 use crate::architecture::webimports::CODE;
 use anyhow::Result;
 use base64::Engine;
-use std::collections::{BTreeMap, HashSet};
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 /// At most this many changed files are resolved in one delta, in path order;
 /// the rest keep the edges they had (`overlay_edges_budget`).
 pub const MAX_SOURCES: usize = 1024;
+/// Changed files' parses kept per language, oldest out first.
+const KEPT_PARSES: usize = 4096;
+/// Configuration files reached through `extends` and `references` at most, as
+/// the resolver's profiles are (500).
+const MAX_FOLLOWED: usize = 500;
 
-/// Whether a changed file at `path` gets edges in LM5b.
+/// Whether a changed file at `path` gets edges in LM5b: JavaScript, TypeScript
+/// and Python code (configuration has no imports, and isn't counted against
+/// [`MAX_SOURCES`]).
 pub fn resolves(path: &[u8]) -> bool {
-    crate::js_index::supported(path) || crate::python_index::supported(path)
+    (crate::js_index::supported(path) && !path.ends_with(b".json") && !path.ends_with(b".jsonc"))
+        || crate::python_index::supported(path)
 }
 
 fn name(path: &[u8]) -> &[u8] {
     path.rsplit(|b| *b == b'/').next().unwrap_or(path)
 }
 
-/// A file whose parse the web resolution reads: package manifests and
-/// TypeScript or JavaScript project files.
-fn web_context(path: &[u8]) -> bool {
+/// A JavaScript or TypeScript project file (whose `extends` and `references`
+/// are followed).
+fn project_file(path: &[u8]) -> bool {
     let name = name(path);
-    name == b"package.json"
-        || ((name.starts_with(b"tsconfig") || name.starts_with(b"jsconfig"))
-            && name.ends_with(b".json"))
+    (name.starts_with(b"tsconfig") || name.starts_with(b"jsconfig")) && name.ends_with(b".json")
+}
+
+/// A file whose parse the web resolution reads, by its name: package manifests
+/// and project files.
+fn web_context(path: &[u8]) -> bool {
+    name(path) == b"package.json" || project_file(path)
 }
 
 /// A file whose parse the Python resolution reads: project files and package
 /// markers.
 fn python_context(path: &[u8]) -> bool {
     matches!(name(path), b"pyproject.toml" | b"setup.py" | b"__init__.py")
+}
+
+/// The files a configuration's `extends` and `references` name, as the
+/// resolver reads them (`web_resolve::profile`): relative only, `.json`
+/// appended to an extension-less `extends`, a reference's folder meaning its
+/// `tsconfig.json`.
+fn followed(path: &[u8], config: &serde_json::Value) -> Vec<Vec<u8>> {
+    let dir = crate::web_resolve::base(path);
+    let mut out = Vec::new();
+    if let Some(extends) = config.get("extends").and_then(|e| e.as_str()) {
+        if extends.starts_with("./") || extends.starts_with("../") {
+            if let Some(mut target) = crate::swift_modules::relative(dir, extends) {
+                if !target.ends_with(b".json") && !target.ends_with(b".jsonc") {
+                    target.extend_from_slice(b".json");
+                }
+                out.push(target);
+            }
+        }
+    }
+    for reference in config
+        .get("references")
+        .and_then(|r| r.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let Some(path) = reference.get("path").and_then(|p| p.as_str()) else {
+            continue;
+        };
+        if path.is_empty() || path.starts_with('/') {
+            continue;
+        }
+        if let Some(mut target) = crate::swift_modules::relative(dir, path) {
+            if !target.ends_with(b".json") {
+                if !target.is_empty() {
+                    target.push(b'/');
+                }
+                target.extend_from_slice(b"tsconfig.json");
+            }
+            out.push(target);
+        }
+    }
+    out
+}
+
+/// This process's parses of changed files by path and digest, for one
+/// language: a delta parses only what moved (LM5b review).
+pub(super) struct Parses<T> {
+    map: HashMap<(Vec<u8>, String), T>,
+    order: VecDeque<(Vec<u8>, String)>,
+}
+
+impl<T: Clone> Parses<T> {
+    fn new() -> Self {
+        Self {
+            map: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+    fn get(&self, path: &[u8], digest: &str) -> Option<T> {
+        self.map.get(&(path.to_vec(), digest.to_owned())).cloned()
+    }
+    fn put(&mut self, path: &[u8], digest: &str, value: T) {
+        let key = (path.to_vec(), digest.to_owned());
+        if self.map.insert(key.clone(), value).is_none() {
+            self.order.push_back(key);
+            while self.order.len() > KEPT_PARSES {
+                if let Some(old) = self.order.pop_front() {
+                    self.map.remove(&old);
+                }
+            }
+        }
+    }
+}
+
+static WEB_PARSES: LazyLock<Mutex<Parses<Arc<crate::js_index::Parsed>>>> =
+    LazyLock::new(|| Mutex::new(Parses::new()));
+static PYTHON_PARSES: LazyLock<Mutex<Parses<crate::python_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::new()));
+
+/// A cache's lock, also after a panic elsewhere left it poisoned (its entries
+/// are whole: each is inserted at once).
+fn lock<T>(parses: &Mutex<Parses<T>>) -> std::sync::MutexGuard<'_, Parses<T>> {
+    parses
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// One delta's resolution.
@@ -145,6 +255,7 @@ pub fn resolve(
                 &wanted,
                 crate::python_index::supported,
                 python_context,
+                &PYTHON_PARSES,
                 &files,
                 &membership,
             )
@@ -194,6 +305,49 @@ fn readable(row: &StoredFile) -> bool {
     extract::kind(row.1, &row.2) == "regular" && row.3 <= MAX_SOURCE
 }
 
+/// A file's parse for the web analyzer, and the fingerprint it was parsed
+/// under: a changed file's from [`WEB_PARSES`], a base file's from the base's
+/// parse cache, else its bytes read now (fingerprinted by their own digest).
+struct WebParse {
+    fingerprint: String,
+    parsed: Option<Arc<crate::js_index::Parsed>>,
+    content: Option<Vec<u8>>,
+}
+
+fn web_parse(
+    batch: &OverlayBatch<'_>,
+    parents: &mut Parents<'_>,
+    key: &str,
+    row: &StoredFile,
+    source: bool,
+) -> Result<WebParse> {
+    let (path, _, digest, _) = row;
+    let cached = if source {
+        lock(&WEB_PARSES).get(path, digest)
+    } else {
+        batch
+            .cached_parse(path, key, digest)?
+            .and_then(|data| serde_json::from_slice::<crate::js_index::Parsed>(&data).ok())
+            .map(Arc::new)
+    };
+    if let Some(parsed) = cached {
+        return Ok(WebParse {
+            fingerprint: digest.clone(),
+            parsed: Some(parsed),
+            content: None,
+        });
+    }
+    let content = extract::read(parents, path, MAX_SOURCE);
+    Ok(WebParse {
+        fingerprint: content
+            .as_deref()
+            .map(extract::digest_of)
+            .unwrap_or_default(),
+        parsed: None,
+        content,
+    })
+}
+
 /// The web analysis of the changed files `wanted` and the configuration their
 /// resolution reads; the changed files it observed.
 fn web(
@@ -205,13 +359,76 @@ fn web(
     membership: &BTreeMap<Vec<u8>, String>,
 ) -> Result<Analyzed> {
     let key = Language::Web.key();
+    let rows: HashMap<&[u8], &StoredFile> = view
+        .iter()
+        .filter(|row| crate::js_index::supported(&row.0))
+        .map(|row| (row.0.as_slice(), row))
+        .collect();
+    // The configuration: by name, then what their `extends` and `references`
+    // reach, read as the observation will read them (LM5b review).
+    let mut context: BTreeSet<Vec<u8>> = rows
+        .keys()
+        .filter(|path| web_context(path))
+        .map(|path| path.to_vec())
+        .collect();
+    let mut parses: HashMap<Vec<u8>, WebParse> = HashMap::new();
+    let mut queue: Vec<Vec<u8>> = context
+        .iter()
+        .filter(|p| project_file(p))
+        .cloned()
+        .collect();
+    let mut followed_count = 0;
+    while let Some(path) = queue.pop() {
+        let Some(row) = rows.get(path.as_slice()) else {
+            continue;
+        };
+        if !readable(row) {
+            continue;
+        }
+        let mut parse = web_parse(batch, parents, &key, row, wanted.contains(path.as_slice()))?;
+        if parse.parsed.is_none() {
+            if let Some(content) = &parse.content {
+                parse.parsed = crate::js_index::Analyzer::for_architecture(
+                    Instant::now() + DEADLINE,
+                    FILE_TIME,
+                )
+                .observe_cached(
+                    &path,
+                    "regular",
+                    parse.fingerprint.as_bytes(),
+                    Some(content),
+                    None,
+                    Some(content.len()),
+                )
+                .ok()
+                .flatten();
+            }
+        }
+        let targets = parse
+            .parsed
+            .as_ref()
+            .and_then(|p| p.config.as_ref())
+            .map(|config| followed(&path, config))
+            .unwrap_or_default();
+        parses.insert(path, parse);
+        for target in targets {
+            if followed_count < MAX_FOLLOWED
+                && rows.contains_key(target.as_slice())
+                && context.insert(target.clone())
+            {
+                followed_count += 1;
+                queue.push(target);
+            }
+        }
+    }
+
     let mut analyzer =
         crate::js_index::Analyzer::for_architecture(Instant::now() + DEADLINE, FILE_TIME);
     let mut observed = Vec::new();
     for row in view.iter().filter(|row| crate::js_index::supported(&row.0)) {
-        let (path, status, digest, _) = row;
+        let (path, status, digest, size) = row;
         let source = wanted.contains(path.as_slice());
-        if !source && !web_context(path) {
+        if !source && !context.contains(path) {
             continue;
         }
         if source {
@@ -222,38 +439,32 @@ fn web(
             let _ = analyzer.observe_cached(path, kind, digest.as_bytes(), None, None, None);
             continue;
         }
-        // A base file's parse from the cache; a changed one's from its bytes.
-        let retained = if source {
-            None
-        } else {
-            batch
-                .cached_parse(path, &key, digest)?
-                .and_then(|data| serde_json::from_slice::<crate::js_index::Parsed>(&data).ok())
-                .map(Arc::new)
+        let parse = match parses.remove(path) {
+            Some(parse) => parse,
+            None => web_parse(batch, parents, &key, row, source)?,
         };
-        match retained {
-            Some(retained) => {
-                let length = Some(row.3 as usize);
-                let _ = analyzer.observe_cached(
-                    path,
-                    kind,
-                    digest.as_bytes(),
-                    None,
-                    Some(retained),
-                    length,
-                );
-            }
-            None => {
-                let content = extract::read(parents, path, MAX_SOURCE);
-                let length = content.as_ref().map(Vec::len);
-                let _ = analyzer.observe_cached(
-                    path,
-                    kind,
-                    digest.as_bytes(),
-                    content.as_deref(),
-                    None,
-                    length,
-                );
+        let result = match &parse.parsed {
+            Some(parsed) => analyzer.observe_cached(
+                path,
+                kind,
+                parse.fingerprint.as_bytes(),
+                None,
+                Some(parsed.clone()),
+                Some(*size as usize),
+            ),
+            None => analyzer.observe_cached(
+                path,
+                kind,
+                parse.fingerprint.as_bytes(),
+                parse.content.as_deref(),
+                None,
+                parse.content.as_ref().map(Vec::len),
+            ),
+        };
+        // A changed file parsed from its bytes is kept under their digest.
+        if source && parse.content.is_some() {
+            if let Ok(Some(parsed)) = result {
+                lock(&WEB_PARSES).put(path, &parse.fingerprint, parsed);
             }
         }
     }
@@ -271,14 +482,18 @@ fn one<A: Resolving>(
     wanted: &HashSet<&[u8]>,
     supported: impl Fn(&[u8]) -> bool,
     context: impl Fn(&[u8]) -> bool,
+    parses: &Mutex<Parses<A::Parsed>>,
     files: &BTreeMap<Vec<u8>, &'static str>,
     membership: &BTreeMap<Vec<u8>, String>,
-) -> Result<Analyzed> {
+) -> Result<Analyzed>
+where
+    A::Parsed: Clone,
+{
     let key = A::LANGUAGE.key();
     let mut analyzer = A::start(Instant::now() + DEADLINE);
     let mut observed = Vec::new();
     for row in view.iter().filter(|row| supported(&row.0)) {
-        let (path, status, digest, _) = row;
+        let (path, status, digest, size) = row;
         let source = wanted.contains(path.as_slice());
         if !source && !context(path) {
             continue;
@@ -292,7 +507,7 @@ fn one<A: Resolving>(
             continue;
         }
         let retained = if source {
-            None
+            lock(parses).get(path, digest)
         } else {
             batch
                 .cached_parse(path, &key, digest)?
@@ -300,16 +515,60 @@ fn one<A: Resolving>(
         };
         match retained {
             Some(retained) => {
-                let length = Some(row.3 as usize);
-                let _ = analyzer.observe(path, kind, None, Some(retained), length);
+                let _ = analyzer.observe(path, kind, None, Some(retained), Some(*size as usize));
             }
             None => {
                 let content = extract::read(parents, path, MAX_SOURCE);
                 let length = content.as_ref().map(Vec::len);
-                let _ = analyzer.observe(path, kind, content.as_deref(), None, length);
+                let result = analyzer.observe(path, kind, content.as_deref(), None, length);
+                // A changed file parsed from its bytes is kept under their digest.
+                if let (true, Some(content), Ok(Some(parsed))) = (source, &content, result) {
+                    lock(parses).put(path, &extract::digest_of(content), parsed);
+                }
             }
         }
     }
     let (analysis, unresolved) = analyzer.resolve(files, membership);
     Ok((analysis, unresolved, observed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extends_and_references_are_followed_as_the_resolver_reads_them() {
+        let config = serde_json::json!({
+            "extends": "../config/base",
+            "references": [{"path": "../lib"}, {"path": "./tsconfig.build.json"}, {"path": "/abs"}]
+        });
+        assert_eq!(
+            followed(b"web/tsconfig.json", &config),
+            [
+                b"config/base.json".to_vec(),
+                b"lib/tsconfig.json".to_vec(),
+                b"web/tsconfig.build.json".to_vec()
+            ]
+        );
+        // A package name isn't followed (the resolver doesn't either).
+        assert!(followed(
+            b"tsconfig.json",
+            &serde_json::json!({"extends": "@tsconfig/node"})
+        )
+        .is_empty());
+        assert!(resolves(b"a.ts") && resolves(b"a.py"));
+        assert!(!resolves(b"package.json") && !resolves(b"a.md"));
+    }
+
+    #[test]
+    fn kept_parses_go_oldest_first() {
+        let mut parses: Parses<u32> = Parses::new();
+        for n in 0..(KEPT_PARSES + 2) {
+            parses.put(format!("{n}").as_bytes(), "d", n as u32);
+        }
+        assert_eq!(parses.get(b"0", "d"), None);
+        assert_eq!(parses.get(b"1", "d"), None);
+        assert_eq!(parses.get(b"2", "d"), Some(2));
+        assert_eq!(parses.get(b"2", "other"), None);
+    }
 }

@@ -405,7 +405,15 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
                             && stale == row.stale
                     });
                 if !same {
-                    batch.put(&row, &[])?;
+                    // LM5b review: a rewritten row keeps its edges until this
+                    // delta's resolution replaces them (a panicked language,
+                    // or past the cap, keeps what it had); a deleted file has none.
+                    let kept = if row.status == OverlayStatus::Deleted {
+                        Vec::new()
+                    } else {
+                        batch.edges_of(&path)?
+                    };
+                    batch.put(&row, &kept)?;
                 }
             }
         }
@@ -830,6 +838,7 @@ mod tests {
 
     use crate::codegraph::base::Step;
     use crate::codegraph::extract;
+    use crate::codegraph::live;
     use crate::codegraph::store::{Edge, Target};
 
     /// The base's edges and parse cache, extracted as a build does.
@@ -1150,6 +1159,169 @@ mod tests {
         apply(&mut store, &delta(&repo, &["src/a.ts"], false), 2).unwrap();
         let second = started.elapsed();
         println!("one changed file in a 250,002-file view: {first:?} then {second:?}");
+    }
+
+    #[test]
+    fn a_configuration_reached_through_extends_counts_whatever_its_name() {
+        // LM5b review: `web/tsconfig.json` extends `./config/base.json`, whose
+        // `bundler` resolution makes `./b` resolve.
+        let files: &[(&str, &str)] = &[
+            ("web/package.json", "{\"name\": \"web\"}\n"),
+            (
+                "web/tsconfig.json",
+                "{\"extends\": \"./config/base.json\"}\n",
+            ),
+            (
+                "web/config/base.json",
+                "{\"compilerOptions\": {\"moduleResolution\": \"bundler\"}}\n",
+            ),
+            ("web/src/a.ts", "import { b } from './b';\n"),
+            ("web/src/b.ts", "export const b = 1;\n"),
+        ];
+        let (_temp, repo, mut store) = extracted(files);
+        let changed = "import { b } from './b';\n// changed\n";
+        fs::write(repo.join("web/src/a.ts"), changed).unwrap();
+        apply(&mut store, &delta(&repo, &["web/src/a.ts"], false), 1).unwrap();
+        assert_eq!(
+            targets(&edges(&mut store, "web/src/a.ts")),
+            ["web/src/b.ts"]
+        );
+        let now: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, c)| (*p, if *p == "web/src/a.ts" { changed } else { *c }))
+            .collect();
+        let (_oracle_temp, _oracle_repo, oracle) = extracted(&now);
+        assert_eq!(
+            edges(&mut store, "web/src/a.ts"),
+            oracle_edges(&oracle, "web/src/a.ts")
+        );
+    }
+
+    #[test]
+    fn a_file_read_after_its_row_never_lends_its_parse_to_the_row_s_digest() {
+        // LM5b review: the worktree holds D2 while the row (read a moment earlier)
+        // says D1. The bytes read are parsed under their own digest, so a base
+        // whose file holds D1 later gets D1's edges, not D2's.
+        let (_temp, repo, mut store) = extracted(PROJECT);
+        let d1 = "import { c } from './c';\n// lm5b-review-d1\n";
+        let d2 = "import { b } from './b';\n// lm5b-review-d2\n";
+        fs::write(repo.join("web/src/a.ts"), d2).unwrap();
+        let base = store
+            .base_digests([b"web/src/a.ts".as_slice()].into_iter())
+            .unwrap();
+        let row = SessionRow {
+            session: "s".into(),
+            worktree: repo.as_os_str().as_bytes().to_vec(),
+            head: None,
+            merge_base: None,
+            live: true,
+            listed_at: None,
+            tracking_limited: false,
+        };
+        {
+            let mut batch = store.overlay_batch_for(&row).unwrap();
+            batch
+                .put(
+                    &OverlayRow {
+                        path: b"web/src/a.ts".to_vec(),
+                        base_digest: base.get(b"web/src/a.ts".as_slice()).cloned(),
+                        digest: Some(digest(d1.as_bytes())),
+                        status: OverlayStatus::Modified,
+                        size: Some(d1.len() as i64),
+                        language: None,
+                        observed_at: 1,
+                        extracted_at: Some(1),
+                        stale: false,
+                    },
+                    &[],
+                )
+                .unwrap();
+            let root = File::open(&repo).unwrap();
+            let mut parents = Parents::new(&root);
+            live::resolve(
+                &batch,
+                &mut parents,
+                &[(b"web/src/a.ts".to_vec(), digest(d1.as_bytes()))],
+            )
+            .unwrap();
+        }
+        let now: Vec<(&str, &str)> = PROJECT
+            .iter()
+            .map(|(p, c)| (*p, if *p == "web/src/a.ts" { d1 } else { *c }))
+            .collect();
+        let (_base_temp, _base_repo, later) = extracted(&now);
+        assert_eq!(
+            targets(&oracle_edges(&later, "web/src/a.ts")),
+            ["web/src/c.ts"]
+        );
+    }
+
+    #[test]
+    fn changed_files_whose_digest_holds_are_not_read_again() {
+        // LM5b review: a delta parses only the files whose digest moved. Made
+        // unreadable after the first delta, the changed files keep their edges
+        // through the next one (a read would lose them).
+        use std::os::unix::fs::PermissionsExt;
+        let (_temp, repo, mut store) = extracted(PROJECT);
+        fs::write(
+            repo.join("web/src/a.ts"),
+            "import { c } from './c';\n// cached\n",
+        )
+        .unwrap();
+        fs::write(repo.join("py/pkg/one.py"), "from .two import X\n# cached\n").unwrap();
+        apply(
+            &mut store,
+            &delta(&repo, &["web/src/a.ts", "py/pkg/one.py"], false),
+            1,
+        )
+        .unwrap();
+        let web = edges(&mut store, "web/src/a.ts");
+        let python = edges(&mut store, "py/pkg/one.py");
+        assert!(!web.is_empty() && !python.is_empty());
+        for path in ["web/src/a.ts", "py/pkg/one.py"] {
+            fs::set_permissions(repo.join(path), fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        fs::write(repo.join("web/src/new.ts"), "export const n = 1;\n").unwrap();
+        let applied = apply(&mut store, &delta(&repo, &["web/src/new.ts"], false), 2).unwrap();
+        for path in ["web/src/a.ts", "py/pkg/one.py"] {
+            fs::set_permissions(repo.join(path), fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        assert!(applied.changed);
+        assert_eq!(edges(&mut store, "web/src/a.ts"), web);
+        assert_eq!(edges(&mut store, "py/pkg/one.py"), python);
+    }
+
+    /// LM5b review: what a delta costs a task with 1,024 changed files, once
+    /// their parses are kept (run with `--ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn many_changed_files_cost() {
+        let body = "export const x = 1;\n".repeat(650);
+        let files: Vec<(String, String)> = (0..1024)
+            .map(|n| {
+                (
+                    format!("src/m{n:04}.ts"),
+                    format!("import {{ x }} from './m{:04}';\n{body}", (n + 1) % 1024),
+                )
+            })
+            .chain([("package.json".to_owned(), "{}\n".to_owned())])
+            .collect();
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, c)| (p.as_str(), c.as_str()))
+            .collect();
+        let (_temp, repo, mut store) = extracted(&refs);
+        for (path, content) in &files[..1024] {
+            fs::write(repo.join(path), format!("{content}// changed\n")).unwrap();
+        }
+        let started = Instant::now();
+        apply(&mut store, &delta(&repo, &[], true), 1).unwrap();
+        let first = started.elapsed();
+        fs::write(repo.join("src/new.ts"), "export const n = 1;\n").unwrap();
+        let started = Instant::now();
+        apply(&mut store, &delta(&repo, &["src/new.ts"], false), 2).unwrap();
+        let second = started.elapsed();
+        println!("1,024 changed files: the first delta {first:?}, the next {second:?}");
     }
 
     #[test]

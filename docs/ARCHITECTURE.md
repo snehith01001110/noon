@@ -560,26 +560,36 @@ environment.
   Python files again (up to 1,024 a delta, in path order) with the base's
   analyzers, in the task's view: the base without the overlaid paths, plus
   its added and modified files.
-  - The analyzers observe the changed files, read from the worktree, and
-    the files their resolution reads. Those are `package.json`,
-    `tsconfig*.json`, `jsconfig*.json`, `pyproject.toml`, `setup.py` and
-    `__init__.py`, taken from the base's parse cache when their digest is
-    the base's. Every other file is only listed.
+  - The analyzers observe the changed code files and the files their
+    resolution reads. Every other file is only listed. The files read:
+    - `package.json`, `tsconfig*.json` and `jsconfig*.json`, and every file
+      their relative `extends` and `references` reach, followed as the
+      resolver does;
+    - `pyproject.toml`, `setup.py` and `__init__.py`.
+  - A base file's parse comes from the base's parse cache when its digest is
+    the base's.
+  - A changed file's parse is kept in the child by path and digest (4,096 a
+    language), so a delta parses only what moved: 1,024 changed files cost
+    1.4 s once, then about 27 ms a delta.
+  - Anything read now is fingerprinted by its own bytes, never by its row's
+    digest, so no parse is filed under the wrong content.
   - The changed files' outgoing edges, unresolved imports included, are
     stored with their rows (`overlay_edges`), replaced only when they
     differ. The parse cache stays the base's.
   - An unchanged file keeps the base's edges. An edge into a file the task
     deleted is the reader's to drop, and an unchanged importer of a file the
     task added stays as the base resolved it.
-  - One delta at 250,000 files: about 67 ms (release).
+  - One delta with one changed file at 250,000 files: about 67 ms
+    (release).
   - Go, Rust and Swift are LM5c.
   - **`stale`:** a build that changed the base (or resumed one) leaves every
     overlay row stale, and so does a row checked while a base is being
     built. The row is written again, not stale, when a delta checks it
     against a finished base: LM4's relist after each new base.
     `project.map.live` counts a session's stale rows.
-  - A panicking analyzer costs only its language's edges this delta (they
-    keep what they had). Budget limits and panics are logged.
+  - A panicking analyzer costs only its language's edges this delta, which
+    keep what they had (a rewritten row keeps its edges until replaced).
+    Budget limits and panics are logged.
 - The runtime's `codegraph::indexer::Indexer`, beside `Jobs`:
   - it wants a base for each project's newest full map (`Jobs::bases`, once
     the project was refreshed in this runtime);
