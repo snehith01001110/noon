@@ -1,15 +1,11 @@
 name: Fast gate
 # P0.10: static checks and the Rust crate (fmt, clippy, tests, debug build):
-# `scripts/verify.sh fast`. On pushes to `main`, pull requests and by hand,
-# not on every task branch: the repository is private, where macOS runner
-# minutes count ten times. The runtime tier runs by hand (runtime.yml); the
-# app tier needs Xcode 27, so it runs on a Mac before merging.
-# Pushes that change only documentation (the worktable, most often) don't
-# run it (November 5: GitHub stopped starting jobs at the spending limit).
+# `scripts/verify.sh fast`. On pull requests (not documentation-only ones)
+# and by hand, not on pushes (the user's decision, November 5): the
+# repository is private, where macOS runner minutes count ten times, and the
+# local gate runs before every merge. The runtime tier runs by hand
+# (runtime.yml); the app tier needs Xcode 27, so it runs on a Mac.
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['docs/**', '**/*.md']
   pull_request:
     paths-ignore: ['docs/**', '**/*.md']
   workflow_dispatch:

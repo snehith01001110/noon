@@ -292,9 +292,10 @@ below pass. No readiness percentage or date.
     checks the map, merge, a new task, Resume, cleanup before and after,
     and Finish. A real replacement and a mounted volume are still refused.
   - Two reviews; both repairs were confirmed.
-- **CI (November 5):** the fast gate runs on `main`, pull requests and by
-  hand, not task branches (macOS minutes count ten times on a private
-  repository). The runtime tier is a manual workflow (`runtime.yml`), not
+- **CI (November 5):** the fast gate runs on pull requests and by hand only
+  (the user's decision, after GitHub stopped starting jobs at the spending
+  limit), not on pushes: macOS minutes count ten times on a private
+  repository, and the local gate runs before every merge. The runtime tier is a manual workflow (`runtime.yml`), not
   yet run.
 - The shell-trace test (`claims_match_what_bash_and_zsh_actually_ran`) tries
   each shell up to three times, because a background job's error can split
@@ -312,7 +313,7 @@ below pass. No readiness percentage or date.
     reads the sparse case right, so the macOS 14 path is fine. One review
     blocker (the second loop) was repaired and confirmed.
 - **Pushed as we go** (the user's instruction, November 4, AGENTS.md):
-  `origin/main` equals `main`, and the fast gate runs on each push.
+  `origin/main` equals `main`.
 
 ## Next
 
@@ -575,13 +576,12 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
   refused before starting ("recent account payments have failed or your
   spending limit needs to be increased"). The code passes the same gate
   locally (`verify.sh fast` on `ae74a96`, `build/CI-billing/`). Fix the
-  payment or raise the limit in GitHub's Billing settings. Documentation-only
-  pushes no longer run the gate (`b92a62b`).
+  payment or raise the limit in GitHub's Billing settings. The gate now runs
+  only on pull requests and by hand (the user's decision).
 - **The Sparkle private key (P0.1):** move `noon-sparkle-key.txt` out of the
   repository folder to offline storage; then `.gitignore` patterns and a
   secrets check follow.
-- **Rust pinning (P0.10):** the hosted gate now runs on every push (CI1
-  above). Still yours: whether to pin Rust locally with
+- **Rust pinning (P0.10):** still yours: whether to pin Rust locally with
   `rust-toolchain.toml` (rustup would download 1.94.1 beside `stable`
   before the next build, Play's included).
 - **The MCP trust spike (AG0, Phase 3):** run Claude Code and Codex once

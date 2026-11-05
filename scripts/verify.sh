@@ -1,7 +1,7 @@
 #!/bin/bash
 # The local gate, in tiers (P0.10). Usage: scripts/verify.sh [fast|runtime|app|full]
 #   fast     static checks and the Rust crate (fmt, clippy, tests, debug build):
-#            the hosted CI gate (.github/workflows/fast.yml), on every push;
+#            the hosted CI gate (.github/workflows/fast.yml), on pull requests and by hand;
 #   runtime  the runtime's Python suites against the debug runtime;
 #   app      the Swift packages, the layout helper and the app harnesses;
 #   full     all three in that order (the default): the release regression.
