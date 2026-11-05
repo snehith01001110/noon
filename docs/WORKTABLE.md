@@ -188,6 +188,22 @@ below pass. No readiness percentage or date.
       runtime's replace them).
     - The repair was confirmed (warnings lost after a restart, fixed by
       RB1's counts).
+  - CO4b: on the map, tokens of tasks whose changes meet are linked in
+    amber, with the shared files' count at the middle (solid, with a warning
+    glyph, for a delete/modify).
+    - On the whole map, a tile two tasks marked is ringed (dashed, over a
+      dark halo, apart from a selection's solid square), and its frame's
+      border is dashed amber.
+    - Notes are built once per change. The repair was confirmed (the ring
+      looked like a selection).
+  - LM11: the whole map's tile render probe (`measure_tile_render.sh`, in
+    `verify.sh app`), at 10,000 and 100,000 files and four zooms, 2×.
+    - The worst p95 is 6.05 ms on this idle Mac (8 ms budget). It warns past
+      8 ms, and fails past 24 ms or when a case draws nothing; `--strict`
+      fails at 8 ms.
+    - The tile drawing moved unchanged into `WholeMapTileDrawing`. Two
+      repairs were confirmed (it drew at 1× with a case empty; a busy Mac
+      failed it).
 - **RID1 (the user's app, November 5):** after a restart, macOS gave the
   Data volume another device number (…230 became …232), and every project
   read as "replaced".
@@ -233,13 +249,20 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next:** LM11 (the tile render probe, in progress on
-  `lm11-render-probe`), then CO4b (the map shows coordination: links
-  between tokens, amber tile and frame outlines) and CO3 (merge forecasts).
-  LM10 (symbols) waits for EN1 (the `atlas-syntax` crate).
+- **Next:** CO3 (merge forecasts, in progress on `co3-forecasts`), then
+  CO5 (the inspector's Coordination section and the forecast). LM10
+  (symbols) waits for EN1 (the `atlas-syntax` crate).
+  - From LM11's reviews (follow-ups): twice as many busy processes as cores
+    can pass the 24 ms ceiling; a FAIL line doesn't name the case or the
+    load average; a 6K view isn't probed; the script recompiles Core `-O`
+    each run (about 50 s of `verify.sh app`).
+  - From CO4b's reviews (follow-ups): under about 6 pt the selection's
+    square covers most of a selected shared tile's ring; the ring's halo can
+    darken a neighbouring tile's mark; a live move springs the token while
+    its link jumps; notes are rebuilt on every snapshot even when nothing
+    changed; the capsule's count (the app's shared files, added ones
+    included) can differ from the rings (the overlays' tiles).
   - From CO4a's reviews (follow-ups):
-    - a reconnect to a runtime that never follows the project keeps the old
-      runtime's coordination on screen (clear it on `start(client:)`);
     - a base rebuilt under the same generation whose edges changed waits
       for an overlay change before dependencies are read again;
     - when the runtime drops a task's warnings for its budget, the app
@@ -424,8 +447,9 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
   Diagnostics (P0.9)", the map status lines (P0.4, SF1, "Over the file
   limit" P0.12), the whole map's live rows (each task's changed files
   lit, LM9a; agents' tokens on tiles and the glow, LM9b), the coordination
-  line on task rows and the hover card's warnings and imports (CO4a), and on
-  the second Mac the Git row's LFS and sparse cases (OS2).
+  line on task rows and the hover card's warnings and imports (CO4a), the
+  map's amber links between tokens and the shared tiles' rings and frames
+  (CO4b), and on the second Mac the Git row's LFS and sparse cases (OS2).
 
 - **macOS 14 and 15 (OS1):** a Developer ID Release build on the second Mac
   (the latest 14.x or 15.x), checklist "Older macOS (14 and 15)", with its
