@@ -191,6 +191,8 @@ below pass. No readiness percentage or date.
     `SWIFTPM_VERSION` 2. The repair (the version bump) was confirmed.
   - All three keep publications' meaning: the oracle dumps' 56 semantic
     revisions are equal.
+  - FU2: in the Coordination popover, a conflict path the task deleted reads
+    "deleted in this task" instead of opening a missing file. Confirmed.
   - FU1: every full-tier adapter's panic is unit-tested, the
     shared-definitions budget is split equally by task, and a cut count
     reads "at least" on the row, hover card and popover. The repair (two
@@ -455,8 +457,7 @@ below pass. No readiness percentage or date.
     `too_many_changes`; a sparse checkout and Git 2.39 aren't covered by its
     test.
   - From CO5's reviews (follow-ups): outside the popover a forecast shows
-    without a stale mark in the 3–10 s before the next one; a modify/delete
-    conflict path this task deleted opens a file that isn't there; the
+    without a stale mark in the 3–10 s before the next one; the
     popover is attached inside the button's condition, so it could reopen
     by itself if the note empties and refills while shown (unverified).
   - From LM11's reviews (follow-ups): twice as many busy processes as cores
