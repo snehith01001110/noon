@@ -179,6 +179,18 @@ below pass. No readiness percentage or date.
       `docs/architecture-publication.schema.json`. `docs/SCENE.md` is new.
     - Two repairs were confirmed: the app couldn't receive version 2
       publications, then their header was unbounded.
+  - EN3b: file types in one table (`atlas_syntax::filetypes`). It is used
+    by the structure tier's language note and source counts, the code
+    graph's own-code test and the symbols. Sets that differ on purpose keep
+    theirs and say so.
+  - EN3d: the app's analyzer names are generated from the runtime's table
+    (`names.rs` and `scripts/generate_analyzer_names.py`, checked in
+    `verify.sh fast`).
+  - EN3e: `Package.swift` manifests are read within a count and byte budget
+    (2,000 manifests, 16 MiB, 1 MiB each), not the clock.
+    `SWIFTPM_VERSION` 2. The repair (the version bump) was confirmed.
+  - All three keep publications' meaning: the oracle dumps' 56 semantic
+    revisions are equal.
   - EN3a: the full tier's 14 adapters are one table (`FULL_TIER`).
     - Publications are byte-identical: the 56 oracle-case dumps match, and
       the review's 16,218 comparisons over budget cuts, dropped layers and
@@ -343,14 +355,31 @@ below pass. No readiness percentage or date.
     `Cargo.toml`), so typical crates get few or none.
   - The `go_record_budget` note's text still names the project graph's
     50,000 limit.
-- **Next:** EN3's other parts:
-  - EN3b: file types in one table (`filetypes.rs`);
-  - EN3c: shared manifest parsing;
-  - EN3d: generated Swift adapter labels;
-  - EN3e: count and byte budgets in place of time caps.
-
-  Then CG5, P1.13f and P1.14 (Phase 5). Phase 3 (AG1 onward) and ND2–ND3
-  wait for the user's MCP trust spike (AG0).
+- **In review: P1.14a,** the legacy `project.map` method removed (branch
+  `p114a-legacy-project-map`, worktree `~/Developer/atlas-p114a`).
+- **Next:** P1.14's other parts, then P1.13f and CG5 (Phase 5). Phase 3 (AG1
+  onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
+  - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
+    the app, which move to the map's systems before it can go:
+    - the legacy area inspector (`GraphInspector`, `.area`/`.dependency`
+      selections);
+    - a task's "Requested areas" popover (`TaskScope`);
+    - the new-task sheet's area picker when systems aren't shown.
+  - EN3c (shared manifest parsing) was re-scoped: each manifest reader
+    extracts different facts, so one shared parse would only move code. The
+    one overlap worth it is RS1: the code graph's Rust analyzer rejects
+    typical `Cargo.toml` files (its strict literal subset), so most crates
+    get no edges. Loosening it changes the code graph's output, so it is its
+    own ticket, not a refactor.
+  - From EN3e's review (follow-ups):
+    - manifests past the cut are chosen by path order, so a root
+      `Package.swift` can lose to folders sorting ahead of it (as with the
+      old time cut);
+    - a manifest withheld for size is `manifest_unresolved`, which doesn't
+      make the map Partial;
+    - all analyzers' time backstops together exceed the run's 120 s deadline
+      (as before);
+    - `5278506`'s message names `327055d` by mistake.
   - From EN2's reviews (follow-ups):
     - a task's context still refuses a system of a kind this version
       doesn't know (the runtime's rule too);
