@@ -385,7 +385,21 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Resul
         .map(|s| (s.row.session.clone(), s.row.live))
         .collect();
     let mut by_task: BTreeMap<String, Vec<(usize, Value)>> = BTreeMap::new();
-    let mut listed = pairs(shared(&store, Some(&known.clone()))?)
+    let shared_rows = shared(&store, Some(&known.clone()))?;
+    // CO6: each task's paths another task also changed.
+    let mut shared_paths: BTreeMap<String, BTreeSet<Vec<u8>>> = BTreeMap::new();
+    for row in shared_rows
+        .iter()
+        .filter(|r| live.contains_key(&r.a) && live.contains_key(&r.b))
+    {
+        for session in [&row.a, &row.b] {
+            shared_paths
+                .entry(session.clone())
+                .or_default()
+                .insert(row.path.clone());
+        }
+    }
+    let mut listed = pairs(shared_rows)
         .into_iter()
         .filter(|((a, b), _)| live.contains_key(a) && live.contains_key(b))
         .collect::<Vec<_>>();
@@ -500,8 +514,44 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Resul
         bytes += size;
         tasks.push(task);
     }
+    // CO6: the definitions each task changed (LM10b) in the paths it shares,
+    // by their names within their enclosing ones (`A.__init__`, so two
+    // classes' `__init__`s stay apart); a pair's shared ones are those both
+    // changed. Only shared paths are compared.
+    let mut changed_symbols: HashMap<String, BTreeSet<(Vec<u8>, String, String)>> = HashMap::new();
+    for (session, paths) in shared_paths {
+        let changes =
+            super::symbols::changes_in(&store, &session, paths, super::query::SYMBOL_CHANGES)?;
+        let mut keys = BTreeSet::new();
+        for (path, list) in changes.files {
+            let mine = store.overlay_symbols_of(&session, &path)?;
+            let base = store.symbols_of(&path)?;
+            let (mine_names, base_names) = (
+                super::symbols::qualified(&mine),
+                super::symbols::qualified(&base),
+            );
+            for (symbol, change) in list {
+                let (from, names) = if change == super::symbols::Change::Removed {
+                    (&base, &base_names)
+                } else {
+                    (&mine, &mine_names)
+                };
+                let name = from
+                    .iter()
+                    .position(|s| *s == symbol)
+                    .map_or_else(|| symbol.name.clone(), |i| names[i].clone());
+                keys.insert((path.clone(), name, symbol.kind));
+            }
+        }
+        changed_symbols.insert(session, keys);
+    }
     let mut out_pairs = Vec::new();
     for ((a, b), pair) in listed {
+        let shared_symbols: Vec<&(Vec<u8>, String, String)> =
+            match (changed_symbols.get(&a), changed_symbols.get(&b)) {
+                (Some(x), Some(y)) => x.intersection(y).collect(),
+                _ => Vec::new(),
+            };
         let entry = json!({
             "a": a,
             "b": b,
@@ -522,6 +572,13 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>, depth: usize) -> Resul
                     "changed_by": d.changed_by,
                     "depends_on": lossy(&d.depends_on),
                     "via": d.via.iter().map(|p| lossy(p)).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+            },
+            // CO6: definitions both changed, in path order.
+            "symbols": {
+                "count": shared_symbols.len(),
+                "top": shared_symbols.iter().take(TOP_PATHS).map(|(path, name, kind)| json!({
+                    "path": lossy(path), "name": name, "kind": kind,
                 })).collect::<Vec<_>>(),
             },
         });

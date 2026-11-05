@@ -495,6 +495,11 @@ private struct SessionCoordinationPanel: View {
                     let pair = coordination?.pairs(of: session.id).first { $0.other(than: session.id) == other }
                     section(store.agentNames([other])) {
                         if let forecast = pair?.forecast { self.forecast(forecast) }
+                        // CO6: the definitions both changed.
+                        if let n = note.sharedSymbols[other] {
+                            let named = (note.sharedSymbolNames[other] ?? []).prefix(5).joined(separator: ", ")
+                            Text("Both changed \(n == 1 ? "a definition" : "\(n) definitions")" + (named.isEmpty ? "" : ": \(named)"))
+                        }
                         if let n = note.shared[other] {
                             Text("\(n == 1 ? "1 file" : "\(n) files") changed by both")
                         }

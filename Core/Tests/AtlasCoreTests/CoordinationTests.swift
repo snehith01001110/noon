@@ -205,4 +205,24 @@ struct FootprintTests {
         #expect(try SessionFootprint(json(#"{"status": "none", "session": "t", "systems": []}"#)) == nil)
         #expect(FootprintText.summary(nil, name: name) == nil)
     }
+
+    @Test func definitionsBothChangedComeBeforeTheFiles() throws {
+        let value = try #require(try Coordination(json("""
+            {"status": "complete", "truncated": false,
+             "tasks": [{"session": "a", "live": true, "warnings": []}, {"session": "b", "live": true, "warnings": []}],
+             "pairs": [{"a": "a", "b": "b", "live": true, "paths": {"count": 1, "top": ["src/lib.py"], "delete_modify": 0},
+                        "symbols": {"count": 2, "top": [{"path": "src/lib.py", "name": "alpha", "kind": "function"},
+                                                         {"path": "src/lib.py", "name": "beta", "kind": "function"}]}}]}
+            """)))
+        #expect(value.pairs.first?.sharedSymbolCount == 2 && value.pairs.first?.sharedSymbols.map(\.name) == ["alpha", "beta"])
+        let names: ([String]) -> String = { $0.map { $0.uppercased() }.joined(separator: " and ") }
+        let a = CoordinationNote(session: "a", partners: ["f": ["b"]], coordination: value)
+        #expect(a.lines(names: names) == ["2 definitions also changed by B: alpha, beta", "1 file also changed by B"])
+        // A runtime before CO6 sends none.
+        let old = try #require(try Coordination(json("""
+            {"status": "complete", "truncated": false, "tasks": [],
+             "pairs": [{"a": "a", "b": "b", "live": true, "paths": {"count": 1, "top": [], "delete_modify": 0}}]}
+            """)))
+        #expect(old.pairs.first?.sharedSymbolCount == 0 && old.pairs.first?.sharedSymbols.isEmpty == true)
+    }
 }

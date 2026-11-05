@@ -129,5 +129,33 @@ class CoordinationTests(overlay.CodegraphOverlayTests):
         counts = [s['files_total'] for s in reply['systems']]
         self.assertEqual(counts, sorted(counts, reverse=True), 'the most changed first')
 
+    def test_a_definition_two_tasks_changed_is_shared_symbol(self):
+        """CO6: a pair that changed one file lists the definitions both
+        changed in it (LM10b), not those only one did; two classes'
+        `__init__`s stay apart, and a method's edit isn't its class's."""
+        def lib(alpha, beta, gamma, a_init, b_init):
+            return (f'def alpha():\n    return {alpha}\n\ndef beta():\n    return {beta}\n\n'
+                    f'def gamma():\n    return {gamma}\n\n'
+                    f'class A:\n    def __init__(self):\n        self.v = {a_init}\n\n'
+                    f'class B:\n    def __init__(self):\n        self.v = {b_init}\n')
+        (self.repo/'src/lib.py').write_text(lib(1, 1, 1, 1, 1))
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'lib')
+        self.mapped()
+        self.until(lambda: self.client.call('project.map.symbols', {'id': self.project, 'path': 'src/lib.py'})['status'] == 'complete',
+                   "the base's symbols", 30)
+        a, b = self.start_shell(), self.start_shell()
+        (Path(a['workspace'])/'src/lib.py').write_text(lib(2, 2, 1, 2, 1))
+        (Path(b['workspace'])/'src/lib.py').write_text(lib(3, 1, 3, 1, 3))
+        def shared():
+            pairs = self.coordination()['pairs']
+            return pairs[0]['symbols'] if pairs else None
+        self.until(lambda: (shared() or {}).get('count') == 1, 'the shared definition', 30)
+        self.assertEqual(shared()['top'], [{'path': 'src/lib.py', 'name': 'alpha', 'kind': 'function'}])
+        # Both now change A's: `A.__init__` is shared, B's and the classes not.
+        (Path(b['workspace'])/'src/lib.py').write_text(lib(3, 1, 3, 3, 3))
+        self.until(lambda: (shared() or {}).get('count') == 2, 'the shared method', 30)
+        self.assertEqual([s['name'] for s in shared()['top']], ['A.__init__', 'alpha'])
+
 if __name__ == '__main__':
     unittest.main()

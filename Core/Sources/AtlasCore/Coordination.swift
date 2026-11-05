@@ -106,6 +106,9 @@ public struct Coordination: Sendable, Equatable {
         public let dependencies: [Dependency]
         /// CO3: merging `b` into `a`, when both run.
         public let forecast: Forecast?
+        /// CO6: definitions both changed (at most 16 named).
+        public let sharedSymbolCount: Int
+        public let sharedSymbols: [SharedSymbol]
         public func other(than session: String) -> String? {
             session == a ? b : session == b ? a : nil
         }
@@ -189,7 +192,15 @@ public struct Coordination: Sendable, Equatable {
                             ?? dependencies.filter { $0.dependent == a }.count,
                         bDepends: int(item["dependencies"]["b_depends"])
                             ?? dependencies.filter { $0.dependent == b }.count,
-                        dependencies: dependencies, forecast: Forecast(item["forecast"]))
+                        dependencies: dependencies, forecast: Forecast(item["forecast"]),
+                        sharedSymbolCount: int(item["symbols"]["count"]) ?? 0,
+                        sharedSymbols: {
+                            guard case .array(let list) = item["symbols"]["top"] else { return [] }
+                            return list.compactMap { s in
+                                guard let path = string(s["path"]), let name = string(s["name"]) else { return nil }
+                                return SharedSymbol(path: path, name: name)
+                            }
+                        }())
         }
         if case .bool(let t) = value["truncated"] { truncated = t } else { truncated = false }
         if let ref = string(value["forecast"]["target_ref"]) {
@@ -232,6 +243,13 @@ public struct CoordinationRequest: Hashable, Sendable {
 /// Files both changed come from the app's own overlaps (exact per file, as the
 /// checkout is); delete/modify warnings and dependencies from the runtime's
 /// coordination (CO1, CO2), which the app can't work out itself.
+/// CO6: a definition two tasks both changed: its file and its name within
+/// those enclosing it (`A.__init__`).
+public struct SharedSymbol: Sendable, Equatable {
+    public let path: String
+    public let name: String
+}
+
 public struct CoordinationNote: Sendable, Equatable {
     /// Other tasks that changed a file this one changed, with how many files, and
     /// how many of this task's files another changed too (each file once).
@@ -252,6 +270,10 @@ public struct CoordinationNote: Sendable, Equatable {
     /// CO3: how many files merging with another task is predicted to conflict
     /// on, by the other, and merging into the project's branch (named).
     public var forecastConflicts: [String: Int] = [:]
+    /// CO6: definitions this task and another both changed, by the other: how
+    /// many, and their first names.
+    public var sharedSymbols: [String: Int] = [:]
+    public var sharedSymbolNames: [String: [String]] = [:]
     public var targetConflicts: Int?
     public var targetBranch: String?
 
@@ -276,6 +298,10 @@ public struct CoordinationNote: Sendable, Equatable {
         for pair in coordination.pairs(of: session) {
             guard let other = pair.other(than: session) else { continue }
             if let n = pair.forecast?.conflicts { forecastConflicts[other] = n }
+            if pair.sharedSymbolCount > 0 {
+                sharedSymbols[other] = pair.sharedSymbolCount
+                sharedSymbolNames[other] = pair.sharedSymbols.map(\.name)
+            }
             let mine = session == pair.a ? pair.aDepends : pair.bDepends
             let theirs = session == pair.a ? pair.bDepends : pair.aDepends
             if mine > 0 { importsFrom[other] = mine }
@@ -287,7 +313,7 @@ public struct CoordinationNote: Sendable, Equatable {
 
     public var isEmpty: Bool {
         shared.isEmpty && deletedTheirs.isEmpty && changedTheirDeleted.isEmpty && importsFrom.isEmpty && importedBy.isEmpty
-            && forecastConflicts.isEmpty && targetConflicts == nil
+            && forecastConflicts.isEmpty && targetConflicts == nil && sharedSymbols.isEmpty
     }
     /// Whether another task deleted what this one changed, or the other way round.
     public var deleteModify: Bool { !deletedTheirs.isEmpty || !changedTheirDeleted.isEmpty }
@@ -318,6 +344,12 @@ public struct CoordinationNote: Sendable, Equatable {
         if !deletedTheirs.isEmpty { lines.append("Deleted \(files(total(deletedTheirs))) \(others(deletedTheirs)) changed") }
         if !changedTheirDeleted.isEmpty {
             lines.append("Changed \(files(total(changedTheirDeleted))) \(others(changedTheirDeleted)) deleted")
+        }
+        // CO6: the definitions both changed, the narrower overlap, before files.
+        for (other, n) in sharedSymbols.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }) {
+            let listed = (sharedSymbolNames[other] ?? []).prefix(3).joined(separator: ", ")
+            lines.append("\(n == 1 ? "A definition" : "\(n) definitions") also changed by \(names([other]))"
+                         + (listed.isEmpty ? "" : ": \(listed)"))
         }
         if !shared.isEmpty {
             let n = sharedFiles

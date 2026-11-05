@@ -717,6 +717,10 @@ environment.
       (`__init__`) is one addition, then by name and kind in order. A file
       the base holds is compared with the base's symbols whatever its row
       says; a file pending or limited on either side isn't compared.
+    - CO6: `project.coordination.read`'s pairs list the definitions both
+      tasks changed in the files they share (`symbols`). A task's row, card
+      and Coordination popover say them before the shared files ("2
+      definitions also changed by Codex: alpha, beta").
   - **A task's footprint (ND4, `session.footprint`).** Its changed files
     by the system owning them, the most changed first: a file the base
     holds takes its owner, an added one the system owning most of the

@@ -948,6 +948,26 @@ mod tests {
     }
 
     #[test]
+    fn a_definition_s_qualified_name_is_within_those_enclosing_it() {
+        let symbols = defs("class A:\n    def __init__(self):\n        pass\n    class In:\n        def m(self):\n            pass\n\ndef __init__():\n    pass\n");
+        let names: Vec<(String, String)> = symbols
+            .iter()
+            .map(|s| s.name.clone())
+            .zip(crate::codegraph::symbols::qualified(&symbols))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("A".to_owned(), "A".to_owned()),
+                ("__init__".to_owned(), "A.__init__".to_owned()),
+                ("In".to_owned(), "A.In".to_owned()),
+                ("m".to_owned(), "A.In.m".to_owned()),
+                ("__init__".to_owned(), "__init__".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
     fn definitions_are_matched_by_their_text_first_then_by_name() {
         use crate::codegraph::symbols::diff;
         // LM10b review: a class added above others with an `__init__` adds one.

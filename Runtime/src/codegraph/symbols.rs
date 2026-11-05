@@ -251,9 +251,24 @@ fn incomparable(source: &SymbolSource) -> Option<&str> {
 /// compared with the base's symbols, whatever its row says (a stale `added`
 /// row the new base holds); one it doesn't hold has none there.
 pub fn changes(store: &Store, session: &str, max: usize) -> Result<Changes> {
+    let paths = store
+        .overlay_files(session, usize::MAX >> 1)?
+        .into_iter()
+        .map(|(path, _)| path);
+    changes_in(store, session, paths, max)
+}
+
+/// CO6: `changes` in `paths` only (in path order), those of the task's
+/// changed files another task shares.
+pub fn changes_in(
+    store: &Store,
+    session: &str,
+    paths: impl IntoIterator<Item = Vec<u8>>,
+    max: usize,
+) -> Result<Changes> {
     let mut out = Changes::default();
     let mut count = 0;
-    for (path, _) in store.overlay_files(session, usize::MAX >> 1)? {
+    for path in paths {
         if Language::of(&path).is_none() {
             continue;
         }
@@ -307,4 +322,28 @@ pub fn changes(store: &Store, session: &str, max: usize) -> Result<Changes> {
         }
     }
     Ok(out)
+}
+
+/// CO6: each definition's name within those enclosing it (`A.__init__`), by
+/// their lines, for `symbols` (one file's, all of them).
+pub fn qualified(symbols: &[atlas_syntax::symbols::Symbol]) -> Vec<String> {
+    let mut order: Vec<usize> = (0..symbols.len()).collect();
+    order.sort_by_key(|&i| (symbols[i].line, std::cmp::Reverse(symbols[i].end_line)));
+    let mut names = vec![String::new(); symbols.len()];
+    // The enclosing definitions, outermost first: (index, first, last line).
+    let mut open: Vec<(usize, u32, u32)> = Vec::new();
+    for i in order {
+        let symbol = &symbols[i];
+        while open.last().is_some_and(|&(_, first, last)| {
+            last < symbol.end_line || (first, last) == (symbol.line, symbol.end_line)
+        }) {
+            open.pop();
+        }
+        names[i] = match open.last() {
+            Some(&(outer, _, _)) => format!("{}.{}", names[outer], symbol.name),
+            None => symbol.name.clone(),
+        };
+        open.push((i, symbol.line, symbol.end_line));
+    }
+    names
 }
