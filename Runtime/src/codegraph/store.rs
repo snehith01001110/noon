@@ -1121,6 +1121,7 @@ impl Store {
             .optional()?)
     }
 
+    /// LM5a: a session's overlay rows (path, status), in path order, at most `limit`.
     pub fn overlay_files(
         &self,
         session: &str,
