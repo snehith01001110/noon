@@ -92,14 +92,17 @@ below pass. No readiness percentage or date.
     on screen (row strips clipped to the columns, so gaps show the frame).
     A click picks a file from 6 pt, and a double-click opens it. The repair
     was confirmed.
+  - LM8c: a tile's file after a rest on it, folder bands, and folder names
+    and then file names up close (120 a redraw, nearest the centre). The
+    repair was confirmed.
 
 ## Next
 
 **Phase 1 of the map platform plan,** the live whole map. In flight:
-- **LM8c, being built** (worktree `~/Developer/atlas-lm8c`): a hover label
-  with a tile's path, folder bands, and file names on large tiles (capped).
-- **LM8d, next:** file-to-file edges on demand (`project.map.edges`) for
-  the frames in view.
+- **LM8d, in review** (worktree `~/Developer/atlas-lm8d`): import edges
+  among the frames in view, once the camera rests (`project.map.edges` with
+  owner lists).
+- **LM3c, next:** Go, Rust and Swift import edges in the code graph.
   - From LM8b's review: edges need a fast lookup from a file index to its
     frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
     frame.
