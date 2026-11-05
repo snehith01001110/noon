@@ -952,13 +952,14 @@ fn checked_digest(stamps: &str, attributes: &str) -> String {
 /// current.
 pub fn analysis_key() -> String {
     let mut text = format!(
-        "schema {SCHEMA_VERSION}; runtime {} build {}; profile {} {}; structure {}; xcode {}; catalog {}",
+        "schema {SCHEMA_VERSION}; runtime {} build {}; profile {} {}; structure {}; xcode {}; swiftpm {}; catalog {}",
         env!("CARGO_PKG_VERSION"),
         build_id(),
         EVERYTHING_PROFILE.0,
         EVERYTHING_PROFILE.1,
         super::structure::VERSION,
         super::swift::XCODE_VERSION,
+        super::swift::SWIFTPM_VERSION,
         super::catalog::VERSION,
     );
     for (adapter, version) in full_tier_versions() {
@@ -1581,10 +1582,10 @@ fn assemble(
         publication.coverage.push(record);
         publication.adapters.push(Versioned {
             id: adapter.into(),
-            version: if adapter == "xcode" {
-                super::swift::XCODE_VERSION
-            } else {
-                1
+            version: match adapter {
+                "xcode" => super::swift::XCODE_VERSION,
+                "swiftpm" => super::swift::SWIFTPM_VERSION,
+                _ => 1,
             },
         });
     }
@@ -3486,8 +3487,8 @@ both-b = ["dep:gated"]
     }
 
     /// EN3e: which Package.swift files are read is decided by their count and
-    /// bytes, not the clock: past 2,000 the rest aren't, with a note; one over
-    /// 1 MiB is withheld.
+    /// bytes, not the clock: past 2,000 the rest aren't, with a note. (One over
+    /// 1 MiB is withheld: `swift.rs`'s test; this profile keeps no such file.)
     #[test]
     fn package_manifests_are_read_within_a_count_and_byte_budget() {
         let bodies: Vec<(String, Vec<u8>)> = (0..2_001)
@@ -3497,10 +3498,6 @@ both-b = ["dep:gated"]
                     format!("// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: \"p{i}\")\n").into_bytes(),
                 )
             })
-            .chain(std::iter::once((
-                "big/Package.swift".to_owned(),
-                format!("// swift-tools-version:5.9\n{}", " ".repeat(1024 * 1024)).into_bytes(),
-            )))
             .collect();
         let files: Vec<(&str, &[u8])> = bodies
             .iter()
@@ -3516,7 +3513,7 @@ both-b = ["dep:gated"]
             swiftpm
                 .notes
                 .iter()
-                .any(|n| n.code == "analysis_budget" && n.message.contains("2000 manifests")),
+                .any(|n| n.code == "analysis_budget" && n.message.contains("2,000 manifests")),
             "{:?}",
             swiftpm.notes
         );
@@ -3525,7 +3522,7 @@ both-b = ["dep:gated"]
             .iter()
             .filter(|e| e.adapter == "swiftpm" && e.id.starts_with("swiftpm:pkg:"))
             .count();
-        assert!(packages <= 2_000, "{packages}");
+        assert_eq!(packages, 2_000);
     }
 
     /// A committed repository with `files`: its structure and full

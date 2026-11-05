@@ -36,6 +36,11 @@ type Span = (usize, usize);
 const MAX_MANIFESTS: usize = 2_000;
 const MAX_MANIFESTS_BYTES: usize = 16 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+const MANIFEST_TOO_LARGE: &str = "the manifest is larger than 1 MiB";
+const _: () = assert!(
+    MAX_MANIFEST_BYTES == 1 << 20,
+    "MANIFEST_TOO_LARGE says 1 MiB"
+);
 /// Safety time limits far above normal use; the budgets above decide.
 const PARSE_BUDGET: Duration = Duration::from_secs(60);
 const PARSE_FILE: Duration = Duration::from_secs(5);
@@ -148,7 +153,7 @@ fn read_manifest(path: &[u8], source: &[u8], deadline: Instant) -> Manifest {
         withheld: Vec::new(),
     };
     if source.len() > MAX_MANIFEST_BYTES {
-        m.withheld.push("the manifest is larger than 1 MiB");
+        m.withheld.push(MANIFEST_TOO_LARGE);
         return m;
     }
     if std::str::from_utf8(source).is_err() {
@@ -399,7 +404,8 @@ impl SwiftPm {
                     "swiftpm",
                     "analysis_budget",
                     format!(
-                        "Further Package.swift files are not read: the budget ({MAX_MANIFESTS} manifests, {} MiB) is spent.",
+                        "Further Package.swift files are not read: the budget ({} manifests, {} MiB) is spent.",
+                        super::text::thousands(MAX_MANIFESTS),
                         MAX_MANIFESTS_BYTES >> 20
                     ),
                     Some(path),
@@ -739,6 +745,9 @@ impl Project {
 /// The `xcode` adapter's version: 2 from AM3, where targets own the folders their
 /// Sources phase alone compiles from.
 pub(super) const XCODE_VERSION: u64 = 2;
+/// The SwiftPM manifest reader's version. 2 (EN3e): manifests are read within
+/// a count and byte budget, not the clock, and one over 1 MiB is withheld.
+pub(super) const SWIFTPM_VERSION: u64 = 2;
 
 /// Work allowed per project to read which folders its targets compile from (AM3),
 /// as for the launch chain's file membership.
@@ -1187,7 +1196,7 @@ mod remote_tests {
             source.as_bytes(),
             Instant::now() + PARSE_BUDGET,
         );
-        assert_eq!(m.withheld, ["the manifest is larger than 1 MiB"]);
+        assert_eq!(m.withheld, [MANIFEST_TOO_LARGE]);
     }
 
     #[test]
