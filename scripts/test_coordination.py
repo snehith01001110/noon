@@ -52,8 +52,9 @@ class CoordinationTests(overlay.CodegraphOverlayTests):
             warnings = tasks[task['id']]['warnings']
             self.assertEqual([(w['kind'], w['other'], w['count'], w['paths']) for w in warnings],
                              [('delete_modify', other['id'], 1, ['src/c.js'])])
-        self.assertEqual(tasks[b['id']]['warnings'][0]['deleted'], ['src/c.js'])
-        self.assertEqual(tasks[c['id']]['warnings'][0]['deleted'], [])
+            self.assertEqual(tasks[task['id']]['warnings_total'], 1)
+        self.assertEqual(tasks[b['id']]['warnings'][0]['deleted'], 1)
+        self.assertEqual(tasks[c['id']]['warnings'][0]['deleted'], 0)
         self.assertEqual(tasks[b['id']]['overlay']['deleted'], 1)
         # activity.read counts what the live tasks share.
         self.until(lambda: (self.counts() or {}).get('pairs') == 2, 'the counts', 12)

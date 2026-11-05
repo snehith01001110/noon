@@ -175,6 +175,14 @@ fn failure(work: &Work, project: &str, error: &anyhow::Error) -> Value {
     }
 }
 
+/// CO1: what the live tasks share, or null when it couldn't be counted.
+fn counts_json(store: &Store) -> Value {
+    match super::coordination::counts(store) {
+        Ok((pairs, warnings)) => json!({"pairs": pairs, "warnings": warnings}),
+        Err(_) => Value::Null,
+    }
+}
+
 /// LM5a: a task's delta or drop, run before base work and between batches.
 enum Work {
     Delta(String, overlay::Delta),
@@ -322,9 +330,10 @@ impl Child {
                     Work::Delta(_, delta) => {
                         let applied = overlay::apply(store, delta, crate::protocol::now())?;
                         // CO1: what the live tasks now share, when an overlay moved.
+                        // Best-effort (CO1 review): an error here mustn't hide the
+                        // overlay `apply` committed.
                         let coordination = if applied.changed {
-                            let (pairs, warnings) = super::coordination::counts(store)?;
-                            json!({"pairs": pairs, "warnings": warnings})
+                            counts_json(store)
                         } else {
                             Value::Null
                         };
@@ -346,10 +355,9 @@ impl Child {
                     }
                     Work::Drop(_, session) => {
                         store.drop_session(session)?;
-                        let (pairs, warnings) = super::coordination::counts(store)?;
                         Ok(
                             json!({"event": "dropped", "project": project, "session": session,
-                                  "coordination": {"pairs": pairs, "warnings": warnings}}),
+                                  "coordination": counts_json(store)}),
                         )
                     }
                 }

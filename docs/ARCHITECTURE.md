@@ -564,17 +564,26 @@ environment.
     has.
 - **Coordination (CO1, `codegraph/coordination.rs`).** Where the tasks'
   changes meet, from their overlays, so tasks are compared as changed
-  against the same base (the project checkout's HEAD; the app's own
-  overlaps compare each task with its creation baseline, the same while the
-  base hasn't moved).
+  against the same base. That base is the project checkout's files as of
+  its newest full map: its working tree, not its HEAD.
+  - The app's own overlaps compare each task with its creation baseline.
+    The two agree while every task's baseline holds the base's content.
+  - They differ after a merge or a commit on the project's branch until the
+    next map, and on files the user changed in the checkout without
+    committing.
   - A pair is two tasks that changed a same path. A `delete_modify` warning
     goes to both tasks where one deleted a path the other changed.
   - The child counts what the live tasks share after each delta that
     changed an overlay, and after a drop, in `delta_done` and `dropped`.
     `activity.read`'s `coordination` carries the counts.
   - `project.coordination.read` reads it all on the inspection lane: each
-    known task's overlay and warnings, and the pairs (200 and 1 MiB at
-    most, the most shared first).
+    known task's overlay and warnings, and the pairs.
+    - It returns at most 16 warnings a task and 200 pairs, the most shared
+      first.
+    - The budget is 1 MiB, of which the tasks take at most half, so the
+      pairs keep room.
+  - The counts are SQL over live tasks only, computed best-effort, so a
+    counting error never hides a committed delta.
   - Forecasts (CO3), dependency overlap (CO2) and the app's use (CO4) come
     later.
 - **Overlay edges (LM5b, `codegraph/live.rs`).** A delta that changed the

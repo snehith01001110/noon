@@ -366,6 +366,10 @@ impl Indexer {
 
     /// CO1: a project's counts as the child sent them (none sent: unchanged).
     fn adopt_coordination(&mut self, project: &str, counts: &Value) {
+        // Only a followed project's (CO1 review: a late event after `forget`).
+        if !self.projects.contains_key(project) {
+            return;
+        }
         if let (Some(pairs), Some(warnings)) =
             (counts["pairs"].as_u64(), counts["warnings"].as_u64())
         {
@@ -553,7 +557,19 @@ mod tests {
             epoch: 0,
             line: Some(value),
         };
-        // Only followed projects are reported.
+        // A project not followed is no project's counts.
+        indexer.event(line(
+            json!({"event": "delta_done", "project": "p", "session": "s",
+                                   "changed": true, "coordination": {"pairs": 9, "warnings": 9}}),
+        ));
+        assert!(indexer.coordination.is_empty());
+        indexer.follow(vec![Request {
+            project: "p".into(),
+            generation: 1,
+            publication_id: "sha256:p".into(),
+            root: temp.path().into(),
+            common: temp.path().into(),
+        }]);
         indexer.event(line(
             json!({"event": "delta_done", "project": "p", "session": "s",
                                    "changed": true, "coordination": {"pairs": 1, "warnings": 2}}),
@@ -571,6 +587,12 @@ mod tests {
         ));
         assert_eq!(indexer.coordination.get("p"), Some(&(0, 0)));
         indexer.forget("p");
+        assert!(indexer.coordination.is_empty());
+        // A late event after `forget` doesn't bring them back.
+        indexer.event(line(
+            json!({"event": "delta_done", "project": "p", "session": "s",
+                                   "changed": true, "coordination": {"pairs": 1, "warnings": 0}}),
+        ));
         assert!(indexer.coordination.is_empty());
     }
 }

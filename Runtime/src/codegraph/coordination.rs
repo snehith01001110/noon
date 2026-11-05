@@ -11,7 +11,8 @@
 //! changes an overlay ([`counts`]), for `activity.read`'s `coordination`;
 //! `project.coordination.read` reads it in full ([`read`]) on the inspection
 //! lane. Both compare overlays, so tasks are compared as changed against the
-//! same base, the project checkout's HEAD.
+//! same base: the project checkout's files as of its newest full map (its
+//! working tree, not its HEAD).
 
 use super::store::Store;
 use anyhow::Result;
@@ -25,6 +26,12 @@ pub const TOP_PATHS: usize = 16;
 pub const MAX_PAIRS: usize = 200;
 /// A read's JSON stays under this.
 pub const MAX_BYTES: usize = 1024 * 1024;
+/// Warnings shown per task, the largest first (CO1 review); `warnings_total`
+/// counts them all.
+pub const MAX_WARNINGS: usize = 16;
+/// The share of a read's budget its tasks may take, so its pairs keep room:
+/// past it, a task's warnings lose their paths, then go (CO1 review).
+const TASK_BYTES: usize = MAX_BYTES / 2;
 
 /// One path two tasks share, and how each changed it.
 struct Shared {
@@ -88,24 +95,25 @@ fn pairs(shared: Vec<Shared>) -> BTreeMap<(String, String), Pair> {
 }
 
 /// What the live tasks share: (pairs, warnings), a `delete_modify` pair being
-/// a warning for each of its two tasks. The indexer child's, after a delta.
+/// a warning for each of its two tasks. The indexer child's, after a delta:
+/// counted in SQL over the live tasks' rows only (CO1 review).
 pub fn counts(store: &Store) -> Result<(usize, usize)> {
-    let live: BTreeSet<String> = store
-        .sessions()?
-        .into_iter()
-        .filter(|s| s.row.live)
-        .map(|s| s.row.session)
-        .collect();
-    if live.len() < 2 {
-        return Ok((0, 0));
+    let mut statement = store.conn.prepare_cached(
+        "SELECT coalesce(sum((a.status = 'deleted') != (b.status = 'deleted')), 0)
+         FROM overlays a
+         JOIN overlays b ON b.path = a.path AND b.session > a.session
+         JOIN overlay_sessions sa ON sa.session = a.session AND sa.live = 1
+         JOIN overlay_sessions sb ON sb.session = b.session AND sb.live = 1
+         GROUP BY a.session, b.session",
+    )?;
+    let (mut pairs, mut warned) = (0, 0);
+    for delete_modify in statement.query_map([], |r| r.get::<_, i64>(0))? {
+        pairs += 1;
+        if delete_modify? > 0 {
+            warned += 1;
+        }
     }
-    let pairs = pairs(shared(store, Some(&live))?);
-    let warnings = pairs
-        .values()
-        .filter(|p| !p.delete_modify.is_empty())
-        .count()
-        * 2;
-    Ok((pairs.len(), warnings))
+    Ok((pairs, warned * 2))
 }
 
 fn lossy(path: &[u8]) -> String {
@@ -129,7 +137,7 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>) -> Result<Value> {
         .iter()
         .map(|s| (s.row.session.clone(), s.row.live))
         .collect();
-    let mut by_task: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut by_task: BTreeMap<String, Vec<(usize, Value)>> = BTreeMap::new();
     let mut listed = pairs(shared(&store, Some(&known.clone()))?)
         .into_iter()
         .filter(|((a, b), _)| live.contains_key(a) && live.contains_key(b))
@@ -139,14 +147,7 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>) -> Result<Value> {
         if pair.delete_modify.is_empty() {
             continue;
         }
-        let paths = |deleted_by_a: bool| -> Vec<String> {
-            pair.delete_modify
-                .iter()
-                .filter(|(by_a, _)| *by_a == deleted_by_a)
-                .take(TOP_PATHS)
-                .map(|(_, p)| lossy(p))
-                .collect()
-        };
+        let deleted_by_a = pair.delete_modify.iter().filter(|(by_a, _)| *by_a).count();
         let count = pair.delete_modify.len();
         let all: Vec<String> = pair
             .delete_modify
@@ -155,21 +156,25 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>) -> Result<Value> {
             .map(|(_, p)| lossy(p))
             .collect();
         for (task, other) in [(a, b), (b, a)] {
-            by_task.entry(task.clone()).or_default().push(json!({
-                "kind": "delete_modify",
-                "other": other,
-                "count": count,
-                "paths": all,
-                // Which side deleted: what this task deleted, and what it changed
-                // that the other deleted.
-                "deleted": if task == a { paths(true) } else { paths(false) },
-            }));
+            by_task.entry(task.clone()).or_default().push((
+                count,
+                json!({
+                    "kind": "delete_modify",
+                    "other": other,
+                    "count": count,
+                    // How many of them this task deleted (the rest it changed
+                    // where the other deleted).
+                    "deleted": if task == a { deleted_by_a } else { count - deleted_by_a },
+                    "paths": all,
+                }),
+            ));
         }
     }
     // The most shared paths first, then by the tasks' order.
     listed.sort_by(|x, y| y.1.count.cmp(&x.1.count).then_with(|| x.0.cmp(&y.0)));
     let mut bytes = 1024usize;
     let mut tasks = Vec::new();
+    let mut truncated = false;
     for session in &sessions {
         let id = &session.row.session;
         let counts: (i64, i64, i64, i64) = store.conn.query_row(
@@ -179,8 +184,13 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>) -> Result<Value> {
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
-        let warnings = by_task.remove(id).unwrap_or_default();
-        let task = json!({
+        let mut warnings = by_task.remove(id).unwrap_or_default();
+        let total = warnings.len();
+        // The largest first (stable: then in the pairs' order).
+        warnings.sort_by(|x, y| y.0.cmp(&x.0));
+        warnings.truncate(MAX_WARNINGS);
+        let warnings: Vec<Value> = warnings.into_iter().map(|(_, w)| w).collect();
+        let mut task = json!({
             "session": id,
             "live": session.row.live,
             "overlay": {
@@ -190,12 +200,27 @@ pub fn read(project_dir: &Path, known: &BTreeSet<String>) -> Result<Value> {
                 "revision": session.revision,
             },
             "warnings": warnings,
+            "warnings_total": total,
         });
-        bytes += serde_json::to_vec(&task)?.len() + 1;
+        let mut size = serde_json::to_vec(&task)?.len() + 1;
+        if bytes + size > TASK_BYTES {
+            // Past the tasks' share: the warnings without their paths, then none.
+            truncated = true;
+            if let Some(list) = task["warnings"].as_array_mut() {
+                for warning in list.iter_mut() {
+                    warning["paths"] = json!([]);
+                }
+            }
+            size = serde_json::to_vec(&task)?.len() + 1;
+            if bytes + size > TASK_BYTES {
+                task["warnings"] = json!([]);
+                size = serde_json::to_vec(&task)?.len() + 1;
+            }
+        }
+        bytes += size;
         tasks.push(task);
     }
     let mut out_pairs = Vec::new();
-    let mut truncated = false;
     for ((a, b), pair) in listed {
         let entry = json!({
             "a": a,
@@ -313,8 +338,10 @@ mod tests {
         let warning = &task("b")["warnings"][0];
         assert_eq!(warning["kind"], "delete_modify");
         assert_eq!(warning["other"], "a");
-        assert_eq!(warning["deleted"], json!(["src/y.js"]));
-        assert_eq!(task("a")["warnings"][0]["deleted"], json!([]));
+        assert_eq!(warning["deleted"], 1);
+        assert_eq!(warning["paths"], json!(["src/y.js"]));
+        assert_eq!(task("a")["warnings"][0]["deleted"], 0);
+        assert_eq!(task("b")["warnings_total"], 1);
         assert!(task("c")["warnings"].as_array().unwrap().is_empty());
         // Only the tasks the runtime has.
         let some: BTreeSet<String> = ["a", "c"].map(String::from).into();
@@ -345,5 +372,41 @@ mod tests {
         assert_eq!(reply["truncated"], true);
         assert!(reply["pairs"].as_array().unwrap().len() <= MAX_PAIRS);
         assert_eq!(counts(&store).unwrap(), (435, 0));
+    }
+
+    #[test]
+    fn warnings_of_many_tasks_stay_within_their_share_and_leave_the_pairs_room() {
+        // CO1 review: 30 tasks sharing 16 long paths, even ones deleting what
+        // odd ones change: 225 delete/modify pairs, up to 15 warnings a task.
+        use OverlayStatus::*;
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        let paths: Vec<String> = (0..16)
+            .map(|n| format!("{}/{n}.js", "d".repeat(900)))
+            .collect();
+        let known: BTreeSet<String> = (0..30).map(|n| format!("t{n:02}")).collect();
+        for (n, id) in known.iter().enumerate() {
+            let status = if n % 2 == 0 { Deleted } else { Modified };
+            let rows: Vec<(&str, OverlayStatus)> =
+                paths.iter().map(|p| (p.as_str(), status)).collect();
+            session(&mut store, id, true, &rows);
+        }
+        let reply = read(&project, &known).unwrap();
+        let size = serde_json::to_vec(&reply).unwrap().len();
+        assert!(size <= MAX_BYTES, "{size} bytes");
+        assert_eq!(reply["truncated"], true);
+        assert!(
+            !reply["pairs"].as_array().unwrap().is_empty(),
+            "the pairs keep room"
+        );
+        let tasks = reply["tasks"].as_array().unwrap();
+        assert_eq!(tasks.len(), 30);
+        assert!(tasks
+            .iter()
+            .all(|t| t["warnings"].as_array().unwrap().len() <= MAX_WARNINGS));
+        assert!(tasks.iter().all(|t| t["warnings_total"] == 15));
+        assert_eq!(counts(&store).unwrap(), (435, 450));
     }
 }
