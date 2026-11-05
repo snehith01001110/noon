@@ -497,6 +497,9 @@ final class AtlasStore: ObservableObject {
     func projectName(for session: SessionRecord) -> String {
         projects.first { $0.id == UUID(uuidString: session.projectID) }?.name ?? "Unavailable project"
     }
+    func projectName(projectID: String) -> String {
+        projects.first { $0.id == UUID(uuidString: projectID) }?.name ?? "Unavailable project"
+    }
     func selectLiveSession(_ session: SessionRecord) {
         selectedLiveSessionID = session.id
         showAttention = false
@@ -599,6 +602,12 @@ final class AtlasStore: ObservableObject {
     /// app's own overlaps), and the runtime's delete/modify warnings and imports.
     func coordinationNote(_ session: SessionRecord) -> CoordinationNote {
         inspections.coordinationNotes[session.id] ?? CoordinationNote()
+    }
+
+    /// ND1: a project's suggested merge order (CO7), in lines; nil without one.
+    func mergeOrderLines(projectID: String) -> [String]? {
+        let coordination = inspections.coordination[projectID]
+        return CoordinationText.mergeOrder(coordination?.mergeOrder, branch: coordination?.targetBranch, names: agentNames)
     }
 
     func agentNames(_ sessionIDs: [String]) -> String {

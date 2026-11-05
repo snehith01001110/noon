@@ -615,3 +615,28 @@ struct AgentTaskRow: View {
         .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).help(help).accessibilityHidden(true)
     }
 }
+
+/// ND1: a project's suggested merge order (CO7) under its running tasks and in
+/// its Repository pane: who merges cleanly first, then who conflicts with what,
+/// all predicted from the tasks' files as they are now.
+struct MergeOrderNote: View {
+    let lines: [String]
+    /// The project's name, when the list shows several.
+    var project: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(project.map { "Suggested merge order · \($0)" } ?? "Suggested merge order", systemImage: "arrow.triangle.merge")
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Predicted from the tasks' files as they are now; not a merge verdict.")
+                .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AtlasTheme.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
+        .accessibilityElement(children: .combine)
+    }
+}

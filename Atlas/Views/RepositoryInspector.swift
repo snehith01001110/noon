@@ -30,6 +30,8 @@ struct RepositoryPane: View {
     let taskIsLive: (String) -> Bool
     var showTask: ((String) -> Void)? = nil
     var refresh: () -> Void = {}
+    /// ND1: the suggested merge order of the project's running tasks, in lines.
+    var mergeOrder: [String]? = nil
     @State private var confirmation: RepositoryConfirmation?
     @State private var switchTarget: String?
 
@@ -47,6 +49,9 @@ struct RepositoryPane: View {
                                  refresh: refresh)
                 RepositoryOperationArea(projectID: projectID, starting: model.starting[projectID],
                                         operation: model.operation(projectID), banner: model.banner(projectID), model: model)
+                if let mergeOrder {
+                    RepositoryMergeOrder(lines: mergeOrder).padding(.horizontal, 12).padding(.bottom, 10)
+                }
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 RepositorySections(status: status, busy: busy, operationsAvailable: model.operationsAvailable,
                                    agents: agentLabels(status), liveTasks: Set(status.branches.compactMap(\.taskID).filter(taskIsLive)),
@@ -819,5 +824,23 @@ struct MergePushOffer: View {
                 }
             }
         }
+    }
+}
+
+/// ND1: the project's suggested merge order (CO7) above its branches, kept here
+/// apart from the store so the pane's harness builds it alone.
+struct RepositoryMergeOrder: View {
+    let lines: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label("Suggested merge order", systemImage: "arrow.triangle.merge")
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Predicted from the tasks' files as they are now; not a merge verdict.")
+                .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

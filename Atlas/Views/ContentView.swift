@@ -395,6 +395,15 @@ struct ContentView: View {
                     // its state changes; finished tasks newest first.
                     let tasks = orderedTasks
                     agentSection("Running", sessions: tasks.filter { $0.state.isActive })
+                    // ND1: each project's suggested merge order for its running tasks.
+                    if agentQuery.isEmpty {
+                        ForEach(Array(Set(tasks.filter { $0.state.isActive }.map(\.projectID))).sorted(), id: \.self) { projectID in
+                            if let lines = store.mergeOrderLines(projectID: projectID) {
+                                MergeOrderNote(lines: lines,
+                                               project: realProjects.count > 1 ? store.projectName(projectID: projectID) : nil)
+                            }
+                        }
+                    }
                     agentSection("Recent", sessions: tasks.filter { !$0.state.isActive })
                     let launched = WorkspaceQueries.launchedDraftIDs(store.liveSessions)
                     let availableDrafts = store.drafts.filter { draft in

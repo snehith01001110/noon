@@ -23,7 +23,8 @@ struct ProjectInspector: View {
                                    agent: { task in store.agent(task).map { RepositoryAgentLabel(slot: $0.slot, name: $0.displayName) } },
                                    taskIsLive: liveTasks.contains,
                                    showTask: { task in store.workspace.select(.session(task)) },
-                                   refresh: { store.inspections.refreshRepository(projectID: projectID) })
+                                   refresh: { store.inspections.refreshRepository(projectID: projectID) },
+                                   mergeOrder: store.mergeOrderLines(projectID: projectID))
                         .id(projectID)
                 } else {
                     EmptyState(icon: "arrow.triangle.branch", title: "Repository unavailable",
