@@ -439,6 +439,18 @@ same content dumps the same whatever the order of writes.
     The cost follows the rows and columns on screen, not the file count:
     about 11 ms above the renderer's fixed cost for a full 6K view at
     6 pt, in a software renderer.
+  - LM11: `WholeMapTileDrawing` draws a frame's tiles, for the canvas and
+    for the render probe (`scripts/measure_tile_render.sh`, in `verify.sh
+    app`).
+    - The probe draws a corpus whole scene holding 10,000 and 100,000
+      files at fit and at a 4, 12 and 32 pt pitch, into a 1440 × 900 pt 2×
+      bitmap, built `-O`.
+    - It fails when a p95 exceeds 8 ms. Each run is a new renderer, so its
+      setup is counted.
+    - On this Mac the worst p95 is 1.85 ms (100,000 files at 4 pt, 43,844
+      tile cells in view), and the canvas closure's under 0.1 ms.
+    - Frame rectangles, titles, labels, marks and tokens aren't drawn: it
+      measures the layer that grows with the files.
   - From 6 pt a tile can be picked: a click selects its file and a
     double-click opens it. Below that, a click selects the frame.
   - LM8c:

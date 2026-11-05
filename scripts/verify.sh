@@ -110,6 +110,8 @@ if runs app; then
   bash scripts/test_architecture_projection.sh
   bash scripts/test_architecture_map.sh
   bash scripts/test_file_cards.sh
+  # LM11: the whole map's tile layer at 10,000 and 100,000 files, p95 ≤ 8 ms.
+  bash scripts/measure_tile_render.sh > /dev/null
   bash scripts/test_graph_shell.sh
   bash scripts/test_session_inspector.sh
   bash scripts/test_file_viewer.sh

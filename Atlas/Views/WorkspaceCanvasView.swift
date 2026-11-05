@@ -884,44 +884,12 @@ struct WorkspaceCanvasView: View {
         let content = block.world(grid.content)
         let origin = viewport.viewPoint(from: content.origin)
         let left = origin.x, top = origin.y
-        let fullRows = grid.count / grid.columns, rest = grid.count % grid.columns
-        let bottom = top + Double(grid.rows) * pixels
-        guard left < view.maxX, top < view.maxY, bottom > view.minY,
-              left + Double(grid.columns) * pixels > view.minX else { return }
-        let tone = AtlasTheme.muted.opacity(pixels < 3 ? 0.22 : 0.5)
-        if pixels < 3 {
-            var fill = Path()
-            if fullRows > 0 { fill.addRect(CGRect(x: left, y: top, width: Double(grid.columns) * pixels, height: Double(fullRows) * pixels)) }
-            if rest > 0 { fill.addRect(CGRect(x: left, y: top + Double(fullRows) * pixels, width: Double(rest) * pixels, height: pixels)) }
-            context.fill(fill, with: .color(tone))
-        } else {
-            let scale = displayScale
-            let gap = max(1 / scale, (grid.gap * viewport.scale * scale).rounded() / scale)
-            let rows = max(0, Int(((view.minY - top) / pixels).rounded(.down)))..<min(grid.rows, Int(((view.maxY - top) / pixels).rounded(.up)))
-            let columns = max(0, Int(((view.minX - left) / pixels).rounded(.down)))..<min(grid.columns, Int(((view.maxX - left) / pixels).rounded(.up)))
-            // LM8c: each row's strip cut at folder boundaries, alternate folders a
-            // shade apart (a folder band); bounded by the rows and folders in view.
-            var strips = Path(), alternate = Path()
-            for row in rows {
-                let n = row < fullRows ? grid.columns : (row == fullRows ? rest : 0)
-                guard n > 0 else { continue }
-                let start = row * grid.columns
-                for run in frame.folders(overlapping: start..<(start + n)) {
-                    let from = max(run.first, start) - start, to = min(run.first + run.count, start + n) - start
-                    let rect = CGRect(x: left + Double(from) * pixels, y: top + Double(row) * pixels,
-                                      width: Double(to - from) * pixels, height: pixels - gap)
-                    if run.parity == 0 { strips.addRect(rect) } else { alternate.addRect(rect) }
-                }
-            }
-            var tileColumns = Path()
-            let clipTop = max(view.minY, top), clipBottom = min(view.maxY, bottom)
-            for column in columns where clipBottom > clipTop {
-                tileColumns.addRect(CGRect(x: left + Double(column) * pixels, y: clipTop, width: pixels - gap, height: clipBottom - clipTop))
-            }
-            var clipped = context
-            clipped.clip(to: tileColumns, style: FillStyle(antialiased: false))
-            clipped.fill(strips, with: .color(tone), style: FillStyle(antialiased: false))
-            clipped.fill(alternate, with: .color(AtlasTheme.muted.opacity(0.36)), style: FillStyle(antialiased: false))
+        // LM11: the tiles themselves, as the render probe draws them.
+        switch WholeMapTileDrawing.draw(frame, left: left, top: top, pixels: pixels, gap: grid.gap * viewport.scale,
+                                        view: view, displayScale: displayScale, muted: AtlasTheme.muted, context: &context) {
+        case .offscreen: return
+        case .filled: break
+        case .tiles(let rows, let columns):
             tileLabels(frame, files: files, left: left, top: top, pixels: pixels, rows: rows, columns: columns, into: &labels)
         }
         // LM9a: the files the tasks changed, in their agent's colour, big enough to
