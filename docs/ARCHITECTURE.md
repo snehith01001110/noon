@@ -480,7 +480,12 @@ environment.
     (`structure::Ownership` over all its entities and relations). It is
     re-derived from every new map, so an unchanged file a new map regroups
     moves without being read. A file that is read gets its language
-    (`structure::code_language`) and line count. Edges come with LM3b–LM3c.
+    (`structure::code_language`) and line count.
+  - Its edges (LM3b–LM3c, `codegraph/extract.rs`) come from the analyzers
+    the map and the project graph use: imports of JavaScript, TypeScript,
+    Python, Go and Rust files, and Swift's explicit type references. They
+    are parsed in batches, cached by digest and runtime build, then
+    resolved against the current files.
 - Past 512 MiB of resident memory the child says `recycle` after a batch and
   exits.
 - The runtime's `codegraph::indexer::Indexer`, beside `Jobs`:

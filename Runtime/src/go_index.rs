@@ -467,6 +467,16 @@ pub struct Analyzer {
     observations: crate::graph_coverage::Observations,
 }
 impl Analyzer {
+    /// The code graph's analyzer (LM3c): its results depend on its input only,
+    /// `deadline` being a safety limit the caller sets far above normal use, not
+    /// the 3-second scan budget. The byte, record and resolution budgets are
+    /// unchanged.
+    pub fn for_architecture(deadline: Instant) -> Self {
+        Self {
+            deadline,
+            ..Self::new(deadline)
+        }
+    }
     pub fn new(deadline: Instant) -> Self {
         Self {
             deadline: deadline.min(Instant::now() + Duration::from_secs(3)),

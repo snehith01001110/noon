@@ -5,6 +5,19 @@
 //! `setup.cfg` scope keeps every import so). Only code imports count (the
 //! map's `webimports::CODE` kinds); stylesheets and assets don't.
 //!
+//! LM3c: Go, Rust and Swift too, from the project graph's analyzers
+//! (`go_index`, `rust_index`, `swift_index`).
+//! - Go: a literal import of a local package is an edge to each of that
+//!   package's source files.
+//! - Rust: a file module, and a `crate`/`self`/`super` use of a module.
+//! - Swift: an explicit type reference resolved to the one file declaring it.
+//!   Swift has no file imports, so these are what makes one Swift file use
+//!   another; they are stored as `imports`, with resolver
+//!   `swift_unique_explicit_type`.
+//!
+//! These three report no unresolved imports yet (only their counts, on the
+//! analyzers' observations).
+//!
 //! Two phases:
 //! 1. **Parse:** files whose parse result isn't cached for their digest are
 //!    read (without following links) and parsed in batches of at most
@@ -55,22 +68,236 @@ pub struct Extraction {
     pub notes: Vec<Note>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 enum Language {
     Web,
     Python,
+    Go,
+    Rust,
+    Swift,
 }
 
-/// The parse cache keys of this build of the runtime.
-fn keys() -> (String, String) {
-    let build = crate::architecture::worker::build_id();
-    (format!("js.v1:{build}"), format!("python.v1:{build}"))
+const LANGUAGES: [Language; 5] = [
+    Language::Web,
+    Language::Python,
+    Language::Go,
+    Language::Rust,
+    Language::Swift,
+];
+
+impl Language {
+    fn supported(self, path: &[u8]) -> bool {
+        match self {
+            Language::Web => crate::js_index::supported(path),
+            Language::Python => crate::python_index::supported(path),
+            Language::Go => crate::go_index::supported(path),
+            Language::Rust => crate::rust_index::supported(path),
+            Language::Swift => crate::swift_index::supported(path),
+        }
+    }
+
+    /// The parse cache key of this build of the runtime.
+    fn key(self) -> String {
+        let name = match self {
+            Language::Web => "js",
+            Language::Python => "python",
+            Language::Go => "go",
+            Language::Rust => "rust",
+            Language::Swift => "swift",
+        };
+        format!("{name}.v1:{}", crate::architecture::worker::build_id())
+    }
 }
 
 /// The cache keys this runtime uses; the rest are pruned.
-pub fn cache_keys() -> [String; 2] {
-    let (web, python) = keys();
-    [web, python]
+pub fn cache_keys() -> Vec<String> {
+    LANGUAGES.iter().map(|l| l.key()).collect()
+}
+
+/// LM3c: the analyzers that take one file at a time and resolve at the end, as
+/// the code graph drives them (all but the web one, which keeps its own path).
+trait Resolving: Sized {
+    type Parsed: serde::Serialize + serde::de::DeserializeOwned;
+    fn start(deadline: Instant) -> Self;
+    fn observe(
+        &mut self,
+        path: &[u8],
+        kind: &str,
+        source: Option<&[u8]>,
+        retained: Option<Self::Parsed>,
+        length: Option<usize>,
+    ) -> Result<Option<Self::Parsed>>;
+    fn resolve(
+        self,
+        files: &BTreeMap<Vec<u8>, &'static str>,
+        membership: &BTreeMap<Vec<u8>, String>,
+    ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>);
+    /// The edge kinds that are a file using another.
+    fn counts(kind: &str) -> bool;
+}
+
+impl Resolving for crate::python_index::Analyzer {
+    type Parsed = crate::python_index::Parsed;
+    fn start(deadline: Instant) -> Self {
+        Self::for_architecture(deadline, FILE_TIME)
+    }
+    fn observe(
+        &mut self,
+        path: &[u8],
+        kind: &str,
+        source: Option<&[u8]>,
+        retained: Option<Self::Parsed>,
+        length: Option<usize>,
+    ) -> Result<Option<Self::Parsed>> {
+        crate::python_index::Analyzer::observe(self, path, kind, source, retained, length)
+    }
+    fn resolve(
+        self,
+        files: &BTreeMap<Vec<u8>, &'static str>,
+        membership: &BTreeMap<Vec<u8>, String>,
+    ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>) {
+        self.finish_collecting(PROJECT, files, membership)
+    }
+    fn counts(kind: &str) -> bool {
+        kind == "import"
+    }
+}
+
+impl Resolving for crate::go_index::Analyzer {
+    type Parsed = crate::go_index::Parsed;
+    fn start(deadline: Instant) -> Self {
+        Self::for_architecture(deadline)
+    }
+    fn observe(
+        &mut self,
+        path: &[u8],
+        kind: &str,
+        source: Option<&[u8]>,
+        retained: Option<Self::Parsed>,
+        length: Option<usize>,
+    ) -> Result<Option<Self::Parsed>> {
+        crate::go_index::Analyzer::observe(self, path, kind, source, retained, length)
+    }
+    fn resolve(
+        self,
+        files: &BTreeMap<Vec<u8>, &'static str>,
+        membership: &BTreeMap<Vec<u8>, String>,
+    ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>) {
+        (self.finish(PROJECT, files, membership), Vec::new())
+    }
+    fn counts(kind: &str) -> bool {
+        kind == "go_import"
+    }
+}
+
+impl Resolving for crate::rust_index::Analyzer {
+    type Parsed = crate::rust_index::Parsed;
+    fn start(deadline: Instant) -> Self {
+        Self::for_architecture(deadline)
+    }
+    fn observe(
+        &mut self,
+        path: &[u8],
+        kind: &str,
+        source: Option<&[u8]>,
+        retained: Option<Self::Parsed>,
+        length: Option<usize>,
+    ) -> Result<Option<Self::Parsed>> {
+        crate::rust_index::Analyzer::observe(self, path, kind, source, retained, length)
+    }
+    fn resolve(
+        self,
+        files: &BTreeMap<Vec<u8>, &'static str>,
+        membership: &BTreeMap<Vec<u8>, String>,
+    ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>) {
+        (self.finish(PROJECT, files, membership), Vec::new())
+    }
+    fn counts(kind: &str) -> bool {
+        kind == "rust_module" || kind == "rust_use"
+    }
+}
+
+impl Resolving for crate::swift_index::Analyzer {
+    type Parsed = crate::swift_index::Parsed;
+    fn start(deadline: Instant) -> Self {
+        Self::for_architecture(deadline, FILE_TIME)
+    }
+    fn observe(
+        &mut self,
+        path: &[u8],
+        kind: &str,
+        source: Option<&[u8]>,
+        retained: Option<Self::Parsed>,
+        length: Option<usize>,
+    ) -> Result<Option<Self::Parsed>> {
+        crate::swift_index::Analyzer::observe(self, path, kind, source, retained, length)
+    }
+    fn resolve(
+        self,
+        files: &BTreeMap<Vec<u8>, &'static str>,
+        membership: &BTreeMap<Vec<u8>, String>,
+    ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>) {
+        (self.finish(PROJECT, files, membership), Vec::new())
+    }
+    fn counts(kind: &str) -> bool {
+        kind == "swift_type_reference"
+    }
+}
+
+/// Parses `path` with a fresh analyzer of `A`: its result, serialized.
+fn parse_with<A: Resolving>(path: &[u8], content: &[u8]) -> Result<Option<Vec<u8>>> {
+    let mut analyzer = A::start(Instant::now() + DEADLINE);
+    analyzer
+        .observe(path, "regular", Some(content), None, Some(content.len()))?
+        .map(|p| serde_json::to_vec(&p))
+        .transpose()
+        .map_err(Into::into)
+}
+
+type ParseCache = HashMap<Vec<u8>, (String, Vec<u8>)>;
+
+/// Phase 2 for one analyzer of `A`: every supported row observed from the
+/// cache, or read again when its result wasn't cacheable, then resolved.
+#[allow(clippy::too_many_arguments)]
+fn resolve_with<A: Resolving>(
+    rows: &[super::store::StoredFile],
+    parents: &mut Parents<'_>,
+    cache: &ParseCache,
+    supported: impl Fn(&[u8]) -> bool,
+    files: &BTreeMap<Vec<u8>, &'static str>,
+    membership: &BTreeMap<Vec<u8>, String>,
+    by_id: &HashMap<String, Vec<u8>>,
+    analyzed: &mut Vec<Vec<u8>>,
+    collect: &mut Collect,
+    notes: &mut Vec<Note>,
+) {
+    let deadline = Instant::now() + DEADLINE;
+    let mut analyzer = A::start(deadline);
+    for (path, status, digest, size) in rows.iter().filter(|r| supported(&r.0)) {
+        analyzed.push(path.clone());
+        let kind = kind(*status, digest);
+        let retained = cache
+            .get(path)
+            .filter(|(cached, _)| cached == digest)
+            .and_then(|(_, data)| serde_json::from_slice::<A::Parsed>(data).ok());
+        let length = (kind == "regular" && *size <= MAX_SOURCE).then_some(*size as usize);
+        match (retained, length) {
+            (Some(retained), Some(length)) => {
+                let _ = analyzer.observe(path, kind, None, Some(retained), Some(length));
+            }
+            (None, Some(_)) => {
+                let content = read(parents, path, MAX_SOURCE);
+                let length = content.as_ref().map(Vec::len);
+                let _ = analyzer.observe(path, kind, content.as_deref(), None, length);
+            }
+            (_, None) => {
+                let _ = analyzer.observe(path, kind, None, None, None);
+            }
+        }
+    }
+    let (analysis, unresolved) = analyzer.resolve(files, membership);
+    collect.add_analysis(&analysis, &unresolved, by_id, A::counts);
+    notes.extend(budget_notes(&analysis));
 }
 
 /// A listed regular file's bytes, read without following links, up to `limit`.
@@ -204,7 +431,18 @@ fn own_code(path: &[u8]) -> bool {
     let extension = name.rsplit(|b| *b == b'.').next().unwrap_or_default();
     matches!(
         extension,
-        b"js" | b"jsx" | b"mjs" | b"cjs" | b"ts" | b"tsx" | b"mts" | b"cts" | b"py"
+        b"js"
+            | b"jsx"
+            | b"mjs"
+            | b"cjs"
+            | b"ts"
+            | b"tsx"
+            | b"mts"
+            | b"cts"
+            | b"py"
+            | b"go"
+            | b"rs"
+            | b"swift"
     ) && !inventory::is_bundled(path)
 }
 
@@ -225,10 +463,10 @@ fn parse(language: Language, path: &[u8], content: &[u8], digest: &str) -> Resul
             )?
             .map(|p| serde_json::to_vec(&*p))
             .transpose()?,
-        Language::Python => crate::python_index::Analyzer::for_architecture(deadline, FILE_TIME)
-            .observe(path, "regular", Some(content), None, Some(content.len()))?
-            .map(|p| serde_json::to_vec(&p))
-            .transpose()?,
+        Language::Python => parse_with::<crate::python_index::Analyzer>(path, content)?,
+        Language::Go => parse_with::<crate::go_index::Analyzer>(path, content)?,
+        Language::Rust => parse_with::<crate::rust_index::Analyzer>(path, content)?,
+        Language::Swift => parse_with::<crate::swift_index::Analyzer>(path, content)?,
     };
     Ok(durable.filter(|_| read_digest == digest))
 }
@@ -242,9 +480,11 @@ pub fn extract(
     rows: &[super::store::StoredFile],
     between: &mut dyn FnMut() -> Step,
 ) -> Result<Option<Extraction>> {
-    let (web_key, python_key) = keys();
-    let mut web_cache = store.parsed(&web_key)?;
-    let mut python_cache = store.parsed(&python_key)?;
+    let keys: HashMap<Language, String> = LANGUAGES.iter().map(|l| (*l, l.key())).collect();
+    let mut caches: HashMap<Language, ParseCache> = HashMap::new();
+    for language in LANGUAGES {
+        caches.insert(language, store.parsed(&keys[&language])?);
+    }
     let readable = |status: FileStatus, digest: &str, size: i64| {
         kind(status, digest) == "regular" && size <= MAX_SOURCE
     };
@@ -255,19 +495,14 @@ pub fn extract(
         if !readable(*status, digest, *size) {
             continue;
         }
-        if crate::js_index::supported(path)
-            && web_cache
-                .get(path)
-                .is_none_or(|(cached, _)| cached != digest)
-        {
-            todo.push((path, Language::Web, digest));
-        }
-        if crate::python_index::supported(path)
-            && python_cache
-                .get(path)
-                .is_none_or(|(cached, _)| cached != digest)
-        {
-            todo.push((path, Language::Python, digest));
+        for language in LANGUAGES {
+            if language.supported(path)
+                && caches[&language]
+                    .get(path.as_slice())
+                    .is_none_or(|(cached, _)| cached != digest)
+            {
+                todo.push((path, language, digest));
+            }
         }
     }
     let mut next = 0;
@@ -291,19 +526,13 @@ pub fn extract(
         }
         let mut batch = store.base_batch()?;
         for (path, language, digest, data) in &parsed {
-            let key = match language {
-                Language::Web => &web_key,
-                Language::Python => &python_key,
-            };
-            batch.put_parsed(path, key, digest, data)?;
+            batch.put_parsed(path, &keys[language], digest, data)?;
         }
         batch.commit()?;
         for (path, language, digest, data) in parsed {
-            let cache = match language {
-                Language::Web => &mut web_cache,
-                Language::Python => &mut python_cache,
-            };
-            cache.insert(path.to_vec(), (digest.to_owned(), data));
+            if let Some(cache) = caches.get_mut(&language) {
+                cache.insert(path.to_vec(), (digest.to_owned(), data));
+            }
         }
     }
 
@@ -328,7 +557,7 @@ pub fn extract(
     for (path, status, digest, size) in rows.iter().filter(|r| crate::js_index::supported(&r.0)) {
         analyzed.push(path.clone());
         let kind = kind(*status, digest);
-        let retained = web_cache
+        let retained = caches[&Language::Web]
             .get(path)
             .filter(|(cached, _)| cached == digest)
             .and_then(|(_, data)| serde_json::from_slice::<crate::js_index::Parsed>(data).ok())
@@ -368,33 +597,55 @@ pub fn extract(
     collect.add_analysis(&analysis, &unresolved, &by_id, |kind| CODE.contains(&kind));
     let mut notes = budget_notes(&analysis);
 
-    let mut python = crate::python_index::Analyzer::for_architecture(deadline, FILE_TIME);
-    for (path, status, digest, size) in rows.iter().filter(|r| crate::python_index::supported(&r.0))
-    {
-        analyzed.push(path.clone());
-        let kind = kind(*status, digest);
-        let retained = python_cache
-            .get(path)
-            .filter(|(cached, _)| cached == digest)
-            .and_then(|(_, data)| serde_json::from_slice::<crate::python_index::Parsed>(data).ok());
-        let length = readable(*status, digest, *size).then_some(*size as usize);
-        match (retained, length) {
-            (Some(retained), Some(length)) => {
-                let _ = python.observe(path, kind, None, Some(retained), Some(length));
-            }
-            (None, Some(_)) => {
-                let content = read(parents, path, MAX_SOURCE);
-                let length = content.as_ref().map(Vec::len);
-                let _ = python.observe(path, kind, content.as_deref(), None, length);
-            }
-            (_, None) => {
-                let _ = python.observe(path, kind, None, None, None);
-            }
-        }
-    }
-    let (analysis, unresolved) = python.finish_collecting(PROJECT, &files, &membership);
-    collect.add_analysis(&analysis, &unresolved, &by_id, |kind| kind == "import");
-    notes.extend(budget_notes(&analysis));
+    resolve_with::<crate::python_index::Analyzer>(
+        rows,
+        parents,
+        &caches[&Language::Python],
+        crate::python_index::supported,
+        &files,
+        &membership,
+        &by_id,
+        &mut analyzed,
+        &mut collect,
+        &mut notes,
+    );
+    // LM3c: Go, Rust and Swift.
+    resolve_with::<crate::go_index::Analyzer>(
+        rows,
+        parents,
+        &caches[&Language::Go],
+        crate::go_index::supported,
+        &files,
+        &membership,
+        &by_id,
+        &mut analyzed,
+        &mut collect,
+        &mut notes,
+    );
+    resolve_with::<crate::rust_index::Analyzer>(
+        rows,
+        parents,
+        &caches[&Language::Rust],
+        crate::rust_index::supported,
+        &files,
+        &membership,
+        &by_id,
+        &mut analyzed,
+        &mut collect,
+        &mut notes,
+    );
+    resolve_with::<crate::swift_index::Analyzer>(
+        rows,
+        parents,
+        &caches[&Language::Swift],
+        crate::swift_index::supported,
+        &files,
+        &membership,
+        &by_id,
+        &mut analyzed,
+        &mut collect,
+        &mut notes,
+    );
 
     let mut edges: BTreeMap<Vec<u8>, Vec<Edge>> = analyzed
         .into_iter()
@@ -469,6 +720,140 @@ mod tests {
 
     fn digest(bytes: &[u8]) -> String {
         digest_of(bytes)
+    }
+
+    /// The extraction of `files` written to a fresh repository and base.
+    fn extracted(files: &[(&str, &str)]) -> Extraction {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        for (path, content) in files {
+            let path = repo.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        let project = temp.path().join("project");
+        fs::create_dir(&project).unwrap();
+        let mut store = Store::open(&project).unwrap().store;
+        store
+            .begin_base(
+                &BaseMeta {
+                    extractor: "test".into(),
+                    generation: 1,
+                    head: String::new(),
+                    index_sha256: String::new(),
+                    publication_id: "sha256:p".into(),
+                },
+                "sha256:listing",
+            )
+            .unwrap();
+        let mut batch = store.base_batch().unwrap();
+        let mut sorted: Vec<_> = files.to_vec();
+        sorted.sort();
+        for (path, content) in sorted {
+            batch
+                .put_file(
+                    &FileRow {
+                        path: path.as_bytes().to_vec(),
+                        owner: None,
+                        language: None,
+                        size: content.len() as i64,
+                        lines: None,
+                        digest: digest(content.as_bytes()),
+                        flags: 0,
+                        status: FileStatus::Extracted,
+                        stamp: None,
+                    },
+                    &[],
+                )
+                .unwrap();
+        }
+        batch.commit().unwrap();
+        store.finish_base(Status::Complete, &[]).unwrap();
+        let root = fs::File::open(&repo).unwrap();
+        let mut parents = Parents::new(&root);
+        let rows = store.file_rows().unwrap();
+        extract(&mut store, &mut parents, &rows, &mut || Step::Continue)
+            .unwrap()
+            .unwrap()
+    }
+
+    fn resolved(extraction: &Extraction, source: &str) -> Vec<(String, String, u32)> {
+        extraction
+            .edges
+            .get(source.as_bytes())
+            .into_iter()
+            .flatten()
+            .filter_map(|e| match &e.target {
+                Target::Path(path) => Some((
+                    String::from_utf8_lossy(path).into_owned(),
+                    e.resolver.clone(),
+                    e.count,
+                )),
+                Target::Unresolved(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn go_rust_and_swift_files_use_each_other() {
+        let files: &[(&str, &str)] = &[
+            // Go: a literal import of a local package reaches each of its files.
+            ("go/go.mod", "module example.com/app\n\ngo 1.22\n"),
+            ("go/main.go", "package main\n\nimport \"example.com/app/util\"\n\nfunc main() { util.Do() }\n"),
+            ("go/util/util.go", "package util\n\nfunc Do() {}\n"),
+            ("go/util/more.go", "package util\n\nfunc More() {}\n"),
+            // Rust: a file module and a use of it.
+            ("rs/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("rs/src/main.rs", "mod util;\nuse crate::util::helper;\n\nfn main() { helper(); }\n"),
+            ("rs/src/util.rs", "pub fn helper() {}\n"),
+            // Swift: an explicit type annotation resolved to the file declaring it.
+            ("sw/Package.swift", "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(name: \"App\", targets: [.executableTarget(name: \"App\")])\n"),
+            ("sw/Sources/App/Model.swift", "struct Model {}\n"),
+            ("sw/Sources/App/main.swift", "let model: Model = Model()\n"),
+        ];
+        let extraction = extracted(files);
+        let go: Vec<String> = resolved(&extraction, "go/main.go")
+            .into_iter()
+            .map(|e| e.0)
+            .collect();
+        assert_eq!(
+            go,
+            ["go/util/more.go", "go/util/util.go"],
+            "{:?}",
+            extraction.notes
+        );
+        assert_eq!(
+            resolved(&extraction, "rs/src/main.rs")
+                .into_iter()
+                .map(|e| e.0)
+                .collect::<Vec<_>>(),
+            ["rs/src/util.rs"]
+        );
+        let swift = resolved(&extraction, "sw/Sources/App/main.swift");
+        assert_eq!(
+            swift.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(),
+            ["sw/Sources/App/Model.swift"]
+        );
+        assert_eq!(swift[0].1, "swift_unique_explicit_type");
+        // Every analyzed file is listed, edges or none; the targets have none of their own.
+        for quiet in [
+            "go/util/util.go",
+            "rs/src/util.rs",
+            "sw/Sources/App/Model.swift",
+        ] {
+            assert_eq!(
+                extraction.edges.get(quiet.as_bytes()).map(Vec::len),
+                Some(0),
+                "{quiet}"
+            );
+        }
+        assert!(extraction.notes.is_empty(), "{:?}", extraction.notes);
+        // Deterministic: the same files in a fresh base give the same edges.
+        let again = extracted(files);
+        assert_eq!(
+            format!("{:?}", again.edges),
+            format!("{:?}", extraction.edges)
+        );
     }
 
     #[test]

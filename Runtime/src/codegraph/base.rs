@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 /// What the base holds and how; a new value reads every base's files once.
 /// v2: owners, languages and lines (LM3a). v3: JavaScript, TypeScript and
 /// Python imports (LM3b).
-pub const EXTRACTOR: &str = "noon.codegraph.base.v3";
+pub const EXTRACTOR: &str = "noon.codegraph.base.v4";
 /// Files per transaction.
 pub const BATCH: usize = 256;
 /// Larger regular files are digested by size, as the map's capture does.
