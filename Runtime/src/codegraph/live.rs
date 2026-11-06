@@ -260,28 +260,11 @@ pub fn resolve(
     scope: Scope<'_>,
 ) -> Result<Resolved> {
     let mut resolved = Resolved::default();
+    let all_sources = sources;
     let (sources, rest) = sources.split_at(sources.len().min(MAX_SOURCES));
-    resolved.unresolved.cut = rest.len();
-    // A language with no changed files has none unresolved; the others say
-    // below, when this delta evaluates them.
-    let of = |supported: fn(&[u8]) -> bool| sources.iter().filter(|(p, _)| supported(p)).count();
-    for (language, supported) in [
-        (
-            Language::Web,
-            crate::js_index::supported as fn(&[u8]) -> bool,
-        ),
-        (Language::Python, crate::python_index::supported),
-        (Language::Go, crate::go_index::supported),
-        (Language::Rust, crate::rust_index::supported),
-        (Language::Swift, crate::swift_index::supported),
-    ] {
-        if of(supported) == 0 {
-            resolved
-                .unresolved
-                .languages
-                .insert(format!("{language:?}"), 0);
-        }
-    }
+    // TR1b: whether each language this delta evaluated resolved its files
+    // (false: deferred, its analyzer failed, or skipped while a base builds).
+    let mut evaluated: BTreeMap<String, bool> = BTreeMap::new();
     if !rest.is_empty() {
         resolved.notes.push(Note {
             code: "overlay_edges_budget".into(),
@@ -343,14 +326,11 @@ pub fn resolve(
                 });
                 resolved.notes.extend(extract::budget_notes(&analysis));
                 analyzed.extend(observed);
-                resolved.unresolved.languages.insert("Web".into(), 0);
+                evaluated.insert("Web".into(), true);
             }
             Err(_) => {
                 resolved.notes.push(extract::panic_note(Language::Web));
-                resolved
-                    .unresolved
-                    .languages
-                    .insert("Web".into(), of(crate::js_index::supported));
+                evaluated.insert("Web".into(), false);
             }
         }
     }
@@ -381,22 +361,16 @@ pub fn resolve(
                     );
                     resolved.notes.extend(extract::budget_notes(&analysis));
                     analyzed.extend(observed);
-                    resolved.unresolved.languages.insert("Python".into(), 0);
+                    evaluated.insert("Python".into(), true);
                 }
                 None => {
                     resolved.notes.push(deferred(Language::Python));
-                    resolved
-                        .unresolved
-                        .languages
-                        .insert("Python".into(), of(crate::python_index::supported));
+                    evaluated.insert("Python".into(), false);
                 }
             },
             Err(_) => {
                 resolved.notes.push(extract::panic_note(Language::Python));
-                resolved
-                    .unresolved
-                    .languages
-                    .insert("Python".into(), of(crate::python_index::supported));
+                evaluated.insert("Python".into(), false);
             }
         }
     }
@@ -405,6 +379,11 @@ pub fn resolve(
     // observed in its context form.
     macro_rules! language {
         ($analyzer:ty, $language:expr, $supported:path, $wakes:expr, $parses:expr, $context:expr) => {
+            // TR1b: skipped while a base builds, what this delta changed
+            // of the language isn't resolved.
+            if scope.building && wants($supported, &$wakes) {
+                evaluated.insert(format!("{:?}", $language), false);
+            }
             if !scope.building && wants($supported, &$wakes) {
                 let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     extract::test_panic($language);
@@ -432,25 +411,16 @@ pub fn resolve(
                             );
                             resolved.notes.extend(extract::budget_notes(&analysis));
                             analyzed.extend(observed);
-                            resolved
-                                .unresolved
-                                .languages
-                                .insert(format!("{:?}", $language), 0);
+                            evaluated.insert(format!("{:?}", $language), true);
                         }
                         None => {
                             resolved.notes.push(deferred($language));
-                            resolved
-                                .unresolved
-                                .languages
-                                .insert(format!("{:?}", $language), of($supported));
+                            evaluated.insert(format!("{:?}", $language), false);
                         }
                     },
                     Err(_) => {
                         resolved.notes.push(extract::panic_note($language));
-                        resolved
-                            .unresolved
-                            .languages
-                            .insert(format!("{:?}", $language), of($supported));
+                        evaluated.insert(format!("{:?}", $language), false);
                     }
                 }
             }
@@ -495,6 +465,32 @@ pub fn resolve(
         .notes
         .sort_by(|a, b| (&a.code, &a.message).cmp(&(&b.code, &b.message)));
     resolved.notes.dedup();
+    // TR1b: each language's changed files left without edges. One that
+    // resolved: those past the cut; one that didn't (deferred, failed,
+    // skipped while building): all of them; one this delta didn't evaluate:
+    // at least those past the cut and what it had (files that left the cut
+    // for it aren't resolved until it is evaluated).
+    for (language, supported) in [
+        (
+            Language::Web,
+            crate::js_index::supported as fn(&[u8]) -> bool,
+        ),
+        (Language::Python, crate::python_index::supported),
+        (Language::Go, crate::go_index::supported),
+        (Language::Rust, crate::rust_index::supported),
+        (Language::Swift, crate::swift_index::supported),
+    ] {
+        let name = format!("{language:?}");
+        let count = |list: &[(Vec<u8>, String)]| list.iter().filter(|(p, _)| supported(p)).count();
+        let (total, past) = (count(all_sources), count(rest));
+        let unresolved = match evaluated.get(&name) {
+            _ if total == 0 => super::store::Count::Exactly(0),
+            Some(true) => super::store::Count::Exactly(past),
+            Some(false) => super::store::Count::Exactly(total),
+            None => super::store::Count::AtLeast(past),
+        };
+        resolved.unresolved.languages.insert(name, unresolved);
+    }
     Ok(resolved)
 }
 

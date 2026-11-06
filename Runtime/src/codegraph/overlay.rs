@@ -1864,6 +1864,63 @@ mod tests {
     }
 
     #[test]
+    fn files_that_leave_the_cut_for_a_language_not_woken_stay_counted_until_it_is() {
+        // TR1b review: 1,020 Python files and 10 TypeScript ones; the cut falls
+        // on TypeScript (by path). Ten Python files reverted in a scoped delta
+        // let the TypeScript ones fit, but TypeScript isn't woken: they stay
+        // counted until it is.
+        let mut files: Vec<(String, String)> = (0..1020)
+            .map(|n| (format!("a/m{n:04}.py"), "import os\n".to_owned()))
+            .collect();
+        files.extend((0..10).map(|n| {
+            (
+                format!("web/src/f{n}.ts"),
+                "export const a = 1;\n".to_owned(),
+            )
+        }));
+        files.push(("web/src/x.ts".into(), "export const x = 1;\n".into()));
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, c)| (p.as_str(), c.as_str()))
+            .collect();
+        let (_temp, repo, mut store) = extracted(&refs);
+        for (path, _) in &files[..1020] {
+            fs::write(repo.join(path), "import sys\n").unwrap();
+        }
+        for n in 0..10 {
+            fs::write(
+                repo.join(format!("web/src/f{n}.ts")),
+                "import { x } from './x';\n",
+            )
+            .unwrap();
+        }
+        let unresolved = |store: &Store| store.session("s").unwrap().unwrap().edges_unresolved;
+        apply(&mut store, &delta(&repo, &[], true), 1).unwrap();
+        assert_eq!(unresolved(&store), 6);
+        // Resolved (its import kept, unresolved here: no package config) or not at all.
+        assert!(!edges(&mut store, "web/src/f0.ts").is_empty());
+        assert!(edges(&mut store, "web/src/f9.ts").is_empty());
+        let reverted: Vec<&str> = files[..10].iter().map(|(p, _)| p.as_str()).collect();
+        for (path, content) in &files[..10] {
+            fs::write(repo.join(path), content).unwrap();
+        }
+        apply(&mut store, &delta(&repo, &reverted, false), 2).unwrap();
+        assert!(
+            edges(&mut store, "web/src/f9.ts").is_empty(),
+            "TypeScript wasn't woken"
+        );
+        assert_eq!(unresolved(&store), 6, "so they stay counted");
+        fs::write(
+            repo.join("web/src/f9.ts"),
+            "import { x } from './x';\n// again\n",
+        )
+        .unwrap();
+        apply(&mut store, &delta(&repo, &["web/src/f9.ts"], false), 3).unwrap();
+        assert!(!edges(&mut store, "web/src/f9.ts").is_empty());
+        assert_eq!(unresolved(&store), 0);
+    }
+
+    #[test]
     fn context_files_the_base_cache_lacks_are_parsed_once_and_at_most_512_a_delta() {
         // LM5c review: a base whose parse cache doesn't hold the Go files (an
         // older runtime's, or files that can't be cached).
@@ -1940,10 +1997,14 @@ mod tests {
         apply(&mut store, &delta(&repo, &["p000/f00000.go"], false), 1).unwrap();
         assert!(edges(&mut store, "p000/f00000.go").is_empty());
         assert_eq!(store.stale_rows("s").unwrap(), 1);
+        // TR1b review: its imports aren't followed meanwhile, and say so.
+        let unresolved = |store: &Store| store.session("s").unwrap().unwrap().edges_unresolved;
+        assert_eq!(unresolved(&store), 1);
         store.finish_base(Status::Complete, &[]).unwrap();
         apply(&mut store, &delta(&repo, &[], true), 2).unwrap();
         assert_eq!(edges(&mut store, "p000/f00000.go").len(), 50);
         assert_eq!(store.stale_rows("s").unwrap(), 0);
+        assert_eq!(unresolved(&store), 0);
         // A delta that touched only a README runs no analyzer (a Go panic would say).
         fs::write(repo.join("README.md"), "changed\n").unwrap();
         extract::PANICKING.with(|p| p.set(Some(extract::Language::Go)));

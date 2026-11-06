@@ -325,14 +325,20 @@ pub struct Session {
     pub edges_unresolved: usize,
 }
 
-/// TR1b: the changed files one resolution left without edges: past the
-/// delta's sources (`cut`), and of each language it evaluated (0 when it
-/// resolved them). `all`: every language was evaluated (none are kept).
+/// TR1b: the changed files one resolution left without edges, by language:
+/// exactly so many, or at least so many (a language the delta didn't
+/// evaluate keeps what it had, if more). `all`: the task has no changed code
+/// files (none are kept).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Unresolved {
-    pub cut: usize,
-    pub languages: BTreeMap<String, usize>,
+    pub languages: BTreeMap<String, Count>,
     pub all: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count {
+    Exactly(usize),
+    AtLeast(usize),
 }
 
 fn unresolved_total(value: &str) -> usize {
@@ -1849,8 +1855,16 @@ impl OverlayBatch<'_> {
         } else {
             serde_json::from_str(&stored).unwrap_or_default()
         };
-        map.insert("cut".into(), unresolved.cut);
-        map.extend(unresolved.languages.iter().map(|(k, v)| (k.clone(), *v)));
+        // A key an earlier version kept (`cut`) is replaced by the languages'.
+        map.remove("cut");
+        for (language, count) in &unresolved.languages {
+            let kept = map.get(language).copied().unwrap_or(0);
+            let n = match *count {
+                Count::Exactly(n) => n,
+                Count::AtLeast(n) => n.max(kept),
+            };
+            map.insert(language.clone(), n);
+        }
         map.retain(|_, n| *n > 0);
         let value = serde_json::to_string(&map)?;
         if value != stored {

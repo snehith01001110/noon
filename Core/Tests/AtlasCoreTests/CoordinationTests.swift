@@ -115,7 +115,7 @@ struct CoordinationTests {
         #expect(value?.task("a")?.edgesUnresolved == 476 && value?.task("c")?.edgesUnresolved == 0)
         let a = CoordinationNote(session: "a", partners: [:], coordination: value)
         #expect(a.unchecked && !a.warns && a.lines(names: names)
-                == ["The imports of 476 changed files weren't followed (too many changed files)"])
+                == ["The imports of 476 changed files weren't followed"])
         let b = CoordinationNote(session: "b", partners: [:], coordination: value)
         #expect(b.lines(names: names) == ["Not every import was followed (too many changed files)"])
         #expect(CoordinationNote(session: "c", partners: [:], coordination: value).isEmpty, "no changes of its own")

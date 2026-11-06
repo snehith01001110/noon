@@ -429,11 +429,11 @@ public struct CoordinationNote: Sendable, Equatable {
         if unlistedPairs > 0 {
             lines.append("What it has in common with \(unlistedPairs) other \(unlistedPairs == 1 ? "task" : "tasks") isn't listed (too many to list)")
         }
+        // Past a delta's files, deferred or an analyzer that failed: one sentence for all.
         if unfollowedFiles > 0 {
-            lines.append("The imports of \(unfollowedFiles == 1 ? "1 changed file" : "\(unfollowedFiles) changed files") weren't followed (too many changed files)")
-        } else if importsNotAllFollowed {
-            lines.append("Not every import was followed (too many changed files)")
+            lines.append("The imports of \(unfollowedFiles == 1 ? "1 changed file" : "\(unfollowedFiles) changed files") weren't followed")
         }
+        if importsNotAllFollowed { lines.append("Not every import was followed (too many changed files)") }
         return lines
     }
 }
