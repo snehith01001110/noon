@@ -428,7 +428,7 @@ same content dumps the same whatever the order of writes.
 - The app's map has a Whole map button (LM7b). Drilling is a camera move
   onto a frame within the one scene: `ArchitectureMapNavigation.frames`
   holds group then frame, and Back pops a frame before a scene.
-  - On the whole map, Open, Return and the outline drill to an entity's
+  - On the whole map, Open and Return drill to an entity's
     frame, never into a scene. A selection only highlights.
   - Fit always shows everything.
   - The camera moves only on a frame step the user took (the controller's
