@@ -412,6 +412,15 @@ same content dumps the same whatever the order of writes.
   of 24 pt, with titles distinct by path (`ArchitectureWholeScene.swift`).
 - `WholeSceneLayout` packs it: frames in rows inside each group, groups the
   same, toward 1.6 : 1.
+  - MS7: once the edge summary is in, it packs in a connected order: the
+    most connected first, then repeatedly the one most connected to those
+    placed (weights: the summary's pairs folded into frames; a group's are
+    its frames' toward other groups'), so connected systems sit side by
+    side. The controller keeps each project's last order and passes it back:
+    it is kept while its adjacency (neighbours fully, those one apart half)
+    is at least 90 % of the new order's, so a new map doesn't move things
+    for a small change. Without a summary the packing is tallest first, as
+    before. 1,990 nodes take about 30 ms (release).
 - The app's map has a Whole map button (LM7b). Drilling is a camera move
   onto a frame within the one scene: `ArchitectureMapNavigation.frames`
   holds group then frame, and Back pops a frame before a scene.

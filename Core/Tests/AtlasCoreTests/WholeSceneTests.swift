@@ -327,3 +327,76 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
         }
     }
 }
+
+// MS7: the whole map's connected layout.
+private func groupsInput(_ count: Int) -> SceneLayoutInput {
+    var nodes: [SceneNode] = []
+    for g in 0..<count {
+        let frame = "f\(g)"
+        nodes.append(SceneNode(id: frame, kind: .card, sizeBin: .f3))
+        nodes.append(SceneNode(id: "g\(g)", kind: .group, children: [frame]))
+    }
+    return SceneLayoutInput(options: SceneLayoutOptions(profile: .focus, direction: .right), nodes: nodes, edges: []).canonicalized()
+}
+private func center(_ geometry: SceneGeometry, _ id: String) -> (Double, Double) {
+    let r = geometry.nodes.first { $0.id == id }!.frame
+    return (r.x + r.width / 2, r.y + r.height / 2)
+}
+private func distance(_ geometry: SceneGeometry, _ a: String, _ b: String) -> Double {
+    let (x, y) = center(geometry, a), (u, v) = center(geometry, b)
+    return ((x - u) * (x - u) + (y - v) * (y - v)).squareRoot()
+}
+private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: Int]] {
+    var w: [String: [String: Int]] = [:]
+    for (a, b, n) in pairs { w[a, default: [:]][b] = n; w[b, default: [:]][a] = n }
+    return w
+}
+
+@Test func connectedGroupsArePlacedSideBySide() throws {
+    let input = groupsInput(12)
+    // f3 and f9 are joined heavily; with no weights they aren't neighbours.
+    let plain = try WholeSceneLayout.layout(input)
+    let weights = symmetric([("f3", "f9", 50), ("f9", "f0", 1)])
+    let (geometry, order) = try WholeSceneLayout.layout(input, weights: weights, anchor: nil)
+    let pitch = distance(plain, "f0", "f1")
+    #expect(distance(geometry, "g3", "g9") <= pitch * 1.01, "neighbours")
+    #expect(distance(plain, "g3", "g9") > pitch * 1.01, "they weren't before")
+    #expect(try WholeSceneLayout.layout(input, weights: weights, anchor: nil).geometry == geometry, "deterministic")
+    #expect(order.roots.count == 12)
+}
+
+@Test func noWeightsLaysOutExactlyAsBefore() throws {
+    let input = groupsInput(9)
+    #expect(try WholeSceneLayout.layout(input, weights: [:], anchor: nil).geometry == WholeSceneLayout.layout(input))
+}
+
+@Test func anAnchoredOrderIsKeptWhileItIsAboutAsGood() throws {
+    let input = groupsInput(10)
+    let first = try WholeSceneLayout.layout(input, weights: symmetric([("f1", "f2", 10), ("f5", "f6", 10)]), anchor: nil)
+    // A small change in the weights keeps the order (no jump)...
+    let nudged = try WholeSceneLayout.layout(input, weights: symmetric([("f1", "f2", 10), ("f5", "f6", 10), ("f7", "f8", 1)]),
+                                             anchor: first.order)
+    #expect(nudged.order == first.order)
+    #expect(nudged.geometry == first.geometry)
+    // ...a large one moves it.
+    let moved = try WholeSceneLayout.layout(input, weights: symmetric([("f0", "f9", 100), ("f3", "f7", 100)]), anchor: first.order)
+    #expect(moved.order != first.order)
+    #expect(distance(moved.geometry, "g0", "g9") < distance(first.geometry, "g0", "g9") || distance(first.geometry, "g0", "g9") <= distance(moved.geometry, "f0", "f1") * 1.01)
+}
+
+@Test func aConnectedLayoutOfTheLargestWholeMapTakesMilliseconds() throws {
+    // MS7: 995 groups of one frame each (1,990 nodes, the whole map's most),
+    // each joined to five others.
+    let input = groupsInput(995)
+    var pairs: [(String, String, Int)] = []
+    for g in 0..<995 { for k in 1...5 { pairs.append(("f\(g)", "f\((g * 7 + k * 131) % 995)", k)) } }
+    let weights = symmetric(pairs.filter { $0.0 != $0.1 })
+    let start = Date()
+    let (_, order) = try WholeSceneLayout.layout(input, weights: weights, anchor: nil)
+    let first = Date().timeIntervalSince(start)
+    let again = Date()
+    _ = try WholeSceneLayout.layout(input, weights: weights, anchor: order)
+    let second = Date().timeIntervalSince(again)
+    print("MS7 layout of 1,990 nodes: \(Int(first * 1000)) ms, anchored \(Int(second * 1000)) ms")
+    #expect(first < 2 && second < 2)
+}

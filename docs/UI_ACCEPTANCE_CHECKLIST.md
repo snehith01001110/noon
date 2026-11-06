@@ -758,6 +758,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Zoomed in on a few frames, thin lines join files that import each
     other, a moment after the camera stops (LM8d). Likely imports are
     dashed.
+  - MS7: a moment after the whole map opens, connected systems move next to
+    each other once (excalidraw: `packages/excalidraw` beside the packages it
+    imports most); editing a file and letting the map refresh moves nothing.
   - MS6: at fit, lines join the frames whose files import each other
     (excalidraw: dozens; this repository: Atlas, Core, the runtime), thicker
     for more, lighter when mostly likely, brighter for a selected frame; the

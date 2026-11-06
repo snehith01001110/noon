@@ -26,6 +26,9 @@ values (for `.env` files it reads the names only).
     for another, or a proxy route;
   - lighter, thinner arrows are dependencies: which code imports or
     references which.
+- **Placement on the whole map:** systems that import each other most sit
+  next to each other, and keep their places when the map is made again
+  unless the connections changed a lot.
 - **Connections on the whole map:** lines join the systems whose files import
   each other, thicker for more imports; the heaviest 100 are drawn, and the
   line beside the Whole map button counts them all, how many are likely, and

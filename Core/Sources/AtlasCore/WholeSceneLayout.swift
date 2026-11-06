@@ -20,18 +20,94 @@ public struct WholeSceneLayout: SceneLayoutEngine {
 
     public func layout(_ input: SceneLayoutInput) async throws -> SceneGeometry { try Self.layout(input) }
 
+    /// MS7: the order groups (and each group's frames) were packed in, by node
+    /// id: what the next layout keeps while it is about as good (`anchor`).
+    public struct Order: Equatable, Sendable {
+        public var roots: [String]
+        public var children: [String: [String]]
+        public init(roots: [String] = [], children: [String: [String]] = [:]) { self.roots = roots; self.children = children }
+    }
+
+    /// MS7: an anchored order is kept while its adjacency is at least this share
+    /// of the new order's.
+    static let keep = 0.9
+
+    /// Tallest first; ties by width, then by position, so the result is a function of the input.
+    static func tallest(_ sizes: [GraphSize]) -> [Int] {
+        sizes.indices.sorted { a, b in
+            let (x, y) = (sizes[a], sizes[b])
+            return x.height != y.height ? x.height > y.height : x.width != y.width ? x.width > y.width : a < b
+        }
+    }
+
+    /// MS7: weights between rectangles by position, sparse: `neighbours[a]` is
+    /// `b → weight` (both directions).
+    typealias Neighbours = [[Int: Int]]
+
+    /// MS7: the order that keeps connected rectangles next to each other: the
+    /// most connected first, then repeatedly the one most connected to those
+    /// placed (ties: most connected overall, then tallest); unconnected ones
+    /// tallest first. No weights: `tallest`. Linear in the connections, plus
+    /// a scan of those left each step.
+    static func connected(_ sizes: [GraphSize], neighbours: Neighbours) -> [Int] {
+        let n = sizes.count
+        let degree = neighbours.map { $0.values.reduce(0, +) }
+        guard degree.contains(where: { $0 > 0 }) else { return tallest(sizes) }
+        let rank = Dictionary(uniqueKeysWithValues: tallest(sizes).enumerated().map { ($1, $0) })
+        var placed: [Int] = [], left = Set(0..<n), toPlaced = [Int](repeating: 0, count: n)
+        while !left.isEmpty {
+            let next = left.max { a, b in (toPlaced[a], degree[a], -rank[a]!) < (toPlaced[b], degree[b], -rank[b]!) }!
+            placed.append(next)
+            left.remove(next)
+            for (other, w) in neighbours[next] where left.contains(other) { toPlaced[other] += w }
+        }
+        return placed
+    }
+
+    /// MS7: how well an order keeps connected ones together: neighbours in it
+    /// count fully, those one apart half.
+    static func adjacency(_ order: [Int], neighbours: Neighbours) -> Double {
+        var score = 0.0
+        for i in order.indices {
+            if i + 1 < order.count { score += Double(neighbours[order[i]][order[i + 1]] ?? 0) }
+            if i + 2 < order.count { score += Double(neighbours[order[i]][order[i + 2]] ?? 0) / 2 }
+        }
+        return score
+    }
+
+    /// MS7: the connected order, unless `anchor` (node ids, as last packed) names
+    /// the same nodes and keeps at least `keep` of its adjacency.
+    static func ordered(_ sizes: [GraphSize], ids: [String], anchor: [String]?, neighbours: Neighbours) -> [Int] {
+        let fresh = connected(sizes, neighbours: neighbours)
+        guard let anchor, anchor.count == ids.count, Set(anchor) == Set(ids) else { return fresh }
+        let index = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+        let kept = anchor.map { index[$0]! }
+        return adjacency(kept, neighbours: neighbours) >= keep * adjacency(fresh, neighbours: neighbours) ? kept : fresh
+    }
+
+    /// MS7: the sparse weights among `ids` (their positions), from `weights`
+    /// by node id; `owner` maps a node id to the position it counts for.
+    static func neighbours(count: Int, weights: [String: [String: Int]], owner: [String: Int]) -> Neighbours {
+        var out = Neighbours(repeating: [:], count: count)
+        for (a, row) in weights {
+            guard let x = owner[a] else { continue }
+            for (b, w) in row {
+                guard let y = owner[b], x != y else { continue }
+                out[x][y, default: 0] += w
+            }
+        }
+        return out
+    }
+
     /// Rectangles of `sizes` packed in rows toward `aspect`, `gap` apart, from
-    /// the origin: each one's origin, in the order given, and the extent.
-    static func pack(_ sizes: [GraphSize], gap: Double) -> (origins: [GraphPoint], width: Double, height: Double) {
+    /// the origin, in `order` (tallest first when nil): each one's origin, in
+    /// the order given, and the extent.
+    static func pack(_ sizes: [GraphSize], gap: Double, order given: [Int]? = nil) -> (origins: [GraphPoint], width: Double, height: Double) {
         guard !sizes.isEmpty else { return ([], 0, 0) }
         let area = sizes.reduce(0) { $0 + ($1.width + gap) * ($1.height + gap) }
         let widest = sizes.map(\.width).max() ?? 0
         let target = max(widest, (area * aspect).squareRoot())
-        // Tallest first; ties by width, then by position, so the result is a function of the input.
-        let order = sizes.indices.sorted { a, b in
-            let (x, y) = (sizes[a], sizes[b])
-            return x.height != y.height ? x.height > y.height : x.width != y.width ? x.width > y.width : a < b
-        }
+        let order = given ?? tallest(sizes)
         var origins = Array(repeating: GraphPoint(x: 0, y: 0), count: sizes.count)
         var (x, y, row, width) = (0.0, 0.0, 0.0, 0.0)
         for i in order {
@@ -49,6 +125,16 @@ public struct WholeSceneLayout: SceneLayoutEngine {
     }
 
     public static func layout(_ input: SceneLayoutInput) throws -> SceneGeometry {
+        try layout(input, weights: [:], anchor: nil).geometry
+    }
+
+    /// MS7: laid out with `weights` between nodes (frame node ids, both
+    /// directions; a group's are its frames' toward other groups') so connected
+    /// ones sit together, keeping `anchor`'s order while it is about as good.
+    /// Returns the order packed, for the next layout's anchor. No weights: as
+    /// `layout(_:)` always was.
+    public static func layout(_ input: SceneLayoutInput, weights: [String: [String: Int]], anchor: Order?) throws
+        -> (geometry: SceneGeometry, order: Order) {
         let scene = try SceneValidator.validate(input)
         let nodes = scene.input.nodes
         // Whole scenes only: root groups of cards, or root cards; no ports or edges.
@@ -62,6 +148,11 @@ public struct WholeSceneLayout: SceneLayoutEngine {
             }
         }
         let roots = nodes.indices.filter { scene.parent[$0] < 0 }
+        // A root's weight toward another: its frames' (or its own) toward theirs.
+        func members(_ r: Int) -> [String] {
+            nodes[r].kind == .group ? scene.children[r].map { nodes[$0].id } : [nodes[r].id]
+        }
+        var order = Order()
         // Each root's size: a card its bin, a group its packed children plus padding.
         var inner: [Int: (origins: [GraphPoint], width: Double, height: Double)] = [:]
         var sizes: [GraphSize] = []
@@ -70,7 +161,14 @@ public struct WholeSceneLayout: SceneLayoutEngine {
             switch node.kind {
             case .group:
                 let children = scene.children[r]
-                let packed = pack(children.map { SceneBinTable.size(nodes[$0].sizeBin!) }, gap: frameGap)
+                let childSizes = children.map { SceneBinTable.size(nodes[$0].sizeBin!) }
+                let ids = children.map { nodes[$0].id }
+                let childOrder = weights.isEmpty ? nil
+                    : ordered(childSizes, ids: ids, anchor: anchor?.children[node.id],
+                              neighbours: neighbours(count: ids.count, weights: weights,
+                                                     owner: Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })))
+                if let childOrder { order.children[node.id] = childOrder.map { ids[$0] } }
+                let packed = pack(childSizes, gap: frameGap, order: childOrder)
                 inner[r] = packed
                 let minimum = SceneBinTable.minimumGroupSize
                 sizes.append(GraphSize(width: max(minimum.width, packed.width + 2 * SceneBinTable.groupPadding),
@@ -79,7 +177,15 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                 sizes.append(SceneBinTable.size(node.sizeBin!))
             }
         }
-        let placed = pack(sizes, gap: groupGap)
+        let rootIDs = roots.map { nodes[$0].id }
+        // A root counts for its frames' weights (a card for its own).
+        var rootOf: [String: Int] = [:]
+        for (k, r) in roots.enumerated() { for id in members(r) { rootOf[id] = k } }
+        let rootOrder = weights.isEmpty ? nil
+            : ordered(sizes, ids: rootIDs, anchor: anchor?.roots,
+                      neighbours: neighbours(count: roots.count, weights: weights, owner: rootOf))
+        if let rootOrder { order.roots = rootOrder.map { rootIDs[$0] } }
+        let placed = pack(sizes, gap: groupGap, order: rootOrder)
         // Everything sits the scene's boundary margin inside its bounds.
         let margin = SceneLayoutLimits.boundaryMargin
         var frames: [SceneNodeFrame] = []
@@ -102,6 +208,6 @@ public struct WholeSceneLayout: SceneLayoutEngine {
         let geometry = SceneGeometry(viewKey: key, width: max(placed.width, 0) + 2 * margin, height: max(placed.height, 0) + 2 * margin,
                                      nodes: frames, edges: []).quantized()
         try SceneValidator.validate(geometry, for: scene)
-        return geometry
+        return (geometry, order)
     }
 }

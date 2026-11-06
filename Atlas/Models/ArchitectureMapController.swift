@@ -170,6 +170,9 @@ final class ArchitectureMapController: ObservableObject {
     /// MS6: each whole map's bundles (the summary, and its frame pairs for the
     /// laid-out scene), and the hook that sends a request.
     private(set) var edgeSummaries: [String: WholeMapSummaryListing] = [:]
+    /// MS7: each whole map's last packing order, kept by the next layout while
+    /// it is about as good, so nothing jumps.
+    private var wholeOrders: [String: WholeSceneLayout.Order] = [:]
     @Published private(set) var bundles: [String: WholeMapBundleSet] = [:]
     var onEdgeSummaryWant: (() -> Void)?
     private var summaryRetries: [String: Task<Void, Never>] = [:]
@@ -257,7 +260,7 @@ final class ArchitectureMapController: ObservableObject {
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
-            summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil
+            summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil; wholeOrders[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
@@ -361,28 +364,34 @@ final class ArchitectureMapController: ObservableObject {
         // LM8a: the whole map is sized by the code graph's files once a set is in.
         let fileSet = request.level == .whole ? wholeFiles[projectID]?.shown : nil
         let fileCounts = fileSet?.counts
+        // MS7: connected systems placed together, once the summary of this file set is in.
+        let summary = edgeSummaries[projectID]?.summary.flatMap { $0.revision == fileSet?.revision ? $0 : nil }
+        let anchor = wholeOrders[projectID]
         tasks[projectID]?.cancel()
         relayouts[projectID, default: 0] += 1
         let token = (tokens[projectID] ?? 0) &+ 1
         tokens[projectID] = token
         let layouts = self.layouts
         tasks[projectID] = Task { [weak self] in
-            let (result, rows, targets, counts, tiles, locator) = await Task.detached(priority: .userInitiated) {
+            var order: WholeSceneLayout.Order?
+            let (result, rows, targets, counts, tiles, locator, packed) = await Task.detached(priority: .userInitiated) {
                 () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String], ArchitectureConnectionCounts,
-                       WholeMapTiles?, WholeMapPathLocator?) in
+                       WholeMapTiles?, WholeMapPathLocator?, WholeSceneLayout.Order?) in
                 let scene = request.level == .whole ? projection.scene(request, fileCounts: fileCounts) : projection.scene(request)
                 // LM7b: the whole map packs in under a millisecond: no helper, no cache.
                 if request.level == .whole {
                     let counts = projection.connectionCounts(request, scene: scene)
                     let (rows, targets) = Self.wholeOutline(scene, projectID: projectID)
                     do {
-                        let geometry = try WholeSceneLayout.layout(scene.input)
+                        let weights = summary?.frameWeights(frameByOwner: scene.frameByOwner) ?? [:]
+                        let (geometry, order) = try WholeSceneLayout.layout(scene.input, weights: weights, anchor: anchor)
                         // LM8b: the files as tiles in the frames the set sized.
                         let tiles = fileSet.map { WholeMapTiles(scene: scene, geometry: geometry, files: $0) }
                         // LM9a: the tasks' changed paths find their tiles through it.
                         let locator = fileSet.map(WholeMapPathLocator.init)
-                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, targets, counts, tiles, locator)
-                    } catch { return (.failure(error), rows, targets, counts, nil, nil) }
+                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, targets, counts, tiles, locator,
+                                weights.isEmpty ? nil : order)
+                    } catch { return (.failure(error), rows, targets, counts, nil, nil, nil) }
                 }
                 let counts = projection.connectionCounts(request, scene: scene)
                 let (rows, targets) = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
@@ -392,13 +401,15 @@ final class ArchitectureMapController: ObservableObject {
                     if let folder = ArchitectureFileGrid.folder(scene, projection: projection) {
                         laidOut = ArchitectureFileGrid.fitting(laidOut, fileCount: Int(clamping: folder.fileCount ?? 0))
                     }
-                    return (.success(laidOut), rows, targets, counts, nil, nil)
+                    return (.success(laidOut), rows, targets, counts, nil, nil, nil)
                 }
-                catch { return (.failure(error), rows, targets, counts, nil, nil) }
+                catch { return (.failure(error), rows, targets, counts, nil, nil, nil) }
             }.value
+            order = packed
             guard let self, self.tokens[projectID] == token else { return }
             switch result {
             case .success(let scene):
+                if let order { self.wholeOrders[projectID] = order }
                 self.laidOut[projectID] = scene; self.layoutErrors[projectID] = nil
                 if !scene.scene.frames.isEmpty {
                     self.navigation[projectID]?.keepFrames(Set(scene.scene.frames.map(\.nodeID)))
@@ -932,9 +943,12 @@ final class ArchitectureMapController: ObservableObject {
         guard var listing = edgeSummaries[request.projectID], listing.requested == request else { return }
         listing.requested = nil
         listing.failures = 0
+        let fresh = listing.summary != summary
         if summary.revision == tileFiles[request.projectID]?.revision { listing.summary = summary }
         edgeSummaries[request.projectID] = listing
         rebuildBundles(request.projectID)
+        // MS7: the whole map laid out again with its connections.
+        if fresh, navigation[request.projectID]?.level == .whole { relayout(request.projectID) }
         wantEdgeSummary(request.projectID)
     }
 

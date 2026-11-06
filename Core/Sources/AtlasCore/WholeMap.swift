@@ -175,6 +175,21 @@ public struct WholeMapEdgeSummary: Sendable, Equatable {
     }
 }
 
+extension WholeMapEdgeSummary {
+    /// MS7: every pair's connections between the frames holding their owners,
+    /// both directions (`a → b` and `b → a` the same), for the whole map's
+    /// layout. Pairs within one frame, and owners without one, are left out.
+    public func frameWeights(frameByOwner: [String: String]) -> [String: [String: Int]] {
+        var weights: [String: [String: Int]] = [:]
+        for pair in pairs {
+            guard let a = frameByOwner[pair.source], let b = frameByOwner[pair.target], a != b else { continue }
+            weights[a, default: [:]][b, default: 0] += pair.total
+            weights[b, default: [:]][a, default: 0] += pair.total
+        }
+        return weights
+    }
+}
+
 /// MS6: one bundle of the whole map: the connections between two frames, both
 /// directions together.
 public struct WholeMapBundle: Equatable, Sendable {
