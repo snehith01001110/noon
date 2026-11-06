@@ -10,8 +10,9 @@ its line in the worktable's State.
 
 ## Who executes, and the rules
 
-- **Executor and reviewer: Opus 5.5 at medium effort or higher** (the
-  user's "hand off to opus", November 6). This is the user's override of
+- **Executor and reviewer: Opus 5.5 at high effort** (the user's "hand
+  off to opus", November 6, raised to high the same afternoon; AC_SPRINT.md
+  says the same). This is the user's override of
   the roadmap's "[Opus 5.5 or Fable 5.1, high+]" tags for N1–N9, as the map
   sprint's was. Reviews run on a fresh Opus subagent (`Agent` with
   `model: opus`), blockers and majors only; repairs confirmed by the same

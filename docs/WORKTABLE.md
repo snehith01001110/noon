@@ -488,6 +488,33 @@ below pass. No readiness percentage or date.
 
 ## Next
 
+**Start here (a new session on Opus 5.5 at high effort, the user's
+instruction of November 6):** everything below was written by Fable 5.1
+and is recorded, not implemented. Take these in order, each as AGENTS.md
+says (a worktree from `main`, checks, one fresh Opus review, merge, push,
+Play):
+1. **N3's two majors** (the Paused item below): branch
+   `n3-visible-follow-ups`, worktree `~/Developer/atlas-n3`; the findings
+   and the fixes to make are written there. Then its reviewer confirms,
+   merge, push.
+2. **N4's review and merge:** branch `n4-mcp-trust`, worktree
+   `~/Developer/atlas-n4`, commit `339ea80`, done and documented; its fresh
+   review was stopped before it reported. Run the review (the brief is in
+   this file's Paused item; reviewers read `build/Agents/ag0/`, never rerun
+   the paid agents), then merge. `docs/WORKTABLE.md` and `docs/TICKETS.md`
+   conflict with `main`: keep `main`'s AC_SPRINT lines and N4's provider
+   contract text.
+3. **N1's remainder:** edit `build/N1/runtime-rest.sh` to start at
+   `test_workspace_cleanup_preview.py`, run `build/N1/run-rest.sh`
+   (log `build/N1/full-rest.log`), then
+   `python3 scripts/check_claude_hooks_installed.py` and
+   `python3 scripts/check_codex_hooks_installed.py`; record the results in
+   State; fix or record any failure.
+4. **The agents' coordination sprint, [AC_SPRINT.md](AC_SPRINT.md),
+   AC0 → AC6**, in that order; read its "For the executor" section first
+   (pitfalls, pointers, the three decisions already taken).
+5. **N6–N9** in [TICKETS.md](TICKETS.md).
+
 **Paused (November 6, 2026, late morning, at the user's /pause).** Opus 5.5
 wrote everything below this morning; `main` is `a603cc5` (N2 and the N1
 test fix landed, pushed, Play at `a603cc5`). No uncommitted files in any
@@ -574,7 +601,9 @@ on November 6; its summary is in HISTORY.md.
     `model: opus`). A weaker session warns before taking them and does the
     untagged work meanwhile. **The user's standing override (November 5–6):
     Opus 5.5 at medium effort or higher executes and reviews the map
-    sprint's MS0–MS11 and TICKETS.md's N1–N9.**
+    sprint's MS0–MS11 and TICKETS.md's N1–N9; from the afternoon of
+    November 6, Opus 5.5 at high effort for the remaining tickets and the
+    agents' coordination sprint (AC_SPRINT.md).**
   - **The user's hands-on run** (one real Claude task and one real Codex
     task in Play, the checklist's new rows) is the highest-value unblocked
     step: nothing from November 5 has been seen by a human.
