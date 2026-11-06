@@ -560,6 +560,14 @@ environment.
       its own module has nothing of that name.
     An analysis's evidence says `confidence: likely`, and a file pair is
     exact once any of its sites is. Ambiguous names stay unresolved.
+  - MS4: JavaScript and TypeScript run the systems map's resolver first
+    (exact), then, for what failed, a permissive one with its own work
+    budget (`js_index::Analyzer::for_codegraph`): a workspace member found
+    by its package name (`workspace_package_likely`), and a configuration
+    that extends a workspace package's (`workspace_configuration_likely`).
+    Both of the code graph's resolvers remember each workspace's members
+    (one search a root, not one an import); the systems map's resolver
+    still searches each time, so its budget and publications don't change.
   - MS3: Python runs in the code graph's own mode
     (`python_index::Analyzer::for_codegraph`): the systems map's edges stay
     exact (a tested invariant); imports inside functions, conditions and

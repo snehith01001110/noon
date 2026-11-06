@@ -150,6 +150,8 @@ pub struct Analyzer {
     project_references: bool,
     /// `import("./literal.js")` is an import (architecture only, SM24).
     literal_dynamic_imports: bool,
+    /// MS4: the code graph's mode (`for_codegraph`).
+    permissive: bool,
     remaining: usize,
     candidates: usize,
     records_remaining: usize,
@@ -171,6 +173,7 @@ impl Analyzer {
             file_time: Duration::from_millis(100),
             project_references: false,
             literal_dynamic_imports: false,
+            permissive: false,
             remaining: SOURCE_SCAN_BYTES,
             candidates: 0,
             records_remaining: RECORDS,
@@ -191,6 +194,14 @@ impl Analyzer {
             project_references: true,
             literal_dynamic_imports: true,
             ..Self::new(deadline)
+        }
+    }
+    /// MS4: the code graph's mode: the architecture rules (their edges stay
+    /// exact), plus workspace packages found by name (`likely`).
+    pub fn for_codegraph(deadline: Instant, file_time: Duration) -> Self {
+        Self {
+            permissive: true,
+            ..Self::for_architecture(deadline, file_time)
         }
     }
     fn diagnostic(&mut self, code: &str) {
@@ -385,6 +396,15 @@ impl Analyzer {
         if self.project_references {
             resolver = resolver.with_project_references();
         }
+        // MS4 (as MS3's review): the strict rules first, with their own budget
+        // and time, so an exact edge never waits on permissive work; then, in
+        // the code graph's mode, a permissive resolver (its own work budget)
+        // for what failed. What it proves by the strict rules alone stays
+        // exact; a workspace fallback is likely.
+        if self.permissive {
+            resolver = resolver.remembering_workspaces();
+        }
+        let mut attempts = Vec::new();
         for (source, parsed) in &parsed_files {
             for import in &parsed.imports {
                 if count >= RECORDS {
@@ -392,7 +412,28 @@ impl Analyzer {
                     continue;
                 }
                 count += 1; // Bound attempted references, including unresolved ones.
-                let resolved = match resolver.resolve(source, &import.specifier, &import.kind) {
+                let result = resolver.resolve(source, &import.specifier, &import.kind);
+                attempts.push((source, import, result));
+            }
+        }
+        if self.permissive {
+            let mut loose = crate::web_resolve::Resolver::new(files, &parsed_files, self.deadline)
+                .permissive()
+                .remembering_workspaces();
+            if self.project_references {
+                loose = loose.with_project_references();
+            }
+            for (source, import, result) in attempts.iter_mut() {
+                if result.is_err() {
+                    if let Ok(found) = loose.resolve(source, &import.specifier, &import.kind) {
+                        *result = Ok(found);
+                    }
+                }
+            }
+        }
+        for (source, import, result) in attempts {
+            {
+                let resolved = match result {
                     Ok(target) => target,
                     Err(code) => {
                         self.diagnostic_at(source, code);
@@ -459,7 +500,10 @@ impl Analyzer {
                             .collect()
                     }),
                     specifier_suffix: resolved.suffix,
-                    confidence: None,
+                    confidence: resolved
+                        .resolver
+                        .ends_with("_likely")
+                        .then(|| "likely".to_owned()),
                 };
                 let size = serde_json::to_vec(&item)
                     .expect("Evidence serialization is infallible")
@@ -1126,6 +1170,103 @@ fn decode_string(token: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    /// MS4: `(source, target, confidence)` of every resolved import.
+    fn workspace_edges(
+        permissive: bool,
+        sources: &[(&str, &str)],
+    ) -> BTreeSet<(String, String, String)> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut analyzer = if permissive {
+            Analyzer::for_codegraph(deadline, Duration::from_secs(2))
+        } else {
+            Analyzer::for_architecture(deadline, Duration::from_secs(2))
+        };
+        let mut files = BTreeMap::new();
+        for (path, text) in sources {
+            analyzer
+                .observe(
+                    path.as_bytes(),
+                    "regular",
+                    path.as_bytes(),
+                    Some(text.as_bytes()),
+                )
+                .unwrap();
+            files.insert(path.as_bytes().to_vec(), "regular");
+        }
+        let analysis = analyzer.finish("p", &files);
+        let path = |id: &str| {
+            sources
+                .iter()
+                .find(|(p, _)| identity("file", "p", p.as_bytes()) == id)
+                .unwrap()
+                .0
+                .to_owned()
+        };
+        let found: BTreeSet<_> = analysis
+            .evidence
+            .values()
+            .flatten()
+            .map(|e| {
+                (
+                    path(&e.source_file_id),
+                    path(&e.target_file_id),
+                    e.confidence.clone().unwrap_or_else(|| "exact".into()),
+                )
+            })
+            .collect();
+        if permissive {
+            let exact: BTreeSet<_> = found.iter().filter(|e| e.2 == "exact").cloned().collect();
+            assert_eq!(
+                exact,
+                workspace_edges(false, sources),
+                "exact edges are the architecture rules'"
+            );
+        }
+        found
+    }
+
+    #[test]
+    fn workspace_packages_resolve_by_name_as_likely() {
+        let sources = [
+            ("package.json", r#"{"private": true, "workspaces": ["apps/*", "packages/*"]}"#),
+            ("apps/web/package.json", r#"{"name": "web", "dependencies": {"@acme/lib": "*", "@acme/ui": "*"}}"#),
+            ("apps/web/tsconfig.json", r#"{"compilerOptions": {"moduleResolution": "bundler"}}"#),
+            ("apps/web/a.ts", "import { x } from '@acme/lib/util';\nimport y from '@acme/lib';\nimport { b } from '@acme/ui';\nimport r from 'react';\n"),
+            ("packages/lib/package.json", r#"{"name": "@acme/lib"}"#),
+            ("packages/lib/util.ts", "export const x = 1;\n"),
+            ("packages/lib/index.ts", "export default 1;\n"),
+            ("packages/ui/package.json", r#"{"name": "@acme/ui", "exports": {".": {"types": "./src/index.ts", "default": "./dist/index.js"}}}"#),
+            ("packages/ui/src/index.ts", "export const b = 1;\n"),
+        ];
+        let found = workspace_edges(true, &sources);
+        for target in [
+            "packages/lib/util.ts",
+            "packages/lib/index.ts",
+            "packages/ui/src/index.ts",
+        ] {
+            assert!(
+                found.contains(&("apps/web/a.ts".into(), target.into(), "likely".into())),
+                "{target}: {found:?}"
+            );
+        }
+        assert_eq!(found.len(), 3, "react is no workspace member: {found:?}");
+    }
+
+    #[test]
+    fn two_members_with_one_name_are_never_chosen() {
+        let sources = [
+            ("package.json", r#"{"workspaces": ["packages/*"]}"#),
+            ("packages/a/package.json", r#"{"name": "dup"}"#),
+            ("packages/a/index.ts", "export const a = 1;\n"),
+            ("packages/b/package.json", r#"{"name": "dup"}"#),
+            ("packages/b/index.ts", "export const b = 1;\n"),
+            ("packages/c/package.json", r#"{"name": "c"}"#),
+            ("packages/c/use.ts", "import { a } from 'dup';\n"),
+        ];
+        assert!(workspace_edges(true, &sources).is_empty());
+    }
     fn parsed(source: &str) -> Parsed {
         parse(source.as_bytes(), Instant::now() + Duration::from_secs(1)).unwrap()
     }

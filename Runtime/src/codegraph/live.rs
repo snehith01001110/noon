@@ -589,20 +589,18 @@ fn web(
         let mut parse = web_parse(batch, parents, &key, row, wanted.contains(path.as_slice()))?;
         if parse.parsed.is_none() {
             if let Some(content) = &parse.content {
-                parse.parsed = crate::js_index::Analyzer::for_architecture(
-                    Instant::now() + DEADLINE,
-                    FILE_TIME,
-                )
-                .observe_cached(
-                    &path,
-                    "regular",
-                    parse.fingerprint.as_bytes(),
-                    Some(content),
-                    None,
-                    Some(content.len()),
-                )
-                .ok()
-                .flatten();
+                parse.parsed =
+                    crate::js_index::Analyzer::for_codegraph(Instant::now() + DEADLINE, FILE_TIME)
+                        .observe_cached(
+                            &path,
+                            "regular",
+                            parse.fingerprint.as_bytes(),
+                            Some(content),
+                            None,
+                            Some(content.len()),
+                        )
+                        .ok()
+                        .flatten();
             }
         }
         let targets = parse
@@ -624,7 +622,7 @@ fn web(
     }
 
     let mut analyzer =
-        crate::js_index::Analyzer::for_architecture(Instant::now() + DEADLINE, FILE_TIME);
+        crate::js_index::Analyzer::for_codegraph(Instant::now() + DEADLINE, FILE_TIME);
     let mut observed = Vec::new();
     for row in view.iter().filter(|row| crate::js_index::supported(&row.0)) {
         let (path, status, digest, size) = row;

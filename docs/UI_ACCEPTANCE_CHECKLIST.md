@@ -762,6 +762,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Swift files have lines (a view using a model of AtlasCore, a view
     calling another's type), nearly all dashed; Find a type's file and its
     users join it.
+  - MS4: on `build/SM17/repos/calcom`, the apps' frames join the packages
+    they use (`@calcom/lib`, `@calcom/ui`), dashed.
   - MS3: zoomed into the `scripts` frame, the test scripts join the
     helpers they import (`test_runtime.py`, `measure_load.py`), dashed.
   - MS2: zoomed into the `atlas-runtime` frame, Rust files have lines: solid

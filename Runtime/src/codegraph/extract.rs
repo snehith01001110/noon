@@ -537,7 +537,7 @@ fn parse(language: Language, path: &[u8], content: &[u8], digest: &str) -> Resul
     let read_digest = digest_of(content);
     let deadline = Instant::now() + DEADLINE;
     let durable = match language {
-        Language::Web => crate::js_index::Analyzer::for_architecture(deadline, FILE_TIME)
+        Language::Web => crate::js_index::Analyzer::for_codegraph(deadline, FILE_TIME)
             .observe_cached(
                 path,
                 "regular",
@@ -654,7 +654,7 @@ pub fn extract(
     let mut notes = Vec::new();
     let web_step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         test_panic(Language::Web);
-        let mut web = crate::js_index::Analyzer::for_architecture(deadline, FILE_TIME);
+        let mut web = crate::js_index::Analyzer::for_codegraph(deadline, FILE_TIME);
         for (path, status, digest, size) in rows.iter().filter(|r| crate::js_index::supported(&r.0))
         {
             analyzed.push(path.clone());

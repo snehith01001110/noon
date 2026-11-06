@@ -6,6 +6,13 @@ use crate::{
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc, time::Instant};
 type Failure = &'static str;
+/// MS4: a workspace's members: package name to its manifests.
+type Members = BTreeMap<String, Vec<Vec<u8>>>;
+/// MS4: the code graph's resolution work, at most (a monorepo's 25,000
+/// imports cost about 2 million operations' worth of the architecture
+/// map's budget before half were tried; the code graph's own deadline still
+/// bounds it).
+const PERMISSIVE_WORK: usize = 40_000_000;
 pub fn base(raw: &[u8]) -> &[u8] {
     raw.iter()
         .rposition(|b| *b == b'/')
@@ -31,6 +38,9 @@ struct Profile {
     /// The configuration's own project references (not inherited), when the
     /// resolver accepts them.
     references: Vec<Vec<u8>>,
+    /// MS4: it (or a configuration it extends) extends a workspace package's
+    /// configuration found by name; what resolves under it is likely.
+    loose: bool,
 }
 #[derive(Clone)]
 pub struct Resolved {
@@ -50,6 +60,16 @@ pub struct Resolver<'a> {
     resolved: BTreeMap<(Vec<u8>, String, String), Result<Resolved, Failure>>,
     resolved_bytes: usize,
     project_references: bool,
+    /// MS4: the code graph's mode: a workspace package the strict rules
+    /// can't prove is found by its name (`workspace_package_likely`).
+    permissive: bool,
+    /// MS4: workspace members by package name, read once.
+    members: Option<BTreeMap<String, Vec<Vec<u8>>>>,
+    /// MS4: the last resolution's configuration was loose.
+    last_loose: bool,
+    /// MS4: each workspace root's members by name, found once (the code
+    /// graph's resolvers only: the systems map's budget counts the search).
+    workspaces: Option<BTreeMap<Vec<u8>, Result<Members, Failure>>>,
 }
 impl<'a> Resolver<'a> {
     pub fn new(
@@ -66,7 +86,21 @@ impl<'a> Resolver<'a> {
             resolved: BTreeMap::new(),
             resolved_bytes: 0,
             project_references: false,
+            permissive: false,
+            members: None,
+            last_loose: false,
+            workspaces: None,
         }
+    }
+    /// MS4: remember each workspace root's members (the code graph's mode).
+    pub fn remembering_workspaces(mut self) -> Self {
+        self.workspaces = Some(BTreeMap::new());
+        self
+    }
+    /// MS4: the code graph's permissive workspace resolution.
+    pub fn permissive(mut self) -> Self {
+        self.permissive = true;
+        self
     }
     /// Accepts solution-style configurations (architecture map, SM14.4): a
     /// file outside the nearest configuration's scope belongs to the one
@@ -79,7 +113,12 @@ impl<'a> Resolver<'a> {
     }
     fn tick(&mut self) -> Result<(), Failure> {
         self.work += 1;
-        if self.work > 2_000_000 || Instant::now() >= self.deadline {
+        let limit = if self.permissive {
+            PERMISSIVE_WORK
+        } else {
+            2_000_000
+        };
+        if self.work > limit || Instant::now() >= self.deadline {
             Err("web_resolution_budget")
         } else {
             Ok(())
@@ -129,14 +168,31 @@ impl<'a> Resolver<'a> {
         let mut p = Profile::default();
         if let Some(extends) = value.get("extends") {
             let s = extends.as_str().ok_or("web_configuration_unsupported")?;
-            if !(s.starts_with("./") || s.starts_with("../")) {
+            let mut loose = false;
+            let mut target = if s.starts_with("./") || s.starts_with("../") {
+                relative(dir, s).ok_or("relative_import_outside_root")?
+            } else if self.permissive {
+                // MS4: `"extends": "@acme/tsconfig/base.json"`, a workspace member.
+                let (name, subpath) = package_name(s).ok_or("web_configuration_unsupported")?;
+                let manifest = self.member(name).ok_or("web_configuration_unsupported")?;
+                loose = true;
+                let file = if subpath.is_empty() {
+                    "tsconfig.json"
+                } else {
+                    subpath
+                };
+                if invalid_package_segments(file) || unsafe_path(file) {
+                    return Err("web_configuration_unsupported");
+                }
+                join(base(&manifest), file.as_bytes())
+            } else {
                 return Err("web_configuration_unsupported");
-            }
-            let mut target = relative(dir, s).ok_or("relative_import_outside_root")?;
+            };
             if !target.ends_with(b".json") && !target.ends_with(b".jsonc") {
                 target.extend_from_slice(b".json")
             }
             p = self.profile(&target, active)?;
+            p.loose |= loose;
         }
         // References are a configuration's own; `extends` does not inherit them.
         p.references.clear();
@@ -426,7 +482,14 @@ impl<'a> Resolver<'a> {
         if let Some(result) = self.resolved.get(&key) {
             return result.clone();
         }
-        let result = self.resolve_uncached(source, specifier, kind);
+        self.last_loose = false;
+        let mut result = self.resolve_uncached(source, specifier, kind);
+        // MS4: resolved under a configuration found by name: likely.
+        if let Ok(resolved) = &mut result {
+            if self.last_loose && !resolved.resolver.ends_with("_likely") {
+                resolved.resolver = "workspace_configuration_likely";
+            }
+        }
         let bytes = source.len()
             + specifier.len()
             + kind.len()
@@ -592,6 +655,7 @@ impl<'a> Resolver<'a> {
         } else {
             None
         };
+        self.last_loose = profile.as_ref().is_some_and(|p| p.loose);
         let ts = typescript(source) || profile.is_some();
         let mode = profile.as_ref().map(|p| p.mode.as_str()).unwrap_or("");
         if request.starts_with("./") || request.starts_with("../") {
@@ -679,13 +743,233 @@ impl<'a> Resolver<'a> {
             }
         }
         let output_remapping = profile.as_ref().is_some_and(|p| p.output_remapping);
-        let mut resolved = self.package(source, request, kind, ts, mode, output_remapping)?;
+        let mut resolved = match self.package(source, request, kind, ts, mode, output_remapping) {
+            Err(code)
+                if self.permissive
+                    && matches!(
+                        code,
+                        "unresolved_bare_imports"
+                            | "web_workspace_dependency_unsupported"
+                            | "web_package_exports_unsupported"
+                            | "web_workspace_unsupported"
+                            | "web_configuration_unsupported"
+                    ) =>
+            {
+                self.loose_package(request, ts).ok_or(code)?
+            }
+            other => other?,
+        };
         if let Some(p) = profile {
             resolved.proof.extend(p.proof);
             resolved.proof.sort();
             resolved.proof.dedup();
         }
         Ok(resolved)
+    }
+    /// MS4: a bare import of a workspace member found by its `name` (exactly
+    /// one manifest has it): through `exports` (a string, the first string of
+    /// its conditions, a `*` pattern), `main`/`module`/`types`, then the
+    /// subpath, or `index`, under the package or its `src/`. Likely.
+    /// The workspace members of `root` named `name` (the systems map's way:
+    /// every manifest under the root, each workspace pattern, each search).
+    fn workspace_matches(
+        &mut self,
+        root: &[u8],
+        list: &[Value],
+        name: &str,
+    ) -> Result<Vec<Vec<u8>>, Failure> {
+        let manifests: Vec<_> = self
+            .files
+            .keys()
+            .filter(|p| last(p) == b"package.json" && contains(base(root), p))
+            .take(501)
+            .cloned()
+            .collect();
+        if manifests.len() > 500 {
+            return Err("web_workspace_unsupported");
+        }
+        let mut matches = vec![];
+        for path in manifests {
+            if path.as_slice() == root {
+                continue;
+            }
+            self.tick()?;
+            if self.workspace_member(root, &path, list)? {
+                let v = self.config(&path)?;
+                if v.get("name").and_then(Value::as_str) == Some(name) {
+                    matches.push(path)
+                }
+            }
+        }
+        Ok(matches)
+    }
+    /// MS4: all of `root`'s members by name, in one search.
+    fn workspace_members(
+        &mut self,
+        root: &[u8],
+        list: &[Value],
+    ) -> Result<BTreeMap<String, Vec<Vec<u8>>>, Failure> {
+        let manifests: Vec<_> = self
+            .files
+            .keys()
+            .filter(|p| last(p) == b"package.json" && contains(base(root), p))
+            .take(501)
+            .cloned()
+            .collect();
+        if manifests.len() > 500 {
+            return Err("web_workspace_unsupported");
+        }
+        let mut members = BTreeMap::<String, Vec<Vec<u8>>>::new();
+        for path in manifests {
+            if path.as_slice() == root {
+                continue;
+            }
+            self.tick()?;
+            if self.workspace_member(root, &path, list)? {
+                if let Some(name) = self.config(&path)?.get("name").and_then(Value::as_str) {
+                    members.entry(name.to_owned()).or_default().push(path);
+                }
+            }
+        }
+        Ok(members)
+    }
+    /// Whether `path` (a `package.json` under `root`) is one of its workspace's.
+    fn workspace_member(
+        &mut self,
+        root: &[u8],
+        path: &[u8],
+        list: &[Value],
+    ) -> Result<bool, Failure> {
+        let folder = base(path)
+            .strip_prefix(base(root))
+            .unwrap()
+            .strip_prefix(b"/")
+            .unwrap_or(base(path));
+        let folder = std::str::from_utf8(folder).map_err(|_| "web_workspace_unsupported")?;
+        let mut member = false;
+        for pattern in list {
+            self.tick()?;
+            let pattern = pattern.as_str().ok_or("web_workspace_unsupported")?;
+            if pattern.contains(['!', '?', '[', ']'])
+                || pattern.starts_with('/')
+                || pattern.split('/').any(|s| s == "..")
+            {
+                return Err("web_workspace_unsupported");
+            }
+            member |= workspace_glob(pattern, folder)?;
+        }
+        Ok(member)
+    }
+    /// MS4: the one workspace member named `name` (its `package.json`).
+    fn member(&mut self, name: &str) -> Option<Vec<u8>> {
+        if self.members.is_none() {
+            let mut members = BTreeMap::<String, Vec<Vec<u8>>>::new();
+            for (path, parsed) in self.parsed.iter() {
+                if last(path) != b"package.json"
+                    || path.split(|b| *b == b'/').any(|s| s == b"node_modules")
+                {
+                    continue;
+                }
+                if let Some(n) = parsed
+                    .config
+                    .as_ref()
+                    .and_then(|c| c.get("name"))
+                    .and_then(Value::as_str)
+                {
+                    members.entry(n.to_owned()).or_default().push(path.clone());
+                }
+            }
+            self.members = Some(members);
+        }
+        match self.members.as_ref()?.get(name)?.as_slice() {
+            [one] => Some(one.clone()),
+            _ => None,
+        }
+    }
+
+    fn loose_package(&mut self, request: &str, ts: bool) -> Option<Resolved> {
+        let (name, subpath) = package_name(request)?;
+        let manifest = self.member(name)?;
+        let package = self.config(&manifest).ok()?.clone();
+        let dir = base(&manifest).to_vec();
+        let key = if subpath.is_empty() {
+            ".".to_owned()
+        } else {
+            format!("./{subpath}")
+        };
+        let mut literals: Vec<String> = vec![];
+        let pick = |v: &Value| -> Option<String> {
+            match v {
+                Value::String(s) => Some(s.clone()),
+                Value::Object(map) => ["types", "import", "module", "default", "require", "node"]
+                    .iter()
+                    .find_map(|k| {
+                        map.get(*k).and_then(|v| match v {
+                            Value::String(s) => Some(s.clone()),
+                            Value::Object(_) => None,
+                            _ => None,
+                        })
+                    }),
+                _ => None,
+            }
+        };
+        match package.get("exports") {
+            Some(Value::String(s)) if key == "." => literals.push(s.clone()),
+            Some(Value::Object(map)) => {
+                if let Some(literal) = map.get(&key).and_then(pick) {
+                    literals.push(literal);
+                } else {
+                    for (pattern, value) in map {
+                        if let (Some(matched), Some(target)) =
+                            (matching(pattern, &key), pick(value))
+                        {
+                            if pattern.contains('*') {
+                                literals.push(target.replacen('*', matched, 1));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        if subpath.is_empty() {
+            for field in ["types", "typings", "module", "main"] {
+                if let Some(s) = package.get(field).and_then(Value::as_str) {
+                    literals.push(s.to_owned());
+                }
+            }
+            literals.extend(["./index".to_owned(), "./src/index".to_owned()]);
+        } else {
+            literals.extend([format!("./{subpath}"), format!("./src/{subpath}")]);
+        }
+        for literal in literals {
+            if unsafe_path(&literal)
+                || literal.contains(['?', '#', ':', '*'])
+                || literal.starts_with('/')
+            {
+                continue;
+            }
+            let Some(path) = relative(&dir, &literal) else {
+                continue;
+            };
+            if !contains(&dir, &path) {
+                continue;
+            }
+            for candidate in [path.clone(), join(&path, b"index")] {
+                // Extensionless, as a monorepo's bundler resolves it.
+                if let Ok(target) = self.module(candidate, ts, "bundler") {
+                    return Some(Resolved {
+                        target,
+                        resolver: "workspace_package_likely",
+                        proof: vec![manifest.clone()],
+                        suffix: None,
+                        resource: false,
+                        module_url: false,
+                    });
+                }
+            }
+        }
+        None
     }
     fn package(
         &mut self,
@@ -776,48 +1060,18 @@ impl<'a> Resolver<'a> {
             if list.len() > 128 {
                 return Err("web_workspace_unsupported");
             }
-            let manifests: Vec<_> = self
-                .files
-                .keys()
-                .filter(|p| last(p) == b"package.json" && contains(base(&root), p))
-                .take(501)
-                .cloned()
-                .collect();
-            if manifests.len() > 500 {
-                return Err("web_workspace_unsupported");
-            }
-            let mut matches = vec![];
-            for path in manifests {
-                if path == root {
-                    continue;
-                }
-                self.tick()?;
-                let folder = base(&path)
-                    .strip_prefix(base(&root))
-                    .unwrap()
-                    .strip_prefix(b"/")
-                    .unwrap_or(base(&path));
-                let folder =
-                    std::str::from_utf8(folder).map_err(|_| "web_workspace_unsupported")?;
-                let mut member = false;
-                for pattern in list {
-                    self.tick()?;
-                    let pattern = pattern.as_str().ok_or("web_workspace_unsupported")?;
-                    if pattern.contains(['!', '?', '[', ']'])
-                        || pattern.starts_with('/')
-                        || pattern.split('/').any(|s| s == "..")
-                    {
-                        return Err("web_workspace_unsupported");
+            let remembered = self.workspaces.as_ref().and_then(|w| w.get(&root)).cloned();
+            let mut matches = match remembered {
+                Some(found) => found?.get(name).cloned().unwrap_or_default(),
+                None if self.workspaces.is_some() => {
+                    let found = self.workspace_members(&root, list);
+                    if let Some(w) = self.workspaces.as_mut() {
+                        w.insert(root.clone(), found.clone());
                     }
-                    member |= workspace_glob(pattern, folder)?;
+                    found?.get(name).cloned().unwrap_or_default()
                 }
-                if member {
-                    let v = self.config(&path)?;
-                    if v.get("name").and_then(Value::as_str) == Some(name) {
-                        matches.push(path)
-                    }
-                }
-            }
+                None => self.workspace_matches(&root, list, name)?,
+            };
             if matches.len() != 1 {
                 return Err(if matches.is_empty() {
                     "unresolved_bare_imports"

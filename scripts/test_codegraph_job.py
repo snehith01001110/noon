@@ -294,6 +294,31 @@ class CodegraphJobTests(unittest.TestCase):
             line = next((l for l in edges if l.startswith(f'edge /tools/run.py imports {target} ')), '')
             self.assertIn('confidence=likely', line, edges)
 
+    def test_workspace_packages_resolve_by_name(self):
+        # MS4: a monorepo's bare import of a member (no workspace: range,
+        # no exports) is likely; its own relative import stays exact.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
+        (self.repo / 'package.json').write_text(json.dumps({'private': True, 'workspaces': ['apps/*', 'packages/*']}) + '\n')
+        web = self.repo / 'apps' / 'web'
+        lib = self.repo / 'packages' / 'lib'
+        web.mkdir(parents=True)
+        lib.mkdir(parents=True)
+        (web / 'package.json').write_text(json.dumps({'name': 'web', 'dependencies': {'@acme/lib': '*'}}) + '\n')
+        (web / 'tsconfig.json').write_text(json.dumps({'compilerOptions': {'moduleResolution': 'bundler'}}) + '\n')
+        (web / 'a.ts').write_text("import { x } from '@acme/lib/util';\nimport { b } from './b';\n")
+        (web / 'b.ts').write_text('export const b = 1;\n')
+        (lib / 'package.json').write_text(json.dumps({'name': '@acme/lib'}) + '\n')
+        (lib / 'util.ts').write_text('export const x = 1;\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'monorepo')
+        time.sleep(3.1)
+        self.complete(self.map()['generation'])
+        edges = self.edges()
+        def edge(source, target):
+            return next((l for l in edges if l.startswith(f'edge /{source} imports {target} ')), '')
+        self.assertIn('confidence=likely', edge('apps/web/a.ts', '/packages/lib/util.ts'), edges)
+        self.assertIn('confidence=exact', edge('apps/web/a.ts', '/apps/web/b.ts'), edges)
+
     def test_swift_references_are_exact_or_likely(self):
         # MS1: an annotation in a clean file is exact; a call is likely; a file
         # no target claims resolves in its folder's module, likely.
