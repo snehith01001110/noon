@@ -104,39 +104,6 @@ check:
 they apply; the render probe (`verify.sh app`) for 6; the Debug build.
 **Size.** S each.
 
-## N4: the MCP trust spike (AG0), through the real-agents tier
-
-**Why.** Phase 3 (agents asking the map who is working where) waits on one
-fact: whether Claude Code and Codex accept an MCP server Noon declares
-without prompting the user on every task. The roadmap left it to the user by
-hand; the real-agents tier (AG-R1, `scripts/test_real_agents.py`,
-`ATLAS_REAL_AGENTS=1`) already runs both installed agents on the user's
-login in disposable repositories with private app data (the user's
-permission of November 5), so the spike can be run and recorded without the
-user.
-
-**Result.** A stand-in MCP server (a few lines of Python speaking stdio
-MCP: `initialize`, `tools/list` with one `ping` tool) declared to
-- Claude Code through an `.mcp.json` in the `--plugin-dir` Noon already
-  passes (`Runtime/src/provider.rs` `Observer::args`), and, if that
-  prompts, through `--mcp-config`;
-- Codex through `-c mcp_servers.noon.command/args` beside the hooks
-  configuration (`Runtime/src/codex.rs`).
-For each: whether a prompt appears (its exact text, from the transcript),
-whether it appears again on a second task, and whether the agent lists the
-tool when asked "what tools do you have?" (one prompt, one reply). The
-transcripts go to `build/Agents/ag0/`, the finding to the worktable (a
-"Decisions" line) and `docs/PROVIDER_RELEASE_CONTRACT.md`.
-
-**Then.** If at least one declaration per provider works with no prompt, or
-with a one-time prompt (like the hooks' trust), N5 goes ahead with it. If
-every declaration prompts on every task, stop after N4's record and report:
-how to install becomes the user's decision.
-
-**Size.** S (an hour, a few cents of agent time). **Caution:** AG-R1's
-guards against the agents changing the machine stay in force (stand-in
-package managers, prompts only on a quiet screen).
-
 ## N5: the read-only map for agents (AG1 + AG2)
 
 **Why.** This is the control room's first real feature: an agent working in
@@ -164,7 +131,11 @@ with these tools:
   (`project.map.*`), as the plan's AG1 lists them.
 Each reply says its freshness (the overlay's listed time, the forecast's
 age) so an agent never takes a stale answer as current. The task's agent
-gets the server declared the way N4 found works, and one sentence in the
+gets the server declared the way N4 found works (PROVIDER_RELEASE_CONTRACT,
+"An MCP server Noon declares": Claude Code `--mcp-config` with
+`--allowedTools` naming the tools; Codex `-c mcp_servers.noon.*` with
+`default_tools_approval_mode="approve"`; both added by the runtime, never
+the user's arguments), and one sentence in the
 task-context block (`Runtime/src/task_context.rs`) says the tools exist.
 Capability `mcp_v1` (and P1.13a: this is the first ticket adding a
 capability, so the capability list becomes one table generating the

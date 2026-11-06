@@ -483,6 +483,15 @@ below pass. No readiness percentage or date.
     and likely connections. One fresh review; three majors (the line hidden
     on Go and Rust repositories, a promise of indexing without a complete
     map, the guide's Rust and Python rows) repaired and confirmed.
+  - N4 (the MCP trust spike, AG0), run through the real-agents tier
+    (`scripts/test_mcp_trust.py`, `build/Agents/ag0/`): a stand-in server
+    declared to Claude Code 2.1.319 (plugin `.mcp.json` or `--mcp-config`)
+    and Codex 0.166.0 (`-c mcp_servers.*`) starts and is called on every
+    task with no dialog about the server. Calling its tool asks on every
+    task under the agents' default permissions, and asks nothing with the
+    tools pre-approved in the declaration (Claude `--allowedTools`, Codex
+    `default_tools_approval_mode="approve"`). So N5 goes ahead; details in
+    the provider contract.
 - **Pushed as we go** (the user's instruction, November 4, AGENTS.md):
   `origin/main` equals `main`.
 
@@ -491,8 +500,8 @@ below pass. No readiness percentage or date.
 **The queued tickets (November 6, 2026):** [TICKETS.md](TICKETS.md) holds
 N1–N9 in order, written for an executor that is Opus 5.5 at medium effort
 or higher (the user's "hand off to opus", November 6; it also reviews),
-being worked by Opus 5.5 since the morning of November 6 (N2 landed; N1's
-regression rerunning; N3 in review next): N1 `main` passes `verify.sh
+being worked by Opus 5.5 since the morning of November 6 (N2 and N4
+landed; N1's regression rerunning; N3 in review): N1 `main` passes `verify.sh
 full` and the realistic soak after the sprint · N3 the sprint's visible
 follow-ups, one day at most · N4 the MCP trust
 spike through the real-agents tier · N5 the read-only MCP server for agents
@@ -503,7 +512,7 @@ states its result, bar, checks and docs. The map sprint (MS0–MS11) closed
 on November 6; its summary is in HISTORY.md.
 
 - **The roadmap (approved November 5):** `~/.claude/plans/abstract-sleeping-dragonfly.md`,
-  three items: real agents and truthful presence (landed; AG0–AG2 are N4–N5
+  three items: real agents and truthful presence (landed; AG0 is N4, done; AG1–AG2 are N5
   in TICKETS.md), one code engine for every language (the map sprint landed;
   N6–N8 follow), truthful under load (TR1, SK1, SK2a–SK2c landed). Small:
   MT1 (N9); P1.13a one capability table, with N5 (the first ticket that adds
@@ -511,6 +520,10 @@ on November 6; its summary is in HISTORY.md.
   Claude's folder trust for its own task workspaces (AG-R4b says what to
   press).
 - **Decisions (Fable 5.1, November 5–6, 2026):**
+  - **How Noon declares its MCP server (N4, November 6):** read-only,
+    its tools pre-approved in the runtime's own options (Claude Code
+    `--mcp-config` and `--allowedTools`; Codex `-c mcp_servers.noon.*` and
+    `default_tools_approval_mode="approve"`); no tool that writes.
   - **Order (November 6):** TICKETS.md's N1–N9, above; the map sprint
     (closed) had replaced November 5's evening order because the user's own
     repository is Swift and Rust. CG5 stays out.
@@ -531,9 +544,9 @@ on November 6; its summary is in HISTORY.md.
 - A note for SK1: 190 live pairs at 0.5 s
   each pass the forecaster's 60 s deadline, so late pairs read `merge_failed`
   until a later round. Everything the reviews found and no ticket holds is in
-  [FOLLOW_UPS.md](FOLLOW_UPS.md), kept whole. Phase 3 (AG1 onward) and
-  ND2–ND3 wait for the MCP trust spike, now N4 (run through the real-agents
-  tier, on the user's November 5 permission).
+  [FOLLOW_UPS.md](FOLLOW_UPS.md), kept whole. Phase 3 (AG1 onward) starts
+  with N5, now that N4 found a declaration neither agent asks about; ND2–ND3
+  follow it.
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
