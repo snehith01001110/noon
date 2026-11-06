@@ -41,11 +41,25 @@ and contact them only when needed.
   frameworks. Record manual acceptance as pending; never invent a pass.
 - **Small deliverables:** define one observable result and its checks before
   implementing. One implementation task at a time, except that while a
-  task is in review the next may be implemented in its own worktree (the
-  user's decision, November 4); each still gets its own review, and merges
-  into `main` stay in order. Put unrelated discoveries
+  task is in review the next may be implemented in its own worktree or Noon
+  task (the user's decision, November 4); each still gets its own review,
+  and merges into `main` stay in order. Put unrelated discoveries
   in the worktable unless they threaten data, process ownership, security or
   the current result.
+- **Work where Noon can see you:** a session running as a Noon task does all
+  its work in that task's workspace, the folder it started in (a worktree of
+  the repository on its own branch). Noon places an agent's token, lights
+  its files and forecasts its collisions only from files inside its
+  workspace, so work in another worktree leaves the token parked on the
+  file it last touched inside and the map reads as a quiet agent (found
+  November 6; N10 in TICKETS.md makes it visible). Worktrees in
+  `~/Developer` are for sessions started outside Noon. To land the task's
+  branch, fast-forward `main` in `~/Documents/atlas` (`git -C
+  ~/Documents/atlas merge --ff-only <branch>`) while that checkout is clean
+  and on `main`; otherwise report what blocks it. Read with the Read, Grep
+  and Glob tools when you can: their hooks name the files, while a shell
+  command counts only as one plain, literal read (the provider contract's
+  rule), so `cd …; grep …` chains move nothing.
 - **Proportional verification:** run the affected unit and integration suites
   and a private Debug build. For Git, persistence and process-lifecycle
   changes, include data-preservation, concurrency and interruption/restart

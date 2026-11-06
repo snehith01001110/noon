@@ -58,6 +58,11 @@ below pass. No readiness percentage or date.
   `default_tools_approval_mode="approve"`). One fresh Opus review approved
   it; its point for AC4 (verify the pre-approval under default
   permissions) is in AC_SPRINT.md.
+- **Agents work in their task workspace** (AGENTS.md, "Work where Noon can
+  see you", November 6): Noon sees no file outside it, so AC0's executor,
+  working in `~/Developer/atlas-ac0` as AC_SPRINT.md said, kept its token
+  on `AC_SPRINT.md` for an hour (182 tool calls, 3 writes, none placed).
+  Docs only; N10 in TICKETS.md makes the case visible.
 - **The release gate, the realistic soak** (20,000 files, 3 agents,
   15 minutes), passed on `29c794a` (`build/Soak/n1-realistic/`): a task's
   change on the map p95 4.50 s, runtime 24.2 MiB, indexer 97.5 MiB, no
@@ -71,9 +76,12 @@ below pass. No readiness percentage or date.
 ## Next
 
 Opus 5.5 at high effort executes and reviews everything here (the user's
-standing override, November 6). Each item goes as AGENTS.md says: a
-worktree from `main`, checks, one fresh Opus review (`Agent` with
-`model: opus`), merge, push, Play.
+standing override, November 6). Each item goes as AGENTS.md says: in a
+Noon task, the task's own workspace (outside Noon, a worktree from
+`main`), checks, one fresh Opus review (`Agent` with `model: opus`),
+merge, push, Play. AC_SPRINT.md's "For the executor" still says
+`~/Developer/atlas-ac<N>`; its executor is editing that file now, so
+change it to the task workspace when AC0 lands.
 
 1. **N1's remainder:** `verify.sh full` passed through
    `test_workspace_incomplete.py` (`build/N1/full.log`,
@@ -419,8 +427,11 @@ without that evidence.
     removed nested `.git` until the next `.gitignore` write; paths over the
     query budget or starting with `:` are dropped without a gap;
   - a Claude Write is both a hook edit and a workspace edit in the journal
-    (the map skips the watcher's copy within 2 s); writes outside the
-    workspace aren't seen;
+    (the map skips the watcher's copy within 2 s); reads and writes outside
+    the workspace aren't seen, so an agent that moves its work to another
+    worktree of the repository (AC0's executor did, told to by
+    AC_SPRINT.md, November 6) keeps its token on the file it last touched
+    inside, with no sign of it (N10);
   - a terminal task (or a Codex task still "connecting") looks busy from the
     runtime (AG-R3): a write in its workspace while its terminal printed,
     both within 5 s. So an agent that writes without printing doesn't look

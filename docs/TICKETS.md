@@ -169,6 +169,31 @@ fast gate; a deliberate overflow fails it. **Size.** S.
 
 ---
 
+## N10: an agent working outside its workspace is said so
+
+**Why.** On November 6 the AC0 executor, following AC_SPRINT.md, moved its
+work to `~/Developer/atlas-ac0`. Its hooks kept reporting (182 tool calls,
+3 writes in 20 minutes), but `file_identity` (`Runtime/src/provider.rs`)
+drops every path outside the task's workspace, so the token stayed on
+`docs/AC_SPRINT.md`, the one file it had searched inside, for an hour, and
+the map read as a quiet agent. The instructions changed (AGENTS.md, "Work
+where Noon can see you"); Noon should still say when it happens, because
+an agent can be sent anywhere.
+
+**Result.** A hook read, search or edit whose path is a regular file
+outside the task's workspace counts as "outside": the runtime keeps a count
+and the newest time per task (no path is stored; `presence.rs` is the
+model), the snapshot sends them, and the task's hover card and
+coordination line say "Working outside its workspace (3 edits, 1 min
+ago)"; the token stays at its last place inside and shows the state (a
+hollow ring, the user's visual acceptance). Nothing else changes: outside
+files never light tiles or enter forecasts. **Checks.** Runtime unit tests
+for the count and the snapshot; a `verify.sh agents` fixture whose hook
+events name a file outside the workspace; the app's overlay test for the
+state. **Size.** S–M.
+
+---
+
 ## When the queue is empty
 
 Return to the roadmap (`~/.claude/plans/abstract-sleeping-dragonfly.md`)
