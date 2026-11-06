@@ -465,8 +465,10 @@ struct WorkspaceCanvasView: View {
                 // The welcome scrolls; the map's gesture surface would take its scroll events.
                 // Hidden behind a file, its event monitor would take the file's.
                 if !showingWelcome && !hidden {
-                CanvasInputSurface(onPan: { delta in setViewport(viewport.panned(by: delta)) },
-                                   onZoom: { factor, cursor in setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: cursor)) },
+                // A trackpad's resting, begin and end events carry no movement: they leave
+                // the camera (and Follow) alone.
+                CanvasInputSurface(onPan: { delta in if delta.x != 0 || delta.y != 0 { setViewport(viewport.panned(by: delta)) } },
+                                   onZoom: { factor, cursor in if factor != 1 { setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: cursor)) } },
                                    onClick: { point in click(point, blocks: blocks) },
                                    onDoubleClick: { point in doubleClick(point, blocks: blocks) },
                                    onActivate: { enterSelected() },
