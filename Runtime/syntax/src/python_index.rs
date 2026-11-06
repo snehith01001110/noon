@@ -910,6 +910,16 @@ impl Analyzer {
                 attempts[pass] += 1;
                 if attempts[pass] > RECORDS {
                     self.diagnostic_at(item.source, "python_record_budget");
+                    // An import the strict rules couldn't resolve keeps its reason.
+                    if let Some(code) = item.beside {
+                        unresolved.push(crate::js_index::Unresolved {
+                            source: item.source.clone(),
+                            line: item.import.location.line,
+                            specifier: item.import.module.clone(),
+                            kind: "import".into(),
+                            code,
+                        });
+                    }
                     continue;
                 }
                 if Instant::now() >= self.deadline {
