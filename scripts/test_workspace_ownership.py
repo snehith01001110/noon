@@ -210,7 +210,7 @@ class OwnershipTests(unittest.TestCase):
         program.write_text('#!/bin/sh\nprintf invoked >> '+shlex.quote(str(marker))+'\nprintf fixture-help\n');program.chmod(0o755)
         spec=dict(ended,program=str(program),args=[],provider='Claude Code',integration='claude_hooks',repository_identity=repository,worktree_identity=worktree,git_common_dir=repository['common']['path'],atlas_owner_record=owner)
         # A valid paired control reaches the provider's help probe; no paid provider.
-        subprocess.run([str(runtime.BINARY),'supervise'],input=json.dumps(spec).encode()+b'\n',capture_output=True,timeout=15)
+        self.supervise(spec,marker)
         self.assertTrue(marker.exists());marker.unlink()
         for mutation in ['missing','future','creating']:
             value=json.loads(json.dumps(initial));entry=value['active_worktrees'][ended['branch']]
@@ -218,13 +218,29 @@ class OwnershipTests(unittest.TestCase):
             if mutation=='future':entry['atlas_owner']['version']=99
             if mutation=='creating':entry['state']='Creating'
             before=self.write_state(value)
-            result=subprocess.run([str(runtime.BINARY),'supervise'],input=json.dumps(spec).encode()+b'\n',capture_output=True,timeout=15)
-            self.assertNotEqual(result.returncode,0)
+            self.assertNotEqual(self.supervise(spec,marker),0)
             self.assertFalse(marker.exists())
             self.assertEqual((self.iso/'state.json').read_bytes(),before)
         self.write_state(initial);retained=self.iso.with_name('retained-iso');self.iso.rename(retained)
-        result=subprocess.run([str(runtime.BINARY),'supervise'],input=json.dumps(spec).encode()+b'\n',capture_output=True,timeout=15)
-        self.assertNotEqual(result.returncode,0);self.assertFalse(marker.exists());self.assertFalse(self.iso.exists())
+        self.assertNotEqual(self.supervise(spec,marker),0);self.assertFalse(marker.exists());self.assertFalse(self.iso.exists())
+
+    @staticmethod
+    def supervise(spec,marker):
+        """Runs a supervisor on `spec` with its control pipe open, as the runtime
+        keeps it, until it exits or `marker` (a provider invocation) appears;
+        its exit status. Since SK2b the supervisor reads the pipe from the
+        start, and a pipe closed before the agent runs is a parent gone: it
+        exits 0 without checking anything further, and nothing starts."""
+        process=subprocess.Popen([str(runtime.BINARY),'supervise'],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            process.stdin.write(json.dumps(spec).encode()+b'\n');process.stdin.flush()
+            deadline=time.monotonic()+15
+            while not marker.exists() and process.poll() is None and time.monotonic()<deadline:time.sleep(.05)
+        finally:
+            process.stdin.close()
+            try:process.wait(timeout=10)
+            except subprocess.TimeoutExpired:process.kill();process.wait()
+        return process.returncode
 
     def test_owner_mutation_during_provider_probe_prevents_pty_spawn(self):
         session,_=self.launch();ended=self.wait_state(session['id'],{'exited'})
