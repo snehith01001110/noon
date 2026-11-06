@@ -45,14 +45,14 @@ below pass. No readiness percentage or date.
   N4 (the MCP trust spike); the agents' coordination sprint AC0–AC5 (Noon
   tells each agent what the others do through its hooks and answers three
   read-only tools; the card, the Coordination popover and the row show it)
-  and AC6's research (Waiting on the user); N6 (cal.com's TypeScript
+  and AC6 (researched; the user accepted its conclusion: no AC7, no ND2); N6 (cal.com's TypeScript
   configurations: 17,659 → 6,204 unresolved imports, exact edges kept; the
   user accepted the result over the <6,000 target).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
-  0.166.0 (AC6's 31 runs used Codex 0.167.0 and its hooks fired; the check
-  hasn't been rerun on it). The realistic soak passed on `29c794a`
+  0.166.0, and the Codex check passes on 0.167.0 (November 6, exit 0,
+  `build/N1/codex-hooks-0.167.0.log`). The realistic soak passed on `29c794a`
   (`build/Soak/n1-realistic/`: a task's change on the map p95 4.50 s,
   runtime 24.2 MiB, indexer 97.5 MiB, no restarts), with one 10 s delay
   while builds ran beside it, so its quiet rerun is still due.
@@ -73,17 +73,17 @@ The release waits on its gate (the soak) and on the user's hands-on, both
 under Waiting on the user. The agent's work, in the order that serves the
 release:
 
-1. **A runtime exit under concurrent reads** (found in AC6's research,
+1. **A runtime exit under concurrent reads** (Opus 5.5 at medium effort,
+   the user's override, November 6; found in AC6's research,
    `build/Agents/ac6-research/runs/H-claude-codex-3.log`): once in 31 runs
    the runtime exited with "database is locked: Error code 5" while a merge
    ran beside two agents whose hooks and Noon servers read the database.
    Reproduce it (merges under hook and MCP read load), then fix. It can end
    every running session, so it comes before anything else.
-2. **N1's last steps:** the realistic soak's quiet rerun (`verify.sh soak`,
-   when the user says the Mac is quiet for 15 minutes), and
-   `check_codex_hooks_installed.py` on Codex 0.167.0. Record both in State.
-3. **AC6's accuracy fixes** (one small ticket, after the user's decision on
-   AC6; not AC7, not ND2): Claude's shell edits (`sed -i`, redirects) count
+2. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
+   when the user says the Mac is quiet for 15 minutes). Record it in State.
+3. **AC6's accuracy fixes** (one small ticket; the user accepted AC6's
+   conclusion, November 6): Claude's shell edits (`sed -i`, redirects) count
    as edits for the notes; notes and tools answer from the activity
    journal's recent edits, not only the change list; a "no changes" answer
    says the other task is still working, and on what; then measure
@@ -116,9 +116,10 @@ day.
   observed facts, through the hooks it already has (a brief at session
   start, a delta at each prompt, a one-line note when it touches a
   contested file), and answers three read-only MCP tools on demand. Facts
-  first. AC6's research (November 6) measured the rest and recommends no
-  intents (AC7) and no holding or denying (ND2); the user's decision is
-  pending (Waiting on the user).
+  first and only: the user accepted AC6's conclusion (November 6,
+  `build/Agents/ac6-research/CONCLUSION.md`): no intents or claims (AC7), no
+  holding or denying edits (ND2); the facts stay information, made
+  accurate (Next).
 - **The release gate is the realistic soak** (`verify.sh soak`). The stress
   profile (`--profile stress`: 100,000 files × 8 agents × 30 minutes) is
   reported, never required for v1.
@@ -204,21 +205,6 @@ In the order that unblocks the most:
   only by `.git/info/exclude`, which a fresh clone doesn't have, while
   `main` is pushed after every merge. Then `.gitignore` patterns and a
   secrets check follow (P0.1).
-- **AC6's decision** (research done November 6; 31 paid runs, a silent
-  control, one fresh Opus review whose 10 majors were corrected:
-  `build/Agents/ac6-research/CONCLUSION.md`). Agents read what Noon tells
-  them and ask its tools every time (46/46), and Claude reports the other
-  task (22/22; Codex 0/24). But conflicts weren't rarer with Noon on (8 of 17
-  runs against 4 of 7 silent): where to edit follows each agent's habits,
-  fresh facts about the other's change moved an agent 4 times in 8, facts
-  arrive seconds late or after the edit, and Claude's shell edits skip the
-  edit hook (15 of 22 tasks). A hold-once deny changed course 1 in 3.
-  Recommended: no AC7 claims, no ND2 hold; keep the facts and tools as
-  information (about +30 % input tokens a task, mostly cached); three
-  accuracy fixes (shell edits as edits, recent edits from the journal, no
-  "no changes" all-clear); maybe drop the brief's "Ask noon_… before
-  editing" sentence after measuring. The research harness is branch
-  `ac6-research` (never for `main`).
 - **GitHub Actions billing:** since November 5 every hosted run is refused
   before starting ("recent account payments have failed or your spending
   limit needs to be increased"). Fix the payment or raise the limit in

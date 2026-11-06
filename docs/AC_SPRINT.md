@@ -837,15 +837,15 @@ stopped its whole activity feed.
 
 ## AC6: the proof, and the decision on intents
 
-**Researched (the user's request, November 6); the decision is the user's.**
+**Researched and decided (November 6): the user accepted the conclusion.**
 31 paid runs, with a silent control, a phrasing variant and a hold-once deny,
 are in `build/Agents/ac6-research/CONCLUSION.md`. In short: agents read and
 ask every time, but conflicts weren't rarer with Noon on (8 of 17 against 4
 of 7 silent). The recommendation is no AC7 claims and no ND2 hold; keep the
 facts as information, with three accuracy fixes. The steps below were
 written before the research. Its runs replace step 1, and its conclusion
-departs from step 3's rule, with reasons. Nothing here proceeds until the
-user decides.
+departs from step 3's rule, with reasons. No AC7 and no ND2; the accuracy
+fixes are in the worktable's Next.
 
 **Goal.** Evidence that facts delivered at the right moment are enough, or
 the ticket that adds declarations.
