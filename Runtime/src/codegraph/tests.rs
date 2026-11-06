@@ -1197,7 +1197,8 @@ fn a_schema_4_code_graph_gains_its_symbol_tables_and_keeps_the_rest() {
         .conn
         .execute_batch(
             "DROP TABLE overlay_symbol_files; DROP TABLE overlay_symbols; DROP TABLE symbols;
-             DROP TABLE symbol_files; PRAGMA user_version = 4;",
+             DROP TABLE symbol_files; ALTER TABLE overlay_sessions DROP COLUMN edges_unresolved;
+             PRAGMA user_version = 4;",
         )
         .unwrap();
     drop(store);
@@ -1214,6 +1215,34 @@ fn a_schema_4_code_graph_gains_its_symbol_tables_and_keeps_the_rest() {
 }
 
 #[test]
+fn a_schema_6_code_graph_gains_its_tasks_unresolved_edges_and_keeps_the_rest() {
+    // TR1b: the column added in place, none known until a task's next delta.
+    let (_temp, project) = folder();
+    let mut store = open(&project);
+    store.begin_base(&base(), "sha256:listing").unwrap();
+    let mut batch = store.base_batch().unwrap();
+    batch.put_file(&file("a.py", "sha256:1"), &[]).unwrap();
+    batch.commit().unwrap();
+    store
+        .conn
+        .execute_batch(
+            "ALTER TABLE overlay_sessions DROP COLUMN edges_unresolved; PRAGMA user_version = 6;",
+        )
+        .unwrap();
+    drop(store);
+    let opened = Store::open(&project).unwrap();
+    assert_eq!(opened.rebuilt, None);
+    let version: i64 = opened
+        .store
+        .conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, crate::codegraph::store::SCHEMA);
+    assert_eq!(opened.store.file_rows().unwrap().len(), 1);
+    assert!(opened.store.sessions().unwrap().is_empty());
+}
+
+#[test]
 fn a_schema_5_code_graph_gains_its_containers() {
     // CO6 review: the column added in place; the extraction's version moved,
     // so the symbols are made again.
@@ -1227,7 +1256,7 @@ fn a_schema_5_code_graph_gains_its_containers() {
         .conn
         .execute_batch(
             "ALTER TABLE symbols DROP COLUMN container; ALTER TABLE overlay_symbols DROP COLUMN container;
-             PRAGMA user_version = 5;",
+             ALTER TABLE overlay_sessions DROP COLUMN edges_unresolved; PRAGMA user_version = 5;",
         )
         .unwrap();
     drop(store);

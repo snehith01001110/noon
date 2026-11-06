@@ -475,6 +475,7 @@ private struct SessionCoordinationPanel: View {
         let note = store.coordinationNote(session)
         let others = Set(note.shared.keys).union(note.deletedTheirs.keys).union(note.changedTheirDeleted.keys)
             .union(note.importsFrom.keys).union(note.importedBy.keys).union(note.deleteModifyWith.keys)
+            .union(note.forecastConflicts.keys)
             .union(coordination?.pairs(of: session.id).compactMap { $0.other(than: session.id) } ?? [])
             .sorted { store.agentNames([$0]) < store.agentNames([$1]) }
         ScrollView {
@@ -493,8 +494,12 @@ private struct SessionCoordinationPanel: View {
                 }
                 ForEach(others, id: \.self) { other in
                     let pair = coordination?.pairs(of: session.id).first { $0.other(than: session.id) == other }
+                    // TR1: a pair the reply's cut left out still has its forecast.
+                    let unlisted = coordination?.unlistedLive.first {
+                        ($0.a == session.id && $0.b == other) || ($0.b == session.id && $0.a == other)
+                    }
                     section(store.agentNames([other])) {
-                        if let forecast = pair?.forecast { self.forecast(forecast) }
+                        if let forecast = pair?.forecast ?? unlisted?.forecast { self.forecast(forecast) }
                         let name = store.agentNames([other])
                         if let n = note.deletedTheirs[other] { Text("This task deleted \(n == 1 ? "a file" : "\(n) files") \(name) changed") }
                         if let n = note.changedTheirDeleted[other] { Text("\(name) deleted \(n == 1 ? "a file" : "\(n) files") this task changed") }

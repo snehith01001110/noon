@@ -231,6 +231,8 @@ pub struct Resolved {
     /// Budget limits reached, an analyzer that panicked, changed files left
     /// for later.
     pub notes: Vec<Note>,
+    /// TR1b: how many changed files it left without edges, kept per task.
+    pub unresolved: super::store::Unresolved,
 }
 
 /// Which languages one delta resolves (LM5c review): those of the paths it
@@ -259,6 +261,27 @@ pub fn resolve(
 ) -> Result<Resolved> {
     let mut resolved = Resolved::default();
     let (sources, rest) = sources.split_at(sources.len().min(MAX_SOURCES));
+    resolved.unresolved.cut = rest.len();
+    // A language with no changed files has none unresolved; the others say
+    // below, when this delta evaluates them.
+    let of = |supported: fn(&[u8]) -> bool| sources.iter().filter(|(p, _)| supported(p)).count();
+    for (language, supported) in [
+        (
+            Language::Web,
+            crate::js_index::supported as fn(&[u8]) -> bool,
+        ),
+        (Language::Python, crate::python_index::supported),
+        (Language::Go, crate::go_index::supported),
+        (Language::Rust, crate::rust_index::supported),
+        (Language::Swift, crate::swift_index::supported),
+    ] {
+        if of(supported) == 0 {
+            resolved
+                .unresolved
+                .languages
+                .insert(format!("{language:?}"), 0);
+        }
+    }
     if !rest.is_empty() {
         resolved.notes.push(Note {
             code: "overlay_edges_budget".into(),
@@ -269,6 +292,7 @@ pub fn resolve(
         });
     }
     if sources.is_empty() {
+        resolved.unresolved.all = true;
         return Ok(resolved);
     }
     let view = batch.view_rows()?;
@@ -319,8 +343,15 @@ pub fn resolve(
                 });
                 resolved.notes.extend(extract::budget_notes(&analysis));
                 analyzed.extend(observed);
+                resolved.unresolved.languages.insert("Web".into(), 0);
             }
-            Err(_) => resolved.notes.push(extract::panic_note(Language::Web)),
+            Err(_) => {
+                resolved.notes.push(extract::panic_note(Language::Web));
+                resolved
+                    .unresolved
+                    .languages
+                    .insert("Web".into(), of(crate::js_index::supported));
+            }
         }
     }
     if wants(crate::python_index::supported, &python_wakes) {
@@ -350,10 +381,23 @@ pub fn resolve(
                     );
                     resolved.notes.extend(extract::budget_notes(&analysis));
                     analyzed.extend(observed);
+                    resolved.unresolved.languages.insert("Python".into(), 0);
                 }
-                None => resolved.notes.push(deferred(Language::Python)),
+                None => {
+                    resolved.notes.push(deferred(Language::Python));
+                    resolved
+                        .unresolved
+                        .languages
+                        .insert("Python".into(), of(crate::python_index::supported));
+                }
             },
-            Err(_) => resolved.notes.push(extract::panic_note(Language::Python)),
+            Err(_) => {
+                resolved.notes.push(extract::panic_note(Language::Python));
+                resolved
+                    .unresolved
+                    .languages
+                    .insert("Python".into(), of(crate::python_index::supported));
+            }
         }
     }
     // LM5c: Go, Rust and Swift resolve against every file of their language
@@ -388,10 +432,26 @@ pub fn resolve(
                             );
                             resolved.notes.extend(extract::budget_notes(&analysis));
                             analyzed.extend(observed);
+                            resolved
+                                .unresolved
+                                .languages
+                                .insert(format!("{:?}", $language), 0);
                         }
-                        None => resolved.notes.push(deferred($language)),
+                        None => {
+                            resolved.notes.push(deferred($language));
+                            resolved
+                                .unresolved
+                                .languages
+                                .insert(format!("{:?}", $language), of($supported));
+                        }
                     },
-                    Err(_) => resolved.notes.push(extract::panic_note($language)),
+                    Err(_) => {
+                        resolved.notes.push(extract::panic_note($language));
+                        resolved
+                            .unresolved
+                            .languages
+                            .insert(format!("{:?}", $language), of($supported));
+                    }
                 }
             }
         };

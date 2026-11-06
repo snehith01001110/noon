@@ -83,6 +83,9 @@ public struct Coordination: Sendable, Equatable {
         /// TR1: its pairs the reply's cut left out (what they share isn't known
         /// here; 0 before the field).
         public var pairsUnlisted = 0
+        /// TR1b: its changed files whose imports weren't followed (past a
+        /// delta's sources, or deferred; 0 before the field).
+        public var edgesUnresolved = 0
     }
     /// A file `dependent` changed that imports, through `via`, a file
     /// `changedBy` changed.
@@ -187,7 +190,8 @@ public struct Coordination: Sendable, Equatable {
                         stale: int(item["overlay"]["stale"]) ?? 0, warnings: warnings,
                         warningsTotal: int(item["warnings_total"]) ?? warnings.count,
                         targetForecast: Forecast(item["target_forecast"]),
-                        pairsUnlisted: int(item["pairs_unlisted"]) ?? 0)
+                        pairsUnlisted: int(item["pairs_unlisted"]) ?? 0,
+                        edgesUnresolved: int(item["overlay"]["edges_unresolved"]) ?? 0)
         }
         self.pairs = try pairs.map { item in
             guard let a = string(item["a"]), let b = string(item["b"]), case .bool(let live) = item["live"]
@@ -310,6 +314,8 @@ public struct CoordinationNote: Sendable, Equatable {
     /// warnings past the ones listed; delete/modify files of a pair whose
     /// warnings the budget dropped, by the other; and imports not all followed.
     public var unlistedPairs = 0
+    /// TR1b: this task's changed files whose imports weren't followed.
+    public var unfollowedFiles = 0
     public var warningsUnshown = 0
     public var deleteModifyWith: [String: Int] = [:]
     public var importsNotAllFollowed = false
@@ -334,8 +340,11 @@ public struct CoordinationNote: Sendable, Equatable {
         targetConflicts = coordination.task(session)?.targetForecast?.conflicts
         let task = coordination.task(session)
         unlistedPairs = task?.pairsUnlisted ?? 0
-        // The walk's cut matters only to a task with changes of its own.
-        importsNotAllFollowed = coordination.dependenciesTruncated && (task?.files ?? 0) > 0
+        // The walk's cut, or another task's files whose imports weren't
+        // followed (TR1b), matter only to a task with changes of its own.
+        unfollowedFiles = task?.edgesUnresolved ?? 0
+        let othersUnfollowed = coordination.tasks.contains { $0.session != session && $0.edgesUnresolved > 0 }
+        importsNotAllFollowed = (coordination.dependenciesTruncated || othersUnfollowed) && (task?.files ?? 0) > 0
         for pair in coordination.unlistedLive where pair.a == session || pair.b == session {
             if let n = pair.forecast?.conflicts { forecastConflicts[pair.a == session ? pair.b : pair.a] = n }
         }
@@ -370,7 +379,7 @@ public struct CoordinationNote: Sendable, Equatable {
             && deleteModifyWith.isEmpty
     }
     /// TR1: part of what this task meets wasn't checked or isn't shown.
-    public var unchecked: Bool { unlistedPairs > 0 || warningsUnshown > 0 || importsNotAllFollowed }
+    public var unchecked: Bool { unlistedPairs > 0 || warningsUnshown > 0 || importsNotAllFollowed || unfollowedFiles > 0 }
     /// Whether another task deleted what this one changed, or the other way round.
     public var deleteModify: Bool { !deletedTheirs.isEmpty || !changedTheirDeleted.isEmpty || !deleteModifyWith.isEmpty }
     /// Whether a merge is predicted to conflict, or another task deleted what
@@ -420,7 +429,11 @@ public struct CoordinationNote: Sendable, Equatable {
         if unlistedPairs > 0 {
             lines.append("What it has in common with \(unlistedPairs) other \(unlistedPairs == 1 ? "task" : "tasks") isn't listed (too many to list)")
         }
-        if importsNotAllFollowed { lines.append("Not every import was followed (too many changed files)") }
+        if unfollowedFiles > 0 {
+            lines.append("The imports of \(unfollowedFiles == 1 ? "1 changed file" : "\(unfollowedFiles) changed files") weren't followed (too many changed files)")
+        } else if importsNotAllFollowed {
+            lines.append("Not every import was followed (too many changed files)")
+        }
         return lines
     }
 }
@@ -446,7 +459,7 @@ extension CoordinationNote {
     public init(uncheckedOf note: CoordinationNote) {
         self.init()
         unlistedPairs = note.unlistedPairs; warningsUnshown = note.warningsUnshown
-        importsNotAllFollowed = note.importsNotAllFollowed
+        importsNotAllFollowed = note.importsNotAllFollowed; unfollowedFiles = note.unfollowedFiles
     }
 }
 

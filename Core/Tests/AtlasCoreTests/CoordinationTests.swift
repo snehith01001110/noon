@@ -99,6 +99,29 @@ struct CoordinationTests {
         #expect(!CoordinationNote(session: "c", partners: [:], coordination: old).unchecked)
     }
 
+    /// TR1b: a task's changed files whose imports weren't followed are said to it,
+    /// and to the others with changes (their imports of it weren't followed).
+    @Test func filesWhoseImportsWerentFollowedAreSaid() throws {
+        let names: ([String]) -> String = { $0.map { $0.uppercased() }.joined(separator: " and ") }
+        let value = try Coordination(json("""
+            {"status": "complete", "tasks": [
+               {"session": "a", "live": true, "overlay": {"files": 1500, "edges_unresolved": 476}, "warnings": [],
+                "warnings_total": 0},
+               {"session": "b", "live": true, "overlay": {"files": 2, "edges_unresolved": 0}, "warnings": [],
+                "warnings_total": 0},
+               {"session": "c", "live": true, "overlay": {"files": 0}, "warnings": [], "warnings_total": 0}],
+             "pairs": [], "truncated": false, "dependencies_truncated": false}
+            """))
+        #expect(value?.task("a")?.edgesUnresolved == 476 && value?.task("c")?.edgesUnresolved == 0)
+        let a = CoordinationNote(session: "a", partners: [:], coordination: value)
+        #expect(a.unchecked && !a.warns && a.lines(names: names)
+                == ["The imports of 476 changed files weren't followed (too many changed files)"])
+        let b = CoordinationNote(session: "b", partners: [:], coordination: value)
+        #expect(b.lines(names: names) == ["Not every import was followed (too many changed files)"])
+        #expect(CoordinationNote(session: "c", partners: [:], coordination: value).isEmpty, "no changes of its own")
+        #expect(CoordinationNote(uncheckedOf: a).unfollowedFiles == 476)
+    }
+
     @Test func noCodeGraphIsNoCoordination() throws {
         #expect(try Coordination(json(#"{"status": "none", "tasks": [], "pairs": []}"#)) == nil)
         #expect(throws: (any Error).self) { try Coordination(json(#"{"status": "complete"}"#)) }

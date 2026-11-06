@@ -513,6 +513,8 @@ pub fn read(
                 "stale": store.stale_rows(id)?,
                 "tracking_limited": session.row.tracking_limited,
                 "revision": session.revision,
+                // TR1b: changed files whose imports aren't followed.
+                "edges_unresolved": session.edges_unresolved,
             },
             "warnings": warnings,
             "warnings_total": total,

@@ -507,6 +507,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         for (path, edges) in &resolved.edges {
             batch.set_edges(path, edges)?;
         }
+        batch.set_unresolved(&resolved.unresolved)?;
         edge_notes = resolved.notes;
     }
     // Its rows, or whether it runs: either is news for `project.map.live`.
@@ -1831,6 +1832,38 @@ mod tests {
     }
 
     #[test]
+    fn changed_files_past_a_deltas_sources_are_counted_until_they_fit() {
+        // TR1b: 1,030 changed Python files; the first 1,024 by path resolve.
+        let files: Vec<(String, String)> = (0..1030)
+            .map(|n| (format!("m{n:04}.py"), "import os\n".to_owned()))
+            .collect();
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(p, c)| (p.as_str(), c.as_str()))
+            .collect();
+        let (_temp, repo, mut store) = extracted(&refs);
+        for (path, _) in &files {
+            fs::write(repo.join(path), "import sys\n").unwrap();
+        }
+        let applied = apply(&mut store, &delta(&repo, &[], true), 1).unwrap();
+        assert!(applied
+            .edge_notes
+            .iter()
+            .any(|n| n.code == "overlay_edges_budget"));
+        let session = store.session("s").unwrap().unwrap();
+        assert_eq!(session.edges_unresolved, 6);
+        // Ten of them back as they were: the rest fit, and none is counted.
+        for (path, content) in files.iter().take(10) {
+            fs::write(repo.join(path), content).unwrap();
+        }
+        let revision = session.revision;
+        apply(&mut store, &delta(&repo, &[], true), 2).unwrap();
+        let session = store.session("s").unwrap().unwrap();
+        assert_eq!(session.edges_unresolved, 0);
+        assert!(session.revision > revision, "readers read again");
+    }
+
+    #[test]
     fn context_files_the_base_cache_lacks_are_parsed_once_and_at_most_512_a_delta() {
         // LM5c review: a base whose parse cache doesn't hold the Go files (an
         // older runtime's, or files that can't be cached).
@@ -1858,6 +1891,9 @@ mod tests {
             ["overlay_edges_deferred"]
         );
         assert!(edges(&mut store, "p000/f00000.go").is_empty());
+        // TR1b: the task's file whose imports wait is counted.
+        let unresolved = |store: &Store| store.session("s").unwrap().unwrap().edges_unresolved;
+        assert_eq!(unresolved(&store), 1);
         // The next parses the rest and resolves.
         fs::write(
             repo.join("p000/f00001.go"),
@@ -1867,6 +1903,7 @@ mod tests {
         let second = apply(&mut store, &delta(&repo, &["p000/f00001.go"], false), 2).unwrap();
         assert!(second.edge_notes.is_empty(), "{:?}", second.edge_notes);
         assert_eq!(edges(&mut store, "p000/f00000.go").len(), 50);
+        assert_eq!(unresolved(&store), 0, "resolved now");
         // Then nothing is parsed again: context files unreadable change nothing.
         for (path, _) in &files[51..] {
             fs::set_permissions(repo.join(path), fs::Permissions::from_mode(0o000)).unwrap();

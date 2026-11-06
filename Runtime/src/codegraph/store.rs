@@ -24,7 +24,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{
     params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::CString;
 use std::fs::File;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -34,8 +34,13 @@ use std::path::{Path, PathBuf};
 pub const FILE_NAME: &str = "codegraph.sqlite3";
 /// `PRAGMA user_version` of this schema. 2: a build's resume point (LM2).
 /// 3: the parse cache (LM3b). 4: the base's revision (LM6). 5: symbols (LM10).
-/// 6: a definition's container (CO6 review).
-pub const SCHEMA: i64 = 6;
+/// 6: a definition's container (CO6 review). 7: each task's changed files
+/// whose edges weren't resolved (TR1b).
+pub const SCHEMA: i64 = 7;
+/// TR1b: the column schema 7 adds to a task's row, by language, and `cut` for
+/// those past a delta's sources.
+const UNRESOLVED_SQL: &str =
+    "ALTER TABLE overlay_sessions ADD COLUMN edges_unresolved TEXT NOT NULL DEFAULT '{}';";
 const SIDECARS: [&str; 2] = ["-wal", "-shm"];
 
 const SCHEMA_SQL: &str = "
@@ -100,7 +105,8 @@ CREATE TABLE overlay_sessions(
     listed_at INTEGER,
     tracking_limited INTEGER NOT NULL CHECK (tracking_limited IN (0, 1)),
     overlay_digest TEXT NOT NULL,
-    revision INTEGER NOT NULL
+    revision INTEGER NOT NULL,
+    edges_unresolved TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE overlays(
     session TEXT NOT NULL REFERENCES overlay_sessions(session) ON DELETE CASCADE,
@@ -313,6 +319,26 @@ pub struct Session {
     pub row: SessionRow,
     pub overlay_digest: String,
     pub revision: i64,
+    /// TR1b: its changed files whose edges weren't resolved, as of each
+    /// language's last resolution (past a delta's sources, deferred, or its
+    /// analyzer failed): their imports aren't followed.
+    pub edges_unresolved: usize,
+}
+
+/// TR1b: the changed files one resolution left without edges: past the
+/// delta's sources (`cut`), and of each language it evaluated (0 when it
+/// resolved them). `all`: every language was evaluated (none are kept).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unresolved {
+    pub cut: usize,
+    pub languages: BTreeMap<String, usize>,
+    pub all: bool,
+}
+
+fn unresolved_total(value: &str) -> usize {
+    serde_json::from_str::<BTreeMap<String, usize>>(value)
+        .map(|map| map.values().sum())
+        .unwrap_or(0)
 }
 
 /// One file a task's worktree changed. A deleted file has no digest.
@@ -566,6 +592,7 @@ impl Store {
             (4, _) => {
                 // LM10a review: the symbol tables added, the rest kept.
                 tx.execute_batch(SYMBOLS_SQL)
+                    .and_then(|()| tx.execute_batch(UNRESOLVED_SQL))
                     .map_err(|e| classify(e, "add the code graph's symbols"))?;
                 tx.pragma_update(None, "user_version", SCHEMA)?;
             }
@@ -576,7 +603,14 @@ impl Store {
                     "ALTER TABLE symbols ADD COLUMN container TEXT;
                      ALTER TABLE overlay_symbols ADD COLUMN container TEXT;",
                 )
+                .and_then(|()| tx.execute_batch(UNRESOLVED_SQL))
                 .map_err(|e| classify(e, "add the code graph's containers"))?;
+                tx.pragma_update(None, "user_version", SCHEMA)?;
+            }
+            (6, _) => {
+                // TR1b: tasks' unresolved edges, none known yet (a relist says).
+                tx.execute_batch(UNRESOLVED_SQL)
+                    .map_err(|e| classify(e, "add the code graph's unresolved edges"))?;
                 tx.pragma_update(None, "user_version", SCHEMA)?;
             }
             (0, _) => return Err(Untrusted("a database without a code graph schema".into()).into()),
@@ -896,7 +930,7 @@ impl Store {
             .conn
             .query_row(
                 "SELECT session, worktree, head, merge_base, live, listed_at, tracking_limited,
-                        overlay_digest, revision FROM overlay_sessions WHERE session = ?1",
+                        overlay_digest, revision, edges_unresolved FROM overlay_sessions WHERE session = ?1",
                 [session],
                 |r| {
                     Ok(Session {
@@ -911,6 +945,7 @@ impl Store {
                         },
                         overlay_digest: r.get(7)?,
                         revision: r.get(8)?,
+                        edges_unresolved: unresolved_total(&r.get::<_, String>(9)?),
                     })
                 },
             )
@@ -990,7 +1025,7 @@ impl Store {
     pub fn sessions(&self) -> Result<Vec<Session>> {
         let mut statement = self.conn.prepare(
             "SELECT session, worktree, head, merge_base, live, listed_at, tracking_limited,
-                    overlay_digest, revision FROM overlay_sessions ORDER BY session",
+                    overlay_digest, revision, edges_unresolved FROM overlay_sessions ORDER BY session",
         )?;
         let rows = statement.query_map([], |r| {
             Ok(Session {
@@ -1005,6 +1040,7 @@ impl Store {
                 },
                 overlay_digest: r.get(7)?,
                 revision: r.get(8)?,
+                edges_unresolved: unresolved_total(&r.get::<_, String>(9)?),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1798,6 +1834,33 @@ impl OverlayBatch<'_> {
             })
         })
         .collect()
+    }
+
+    /// TR1b: records what a resolution left unresolved, kept for the languages
+    /// it didn't evaluate. A change moves the revision, so readers read again.
+    pub fn set_unresolved(&mut self, unresolved: &Unresolved) -> Result<()> {
+        let stored: String = self.tx.query_row(
+            "SELECT edges_unresolved FROM overlay_sessions WHERE session = ?1",
+            [&self.session],
+            |r| r.get(0),
+        )?;
+        let mut map: BTreeMap<String, usize> = if unresolved.all {
+            BTreeMap::new()
+        } else {
+            serde_json::from_str(&stored).unwrap_or_default()
+        };
+        map.insert("cut".into(), unresolved.cut);
+        map.extend(unresolved.languages.iter().map(|(k, v)| (k.clone(), *v)));
+        map.retain(|_, n| *n > 0);
+        let value = serde_json::to_string(&map)?;
+        if value != stored {
+            self.tx.execute(
+                "UPDATE overlay_sessions SET edges_unresolved = ?2 WHERE session = ?1",
+                params![self.session, value],
+            )?;
+            self.changed = true;
+        }
+        Ok(())
     }
 
     /// LM5b: replaces an overlaid file's edges, when they differ.
