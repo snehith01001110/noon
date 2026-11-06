@@ -3,13 +3,15 @@
 transport (one JSON-RPC message a line): `initialize`, `tools/list` with one
 tool, `ping`, and `tools/call` answering "pong". Every message it receives is
 appended to the log named by its first argument, so the check knows whether
-an agent started it, listed its tools and called one. It reads nothing else
-and writes nothing else."""
+an agent started it, listed its tools and called one. A second argument, if
+given, is its `instructions` (AC0's measurement: where each agent puts a
+server's instructions). It reads nothing else and writes nothing else."""
 import json
 import sys
 import time
 
 LOG = sys.argv[1] if len(sys.argv) > 1 else None
+INSTRUCTIONS = sys.argv[2] if len(sys.argv) > 2 else None
 TOOL = {
     'name': 'ping',
     'description': "Replies pong. Noon's stand-in server for a trust check; call it when asked to.",
@@ -40,8 +42,11 @@ def main():
             continue  # a notification (`notifications/initialized`)
         if method == 'initialize':
             version = (message.get('params') or {}).get('protocolVersion') or '2025-06-18'
-            reply(message_id, {'protocolVersion': version, 'capabilities': {'tools': {}},
-                               'serverInfo': {'name': 'noon-stub', 'version': '0.0.1'}})
+            result = {'protocolVersion': version, 'capabilities': {'tools': {}},
+                      'serverInfo': {'name': 'noon-stub', 'version': '0.0.1'}}
+            if INSTRUCTIONS:
+                result['instructions'] = INSTRUCTIONS
+            reply(message_id, result)
         elif method == 'tools/list':
             reply(message_id, {'tools': [TOOL]})
         elif method == 'tools/call':

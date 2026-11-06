@@ -63,6 +63,21 @@ below pass. No readiness percentage or date.
   working in `~/Developer/atlas-ac0` as AC_SPRINT.md said, kept its token
   on `AC_SPRINT.md` for an hour (182 tool calls, 3 writes, none placed).
   Docs only; N10 in TICKETS.md makes the case visible.
+- **AC0, the measuring stick** (the agents' coordination sprint):
+  `scripts/measure_agent_channels.py` measures, with stand-in models and no
+  account, what each agent sends (Claude Code 2.1.319: 29,499 characters of
+  tool definitions in every request; Codex 0.166.0: 21,160); Noon adds
+  nothing yet. With a stand-in server declared: Claude Code defers every
+  MCP tool (a name each in every request; `ToolSearch` loads one before a
+  call), Codex sends a server as one `mcp__<server>` namespace tool every
+  request, its instructions as the description; `--allowedTools
+  mcp__noon__*` and Codex's `"approve"` mode both pre-approve (checked
+  unpaid). The collision scenario
+  (`test_two_agents_edit_one_file`, paid, `build/Agents/ac0/run2/`): Claude
+  and Codex changed `shared.py` two ways; Noon knew the shared file and
+  forecast the conflict while both were in Review, neither agent was told,
+  and B's merge met that conflict. Tokens: Claude 127,786 input (110,627
+  cached), Codex 67,284 (61,952 cached). Details in AC_SPRINT.md.
 - **The release gate, the realistic soak** (20,000 files, 3 agents,
   15 minutes), passed on `29c794a` (`build/Soak/n1-realistic/`): a task's
   change on the map p95 4.50 s, runtime 24.2 MiB, indexer 97.5 MiB, no
@@ -79,9 +94,7 @@ Opus 5.5 at high effort executes and reviews everything here (the user's
 standing override, November 6). Each item goes as AGENTS.md says: in a
 Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh Opus review (`Agent` with `model: opus`),
-merge, push, Play. AC_SPRINT.md's "For the executor" still says
-`~/Developer/atlas-ac<N>`; its executor is editing that file now, so
-change it to the task workspace when AC0 lands.
+merge, push, Play.
 
 1. **N1's remainder:** `verify.sh full` passed through
    `test_workspace_incomplete.py` (`build/N1/full.log`,

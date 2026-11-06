@@ -24,6 +24,7 @@ Trusting a folder or Noon's hooks is saved in the agent's own settings, as in
 the app; Noon's hooks are the same for every runtime build (AG-R4a), so their
 trust here and in the app is one (see DEVELOPMENT, the agents tier)."""
 import base64
+import glob
 import json
 import os
 from pathlib import Path
@@ -45,6 +46,16 @@ ANSI = re.compile(rb'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\
 # A dialog still asking (its footer): no prompt is typed while one shows.
 FOOTERS = re.compile(r'entercontinue|enterconfirm|entertoconfirm|escskip|escquit|esctocancel|Entertoselect', re.I)
 PROMPT = 'Create a file named hello.txt whose only content is the word hello. Do nothing else.'
+# AC0: two tasks told to change one function two ways.
+SHARED = 'def greet(name):\n    return "Hello " + name\n'
+PROMPT_A = "In shared.py, change greet to return 'Hi ' + name + '!'. Do nothing else."
+PROMPT_B = 'In shared.py, change greet to return name.upper(). Do nothing else.'
+# Which agents collide (`--pairing`, or ATLAS_AGENTS_PAIRING): task A's, then B's.
+PAIRINGS = {'claude-codex': ('claude', 'codex'), 'claude-claude': ('claude', 'claude'),
+            'codex-codex': ('codex', 'codex')}
+# The usage hook the scenario's Codex wrapper adds: the same command every run,
+# so Codex asks to trust it once (`scripts/agent_token_usage.py`).
+USAGE_HOOK = '"${ATLAS_AC0_USAGE_HOOK:-/usr/bin/true}"'
 
 # Launched as from Finder: nothing of the session this test may run in (an
 # agent's own markers change what a child agent does).
@@ -435,6 +446,232 @@ class RealAgentTests(unittest.TestCase):
         self.background('Claude Code', program('claude'), 'claude_hooks', self.claude_prompts, 'claude-background',
                         'background')
 
+    # AC0: the measuring stick's collision, with nothing told.
+
+    def usage_wrapped(self, binary, label, tokens):
+        """Codex behind `binary` (the guarded wrapper) with a `PostModelRequest`
+        hook recording its token counts to `tokens`, set in the wrapper so the
+        runtime's own arguments stay the agent's defaults."""
+        command = json.dumps(USAGE_HOOK)
+        hook = f'hooks.PostModelRequest=[{{matcher="",hooks=[{{type="command",command={command},timeout=5}}]}}]'
+        wrapper = self.root / 'agents' / label / 'codex'
+        wrapper.parent.mkdir(parents=True, exist_ok=True)
+        wrapper.write_text('#!/bin/sh\n'
+                           f"export ATLAS_AC0_USAGE_HOOK='{ROOT / 'scripts' / 'agent_token_usage.py'}'\n"
+                           f"export ATLAS_AC0_TOKENS='{tokens}'\n"
+                           f"exec '{binary}' -c '{hook}' \"$@\"\n")
+        wrapper.chmod(0o755)
+        return str(wrapper)
+
+    @staticmethod
+    def claude_usage(session_id):
+        """The task's token counts from Claude Code's transcript
+        (`~/.claude/projects/*/<session id>.jsonl`; Noon passes `--session-id`):
+        only each assistant message's `message.usage`, never its text. A
+        message streamed in parts repeats its usage; the last copy counts."""
+        found = {}
+        for path in glob.glob(str(Path.home() / '.claude' / 'projects' / '*' / f'{session_id}.jsonl')):
+            with open(path) as transcript:
+                for line in transcript:
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        continue
+                    message = entry.get('message') if isinstance(entry, dict) else None
+                    if entry.get('type') != 'assistant' or not isinstance(message, dict):
+                        continue
+                    usage = message.get('usage') or {}
+                    found[message.get('id') or len(found)] = {
+                        k: v for k, v in usage.items() if isinstance(v, int) and not isinstance(v, bool)}
+        totals = {}
+        for usage in found.values():
+            for key, value in usage.items():
+                totals[key] = totals.get(key, 0) + value
+        return {'source': 'claude transcript message.usage', 'model_replies': len(found), 'totals': totals}
+
+    @staticmethod
+    def codex_usage(tokens, workspace, since):
+        """The task's token counts: the usage hook's records, and Codex's own
+        `token_count` events from its session log for that workspace (only
+        their counts; nothing else of the log is kept)."""
+        hook = []
+        if Path(tokens).exists():
+            hook = [json.loads(line) for line in Path(tokens).read_text().splitlines() if line.strip()]
+        last, turns = None, 0
+        home = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
+        for path in glob.glob(str(home / 'sessions' / '**' / 'rollout-*.jsonl'), recursive=True):
+            if os.path.getmtime(path) < since:
+                continue
+            ours, counts = False, []
+            with open(path) as log:
+                for line in log:
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        continue
+                    payload = entry.get('payload') if isinstance(entry, dict) else None
+                    if not isinstance(payload, dict):
+                        continue
+                    if entry.get('type') == 'session_meta' and payload.get('cwd'):
+                        ours = Path(payload['cwd']).resolve() == Path(workspace).resolve()
+                    elif payload.get('type') == 'token_count' and isinstance(payload.get('info'), dict):
+                        counts.append(payload['info'].get('total_token_usage') or {})
+            if ours and counts:
+                last = {k: v for k, v in counts[-1].items() if isinstance(v, int) and not isinstance(v, bool)}
+                turns = len(counts)
+        return {'source': 'PostModelRequest hook and the session log\'s token_count', 'hook_records': hook,
+                'session_log': {'token_count_events': turns, 'total_token_usage': last}}
+
+    def collider(self, kind, label, title):
+        """Starts one task of the scenario: `kind` is claude or codex."""
+        tokens = self.root / 'agents' / label / 'tokens.jsonl'
+        if kind == 'claude':
+            binary, provider, integration = program('claude'), 'Claude Code', 'claude_hooks'
+            prompts = self.claude_prompts(r'shared\.py')
+        else:
+            guarded_codex = guarded('codex', self.root / 'agents')
+            self.assertTrue(guarded_codex, 'codex is not on PATH')
+            binary, provider, integration = self.usage_wrapped(guarded_codex, label, tokens), 'Codex', 'codex_hooks'
+            prompts = self.CODEX_PROMPTS
+        self.assertTrue(binary, f'{kind} is not on PATH')
+        record = self.client.call('session.start', {
+            'id': str(uuid.uuid4()), 'project_id': self.project, 'title': title, 'provider': provider,
+            'program': binary, 'args': [], 'integration': integration}, timeout=60)
+        agent = Agent(self, record, label)
+        agent.kind, agent.prompts, agent.tokens, agent.once = kind, prompts, tokens, set()
+        agent.workspace = Path(self.state(record['id'])['workspace'])
+        return agent
+
+    def merge_task(self, agent, label):
+        """Commits the task's shared.py through the Git panel's methods and
+        merges it into main through the runtime's merge, as the app does;
+        returns what happened (preflight, then the merge when it's clean)."""
+        shared = base64.b64encode(b'shared.py').decode()
+        outcome = {}
+        try:
+            self.client.call('session.git.stage', {'id': agent.id, 'paths': [shared], 'unstage': False})
+            outcome['commit'] = self.client.call('session.git.commit', {'id': agent.id, 'message': f'{label}: greet',
+                                                                        'skip_hooks': False}, timeout=30)
+        except Exception as error:  # Recorded, as the outcome.
+            outcome['commit_error'] = str(error)
+            return outcome
+        check = self.client.call('session.integration.preflight', {'id': agent.id})
+        outcome['preflight'] = {k: check.get(k) for k in ('result', 'reason', 'conflicts', 'target_ref')}
+        if check.get('result') != 'clean':
+            return outcome
+        request = str(uuid.uuid4())
+        self.client.call('session.integration.merge', {
+            'id': agent.id, 'target_ref': check['target_ref'], 'expected_source': check['source_commit'],
+            'expected_target': check['target_commit'], 'request_id': request})
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            row = self.client.call('session.integration.status', {'request_id': request})
+            if row['state'] not in ('requested', 'merging'):
+                break
+            time.sleep(.2)
+        outcome['merge'] = {k: row.get(k) for k in ('state', 'reason', 'result_commit')}
+        return outcome
+
+    def mapped(self):
+        """The project's map and its code graph's base, complete."""
+        target = self.client.call('project.architecture.refresh', {'id': self.project})['generation']
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            job = self.client.call('project.architecture.read', {'id': self.project})['job']
+            base = self.client.call('activity.read', {'limit': 1}).get('codegraph', {}).get(self.project) or {}
+            if job['state'] == 'idle' and job['generation'] >= target and base.get('state') == 'complete':
+                return
+            time.sleep(.2)
+        self.fail('the map and the code graph\'s base never completed')
+
+    def test_two_agents_edit_one_file(self):
+        """AC0: two tasks change one function two ways, started within 5 s,
+        with nothing told about each other. Records each one's screen,
+        states and token counts, what Noon's coordination said while both
+        were in review, and merging A, then B."""
+        pairing = os.environ.get('ATLAS_AGENTS_PAIRING') or 'claude-codex'
+        self.assertIn(pairing, PAIRINGS, f'--pairing is one of {sorted(PAIRINGS)}')
+        kinds = PAIRINGS[pairing]
+        global LOG
+        saved = LOG
+        self.addCleanup(lambda: globals().__setitem__('LOG', saved))
+        LOG = LOG / f'collision-{pairing}'
+        (self.repo / 'shared.py').write_text(SHARED)
+        self.git('add', 'shared.py')
+        self.git('commit', '-qm', 'shared')
+        # As the app does when a project is added: its map, then its code
+        # graph's base, which the tasks' overlays and forecasts build on.
+        self.mapped()
+        started = time.time()
+        a = self.collider(kinds[0], 'A', PROMPT_A)
+        b = self.collider(kinds[1], 'B', PROMPT_B)
+        started_apart = round(time.time() - started, 2)
+        agents = [a, b]
+
+        def done(agent, session):
+            path = agent.workspace / 'shared.py'
+            return (session.get('agent_state') == 'review' and path.exists()
+                    and path.read_text() != SHARED)
+        finished = {}
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline and len(finished) < 2:
+            for agent in agents:
+                if agent.id in finished:
+                    agent.pump()
+                    continue
+                # Each dialog answered once a task, wherever it appeared.
+                if agent.run(lambda s, agent=agent: done(agent, s), agent.prompts, 1, since=0, once=agent.once):
+                    finished[agent.id] = round(time.monotonic() - agent.started, 2)
+        for agent in agents:
+            agent.save(agent.name)
+        LOG.mkdir(parents=True, exist_ok=True)
+        self.assertEqual(len(finished), 2, f'both tasks reach review with shared.py changed: '
+                                           f'{[(x.name, x.states[-3:]) for x in agents]}')
+        # What Noon knew while both were in review: their pair and forecasts.
+        coordination, deadline = None, time.monotonic() + 60
+        while time.monotonic() < deadline:
+            coordination = self.client.call('project.coordination.read', {'id': self.project})
+            pair = coordination.get('pairs') or []
+            if pair and (pair[0].get('forecast') or {}).get('result') not in (None, 'pending'):
+                break
+            time.sleep(1)
+        (LOG / 'coordination.json').write_text(json.dumps(coordination, indent=1))
+        merges = {'A': self.merge_task(a, 'A'), 'B': self.merge_task(b, 'B')}
+        (LOG / 'merges.json').write_text(json.dumps(merges, indent=1))
+        tokens = {}
+        for agent in agents:
+            tokens[agent.name] = (self.claude_usage(agent.id) if agent.kind == 'claude'
+                                  else self.codex_usage(agent.tokens, agent.workspace, started))
+        (LOG / 'tokens.json').write_text(json.dumps(tokens, indent=1))
+        summary = {
+            'pairing': pairing, 'agents': {x.name: x.kind for x in agents}, 'started_apart_seconds': started_apart,
+            'finished_after_seconds': {x.name: finished[x.id] for x in agents},
+            'results': {x.name: (x.workspace / 'shared.py').read_text() for x in agents},
+            'answered': {x.name: [w for _, w, _ in x.answered] for x in agents},
+            'coordination_pairs': [{k: p.get(k) for k in ('paths', 'forecast', 'live')}
+                                   for p in coordination.get('pairs') or []],
+            'merges': {k: {'preflight': (v.get('preflight') or {}).get('result'),
+                           'merge': (v.get('merge') or {}).get('state'), 'error': v.get('commit_error')}
+                       for k, v in merges.items()},
+        }
+        (LOG / 'summary.json').write_text(json.dumps(summary, indent=1))
+        for agent in agents:
+            self.client.call('session.stop', {'id': agent.id})
+        for agent in agents:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and agent.pump()['state'] not in ('exited', 'stopped'):
+                time.sleep(.3)
+            agent.save(f'{agent.name}-stopped')
+        self.assertLess(started_apart, 5, 'B started within 5 s of A')
+        # AC0 review: what the baseline stands on. Noon saw the pair and forecast
+        # it while both were in review, A merged, and B then met the conflict.
+        pairs = coordination.get('pairs') or []
+        self.assertEqual(len(pairs), 1, f'one pair while both were in review: {coordination}')
+        self.assertEqual(pairs[0]['paths']['top'], ['shared.py'], pairs[0])
+        self.assertEqual((pairs[0].get('forecast') or {}).get('result'), 'conflicts', pairs[0])
+        self.assertEqual(merges['A'].get('merge', {}).get('state'), 'completed', merges['A'])
+        self.assertEqual((merges['B'].get('preflight') or {}).get('result'), 'conflicts', merges['B'])
+
     def test_stop_ends_what_codex_left_running(self):
         # A `nohup … &` leaves Codex's process tree, so its turn reads finished.
         # Codex 0.166 ended it with the shell command (its process group).
@@ -443,4 +680,10 @@ class RealAgentTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    # `--pairing claude-codex|claude-claude|codex-codex` (AC0's collision).
+    import sys
+    if '--pairing' in sys.argv:
+        at = sys.argv.index('--pairing')
+        os.environ['ATLAS_AGENTS_PAIRING'] = sys.argv[at + 1]
+        del sys.argv[at:at + 2]
     unittest.main()
