@@ -406,6 +406,12 @@ impl Database {
         }
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "FULL")?;
+        // Every transaction here may write. A deferred one that has already
+        // read gets SQLITE_BUSY at once, without the busy timeout, when it
+        // tries to write while another connection (the merge worker, a
+        // cleanup) holds the write lock, and the control loop exits on it.
+        // IMMEDIATE takes the write lock first and waits like a statement.
+        conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
         if version == 0 {
             let tx = conn.transaction()?;
             tx.execute_batch("CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, common_dir TEXT NOT NULL UNIQUE);
@@ -1096,5 +1102,52 @@ mod tests {
             .sum();
         assert!(bytes <= OUTPUT_PAGE_BYTES + 60 * 1024, "{bytes}");
         assert_eq!(big["more"], json!(true));
+    }
+
+    /// A transaction that reads, then writes while another connection holds
+    /// the write lock, waits for it instead of failing with "database is
+    /// locked" (the runtime exit found in AC6's research, under a merge).
+    #[test]
+    fn a_transaction_that_reads_then_writes_waits_for_another_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("atlas.sqlite3");
+        let db = Database::open(&path).unwrap();
+        let other = Connection::open(&path).unwrap();
+        other
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let (held, wait) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            other
+                .execute_batch("BEGIN IMMEDIATE; INSERT INTO metadata(key,value) VALUES('w','1');")
+                .unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            other.execute_batch("COMMIT").unwrap();
+        });
+        wait.recv().unwrap();
+        let start = std::time::Instant::now();
+        let tx = db.0.unchecked_transaction().unwrap();
+        let count: i64 = tx
+            .query_row("SELECT count(*) FROM metadata", [], |r| r.get(0))
+            .unwrap();
+        tx.execute(
+            "INSERT INTO metadata(key,value) VALUES('r',?1)",
+            params![count.to_string()],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        writer.join().unwrap();
+        assert!(start.elapsed() >= std::time::Duration::from_millis(200));
+        let seen: String =
+            db.0.query_row("SELECT value FROM metadata WHERE key='r'", [], |r| r.get(0))
+                .unwrap();
+        // It started after the other writer committed, so it read its row.
+        let before: i64 =
+            db.0.query_row("SELECT count(*) FROM metadata WHERE key<>'r'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(seen, before.to_string());
     }
 }

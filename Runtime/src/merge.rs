@@ -282,8 +282,10 @@ pub fn spool(database: &Path, request_id: &str) -> PathBuf {
 
 /// The worker's own connection to the runtime database; the control loop keeps its own.
 fn journal(database: &Path) -> Result<Connection> {
-    let conn = Connection::open(database)?;
+    let mut conn = Connection::open(database)?;
     conn.busy_timeout(Duration::from_secs(10))?;
+    // Transactions wait for the control loop's writes (see Database::open).
+    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "synchronous", "FULL")?;
     Ok(conn)
