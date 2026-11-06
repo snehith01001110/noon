@@ -441,90 +441,28 @@ below pass. No readiness percentage or date.
 
 ## Next
 
-**Priorities (Fable 5.1, November 6, 2026; the user asked for a review of
-the direction after seeing this repository's map unchanged).** Measured that
-day with `scripts/measure_codegraph_density.py` (EM0, `build/Density/`): the
-code graph connects JavaScript and TypeScript well (excalidraw: 3,120
-resolved file edges, 460 of 684 TypeScript files, 291 connected system pairs)
-and packaged Python (the FastAPI template: 75), but **this repository gets 3
-file edges** (Swift 3 of 274 files, Rust 0 of 114, its scripts 0 of 77, no
-system pair connected), ripgrep 0 of 110, Online Boutique 0 in five
-languages (Go included), and cal.com, a TypeScript monorepo of 7,702 files,
-369 edges and 86 connected pairs among 943 systems (imports of workspace
-packages aren't resolved). Permissive rules would give
-about 540 Swift, 350 Rust and 126 script pairs here, and 118 on ripgrep
-(estimated by identifier and module matching). The map's visible promise
-fails on the user's own repository, and on every Swift or Rust one, because
-the code analyzers publish an import only when its whole chain is proven;
-and the whole map draws no connection at the fit zoom (LM8d draws them only
-among frames in view whose tiles are 10 pt or more). So the order changes:
-connections first, then the one-screen view, then breadth. Each ticket: a
-branch, checks, one fresh review (an opus-or-stronger subagent for tagged
-tickets), merge, push, Play.
+**The map sprint (November 6, 2026):** [MAP_SPRINT.md](MAP_SPRINT.md)
+holds the user's decisions and the tickets MS0–MS11, written for an
+executor that is Opus 5.5 at medium effort (the user's override of the
+"[Opus 5.5 or Fable 5.1, high+]" tags for the sprint; it also reviews). In
+order: MS0 finish SK2a (paused, below) · MS1 Swift references · MS2 Rust
+modules and crate paths · MS3 Python scripts · MS4 TypeScript workspace
+packages · MS5 Go on real repositories · MS6 bundled connections at every
+zoom of the whole map · MS7 a stable, connectivity-aware layout · MS8 the
+whole map as the default view · MS9 hub files and counts in the inspector ·
+MS10 communities · MS11 close (the user's one hands-on, on this repository
+and excalidraw). Each ticket states its measured bar (EM0's density script,
+baseline in the sprint file), its checks and its docs. Likely connections
+are allowed (dashed, counted apart); CG5 is out; Java and Kotlin follow the
+sprint.
 
-1. **SK2a (paused, below): finish it** in its worktree while the map work
-   begins (AGENTS.md: the next task may be built while one is in review).
-   The repair is written; its gate, one confirmation and the two soaks are
-   left. **[Opus 5.5 or Fable 5.1, high+]**
-2. **The engine: connections where there are none.** One ticket a language,
-   each measured before and after with EM0 on this repository and the corpus
-   (`build/SM17/repos`), with a target of most source files of the language
-   holding at least one resolved edge and every unresolved import counted by
-   reason. Needs the user's answer on `likely` connections (Waiting).
-   - **SW1, Swift references [Opus 5.5 or Fable 5.1, high+]:** an identifier
-     that names a unique top-level type declared in the same module, or in a
-     local module the file imports, is a `likely` edge (today only explicit
-     annotations, inheritance and extensions count, inside one module).
-     Ambiguous names are counted, never guessed. `swiftrefs` (SM23) shares
-     the analyzer, so the publications' parity (`run_architecture_oracles.py`)
-     holds or the adapter's version moves.
-   - **RS1, Rust, re-scoped [Opus 5.5 or Fable 5.1, high+]:** `mod x;`,
-     `use crate::`, `super::`, `self::` and qualified paths resolve to files
-     (`exact`); grouped and glob `use`s are expanded; a `[workspace]`
-     section, a `build.rs`, attributes and `cfg` no longer withhold the crate
-     (both branches kept, `likely`); typical `Cargo.toml` sections are
-     accepted. Oracle: a dozen known ripgrep edges by hand.
-   - **PY1, scripts:** a bare import from a folder that isn't a package
-     resolves to a sibling file (`likely`), as Python's own path rule does;
-     `pyimports` shares the analyzer (parity, or a version).
-   - **TS1, workspace packages:** a bare import of a workspace package
-     (`@calcom/lib`, through `package.json` `exports` and the workspace's
-     members) resolves to its files (cal.com: `web_workspace_dependency_unsupported`
-     and `web_package_exports_unsupported` are most of its unresolved
-     imports). `webimports` shares the analyzer (parity, or a version).
-   - **GO1 (below) [Opus 5.5 or Fable 5.1, high+]**, after MAP1–MAP2 unless
-     a Go repository is what the user tests next.
-3. **MAP1, connections at every zoom of the whole map [Opus 5.5 or Fable
-   5.1, high+]:** at fit and mid zoom, bundled connections between groups and
-   between frames (count and confidence from a new `project.map.edge_summary`:
-   owner-pair and folder-pair counts over the resolved edges, split by
-   confidence, one query, paged); file-to-file lines from 10 pt as today;
-   `likely` dashed; a legend; the unresolved counts per language in the
-   coverage (ⓘ) and the banner. Hovering a group or frame brightens its
-   bundles.
-4. **MAP2, a stable, connectivity-aware layout for the whole map [Opus 5.5
-   or Fable 5.1, high+]:** groups placed so connected ones are near (a seeded
-   stress layout over the group graph weighted by MAP1's counts, sizes kept),
-   the same for the same input, and anchored to the previous geometry across
-   generations so nothing jumps; frames inside a group likewise; the render
-   probe (LM11) and `measure_architecture_layout.swift` extended.
-5. **MAP3, the whole map is the map (the user's decision, Waiting):** a
-   project opens on the whole map at fit; the card overview becomes the
-   Structure lens (manifest-declared relations) and the inspector's detail.
-   Find, the outline, drills and the agents' tokens keep working on it.
-6. **CG5 [Opus 5.5 or Fable 5.1, high+]:** the overview's connections come
-   from the code graph (owner to owner, with confidence), so both views
-   agree; `webimports`, `pyimports` and `swiftrefs` retire once the oracle
-   corpus agrees (a version bump in the same ticket).
-7. **JV1, then KT1:** Java and Kotlin, the user's first languages (the
-   roadmap's item 2: the grammar in `atlas-syntax`, a structure-tier package
-   adapter for Gradle and Maven, code-graph edges, an oracle case each).
-8. **MAP4, communities (later):** a lens colouring groups by connectivity
-   clusters (Louvain or Leiden over MAP1's counts) and naming hub files, as
-   graph tools do; it moves nothing.
-9. **Reliability, interleaved** (one after SW1+RS1, one after MAP1+MAP2):
-   SK2c (below), then [FOLLOW_UPS.md](FOLLOW_UPS.md), under the rule that a
-   minor gets a ticket or a Known-limits line within its week.
+The measurement behind it (November 6, `scripts/measure_codegraph_density.py`,
+`build/Density/`): this repository gets 3 resolved file edges in 841 (Swift
+3 of 274 files, Rust 0 of 114, scripts 0 of 78, no system pair connected);
+ripgrep 0 of 110; Online Boutique 0 in five languages; cal.com 369 edges
+with 261 of 5,026 TypeScript files; excalidraw 3,120 (460 of 684, 291
+pairs). The whole map draws no connection at fit (LM8d: frames in view at
+10 pt or more only).
 
 - **The roadmap (approved November 5):** `~/.claude/plans/abstract-sleeping-dragonfly.md`,
   three items: real agents and truthful presence (landed; AG1–AG2 wait for
@@ -535,11 +473,10 @@ tickets), merge, push, Play.
   Claude's folder trust for its own task workspaces (AG-R4b says what to
   press).
 - **Decisions (Fable 5.1, November 5–6, 2026):**
-  - **Order:** the priorities above (November 6) replace November 5's
-    evening order (SK2c, GO1, CG5, RS1 after SK2a): the user's own
+  - **Order:** the map sprint (MAP_SPRINT.md, the user's decisions of
+    November 6) replaces November 5's evening order: the user's own
     repository is Swift and Rust, where the map has no connections, so the
-    engine's Swift and Rust come first and GO1 follows the one-screen view.
-    The user may veto.
+    engine comes first, then the one-screen view; CG5 is out; GO1 is MS5.
   - **The release gate is the realistic soak** (`verify.sh soak`: 20,000
     files, 3 agents, 15 minutes, what the first users run). The stress
     profile (`--profile stress`: 100,000 × 8 × 30 min) is reported in State,
@@ -548,8 +485,9 @@ tickets), merge, push, Play.
     **[Opus 5.5 or Fable 5.1, high+]** need that model, and their fresh
     review runs on an opus-or-stronger subagent (`Agent` with
     `model: opus`). A weaker session warns before taking them and does the
-    untagged work meanwhile. Untagged: PY1, EM0's follow-ups, checklist and
-    docs.
+    untagged work meanwhile. **The map sprint's MS0–MS11 are the user's
+    standing override (November 6): Opus 5.5 at medium effort executes and
+    reviews them.**
   - **The user's hands-on run** (one real Claude task and one real Codex
     task in Play, the checklist's new rows) is the highest-value unblocked
     step: nothing from November 5 has been seen by a human.
@@ -684,19 +622,12 @@ Open:
 
 ## Waiting on the user
 
-- **The map's direction (November 6, from the review you asked for):**
-  1. **The order in Next** (SW1, RS1, PY1, TS1, MAP1, MAP2, then CG5, GO1,
-     JV1, KT1, with SK2a finished alongside): veto or reorder.
-  2. **`likely` connections:** may the analyzers add connections from name
-     and module matching, drawn dashed and counted apart, never passed off as
-     exact? Recommended yes: a Swift repository showing 3 connections is less
-     truthful than one showing 540 dashed ones. Coordination's import chains
-     would say when they rest on a likely edge.
-  3. **MAP3:** should a project open on the whole map at fit, with the card
-     overview as its Structure lens? Recommended yes, once MAP1–MAP2 land.
-  4. **Test repositories:** keep this one (the hard case, and your own code)
-     and add `build/SM17/repos/excalidraw` beside it to see the map where the
-     engine already works (291 connected system pairs today).
+- **The map sprint's hands-on (MS11):** once MS1–MS10 land, open this
+  repository and `build/SM17/repos/excalidraw` in Play and go through the
+  checklist rows the sprint added (the whole map at fit with bundles,
+  zoomed to files, the Structure toggle, communities, a running task's
+  token on a tile). The executor contacts you before that only when
+  blocked.
 - **In this order (the roadmap's list):**
   1. **Move `noon-sparkle-key.txt` out of the repository root** to offline
      storage and back it up. It is excluded only by `.git/info/exclude`,
