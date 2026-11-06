@@ -35,6 +35,9 @@ struct WholeMapFilesListing: Equatable {
     var failure: String?
     /// Failed reads in a row since the last set or status (the retry's backoff).
     var failures = 0
+    /// N2 review: what the last finished read's first page said when it brought
+    /// no set: `none` (no code graph) or `building` (a base under way).
+    var answered: String?
 }
 
 /// N2: what a shown whole map is waiting for while it has no tiles (the code
@@ -49,17 +52,25 @@ enum WholeMapLoad: Equatable, Sendable {
     case failed(reason: String?, tilesShown: Bool)
     case readFailed(detail: String)
     case empty
+    /// N2 review: the map shown has folders and packages only (a first map
+    /// still making its connections, or one whose connections failed or were
+    /// cancelled): the code graph is built from a complete map, so none comes
+    /// until there is one.
+    case noBase
 
     /// What the canvas needs (the word inside empty frames), without the
     /// numbers that move each second.
     enum Kind: Equatable, Sendable {
-        case waiting, indexing, reading, failed, readFailed, empty
+        case waiting, indexing, reading, failed, readFailed, empty, noBase
         /// The word inside a frame still waiting for its tiles.
         var placeholder: String? {
             switch self {
             case .waiting, .indexing: "Indexing files…"
             case .reading: "Reading files…"
-            case .failed, .readFailed, .empty: nil
+            case .failed: "Files not indexed"
+            case .readFailed: "Files not read"
+            case .empty: "No files"
+            case .noBase: "No files yet"
             }
         }
     }
@@ -72,6 +83,7 @@ enum WholeMapLoad: Equatable, Sendable {
         case .failed: .failed
         case .readFailed: .readFailed
         case .empty: .empty
+        case .noBase: .noBase
         }
     }
 
@@ -84,14 +96,16 @@ enum WholeMapLoad: Equatable, Sendable {
         switch self {
         case .waiting: return "Waiting to index this project’s files…"
         case .indexing(let done, let total, let paused):
-            let count = total > 0 ? " \(done.formatted()) of \(total.formatted()) files" : " files"
-            return paused ? "Indexing paused while the map is made:\(count)" : "Indexing\(count)…"
+            let count = "\(done.formatted()) of \(total.formatted()) files"
+            if paused { return "Indexing paused while a map is made" + (total > 0 ? ": \(count)" : "") }
+            return total > 0 ? "Indexing \(count)…" : "Indexing files…"
         case .reading(let total): return total > 0 ? "Reading \(total.formatted()) files…" : "Reading files…"
         case .failed(let reason, let tilesShown):
             return "Couldn’t index this project’s files: \(Self.describe(reason))."
                 + (tilesShown ? " Showing the files last indexed." : "")
         case .readFailed: return "Couldn’t read this project’s files. Trying again…"
         case .empty: return "No files to show: Noon found none to index in this project."
+        case .noBase: return "The files show once the project’s map is complete."
         }
     }
 
@@ -105,6 +119,9 @@ enum WholeMapLoad: Equatable, Sendable {
         case .failed(let reason, _): return "The code graph’s build failed: \(reason ?? "no reason given"). Help → Reveal Logs has more."
         case .readFailed(let detail): return detail
         case .empty: return "The whole map shows the files Noon indexes. Structure shows the systems and what their manifests declare."
+        case .noBase:
+            return "Noon indexes a project’s files from a complete map. This map has folders and packages only, "
+                + "so its frames stay empty until the map is complete (the status line says why it isn’t)."
         }
     }
 
@@ -120,7 +137,10 @@ enum WholeMapLoad: Equatable, Sendable {
     /// while the activity feed fails), its files' listing and whether tiles
     /// with files are drawn. A set read but not yet laid out still reads
     /// "Reading", so nothing flashes between the read and the tiles.
-    static func of(status: CodeGraphStatus?, listing: WholeMapFilesListing?, tilesShown: Bool) -> WholeMapLoad? {
+    /// `complete`: the map shown is a complete one (a code graph is built
+    /// only from such a map; the structure tier alone gets none).
+    static func of(status: CodeGraphStatus?, listing: WholeMapFilesListing?, tilesShown: Bool,
+                   complete: Bool = true) -> WholeMapLoad? {
         if let status, status.state == "failed" { return .failed(reason: status.reason, tilesShown: tilesShown) }
         if tilesShown { return nil }
         let listing = listing ?? WholeMapFilesListing()
@@ -133,13 +153,17 @@ enum WholeMapLoad: Equatable, Sendable {
         if let status, let progress = progress(status) { return progress }
         if !reading, let failure = listing.failure { return .readFailed(detail: failure) }
         if reading { return .reading(total: listing.reading?.filesTotal ?? status?.filesTotal ?? 0) }
+        // Read already: what the read said when it brought no set (a stale
+        // status's read can find a base under way).
+        let answered = listing.read && (status == nil || listing.readFor == status?.filesKey) ? listing.answered : nil
+        if answered == "building" { return .waiting }
         if let status, status.finished {
-            // Read for this status and nothing came back (no code graph): nothing
-            // to show; not read yet: the read starts now.
-            return listing.read && listing.readFor == status.filesKey ? .empty : .reading(total: status.filesTotal ?? 0)
+            // No code graph for a finished build: nothing to show; not read yet:
+            // the read starts now.
+            return answered == "none" ? .empty : .reading(total: status.filesTotal ?? 0)
         }
-        // No status: the project's first full map, or its indexing, hasn't begun.
-        return .waiting
+        // No status: the indexing hasn't begun, and won't without a complete map.
+        return complete ? .waiting : .noBase
     }
 
     private static func progress(_ status: CodeGraphStatus) -> WholeMapLoad? {
@@ -640,7 +664,9 @@ final class ArchitectureMapController: ObservableObject {
                 self.wantEdgeSummary(projectID)
                 self.wantCommunities(projectID)
                 self.updateFolderFiles(projectID)
-            case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
+            case .failure(let error):
+                self.layoutErrors[projectID] = String(describing: error).prefix(512).description
+                self.updateLoad(projectID)
             }
         }
     }
@@ -807,11 +833,15 @@ final class ArchitectureMapController: ObservableObject {
 
     /// N2: what the project's whole map says while it waits for its tiles.
     private func updateLoad(_ projectID: String) {
-        let load: WholeMapLoad? = if wholeMapAvailable, projections[projectID] != nil, navigation[projectID]?.level == .whole,
+        var load: WholeMapLoad? = if wholeMapAvailable, let projection = projections[projectID], navigation[projectID]?.level == .whole,
             isShown(projectID) {
             WholeMapLoad.of(status: codeGraph == nil ? lastCodeGraph[projectID] : codeGraph?[projectID],
-                            listing: wholeFiles[projectID], tilesShown: tileFiles[projectID].map { !$0.files.isEmpty } ?? false)
+                            listing: wholeFiles[projectID], tilesShown: tileFiles[projectID].map { !$0.files.isEmpty } ?? false,
+                            complete: projection.publication.tier == .full)
         } else { nil }
+        // N2 review: a set read whose layout failed never becomes tiles: the
+        // header says the layout failed, the frames nothing.
+        if load?.kind == .reading, layoutErrors[projectID] != nil, wholeFiles[projectID]?.requested == nil { load = nil }
         wholeLoadModel.set(projectID, load)
         if wholeLoadKinds[projectID] != load?.kind { wholeLoadKinds[projectID] = load?.kind }
     }
@@ -854,6 +884,7 @@ final class ArchitectureMapController: ObservableObject {
         wholeRetries[projectID]?.cancel(); wholeRetries[projectID] = nil
         listing.attempt += 1
         listing.reading = nil
+        listing.answered = nil
         listing.requested = WholeMapFilesRequest(projectID: projectID, cursor: nil, attempt: listing.attempt)
     }
 
@@ -881,10 +912,10 @@ final class ArchitectureMapController: ObservableObject {
         listing.requested = nil
         if page.status == "none" {
             resize = listing.shown != nil
-            listing.shown = nil; listing.reading = nil
+            listing.shown = nil; listing.reading = nil; listing.answered = "none"
             return
         }
-        guard page.status != "building" else { listing.reading = nil; return }
+        guard page.status != "building" else { listing.reading = nil; listing.answered = "building"; return }
         if request.cursor == nil {
             listing.reading = WholeMapFileSet(page)
         } else if var reading = listing.reading, reading.append(page) {

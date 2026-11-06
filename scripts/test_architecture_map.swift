@@ -185,7 +185,7 @@ struct ArchitectureMapFixtures {
         try await wholeMap(map, fastapi: fastapi, atlas: atlas)
         try await wholeFiles(map)
         try await wholeTiles(map, atlas: atlas, atlasFull: try publication("atlas.full"), fastapi: fastapi)
-        try await wholeLoad(map, atlas: atlas)
+        try await wholeLoad(map, atlas: atlas, atlasFull: try publication("atlas.full"))
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
                   && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
@@ -441,7 +441,8 @@ struct ArchitectureMapFixtures {
     /// N2: what the whole map says while it waits for its tiles (queued, indexing,
     /// paused, reading, laid out), kept while the activity feed fails, and why it
     /// has none (a failed base, a failed read, no files); nothing off the whole map.
-    @MainActor static func wholeLoad(_ map: ArchitectureMapController, atlas: ArchitecturePublication) async throws {
+    @MainActor static func wholeLoad(_ map: ArchitectureMapController, atlas: ArchitecturePublication,
+                                     atlasFull: ArchitecturePublication) async throws {
         let id = "p-atlas"
         map.retain(projectIDs: ["p-fastapi"])
         map.wholeRetryDelay = { _ in .seconds(3600) }
@@ -465,7 +466,7 @@ struct ArchitectureMapFixtures {
         try check(map.wholeLoadModel.loads[id] == .indexing(done: 2400, total: 31435, paused: false) && map.wholeLoadKinds == kindsBefore,
                   "progress moves the line only")
         map.adoptCodeGraph([id: CodeGraphStatus(state: "paused", generation: 1, filesDone: 2400, filesTotal: 31435)])
-        try check(map.wholeLoadModel.loads[id]?.message.hasPrefix("Indexing paused while the map is made") == true, "a paused base says so")
+        try check(map.wholeLoadModel.loads[id]?.message == "Indexing paused while a map is made: 2,400 of 31,435 files", "a paused base says so")
         // The activity feed failing (or the child recycled) keeps the line, never an error.
         map.adoptCodeGraph(nil)
         try check(map.wholeLoadModel.loads[id] == .indexing(done: 2400, total: 31435, paused: true), "no statuses: the last line stays")
@@ -500,14 +501,14 @@ struct ArchitectureMapFixtures {
         await map.settle()
         let busy = try unwrap(map.wholeFileRequests.first, "a read for generation 3")
         map.failWholeFiles(code: "busy", detail: "The task service is busy.", for: busy)
-        try check(map.wholeLoadModel.loads[id] == .readFailed(detail: "The task service is busy.") && map.wholeLoadKinds[id]?.placeholder == nil,
-                  "a failed read: said, no word in the frames")
-        // A code graph with no files: said, Structure offered (the line's button), no word in the frames.
+        try check(map.wholeLoadModel.loads[id] == .readFailed(detail: "The task service is busy.")
+                  && map.wholeLoadKinds[id]?.placeholder == "Files not read", "a failed read: said, in the frames too")
+        // A code graph with no files: said, Structure offered (the line's button), "No files" in the frames.
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 4, filesTotal: 0)])
         let empty = try unwrap(map.wholeFileRequests.first, "a read for generation 4")
         map.applyWholeFiles(try wholePage(total: 0, first: 0, owners: [], runs: [], next: nil), for: empty)
         await map.settle()
-        try check(map.wholeLoadModel.loads[id] == .empty && map.wholeLoadKinds[id] == .empty && map.wholeLoadKinds[id]?.placeholder == nil,
+        try check(map.wholeLoadModel.loads[id] == .empty && map.wholeLoadKinds[id] == .empty && map.wholeLoadKinds[id]?.placeholder == "No files",
                   "no files: said once laid out, \(String(describing: map.wholeLoadModel.loads[id]))")
         // No code graph at all for a finished status: nothing to show either.
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 5)])
@@ -515,6 +516,13 @@ struct ArchitectureMapFixtures {
         map.applyWholeFiles(try WholeMapFiles(.object(["status": .string("none")])), for: none)
         await map.settle()
         try check(map.wholeLoadModel.loads[id] == .empty, "no code graph: nothing to show")
+        // N2 review: a stale finished status whose read finds a base under way waits, never "no files".
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 51)])
+        let stale = try unwrap(map.wholeFileRequests.first, "a read for generation 51")
+        map.applyWholeFiles(try wholePage(status: "building", total: 1, first: 0, owners: [], runs: [], next: nil), for: stale)
+        try check(map.wholeLoadModel.loads[id] == .waiting, "a base under way: waiting, \(String(describing: map.wholeLoadModel.loads[id]))")
+        try check(WholeMapLoad.indexing(done: 0, total: 0, paused: true).message == "Indexing paused while a map is made"
+                  && WholeMapLoad.indexing(done: 0, total: 0, paused: false).message == "Indexing files…", "no count yet")
         // A base the indexer gave up on, with no tiles.
         map.adoptCodeGraph([id: CodeGraphStatus(state: "failed", generation: 6, reason: "indexer_stopped")])
         try check(map.wholeLoadModel.loads[id] == .failed(reason: "indexer_stopped", tilesShown: false)
@@ -531,9 +539,26 @@ struct ArchitectureMapFixtures {
         try check(map.wholeLoadModel.loads[id] == nil, "not on the canvas: nothing")
         map.isShown = { _ in true }
         map.shownChanged()
+        // N2 review: no status and the map has folders and packages only (this
+        // fixture): no code graph comes until a complete map, so none is promised.
+        map.retain(projectIDs: ["p-fastapi"])
+        map.adoptCodeGraph([:])
+        map.update(publications: ["p-atlas": atlas])
+        await map.settle()
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        let once = try unwrap(map.wholeFileRequests.first, "no status: read once")
+        map.applyWholeFiles(try WholeMapFiles(.object(["status": .string("none")])), for: once)
+        await map.settle()
+        try check(map.wholeLoadModel.loads[id] == .noBase && map.wholeLoadKinds[id]?.placeholder == "No files yet",
+                  "a structure-only map: no files until a complete map, \(String(describing: map.wholeLoadModel.loads[id]))")
+        // A complete map with no status yet: its indexing is to come.
+        map.update(publications: ["p-atlas": atlasFull])
+        await map.settle()
+        try check(map.wholeLoadModel.loads[id] == .waiting, "a complete map: waiting, \(String(describing: map.wholeLoadModel.loads[id]))")
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.wholeLoadModel.loads[id] == nil && map.wholeLoadKinds[id] == nil, "a removed project's line goes")
-        print("PASS N2 whole-map load: queued, indexing with its progress, paused, kept without statuses, reading until the tiles, a failed base (over tiles too), a failed read, no files; nothing off the whole map")
+        print("PASS N2 whole-map load: queued, indexing with its progress, paused, kept without statuses, reading until the tiles, a failed base (over tiles too), a failed read, no files, a base under way, a structure-only map; nothing off the whole map")
     }
 
     /// LM8a: the whole map reads the code graph's files page by page and is sized by them.

@@ -422,12 +422,32 @@ struct ArchitectureMapHeader: View {
     @ViewBuilder private var statusLine: some View {
         let layoutError = map.layoutErrors[projectID].map({ "Couldn’t lay out this view. \($0)" })
         let path = store.projects.first { $0.id.uuidString.lowercased() == projectID }?.path
+        // N2: on the whole map, what it waits for comes before the map's own notes
+        // (a partial map, languages without connections), which follow it below;
+        // a failed index always shows, as the map's failures do.
+        let load = map.navigation[projectID]?.level == .whole ? map.wholeLoadKinds[projectID] : nil
+        let loadWarns = load == .failed || load == .readFailed
+        // Zoomed out there is one line: a partial map keeps it.
+        let loadFirst = load != nil && (status.isInformational || status.message == nil) && layoutError == nil && !(compact && status.isPartial)
         // Failures (with their Retry) and a partial map always show; other notes need room.
-        if showsStatus || status.offersRetry || status.isPartial {
+        if showsStatus || status.offersRetry || status.isPartial || loadWarns {
             if let path, ArchitectureMapStatus.folderMissing(status, path: path) {
                 Text(ArchitectureMapStatus.folderMissingMessage(path: path)).font(.caption).foregroundStyle(AtlasTheme.amber)
                     .lineLimit(compact ? 1 : 2).padding(.horizontal, 6).padding(.vertical, 1)
                     .background(Self.chip, in: RoundedRectangle(cornerRadius: 6)).help(path)
+            } else if loadFirst, showsStatus || loadWarns || status.isPartial {
+                // N2: what the whole map waits for (its own object: the numbers move each second).
+                VStack(alignment: .leading, spacing: 2) {
+                    WholeMapLoadLine(projectID: projectID, model: map.wholeLoadModel, compact: compact) {
+                        map.chooseLevel(projectID: projectID, .standard)
+                        fitScene()
+                    }
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
+                    if !compact, let note = status.message {
+                        Text(note).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(2)
+                            .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
             } else if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
                 HStack(spacing: 6) {
                     if status.isBusy { ProgressView().controlSize(.mini) }
@@ -445,13 +465,6 @@ struct ArchitectureMapHeader: View {
                         Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
                     }
                 }.padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
-            } else if map.navigation[projectID]?.level == .whole, map.wholeLoadKinds[projectID] != nil {
-                // N2: what the whole map waits for (its own object: the numbers move each second).
-                WholeMapLoadLine(projectID: projectID, model: map.wholeLoadModel, compact: compact) {
-                    map.chooseLevel(projectID: projectID, .standard)
-                    fitScene()
-                }
-                .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
             } else if showsStatus, let empty = emptyViewMessage {
                 Text(empty).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 1)
                     .background(Self.chip, in: RoundedRectangle(cornerRadius: 6))

@@ -168,9 +168,9 @@ than one place is never guessed.
 | Language | Proven | Likely | Left unresolved |
 | --- | --- | --- | --- |
 | TypeScript, JavaScript | Relative imports and `require`s, `tsconfig` `paths` and `baseUrl`, workspace packages through their `package.json` | A workspace package found by its name alone; imports through a configuration Noon could read only leniently | npm packages, assets, and `tsconfig` shapes Noon doesn't read yet (common in large monorepos) |
-| Python | Imports between your own modules and packages | Imports inside functions or conditions; files that change `sys.path` or the import machinery | Third-party and standard-library modules, by design |
+| Python | Imports between your own modules and packages | A script's import of a module beside it (scripts run from their own folder); imports inside functions or conditions; files that change `sys.path` or the import machinery | Third-party and standard-library modules, by design |
 | Swift | A type declared once, used from a Swift package target Noon read in full | The same in an Xcode app's folders, or where Noon matched a type's name (a call, an extension) | Names declared in several places; very large generated files |
-| Rust | `mod` declarations with one file | `use` paths, conditional and `#[path]` modules | Other crates |
+| Rust | `mod` declarations with one file | `use` paths, including other crates of the repository by their library name; conditional and `#[path]` modules | Crates from outside the repository |
 | Go | (none yet: Go's module rules aren't proven) | A file importing a package of its own module, to that package's files | Modules outside the repository |
 | Java, Kotlin, C#, C++, Ruby, PHP, Dart | — | — | Their files are tiles, without connections |
 
@@ -233,8 +233,15 @@ a few seconds after files change.
   made, the first time and whenever a new version of Noon reads files
   differently, then places them as tiles. Until they appear, the frames show
   their systems with "Indexing files…" inside. A large project takes a few
-  minutes; later updates only read what changed. Indexing pauses while a map
-  is made ("Indexing paused while the map is made"), and resumes by itself.
+  minutes; later updates only read what changed. Indexing pauses while any
+  project's map is made ("Indexing paused while a map is made"), and resumes
+  by itself. On the whole map this line comes first; the map's own notes (a
+  partial map, languages whose connections aren't drawn) follow below it.
+- **"The files show once the project's map is complete."**: the map shown
+  has folders and packages only (a first map still making its connections,
+  or one whose connections failed or were cancelled; the line below says
+  which). Files are indexed from a complete map, so the frames read "No
+  files yet" until there is one.
 - **"No files to show: Noon found none to index in this project."**: an
   empty repository, for example. **Show Structure** shows its systems.
 - **"Couldn't index this project's files: …"**: the index failed, for the

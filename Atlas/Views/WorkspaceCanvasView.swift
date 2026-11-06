@@ -852,7 +852,7 @@ struct WorkspaceCanvasView: View {
         let communityRanks = map.communityLens.contains(block.projectID) ? map.communities[block.projectID]?.rankByOwner : nil
         // N2: inside frames still waiting for their tiles, what the map is doing
         // (resolved once a pass, drawn where it fits below the title band).
-        let waiting = map.wholeLoadKinds[block.projectID]?.placeholder.map {
+        let waiting = (map.tileFiles[block.projectID]?.files.isEmpty ?? true ? map.wholeLoadKinds[block.projectID]?.placeholder : nil).map {
             context.resolve(Text($0).font(.system(size: 11)).foregroundColor(AtlasTheme.muted))
         }
         let waitingSize = waiting?.measure(in: CGSize(width: 400, height: 40)) ?? .zero
