@@ -83,12 +83,7 @@ below pass. No readiness percentage or date.
 - **CI:** the hosted fast gate runs on pull requests and by hand only (the
   user's decision); GitHub refuses hosted runs until billing is fixed
   (Waiting on the user). The local gate runs before every merge.
-- **Pushed as we go** (AGENTS.md): `origin/main` equals `main`. DB1, AF1,
-  N10 and N9 are pushed on task branch
-  `atlas/8eb0ff31-9de8-4dcc-a4e2-d9f206e38782`, not yet in `main`: the
-  fast-forward in `~/Documents/atlas` waits for its two uncommitted doc
-  files (the paused chat's, already on the branch) to be discarded (Waiting
-  on the user).
+- **Pushed as we go** (AGENTS.md): `origin/main` equals `main`.
 
 ## Next
 
@@ -104,7 +99,8 @@ release:
 
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
-2. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
+2. **N7, N8**: Java and Kotlin on the map (Opus 5.5 at high effort, the
+   user's choice, November 6). Not release-blocking (Known
    limits say both get folders and a name only); land them before the
    release only while the user's hands-on finds nothing bigger.
 
@@ -161,13 +157,6 @@ or later.
 
 In the order that unblocks the most:
 
-- **Landing the branch:** discard the paused chat's uncommitted
-  `docs/WORKTABLE.md` and `docs/AC_SPRINT.md` in `~/Documents/atlas` (their
-  content is on the task branch); then the agent fast-forwards `main`,
-  pushes and updates Play.
-- **N7–N8's effort:** they're tagged Opus 5.5 at high effort (L-sized);
-  the paused chat recorded "Opus 5.5 at medium effort for this work". Say
-  whether that covers N7–N8, or switch to high.
 - **A quiet Mac for 15 minutes** (nothing running, Noon from Play
   included) for the soak rerun, the release gate; say when, and the agent
   runs it.
