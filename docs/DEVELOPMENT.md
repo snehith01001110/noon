@@ -111,6 +111,28 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
   release has it, name their own path in the same hook slots: switching
   between one of them and a newer build asks to review the hooks each time.
 
+  **The collision scenario** (AC0, the agents' coordination sprint):
+  `test_two_agents_edit_one_file` starts two tasks within 5 s that change
+  one function in `shared.py` two ways, waits for both to reach Review,
+  records `project.coordination.read`, commits each through the Git panel's
+  methods and merges A, then B. `--pairing claude-codex` (default),
+  `claude-claude` or `codex-codex`. It records each task's token counts in
+  `tokens.json`: Claude's from its transcript's `message.usage` only;
+  Codex's from a `PostModelRequest` hook its test wrapper adds
+  (`scripts/agent_token_usage.py`, numbers only; Codex asks to trust it
+  once) and its session log's `token_count` events.
+
+**Measuring what Noon adds to an agent's context** (AC0, no account, no
+cost): `python3 scripts/measure_agent_channels.py` runs one Claude Code task
+and one Codex task through the runtime against stand-in models on
+127.0.0.1 that record every request body (`build/Agents/ac0/<run>/<agent>/requests/`).
+Its `summary.json` gives the tool definitions by server, Noon's tools,
+instructions and notes in characters and estimated tokens, and the system
+prompt and conversation for scale. `--agent claude|codex` measures one;
+`--call mcp__noon__<tool>` has the stand-in call that tool, so print mode's
+denial shows whether Claude's pre-approval holds. Run it after changing
+anything Noon tells an agent, and after an agent update.
+
 The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
 don't have, so they run on a Mac before merging. Alone, each builds the
 debug runtime first. During development, run the suites the change

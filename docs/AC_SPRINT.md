@@ -262,6 +262,45 @@ are doing, from facts, at the moment it matters, and answers when asked.**
 
 For scale: one `Read` of a 300-line file is about 3,000 tokens.
 
+**The baseline (AC0, November 6, `build/Agents/ac0/baseline/`,
+`scripts/measure_agent_channels.py`, stand-in models, no account):** what
+each agent already sends before Noon adds anything, in the turn's first
+request (characters; tokens at 4 characters a token). Noon's parts are all
+zero today.
+
+| Agent | Tool definitions, every request | System prompt | First conversation |
+| --- | --- | --- | --- |
+| Claude Code 2.1.319 | 29,499 (≈ 7,375 tokens), built-in | 15,882 (`system` 6,059 + an environment message 9,823) | 11,488 |
+| Codex 0.166.0 | 21,160 (≈ 5,290 tokens): built-in 19,132, its own `codex_worktrees` server 2,028 | 24,569 (developer messages) | 27,256 (the developer messages included) |
+
+So the tools' bar (≤ 600 tokens) is about 8 % of Claude Code's built-in
+definitions and 11 % of Codex's. The estimates above stand; AC3 and AC4
+measure Noon's parts against them. **Codex nests an MCP server's tools in
+one `namespace` tool named `mcp__<server>`** (its `codex_worktrees` server
+shows it), each nested tool keeping its own name: Noon's three arrive as
+`mcp__noon` holding `noon_status`, `noon_file` and `noon_find`, and the
+measurement counts them so.
+
+**The collision, with nothing told (AC0, `build/Agents/ac0/run2/`, Claude
+Code 2.1.319 as task A, Codex 0.166.0 as task B, started 0.97 s apart):**
+both reached Review with `shared.py` changed their own way (A in 9.4 s, B in
+16.5 s). While both sat in Review, Noon already knew: one shared path
+(`shared.py`), the pair's forecast `conflicts` in its contents, and a merge
+order of A first, then B with one conflict. Neither agent was told. A then
+merged cleanly; B's preflight reported `conflicts` in `shared.py`, as
+forecast. Tokens for the whole task:
+
+| Task | Model requests | Input tokens | Of them cached | Output tokens |
+| --- | --- | --- | --- | --- |
+| A, Claude Code | 3 replies | 127,786 (6 new, 17,153 written to the cache, 110,627 read from it) | 110,627 | 389 |
+| B, Codex | 4 | 67,284 (16,601–17,019 a request) | 61,952 | 225 |
+
+So a collision note's bar (≤ 60 tokens) is under 0.4 % of one Codex
+request, and the brief's (≤ 150) under 1 %. (The first run, `run1/`, never
+asked for the project's map, so the code graph had no base and the
+coordination read was empty; the scenario now maps the project first, as
+the app does when a project is added.)
+
 ### Reliability and scale (the bars)
 
 - A hook adds ≤ 30 ms at p95 (the stores opened read-only per call; the
@@ -311,7 +350,9 @@ bar is checked against this.
    and "Noon:". Exit 0 after recording (a measurement, not a gate); print
    the summary. Today it reports zero for all of Noon's parts: that is the
    baseline.
-2. Codex: try a stand-in for its provider (`-c model_providers.standin.base_url=http://127.0.0.1:PORT/v1`
+2. **Done:** the stand-in works through the runtime, as
+   `check_codex_hooks_installed.py` runs Codex (`--agent codex`).
+   Codex: try a stand-in for its provider (`-c model_providers.standin.base_url=http://127.0.0.1:PORT/v1`
    with `-c model_provider=standin` and `wire_api="responses"`) answering
    one minimal Responses-API turn. If that takes more than two hours, stop,
    write "Codex measured by the paid run only" in this ticket, and move on.

@@ -46,6 +46,17 @@ below pass. No readiness percentage or date.
   waits for); and the map's controls: Follow and Fit (the Outline
   and zoom buttons removed; Follow keeps every agent in view, zoomed onto
   where it works; November 6, visual acceptance pending).
+- **AC0, the measuring stick** (the agents' coordination sprint):
+  `scripts/measure_agent_channels.py` measures, with stand-in models and no
+  account, what each agent sends (Claude Code 2.1.319: 29,499 characters of
+  tool definitions in every request; Codex 0.166.0: 21,160); Noon adds
+  nothing yet. Codex nests an MCP server's tools in one `mcp__<server>`
+  namespace tool. The collision scenario
+  (`test_two_agents_edit_one_file`, paid, `build/Agents/ac0/run2/`): Claude
+  and Codex changed `shared.py` two ways; Noon knew the shared file and
+  forecast the conflict while both were in Review, neither agent was told,
+  and B's merge met that conflict. Tokens: Claude 127,786 input (110,627
+  cached), Codex 67,284 (61,952 cached). Details in AC_SPRINT.md.
 - **The release gate, the realistic soak** (20,000 files, 3 agents,
   15 minutes), passed on `29c794a` (`build/Soak/n1-realistic/`): a task's
   change on the map p95 4.50 s, runtime 24.2 MiB, indexer 97.5 MiB, no
