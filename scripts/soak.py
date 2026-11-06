@@ -40,6 +40,7 @@ from collections import defaultdict
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -137,10 +138,13 @@ def expected_overlay(workspace, base, scratch):
     compared with the base exactly, through a private index (`scratch`), so a
     base file deleted in a commit and written again reads modified, not added.
     The task's own index isn't touched."""
+    # From a copy of the task's own index, so Git reuses its stat cache rather
+    # than hashing every file (seconds a pass on a 100,000-file workspace).
+    own = Path(git(workspace, 'rev-parse', '--path-format=absolute', '--git-path', 'index').strip())
+    shutil.copyfile(own, scratch)
     env = dict(os.environ, GIT_INDEX_FILE=str(scratch))
     run = lambda *args: subprocess.run([GIT, '-C', str(workspace), *args], check=True, capture_output=True,
                                        text=True, env=env).stdout
-    run('read-tree', base)
     run('add', '-A')
     want = {}
     for line in run('diff', '--cached', '--name-status', '--no-renames', base).splitlines():

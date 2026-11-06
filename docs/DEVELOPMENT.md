@@ -73,7 +73,9 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
     stopping.
 
   The report, samples and the runtime's log go to `build/Soak/<run>/`. A busy
-  Mac makes latencies worse (the load average is recorded).
+  Mac makes latencies worse: a load average above the cores marks the report
+  `inconclusive_load` (the exit status still says pass or fail; rerun on a
+  quiet Mac before trusting a failure).
 - `agents` (AG-R1, opt-in, never part of `full`): real Claude Code and Codex
   started through the runtime as the app starts them, on your own login (a
   few cents a run), in disposable repositories with private app data

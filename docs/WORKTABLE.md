@@ -404,7 +404,9 @@ below pass. No readiness percentage or date.
     - **The realistic profile, the release gate (20,000 files, 3 agents,
       15 minutes), passed on `main` once** (`build/Soak/sk1-realistic/`). It
       can fail intermittently until SK2c: a 1.5-minute run, `build/Soak/dev6/`,
-      left 2 deleted markers in their overlays. The run's numbers:
+      left 2 deleted markers in their overlays. The run used the script
+      before its final review fix (the convergence's expected statuses; that
+      run converged, so its numbers hold). The run's numbers:
       - overlay p95 4.4–4.5 s per task, no timeouts;
       - snapshot p95 8 ms, Changes p95 0.38 s;
       - runtime 24 MiB and indexer 97 MiB, flat, no restarts;
