@@ -12,6 +12,9 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var panes = WorkspacePaneState()
     @Published private(set) var presentationError: String?
     @Published private(set) var layoutResetRevision = 0
+    /// MS8 review: scopes whose saved camera was dropped (a project now opening
+    /// on the whole map): the canvas fits them again, as after a layout reset.
+    @Published private(set) var forgottenViewports: (revision: Int, scopes: Set<CanvasScope>) = (0, [])
     @Published private(set) var projectRemovalRevision = 0
     /// A selection with details of its own. Selecting one reveals the details pane;
     /// nothing selected doesn't (the pane may still show a Repository, `detailContent`).
@@ -393,6 +396,8 @@ final class WorkspaceModel: ObservableObject {
         var changed = false
         for scope in scopes where state.viewportByScope.removeValue(forKey: scope) != nil { changed = true }
         if changed { persistLayout() }
+        // Even a scope with no saved camera may have been fitted to the old scene.
+        forgottenViewports = (forgottenViewports.revision &+ 1, Set(scopes))
     }
     func setViewport(_ viewport: WorkspaceViewport, scope: CanvasScope) {
         state.viewportByScope[scope] = viewport.normalized

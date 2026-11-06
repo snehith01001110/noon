@@ -742,6 +742,14 @@ struct WorkspaceCanvasView: View {
             .onChange(of: store.workspace.layoutResetRevision) { _, _ in
                 fittedScopes.removeAll(); autoFitScopes.removeAll(); fitInitially()
             }
+            // MS8 review: a project now opening on the whole map: its scopes fit again
+            // when the new scene arrives.
+            .onChange(of: store.workspace.forgottenViewports.revision) { _, _ in
+                let scopes = store.workspace.forgottenViewports.scopes
+                fittedScopes.subtract(scopes)
+                autoFitScopes.formUnion(scopes)
+                fitInitially()
+            }
             .onChange(of: map.frameStep) { _, step in frameStepped(step) }
             .onChange(of: frameSignature) { old, new in framesMoved(from: old, to: new) }
             // LM8d: the edges among the frames in view, asked for once the camera rests.

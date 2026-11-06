@@ -357,7 +357,6 @@ final class ArchitectureMapController: ObservableObject {
         let projection = projections[projectID]
         navigate(projectID) { $0.setContext(contextID, opening: projection) }
     }
-    /// LM7b: shows the whole map, or the systems map again.
     /// LM7b: shows the whole map, or the systems map again (`chooseLevel` is the
     /// user's choice, remembered).
     /// MS8: the user's choice of level for a project: shown, and remembered.
