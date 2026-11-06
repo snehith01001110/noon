@@ -393,6 +393,16 @@ below pass. No readiness percentage or date.
     approval (denied) and review; the interactive terminal, the trust dialog and Needs
     input stay `verify.sh agents`'. All seven pass on 2.1.318.
 - **The roadmap's item 3 begun, truthful under load:**
+  - SK2b: tasks started together on a large repository all get their turn.
+    - A queued start waits up to 10 minutes for the project's lock (was 40 s:
+      3 of 8 failed on 100,000 files). The 45 s deadline counts from when
+      the checkout holds the lock, so a task still fails at the lock, never
+      partway through.
+    - Stop ends a task waiting its turn at once, and its agent never starts,
+      also after the lock frees. A burst of controls meanwhile can't end the
+      task or the runtime. A supervisor that ends before its agent fails the
+      task, never the runtime.
+    - Two repairs were confirmed.
   - TR1a: what the coordination's pair cut leaves out is said (`pairs_unlisted`,
     `unlisted_live` with their forecasts, which the merge order now uses),
     dropped warnings still warn, and the import walk's cut is said.
@@ -469,7 +479,8 @@ below pass. No readiness percentage or date.
   - **The user's hands-on run** (one real Claude task and one real Codex
     task in Play, the checklist's new rows) is the highest-value unblocked
     step: nothing from November 5 has been seen by a human.
-- **In progress (November 5–6, 2026):** SK1 landed (State). Left:
+- **In progress (November 5–6, 2026):** SK1, SK2b and AG-R4c landed
+  (State). Left:
   1. **SK2a, overlays under load [Opus 5.5 or Fable 5.1, high+]:
      `sk2a-delta-latency` in `~/Developer/atlas-sk2a`, `35691a0`.**
      - The change: small deltas ahead of relists, the Git status sampler
@@ -491,9 +502,6 @@ below pass. No readiness percentage or date.
        `ATLAS_RUNTIME` set to this worktree's release runtime, compared with
        `build/Soak/sk1-realistic/` and `build/Soak/sk1-stress/`.
   2. **Findings to ticket after it:**
-     - **SK2b:** 3 of 8 tasks started at once on a 100,000-file project failed
-       at the project's lock after 40 s (`PREPARATION_LOCK_WAIT`). The log
-       wasn't kept: reproduce it first.
      - **SK2c [Opus 5.5 or Fable 5.1, high+]:** the workspace watcher drops
        deletions (`workspace_watch.rs`, "never reads, metadata or
        deletions"). So a file created and deleted between two Git status
