@@ -160,6 +160,16 @@ func agentActivity(touch: ArchitectureTouch?, place: String?) -> String {
 /// named capsule, including when sharing a system. Sized in display points
 /// (world size × `scale`), like cards. Resting the pointer on it shows its card
 /// (`AgentHoverCard`) instead of a tooltip.
+/// N3: a token's hit area: its capsule, or only the given rectangle (its own
+/// whole-map tile).
+struct TokenHitShape: Shape {
+    let area: CGRect?
+    func path(in rect: CGRect) -> Path {
+        guard let area else { return Capsule().path(in: rect) }
+        return Path(area.intersection(rect))
+    }
+}
+
 struct AgentTokenView: View {
     let session: SessionRecord
     let identity: AgentIdentity?
@@ -182,6 +192,9 @@ struct AgentTokenView: View {
     /// The pointer entered (true) or left the token.
     let hover: (Bool) -> Void
     let pan: (GraphPoint) -> Void
+    /// N3: on a whole-map tile, the token's only hit area (its own tile, in the
+    /// token's coordinates), so the tiles it covers beside it keep their clicks.
+    var hitArea: CGRect? = nil
     @State private var dragged = CGSize.zero
 
     private var color: Color { identity.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted }
@@ -240,7 +253,7 @@ struct AgentTokenView: View {
         // Working: a steady glow and an outline that grows from the edge and fades.
         .background { if busy { WorkingCapsulePulse(color: color) } }
         .shadow(color: busy ? color.opacity(0.6) : .clear, radius: busy ? 5 : 0)
-        .contentShape(Capsule())
+        .contentShape(TokenHitShape(area: hitArea))
     }
 
     private var activity: String { agentActivity(touch: touch, place: place) }

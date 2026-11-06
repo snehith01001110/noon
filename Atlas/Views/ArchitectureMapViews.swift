@@ -379,12 +379,11 @@ struct ArchitectureMapHeader: View {
                 // MS10: the communities' colours, the largest first.
                 if map.navigation[projectID]?.level == .whole, map.communityLens.contains(projectID),
                    let found = map.communities[projectID], !found.communities.isEmpty {
-                    let titles = Dictionary(map.laidOut[projectID]?.scene.frames.map { ($0.entityID, $0.title) } ?? [], uniquingKeysWith: { a, _ in a })
                     HStack(spacing: 6) {
                         ForEach(found.communities.prefix(6), id: \.rank) { community in
                             HStack(spacing: 3) {
                                 Circle().fill(ArchitectureMapController.communityColor(community.rank)).frame(width: 7, height: 7)
-                                Text(community.owners.lazy.compactMap { titles[$0] }.first ?? "\(community.owners.count) systems")
+                                Text(map.communityName(projectID: projectID, community))
                                     .font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                             }
                             .help("\(community.owners.count) systems, \(community.files.formatted()) files"
@@ -400,9 +399,12 @@ struct ArchitectureMapHeader: View {
                           map.communities[projectID]?.status == "limited" {
                     // MS10 review: said, not an empty lens.
                     Text("Too many systems to group into communities").font(.caption2).foregroundStyle(AtlasTheme.muted)
-                } else if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
-                    // MS6: the whole map's connections, as its bundles show them.
+                }
+                if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
+                    // MS6: the whole map's connections, as its bundles show them (N3: with
+                    // the communities too, giving way to them when space runs out).
                     Text(set.legend).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
+                        .layoutPriority(-1)
                         .help(set.legend + ". Lines join systems whose files import each other; lighter ones are mostly likely: "
                               + "Noon matched a name to the one place it is declared, without a compiler’s proof.")
                         .accessibilityLabel("Connections: \(set.legend)")

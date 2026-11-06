@@ -996,6 +996,29 @@ final class ArchitectureMapController: ObservableObject {
         return nil
     }
 
+    /// N3: where a tile's file is, as an agent standing on it says it: its
+    /// system's frame title, or, in a frame that isn't one system's own, the
+    /// system and what in it holds the file: "App › Views" for a folded child
+    /// system ("+3 more"), "App › Models" for the file's folder ("Files in App").
+    func tilePlace(projectID: String, frameNode: String, file: Int) -> String? {
+        guard let set = tileFiles[projectID], file >= 0, file < set.files.count else { return nil }
+        let frame = laidOut[projectID]?.frameByNode[frameNode]
+        if let frame, frame.role == .entity { return frame.title }
+        let entities = projections[projectID]?.entities
+        let system = frame.flatMap { entities?[$0.entityID]?.name }
+        let inside: String? = if frame?.role == .more {
+            set.runs.last { $0.first <= file }?.owner.flatMap { entities?[$0]?.name }
+        } else {
+            set.folders[set.files[file].folder].split(separator: "/").last.map(String.init)
+        }
+        switch (system, inside) {
+        case let (system?, inside?) where inside != system: return "\(system) › \(inside)"
+        case let (system?, _): return system
+        case let (nil, inside?): return inside
+        default: return frame?.title ?? set.files[file].name
+        }
+    }
+
     /// A tile's file as a selection (its owner's entity, or the frame's).
     func selection(forTile hit: (projectID: String, frame: String, file: Int)) -> WorkspaceSelection? {
         guard let set = tileFiles[hit.projectID], hit.file < set.files.count else { return nil }
@@ -1256,6 +1279,22 @@ final class ArchitectureMapController: ObservableObject {
             self?.communityRetries[projectID] = nil
             self?.wantCommunities(projectID)
         }
+    }
+
+    /// N3: a community's name in the legend: its largest system by the files
+    /// the whole map holds, among those with a frame (its title, distinct by
+    /// path); the first such on a tie; else how many systems it has.
+    func communityName(projectID: String, _ community: WholeMapCommunities.Community) -> String {
+        let frames = laidOut[projectID]?.scene.frames.filter { $0.role == .entity || $0.role == .group } ?? []
+        let titles = Dictionary(frames.map { ($0.entityID, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let counts = tileFiles[projectID]?.counts ?? wholeFiles[projectID]?.shown?.counts ?? [:]
+        var best: (owner: String, files: Int)?
+        for owner in community.owners where titles[owner] != nil {
+            let files = counts[owner] ?? 0
+            if best.map({ files > $0.files }) ?? true { best = (owner, files) }
+        }
+        let count = community.owners.count
+        return best.flatMap { titles[$0.owner] } ?? (count == 1 ? "1 system" : "\(count) systems")
     }
 
     /// MS10: a community's colour, by rank (12 hues, then again).

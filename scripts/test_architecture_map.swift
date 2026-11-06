@@ -186,6 +186,7 @@ struct ArchitectureMapFixtures {
         try await wholeFiles(map)
         try await wholeTiles(map, atlas: atlas, atlasFull: try publication("atlas.full"), fastapi: fastapi)
         try await wholeLoad(map, atlas: atlas, atlasFull: try publication("atlas.full"))
+        try await tilePlaces(map, atlas: atlas)
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
                   && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
@@ -559,6 +560,58 @@ struct ArchitectureMapFixtures {
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.wholeLoadModel.loads[id] == nil && map.wholeLoadKinds[id] == nil, "a removed project's line goes")
         print("PASS N2 whole-map load: queued, indexing with its progress, paused, kept without statuses, reading until the tiles, a failed base (over tiles too), a failed read, no files, a base under way, a structure-only map; nothing off the whole map")
+    }
+
+    /// N3: where an agent on a tile stands, said as its system (and, in a frame
+    /// that isn't one system's own, what in it holds the file); a community named
+    /// after its largest system by files.
+    @MainActor static func tilePlaces(_ map: ArchitectureMapController, atlas: ArchitecturePublication) async throws {
+        let id = "p-atlas"
+        map.retain(projectIDs: ["p-fastapi"])
+        map.setWholeMapAvailable(true)
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 20)])
+        map.update(publications: ["p-atlas": atlas])
+        await map.settle()
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        let before = try requireScene(map, id).scene
+        let entities = before.frames.filter { $0.role == .entity }
+        let group = try unwrap(before.frames.first { frame in frame.role == .group && entities.contains { $0.groupNodeID == frame.nodeID } },
+                               "a group with child systems")
+        let children = entities.filter { $0.groupNodeID == group.nodeID }
+        let more = before.frames.first { $0.role == .more && $0.groupNodeID == group.nodeID }
+        // Files: 1 in the first child, 3 in the group itself (its own frame), 1 in a folded child.
+        var owners = [children[0].entityID, group.entityID]
+        var runs = [(0, 1), (1, 3)]
+        if let folded = more?.members.first { owners.append(folded); runs.append((2, 1)) }
+        let total = runs.reduce(0) { $0 + $1.1 }
+        let request = try unwrap(map.wholeFileRequests.first, "a read")
+        map.applyWholeFiles(try wholePage(total: total, first: 0, owners: owners, runs: runs, next: nil), for: request)
+        await map.settle()
+        let scene = try requireScene(map, id).scene
+        let names = map.projection(id)?.entities
+        let child = try unwrap(scene.frames.first { $0.entityID == children[0].entityID && $0.role == .entity }, "the child's frame")
+        try check(map.tilePlace(projectID: id, frameNode: child.nodeID, file: 0) == child.title, "a system's own frame: its title")
+        let own = try unwrap(scene.frames.first { $0.role == .own && $0.entityID == group.entityID }, "the group's own files")
+        let groupName = try unwrap(names?[group.entityID]?.name, "the group's name")
+        try check(own.title == "Files in \(groupName)" && map.tilePlace(projectID: id, frameNode: own.nodeID, file: 1) == "\(groupName) › src",
+                  "the group's own files: the group and the folder, \(map.tilePlace(projectID: id, frameNode: own.nodeID, file: 1) ?? "nil")")
+        if let more, let folded = more.members.first, let moreNow = scene.frames.first(where: { $0.nodeID == more.nodeID }) {
+            let foldedName = try unwrap(names?[folded]?.name, "the folded system's name")
+            try check(map.tilePlace(projectID: id, frameNode: moreNow.nodeID, file: 4) == "\(groupName) › \(foldedName)",
+                      "a folded system: the group and the system")
+            print("N3: a +N more frame checked")
+        }
+        try check(map.tilePlace(projectID: id, frameNode: child.nodeID, file: 99) == nil, "a file past the set: nothing")
+        // The legend: the largest system by files, not the first with a title.
+        let json = try JSONDecoder().decode(JSONValue.self, from: Data("""
+            {"revision": 1, "status": "complete", "communities": [{"rank": 0, "owners": ["\(child.entityID)", "\(group.entityID)"],
+             "files": 4, "hubs": []}, {"rank": 1, "owners": ["nobody"], "files": 0, "hubs": []}]}
+            """.utf8))
+        let found = try WholeMapCommunities(json)
+        try check(map.communityName(projectID: id, found.communities[0]) == group.title, "named after its largest system")
+        try check(map.communityName(projectID: id, found.communities[1]) == "1 system", "no frame: how many systems")
+        print("PASS N3 tile places and community names: a system's title, the group and the folder or folded system, the largest system")
     }
 
     /// LM8a: the whole map reads the code graph's files page by page and is sized by them.
