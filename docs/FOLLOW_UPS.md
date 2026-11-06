@@ -9,6 +9,9 @@ map tickets.
 
 ## Open follow-ups
 
+- From N2's review: zoomed out (the header's one line), a partial map whose
+  code graph failed shows only the partial note; the failure is said once
+  zoomed in.
 - From MS9's review: a child folded into a "+N more" frame, selected from
   the outline, gets the whole frame's owners in its connection counts; a
   frame's imports of a sibling in its own group count that group as "1

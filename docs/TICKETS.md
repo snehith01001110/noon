@@ -1,6 +1,6 @@
-# Queued tickets (November 7, 2026)
+# Queued tickets (November 6, 2026)
 
-Written by Fable 5.1 on the night of November 6–7 at the user's request
+Written by Fable 5.1 on the night of November 5–6 at the user's request
 ("create tickets to hand off to opus so there can be a bunch of work done,
 prioritized properly, while I'm asleep; not busy work"). The worktable's
 Next points here. Take them in order; each is one branch, one observable
@@ -11,7 +11,7 @@ its line in the worktable's State.
 ## Who executes, and the rules
 
 - **Executor and reviewer: Opus 5.5 at medium effort or higher** (the
-  user's "hand off to opus", November 7). This is the user's override of
+  user's "hand off to opus", November 6). This is the user's override of
   the roadmap's "[Opus 5.5 or Fable 5.1, high+]" tags for N1–N9, as the map
   sprint's was. Reviews run on a fresh Opus subagent (`Agent` with
   `model: opus`), blockers and majors only; repairs confirmed by the same
@@ -75,54 +75,6 @@ updated).
 
 **Size.** S–M (mostly machine time; run the soak in the background while
 N2 is implemented). **Docs:** the worktable's State (the numbers).
-
-## N2: the whole map's first minutes, and its help
-
-**Why.** A project opens on the whole map now (MS8). Its frames come from
-the map publication within seconds, but its tiles, bundles, communities and
-connections need the code graph's base, which the indexer builds afterwards
-(seconds for this repository, minutes for a large one, and again after an
-extractor bump, which every sprint ticket made: the user's first launch of
-this build rebuilds every project's base). During that time the whole map
-is frames with titles and counts and nothing inside, and nothing says why.
-MS8's review also found that a project whose code graph has no files opens
-on an empty whole map, and that the in-app help still describes only the
-card overview.
-
-**Result.**
-1. While a shown project's base is building or its files are being read,
-   the whole map says so where the tiles will be and in the header: the
-   phase and progress from `activity.read`'s `codegraph` status
-   ("Indexing 12,400 of 31,435 files…") and from the files read
-   ("Reading 31,435 files…", MS8's minor), ending without a flash when the
-   tiles arrive. A base that failed says so once, with the reason, as the
-   map's own status lines do (P0.4). An interrupted indexer child (RB1
-   recycles it) shows the same line again, never an error.
-2. A project whose code graph has no files (an empty repository, every file
-   unmapped) says that instead of blank frames, and the Structure lens is
-   offered.
-3. The in-app help (`docs/NOON_HELP.md`, "The systems map") describes the
-   whole map: every file a tile in its system's frame, the connections
-   between frames (bright for proved, lighter for likely, and what likely
-   means), the grid button (Structure: what the manifests declare), the
-   palette button (communities: where imports cluster, not teams), the
-   details panel's connections and most imported files, and the agents'
-   tokens on tiles. Help → What the Map Understands gets the same for the
-   code graph's languages and their confidence (`docs/MAP_GUIDE.md` is the
-   source; keep them agreeing).
-
-**Where.** `Atlas/Models/ArchitectureMapController.swift` (it has the file
-listings and their states), `Atlas/Views/WorkspaceCanvasView.swift` and
-`ArchitectureMapViews.swift` (the header's status line), `AtlasStore.swift`
-(the `codegraph` status is already read for the activity feed), the help
-files.
-
-**Checks.** `scripts/test_architecture_map.swift` (the status for each
-state: building, reading, complete, failed, no files); the Debug build;
-`verify.sh app`; the checklist (a new row under MS8's: "a newly added large
-project shows what the whole map is doing until its tiles arrive").
-
-**Size.** S–M. **Not in scope:** changing when the base builds.
 
 ## N3: what the user will see first (the sprint's visible follow-ups), time-boxed
 
