@@ -2750,6 +2750,20 @@ impl Server {
                     );
                 }
             }
+            Event::Exited { code } if session.state == "preparing" => {
+                // SK2b review: a supervisor that ends before its agent started,
+                // unasked. Failed, never a transition that stops the runtime.
+                self.live.stop(id);
+                diag!("session {id}: its supervisor ended before the agent started (exit code {code})");
+                session.state = "failed".into();
+                session.exit_code = Some(code);
+                session.error = Some(
+                    "The agent's supervisor ended before the agent started. Workspace retained."
+                        .into(),
+                );
+                session.attention = true;
+                self.reap(id);
+            }
             Event::Exited { code } => {
                 self.live.stop(id);
                 let stopped = session.state == "stopping";

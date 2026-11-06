@@ -597,6 +597,13 @@ class RuntimeTests(unittest.TestCase):
                     time.sleep(.0005)
             time.sleep(1)
             self.assertIn(self.state(session['id'])['state'], ('preparing', 'running'))
+            # SK2b review: a burst of controls while it waits (more than the
+            # supervisor's queue holds) neither ends the task nor the runtime.
+            for n in range(60):
+                self.client.call('session.resize', {'id': session['id'], 'rows': 20 + n % 5, 'cols': 80})
+            time.sleep(1)
+            self.assertIsNone(self.client.process.poll(), 'the runtime is still up')
+            self.assertIn(self.state(session['id'])['state'], ('preparing', 'running'))
             asked = time.monotonic()
             self.client.call('session.stop', {'id': session['id']})
             stopped = self.wait_state(session['id'], {'stopped', 'exited'})

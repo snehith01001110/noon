@@ -317,8 +317,11 @@ fn run_owned() -> Result<()> {
         std::thread::spawn(move || {
             while let Ok(Some(frame)) = read_frame(&mut input) {
                 match serde_json::from_slice::<Control>(&frame) {
+                    // SK2b review: waits for room rather than calling a full
+                    // queue a closed pipe; the runtime's own queue to this pipe
+                    // refuses what doesn't fit.
                     Ok(value) => {
-                        if control_tx.try_send(value).is_err() {
+                        if control_tx.send(value).is_err() {
                             break;
                         }
                     }
@@ -336,27 +339,37 @@ fn run_owned() -> Result<()> {
             }
         });
     }
-    // What arrived while waiting (a resize), for the agent once it runs.
+    // What arrived before the agent runs: a resize or an expected write, kept
+    // for it; input or an interrupt typed before there was an agent, dropped
+    // (an old Ctrl-C would end a resumed one as it starts).
     let early = std::cell::RefCell::new(std::collections::VecDeque::new());
+    let stopped = std::cell::Cell::new(false);
     let stop = || {
-        if disconnected.load(Ordering::SeqCst) {
-            return true;
-        }
         while let Ok(control) = control_rx.try_recv() {
-            if matches!(control, Control::Stop) {
-                return true;
+            match control {
+                Control::Stop => stopped.set(true),
+                Control::Resize { .. } | Control::OwnWrite { .. } => {
+                    early.borrow_mut().push_back(control)
+                }
+                _ => {}
             }
-            early.borrow_mut().push_back(control);
         }
-        false
+        stopped.get() || disconnected.load(Ordering::SeqCst)
+    };
+    // Stopped before its agent ran: it is over. Only a Stop the runtime sent
+    // says `Exited` (the task is `stopping`); a closed pipe just ends here (the
+    // runtime, if alive, sees the supervisor gone).
+    let before_launch = || -> Result<()> {
+        if stopped.get() {
+            emit(Event::Exited { code: 0 })?;
+        }
+        Ok(())
     };
     let launch_lock =
         match identity.locked_unless(crate::repository_identity::PREPARATION_LOCK_WAIT, stop) {
             Ok(lock) => lock,
-            // Stopped before its turn: never launched, the task is over.
             Err(error) if error.to_string() == crate::repository_identity::STOPPED_WAITING => {
-                let _ = emit(Event::Exited { code: 0 });
-                return Ok(());
+                return before_launch();
             }
             Err(error) => {
                 return Err(match error.downcast_ref::<iso_code::WorktreeError>() {
@@ -367,7 +380,6 @@ fn run_owned() -> Result<()> {
                 })
             }
         };
-    let mut early = early.into_inner();
     worktree.validate_locked(&identity)?;
     let owner_record: iso_code::restricted::OwnerRecord =
         serde_json::from_value(spec["atlas_owner_record"].clone())?;
@@ -492,6 +504,11 @@ fn run_owned() -> Result<()> {
     }
     let terminal_fd = pair.master.as_raw_fd().context("PTY has no descriptor")?;
     let terminal = Arc::new(duplicate_terminal(terminal_fd)?);
+    // A Stop during the probes and setup since the lock: still no agent.
+    if stop() {
+        return before_launch();
+    }
+    let mut early = early.into_inner();
     let child = pair.slave.spawn_command(command)?;
     drop(launch_lock);
     let pid = child.process_id().context("PTY child has no PID")? as i32;
