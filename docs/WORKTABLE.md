@@ -431,54 +431,125 @@ below pass. No readiness percentage or date.
       - 71 forecast changes, converged in 0.2 s, no errors.
     - The stress profile (100,000 × 8 × 30 minutes) is SK2a's comparison
       (Next).
+- **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
+  much of a repository the code graph connects, through a private runtime
+  (`build/Density/`: this repository 3 resolved file edges in 840 files;
+  excalidraw 3,120; ripgrep 0). Measurement tooling, no gate runs it, no
+  review.
 - **Pushed as we go** (the user's instruction, November 4, AGENTS.md):
   `origin/main` equals `main`.
 
 ## Next
 
-**Phase 1 of the map platform plan,** the live whole map. In flight:
-- **LM3c's limits** (known):
-  - Swift's edges are explicit type references. There are few on Xcode
-    projects whose target membership the analyzer can't see (firefox-ios:
-    18).
-  - Rust's analyzer reads a narrow subset (no attributes or macros, literal
-    `Cargo.toml`), so typical crates get few or none.
-  - The `go_record_budget` note's text still names the project graph's
-    50,000 limit.
-- **The roadmap (approved November 5):** `~/.claude/plans/abstract-sleeping-dragonfly.md`.
-  Three items, in this order; each ticket a branch, checks, one fresh review,
-  merge, push, Play.
-  1. **Real agents, then truthful presence:** AG-R1–AG-R3 landed (State);
-     AG-R4 what the tier found:
-     - decide (the user): whether Noon records Claude's folder trust for its
-       own task workspaces, so no new task asks (AG-R4b says what to press).
+**Priorities (Fable 5.1, November 6, 2026; the user asked for a review of
+the direction after seeing this repository's map unchanged).** Measured that
+day with `scripts/measure_codegraph_density.py` (EM0, `build/Density/`): the
+code graph connects JavaScript and TypeScript well (excalidraw: 3,120
+resolved file edges, 460 of 684 TypeScript files, 291 connected system pairs)
+and packaged Python (the FastAPI template: 75), but **this repository gets 3
+file edges** (Swift 3 of 274 files, Rust 0 of 114, its scripts 0 of 77, no
+system pair connected), ripgrep 0 of 110, Online Boutique 0 in five
+languages (Go included), and cal.com, a TypeScript monorepo of 7,702 files,
+369 edges and 86 connected pairs among 943 systems (imports of workspace
+packages aren't resolved). Permissive rules would give
+about 540 Swift, 350 Rust and 126 script pairs here, and 118 on ripgrep
+(estimated by identifier and module matching). The map's visible promise
+fails on the user's own repository, and on every Swift or Rust one, because
+the code analyzers publish an import only when its whole chain is proven;
+and the whole map draws no connection at the fit zoom (LM8d draws them only
+among frames in view whose tiles are 10 pt or more). So the order changes:
+connections first, then the one-screen view, then breadth. Each ticket: a
+branch, checks, one fresh review (an opus-or-stronger subagent for tagged
+tickets), merge, push, Play.
 
-     Then AG1–AG2 once AG0 is answered.
-  2. **One code engine for every language:** RS1 best-effort Rust and CG5 the
-     map's imports from the code graph (both approved), then Java (JV1) and
-     Kotlin (KT1), the user's first languages.
-  3. **Truthful under load:** TR1 never silently clean (every budget cut said
-     on the pair, row, card and popover), SK1 the soak tier (`verify.sh soak`),
-     then what it forces. Minors get a ticket or a Known-limits line within
-     the week; this list stays under 20 items.
-  Small: MT1 a file-size ratchet in `verify.sh fast`; P1.13a one capability
-  table, with the first ticket that adds a capability.
-- **Decisions (Fable 5.1, November 5, 2026, evening; the user asked for
-  them before switching to a weaker model for execution):**
-  - **Order:** SK1, SK2a (both committed, below), then SK2b, SK2c, **GO1**,
-    CG5, RS1, then JV1 and KT1. The Go gap goes ahead of Java because it
-    fails the map's core promise on the most common large-repo language
-    (kubernetes: 2,415 systems, zero connections). The user may veto.
+1. **SK2a (paused, below): finish it** in its worktree while the map work
+   begins (AGENTS.md: the next task may be built while one is in review).
+   The repair is written; its gate, one confirmation and the two soaks are
+   left. **[Opus 5.5 or Fable 5.1, high+]**
+2. **The engine: connections where there are none.** One ticket a language,
+   each measured before and after with EM0 on this repository and the corpus
+   (`build/SM17/repos`), with a target of most source files of the language
+   holding at least one resolved edge and every unresolved import counted by
+   reason. Needs the user's answer on `likely` connections (Waiting).
+   - **SW1, Swift references [Opus 5.5 or Fable 5.1, high+]:** an identifier
+     that names a unique top-level type declared in the same module, or in a
+     local module the file imports, is a `likely` edge (today only explicit
+     annotations, inheritance and extensions count, inside one module).
+     Ambiguous names are counted, never guessed. `swiftrefs` (SM23) shares
+     the analyzer, so the publications' parity (`run_architecture_oracles.py`)
+     holds or the adapter's version moves.
+   - **RS1, Rust, re-scoped [Opus 5.5 or Fable 5.1, high+]:** `mod x;`,
+     `use crate::`, `super::`, `self::` and qualified paths resolve to files
+     (`exact`); grouped and glob `use`s are expanded; a `[workspace]`
+     section, a `build.rs`, attributes and `cfg` no longer withhold the crate
+     (both branches kept, `likely`); typical `Cargo.toml` sections are
+     accepted. Oracle: a dozen known ripgrep edges by hand.
+   - **PY1, scripts:** a bare import from a folder that isn't a package
+     resolves to a sibling file (`likely`), as Python's own path rule does;
+     `pyimports` shares the analyzer (parity, or a version).
+   - **TS1, workspace packages:** a bare import of a workspace package
+     (`@calcom/lib`, through `package.json` `exports` and the workspace's
+     members) resolves to its files (cal.com: `web_workspace_dependency_unsupported`
+     and `web_package_exports_unsupported` are most of its unresolved
+     imports). `webimports` shares the analyzer (parity, or a version).
+   - **GO1 (below) [Opus 5.5 or Fable 5.1, high+]**, after MAP1–MAP2 unless
+     a Go repository is what the user tests next.
+3. **MAP1, connections at every zoom of the whole map [Opus 5.5 or Fable
+   5.1, high+]:** at fit and mid zoom, bundled connections between groups and
+   between frames (count and confidence from a new `project.map.edge_summary`:
+   owner-pair and folder-pair counts over the resolved edges, split by
+   confidence, one query, paged); file-to-file lines from 10 pt as today;
+   `likely` dashed; a legend; the unresolved counts per language in the
+   coverage (ⓘ) and the banner. Hovering a group or frame brightens its
+   bundles.
+4. **MAP2, a stable, connectivity-aware layout for the whole map [Opus 5.5
+   or Fable 5.1, high+]:** groups placed so connected ones are near (a seeded
+   stress layout over the group graph weighted by MAP1's counts, sizes kept),
+   the same for the same input, and anchored to the previous geometry across
+   generations so nothing jumps; frames inside a group likewise; the render
+   probe (LM11) and `measure_architecture_layout.swift` extended.
+5. **MAP3, the whole map is the map (the user's decision, Waiting):** a
+   project opens on the whole map at fit; the card overview becomes the
+   Structure lens (manifest-declared relations) and the inspector's detail.
+   Find, the outline, drills and the agents' tokens keep working on it.
+6. **CG5 [Opus 5.5 or Fable 5.1, high+]:** the overview's connections come
+   from the code graph (owner to owner, with confidence), so both views
+   agree; `webimports`, `pyimports` and `swiftrefs` retire once the oracle
+   corpus agrees (a version bump in the same ticket).
+7. **JV1, then KT1:** Java and Kotlin, the user's first languages (the
+   roadmap's item 2: the grammar in `atlas-syntax`, a structure-tier package
+   adapter for Gradle and Maven, code-graph edges, an oracle case each).
+8. **MAP4, communities (later):** a lens colouring groups by connectivity
+   clusters (Louvain or Leiden over MAP1's counts) and naming hub files, as
+   graph tools do; it moves nothing.
+9. **Reliability, interleaved** (one after SW1+RS1, one after MAP1+MAP2):
+   SK2c (below), then [FOLLOW_UPS.md](FOLLOW_UPS.md), under the rule that a
+   minor gets a ticket or a Known-limits line within its week.
+
+- **The roadmap (approved November 5):** `~/.claude/plans/abstract-sleeping-dragonfly.md`,
+  three items: real agents and truthful presence (landed; AG1–AG2 wait for
+  AG0), one code engine for every language (item 2 above, widened), truthful
+  under load (TR1 landed, SK1 landed, SK2a–SK2c above). Small: MT1 a file-size
+  ratchet in `verify.sh fast`; P1.13a one capability table, with the first
+  ticket that adds a capability. Still the user's: whether Noon records
+  Claude's folder trust for its own task workspaces (AG-R4b says what to
+  press).
+- **Decisions (Fable 5.1, November 5–6, 2026):**
+  - **Order:** the priorities above (November 6) replace November 5's
+    evening order (SK2c, GO1, CG5, RS1 after SK2a): the user's own
+    repository is Swift and Rust, where the map has no connections, so the
+    engine's Swift and Rust come first and GO1 follows the one-screen view.
+    The user may veto.
   - **The release gate is the realistic soak** (`verify.sh soak`: 20,000
     files, 3 agents, 15 minutes, what the first users run). The stress
     profile (`--profile stress`: 100,000 × 8 × 30 min) is reported in State,
     never required for v1.
   - **Model tags** (AGENTS.md's model check): the tickets marked
-    **[Opus 5.5 or Fable 5.1, high+]** below need that model, and their
-    fresh review runs on an opus-or-stronger subagent (`Agent` with
+    **[Opus 5.5 or Fable 5.1, high+]** need that model, and their fresh
+    review runs on an opus-or-stronger subagent (`Agent` with
     `model: opus`). A weaker session warns before taking them and does the
-    untagged work meanwhile. Untagged: the SK1 baseline rerun and its text,
-    SK2b, the Claude hooks check twin, checklist and docs.
+    untagged work meanwhile. Untagged: PY1, EM0's follow-ups, checklist and
+    docs.
   - **The user's hands-on run** (one real Claude task and one real Codex
     task in Play, the checklist's new rows) is the highest-value unblocked
     step: nothing from November 5 has been seen by a human.
@@ -577,220 +648,11 @@ below pass. No readiness percentage or date.
        also serves the structure tier's notes; a version bump if its output
        changes). Then CG5 draws these edges on the systems map.
 
-  After them: CG5 and RS1 (both approved) **[Opus 5.5 or Fable 5.1,
-  high+]**, then JV1 and KT1. A note for SK1: 190 live pairs at 0.5 s each
-  pass the forecaster's 60 s deadline, so late pairs read `merge_failed`
-  until a later round. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
-  onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
-  - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
-    the app, which move to the map's systems before it can go:
-    - the legacy area inspector (`GraphInspector`, `.area`/`.dependency`
-      selections);
-    - a task's "Requested areas" popover (`TaskScope`);
-    - the new-task sheet's area picker when systems aren't shown.
-  - EN3c (shared manifest parsing) was re-scoped: each manifest reader
-    extracts different facts, so one shared parse would only move code. The
-    one overlap worth it is RS1: the code graph's Rust analyzer rejects
-    typical `Cargo.toml` files (its strict literal subset), so most crates
-    get no edges. Loosening it changes the code graph's output, so it is its
-    own ticket, not a refactor.
-  - From EN3e's review (follow-ups):
-    - manifests past the cut are chosen by path order, so a root
-      `Package.swift` can lose to folders sorting ahead of it (as with the
-      old time cut);
-    - a manifest withheld for size is `manifest_unresolved`, which doesn't
-      make the map Partial;
-    - all analyzers' time backstops together exceed the run's 120 s deadline
-      (as before);
-    - `5278506`'s message names `327055d` by mistake.
-  - From EN2's reviews (follow-ups):
-    - a task's context still refuses a system of a kind this version
-      doesn't know (the runtime's rule too);
-    - children pages (`project.architecture.children`) decode closed;
-    - a version 2 publication keeps its whole tree in memory (both sides);
-    - Rust's process-wide cap of 16,384 interned unknown values has no
-      Swift twin.
-  - From CO6's and FU1's reviews (follow-ups):
-    - `symbols_truncated` covers the whole reply, so pairs compared in full
-      also read "at least"; rows a small task leaves unused aren't passed
-      on;
-    - same-name definitions still collide in two TS `namespace`s, in two
-      object literals' methods, and in `X.prototype.m = function`
-      assignments;
-    - renaming a class lists it and everything inside it as removed and
-      added.
-  - From LM10a's reviews (follow-ups):
-    - a `time` record isn't retried while the content stays the same, so a
-      large file slowed past 2 s by throttling stays empty;
-    - `overlay::apply` has no per-delta budget for symbols: after the
-      schema 4 migration, a task's first relist makes every changed file in
-      one delta (10,000 files about 30 s);
-    - `make_symbols` opens the store with `Store::open`, which creates a
-      database if the folder lost it after `base_done`.
-  - From LM10b's review (follow-up): when a task both adds and modifies
-    same-named definitions in one file (a new `Z.__init__` plus edits to
-    `A`'s), the second pass can pair the wrong ones (the changes don't carry
-    the enclosing names CO6 computes).
-  - From ND4's reviews (follow-ups): a project whose coordination count
-    failed keys its footprint without the overlay revision; a new base can
-    regroup owners without a re-read.
-  - From ND1's reviews (follow-ups): the order's tall first row skews the
-    lazy list's scroll estimate (a plain stack ahead of it would not); the
-    note says "as they are now" while forecasts are updating.
-  - From EN1's review (follow-ups): the notices script skips any package
-    without a source, not only workspace members; the runtime's manifest
-    still lists grammars only `atlas-syntax` uses.
-  - Seen in ND4's review (unconfirmed): under heavy polling (50 Hz of
-    `session.changes` and `activity.read`) one of five writes took 20 s to
-    reach the overlay; unloaded, all landed in 1.7–2.9 s.
-  - From CO7's reviews (follow-ups): a task just started reads "Not
-    forecast" for up to 30 s (it isn't yet); the plan's checked order
-    (each next task forecast against the previous merges' result) isn't
-    made, only the pairwise one.
-  - From RB3's review (follow-ups): a tracked folder turned into a
-    submodule makes `git check-ignore` fail for the delta's added paths (it
-    recovers at the next relist); the 1,024-source note's count changes its
-    message, so it's logged again as it moves; rows past that cap still
-    aren't marked stale.
-  - From CO3's reviews (follow-ups): the forecast's Git runs outside the
-    inspection jobs, so shutdown doesn't drain it (a `noon-forecast-*`
-    folder can stay until the next start); `stale` ignores a moved branch
-    for up to 30 s; each order runs the whole coordination read (CO2's walk
-    included) for its pair keys; the paths `diff-index` adds don't count
-    toward the 256 MiB limit, and many stat-dirty files can make a task
-    `too_many_changes`; a sparse checkout and Git 2.39 aren't covered by its
-    test.
-  - From CO5's reviews (follow-ups): outside the popover a forecast shows
-    without a stale mark in the 3–10 s before the next one; the
-    popover is attached inside the button's condition, so it could reopen
-    by itself if the note empties and refills while shown (unverified).
-  - From LM11's reviews (follow-ups): twice as many busy processes as cores
-    can pass the 24 ms ceiling; a 6K view isn't probed; the script recompiles Core `-O`
-    each run (about 50 s of `verify.sh app`).
-  - From CO4b's reviews (follow-ups): under about 6 pt the selection's
-    square covers most of a selected shared tile's ring; the ring's halo can
-    darken a neighbouring tile's mark; a live move springs the token while
-    its link jumps; notes are rebuilt on every snapshot even when nothing
-    changed; the capsule's count (the app's shared files, added ones
-    included) can differ from the rings (the overlays' tiles).
-  - From CO4a's reviews (follow-ups):
-    - a base rebuilt under the same generation whose edges changed waits
-      for an overlay change before dependencies are read again.
-  - From CO2's reviews (follow-ups): changed files past LM5b's 1,024
-    resolved sources have no overlay edges, so they never show as
-    dependents; `activity.read`'s counts don't include dependencies.
-  - From RB2's review (follow-ups): after a large build the kept
-    connection holds its WAL at its largest size until the project is
-    forgotten; a build that fails at once while the child is over its
-    limit recycles only after the next delta.
-  - From CO1's reviews (follow-ups):
-    - between bases, an orphaned live overlay is counted but not listed
-      (RB1 sweeps it at the next base);
-    - the coordination is the overlays' and so the base's: it differs
-      from the app's own overlaps after a merge or commit on the project's
-      branch until the next map, and on uncommitted files in the checkout.
-  - From LM5c's reviews (follow-ups):
-    - the deferral never converges past 16,384 uncached files of one
-      language while no base build comes (a cancelled or failed re-map
-      after an update);
-    - a deferred language isn't retried: its rows aren't marked stale;
-    - the context caches are shared by every project and never cleared, and
-      keep Go and Rust parses that hit the time limit;
-    - past the analyzers' budgets a delta's edges can differ from a base's,
-      with no note (documented).
-  - From LM5b's reviews (follow-ups):
-    - when a row says D1 but the file holds D2 as it is read, D2's edges go
-      on the row; if the file returns to D1 before its own delta, they stay
-      until the next view change or relist (skip a file whose digests
-      differ);
-    - `Parses` bounds entries (4,096 a language), not bytes;
-    - a changed file whose kept parse was evicted, and that can't be read at
-      that moment, gets empty edges;
-    - one delta at 250,000 files peaks about 106 MB above where it started
-      (RB1 recycles the child after it when past the limit);
-    - `mark_overlays_stale` commits after `finish_base`, so a crash between
-      them leaves rows unmarked (the relist still fixes them);
-    - an unchanged importer of a file the task added keeps the base's
-      unresolved edge (documented).
-  - From LM9b's review (follow-ups):
-    - every canvas pass on the whole map runs `overlaySessions` (about
-      0.35 ms in release, 1 ms in Debug); the glowing tiles could come from
-      the tokens;
-    - a token rises over the tile above its own and takes its clicks
-      (hands-on);
-    - a file in a frame that isn't a system's own reads "… in +3 more" or
-      "… in Files in App".
-  - From LM5a's reviews (follow-ups):
-    - deltas wait through a build's setup (store open, publication,
-      listing) before its first batch;
-    - deltas during a rebuild compare against a half-built base until its
-      `base_done` relist;
-    - a corrupt kept store isn't reopened until the next base build;
-    - relists re-read every listed file with no stamp skip (a blind
-      sampler relists every 10 s, up to 10,000 files).
-  - From LM9a's reviews (follow-ups):
-    - after a relayout, marks built for the old tiles can show for a frame
-      (bounds-guarded); tag marks with the tiles' revision;
-    - a pending retry isn't cancelled by a later success;
-    - after a failure, any code graph status change resends at once;
-    - leaving and returning mid-read sends a duplicate the client refuses
-      (`not_sent`), costing one 2 s backoff.
-  - Notes from LM4's review:
-    - a new base re-lists every retained workspace of the project, each a
-      `git status` once LM5 lists for real;
-    - a `queue_pressure` gap marks a task blind until its next sampler
-      batch.
-- From LM8b's review: edges need a fast lookup from a file index to its
-  frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
-  frame. Edge hits go ahead of `tileHit`.
-- **Flaky tests:**
-  - `test_codegraph_job.py`'s changed-files test is skipped under a release
-    runtime (no knob to hold the watcher off), so a release regression no
-    longer covers it.
-- From CI1's review: the shell-read socket could take a larger
-  `SO_RCVBUF` so a loaded Mac drops no reads; `verify.sh` puts Homebrew's
-  Git (2.56 on the runner) first on PATH, so only code naming
-  `/usr/bin/git` is tested on 2.39 there.
-
-Notes for these:
-- From LM7a's review:
-  - a full F3, F6 or F7 bin holds slightly fewer than 4^k tiles at
-    24 pt, so the tile fitting must shrink them;
-  - a frame's file area is its bin minus the 24 pt title band, not
-    `ArchitectureFileGrid.content(of:)`.
-- From LM7b's review:
-  - a canvas resize during a drill's glide stops it part-way (frame drills
-    have no handoff);
-  - Find on the whole map only highlights.
-- From LM8a's review:
-  - each whole-map page's JSON decode (about 0.7 s for 5.9 MB) runs on
-    the runtime client's queue and holds back other replies, terminal
-    output included, about once per page per finished build. A faster or
-    streaming decode is a follow-up.
-  - Leaving the whole map mid-read and returning at once sends a first
-    page the client refuses as a duplicate (`not_sent`), so that read
-    waits for the backoff.
-
-Order changed (November 4) to reach a visible whole map sooner: LM7 (the
-`.whole` scene level and frame navigation) and LM8 (tiles) come next,
-then LM3c (Go, Rust and Swift edges), LM4–LM5 (live deltas), LM9–LM11. The legacy indexes already resolve each import to a file
-(`js_index::Analysis.evidence`); unresolved ones are only counted today.
-While a task is in review the next may be built (AGENTS.md). Phase 0 is
-done except P0.1, which waits on the user.
-
-Notes from the reviews, for the next tickets:
-- `Store::remove` and a rebuild delete the files under any other live
-  connection, so readers (LM6) reopen after either.
-- `begin_base` marks the base `building` after every map, even with
-  nothing changed (LM6 readers).
-- A delta (LM5) can wait through a whole listing, a `quick_check` (about
-  0.14 s at 250,000 files) or one 256-file batch.
-- An unchanged rebuild of 200,000 files takes about 6 s at background
-  priority; an idle child keeps about 147 MB resident.
-- `project.map.edges` from a very large owner reads all of that owner's
-  edges even toward a small one (0.24 s from 200,000 files): LM8 should
-  ask for few such pairs. While a base is `building`, readers keep their
-  last complete pages (PROTOCOL).
+  After them, the priorities above. A note for SK1: 190 live pairs at 0.5 s
+  each pass the forecaster's 60 s deadline, so late pairs read `merge_failed`
+  until a later round. Everything the reviews found and no ticket holds is in
+  [FOLLOW_UPS.md](FOLLOW_UPS.md), kept whole. Phase 3 (AG1 onward) and
+  ND2–ND3 wait for the user's MCP trust spike (AG0).
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
@@ -820,26 +682,21 @@ Open:
    `archive/<name>`; `atlas`'s `claude/am-sprint`). Each release also
    updates the cask (thenoonlight README).
 
-Minor findings of the final review (follow-ups): the "Checking finished
-workspaces…" sheet can fail to appear when a SwiftUI alert is still
-closing (checks still run); the Claude plugin's description still says
-"Local Atlas session status" (`provider.rs:201`; changing it may cost a
-re-trust); the site's "a workspace is freed once its task is merged and
-stopped" can read as automatic; `validate_retained_wal` refuses a stale
-`-shm` index that claims frames past the WAL's durable tail (unprobed,
-needs a power loss). Other follow-ups: LF3 (merging Git LFS
-changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
-
 ## Waiting on the user
 
-- **Veto, if you want it:** Fable 5.1 reviewed the November 5 kubernetes map
-  check and wrote GO1 (Next), placed ahead of Java and Kotlin.
-- **The map's direction (asked November 6):** the user expected the map to
-  look like "graphify" (one big map per repository) and saw no visible change
-  since November 5. Proposed: once SK2a lands, switch to CG5 (connections for
-  every language from the code graph, so Go and Rust show on the systems map)
-  ahead of SK2c and GO1. Waiting for their answer, and for an example of what
-  "graphify" means to them.
+- **The map's direction (November 6, from the review you asked for):**
+  1. **The order in Next** (SW1, RS1, PY1, TS1, MAP1, MAP2, then CG5, GO1,
+     JV1, KT1, with SK2a finished alongside): veto or reorder.
+  2. **`likely` connections:** may the analyzers add connections from name
+     and module matching, drawn dashed and counted apart, never passed off as
+     exact? Recommended yes: a Swift repository showing 3 connections is less
+     truthful than one showing 540 dashed ones. Coordination's import chains
+     would say when they rest on a likely edge.
+  3. **MAP3:** should a project open on the whole map at fit, with the card
+     overview as its Structure lens? Recommended yes, once MAP1–MAP2 land.
+  4. **Test repositories:** keep this one (the hard case, and your own code)
+     and add `build/SM17/repos/excalidraw` beside it to see the map where the
+     engine already works (291 connected system pairs today).
 - **In this order (the roadmap's list):**
   1. **Move `noon-sparkle-key.txt` out of the repository root** to offline
      storage and back it up. It is excluded only by `.git/info/exclude`,
@@ -923,6 +780,17 @@ app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
 without that evidence.
 
+- **Connections on the map (measured November 6, EM0):** the code graph
+  connects JavaScript, TypeScript and packaged Python. Swift gets only
+  explicit type annotations, inheritance and extensions inside one module
+  (this repository: 3 edges in 274 files); Rust nothing in typical crates (0
+  of 114 here, 0 of 110 in ripgrep: a `[workspace]`, a `build.rs`, attributes
+  or `cfg` withhold the crate); scripts in a folder that isn't a package
+  nothing; Go nothing on kubernetes (GO1). The whole map draws connections
+  only among frames in view at 10 pt or more, so a fit view shows none, and
+  its groups are packed by size, not by what they import. Until SW1, RS1,
+  PY1 and MAP1–MAP2 (Next), the map of a Swift or Rust repository shows the
+  manifests' dependencies only.
 - **Repositories with a Git filter (Git LFS):** files are read with filters
   off. Changes checks Git LFS files against their pointers (LF1); files under
   other filters, and LFS files it hasn't checked yet (over 2,048 per

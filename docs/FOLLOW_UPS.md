@@ -1,0 +1,236 @@
+# Follow-ups from reviews
+
+What reviews found and no ticket holds yet, moved here whole from the
+[worktable](WORKTABLE.md) on November 6, 2026 (nothing dropped). The rule
+(AGENTS.md; the roadmap's item 3): a minor gets a ticket or a Known-limits
+line within the week it is found. The worktable's Next says what is being
+worked; this list drains from there, one reliability ticket after every two
+map tickets.
+
+## Open follow-ups
+
+- P1.14b–c: the legacy graph (`project.graph`) still has three readers in
+  the app, which move to the map's systems before it can go:
+  - the legacy area inspector (`GraphInspector`, `.area`/`.dependency`
+    selections);
+  - a task's "Requested areas" popover (`TaskScope`);
+  - the new-task sheet's area picker when systems aren't shown.
+- EN3c (shared manifest parsing) was re-scoped: each manifest reader
+  extracts different facts, so one shared parse would only move code. The
+  one overlap worth it is RS1: the code graph's Rust analyzer rejects
+  typical `Cargo.toml` files (its strict literal subset), so most crates
+  get no edges. Loosening it changes the code graph's output, so it is its
+  own ticket, not a refactor.
+- From EN3e's review (follow-ups):
+  - manifests past the cut are chosen by path order, so a root
+    `Package.swift` can lose to folders sorting ahead of it (as with the
+    old time cut);
+  - a manifest withheld for size is `manifest_unresolved`, which doesn't
+    make the map Partial;
+  - all analyzers' time backstops together exceed the run's 120 s deadline
+    (as before);
+  - `5278506`'s message names `327055d` by mistake.
+- From EN2's reviews (follow-ups):
+  - a task's context still refuses a system of a kind this version
+    doesn't know (the runtime's rule too);
+  - children pages (`project.architecture.children`) decode closed;
+  - a version 2 publication keeps its whole tree in memory (both sides);
+  - Rust's process-wide cap of 16,384 interned unknown values has no
+    Swift twin.
+- From CO6's and FU1's reviews (follow-ups):
+  - `symbols_truncated` covers the whole reply, so pairs compared in full
+    also read "at least"; rows a small task leaves unused aren't passed
+    on;
+  - same-name definitions still collide in two TS `namespace`s, in two
+    object literals' methods, and in `X.prototype.m = function`
+    assignments;
+  - renaming a class lists it and everything inside it as removed and
+    added.
+- From LM10a's reviews (follow-ups):
+  - a `time` record isn't retried while the content stays the same, so a
+    large file slowed past 2 s by throttling stays empty;
+  - `overlay::apply` has no per-delta budget for symbols: after the
+    schema 4 migration, a task's first relist makes every changed file in
+    one delta (10,000 files about 30 s);
+  - `make_symbols` opens the store with `Store::open`, which creates a
+    database if the folder lost it after `base_done`.
+- From LM10b's review (follow-up): when a task both adds and modifies
+  same-named definitions in one file (a new `Z.__init__` plus edits to
+  `A`'s), the second pass can pair the wrong ones (the changes don't carry
+  the enclosing names CO6 computes).
+- From ND4's reviews (follow-ups): a project whose coordination count
+  failed keys its footprint without the overlay revision; a new base can
+  regroup owners without a re-read.
+- From ND1's reviews (follow-ups): the order's tall first row skews the
+  lazy list's scroll estimate (a plain stack ahead of it would not); the
+  note says "as they are now" while forecasts are updating.
+- From EN1's review (follow-ups): the notices script skips any package
+  without a source, not only workspace members; the runtime's manifest
+  still lists grammars only `atlas-syntax` uses.
+- Seen in ND4's review (unconfirmed): under heavy polling (50 Hz of
+  `session.changes` and `activity.read`) one of five writes took 20 s to
+  reach the overlay; unloaded, all landed in 1.7–2.9 s.
+- From CO7's reviews (follow-ups): a task just started reads "Not
+  forecast" for up to 30 s (it isn't yet); the plan's checked order
+  (each next task forecast against the previous merges' result) isn't
+  made, only the pairwise one.
+- From RB3's review (follow-ups): a tracked folder turned into a
+  submodule makes `git check-ignore` fail for the delta's added paths (it
+  recovers at the next relist); the 1,024-source note's count changes its
+  message, so it's logged again as it moves; rows past that cap still
+  aren't marked stale.
+- From CO3's reviews (follow-ups): the forecast's Git runs outside the
+  inspection jobs, so shutdown doesn't drain it (a `noon-forecast-*`
+  folder can stay until the next start); `stale` ignores a moved branch
+  for up to 30 s; each order runs the whole coordination read (CO2's walk
+  included) for its pair keys; the paths `diff-index` adds don't count
+  toward the 256 MiB limit, and many stat-dirty files can make a task
+  `too_many_changes`; a sparse checkout and Git 2.39 aren't covered by its
+  test.
+- From CO5's reviews (follow-ups): outside the popover a forecast shows
+  without a stale mark in the 3–10 s before the next one; the
+  popover is attached inside the button's condition, so it could reopen
+  by itself if the note empties and refills while shown (unverified).
+- From LM11's reviews (follow-ups): twice as many busy processes as cores
+  can pass the 24 ms ceiling; a 6K view isn't probed; the script recompiles Core `-O`
+  each run (about 50 s of `verify.sh app`).
+- From CO4b's reviews (follow-ups): under about 6 pt the selection's
+  square covers most of a selected shared tile's ring; the ring's halo can
+  darken a neighbouring tile's mark; a live move springs the token while
+  its link jumps; notes are rebuilt on every snapshot even when nothing
+  changed; the capsule's count (the app's shared files, added ones
+  included) can differ from the rings (the overlays' tiles).
+- From CO4a's reviews (follow-ups):
+  - a base rebuilt under the same generation whose edges changed waits
+    for an overlay change before dependencies are read again.
+- From CO2's reviews (follow-ups): changed files past LM5b's 1,024
+  resolved sources have no overlay edges, so they never show as
+  dependents; `activity.read`'s counts don't include dependencies.
+- From RB2's review (follow-ups): after a large build the kept
+  connection holds its WAL at its largest size until the project is
+  forgotten; a build that fails at once while the child is over its
+  limit recycles only after the next delta.
+- From CO1's reviews (follow-ups):
+  - between bases, an orphaned live overlay is counted but not listed
+    (RB1 sweeps it at the next base);
+  - the coordination is the overlays' and so the base's: it differs
+    from the app's own overlaps after a merge or commit on the project's
+    branch until the next map, and on uncommitted files in the checkout.
+- From LM5c's reviews (follow-ups):
+  - the deferral never converges past 16,384 uncached files of one
+    language while no base build comes (a cancelled or failed re-map
+    after an update);
+  - a deferred language isn't retried: its rows aren't marked stale;
+  - the context caches are shared by every project and never cleared, and
+    keep Go and Rust parses that hit the time limit;
+  - past the analyzers' budgets a delta's edges can differ from a base's,
+    with no note (documented).
+- From LM5b's reviews (follow-ups):
+  - when a row says D1 but the file holds D2 as it is read, D2's edges go
+    on the row; if the file returns to D1 before its own delta, they stay
+    until the next view change or relist (skip a file whose digests
+    differ);
+  - `Parses` bounds entries (4,096 a language), not bytes;
+  - a changed file whose kept parse was evicted, and that can't be read at
+    that moment, gets empty edges;
+  - one delta at 250,000 files peaks about 106 MB above where it started
+    (RB1 recycles the child after it when past the limit);
+  - `mark_overlays_stale` commits after `finish_base`, so a crash between
+    them leaves rows unmarked (the relist still fixes them);
+  - an unchanged importer of a file the task added keeps the base's
+    unresolved edge (documented).
+- From LM9b's review (follow-ups):
+  - every canvas pass on the whole map runs `overlaySessions` (about
+    0.35 ms in release, 1 ms in Debug); the glowing tiles could come from
+    the tokens;
+  - a token rises over the tile above its own and takes its clicks
+    (hands-on);
+  - a file in a frame that isn't a system's own reads "… in +3 more" or
+    "… in Files in App".
+- From LM5a's reviews (follow-ups):
+  - deltas wait through a build's setup (store open, publication,
+    listing) before its first batch;
+  - deltas during a rebuild compare against a half-built base until its
+    `base_done` relist;
+  - a corrupt kept store isn't reopened until the next base build;
+  - relists re-read every listed file with no stamp skip (a blind
+    sampler relists every 10 s, up to 10,000 files).
+- From LM9a's reviews (follow-ups):
+  - after a relayout, marks built for the old tiles can show for a frame
+    (bounds-guarded); tag marks with the tiles' revision;
+  - a pending retry isn't cancelled by a later success;
+  - after a failure, any code graph status change resends at once;
+  - leaving and returning mid-read sends a duplicate the client refuses
+    (`not_sent`), costing one 2 s backoff.
+- Notes from LM4's review:
+  - a new base re-lists every retained workspace of the project, each a
+    `git status` once LM5 lists for real;
+  - a `queue_pressure` gap marks a task blind until its next sampler
+    batch.
+- From LM8b's review: edges need a fast lookup from a file index to its
+frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
+frame. Edge hits go ahead of `tileHit`.
+- **Flaky tests:**
+- `test_codegraph_job.py`'s changed-files test is skipped under a release
+  runtime (no knob to hold the watcher off), so a release regression no
+  longer covers it.
+- From CI1's review: the shell-read socket could take a larger
+`SO_RCVBUF` so a loaded Mac drops no reads; `verify.sh` puts Homebrew's
+Git (2.56 on the runner) first on PATH, so only code naming
+`/usr/bin/git` is tested on 2.39 there.
+- The `go_record_budget` note's text still names the project graph's 50,000
+  limit (LM3c).
+
+## Notes for the next tickets
+
+- From LM7a's review:
+- a full F3, F6 or F7 bin holds slightly fewer than 4^k tiles at
+  24 pt, so the tile fitting must shrink them;
+- a frame's file area is its bin minus the 24 pt title band, not
+  `ArchitectureFileGrid.content(of:)`.
+- From LM7b's review:
+- a canvas resize during a drill's glide stops it part-way (frame drills
+  have no handoff);
+- Find on the whole map only highlights.
+- From LM8a's review:
+- each whole-map page's JSON decode (about 0.7 s for 5.9 MB) runs on
+  the runtime client's queue and holds back other replies, terminal
+  output included, about once per page per finished build. A faster or
+  streaming decode is a follow-up.
+- Leaving the whole map mid-read and returning at once sends a first
+  page the client refuses as a duplicate (`not_sent`), so that read
+  waits for the backoff.
+
+- `Store::remove` and a rebuild delete the files under any other live
+connection, so readers (LM6) reopen after either.
+- `begin_base` marks the base `building` after every map, even with
+nothing changed (LM6 readers).
+- A delta (LM5) can wait through a whole listing, a `quick_check` (about
+0.14 s at 250,000 files) or one 256-file batch.
+- An unchanged rebuild of 200,000 files takes about 6 s at background
+priority; an idle child keeps about 147 MB resident.
+- `project.map.edges` from a very large owner reads all of that owner's
+edges even toward a small one (0.24 s from 200,000 files): LM8 should
+ask for few such pairs. While a base is `building`, readers keep their
+last complete pages (PROTOCOL).
+
+## History
+
+Order changed (November 4) to reach a visible whole map sooner: LM7 (the
+`.whole` scene level and frame navigation) and LM8 (tiles) come next,
+then LM3c (Go, Rust and Swift edges), LM4–LM5 (live deltas), LM9–LM11. The legacy indexes already resolve each import to a file
+(`js_index::Analysis.evidence`); unresolved ones are only counted today.
+While a task is in review the next may be built (AGENTS.md). Phase 0 is
+done except P0.1, which waits on the user.
+
+## From the final release review (October)
+
+Minor findings of the final review (follow-ups): the "Checking finished
+workspaces…" sheet can fail to appear when a SwiftUI alert is still
+closing (checks still run); the Claude plugin's description still says
+"Local Atlas session status" (`provider.rs:201`; changing it may cost a
+re-trust); the site's "a workspace is freed once its task is merged and
+stopped" can read as automatic; `validate_retained_wal` refuses a stale
+`-shm` index that claims frames past the WAL's durable tail (unprobed,
+needs a power loss). Other follow-ups: LF3 (merging Git LFS
+changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
