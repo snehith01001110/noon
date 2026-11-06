@@ -25,7 +25,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ops::ControlFlow,
     time::{Duration, Instant},
 };
@@ -321,6 +321,31 @@ impl Analyzer {
         membership: &BTreeMap<Vec<u8>, String>,
     ) -> Analysis {
         let parsed = std::mem::take(&mut self.parsed);
+        // N7a review: the names of JVM sources whose types the index can't
+        // see (not read: Kotlin, Groovy, Scala, a Java file over a budget or
+        // not a regular file; read but unusable). Java names a public
+        // top-level type after its file, so one of these may declare the same
+        // type as a file the index has: that import is only likely.
+        let mut unread: BTreeSet<String> = BTreeSet::new();
+        for raw in files.keys() {
+            let jvm = [".java", ".kt", ".groovy", ".scala"]
+                .iter()
+                .any(|e| raw.ends_with(e.as_bytes()));
+            let unusable = parsed.get(raw).is_some_and(|p| {
+                [
+                    "java_invalid_utf8",
+                    "java_time_budget",
+                    "java_analysis_unavailable",
+                ]
+                .iter()
+                .any(|code| p.diagnostics.contains_key(*code))
+            });
+            if jvm && (!parsed.contains_key(raw) || unusable) {
+                let name = raw.rsplit(|b| *b == b'/').next().unwrap_or(raw);
+                let stem = name.split(|b| *b == b'.').next().unwrap_or(name);
+                unread.insert(String::from_utf8_lossy(stem).into_owned());
+            }
+        }
         // Each declared type's files, by qualified name and by package.
         let mut types: BTreeMap<String, Vec<&[u8]>> = BTreeMap::new();
         let mut packages: BTreeMap<&str, BTreeMap<&str, Vec<&[u8]>>> = BTreeMap::new();
@@ -344,9 +369,10 @@ impl Analyzer {
                     .push(raw);
             }
         }
-        // One file of `candidates`, and whether it is only likely: the only
-        // one, or the one nearest `source`.
-        let choose = |source: &[u8], candidates: &[&[u8]]| -> Option<(Vec<u8>, bool)> {
+        // One file of `candidates` for type `name`, and whether it is only
+        // likely: the only one (likely when an unread file has its name), or
+        // the one nearest `source`.
+        let choose = |source: &[u8], name: &str, candidates: &[&[u8]]| -> Option<(Vec<u8>, bool)> {
             let others: Vec<&[u8]> = candidates
                 .iter()
                 .copied()
@@ -358,7 +384,7 @@ impl Analyzer {
             }
             match others.as_slice() {
                 [] => None,
-                [one] => Some((one.to_vec(), false)),
+                [one] => Some((one.to_vec(), unread.contains(name))),
                 many => {
                     let best = many.iter().map(|c| shared_folders(source, c)).max()?;
                     let nearest: Vec<_> = many
@@ -411,18 +437,20 @@ impl Analyzer {
                 // The longest declared type the name starts with: the type
                 // itself, a nested type's, a static member's class.
                 let segments: Vec<&str> = import.name.split('.').collect();
-                let declared = (1..=segments.len())
+                // At least two segments: a type of the unnamed package can't be
+                // imported (N7a review).
+                let declared = (2..=segments.len())
                     .rev()
                     .find_map(|n| types.get(&segments[..n].join(".")).map(|files| (n, files)));
                 match declared {
-                    Some((_, candidates)) => match choose(source, candidates) {
-                        Some((target, nearest)) => add(
+                    Some((n, candidates)) => match choose(source, segments[n - 1], candidates) {
+                        Some((target, likely)) => add(
                             target,
-                            nearest,
-                            if nearest {
-                                "java_nearest_type"
-                            } else {
-                                "java_unique_type"
+                            likely,
+                            match (likely, candidates.len()) {
+                                (false, _) => "java_unique_type",
+                                (true, 1) => "java_unique_read_type",
+                                (true, _) => "java_nearest_type",
                             },
                             import.line,
                         ),
@@ -437,7 +465,7 @@ impl Analyzer {
                         };
                         for (name, candidates) in declared {
                             if names.contains_key(name) {
-                                if let Some((target, _)) = choose(source, candidates) {
+                                if let Some((target, _)) = choose(source, name, candidates) {
                                     add(target, true, "java_package_wildcard", import.line);
                                 }
                             }
@@ -450,7 +478,7 @@ impl Analyzer {
             if let Some(declared) = packages.get(p.package.as_deref().unwrap_or("")) {
                 for (name, line) in &names {
                     if let Some(candidates) = declared.get(name) {
-                        if let Some((target, _)) = choose(source, candidates) {
+                        if let Some((target, _)) = choose(source, name, candidates) {
                             add(target, true, "java_same_package", *line);
                         }
                     }
@@ -699,6 +727,83 @@ mod tests {
             )]
             .into_iter()
             .collect()
+        );
+    }
+
+    /// N7a review: a type an unread file may also declare (Latin-1 source,
+    /// a Kotlin file) is only likely; a default-package type is never an
+    /// import's target.
+    #[test]
+    fn an_unread_namesake_or_the_unnamed_package_is_never_exact() {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut analyzer = Analyzer::for_codegraph(deadline, Duration::from_secs(5));
+        let files: Vec<(&str, &[u8])> = vec![
+            (
+                "a/src/org/x/Config.java",
+                b"package org.x;\npublic class Config {}",
+            ),
+            (
+                "b/src/org/x/Config.java",
+                b"package org.x;\n// caf\xe9\npublic class Config {}",
+            ),
+            (
+                "b/src/org/y/Use.java",
+                b"package org.y;\nimport org.x.Config;\nclass Use {}",
+            ),
+            ("c/org/k/Tool.java", b"package org.k;\npublic class Tool {}"),
+            ("d/org/k/Tool.kt", b"package org.k\nclass Tool"),
+            (
+                "c/org/k/UseTool.java",
+                b"package org.m;\nimport org.k.Tool;\nclass UseTool {}",
+            ),
+            ("org.java", b"class org {}"),
+            (
+                "e/B.java",
+                b"package e;\nimport org.unknown.Thing;\nclass B {}",
+            ),
+        ];
+        let mut listed = BTreeMap::new();
+        let mut membership = BTreeMap::new();
+        for (path, source) in &files {
+            analyzer
+                .observe(
+                    path.as_bytes(),
+                    "regular",
+                    Some(source),
+                    None,
+                    Some(source.len()),
+                )
+                .unwrap();
+            listed.insert(path.as_bytes().to_vec(), "regular");
+            membership.insert(path.as_bytes().to_vec(), format!("area:{path}"));
+        }
+        let analysis = analyzer.finish("p", &listed, &membership);
+        let mut found: Vec<(String, String, bool)> = analysis
+            .evidence
+            .values()
+            .flatten()
+            .map(|e| {
+                let source = e.source_file_id.rsplit(':').next().unwrap().to_owned();
+                (source, e.resolver_kind.clone(), e.confidence.is_some())
+            })
+            .collect();
+        found.sort();
+        let id =
+            |p: &str| base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, p);
+        assert_eq!(
+            found,
+            [
+                (
+                    id("b/src/org/y/Use.java"),
+                    "java_unique_read_type".to_owned(),
+                    true
+                ),
+                (
+                    id("c/org/k/UseTool.java"),
+                    "java_unique_read_type".to_owned(),
+                    true
+                ),
+            ]
         );
     }
 
