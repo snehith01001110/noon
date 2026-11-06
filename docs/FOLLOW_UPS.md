@@ -9,6 +9,10 @@ map tickets.
 
 ## Open follow-ups
 
+- From N9's review: a limit raised by hand in `scripts/file_sizes.txt`
+  passes the gate; comparing it with `main`'s copy would enforce "never
+  raise".
+
 - From N10's review: the app refuses a whole activity page holding a record
   kind it doesn't know (N10's own `outside` was caught in review), so each
   new runtime kind must land in `ActivityObservation.validate` with it;

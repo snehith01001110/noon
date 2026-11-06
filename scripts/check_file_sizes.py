@@ -8,9 +8,10 @@ over its limit fails with one line naming it. After a split, lower the
 records with `--lower` (it never raises one, and drops files back under
 `DEFAULT`). Raising a record by hand defeats the ratchet: split instead.
 
-    check_file_sizes.py [--lower | --init]
+    check_file_sizes.py [--lower | --init | --rename OLD NEW]
 
-`--init` writes today's sizes once, when there is no record yet.
+`--init` writes today's sizes once, when there is no record yet. `--rename`
+moves a recorded limit to a file's new path (`git mv`), unchanged.
 
 Exit 0 when every file fits, 1 otherwise."""
 import argparse
@@ -52,7 +53,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--lower', action='store_true', help='lower the records to the sizes now (never raise)')
     parser.add_argument('--init', action='store_true', help='record the sizes now, when there is no record')
+    parser.add_argument('--rename', nargs=2, metavar=('OLD', 'NEW'), help="move OLD's limit to NEW, unchanged")
     args = parser.parse_args()
+    if args.rename:
+        old, new = args.rename
+        limits = read_record()
+        if old not in limits or new in limits:
+            print(f'{old} has no limit, or {new} already has one', file=sys.stderr)
+            return 1
+        limits[new] = limits.pop(old)
+        RECORD.write_text(HEADER.format(DEFAULT)
+                          + ''.join(f'{limits[path]} {path}\n' for path in sorted(limits)))
+        print(f'{new}: limit {limits[new]}')
+        return 0
     if args.init and RECORD.exists():
         print(f'{RECORD.relative_to(ROOT)} exists; use --lower', file=sys.stderr)
         return 1
@@ -72,7 +85,8 @@ def main():
         return 0
     for path, lines, limit in over:
         print(f'{path}: {lines} lines, over its limit of {limit} (scripts/file_sizes.txt). '
-              f'Split it, then run scripts/check_file_sizes.py --lower; never raise the limit.', file=sys.stderr)
+              f'Split it, then run scripts/check_file_sizes.py --lower (after a move: --rename OLD NEW); '
+              f'never raise the limit.', file=sys.stderr)
     return 1 if over else 0
 
 
