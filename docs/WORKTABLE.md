@@ -391,7 +391,7 @@ without that evidence.
   repository-owned files with no card; the repository card's members that
   aren't its direct children don't get the boundary preview rank; when no
   repository card is drawn (every root file is some package's), opening the
-  repository (from the outline) shows everything it holds (MR1).
+  repository (from Find) shows everything it holds (MR1).
 - **Folder groups under a classic Xcode app folder (AM3):** `Atlas/` gets no
   nested folder groups (`Views` 11 files, `Models` 7), so the `atlas` app
   card's inside is one `Atlas` folder card with no file count plus its two

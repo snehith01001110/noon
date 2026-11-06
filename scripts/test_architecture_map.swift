@@ -106,11 +106,11 @@ struct ArchitectureMapFixtures {
         await map.settle()
         overview = try requireScene(map, "p-fastapi")
 
-        // The outline is built with the layout, and every row selects an entity.
+        // The outline (the new-task sheet's systems) is built with the layout.
         let outline = try unwrap(map.outlineRows["p-fastapi"], "outline rows")
-        try check(outline.contains { row in map.outlineTarget(row.id).flatMap { map.projection("p-fastapi")?.entities[$0.entityID]?.name } == "backend" }, "the outline lists the overview's systems")
+        try check(outline.contains { map.projection("p-fastapi")?.entities[$0.entityID]?.name == "backend" }, "the outline lists the overview's systems")
         func all(_ rows: [ArchitectureOutlineRow]) -> [ArchitectureOutlineRow] { rows.flatMap { [$0] + all($0.children ?? []) } }
-        try check(all(outline).allSatisfy { map.outlineTarget($0.id)?.projectID == "p-fastapi" }, "every outline row maps to an entity")
+        try check(all(outline).allSatisfy { map.projection("p-fastapi")?.entities[$0.entityID] != nil }, "every outline row names an entity")
         try check(Set(all(outline).map(\.id)).count == all(outline).count, "outline row IDs are unique")
 
         // Navigation: enter, Back, lens.
@@ -356,12 +356,10 @@ struct ArchitectureMapFixtures {
         try check(Set(claimed.values).count == claimed.count, "one node per entity")
         try check(whole.scene.frames.allSatisfy { ($0.role == .own || $0.role == .more) == (claimed[$0.nodeID] == nil) },
                   "own and more frames claim no entity")
-        // The outline is the whole map's keyboard and VoiceOver route: groups with their frames.
+        // The whole map's outline: groups with their frames.
         let groups = whole.scene.frames.filter { $0.role == .group }
         try check(map.outlineRows["p-atlas"]?.count == groups.count && !groups.isEmpty, "the outline lists the groups")
-        for row in map.outlineRows["p-atlas"] ?? [] {
-            try check(map.outlineTarget(row.id)?.entityID == row.entityID, "an outline row selects its entity")
-        }
+        try check(Set((map.outlineRows["p-atlas"] ?? []).map(\.entityID)) == Set(groups.map(\.entityID)), "each outline group row names its group")
         // A selection only highlights; Open drills to the entity's frame, never a scene.
         let stackBefore = map.navigation["p-atlas"]!.current
         let relayoutsBefore = map.relayouts["p-atlas"] ?? 0

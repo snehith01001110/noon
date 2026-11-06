@@ -278,10 +278,9 @@ final class ArchitectureMapController: ObservableObject {
     @Published private(set) var layoutErrors: [String: String] = [:]
     /// The current view's connections of each kind (SM20), whatever the lens shows.
     @Published private(set) var connectionCounts: [String: ArchitectureConnectionCounts] = [:]
-    /// The current scene's outline per project, built with its layout off the main
-    /// actor, and each row's entity (for selection).
+    /// The current scene's outline per project (the new-task sheet's systems), built
+    /// with its layout off the main actor.
     @Published private(set) var outlineRows: [String: [ArchitectureOutlineRow]] = [:]
-    private(set) var outlineTargets: [String: [String: String]] = [:]
     private(set) var projections: [String: ArchitectureProjection] = [:] { didSet { overlayCache.removeAll() } }
     /// Path → owner per project, for the agent overlay (SM09).
     private(set) var ownership: [String: ArchitectureOwnershipIndex] = [:] { didSet { overlayCache.removeAll() } }
@@ -485,7 +484,7 @@ final class ArchitectureMapController: ObservableObject {
             communityLens.remove(id); communities[id] = nil; communityAsked[id] = nil; communityAttempts[id] = nil; communityFailed.remove(id)
             communityFailures[id] = nil; communityRetries[id]?.cancel(); communityRetries[id] = nil; wholeOrders[id] = nil
             connectionCounts[id] = nil
-            outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
+            outlineRows[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
             Task { await layouts.forget(projectID: id) }
         }
@@ -607,14 +606,14 @@ final class ArchitectureMapController: ObservableObject {
         let layouts = self.layouts
         tasks[projectID] = Task { [weak self] in
             var order: WholeSceneLayout.Order?
-            let (result, rows, targets, counts, tiles, locator, packed) = await Task.detached(priority: .userInitiated) {
-                () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String], ArchitectureConnectionCounts,
+            let (result, rows, counts, tiles, locator, packed) = await Task.detached(priority: .userInitiated) {
+                () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], ArchitectureConnectionCounts,
                        WholeMapTiles?, WholeMapPathLocator?, WholeSceneLayout.Order?) in
                 let scene = request.level == .whole ? projection.scene(request, fileCounts: fileCounts) : projection.scene(request)
                 // LM7b: the whole map packs in under a millisecond: no helper, no cache.
                 if request.level == .whole {
                     let counts = projection.connectionCounts(request, scene: scene)
-                    let (rows, targets) = Self.wholeOutline(scene, projectID: projectID)
+                    let rows = Self.wholeOutline(scene, projectID: projectID)
                     do {
                         let weights = summary?.frameWeights(frameByOwner: scene.frameByOwner) ?? [:]
                         let (geometry, order) = try WholeSceneLayout.layout(scene.input, weights: weights, anchor: anchor)
@@ -622,21 +621,21 @@ final class ArchitectureMapController: ObservableObject {
                         let tiles = fileSet.map { WholeMapTiles(scene: scene, geometry: geometry, files: $0) }
                         // LM9a: the tasks' changed paths find their tiles through it.
                         let locator = fileSet.map(WholeMapPathLocator.init)
-                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, targets, counts, tiles, locator,
+                        return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, counts, tiles, locator,
                                 weights.isEmpty && anchor == nil ? nil : order)
-                    } catch { return (.failure(error), rows, targets, counts, nil, nil, nil) }
+                    } catch { return (.failure(error), rows, counts, nil, nil, nil) }
                 }
                 let counts = projection.connectionCounts(request, scene: scene)
-                let (rows, targets) = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
+                let rows = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
                 do {
                     var laidOut = try await layouts.layout(scene, projectID: projectID)
                     // An opened folder with only files inside: its box grows to hold their cards (FC1).
                     if let folder = ArchitectureFileGrid.folder(scene, projection: projection) {
                         laidOut = ArchitectureFileGrid.fitting(laidOut, fileCount: Int(clamping: folder.fileCount ?? 0))
                     }
-                    return (.success(laidOut), rows, targets, counts, nil, nil, nil)
+                    return (.success(laidOut), rows, counts, nil, nil, nil)
                 }
-                catch { return (.failure(error), rows, targets, counts, nil, nil, nil) }
+                catch { return (.failure(error), rows, counts, nil, nil, nil) }
             }.value
             order = packed
             guard let self, self.tokens[projectID] == token else { return }
@@ -647,7 +646,7 @@ final class ArchitectureMapController: ObservableObject {
                 if !scene.scene.frames.isEmpty {
                     self.navigation[projectID]?.keepFrames(Set(scene.scene.frames.map(\.nodeID)))
                 }
-                self.outlineRows[projectID] = rows; self.outlineTargets[projectID] = targets
+                self.outlineRows[projectID] = rows
                 self.connectionCounts[projectID] = counts
                 if self.tiles[projectID] != tiles { self.tiles[projectID] = tiles; self.tilesSerial &+= 1 }
                 if tiles != nil { self.tileFiles[projectID] = fileSet } else { self.tileFiles[projectID] = nil }
@@ -671,35 +670,28 @@ final class ArchitectureMapController: ObservableObject {
         }
     }
 
-    /// LM7b review: the whole map's outline (its keyboard and VoiceOver route):
-    /// each group with its frames, and the entity each row selects.
-    nonisolated static func wholeOutline(_ scene: ArchitectureScene, projectID: String)
-        -> ([ArchitectureOutlineRow], [String: String]) {
-        var targets = [String: String]()
+    /// The whole map's outline: each group with its frames.
+    nonisolated static func wholeOutline(_ scene: ArchitectureScene, projectID: String) -> [ArchitectureOutlineRow] {
         func detail(_ files: Int) -> String { files == 1 ? "1 file" : "\(files.formatted()) files" }
         let rows = scene.frames.filter { $0.role == .group }.map { group -> ArchitectureOutlineRow in
             let children = scene.frames.filter { $0.groupNodeID == group.nodeID }.map { frame -> ArchitectureOutlineRow in
                 let id = "\(projectID)|frame|\(frame.nodeID)"
-                targets[id] = frame.entityID
                 return ArchitectureOutlineRow(id: id, entityID: frame.entityID, title: frame.title, detail: detail(frame.files), children: nil)
             }
             let id = "\(projectID)|frame|\(group.nodeID)"
-            targets[id] = group.entityID
             return ArchitectureOutlineRow(id: id, entityID: group.entityID, title: group.title, detail: detail(group.files),
                                           children: children.isEmpty ? nil : children)
         }
-        return (rows, targets)
+        return rows
     }
 
     /// Outline rows for a scene: each entity with its children and up to 50
-    /// connections per entity, and every row's entity.
+    /// connections per entity.
     nonisolated static func outline(_ outline: ArchitectureOutline, projection: ArchitectureProjection,
-                                    projectID: String) -> ([ArchitectureOutlineRow], [String: String]) {
-        var targets = [String: String]()
+                                    projectID: String) -> [ArchitectureOutlineRow] {
         func row(_ item: ArchitectureOutlineItem, depth: Int) -> ArchitectureOutlineRow {
             let connections = item.relations.prefix(50).map { relation -> ArchitectureOutlineRow in
                 let id = "\(projectID)|r|\(item.entityID)|\(relation.relationID)|\(relation.outgoing)"
-                targets[id] = relation.otherID
                 return ArchitectureOutlineRow(id: id, entityID: relation.otherID,
                     title: "\(relation.outgoing ? "→" : "←") \(projection.entities[relation.otherID]?.name ?? relation.otherID)",
                     detail: relation.label, children: nil)
@@ -707,18 +699,10 @@ final class ArchitectureMapController: ObservableObject {
             let children = depth < 12 ? item.children.map { row($0, depth: depth + 1) } : []
             let all = children + connections
             let id = "\(projectID)|e|\(item.entityID)"
-            targets[id] = item.entityID
             return ArchitectureOutlineRow(id: id, entityID: item.entityID, title: item.name,
                                           detail: ArchitectureProjection.kindLabel(item.kind), children: all.isEmpty ? nil : all)
         }
-        let rows = (outline.roots + outline.unplaced).map { row($0, depth: 0) }
-        return (rows, targets)
-    }
-
-    /// The entity an outline row selects, in any project.
-    func outlineTarget(_ rowID: String) -> (projectID: String, entityID: String)? {
-        for (project, targets) in outlineTargets { if let entity = targets[rowID] { return (project, entity) } }
-        return nil
+        return (outline.roots + outline.unplaced).map { row($0, depth: 0) }
     }
 
     // MARK: File cards (FC1)
@@ -1453,10 +1437,6 @@ final class ArchitectureMapController: ObservableObject {
         }
         return Array(results.prefix(limit))
     }
-
-    /// A selection made by moving through the outline: the canvas doesn't reveal it,
-    /// so arrowing through the list never changes the scene (or the list).
-    var quietSelection: String?
 
     /// Brings a selected entity into view: when the current scene doesn't draw it,
     /// enters the focus scene of the nearest drawn ancestor that contains it.

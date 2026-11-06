@@ -31,8 +31,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - The sidebar's Projects | Tasks | Explorer and Changes' Diff | File show
     dark text on amber, keep working by keyboard, and icons appear on a narrow
     sidebar. With VoiceOver on, each tab is read by its own name. A deleted
-    file's Diff | File tooltip still says why File is off. A selected row in
-    the map's outline is readable.
+    file's Diff | File tooltip still says why File is off.
   - A working agent reads aqua and one waiting for you reads amber, side by side.
   - A terminal, an editor tab and a diff use the theme's colours; the caret is
     amber, the letter under a block caret is readable, and selected text is
@@ -236,8 +235,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     the inspector's Open <system>, a Find result, a system row in the
     navigator, Locate on Map, a project's Show on Map (and its Map menu's
     Collapse/Expand on Map), a task's Show Project on Map, Focus Map and
-    View → Back / Fit Map show the Map tab and act there; an open Outline
-    hides with the map and comes back with it. Choosing a project scope (the
+    View → Back / Fit Map show the Map tab and act there. Choosing a project scope (the
     toolbar's picker, "All projects" or a project row in the navigator)
     keeps the file shown.
   - A file tab updates within about 3 seconds while an agent edits it, with
@@ -664,11 +662,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Tasks list.
 - [ ] **Header at 1120 × 720 with both side panes open:** the project name,
   Back, breadcrumbs, activity and ⓘ stay readable without crowding.
-- [ ] **Outline, with VoiceOver on:**
-  - arrowing through it, including into an expanded system, leaves the map
-    and the list in place;
-  - Return opens the selected system;
-  - the header navigation and Map coverage button have clear spoken labels.
+- [ ] **Map controls:** Fit is the only button at the map's bottom right
+  (no Outline, no zoom buttons or percentage); pinch, scroll and + / − zoom.
+  With VoiceOver on, the header navigation and Map coverage button have
+  clear spoken labels.
 - [ ] **Inspector:**
   - "Open …" fits the opened view;
   - the expand and close buttons work, and so does Escape;
@@ -732,8 +729,6 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - A click selects the frame's folder or package in the inspector, and
     the camera stays where it is.
   - Fit (F) shows everything, also in All projects with a frame entered.
-  - The Outline lists each group with its frames, and Return on a row
-    glides onto it.
   - Changing the lens keeps the whole map, and the button returns to the
     systems map.
   - The map looks about as wide as tall, not a tall column.

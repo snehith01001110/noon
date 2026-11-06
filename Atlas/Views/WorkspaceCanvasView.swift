@@ -22,7 +22,6 @@ struct WorkspaceCanvasView: View {
     @State private var frameAim: (project: String, scope: CanvasScope, viewport: WorkspaceViewport)?
     @State private var pendingFit: Task<Void, Never>?
     @State private var coverageProjectID: String?
-    @State private var showOutline = false
     /// Set by navigation: the next scene to arrive is fitted, even though navigating
     /// also changed the selection (which otherwise keeps the camera).
     @State private var fitPending = false
@@ -418,17 +417,7 @@ struct WorkspaceCanvasView: View {
     /// The first-run welcome: connected, projects loaded, and none added yet.
     private var showingWelcome: Bool { store.runtimeReady && store.projectsLoaded && store.projects.allSatisfy(\.isDemo) }
     var body: some View {
-        HStack(spacing: 0) {
-            canvas
-            // Behind a file the outline goes too (its list would keep keyboard focus);
-            // it comes back with the map.
-            if showOutline && !hidden {
-                // Beside the canvas, outside its gesture surface, so the list scrolls.
-                ArchitectureOutlinePanel(projectIDs: order, close: { showOutline = false })
-                    .frame(width: 300).frame(maxHeight: .infinity).background(AtlasTheme.sidebar)
-                    .overlay(alignment: .leading) { Divider() }
-            }
-        }
+        canvas
     }
 
     private var canvas: some View {
@@ -764,9 +753,7 @@ struct WorkspaceCanvasView: View {
             // Every selection, even one repeating the current value (a preview row, Find or the
             // navigator picking what the outline selected quietly), brings it into view.
             .onChange(of: store.workspace.selectionRevision) { _, _ in
-                let quiet = map.quietSelection
-                map.quietSelection = nil
-                if case .entity(let project, let entity) = store.workspace.state.selection, quiet != "\(project)|\(entity)",
+                if case .entity(let project, let entity) = store.workspace.state.selection,
                    map.reveal(projectID: project, entityID: entity) { navigated() }
             }
             .onChange(of: store.workspace.state.selection) { _, current in
@@ -1640,18 +1627,10 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Controls and camera
 
+    /// Fit is the only button: pinch, scroll and the keyboard (+, -, F) zoom.
     private var canvasControls: some View {
-        HStack(spacing: 6) {
-            Button { showOutline.toggle() } label: { Label("Outline", systemImage: "list.bullet.indent") }
-                .buttonStyle(AtlasIconButtonStyle()).help("Show every system and connection as a list (keyboard and VoiceOver)")
-                .accessibilityLabel(showOutline ? "Hide outline" : "Show outline")
-            Divider().frame(height: 16)
-            Button { zoom(1 / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }.buttonStyle(AtlasIconButtonStyle()).help("Zoom out").accessibilityLabel("Zoom out")
-            Text("\(Int(layoutViewport.scale * 100))%").font(.system(size: 11, design: .monospaced)).frame(width: 43)
-            Button { zoom(1.25) } label: { Image(systemName: "plus.magnifyingglass") }.buttonStyle(AtlasIconButtonStyle()).help("Zoom in").accessibilityLabel("Zoom in")
-            Divider().frame(height: 16)
-            Button("Fit") { fit() }.frame(minWidth: 32, minHeight: 30).help("Fit the map (F with canvas focus)")
-        }.fixedSize().font(.system(size: 12, weight: .medium)).buttonStyle(.plain).padding(10)
+        Button("Fit") { fit() }.frame(minWidth: 32, minHeight: 30).help("Fit the map (F with canvas focus)")
+            .fixedSize().font(.system(size: 12, weight: .medium)).buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 4)
             .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9)).padding(size.width <= 340 ? 10 : 16)
     }
     private func projectName(_ id: String) -> String { store.projects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Unavailable project" }
@@ -1675,7 +1654,6 @@ struct WorkspaceCanvasView: View {
         }
         store.workspace.setViewport(target, scope: scope)
     }
-    private func zoom(_ factor: Double) { setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))) }
     private func fit() {
         autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil; applyFit(animated: true)
     }
