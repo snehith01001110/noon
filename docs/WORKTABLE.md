@@ -87,6 +87,30 @@ below pass. No readiness percentage or date.
   Opus review: three majors (added files through the footprint, `since`
   missing newly shared paths, `near` dropping deletions) repaired and
   confirmed.
+- **AC2–AC5, the agents told and asking** (each with one fresh Opus review,
+  majors repaired and confirmed):
+  - AC2: both agents' hooks print a brief at session start, a delta at a
+    prompt, a note on a file another live task changed (kept in
+    `told.json` once printed; `advice` records). Verified with real Claude
+    Code 2.1.319 and Codex 0.166.0 against stand-in models (the checks),
+    and once paid (`build/Agents/ac2/run1/`): Codex was told twice that
+    Claude had just changed `shared.py` and edited it anyway.
+  - AC3: `atlas-runtime mcp`, three read-only tools (`noon_status`,
+    `noon_file`, `noon_find`) from one table; `asked` records; P1.13a's
+    capability table and the app's `RuntimeCapability`.
+  - AC4: the server declared to every observed task, its tools
+    pre-approved (Claude `--mcp-config` and `--allowedTools mcp__noon__*`,
+    Codex `default_tools_approval_mode="approve"`); the app's first
+    Settings window ("Agents may ask Noon about other tasks"). Paid, under
+    the agents' default permissions: no dialog, the tools named and called
+    (`build/Agents/ac4/`).
+  - AC5: the agent's card, the Coordination popover and the task's row
+    show what Noon told it and what it asked. The app now reads the new
+    record kinds (it refused unknown ones, which would have stopped its
+    whole activity feed).
+  - Costs per request: Claude 65 characters (three deferred names), Codex
+    1,529 (the namespace); a brief ≈ 37 tokens, a note ≈ 25. Hooks p95: a
+    note 3 ms, a prompt 8 ms, a brief 29 ms.
 - **N1, `main` after the map sprint:** `verify.sh full` passed in parts:
   everything through `test_workspace_incomplete.py` on `29c794a`
   (`build/N1/full.log`), then the rest of the runtime tier and the whole
@@ -115,12 +139,10 @@ merge, push, Play.
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    nothing else building on the Mac for its 15 minutes); record it in State.
 2. **The agents' coordination sprint, [AC_SPRINT.md](AC_SPRINT.md):
-   AC2 next** (AC0 and AC1 landed), then AC3 → AC5, **and stop before
-   AC6** (the user's instruction, November 6: AC6 and the decision on
-   holding or denying edits, ND2, wait for the user's own research into
-   whether agents act on what Noon tells them). Read its "For the executor"
-   section first. P1.13a (one capability table) goes with its first new
-   capability.
+   stopped before AC6** (AC0–AC5 landed). The user's instruction, November
+   6: AC6 and the decision on holding or denying edits (ND2) wait for the
+   user's own research into whether agents act on what Noon tells them.
+   Don't start AC6 until they say so.
 3. **N6–N9** in [TICKETS.md](TICKETS.md): cal.com's TypeScript
    configurations, Java, Kotlin, the file-size ratchet.
 

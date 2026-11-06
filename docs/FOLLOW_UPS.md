@@ -9,6 +9,8 @@ map tickets.
 
 ## Open follow-ups
 
+- From AC5's repair review: `noonLine` shows U+200D (a format character) as
+  a space, so an emoji sequence in a task title shows as separate pictures.
 - From AC4's review: an older runtime refuses `agent_tools: false`
   (`deny_unknown_fields`, no capability; only when the app and runtime
   differ); flipping the switch while a slow launch is pending makes its
