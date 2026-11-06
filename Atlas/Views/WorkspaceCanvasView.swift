@@ -151,9 +151,10 @@ struct WorkspaceCanvasView: View {
         /// The project's scene (`sceneKey`): a new scene draws a new token instead of
         /// animating the old one across it.
         let scene: String
-        /// N3: on a whole-map tile, the part of the token over that tile (world
-        /// coordinates): its only hit area. Nil elsewhere (the whole capsule).
-        var hit: GraphRect? = nil
+        /// N3: on a whole-map tile, its frame's tile pitch (world points): while
+        /// those tiles can be picked the token takes clicks only on its dot. Nil
+        /// elsewhere (the whole capsule).
+        var tilePitch: Double? = nil
         var id: String { "\(session.id)|\(scene)" }
     }
     private struct AgentTokens {
@@ -192,7 +193,7 @@ struct WorkspaceCanvasView: View {
     private func agentTokens(_ blocks: [ArchitectureMapBlock], _ overlays: [String: ArchitectureOverlay]) -> AgentTokens {
         var tokens = [ArchitectureTokenPlacement.Token](), hosts = [String: ArchitectureTokenPlacement.Host]()
         var titles = [String: String](), presences = [String: ArchitecturePresence](), sessions = [String: SessionRecord]()
-        var scenes = [String: String](), tileHosts = Set<String>()
+        var scenes = [String: String](), tilePitches = [String: Double]()
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         for block in blocks {
             let shown = mapSessions.filter { $0.projectID == block.projectID }
@@ -227,7 +228,7 @@ struct WorkspaceCanvasView: View {
                       let place = tiles.place(ofPath: path, in: tileSet, locator: locator),
                       laidOut?.frames[place.frame] != nil else { return nil }
                 let key = "\(block.projectID)|tile|\(place.file)"
-                tileHosts.insert(key)
+                tilePitches[key] = tiles.frames[place.frame]?.grid.side
                 if hosts[key] == nil {
                     hosts[key] = .init(rect: block.world(place.rect), kind: .system)
                     // Named for its system, as the frame it stands in: "Edited a.swift in App"
@@ -271,16 +272,10 @@ struct WorkspaceCanvasView: View {
         for (id, placed) in result.tokens.sorted(by: { SceneOrder.precedes($0.key, $1.key) }) {
             guard let session = sessions[id] else { continue }
             let scene = scenes[id] ?? ""
-            // N3: on a whole-map tile the token covers its neighbours too; it takes
-            // clicks and hovers only over its own tile, so theirs reach the canvas.
-            let hit = tileHosts.contains(placed.host) ? hosts[placed.host].map { host in
-                let r = host.rect, t = placed.rect
-                let x = max(r.minX, t.minX), y = max(r.minY, t.minY)
-                return GraphRect(origin: GraphPoint(x: x, y: y),
-                                 size: GraphSize(width: max(0, min(r.maxX, t.maxX) - x), height: max(0, min(r.maxY, t.maxY) - y)))
-            } : nil
+            // N3: on a whole-map tile the capsule covers its neighbours; while they
+            // can be picked it takes clicks only on its dot (the view decides by zoom).
             layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host], scene: scene,
-                                            hit: hit))
+                                            tilePitch: tilePitches[placed.host]))
             layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
@@ -594,10 +589,7 @@ struct WorkspaceCanvasView: View {
                                    rename: { store.agentRenameRequest = token.session.id },
                                    hover: { inside in tokenHovered(token.session.id, inside) },
                                    pan: { delta in setViewport(viewport.panned(by: delta)) },
-                                   hitArea: token.hit.map { hit in
-                                       CGRect(x: (hit.minX - rect.minX) * layout.scale, y: (hit.minY - rect.minY) * layout.scale,
-                                              width: hit.size.width * layout.scale, height: hit.size.height * layout.scale)
-                                   })
+                                   dotOnly: token.tilePitch.map { $0 * layout.scale >= ArchitectureMapController.pickableTile } ?? false)
                         .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale, alignment: .leading)
                         .offset(x: origin.x, y: origin.y)
                         // A live move springs; pans and zooms (the same world rect) don't, and a

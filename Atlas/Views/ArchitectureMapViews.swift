@@ -860,7 +860,8 @@ struct ArchitectureInspector: View {
            let scene = map.laidOut[projectID]?.scene {
             // MS9 review: every owner the selected frame holds, as the bundles fold them.
             let owners = scene.wholeOwners(forEntity: details.entity.id)
-            let c = summary.connections(of: owners.isEmpty ? [details.entity.id] : owners, systemOf: scene.wholeSystemByOwner)
+            let c = summary.connections(of: owners.isEmpty ? [details.entity.id] : owners, systemOf: scene.wholeSystemByOwner,
+                                        frameOf: scene.frameByOwner)
             section("Connections") {
                 if c.isEmpty {
                     Text("No imports to or from other systems found.").font(.caption).foregroundStyle(AtlasTheme.muted)
