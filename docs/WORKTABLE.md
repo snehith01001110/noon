@@ -496,6 +496,15 @@ below pass. No readiness percentage or date.
   probe at fit with bundles: 4.5 ms (10,000 files), 8.1 ms (100,000, a
   warning at the 8 ms budget). One fresh Opus review, confirmed with minors.
   The look is the user's (the sprint's hands-on).
+- **MS7 (the map sprint):** connected systems sit together on the whole
+  map and stay put: the layout packs groups and frames in a connected order
+  (weights from the edge summary), keeps the last order while it is at
+  least 90 % as good, and keeps it too while a new file set waits for its
+  summary; 1,990 nodes in about 30 ms. No layout-input schema change (the
+  ticket's `SceneEdge.weight`): weights go beside the input; the order lives
+  in memory, so a relaunch starts from the fresh, deterministic order. One
+  fresh Opus review: one major (a double jump after each re-map) repaired
+  and confirmed.
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
