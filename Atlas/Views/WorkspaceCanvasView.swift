@@ -751,7 +751,7 @@ struct WorkspaceCanvasView: View {
                 fitInitially()
             }
             // Every selection, even one repeating the current value (a preview row, Find or the
-            // navigator picking what the outline selected quietly), brings it into view.
+            // navigator), brings it into view.
             .onChange(of: store.workspace.selectionRevision) { _, _ in
                 if case .entity(let project, let entity) = store.workspace.state.selection,
                    map.reveal(projectID: project, entityID: entity) { navigated() }
@@ -1766,7 +1766,7 @@ private final class CanvasGestureView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Systems map")
-        setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ or the mouse's back button goes back. The Outline lists every system and connection.")
+        setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ or the mouse's back button goes back. The Files tab lists every file.")
         // Pointer moves are generated over the whole canvas; the monitor reads them.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
                                        owner: self, userInfo: nil))
