@@ -636,6 +636,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     `for i in 1 2 3 4 5; do echo $i >> README.md; echo tick; sleep 1; done`
     with Focus Details open (the map hidden): its row shows Working while the
     loop runs;
+  - SK2b: in a large repository, start three tasks at once. The two behind
+    the first say "Waiting its turn: another workspace, a merge or a cleanup
+    is using the repository…" where their terminal will be, then start in
+    turn; none fails. A task started alone never shows it. Stop one while it
+    waits: it ends at once and its agent never starts;
   - AG-R4b: start a Claude Code task in a new project. While Claude asks
     whether you trust the folder, its row reads "Waiting for Claude"; the row's
     tooltip, the agent's card and the inspector's status say to see its

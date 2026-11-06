@@ -402,7 +402,10 @@ below pass. No readiness percentage or date.
       also after the lock frees. A burst of controls meanwhile can't end the
       task or the runtime. A supervisor that ends before its agent fails the
       task, never the runtime.
-    - Two repairs were confirmed.
+    - A task whose creator found the lock held says so where its terminal
+      will be (the snapshot's `queued`): "Waiting its turn: another
+      workspace, a merge or a cleanup is using the repository…".
+    - Its repairs were confirmed (two for the queue, one for the text).
   - TR1a: what the coordination's pair cut leaves out is said (`pairs_unlisted`,
     `unlisted_live` with their forecasts, which the merge order now uses),
     dropped warnings still warn, and the import walk's cut is said.
