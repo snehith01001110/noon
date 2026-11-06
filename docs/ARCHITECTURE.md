@@ -95,7 +95,8 @@ schema fails closed and is never replaced with an empty store.
 ## Workspaces
 
 Every task gets an ISO worktree created by a separate worker under the
-repository's `atlas-operation.lock`, with a 45 s deadline. Failures keep their
+repository's `atlas-operation.lock`, with a 45 s deadline from when it holds
+the lock (tasks started together wait their turn for it, up to 10 minutes). Failures keep their
 files. Workspaces are locked and kept after a task ends. Explicit,
 confirmed cleanup removes them (see [ISO](ISO.md) for the guards). A
 workspace shares the repository's object store; it doesn't isolate

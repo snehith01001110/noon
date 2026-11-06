@@ -14,10 +14,16 @@ use std::{
 
 const LIMIT: usize = 16 * 1024;
 /// How long workspace creation and launch wait for the project's operation
-/// lock (PF1). It ends before the runtime's 45 s preparation deadline, which
-/// restarts for the checkout once the lock is held, so a queued task fails at
-/// the lock, never partway through a checkout.
-pub const PREPARATION_LOCK_WAIT: Duration = Duration::from_secs(40);
+/// lock (PF1). Tasks started together queue for it behind each checkout, and
+/// a large repository's checkout takes seconds to tens of seconds (SK2b: the
+/// former 40 s failed 3 of 8 tasks started at once on 100,000 files). The
+/// runtime's preparation deadline doesn't count this wait
+/// (`PREPARATION_QUEUE_LIMIT`, then 45 s once the lock is held), so a queued
+/// task still fails at the lock, never partway through a checkout.
+pub const PREPARATION_LOCK_WAIT: Duration = Duration::from_secs(600);
+/// The runtime's limit for a preparation still waiting for the lock: past the
+/// wait, so the creator fails at the lock with its own message first.
+pub const PREPARATION_QUEUE_LIMIT: Duration = Duration::from_secs(630);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

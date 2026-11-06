@@ -551,6 +551,22 @@ class RuntimeTests(unittest.TestCase):
             self.client.call('session.stop', {'id':session['id']})
         for session in started:
             self.wait_state(session['id'], {'exited', 'stopped'})
+    def test_tasks_started_together_on_a_slow_repository_all_get_their_turn(self):
+        # SK2b: four checkouts of about 15 s each, started together: the last
+        # waits about 45 s for the lock, past the former 40 s wait (3 of 8
+        # tasks failed that way on a 100,000-file project).
+        self.git('config', 'filter.slow.smudge', 'sleep 15; cat')
+        self.git('config', 'filter.slow.clean', 'cat')
+        (self.repo/'.gitattributes').write_text('slow.txt filter=slow\n')
+        (self.repo/'slow.txt').write_text('slow checkout\n')
+        self.git('add', '.gitattributes', 'slow.txt')
+        self.git('commit', '-qm', 'slow checkout')
+        started = [self.launch('sleep 120')[0] for _ in range(4)]
+        self.wait_all_started(started, 110)
+        for session in started:
+            self.client.call('session.stop', {'id':session['id']})
+        for session in started:
+            self.wait_state(session['id'], {'exited', 'stopped'})
     def test_a_queued_checkout_gets_its_full_preparation_time(self):
         # PF1 review: the 45 s preparation deadline counted the wait for the
         # lock too, so the second of two 24 s checkouts was killed partway

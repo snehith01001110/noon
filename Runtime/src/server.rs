@@ -119,6 +119,9 @@ struct Runner {
     child: Child,
     input: Option<mpsc::SyncSender<Control>>,
     preparing: bool,
+    /// SK2b: the workspace creator holds the project's lock (its checkout
+    /// runs); until then it waits its turn, under the queue's limit.
+    locked: bool,
     /// The supervisor's generation; 0 while the workspace is being created.
     generation: u64,
     since: Instant,
@@ -1825,6 +1828,7 @@ impl Server {
             child,
             input: None,
             preparing: true,
+            locked: false,
             generation: 0,
             since: Instant::now(),
             repository_identity: identity.clone(),
@@ -1885,6 +1889,7 @@ impl Server {
             child,
             input: None,
             preparing: false,
+            locked: true,
             generation,
             since: Instant::now(),
             repository_identity: identity.clone(),
@@ -3617,6 +3622,7 @@ pub fn run() -> Result<()> {
             Ok(Message::WorkspaceLocked(id)) => {
                 if let Some(runner) = server.runners.get_mut(&id).filter(|r| r.preparing) {
                     runner.since = Instant::now();
+                    runner.locked = true;
                 }
             }
             Ok(Message::Workspace(id, diagnostic)) => {
@@ -3672,17 +3678,31 @@ pub fn run() -> Result<()> {
         server.codegraph.follow(server.architecture.bases());
         server.codegraph.tick(server.architecture.is_busy());
         server.dispatch_live();
+        // SK2b: 45 s for the checkout once its lock is held; a task still
+        // waiting its turn behind other checkouts has the queue's limit.
         let timed_out: Vec<_> = server
             .runners
             .iter()
-            .filter(|(_, r)| r.preparing && r.since.elapsed() > Duration::from_secs(45))
-            .map(|(id, _)| id.clone())
+            .filter(|(_, r)| {
+                r.preparing
+                    && r.since.elapsed()
+                        > if r.locked {
+                            Duration::from_secs(45)
+                        } else {
+                            crate::repository_identity::PREPARATION_QUEUE_LIMIT
+                        }
+            })
+            .map(|(id, r)| (id.clone(), r.locked))
             .collect();
-        for id in timed_out {
+        for (id, locked) in timed_out {
             server.fail(
                 &id,
-                "Workspace preparation exceeded 45 seconds. Any created checkout is retained."
-                    .into(),
+                if locked {
+                    "Workspace preparation exceeded 45 seconds. Any created checkout is retained."
+                } else {
+                    "Workspace preparation waited more than 10 minutes for other tasks' workspaces. Nothing was created."
+                }
+                .into(),
             )?;
         }
     }
