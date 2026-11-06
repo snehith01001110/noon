@@ -30,6 +30,8 @@ pub struct GitReader {
     preserve_config: bool,
     original_objects: bool,
     deadline: Instant,
+    /// Each command's own limit within the deadline (none: the deadline only).
+    command_limit: Option<Duration>,
     literal_pathspecs: bool,
     /// `GIT_ATTR_NOSYSTEM`: attributes from the repository only.
     repository_attributes: bool,
@@ -53,6 +55,13 @@ impl GitReader {
     pub fn for_observation(root: &Path, deadline: Instant) -> Result<Self> {
         Self::with_config(root, deadline, true)
     }
+    /// SK2a review: a reader whose commands may take its whole deadline (a
+    /// task's Git status sampler, which paces itself by what `git status`
+    /// costs and runs in a `Cancellable`), not 5 s each.
+    pub fn whole_deadline(mut self) -> Self {
+        self.command_limit = None;
+        self
+    }
     /// Cleanup ancestry and content must come from immutable original objects,
     /// never repository replacement refs or legacy graft parent overrides.
     pub fn original_objects_until(root: &Path, deadline: Instant) -> Result<Self> {
@@ -70,6 +79,7 @@ impl GitReader {
             preserve_config,
             original_objects: false,
             deadline,
+            command_limit: Some(Duration::from_secs(5)),
             literal_pathspecs: true,
             repository_attributes: false,
         };
@@ -583,6 +593,7 @@ impl GitReader {
             preserve_config: self.preserve_config,
             original_objects: self.original_objects,
             deadline: self.deadline,
+            command_limit: self.command_limit,
             literal_pathspecs: false,
             repository_attributes: false,
         };
@@ -628,6 +639,7 @@ impl GitReader {
             preserve_config: self.preserve_config,
             original_objects: self.original_objects,
             deadline: self.deadline,
+            command_limit: self.command_limit,
             literal_pathspecs: self.literal_pathspecs,
             repository_attributes: true,
         };
@@ -823,7 +835,10 @@ impl GitReader {
         let mut stderr = child.take_stderr().unwrap();
         let out = std::thread::spawn(move || drain(&mut stdout, limit));
         let err = std::thread::spawn(move || drain(&mut stderr, 8192));
-        let deadline = self.deadline.min(Instant::now() + Duration::from_secs(5));
+        let deadline = match self.command_limit {
+            Some(limit) => self.deadline.min(Instant::now() + limit),
+            None => self.deadline,
+        };
         let status = loop {
             if child.cancelled() {
                 break Err(anyhow::anyhow!(

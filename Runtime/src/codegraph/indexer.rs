@@ -10,6 +10,7 @@
 //! environment; its input is its lifeline, and dropping the indexer kills it.
 
 use super::base::Request;
+use crate::coordination::triggers::Finished;
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, VecDeque};
@@ -119,7 +120,7 @@ pub struct Indexer {
     slow: BTreeMap<String, (usize, Option<Instant>)>,
     /// Drops not yet confirmed (session to project).
     drops: BTreeMap<String, String>,
-    finished: Vec<(String, bool)>,
+    finished: Vec<(String, Finished)>,
     rebased: Vec<String>,
     deltas: BTreeMap<String, u64>,
     /// LM5a: per project, the deltas that changed an overlay.
@@ -247,7 +248,7 @@ impl Indexer {
             // Its deltas in flight are lost: their tasks are listed again.
             self.sent.clear();
             for (session, _) in std::mem::take(&mut self.in_flight) {
-                self.finished.push((session, false));
+                self.finished.push((session, Finished::Lost));
             }
             let recycled = self.running.take().is_some_and(|r| r.recycling);
             if !recycled {
@@ -332,7 +333,13 @@ impl Indexer {
                     );
                 }
                 if self.in_flight.remove(session).is_some() {
-                    self.finished.push((session.to_owned(), true));
+                    // SK2a review: a listing that failed is tried again.
+                    let finished = if line["listing_failed"].is_string() {
+                        Finished::Unlisted
+                    } else {
+                        Finished::Done
+                    };
+                    self.finished.push((session.to_owned(), finished));
                     *self.deltas.entry(project.to_owned()).or_default() += 1;
                 }
                 self.log_slow(project, session, &line);
@@ -400,14 +407,14 @@ impl Indexer {
     /// comes back from `take_finished`, delivered or lost with the child.
     pub fn delta(&mut self, delta: &crate::coordination::triggers::Delta) {
         if self.stopped {
-            self.finished.push((delta.session.clone(), false));
+            self.finished.push((delta.session.clone(), Finished::Lost));
             return;
         }
         if self.running.is_none() {
             if let Err(error) = self.spawn() {
                 diag!("codegraph: the indexer didn't start: {error:#}");
                 self.crashed();
-                self.finished.push((delta.session.clone(), false));
+                self.finished.push((delta.session.clone(), Finished::Lost));
                 return;
             }
         }
@@ -443,7 +450,7 @@ impl Indexer {
     }
 
     /// Deltas that ended since the last call: (session, delivered).
-    pub fn take_finished(&mut self) -> Vec<(String, bool)> {
+    pub fn take_finished(&mut self) -> Vec<(String, Finished)> {
         std::mem::take(&mut self.finished)
     }
 
@@ -454,6 +461,7 @@ impl Indexer {
 
     pub fn forget(&mut self, project: &str) {
         self.coordination.remove(project);
+        self.slow.remove(project);
         if self.projects.remove(project).is_some() {
             self.send(json!({"op": "forget", "project": project}));
         }

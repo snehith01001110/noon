@@ -4,11 +4,16 @@
 //! - the workspace watcher's edits, and the Git status sampler's file states
 //!   (a changed, added or deleted path, or one that left the status);
 //! - Claude's edits with a file, and the user's own saves in a task;
-//! - a gap in either observer, and a Git operation that rewrites files (merge,
-//!   rebase, checkout, reset, stash) finishing: these ask the indexer to list
-//!   the worktree's changes itself (`relist`), the paths seen being
-//!   incomplete. A commit rewrites none (SK2a: what differs from the base is
-//!   the same; a hook's writes are seen as writes), so it lists nothing.
+//! - a gap in either observer, the workspace watcher losing events, and a Git
+//!   operation that rewrites files (merge, rebase, checkout, reset, stash)
+//!   finishing: these ask the indexer to list the worktree's changes itself
+//!   (`relist`), the paths seen being incomplete.
+//! - A commit, a listing that failed, and a task whose Git status sampler or
+//!   watcher can't see ask for a listing at the task's pace (SK2a): 10 s, or 4
+//!   times what its last listing cost, at most a minute, after the last one. A
+//!   commit changes nothing that differs from the base, but it is when an
+//!   overlay was set right (a file created and deleted between two samples,
+//!   an edit an observer missed).
 //!
 //! A session's delta is due 1 s after its last change, or 3 s after its first
 //! under a steady stream; one is in flight per session at a time, the oldest
@@ -37,6 +42,19 @@ pub const BLIND: Duration = Duration::from_secs(10);
 /// indexer behind), this many times as long as the last took from its order
 /// to its end, so blind tasks can't keep the indexer listing.
 pub const BLIND_COST_TIMES: u32 = 4;
+/// SK2a review: a listing at a task's pace waits at most this long.
+pub const MAX_PACE: Duration = Duration::from_secs(60);
+
+/// How the indexer ended a session's delta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finished {
+    /// Applied.
+    Done,
+    /// Applied, but the worktree couldn't be listed: listed again at its pace.
+    Unlisted,
+    /// Lost (the child ended, or never started): listed again.
+    Lost,
+}
 
 /// One order for the indexer: these paths of a task's worktree (or all its
 /// changes, `relist`) changed.
@@ -71,6 +89,12 @@ struct Live {
     running: bool,
     /// Its Git status sampler can't see (deletes would go unseen).
     blind: bool,
+    /// SK2a review: its workspace watcher is unavailable (edits to a file
+    /// already changed would go unseen).
+    watch_blind: bool,
+    /// SK2a review: a listing is wanted at its pace (a commit, a listing that
+    /// failed).
+    wanted: bool,
     /// When it was last listed whole.
     listed: Option<Instant>,
     /// SK2a: when its relist in flight was ordered, and how long the last
@@ -90,6 +114,8 @@ pub struct LiveSet {
 enum Meaning {
     Path(Vec<u8>),
     Relist,
+    /// A listing at the task's pace (SK2a review).
+    Paced,
     Nothing,
 }
 
@@ -108,6 +134,11 @@ fn meaning(source: &str, kind: &str, value: &str, file_id: Option<&str>) -> Mean
         }
         // Paths may have gone unseen.
         (_, "observer_gap") => Meaning::Relist,
+        // SK2a review: the watcher lost events (a rescan), or stopped.
+        ("workspace_watch", "observer_state") if value == "unavailable" => Meaning::Relist,
+        // SK2a review: a commit rewrites no file, but an overlay is set right
+        // by the listing it used to make.
+        ("git_trace2", "git_operation") if value == "commit:finished" => Meaning::Paced,
         // A merge, rebase, checkout, reset or stash moved many paths.
         ("git_trace2", "git_operation") => {
             let finished = value.ends_with(":finished");
@@ -160,6 +191,8 @@ impl LiveSet {
                 in_flight: false,
                 running: true,
                 blind: false,
+                watch_blind: false,
+                wanted: false,
                 listed: None,
                 relist_sent: None,
                 relist_cost: Duration::ZERO,
@@ -190,11 +223,13 @@ impl LiveSet {
                 // LM5a: its overlay, if it has one, is told it doesn't run.
                 first: Some(now),
                 last: Some(now),
-                first_at: 0,
+                first_at: crate::protocol::now(),
                 not_before: None,
                 in_flight: false,
                 running: false,
                 blind: false,
+                watch_blind: false,
+                wanted: false,
                 listed: None,
                 relist_sent: None,
                 relist_cost: Duration::ZERO,
@@ -223,7 +258,10 @@ impl LiveSet {
             // LM5a: its overlay is told it no longer runs.
             live.announce = true;
             let now = Instant::now();
-            live.first.get_or_insert(now);
+            if live.first.is_none() {
+                live.first = Some(now);
+                live.first_at = crate::protocol::now();
+            }
             live.last = Some(now);
         }
     }
@@ -258,6 +296,8 @@ impl LiveSet {
             ("git_status", "observer_state", "available") | ("git_status", "file_state", _) => {
                 live.blind = false
             }
+            ("workspace_watch", "observer_state", "unavailable") => live.watch_blind = true,
+            ("workspace_watch", "observer_state", "available") => live.watch_blind = false,
             _ => {}
         }
         match meaning(source, kind, value, file_id) {
@@ -265,6 +305,10 @@ impl LiveSet {
                 live.dirty.insert(path);
             }
             Meaning::Relist => live.relist = true,
+            Meaning::Paced => {
+                live.wanted = true;
+                return;
+            }
             Meaning::Nothing => return,
         }
         if live.first.is_none() {
@@ -310,19 +354,21 @@ impl LiveSet {
 
     /// The deltas due at `now`, oldest first; each session's is then in flight.
     pub fn due(&mut self, now: Instant) -> Vec<Delta> {
-        // A running task whose sampler can't see is listed again every `BLIND`.
+        // Listings at a task's pace: while its sampler or watcher can't see
+        // (again each pace), and once for a commit or a failed listing.
         for live in self.sessions.values_mut() {
-            if live.running
-                && live.blind
+            let unseen = live.running && (live.blind || live.watch_blind);
+            let pace = BLIND.max(live.relist_cost * BLIND_COST_TIMES).min(MAX_PACE);
+            if (unseen || live.wanted)
                 && !live.in_flight
                 && !live.relist
-                && live
-                    .listed
-                    .is_none_or(|t| now >= t + BLIND.max(live.relist_cost * BLIND_COST_TIMES))
+                && live.listed.is_none_or(|t| now >= t + pace)
             {
                 live.relist = true;
-                live.first
-                    .get_or_insert(now.checked_sub(LATENCY).unwrap_or(now));
+                if live.first.is_none() {
+                    live.first = Some(now.checked_sub(LATENCY).unwrap_or(now));
+                    live.first_at = crate::protocol::now();
+                }
                 live.last
                     .get_or_insert(now.checked_sub(QUIET).unwrap_or(now));
             }
@@ -360,6 +406,7 @@ impl LiveSet {
                 if live.relist {
                     live.listed = Some(now);
                     live.relist_sent = Some(now);
+                    live.wanted = false;
                 }
                 live.announce = false;
                 live.relist = false;
@@ -376,8 +423,9 @@ impl LiveSet {
     }
 
     /// The indexer finished a session's delta; one that was lost (the child
-    /// ended) lists the worktree again next time, its paths being gone.
-    pub fn done(&mut self, session: &str, delivered: bool, now: Instant, at: i64) {
+    /// ended) lists the worktree again next time, its paths being gone, and
+    /// one whose listing failed lists it again at its pace.
+    pub fn done(&mut self, session: &str, finished: Finished, now: Instant, at: i64) {
         let Some(live) = self.sessions.get_mut(session) else {
             return;
         };
@@ -385,7 +433,10 @@ impl LiveSet {
         if let Some(sent) = live.relist_sent.take() {
             live.relist_cost = now.saturating_duration_since(sent);
         }
-        if !delivered {
+        if finished == Finished::Unlisted {
+            live.wanted = true;
+        }
+        if finished == Finished::Lost {
             live.relist = true;
             if live.first.is_none() {
                 live.first = Some(now);
@@ -435,7 +486,7 @@ mod tests {
         let t = Instant::now();
         let mut live = started(t);
         live.due(t + SETTLE);
-        live.done("s", true, t + SETTLE, 2);
+        live.done("s", Finished::Done, t + SETTLE, 2);
         let t = t + Duration::from_secs(5);
         live.observe(
             "s",
@@ -480,7 +531,7 @@ mod tests {
             live.due(t + Duration::from_secs(9)).is_empty(),
             "one in flight"
         );
-        live.done("s", true, t + Duration::from_secs(9), 30);
+        live.done("s", Finished::Done, t + Duration::from_secs(9), 30);
         let [next] = <[Delta; 1]>::try_from(live.due(t + Duration::from_secs(9))).unwrap();
         assert_eq!(next.paths, [b"gone.ts".to_vec()]);
     }
@@ -490,7 +541,7 @@ mod tests {
         let t = Instant::now();
         let mut live = started(t);
         live.due(t + SETTLE);
-        live.done("s", true, t + SETTLE, 2);
+        live.done("s", Finished::Done, t + SETTLE, 2);
         let t = t + Duration::from_secs(5);
         live.observe(
             "s",
@@ -502,7 +553,7 @@ mod tests {
             1,
         );
         assert!(live.due(t + QUIET)[0].relist);
-        live.done("s", true, t + QUIET, 1);
+        live.done("s", Finished::Done, t + QUIET, 1);
         let t = t + Duration::from_secs(5);
         live.observe(
             "s",
@@ -517,7 +568,7 @@ mod tests {
             live.due(t + Duration::from_secs(5)).is_empty(),
             "a started operation is nothing yet"
         );
-        // SK2a: a commit rewrites no file: nothing to list.
+        // SK2a review: a commit lists at the task's pace (below), not at once.
         live.observe(
             "s",
             "git_trace2",
@@ -527,7 +578,7 @@ mod tests {
             t,
             1,
         );
-        assert!(live.due(t + QUIET).is_empty(), "a commit lists nothing");
+        assert!(live.due(t + QUIET).is_empty(), "a commit waits its pace");
         live.observe(
             "s",
             "git_trace2",
@@ -539,18 +590,143 @@ mod tests {
         );
         assert!(live.due(t + QUIET)[0].relist);
         // The child ended with it: listed again.
-        live.done("s", false, t + QUIET, 1);
+        live.done("s", Finished::Lost, t + QUIET, 1);
         assert!(live.due(t + QUIET + QUIET)[0].relist);
+    }
+
+    fn commit(live: &mut LiveSet, now: Instant) {
+        live.observe(
+            "s",
+            "git_trace2",
+            "git_operation",
+            "commit:finished",
+            None,
+            now,
+            1,
+        );
+    }
+
+    #[test]
+    fn a_commit_lists_the_task_once_at_its_pace() {
+        // SK2a review: what differs from the base is the same, but a commit is
+        // when an overlay was set right (a file created and deleted between two
+        // samples): it is listed once its pace has passed since the last.
+        let t = Instant::now();
+        let mut live = started(t);
+        live.due(t + SETTLE);
+        live.done("s", Finished::Done, t + SETTLE, 2);
+        commit(&mut live, t + SETTLE);
+        commit(&mut live, t + SETTLE + QUIET);
+        assert!(
+            live.due(t + SETTLE + Duration::from_secs(9)).is_empty(),
+            "not within ten seconds of the last listing"
+        );
+        let [delta] = <[Delta; 1]>::try_from(live.due(t + SETTLE + BLIND)).unwrap();
+        assert!(delta.relist && delta.observed_at > 0);
+        live.done("s", Finished::Done, t + SETTLE + BLIND, 3);
+        assert!(
+            live.due(t + Duration::from_secs(60)).is_empty(),
+            "two commits, one listing"
+        );
+        // A commit long after the last listing lists at once (after its quiet).
+        let later = t + Duration::from_secs(100);
+        commit(&mut live, later);
+        assert!(live.due(later)[0].relist);
+    }
+
+    #[test]
+    fn a_listing_that_failed_is_tried_again_at_its_pace() {
+        // SK2a review: the overlay stays `tracking_limited` (its forecast
+        // unavailable) until a listing works.
+        let t = Instant::now();
+        let mut live = started(t);
+        live.due(t + SETTLE);
+        live.done(
+            "s",
+            Finished::Unlisted,
+            t + SETTLE + Duration::from_secs(5),
+            2,
+        );
+        let t = t + SETTLE;
+        assert!(
+            live.due(t + Duration::from_secs(19)).is_empty(),
+            "4 × its 5 s cost from its order"
+        );
+        assert!(live.due(t + Duration::from_secs(21))[0].relist);
+        live.done("s", Finished::Done, t + Duration::from_secs(22), 3);
+        assert!(
+            live.due(t + Duration::from_secs(200)).is_empty(),
+            "listed: no more"
+        );
+    }
+
+    #[test]
+    fn a_watcher_that_lost_events_lists_the_task() {
+        // SK2a review: edits lost in a watcher's rescan, or while it is
+        // unavailable, go unseen by the sampler when the file was already
+        // changed: listed at once, then at its pace until it sees again.
+        let t = Instant::now();
+        let mut live = started(t);
+        live.due(t + SETTLE);
+        live.done("s", Finished::Done, t + SETTLE, 2);
+        let t = t + SETTLE + Duration::from_secs(30);
+        let watch = |live: &mut LiveSet, value: &str, now: Instant| {
+            live.observe(
+                "s",
+                "workspace_watch",
+                "observer_state",
+                value,
+                None,
+                now,
+                1,
+            )
+        };
+        watch(&mut live, "unavailable", t);
+        assert!(live.due(t + QUIET)[0].relist, "at once");
+        live.done("s", Finished::Done, t + QUIET, 1);
+        assert!(live.due(t + Duration::from_secs(5)).is_empty());
+        assert!(live.due(t + QUIET + BLIND)[0].relist, "again at its pace");
+        live.done("s", Finished::Done, t + QUIET + BLIND, 1);
+        watch(&mut live, "available", t + Duration::from_secs(12));
+        assert!(
+            live.due(t + Duration::from_secs(100)).is_empty(),
+            "seeing again: no more"
+        );
+    }
+
+    #[test]
+    fn a_tasks_pace_is_at_most_a_minute() {
+        // SK2a review: one very slow listing (a base build's setup ahead of
+        // it) doesn't leave a blind task unlisted for minutes.
+        let t = Instant::now();
+        let mut live = started(t);
+        live.due(t + SETTLE);
+        live.observe(
+            "s",
+            "git_status",
+            "observer_state",
+            "unavailable",
+            None,
+            t + SETTLE,
+            2,
+        );
+        live.done("s", Finished::Done, t + SETTLE + Duration::from_secs(40), 2);
+        let t = t + SETTLE;
+        assert!(live.due(t + Duration::from_secs(59)).is_empty());
+        assert!(
+            live.due(t + Duration::from_secs(61))[0].relist,
+            "60 s, not 4 × 40 s"
+        );
     }
 
     #[test]
     fn a_blind_tasks_relists_back_off_with_their_cost() {
-        // SK2a: a relist that took 20 s from its order to its end (a large
-        // worktree, an indexer behind) waits 4 × 20 s before the next.
+        // SK2a: a relist that took 10 s from its order to its end (a large
+        // worktree, an indexer behind) waits 4 × 10 s before the next.
         let t = Instant::now();
         let mut live = started(t);
         live.due(t + SETTLE);
-        live.done("s", true, t + SETTLE, 2);
+        live.done("s", Finished::Done, t + SETTLE, 2);
         live.observe(
             "s",
             "git_status",
@@ -563,14 +739,16 @@ mod tests {
         let t = t + SETTLE + BLIND;
         let [first] = <[Delta; 1]>::try_from(live.due(t)).unwrap();
         assert!(first.relist);
-        live.done("s", true, t + Duration::from_secs(20), 3);
-        let t = t + Duration::from_secs(20);
-        assert!(live.due(t + BLIND).is_empty(), "not after 10 s");
+        live.done("s", Finished::Done, t + Duration::from_secs(10), 3);
         assert!(
-            live.due(t + Duration::from_secs(59)).is_empty(),
-            "nor before 4 × 20 s from its order"
+            live.due(t + Duration::from_secs(20)).is_empty(),
+            "not after 10 s"
         );
-        assert!(live.due(t + Duration::from_secs(61))[0].relist);
+        assert!(
+            live.due(t + Duration::from_secs(39)).is_empty(),
+            "nor before 4 × 10 s from its order"
+        );
+        assert!(live.due(t + Duration::from_secs(41))[0].relist);
     }
 
     #[test]
@@ -580,7 +758,7 @@ mod tests {
         live.start("r", "p", PathBuf::from("/w/r"), t, 1);
         for s in ["s", "r"] {
             live.due(t + SETTLE);
-            live.done(s, true, t + SETTLE, 2);
+            live.done(s, Finished::Done, t + SETTLE, 2);
         }
         let t = t + Duration::from_secs(5);
         for k in 0..100 {
@@ -611,7 +789,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("s", MAX_PATHS), ("r", 1)]
         );
-        live.done("s", true, t + Duration::from_secs(2), 1);
+        live.done("s", Finished::Done, t + Duration::from_secs(2), 1);
         let rest = live.due(t + Duration::from_secs(2));
         assert_eq!(rest.len(), 1);
         assert_eq!(rest[0].paths.len(), 100 - MAX_PATHS);
@@ -622,12 +800,12 @@ mod tests {
         let t = Instant::now();
         let mut live = started(t);
         live.due(t + SETTLE);
-        live.done("s", true, t + SETTLE, 2);
+        live.done("s", Finished::Done, t + SETTLE, 2);
         live.stop("s");
         // LM5a: its overlay is told, once, that it no longer runs.
         let told = live.due(t + Duration::from_secs(4));
         assert!(told.len() == 1 && !told[0].live && told[0].paths.is_empty() && !told[0].relist);
-        live.done("s", true, t + Duration::from_secs(4), 1);
+        live.done("s", Finished::Done, t + Duration::from_secs(4), 1);
         let t = t + Duration::from_secs(5);
         live.observe(
             "s",
@@ -644,7 +822,7 @@ mod tests {
         );
         live.written("s", &id("saved.md"), t, 1);
         assert_eq!(live.due(t + QUIET)[0].paths, [b"saved.md".to_vec()]);
-        live.done("s", true, t + QUIET, 1);
+        live.done("s", Finished::Done, t + QUIET, 1);
         live.base_changed("p", t + Duration::from_secs(2), 1);
         live.base_changed("other", t + Duration::from_secs(2), 1);
         assert!(live.due(t + Duration::from_secs(3))[0].relist);
@@ -666,7 +844,7 @@ mod tests {
         let t = Instant::now();
         let mut live = started(t);
         live.due(t + SETTLE);
-        live.done("s", true, t + SETTLE, 2);
+        live.done("s", Finished::Done, t + SETTLE, 2);
         live.observe(
             "s",
             "claude_hooks",
@@ -716,7 +894,7 @@ mod tests {
         // LM5a: told it doesn't run, once.
         let told = live.due(t + QUIET + QUIET);
         assert!(told.len() == 1 && !told[0].live && told[0].paths.is_empty());
-        live.done("old", true, t + QUIET + QUIET, 1);
+        live.done("old", Finished::Done, t + QUIET + QUIET, 1);
         assert!(
             live.due(t + Duration::from_secs(60)).is_empty(),
             "nothing until something changes"
@@ -736,17 +914,17 @@ mod tests {
         );
         live.written("old", &id("saved.md"), t, 1);
         assert_eq!(live.due(t + QUIET)[0].paths, [b"saved.md".to_vec()]);
-        live.done("old", true, t + QUIET, 1);
+        live.done("old", Finished::Done, t + QUIET, 1);
         live.relist("old", t + Duration::from_secs(2), 1);
         assert!(
             live.due(t + Duration::from_secs(3))[0].relist,
             "a Git panel write lists it again"
         );
-        live.done("old", true, t + Duration::from_secs(3), 1);
+        live.done("old", Finished::Done, t + Duration::from_secs(3), 1);
         live.base_changed("p", t + Duration::from_secs(4), 1);
         assert!(live.due(t + Duration::from_secs(5))[0].relist);
         // A later start takes it over.
-        live.done("old", true, t + Duration::from_secs(5), 1);
+        live.done("old", Finished::Done, t + Duration::from_secs(5), 1);
         live.start(
             "old",
             "p",
@@ -762,7 +940,7 @@ mod tests {
         let start = Instant::now();
         let mut live = started(start);
         live.due(start + SETTLE);
-        live.done("s", true, start + SETTLE, 2);
+        live.done("s", Finished::Done, start + SETTLE, 2);
         // Listed at SETTLE; blind from 5 s: listed again ten seconds after that listing.
         live.observe(
             "s",
@@ -780,13 +958,13 @@ mod tests {
         let t = start + SETTLE + BLIND;
         let first = live.due(t);
         assert!(first.len() == 1 && first[0].relist, "blind: listed");
-        live.done("s", true, t, 1);
+        live.done("s", Finished::Done, t, 1);
         assert!(
             live.due(t + Duration::from_secs(5)).is_empty(),
             "not before ten seconds"
         );
         assert!(live.due(t + BLIND)[0].relist, "every ten seconds");
-        live.done("s", true, t + BLIND, 1);
+        live.done("s", Finished::Done, t + BLIND, 1);
         // Seeing again: no more.
         live.observe(
             "s",
@@ -810,9 +988,9 @@ mod tests {
             1,
         );
         assert!(live.due(t + Duration::from_secs(81))[0].relist);
-        live.done("s", true, t + Duration::from_secs(81), 1);
+        live.done("s", Finished::Done, t + Duration::from_secs(81), 1);
         assert!(live.due(t + Duration::from_secs(91))[0].relist);
-        live.done("s", true, t + Duration::from_secs(91), 1);
+        live.done("s", Finished::Done, t + Duration::from_secs(91), 1);
         live.observe(
             "s",
             "git_status",
@@ -823,7 +1001,7 @@ mod tests {
             1,
         );
         live.due(t + Duration::from_secs(94));
-        live.done("s", true, t + Duration::from_secs(94), 1);
+        live.done("s", Finished::Done, t + Duration::from_secs(94), 1);
         assert!(live.due(t + Duration::from_secs(120)).is_empty());
         // An ended blind task isn't listed.
         live.observe(
@@ -841,7 +1019,7 @@ mod tests {
             told.len() == 1 && !told[0].relist && !told[0].live,
             "told it ended, not listed"
         );
-        live.done("s", true, t + Duration::from_secs(200), 1);
+        live.done("s", Finished::Done, t + Duration::from_secs(200), 1);
         assert!(live.due(t + Duration::from_secs(300)).is_empty());
     }
 }

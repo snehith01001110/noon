@@ -190,7 +190,8 @@ impl Binding {
     }
     fn sample(&self, deadline: Duration) -> Result<BTreeMap<String, String>> {
         self.check()?;
-        let git = crate::review::GitReader::for_observation(&self.root, Instant::now() + deadline)?;
+        let git = crate::review::GitReader::for_observation(&self.root, Instant::now() + deadline)?
+            .whole_deadline();
         let top = PathBuf::from(git.text(&["rev-parse", "--show-toplevel"])?).canonicalize()?;
         let common = PathBuf::from(git.text(&[
             "rev-parse",
@@ -465,6 +466,7 @@ impl TraceReducer {
 pub struct Observer {
     _directory: crate::private_tmp::Folder,
     stop: Arc<AtomicBool>,
+    status_cancel: crate::inspection::Cancellable,
     trace_pressure: Arc<AtomicBool>,
     status_pressure: Arc<AtomicBool>,
     trace_rx: mpsc::Receiver<Metadata>,
@@ -579,72 +581,78 @@ impl Observer {
         }
         let status_stop = stop.clone();
         let worker_pressure = status_pressure.clone();
+        // SK2a review: a sample in progress ends when the observer stops.
+        let status_cancel = crate::inspection::Cancellable::default();
+        let sampler_cancel = status_cancel.clone();
         workers.push(std::thread::spawn(move || {
-            let mut old = BTreeMap::new();
-            let mut available = None;
-            let mut at_limit = false;
-            let mut pace = Pace::default();
-            while !status_stop.load(Ordering::Relaxed) {
-                let began = Instant::now();
-                let sample = binding.sample(pace.deadline);
-                let interval = pace.after(
-                    began.elapsed(),
-                    sample
+            sampler_cancel.run(|| {
+                let mut old = BTreeMap::new();
+                let mut available = None;
+                let mut at_limit = false;
+                let mut pace = Pace::default();
+                while !status_stop.load(Ordering::Relaxed) {
+                    let began = Instant::now();
+                    let sample = binding.sample(pace.deadline);
+                    let interval = pace.after(
+                        began.elapsed(),
+                        sample
+                            .as_ref()
+                            .err()
+                            .is_some_and(|e| e.to_string().contains("timed out")),
+                    );
+                    let now_available = sample.is_ok();
+                    let now_at_limit = sample
                         .as_ref()
                         .err()
-                        .is_some_and(|e| e.to_string().contains("timed out")),
-                );
-                let now_available = sample.is_ok();
-                let now_at_limit = sample
-                    .as_ref()
-                    .err()
-                    .is_some_and(|e| e.to_string() == "Git status tracking limit");
-                let mut batch = if available != Some(now_available) {
-                    vec![metadata(
-                        "git_status",
-                        "observer_state",
-                        if now_available {
-                            "available"
-                        } else {
-                            "unavailable"
-                        },
-                        None,
-                    )]
-                } else {
-                    vec![]
-                };
-                if let Ok(new) = &sample {
-                    batch.extend(changes(&old, new));
-                }
-                if now_at_limit && !at_limit {
-                    batch.push(metadata(
-                        "git_status",
-                        "observer_gap",
-                        "tracking_limit",
-                        None,
-                    ));
-                }
-                if !batch.is_empty() {
-                    if status_tx.try_send(batch).is_ok() {
-                        available = Some(now_available);
-                        at_limit = now_at_limit;
-                        if let Ok(new) = sample {
-                            old = new;
-                        }
+                        .is_some_and(|e| e.to_string() == "Git status tracking limit");
+                    let mut batch = if available != Some(now_available) {
+                        vec![metadata(
+                            "git_status",
+                            "observer_state",
+                            if now_available {
+                                "available"
+                            } else {
+                                "unavailable"
+                            },
+                            None,
+                        )]
                     } else {
-                        worker_pressure.store(true, Ordering::Relaxed);
+                        vec![]
+                    };
+                    if let Ok(new) = &sample {
+                        batch.extend(changes(&old, new));
+                    }
+                    if now_at_limit && !at_limit {
+                        batch.push(metadata(
+                            "git_status",
+                            "observer_gap",
+                            "tracking_limit",
+                            None,
+                        ));
+                    }
+                    if !batch.is_empty() {
+                        if status_tx.try_send(batch).is_ok() {
+                            available = Some(now_available);
+                            at_limit = now_at_limit;
+                            if let Ok(new) = sample {
+                                old = new;
+                            }
+                        } else {
+                            worker_pressure.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    let until = began + interval;
+                    while !status_stop.load(Ordering::Relaxed) && Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(20));
                     }
                 }
-                let until = began + interval;
-                while !status_stop.load(Ordering::Relaxed) && Instant::now() < until {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-            }
+            })
         }));
         // Keep initial state publication inside the same bounded poll contract.
         Ok(Self {
             _directory: directory,
             stop,
+            status_cancel,
             trace_pressure,
             status_pressure,
             trace_rx,
@@ -697,6 +705,9 @@ impl Observer {
 impl Drop for Observer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // A sample's `git status` ends now (its process group), not at its
+        // deadline: the supervisor's exit waits for this join.
+        self.status_cancel.cancel();
         for worker in self.workers.drain(..) {
             let _ = worker.join();
         }
@@ -708,7 +719,10 @@ impl Drop for Observer {
 /// least `COST_TIMES` its own time (a 100,000-file worktree takes seconds on a
 /// busy Mac), so samplers take at most a quarter of a core each. The deadline
 /// grows with the samples' time, so a slow but working `git status` isn't
-/// cut off (and its task called blind) on every sample.
+/// cut off (and its task called blind) on every sample; the first sample has
+/// the longest, its cost being unknown. A sample's commands may take the whole
+/// deadline (`GitReader::whole_deadline`), and stopping the observer ends one
+/// in progress (`Cancellable`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Pace {
     deadline: Duration,
@@ -735,7 +749,7 @@ impl Pace {
 impl Default for Pace {
     fn default() -> Self {
         Self {
-            deadline: Self::MIN_DEADLINE,
+            deadline: Self::MAX_DEADLINE,
         }
     }
 }
@@ -749,6 +763,11 @@ mod tests {
         // SK2a: a fast sample every 2 s; a 1.5 s one every 6 s, with a 6 s
         // deadline; a timed-out one doubles its deadline, up to 10 s.
         let mut pace = Pace::default();
+        assert_eq!(
+            pace.deadline,
+            Duration::from_secs(10),
+            "the first's cost is unknown"
+        );
         assert_eq!(
             pace.after(Duration::from_millis(100), false),
             Duration::from_secs(2)
@@ -907,6 +926,80 @@ mod tests {
         let events = changes(&old, &BTreeMap::new());
         assert_eq!(events[0].value, "clean");
         assert_eq!(events[0].file_id.as_deref(), Some("YWJj"));
+    }
+    /// A Git alias in the fixture's repository that sleeps `seconds` (a unique
+    /// argument, so `pgrep` finds only it).
+    fn slow_alias(binding: &Binding, seconds: &str) {
+        assert!(Command::new("/usr/bin/git")
+            .arg("-C")
+            .arg(&binding.root)
+            .args(["config", "alias.slow", &format!("!sleep {seconds}")])
+            .status()
+            .unwrap()
+            .success());
+    }
+    fn sleeping(seconds: &str) -> bool {
+        Command::new("/usr/bin/pgrep")
+            .args(["-f", &format!("^sleep {seconds}$")])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    }
+    #[test]
+    fn stopping_ends_a_slow_samples_git_at_once() {
+        // SK2a review: a supervisor's exit joins its sampler, within the
+        // runtime's 3 s; a `git status` taking seconds ends when it stops,
+        // its process group too.
+        let (_dir, binding) = fixture();
+        let seconds = format!("30.{}", std::process::id());
+        slow_alias(&binding, &seconds);
+        let cancel = crate::inspection::Cancellable::default();
+        let worker = {
+            let (cancel, root) = (cancel.clone(), binding.root.clone());
+            std::thread::spawn(move || {
+                cancel.run(|| {
+                    crate::review::GitReader::for_observation(
+                        &root,
+                        Instant::now() + Duration::from_secs(20),
+                    )
+                    .unwrap()
+                    .whole_deadline()
+                    .text(&["slow"])
+                })
+            })
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !sleeping(&seconds) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(sleeping(&seconds), "the slow command runs");
+        let stopped = Instant::now();
+        cancel.cancel();
+        assert!(worker.join().unwrap().is_err());
+        assert!(
+            stopped.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            stopped.elapsed()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!sleeping(&seconds), "its process group ended with it");
+    }
+    #[test]
+    fn a_samples_command_may_take_its_whole_deadline() {
+        // SK2a review: not the 5 s each command of other readers has, so a
+        // 6 s `git status` isn't cut off on every sample.
+        let (_dir, binding) = fixture();
+        slow_alias(&binding, &format!("5.5{}", std::process::id()));
+        let reader = || {
+            crate::review::GitReader::for_observation(
+                &binding.root,
+                Instant::now() + Duration::from_secs(10),
+            )
+            .unwrap()
+        };
+        assert!(reader().whole_deadline().text(&["slow"]).is_ok());
+        assert!(reader().text(&["slow"]).is_err(), "5 s by default");
     }
     #[test]
     fn binding_detects_pointer_redirection_and_worktree_replacement() {

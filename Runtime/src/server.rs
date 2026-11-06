@@ -2914,8 +2914,8 @@ impl Server {
     /// the deltas now due are sent.
     fn dispatch_live(&mut self) {
         let (now, at) = (Instant::now(), crate::protocol::now());
-        for (session, delivered) in self.codegraph.take_finished() {
-            self.live.done(&session, delivered, now, at);
+        for (session, finished) in self.codegraph.take_finished() {
+            self.live.done(&session, finished, now, at);
         }
         for project in self.codegraph.take_rebased() {
             self.live.base_changed(&project, now, at);
@@ -3058,9 +3058,9 @@ impl Server {
     }
     /// Removes an ended task's runner without waiting for its supervisor on
     /// the control loop: `Runner::drop` waits up to 3 s for the process, whose
-    /// exit joins a Git status sample that can take its 2 s deadline on a
-    /// large or filtered repository, and meanwhile no other task's output or
-    /// typing would move. Shutdown waits for these too (`shutdown_fallback`),
+    /// exit joins its Git status sampler (a sample in progress is ended, SK2a
+    /// review, so this is milliseconds), and meanwhile no other task's output
+    /// or typing would move. Shutdown waits for these too (`shutdown_fallback`),
     /// so no supervisor outlives the runtime.
     fn reap(&mut self, id: &str) {
         self.busy.forget(id);

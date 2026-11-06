@@ -17,7 +17,9 @@
 //!   goes.
 //!
 //! Deltas, drops and retains run in order, paused or not, between a build's
-//! batches too.
+//! batches too, except that a delta naming paths goes ahead of other tasks'
+//! relists waiting (SK2a: a relist of a large worktree takes seconds, and a
+//! task has one delta in flight at a time, so none overtakes its own).
 //!
 //! Its output is JSON lines (`event`): `ready {pid}`, `base_progress {project,
 //! generation, files_done, files_total}` (at most every 250 ms, and the last),
@@ -224,7 +226,8 @@ enum Work {
 struct Child {
     data: PathBuf,
     rx: mpsc::Receiver<Input>,
-    /// Deltas and drops in arrival order.
+    /// Deltas, drops and retains in arrival order, a delta naming paths ahead
+    /// of the relists waiting (SK2a).
     work: VecDeque<Work>,
     /// LM5a review: each project's store, kept open for its deltas (opening one
     /// checks the whole database); closed before its base is built, and when it

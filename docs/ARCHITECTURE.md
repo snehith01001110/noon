@@ -589,8 +589,13 @@ environment.
   keeps, per running task, the worktree paths changed since the indexer last
   heard. It is fed from what the runtime already observes: the watcher's
   edits, Git status file states, Claude's edits, and the user's own saves.
-  - A watcher or Git gap, and a finished commit, merge, rebase, checkout,
-    reset or stash, ask for a re-list instead.
+  - A watcher or Git gap, the watcher losing events, and a finished merge,
+    rebase, checkout, reset or stash, ask for a re-list instead.
+  - SK2a: a commit, and a listing that failed, ask for one at the task's
+    pace: 10 s, or 4 times what its last listing took from its order to its
+    end, at most 60 s, after the last. A commit changes nothing that differs
+    from the base, but its listing sets an overlay right (a file created and
+    deleted between two samples, an edit an observer missed).
   - A delta is due 1 s after a task's last change, or 3 s after its first.
     One is in flight per task, oldest first, with at most 64 paths.
   - A started task is listed after 2 s. A new base lists every task of its
@@ -599,8 +604,8 @@ environment.
     writes (a re-list). At startup, every task whose workspace remains is
     followed as ended.
   - A running task whose Git status sampler can't see (unavailable, or
-    past its path limit, so deletes go unseen) is listed every 10 s until
-    it sees again.
+    past its path limit, so deletes go unseen), or whose watcher is
+    unavailable, is listed at its pace until it sees again.
   - A delta lost with the child lists its task again.
   - A task deleted, or whose workspace a cleanup removed, is dropped. The
     drop waits until the child confirms it (`dropped`), and is sent to
@@ -608,6 +613,12 @@ environment.
   - The child runs deltas and drops, never paused: before base work, and
     between a base's batches with the build's own store (a delta waits at
     most one batch, and the build isn't interrupted).
+  - SK2a: in the child's queue, a delta naming paths goes ahead of other
+    tasks' relists waiting (a relist of a 100,000-file worktree takes
+    seconds). A task has one delta in flight, so none overtakes its own.
+  - A delta that reaches its overlay 5 s or more after its first change is
+    logged with its time in the indexer and applying it, by phase, at most
+    once every 30 s a project.
 - **Overlays (LM5a, `codegraph/overlay.rs`).** Each path a delta names is
   read from the task's worktree as the base reads a file (no link
   followed, the same digests) and compared with the base:

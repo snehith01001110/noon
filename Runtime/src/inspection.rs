@@ -114,6 +114,23 @@ impl Drop for Job {
     }
 }
 
+/// SK2a review: a long-lived thread's Git commands, ended at once when it is
+/// told to stop. A task's Git status sampler runs in one, so a slow `git
+/// status` (seconds on a large worktree) never outlasts its supervisor's exit
+/// budget, nor runs on in its own process group after it.
+#[derive(Clone, Default)]
+pub struct Cancellable(Arc<Owner>);
+impl Cancellable {
+    /// Commands running in `operation` (on this thread) end when `cancel` is
+    /// called; later ones aren't started.
+    pub fn run<T>(&self, operation: impl FnOnce() -> T) -> T {
+        scoped(Arc::clone(&self.0), operation)
+    }
+    pub fn cancel(&self) {
+        self.0.cancel();
+    }
+}
+
 /// Retained metadata operations finish before runtime ownership is released.
 /// The permit ends before the caller sends a reply, so backpressure cannot
 /// prevent shutdown from draining the operation. No terminal or merge owner
