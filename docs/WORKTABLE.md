@@ -383,15 +383,15 @@ below pass. No readiness percentage or date.
     (`"${ATLAS_CODEX_HOOK:-/usr/bin/true}" codex-event`), so builds from it on
     share one trust; switching with an earlier build (the installed Noon.app
     until a release has it) asks each time.
-  - AG-R4c: `check_claude_hooks_installed.py`, the installed Claude Code
-    checked through Noon's runtime with a stand-in model, no account, none of
-    the user's variables or settings. It covers ready, working, a Read, an
-    approval and review; the interactive terminal, the trust dialog and Needs
-    input stay `verify.sh agents`'. All six pass on 2.1.318.
   - AG-R4b: "Waiting for Claude" or "Waiting for Codex", with where to look
     (the folder's or the hooks' trust, or the next prompt) in the tooltip,
     the agent's card, VoiceOver and Help; the tier checks the write reaches
     the map.
+  - AG-R4c: `check_claude_hooks_installed.py`, the installed Claude Code
+    checked through Noon's runtime with a stand-in model, no account, none of
+    the user's variables or settings. It covers ready, working, a Read, an
+    approval (denied) and review; the interactive terminal, the trust dialog and Needs
+    input stay `verify.sh agents`'. All seven pass on 2.1.318.
 - **The roadmap's item 3 begun, truthful under load:**
   - TR1a: what the coordination's pair cut leaves out is said (`pairs_unlisted`,
     `unlisted_live` with their forecasts, which the merge order now uses),

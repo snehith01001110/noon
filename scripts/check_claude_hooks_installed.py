@@ -13,8 +13,10 @@ wrapper then:
 - sets print mode (`-p`), a stand-in model on 127.0.0.1 (`NO_PROXY` for it),
   a dummy key and a private `CLAUDE_CONFIG_DIR`.
 
-It refuses to run where managed settings could override that
-(`/Library/Application Support/ClaudeCode/managed-settings.json`).
+It refuses to run where managed settings could override that: the
+`/Library/Application Support/ClaudeCode` folder (`managed-settings.json`,
+`managed-settings.d`) or a configuration profile
+(`/Library/Managed Preferences/[<user>/]com.anthropic.claudecode.plist`).
 
 1. The installed version is recorded.
 2. The stand-in asks for a `Read` of the workspace's README.md, then for a
@@ -36,6 +38,7 @@ Uses Runtime/target/debug/atlas-runtime, or ATLAS_RUNTIME. Exit 0 when every
 step passes, 1 otherwise."""
 import argparse
 import base64
+import getpass
 import http.server
 import json
 from pathlib import Path
@@ -134,10 +137,16 @@ def main():
     options = parser.parse_args()
     if not options.claude:
         sys.exit('claude is not on PATH')
-    options.claude = str(Path(options.claude).resolve())
-    managed = Path('/Library/Application Support/ClaudeCode/managed-settings.json')
-    if managed.exists():
-        sys.exit(f'{managed} exists: its settings could send the check to a real model; not run')
+    # The program the app runs (PATH's, not the version its link points to).
+    options.claude = str(Path(options.claude).absolute())
+    # Managed settings apply inside Claude, after the wrapper's clean-up: their
+    # `env` could send the turn to a real (billed) provider.
+    managed = [Path('/Library/Application Support/ClaudeCode'),
+               Path('/Library/Managed Preferences/com.anthropic.claudecode.plist'),
+               Path('/Library/Managed Preferences') / getpass.getuser() / 'com.anthropic.claudecode.plist']
+    present = [str(p) for p in managed if p.exists()]
+    if present:
+        sys.exit(f"managed Claude Code settings exist ({', '.join(present)}): they could send the check to a real model; not run")
     failures = []
 
     def check(passed, label, detail=''):
@@ -213,6 +222,9 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read "$@"
                   'the read names the workspace\'s README.md')
             check(('approval_requested', 'Bash') in observed and 'approval' in reported,
                   "the command's approval request reaches Noon (the approval state)", json.dumps(observed))
+            # Print mode denies it; a version that ran it instead is noticed.
+            workspace = Path(StandInModel.workspace)
+            check(not (workspace / 'noon-approval-check.txt').exists(), 'print mode denied the command')
             check('review' in agent, 'the finished turn reads review', json.dumps(agent))
             check(StandInModel.requests >= 3, "the turn's requests reached the stand-in", str(StandInModel.requests))
         finally:

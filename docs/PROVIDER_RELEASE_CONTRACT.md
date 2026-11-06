@@ -152,23 +152,6 @@ Already-running terminal-only tasks cannot acquire hooks in place.
   the task's socket, and that a task through Atlas's runtime is observed from
   ready to review. On 0.162.1 all eight checks pass.
 
-
-**When Claude Code ships a release,** run
-`scripts/check_claude_hooks_installed.py` (AG-R4c). It starts the installed
-Claude Code through Noon's runtime with Noon's session-only hook plugin, in
-print mode, against a stand-in model on 127.0.0.1. The wrapper clears every
-inherited `ANTHROPIC*` and `CLAUDE*` variable and `AWS_BEARER_TOKEN_BEDROCK`,
-then sets a dummy key and a private `CLAUDE_CONFIG_DIR`. It refuses to run
-under managed settings. It checks:
-- ready, working and review;
-- a `Read`'s start and its return as the read of README.md;
-- a command's approval request (the approval state);
-- that the turn's requests reached the stand-in.
-
-On 2.1.318 all six checks pass. Print mode leaves out the interactive
-terminal, the folder-trust dialog and the `Notification` hook behind Needs
-input; only `verify.sh agents` (AG-R1, on the user's account) covers those.
-
 Until a change is reviewed, a payload whose form Atlas can't read (not JSON, an
 unknown event, a field Atlas needs missing or of another type) becomes a minimal
 notice from the hook. Size alone never does: the hook reads only the fields it
@@ -179,6 +162,24 @@ the next prompt; the terminal keeps working. A change that keeps the same form
 but changes what an event means can't be detected this way, which is what the
 two checks above are for. [Official OpenAI hooks documentation](https://learn.chatgpt.com/docs/hooks)
 requires review/trust of non-managed hooks; Atlas does not bypass that policy.
+
+**When Claude Code ships a release,** run
+`scripts/check_claude_hooks_installed.py` (AG-R4c). It starts the installed
+Claude Code through Noon's runtime with Noon's session-only hook plugin, in
+print mode, against a stand-in model on 127.0.0.1. The wrapper clears every
+inherited `ANTHROPIC*` and `CLAUDE*` variable and `AWS_BEARER_TOKEN_BEDROCK`,
+then sets a dummy key and a private `CLAUDE_CONFIG_DIR`. It refuses to run
+under managed settings (`/Library/Application Support/ClaudeCode`, or a
+configuration profile in `/Library/Managed Preferences`). It checks:
+- ready, working and review;
+- a `Read`'s start and its return as the read of README.md;
+- a command's approval request (the approval state), and that print mode
+  denied the command;
+- that the turn's requests reached the stand-in.
+
+On 2.1.318 all seven checks pass. Print mode leaves out the interactive
+terminal, the folder-trust dialog and the `Notification` hook behind Needs
+input; only `verify.sh agents` (AG-R1, on the user's account) covers those.
 
 On the final release candidate, the user runs one authenticated task per provider
 in a disposable repository, handles input/approval, inspects output/changes,
