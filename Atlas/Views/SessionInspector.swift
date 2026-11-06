@@ -483,6 +483,8 @@ private struct SessionCoordinationPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Where its changes meet").font(.system(size: 13, weight: .semibold))
+                // AC5: what Noon told the agent and what it asked.
+                NoonExchangesSection(session: session)
                 if let target = coordination?.task(session.id)?.targetForecast {
                     section("Into '\(coordination?.targetBranch ?? "the branch")'") { forecast(target) }
                 }

@@ -380,3 +380,55 @@ public struct RuntimeActivityLoader: ActivityLoading {
     public init(client: RuntimeClient) { self.client = client }
     public func activity(cursor: String?) async throws -> ActivityPage { try await client.activity(cursor: cursor) }
 }
+
+/// AC5: one thing Noon told an agent, or asked by it, as the task shows it.
+public struct NoonExchange: Equatable, Sendable, Identifiable {
+    public let id: Int64
+    public let at: Int64
+    public let text: String
+}
+
+extension ActivityObservation {
+    /// A line is clipped to this many characters.
+    public static let exchangeCharacters = 240
+
+    /// AC5: what Noon told `agent` (the task's agent, by name) and what it
+    /// asked Noon, newest first, at most `limit`; other records are left out.
+    public static func noonExchanges(_ events: [ActivityObservation], of session: SessionRecord, agent: String,
+                                     limit: Int = 5) -> [NoonExchange] {
+        var found: [NoonExchange] = []
+        for event in events.reversed() where event.belongs(to: session) {
+            guard found.count < limit, let line = event.noonLine(agent: agent) else { continue }
+            found.append(NoonExchange(id: event.seq, at: event.at, text: line))
+        }
+        return found
+    }
+
+    /// How many times Noon told the task's agent something.
+    public static func noonToldCount(_ events: [ActivityObservation], of session: SessionRecord) -> Int {
+        events.filter { $0.kind == "advice" && $0.belongs(to: session) }.count
+    }
+
+    /// "Told Agent 1: Agent 2 modified this file just now." / "Asked Noon about session.rs".
+    func noonLine(agent: String) -> String? {
+        let line: String
+        switch kind {
+        case "advice":
+            guard let text, !text.isEmpty else { return nil }
+            let said = text.hasPrefix("Noon: ") ? String(text.dropFirst(6)) : text
+            line = "Told \(agent): \(said)"
+        case "asked":
+            switch value {
+            case "noon_file":
+                let name = fileID.flatMap { Data(base64Encoded: $0) }.map { String(decoding: $0, as: UTF8.self) }
+                    .map { ($0 as NSString).lastPathComponent }
+                line = name.map { "Asked Noon about \($0)" } ?? "Asked Noon about a file"
+            case "noon_status": line = "Asked Noon who else is working here"
+            case "noon_find": line = "Asked Noon where something is"
+            default: return nil
+            }
+        default: return nil
+        }
+        return line.count <= Self.exchangeCharacters ? line : String(line.prefix(Self.exchangeCharacters - 1)) + "…"
+    }
+}

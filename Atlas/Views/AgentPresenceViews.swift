@@ -414,6 +414,7 @@ struct AgentHoverCard: View {
                 } icon: { Image(systemName: "questionmark.circle") }
                     .foregroundStyle(AtlasTheme.muted)
             }
+            NoonExchangesSection(session: session)
             HStack(spacing: 8) {
                 Button("Open Task", action: open)
                 Button("Show Changes", action: showChanges)
@@ -656,8 +657,11 @@ struct AgentTaskRow: View {
 
     /// "atlas · Claude Code · 3 files changed"; the project only when several are listed.
     private func meta(changed: Int?) -> String {
-        ((showsProject ? [store.projectName(for: session)] : []) + [session.provider]
-            + (changed.map { $0 == 0 ? [] : ["\($0) \($0 == 1 ? "file" : "files") changed"] } ?? []))
+        // AC5: how often Noon told this task's agent about the other tasks.
+        let told = ActivityObservation.noonToldCount(store.inspections.activity.observations, of: session)
+        return ((showsProject ? [store.projectName(for: session)] : []) + [session.provider]
+            + (changed.map { $0 == 0 ? [] : ["\($0) \($0 == 1 ? "file" : "files") changed"] } ?? [])
+            + (told > 0 ? ["Noon told it \(told)×"] : []))
             .joined(separator: " · ")
     }
 
@@ -697,5 +701,27 @@ struct MergeOrderNote: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AtlasTheme.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// AC5: what Noon told this task's agent about the other tasks, and what the
+/// agent asked Noon, newest first (five at most).
+struct NoonExchangesSection: View {
+    @EnvironmentObject private var store: AtlasStore
+    let session: SessionRecord
+
+    var body: some View {
+        let agent = store.agent(session.id)?.displayName ?? "the agent"
+        let lines = ActivityObservation.noonExchanges(store.inspections.activity.observations, of: session, agent: agent)
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Noon and the agent").font(.system(size: 11, weight: .semibold))
+                ForEach(lines) { line in
+                    Text(line.text).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
+                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 }

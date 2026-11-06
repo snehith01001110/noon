@@ -792,6 +792,19 @@ reach `session.args`; can the toggle change a running task; is the server
 declared for terminal (tier B) providers (it must not be: no hooks, no
 socket); does Resume keep the same declaration.
 
+**As built (AC4, November 6),** where it differs from the steps above:
+- **The server's arguments** add `--agent claude|codex` (the `asked`
+  packet's format). `ATLAS_AGENT_TOOLS` is set to `1` or `0` either way, so
+  a task started inside another never inherits it.
+- **The switch** is sent only when off (`agent_tools: false`), so a default
+  launch, and an older runtime, see exactly what they did; a repeated start
+  of the same id must match it. The app's first Settings window holds it.
+- **Measured unpaid** (`build/Agents/ac4/declared/`): Claude's standing
+  cost is 65 characters (the three names), its instructions 290; Codex's
+  namespace 1,529 characters, its instructions 282; `--call
+  mcp__noon__noon_status` answered by both, not denied by Claude (the
+  pattern pre-approves).
+
 ## AC5: the human sees it
 
 **Goal.** What Noon told and what agents asked shows on the task.
@@ -815,6 +828,12 @@ fixture (rendered, ordered, capped at 5; older kinds unaffected); the
 Debug build; a checklist row. **Size.** S. **Probe:** does an unknown
 kind still decode everywhere the timeline is read; is any record text
 longer than its bound shown unclipped.
+
+**As built (AC5, November 6):** the rendering is in Core
+(`ActivityObservation.noonExchanges`, `noonToldCount`, tested), the views
+share `NoonExchangesSection`. The app first had to accept the new kinds at
+all (`603221c`): it refused every unknown record, so one note would have
+stopped its whole activity feed.
 
 ## AC6: the proof, and the decision on intents
 

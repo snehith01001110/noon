@@ -457,6 +457,12 @@ and what it says when a map is partial.
   changed, a one-line note saying who and when, and whether a merge is
   predicted to conflict there. Noon never reads prompts or transcripts, and
   agents never message each other. Each note shows in the task's activity.
+  Agents can also ask Noon (three read-only tools: who works where, one
+  file's story, where a name lives). To start tasks without those tools,
+  turn off Noon → Settings… → "Agents may ask Noon about other tasks"; the
+  notes are given either way. What Noon told an agent, and what it asked,
+  shows on its card on the map and in the task's Coordination popover
+  ("Noon and the agent"); the task's row says "Noon told it 3×".
 - **Activity observation:** Claude Code's activity reaches Noon over a
   temporary local connection, without transcripts, prompt or tool contents,
   or credentials. Terminal output is kept separately and can contain
