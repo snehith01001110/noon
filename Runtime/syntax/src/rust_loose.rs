@@ -283,7 +283,17 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> R
                 // Its attributes are the item's preceding siblings.
                 let (mut path, mut conditional) = (None, false);
                 let mut sibling = node.prev_named_sibling();
-                while let Some(s) = sibling.filter(|s| s.kind() == "attribute_item") {
+                // Comments between an attribute and its item don't end the walk.
+                while let Some(s) = sibling.filter(|s| {
+                    matches!(
+                        s.kind(),
+                        "attribute_item" | "line_comment" | "block_comment"
+                    )
+                }) {
+                    if s.kind() != "attribute_item" {
+                        sibling = s.prev_named_sibling();
+                        continue;
+                    }
                     let attribute = text(s, source);
                     if let Some(rest) = attribute
                         .strip_prefix("#[path")
@@ -404,7 +414,22 @@ impl Loose {
         // 1. Crate roots, by package folder.
         let mut crates = BTreeMap::<Vec<u8>, Vec<Vec<u8>>>::new();
         let mut lib_roots = BTreeMap::<String, Vec<Vec<u8>>>::new();
+        // Root candidates by folder, from one pass (MS2 review: not crates × files):
+        // `<folder>/x.rs` under the folder, `<folder>/x/main.rs` under it too.
+        let mut by_folder = BTreeMap::<&[u8], Vec<Vec<u8>>>::new();
+        for raw in self.files.keys().filter(|raw| raw.ends_with(b".rs")) {
+            by_folder.entry(parent(raw)).or_default().push(raw.clone());
+            if basename(raw) == b"main.rs" {
+                by_folder
+                    .entry(parent(parent(raw)))
+                    .or_default()
+                    .push(raw.clone());
+            }
+        }
         for (raw, file) in &self.files {
+            if Instant::now() >= deadline {
+                break;
+            }
             let Some(m) = &file.manifest else { continue };
             if !m.package {
                 continue;
@@ -431,13 +456,13 @@ impl Loose {
             }
             for folder in ["src/bin", "tests", "examples", "benches"] {
                 let prefix = join(&dir, folder);
-                for raw in self.files.keys() {
-                    if parent(raw) == prefix.as_slice() && raw.ends_with(b".rs")
-                        || parent(parent(raw)) == prefix.as_slice() && basename(raw) == b"main.rs"
-                    {
-                        roots.push(raw.clone());
-                    }
-                }
+                roots.extend(
+                    by_folder
+                        .get(prefix.as_slice())
+                        .into_iter()
+                        .flatten()
+                        .cloned(),
+                );
             }
             roots.sort();
             roots.dedup();
@@ -480,6 +505,16 @@ impl Loose {
                         let Some(target) = found.first().cloned() else {
                             continue;
                         };
+                        // Both `x.rs` and `x/mod.rs`: the other one too, likely.
+                        for other in found.iter().skip(1) {
+                            edges.push((
+                                raw.clone(),
+                                other.clone(),
+                                m.line,
+                                "rust_mod_declaration".into(),
+                                false,
+                            ));
+                        }
                         let child_folder = if basename(&target) == b"mod.rs" || m.path.is_some() {
                             parent(&target).to_vec()
                         } else {
@@ -575,10 +610,15 @@ impl Loose {
                 unresolved,
             ));
         }
-        // 4. Evidence, a file pair at most once per resolver and line.
+        // 4. Evidence: one site a (source, target, resolver, line), exact if any
+        // of its occurrences is (MS2 review: duplicate ids squared counts).
+        let mut sites = BTreeMap::<(Vec<u8>, Vec<u8>, String, usize), bool>::new();
+        for (source, target, line, resolver, exact) in edges {
+            *sites.entry((source, target, resolver, line)).or_default() |= exact;
+        }
         let mut kept = 0usize;
         let mut cut = 0usize;
-        for (source, target, line, resolver, exact) in edges {
+        for ((source, target, resolver, line), exact) in sites {
             let (source_id, target_id) = (
                 identity("file", project, &source),
                 identity("file", project, &target),
@@ -586,16 +626,16 @@ impl Loose {
             if strict.contains(&(source_id.clone(), target_id.clone())) {
                 continue;
             }
-            if kept >= MAX_EVIDENCE {
-                cut += 1;
-                continue;
-            }
-            kept += 1;
             let (Some(source_area), Some(target_area)) =
                 (membership.get(&source), membership.get(&target))
             else {
                 continue;
             };
+            if kept >= MAX_EVIDENCE {
+                cut += 1;
+                continue;
+            }
+            kept += 1;
             let mut hash = Sha256::new();
             for field in [
                 b"rust-loose-v1".as_slice(),
@@ -679,7 +719,7 @@ pub fn parse_both(
     file_time: Duration,
 ) -> Option<Parsed> {
     Some(Parsed {
-        strict: crate::rust_index::parse_any(raw, source, deadline, file_time)?,
+        strict: crate::rust_index::parse_any(raw, source, deadline, file_time).unwrap_or_default(),
         loose: parse(raw, source, deadline, file_time).ok()?,
     })
 }
@@ -714,7 +754,8 @@ impl Analyzer {
             .observe(raw, kind, source, strict_retained, length)?;
         let loose = match (loose_retained, source) {
             (Some(file), _) => Some(file),
-            (None, Some(bytes)) if kind == "regular" => {
+            // The strict analyzer's per-file limit (1 MiB) bounds this one too.
+            (None, Some(bytes)) if kind == "regular" && bytes.len() <= 1024 * 1024 => {
                 Some(parse(raw, bytes, self.deadline, self.file_time)?)
             }
             _ => None,
@@ -835,6 +876,67 @@ mod tests {
         assert!(
             !found.iter().any(|(s, _, _)| s == "app/src/tool.rs"),
             "an outside crate is no edge"
+        );
+    }
+
+    #[test]
+    fn a_use_group_is_one_site_and_edge_ids_are_unique() {
+        // MS2 review: three leaves of one `use` on one line are one site.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let sources = [
+            ("Cargo.toml", "[package]\nname = \"x\"\n"),
+            ("src/lib.rs", "mod util;\nmod b;\n"),
+            ("src/util.rs", "pub struct A; pub struct B; pub struct C;\n"),
+            ("src/b.rs", "use crate::util::{A, B, C};\n"),
+        ];
+        let mut loose = Loose::default();
+        let mut files = BTreeMap::new();
+        for (path, text) in sources {
+            loose.insert(
+                path.as_bytes(),
+                parse(
+                    path.as_bytes(),
+                    text.as_bytes(),
+                    deadline,
+                    Duration::from_secs(2),
+                )
+                .unwrap(),
+            );
+            files.insert(path.as_bytes().to_vec(), "regular");
+        }
+        let membership = files
+            .keys()
+            .map(|raw| (raw.clone(), "area".to_owned()))
+            .collect();
+        let mut analysis = Analysis {
+            observations: Default::default(),
+            coverage: "partial",
+            diagnostics: vec![],
+            edges: vec![],
+            evidence: BTreeMap::new(),
+        };
+        loose.finish("p", &files, &membership, &mut analysis, deadline);
+        let ids: BTreeSet<_> = analysis.edges.iter().map(|e| e.id.clone()).collect();
+        assert_eq!(ids.len(), analysis.edges.len(), "unique edge ids");
+        let from_b = analysis
+            .evidence
+            .values()
+            .flatten()
+            .filter(|e| e.source_file_id == identity("file", "p", b"src/b.rs"))
+            .count();
+        assert_eq!(from_b, 1, "one site");
+    }
+
+    #[test]
+    fn a_comment_between_cfg_and_mod_keeps_it_conditional() {
+        let found = run(&[
+            ("Cargo.toml", "[package]\nname = \"x\"\n"),
+            ("src/lib.rs", "#[cfg(test)]\n/// Tests.\nmod tests;\n"),
+            ("src/tests.rs", "\n"),
+        ]);
+        assert!(
+            found.contains(&edge("src/lib.rs", "src/tests.rs", "likely")),
+            "{found:?}"
         );
     }
 
