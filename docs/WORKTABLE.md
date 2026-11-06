@@ -438,6 +438,15 @@ below pass. No readiness percentage or date.
   (3 before), 1,182 edges (3 exact, as before), 27 connected system pairs
   (0). One fresh Opus review: two majors (exactness leaks) repaired and
   confirmed. Model: Opus 5.5 medium (the sprint's override).
+- **MS2 (the map sprint):** Rust modules and crate paths on the code graph:
+  the strict analyzer (exact) beside `rust_loose` (a crate's module tree
+  through any manifest; `mod`, `use` trees and qualified paths; a plain
+  `mod x;` exact, the rest likely). This repository: Rust 99 of 114 files
+  (0 before), 1,773 edges with MS1, 48 connected system pairs; ripgrep 76
+  of 110 (0), 23 pairs. Publications byte-identical. One fresh Opus
+  review: two majors (squared counts, a crates × files scan) repaired and
+  confirmed. Left as minors: `#[path]` inside an inline module, a file
+  reached from two roots, a deadline-cut manifest loop isn't said.
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
