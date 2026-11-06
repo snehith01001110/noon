@@ -479,6 +479,15 @@ below pass. No readiness percentage or date.
   excalidraw 3,120 → 3,414. Publications byte-identical. One fresh Opus
   review: two majors (a loose configuration's exact edges; overlays missing
   an extended configuration) repaired and confirmed.
+- **MS5 (the map sprint, GO1):** Go on real repositories: each `go.mod`/
+  `go.work` parse keeps the strict verdict and a lenient one; the code
+  graph also searches modules and workspaces only the lenient one accepts
+  and modules a local `replace` names (likely); `vendor/` never read.
+  Kubernetes 0 → 131,059 Go file edges, 10,659 connected pairs, Go 5,336
+  of 17,904 files (61 % of those not vendored, tests or build-constrained),
+  indexer peak 221 MiB; Online Boutique every local Go import. One fresh
+  Opus review: one major (a loose workspace member's exact edges) repaired
+  and confirmed.
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
@@ -544,29 +553,7 @@ pairs). The whole map draws no connection at fit (LM8d: frames in view at
   1. SK2a landed (State).
   2. **Findings to ticket after it:**
      - SK2c landed (State).
-     - **GO1, the Go analyzer on real large repositories [Opus 5.5 or
-       Fable 5.1, high+].** Mapping kubernetes (31,435 files, 17,904 Go;
-       `build/SM17/repos/kubernetes`) on November 5 gave 2,415 systems and
-       no connections, and a code graph of 25 import edges, none resolved.
-       Read in `syntax/src/go_index.rs`:
-       - its `go.mod` has `godebug default=go1.27`, an unknown directive:
-         the module's configuration is withheld
-         (`go_configuration_unsupported`), so every import fails;
-       - it has 34 `replace k8s.io/x => ./staging/src/k8s.io/x`, all local
-         paths: replacements are withheld too, though these are exactly the
-         in-repository modules;
-       - its 61 MB `vendor/` counts against the 32 MiB scan budget
-         (`go_scan_budget`, 2,880 files withheld) though vendored inputs are
-         withheld anyway.
-
-       The ticket: ignore directives that don't affect resolution (`godebug`,
-       `toolchain`, `retract`, `tool`); resolve local-path `replace`s within
-       the repository; leave `vendor/` out of the scan budget; then measure
-       kubernetes (edges resolved, time, memory) and scale the budget with
-       the repository if it still cuts. The map's publications must stay
-       byte-identical (`run_architecture_oracles.py` parity: the Go analyzer
-       also serves the structure tier's notes; a version bump if its output
-       changes). Then CG5 draws these edges on the systems map.
+     - GO1 landed as MS5 (State).
 
   After them, the priorities above. A note for SK1: 190 live pairs at 0.5 s
   each pass the forecaster's 60 s deadline, so late pairs read `merge_failed`

@@ -9,6 +9,9 @@ map tickets.
 
 ## Open follow-ups
 
+- From MS5's review: an import that would be ambiguous between a strict module
+  and a dropped lenient one resolves into the strict one (likely); Go
+  reports it ambiguous. A `go.work`'s own `replace` lines aren't applied.
 - From SK2c's first realistic soak (`build/Soak/sk2c-realistic/`): one
   `session.changes` failed with "Git inspection failed: " and no message
   (not seen in the rerun or earlier runs). Say the exit code or signal in
