@@ -570,6 +570,8 @@ pub struct Analyzer {
     observations: crate::common::Observations,
     /// MS3: the code graph's mode (`for_codegraph`).
     permissive: bool,
+    /// MS3 review: imports only the permissive mode reads, at most.
+    likely_remaining: usize,
 }
 
 /// MS3: the module an absolute import names beside the importing file (a
@@ -613,6 +615,7 @@ impl Analyzer {
             diagnostics: BTreeMap::new(),
             observations: Default::default(),
             permissive: false,
+            likely_remaining: RECORDS,
         }
     }
     /// MS3: the code graph's mode. The systems map's rules, whose edges stay
@@ -680,12 +683,31 @@ impl Analyzer {
             self.diagnostic_at(raw, "python_analysis_unavailable");
             return Ok(None);
         };
-        if p.imports.len() > self.records_remaining {
-            p.imports.truncate(self.records_remaining);
+        // MS3 review: likely imports have a budget of their own, so they never
+        // push out an import the strict rules read.
+        let strict = p.imports.iter().filter(|i| !i.likely).count();
+        let likely = p.imports.len() - strict;
+        if strict > self.records_remaining || likely > self.likely_remaining {
+            let (mut keep_strict, mut keep_likely) =
+                (self.records_remaining, self.likely_remaining);
+            p.imports.retain(|i| {
+                let budget = if i.likely {
+                    &mut keep_likely
+                } else {
+                    &mut keep_strict
+                };
+                let kept = *budget > 0;
+                *budget = budget.saturating_sub(1);
+                kept
+            });
             p.cacheable = false;
-            p.diagnostic("python_record_budget");
+            if strict > self.records_remaining {
+                p.diagnostic("python_record_budget");
+            }
         }
-        self.records_remaining -= p.imports.len();
+        let strict = p.imports.iter().filter(|i| !i.likely).count();
+        self.records_remaining -= strict;
+        self.likely_remaining -= p.imports.len() - strict;
         for (code, count) in &p.diagnostics {
             self.observations.record(raw, code, *count);
             *self.diagnostics.entry(code.clone()).or_default() += count;
@@ -794,13 +816,44 @@ impl Analyzer {
         };
         let mut evidence = BTreeMap::<String, Vec<Evidence>>::new();
         let mut endpoints = BTreeMap::new();
-        let mut attempts = 0;
-        let mut bytes = 0;
-        let mut budget = ResolutionBudget {
-            deadline: self.deadline,
-            work: 0,
+        // MS3 review: two passes. The first is exactly the strict rules' (their
+        // imports, budgets and evidence bytes); the second, the permissive
+        // mode's only, reads likely imports and looks beside scripts, with
+        // budgets of its own, so it never costs an exact edge.
+        struct Item<'a> {
+            source: &'a Vec<u8>,
+            import: &'a Import,
+            configuration: Option<&'a Scope>,
+            scope: Vec<u8>,
+            /// Only a module beside the file can resolve it (the strict
+            /// rules' failure code otherwise).
+            beside: Option<&'static str>,
+        }
+        // A script's folder: no regular package initializer beside it.
+        let script = |source: &[u8]| {
+            let folder = parent(source);
+            let init = if folder.is_empty() {
+                b"__init__.py".to_vec()
+            } else {
+                [folder, b"/__init__.py"].concat()
+            };
+            files.get(&init) != Some(&"regular")
         };
+        let mut attempts = [0usize; 2];
+        let mut bytes = [0usize; 2];
+        let mut budgets = [
+            ResolutionBudget {
+                deadline: self.deadline,
+                work: 0,
+            },
+            ResolutionBudget {
+                deadline: self.deadline,
+                work: 0,
+            },
+        ];
         let parsed_files = std::mem::take(&mut self.parsed);
+        let mut first = Vec::new();
+        let mut second = Vec::new();
         for (source, p) in &parsed_files {
             if !source.ends_with(b".py") {
                 continue;
@@ -810,47 +863,95 @@ impl Analyzer {
             if configuration.is_none() {
                 self.diagnostic_at(source, "python_configuration_unavailable");
                 // LM3b: the code graph keeps each of the file's imports, unresolved
-                // (MS3: unless one is found beside the file).
-                if !self.permissive {
-                    for import in &p.imports {
-                        unresolved.push(crate::js_index::Unresolved {
-                            source: source.clone(),
-                            line: import.location.line,
-                            specifier: import.module.clone(),
-                            kind: "import".into(),
-                            code: "python_configuration_unavailable",
+                // (MS3: unless a script's neighbour has it).
+                for import in &p.imports {
+                    if self.permissive && script(source) && !import.module.starts_with('.') {
+                        second.push(Item {
+                            source,
+                            import,
+                            configuration,
+                            scope: scope.clone(),
+                            beside: Some("python_configuration_unavailable"),
                         });
+                        continue;
                     }
-                    continue;
+                    unresolved.push(crate::js_index::Unresolved {
+                        source: source.clone(),
+                        line: import.location.line,
+                        specifier: import.module.clone(),
+                        kind: "import".into(),
+                        code: "python_configuration_unavailable",
+                    });
                 }
+                continue;
             }
             for import in &p.imports {
-                attempts += 1;
-                if attempts > RECORDS {
-                    self.diagnostic_at(source, "python_record_budget");
+                let item = Item {
+                    source,
+                    import,
+                    configuration,
+                    scope: scope.clone(),
+                    beside: None,
+                };
+                if import.likely {
+                    second.push(item)
+                } else {
+                    first.push(item)
+                }
+            }
+        }
+        for pass in 0..2 {
+            let items = if pass == 0 {
+                std::mem::take(&mut first)
+            } else {
+                std::mem::take(&mut second)
+            };
+            for item in items {
+                attempts[pass] += 1;
+                if attempts[pass] > RECORDS {
+                    self.diagnostic_at(item.source, "python_record_budget");
                     continue;
                 }
                 if Instant::now() >= self.deadline {
-                    self.diagnostic_at(source, "python_time_budget");
+                    self.diagnostic_at(item.source, "python_time_budget");
                     continue;
                 }
-                let resolved = match configuration {
-                    Some(configuration) => resolve(
-                        source,
-                        import,
+                let resolved = match (item.beside, item.configuration) {
+                    (Some(code), _) => Err(code),
+                    (None, Some(configuration)) => resolve(
+                        item.source,
+                        item.import,
                         configuration,
                         files,
                         &scope_for,
-                        &scope,
-                        &mut budget,
+                        &item.scope,
+                        &mut budgets[pass],
                     ),
-                    None => Err("python_configuration_unavailable"),
+                    (None, None) => Err("python_configuration_unavailable"),
                 };
-                let mut likely = import.likely;
+                let mut likely = pass == 1;
                 let mut resolver = "python_static_import";
+                let first_segment = item.import.module.split('.').next().unwrap_or("");
+                // Only "not found" in a script's folder looks beside it; built-in
+                // modules never do.
+                let looks_beside = self.permissive
+                    && matches!(
+                        resolved,
+                        Err("python_unresolved_imports" | "python_configuration_unavailable")
+                    )
+                    && script(item.source)
+                    && !interpreter_module(first_segment);
                 let resolved = match resolved {
-                    Err(code) if self.permissive && code != "python_builtin_imports" => {
-                        match sibling(source, &import.module, files) {
+                    Err(code) if looks_beside && pass == 0 => {
+                        // Tried in the second pass, under its own budgets.
+                        second.push(Item {
+                            beside: Some(code),
+                            ..item
+                        });
+                        continue;
+                    }
+                    Err(code) if looks_beside => {
+                        match sibling(item.source, &item.import.module, files) {
                             Some(target) => {
                                 likely = true;
                                 resolver = "python_sibling_module";
@@ -864,11 +965,11 @@ impl Analyzer {
                 let (target, mut proof) = match resolved {
                     Ok(r) => r,
                     Err(code) => {
-                        self.diagnostic_at(source, code);
+                        self.diagnostic_at(item.source, code);
                         unresolved.push(crate::js_index::Unresolved {
-                            source: source.clone(),
-                            line: import.location.line,
-                            specifier: import.module.clone(),
+                            source: item.source.clone(),
+                            line: item.import.location.line,
+                            specifier: item.import.module.clone(),
                             kind: "import".into(),
                             code,
                         });
@@ -888,25 +989,25 @@ impl Analyzer {
                         .get(raw)
                         .is_none_or(|p| p.unsafe_scope || !p.diagnostics.is_empty())
                 }) {
-                    self.diagnostic_at(source, "python_package_scope_unavailable");
+                    self.diagnostic_at(item.source, "python_package_scope_unavailable");
                     unresolved.push(crate::js_index::Unresolved {
-                        source: source.clone(),
-                        line: import.location.line,
-                        specifier: import.module.clone(),
+                        source: item.source.clone(),
+                        line: item.import.location.line,
+                        specifier: item.import.module.clone(),
                         kind: "import".into(),
                         code: "python_package_scope_unavailable",
                     });
                     continue;
                 }
-                if let Some(configuration) = configuration.filter(|c| !c.manifest.is_empty()) {
+                if let Some(configuration) = item.configuration.filter(|c| !c.manifest.is_empty()) {
                     proof.push(configuration.manifest.clone());
                 }
                 proof.sort();
                 proof.dedup();
-                if import.from && target.ends_with(b"/__init__.py") {
-                    self.diagnostic_at(source, "python_from_bindings_unresolved");
+                if item.import.from && target.ends_with(b"/__init__.py") {
+                    self.diagnostic_at(item.source, "python_from_bindings_unresolved");
                 }
-                let source_area = membership[source].clone();
+                let source_area = membership[item.source].clone();
                 let target_area = membership[&target].clone();
                 let mut hash = Sha256::new();
                 for field in [
@@ -921,18 +1022,18 @@ impl Analyzer {
                 for field in [
                     b"python-evidence-v1".as_slice(),
                     project.as_bytes(),
-                    source,
+                    item.source,
                     &target,
-                    import.module.as_bytes(),
-                    &(import.offset as u64).to_be_bytes(),
+                    item.import.module.as_bytes(),
+                    &(item.import.offset as u64).to_be_bytes(),
                 ] {
                     hash_field(&mut hash, field);
                 }
-                let item = Evidence {
+                let found = Evidence {
                     id: format!("evidence:{project}:{:x}", hash.finalize()),
-                    source_file_id: identity("file", project, source),
-                    source_location: import.location.clone(),
-                    import_specifier: import.module.clone(),
+                    source_file_id: identity("file", project, item.source),
+                    source_location: item.import.location.clone(),
+                    import_specifier: item.import.module.clone(),
                     target_file_id: identity("file", project, &target),
                     resolver_kind: resolver.into(),
                     target_location: None,
@@ -948,15 +1049,15 @@ impl Analyzer {
                     specifier_suffix: None,
                     confidence: likely.then(|| "likely".to_owned()),
                 };
-                let size = serde_json::to_vec(&item)
+                let size = serde_json::to_vec(&found)
                     .expect("serializable evidence")
                     .len();
-                if bytes + size > EVIDENCE_BYTES {
-                    self.diagnostic_at(source, "python_evidence_budget");
+                if bytes[pass] + size > EVIDENCE_BYTES {
+                    self.diagnostic_at(item.source, "python_evidence_budget");
                     continue;
                 }
-                bytes += size;
-                evidence.entry(edge_id.clone()).or_default().push(item);
+                bytes[pass] += size;
+                evidence.entry(edge_id.clone()).or_default().push(found);
                 endpoints.insert(edge_id, (source_area, target_area));
             }
         }
@@ -1358,6 +1459,89 @@ mod tests {
             found.contains(&edge("pkg/mod.py", "pkg/other.py", "exact")),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn inside_a_package_a_neighbour_never_shadows_the_standard_library() {
+        // MS3 review: in a package, `import logging` is the stdlib's (Python
+        // 3 has no implicit relative imports), and `import helper` resolves
+        // through the package or not at all.
+        let sources = [
+            ("mypkg/__init__.py", ""),
+            ("mypkg/logging.py", "x = 1\n"),
+            ("mypkg/helper.py", "x = 1\n"),
+            ("mypkg/core.py", "import logging\nimport helper\n"),
+        ];
+        let found = resolved(true, &sources);
+        assert!(
+            !found.iter().any(|(s, _, _)| s == "mypkg/core.py"),
+            "{found:?}"
+        );
+        // Built-in names are never looked for beside a script either.
+        let found = resolved(
+            true,
+            &[
+                ("tools/run.py", "import sys\nimport time\n"),
+                ("tools/time.py", "x = 1\n"),
+                ("tools/sys.py", ""),
+            ],
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn likely_imports_never_use_the_strict_budget() {
+        // MS3 review: nested imports (likely) ahead of a top-level one must
+        // not push it out of the records budget.
+        let sources: [(&str, &str); 3] = [
+            ("pkg/__init__.py", ""),
+            (
+                "pkg/a.py",
+                "def f():\n    import os\n    import json\n    import re\nfrom . import b\n",
+            ),
+            ("pkg/b.py", "x = 1\n"),
+        ];
+        let run = |permissive: bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut analyzer = if permissive {
+                Analyzer::for_codegraph(deadline, Duration::from_secs(2))
+            } else {
+                Analyzer::for_architecture(deadline, Duration::from_secs(2))
+            };
+            analyzer.records_remaining = 1;
+            let mut files = BTreeMap::new();
+            for (path, text) in sources {
+                analyzer
+                    .observe(
+                        path.as_bytes(),
+                        "regular",
+                        Some(text.as_bytes()),
+                        None,
+                        Some(text.len()),
+                    )
+                    .unwrap();
+                files.insert(path.as_bytes().to_vec(), "regular");
+            }
+            let membership = files
+                .keys()
+                .map(|raw| (raw.clone(), "area".into()))
+                .collect();
+            let (analysis, _) = analyzer.finish_collecting("p", &files, &membership);
+            analysis
+                .evidence
+                .values()
+                .flatten()
+                .filter(|e| e.confidence.is_none())
+                .map(|e| e.target_file_id.clone())
+                .collect::<BTreeSet<_>>()
+        };
+        let strict = run(false);
+        assert_eq!(
+            strict.len(),
+            1,
+            "the strict rules resolve `from . import b`"
+        );
+        assert_eq!(run(true), strict);
     }
 
     #[test]
