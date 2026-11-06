@@ -45,6 +45,8 @@ enum Message {
     /// The workspace creator holds the project's operation lock: its checkout
     /// starts now, and the preparation deadline counts from here (PF1).
     WorkspaceLocked(String),
+    /// SK2b: the creator waits its turn for the lock (other work holds it).
+    WorkspaceWaiting(String),
     /// From the supervisor of this generation.
     Session(String, u64, Event),
     Lost(String, u64),
@@ -122,6 +124,8 @@ struct Runner {
     /// SK2b: the workspace creator holds the project's lock (its checkout
     /// runs); until then it waits its turn, under the queue's limit.
     locked: bool,
+    /// SK2b: the creator found the lock held by other work and waits for it.
+    waiting: bool,
     /// The supervisor's generation; 0 while the workspace is being created.
     generation: u64,
     since: Instant,
@@ -160,6 +164,9 @@ impl Drop for Runner {
 const MAX_RUNNING: usize = 20;
 /// The workspace creator's first line once it holds the operation lock.
 pub const WORKSPACE_LOCKED: &str = "{\"locked\":true}\n";
+/// SK2b: the creator's line when the lock is held by other work (another
+/// task's checkout, a merge, a cleanup), before it waits its turn.
+pub const WORKSPACE_WAITING: &str = "{\"waiting\":true}\n";
 const RUNNING_LIMIT: &str =
     "Noon runs at most 20 tasks at once. Stop or finish a task, then start this one.";
 
@@ -257,7 +264,7 @@ impl Server {
                 let queued: Vec<&String> = self
                     .runners
                     .iter()
-                    .filter(|(_, r)| r.preparing && !r.locked)
+                    .filter(|(_, r)| r.preparing && r.waiting && !r.locked)
                     .map(|(id, _)| id)
                     .collect();
                 snapshot["queued"] = json!(queued);
@@ -1792,6 +1799,12 @@ impl Server {
             let mut stdout = BufReader::new(stdout.take(16384 + 64));
             let mut first = Vec::new();
             std::io::BufRead::read_until(&mut stdout, b'\n', &mut first)?;
+            // SK2b: it waits its turn first when other work holds the lock.
+            if first == WORKSPACE_WAITING.as_bytes() {
+                let _ = locked_tx.send(Message::WorkspaceWaiting(locked_id.clone()));
+                first.clear();
+                std::io::BufRead::read_until(&mut stdout, b'\n', &mut first)?;
+            }
             if first == WORKSPACE_LOCKED.as_bytes() {
                 let _ = locked_tx.send(Message::WorkspaceLocked(locked_id));
                 first.clear();
@@ -1838,6 +1851,7 @@ impl Server {
             input: None,
             preparing: true,
             locked: false,
+            waiting: false,
             generation: 0,
             since: Instant::now(),
             repository_identity: identity.clone(),
@@ -1899,6 +1913,7 @@ impl Server {
             input: None,
             preparing: false,
             locked: true,
+            waiting: false,
             generation,
             since: Instant::now(),
             repository_identity: identity.clone(),
@@ -3642,10 +3657,20 @@ pub fn run() -> Result<()> {
                     .try_send(response)
                     .context("client is not consuming review responses")?;
             }
+            Ok(Message::WorkspaceWaiting(id)) => {
+                if let Some(runner) = server
+                    .runners
+                    .get_mut(&id)
+                    .filter(|r| r.preparing && !r.locked)
+                {
+                    runner.waiting = true;
+                }
+            }
             Ok(Message::WorkspaceLocked(id)) => {
                 if let Some(runner) = server.runners.get_mut(&id).filter(|r| r.preparing) {
                     runner.since = Instant::now();
                     runner.locked = true;
+                    runner.waiting = false;
                 }
             }
             Ok(Message::Workspace(id, diagnostic)) => {

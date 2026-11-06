@@ -111,19 +111,34 @@ pub fn create() -> Result<()> {
     if Path::new(repo) != identity.root() {
         bail!("Workspace request contradicts repository identity");
     }
-    let _lock = identity
-        .locked_within(crate::repository_identity::PREPARATION_LOCK_WAIT)
-        .map_err(
-            |error| match error.downcast_ref::<iso_code::WorktreeError>() {
-                Some(iso_code::WorktreeError::StateLockContention { .. }) => anyhow::anyhow!(
-                    "{}. Nothing was checked out.",
-                    crate::repository_identity::WAITED_TOO_LONG
-                ),
-                _ => error,
-            },
-        )?;
-    // The runtime's 45 s preparation deadline restarts here, for the checkout.
+    // SK2b: at once if it is free; otherwise the runtime is told this task
+    // waits its turn (other work holds it), then waits.
     let mut out = std::io::stdout();
+    let immediate = identity.locked_within(Duration::from_millis(1));
+    let lock = match immediate {
+        Ok(lock) => Ok(lock),
+        Err(error)
+            if matches!(
+                error.downcast_ref::<iso_code::WorktreeError>(),
+                Some(iso_code::WorktreeError::StateLockContention { .. })
+            ) =>
+        {
+            out.write_all(crate::server::WORKSPACE_WAITING.as_bytes())?;
+            out.flush()?;
+            identity.locked_within(crate::repository_identity::PREPARATION_LOCK_WAIT)
+        }
+        Err(error) => Err(error),
+    };
+    let _lock = lock.map_err(
+        |error| match error.downcast_ref::<iso_code::WorktreeError>() {
+            Some(iso_code::WorktreeError::StateLockContention { .. }) => anyhow::anyhow!(
+                "{}. Nothing was checked out.",
+                crate::repository_identity::WAITED_TOO_LONG
+            ),
+            _ => error,
+        },
+    )?;
+    // The runtime's 45 s preparation deadline restarts here, for the checkout.
     out.write_all(crate::server::WORKSPACE_LOCKED.as_bytes())?;
     out.flush()?;
     let root = identity.root();

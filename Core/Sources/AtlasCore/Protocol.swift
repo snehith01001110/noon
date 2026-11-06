@@ -168,8 +168,8 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
 }
 extension SessionRecord {
     /// SK2b: what a task whose workspace waits its turn for the project's lock
-    /// says (behind other tasks' checkouts, a merge or a cleanup).
-    public static let waitingForWorkspaceTurn = "Waiting for another task's workspace to be set up…"
+    /// says; the lock may be another task's checkout, a merge or a cleanup.
+    public static let waitingForWorkspaceTurn = "Waiting its turn: another workspace, a merge or a cleanup is using the repository…"
     /// The same record with its attention cleared, so an acknowledgement shows at once,
     /// before the runtime's next snapshot confirms it.
     public func acknowledged() -> SessionRecord {

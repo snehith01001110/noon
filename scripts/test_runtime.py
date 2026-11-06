@@ -562,18 +562,26 @@ class RuntimeTests(unittest.TestCase):
         self.git('add', '.gitattributes', 'slow.txt')
         self.git('commit', '-qm', 'slow checkout')
         started = [self.launch('sleep 120')[0] for _ in range(4)]
-        # The ones waiting their turn say so (the snapshot's `queued`).
-        ids, seen, deadline = {x['id'] for x in started}, set(), time.monotonic() + 30
-        while not seen and time.monotonic() < deadline:
-            seen = ids & set(self.client.call('snapshot').get('queued', []))
-            time.sleep(.2)
-        self.assertTrue(seen, 'a task waiting its turn is queued')
+        # The three behind the first checkout say they wait their turn (the
+        # snapshot's `queued`), the one checking out doesn't.
+        time.sleep(2)
+        queued = {x['id'] for x in started} & set(self.client.call('snapshot')['queued'])
+        self.assertEqual(len(queued), 3, queued)
         self.wait_all_started(started, 110)
         self.assertEqual(self.client.call('snapshot')['queued'], [])
         for session in started:
             self.client.call('session.stop', {'id':session['id']})
         for session in started:
             self.wait_state(session['id'], {'exited', 'stopped'})
+    def test_a_task_started_alone_is_never_said_to_wait_its_turn(self):
+        # SK2b review: only a creator that found the lock held is `queued`.
+        session, _ = self.launch('sleep 30')
+        deadline = time.monotonic() + 10
+        while self.state(session['id'])['state'] == 'preparing' and time.monotonic() < deadline:
+            self.assertNotIn(session['id'], self.client.call('snapshot')['queued'])
+            time.sleep(.002)
+        self.client.call('session.stop', {'id': session['id']})
+        self.wait_state(session['id'], {'stopped', 'exited'})
     def test_a_task_stopped_while_its_launch_waits_its_turn_never_starts(self):
         # SK2b review: the supervisor waits for the project's lock before it
         # launches the agent; Stop then must end the task at once, with no

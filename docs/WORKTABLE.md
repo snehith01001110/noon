@@ -956,7 +956,8 @@ without that evidence.
   Resizing the canvas continuously during a zoom (dragging a divider)
   restarts it from rest, and a Back fit that pans far can start its pan fast.
 - **Tasks started together (SK2b):** a task waiting its turn for the
-  project's lock says so where its terminal will be, but its row still reads
+  project's lock says so where its terminal will be ("another workspace, a
+  merge or a cleanup is using the repository"), but its row still reads
   "Preparing workspace", and a launch waiting after its checkout reads as
   starting. A merge or cleanup, whose own lock waits are seconds, can be
   refused while a burst of starts polls for the lock.
