@@ -1,0 +1,13 @@
+//! The agents' coordination sprint (AC_SPRINT.md): what Noon tells an agent
+//! about the other tasks of its project.
+//!
+//! `facts` answers the questions (who else is here, what is known about a
+//! file, what this task shares, where a name is, what changed since the agent
+//! was last told) from the runtime's stores, read-only, bounded, each answer
+//! saying how fresh it is. The hook adapter (AC2) and the MCP server (AC3)
+//! render its answers; neither writes to a store.
+
+pub mod facts;
+
+#[cfg(test)]
+mod tests;

@@ -312,6 +312,47 @@ fn has_retained_sidecars(path: &Path) -> Result<bool> {
     Ok(false)
 }
 impl Database {
+    /// AC1: a read-only connection for the agents' facts (hooks, the MCP
+    /// server), which run beside the runtime and must never write: no WAL,
+    /// pragma or migration, no recovery of interrupted sessions, no
+    /// `quick_check`. The header is checked as `open` checks it; a missing or
+    /// empty database is an error (nothing to read). Waits 1 s for a writer.
+    pub fn open_read_only(path: &Path) -> Result<Self> {
+        // SQLite's no-follow flag refuses a link anywhere in the path (macOS's
+        // /var, /tmp): the folder is resolved, the file itself never followed.
+        let folder = path.parent().context("a database path has a folder")?;
+        let name = path
+            .file_name()
+            .context("a database path has a file name")?;
+        let path = &std::fs::canonicalize(folder)
+            .context("open Noon database read-only")?
+            .join(name);
+        let mut file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+            .open(path)
+            .context("open Noon database read-only")?;
+        let metadata = file.metadata()?;
+        let mut header = [0; 100];
+        if !metadata.is_file()
+            || file.read_exact(&mut header).is_err()
+            || &header[..16] != b"SQLite format 3\0"
+        {
+            bail!("Noon database header is invalid or missing");
+        }
+        drop(file);
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+            | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW
+            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn =
+            Connection::open_with_flags(path, flags).context("open Noon database read-only")?;
+        conn.busy_timeout(std::time::Duration::from_secs(1))?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if !(1..=5).contains(&version) {
+            bail!("database schema {version} isn't one this runtime reads");
+        }
+        Ok(Self(conn, Default::default()))
+    }
     pub fn open(path: &Path) -> Result<Self> {
         // A retained WAL can make a corrupt named main logically readable.
         // Refuse an invalid/truncated header before SQLite opens the family.

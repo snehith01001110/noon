@@ -405,6 +405,29 @@ It goes with the project folder. `atlas-runtime codegraph export --canonical
 <database>` prints a dump sorted by bytes, without times or revisions, so the
 same content dumps the same whatever the order of writes.
 
+**The agents' facts (AC1, the agents' coordination sprint).**
+`Runtime/src/agents/facts.rs` answers, for one task of one project, what
+Noon will tell its agent about the others: who else is here (`others`),
+what is known about a file (`file`: other live tasks that changed or last
+touched it, files one import away that they changed, predicted conflicts in
+it), what the task shares (`shared`: CO1's pairs from its side, each pair's
+forecast, its own forecast and place in the merge order), where a name is
+(`find`) and what changed since the agent was last told (`since`). It runs
+apart from the runtime (in hook commands and the MCP server, AC2–AC3), so it
+only reads: the database through `Database::open_read_only` (no WAL, pragma,
+migration or recovery; a 1 s busy timeout), the code graph through
+`codegraph::facts` (read-only, 1 s), and two files the runtime keeps beside
+the code graph for it: `forecast.json` (the forecast thread's copy of a
+project's forecasts, rewritten when what a reader sees changes, at most
+64 KiB) and `owners.json` (each map entity's name, written when the current
+map changes, at most 1 MiB). Other projects' tasks are never named. Every
+answer carries `as_of` and `behind` ("Noon hasn't indexed this project yet",
+"Noon's index is being rebuilt", "some changes aren't indexed yet"). On ten
+tasks of 5,000 changed files each over a 20,000-file base, a call's p95
+(the database and code graph opened each time) is 16 ms for `others`, 6 ms
+for `shared`, 3 ms for `find` and under 1 ms for `file`
+(`agents::tests::bench_facts_on_ten_tasks_of_five_thousand_files`).
+
 **The whole map (LM7).** A scene request's `level` can be `whole`:
 - Every overview card (system, loose folder, the repository) is a group, and
   its frames are its children that hold files, plus its own files. They

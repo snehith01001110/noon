@@ -310,6 +310,32 @@ mod tests {
     }
 
     #[test]
+    fn owner_names_name_each_entity_and_are_cut_under_their_bound() {
+        // AC1: `owners.json`, for the agents' facts.
+        use crate::architecture::jobs::{owner_names, OWNERS_BYTES};
+        let few = (0..3)
+            .map(|n| entity(&format!("e{n}"), EntityKind::SourceGroup, "structure", &[]))
+            .collect();
+        let names = owner_names(&publication(few, Vec::new()));
+        assert_eq!(names["publication_id"], "sha256:1");
+        assert_eq!(names["names"]["e1"], "e1");
+        assert_eq!(names["truncated"], false);
+        let many = (0..40_000)
+            .map(|n| {
+                entity(
+                    &format!("structure:a-rather-long-entity-identity-{n:06}"),
+                    EntityKind::SourceGroup,
+                    "structure",
+                    &[],
+                )
+            })
+            .collect();
+        let names = owner_names(&publication(many, Vec::new()));
+        assert_eq!(names["truncated"], true);
+        assert!(serde_json::to_vec(&names).unwrap().len() <= OWNERS_BYTES);
+    }
+
+    #[test]
     fn full_tier_records_do_not_change_a_groups_files() {
         let mut entities = vec![
             entity("structure:repo", EntityKind::Repository, "structure", &[""]),

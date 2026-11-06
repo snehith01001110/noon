@@ -13,6 +13,7 @@ pub mod communities;
 pub mod coordination;
 pub mod export;
 pub mod extract;
+pub mod facts;
 pub mod ids;
 pub mod index_main;
 pub mod indexer;

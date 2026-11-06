@@ -102,6 +102,152 @@ impl Outcome {
     }
 }
 
+/// AC1: the project's forecasts as a file beside its code graph, for the
+/// agents' facts (hook commands and the MCP server run apart from the
+/// runtime and can't ask it).
+pub const FILE: &str = "forecast.json";
+/// The file stays under this: conflict paths go first, then pairs.
+pub const FILE_BYTES: usize = 64 * 1024;
+
+/// `forecast.json`: `{serial, revision, computed_at, target: {ref, commit} |
+/// null, pairs: [{a, b, result, count?, paths?: [{path, kinds}], reason?}],
+/// targets: [{session, result, count?, reason?}], truncated}`.
+pub fn file_json(forecast: &ProjectForecast) -> Value {
+    fn outcome(outcome: &Outcome, paths: bool) -> Value {
+        match outcome {
+            Outcome::Clean => json!({"result": "clean"}),
+            Outcome::Conflicts {
+                count,
+                paths: found,
+                ..
+            } => {
+                let mut value = json!({"result": "conflicts", "count": count});
+                if paths {
+                    value["paths"] = found
+                        .iter()
+                        .take(TOP)
+                        .map(|(path, kinds)| {
+                            json!({"path": String::from_utf8_lossy(path), "kinds": kinds})
+                        })
+                        .collect();
+                }
+                value
+            }
+            Outcome::Unavailable(reason) => json!({"result": "unavailable", "reason": reason}),
+        }
+    }
+    let build = |paths: bool, pairs: usize, truncated: bool| {
+        json!({
+            "serial": forecast.serial,
+            "revision": forecast.revision,
+            "computed_at": forecast.computed_at,
+            "target": forecast.target.as_ref().map(|(r, c)| json!({"ref": r, "commit": c})),
+            "pairs": forecast.pairs.iter().take(pairs).map(|((a, b), o)| {
+                let mut value = outcome(o, paths);
+                value["a"] = json!(a);
+                value["b"] = json!(b);
+                value
+            }).collect::<Vec<_>>(),
+            "targets": forecast.targets.iter().map(|(session, o)| {
+                let mut value = outcome(o, false);
+                value["session"] = json!(session);
+                value
+            }).collect::<Vec<_>>(),
+            "truncated": truncated,
+        })
+    };
+    let size = |value: &Value| serde_json::to_vec(value).map_or(usize::MAX, |b| b.len());
+    let mut value = build(true, usize::MAX, false);
+    if size(&value) <= FILE_BYTES {
+        return value;
+    }
+    let mut pairs = forecast.pairs.len();
+    value = build(false, pairs, true);
+    while size(&value) > FILE_BYTES && pairs > 0 {
+        pairs /= 2;
+        value = build(false, pairs, true);
+    }
+    value
+}
+
+/// AC1: a `forecast.json` read back (by the agents' facts): its outcomes, with
+/// the conflict paths it kept. `None` for anything that isn't one.
+pub fn from_file_json(value: &Value) -> Option<ProjectForecast> {
+    fn outcome(value: &Value) -> Option<Outcome> {
+        Some(match value["result"].as_str()? {
+            "clean" => Outcome::Clean,
+            "conflicts" => Outcome::Conflicts {
+                count: value["count"].as_u64().unwrap_or(1) as usize,
+                paths: value["paths"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| {
+                        let kinds = p["kinds"]
+                            .as_array()?
+                            .iter()
+                            .filter_map(|k| k.as_str().map(str::to_owned))
+                            .collect();
+                        Some((p["path"].as_str()?.as_bytes().to_vec(), kinds))
+                    })
+                    .collect(),
+                truncated: value.get("paths").is_none(),
+            },
+            "unavailable" => {
+                Outcome::Unavailable(value["reason"].as_str().unwrap_or("").to_owned())
+            }
+            _ => return None,
+        })
+    }
+    let mut forecast = ProjectForecast {
+        revision: value["revision"].as_u64()?,
+        serial: value["serial"].as_u64()?,
+        computed_at: value["computed_at"].as_i64()?,
+        target: value["target"]["ref"]
+            .as_str()
+            .zip(value["target"]["commit"].as_str())
+            .map(|(r, c)| (r.to_owned(), c.to_owned())),
+        ..Default::default()
+    };
+    for pair in value["pairs"].as_array()? {
+        let key = (
+            pair["a"].as_str()?.to_owned(),
+            pair["b"].as_str()?.to_owned(),
+        );
+        forecast.pairs.insert(key, outcome(pair)?);
+    }
+    for target in value["targets"].as_array()? {
+        forecast
+            .targets
+            .insert(target["session"].as_str()?.to_owned(), outcome(target)?);
+    }
+    Some(forecast)
+}
+
+/// Writes `forecast.json` in the project's folder (a temporary file renamed
+/// over it); a project without a folder has nothing to write to.
+fn write_file(project_dir: &Path, value: &Value) -> Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    if !project_dir.is_dir() {
+        return Ok(());
+    }
+    let temporary = project_dir.join(format!("{FILE}.tmp"));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&temporary)
+        .with_context(|| format!("write {}", temporary.display()))?;
+    file.write_all(&serde_json::to_vec(value)?)?;
+    drop(file);
+    std::fs::rename(&temporary, project_dir.join(FILE))
+        .with_context(|| format!("publish {FILE}"))?;
+    Ok(())
+}
+
 /// A project's newest forecasts.
 #[derive(Clone, Debug, Default)]
 pub struct ProjectForecast {
@@ -483,7 +629,15 @@ fn run(
                 // Keep when it was first made.
                 forecast.computed_at = previous.map_or(forecast.computed_at, |p| p.computed_at);
             }
-            published.insert(project, forecast);
+            // AC1: the agents' copy, written outside the lock when it moved.
+            let file = (!same).then(|| file_json(&forecast));
+            published.insert(project.clone(), forecast);
+            drop(published);
+            if let Some(file) = file {
+                if let Err(error) = write_file(&order.project_dir, &file) {
+                    diag!("forecast: {project}: {error:#}");
+                }
+            }
         }
     }
 }

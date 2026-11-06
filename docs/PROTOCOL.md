@@ -434,6 +434,34 @@ temp files. Unknown fields survive supported read-modify-write; future versions
 remain unchanged and unavailable. Common operation lock precedes the state lock.
 Explicit reconciliation/adoption and cleanup remain separate gated work.
 
+## The agents' facts (internal, AC1)
+
+Not protocol methods: files and a subcommand for the agents' facts
+(ARCHITECTURE, "The agents' facts"), which hook commands and the MCP server
+read beside the runtime. Their shapes may change with the runtime.
+
+- `architecture-v1/<project>/forecast.json`: the project's forecasts, written
+  by the forecast thread (a temporary file renamed over it) each time what
+  `project.coordination.read` would show of them changes: `{serial, revision,
+  computed_at, target: {ref, commit} | null, pairs: [{a, b, result, count?,
+  paths?: [{path, kinds}] (16 at most), reason?}], targets: [{session,
+  result, count?, reason?}], truncated}`, at most 64 KiB (conflict paths go
+  first, then pairs: `truncated`). It goes with the project folder; after a
+  restart it holds the previous runtime's until the first new forecast
+  (`computed_at` says when).
+- `architecture-v1/<project>/owners.json`: `{publication_id, names: {<entity
+  id>: <name>}, truncated}` for the project's current map (the default
+  tier's publication), written when it changes (a restore at startup, a new
+  map), at most 1 MiB (names past it are left out: `truncated`).
+- `atlas-runtime facts --data-dir D --project P --session S <others | file
+  PATH | shared | find QUERY [LIMIT] | since>` prints one answer's JSON
+  (`since` reads what the agent was told, `{tasks: {session: state},
+  shared: [paths], forecast: {session: result}}`, on standard input). A task
+  of another project is an error. States are `working`, `waiting for input`,
+  `in review` and `ended`; names are the app's (`agent-identities-v1.json`:
+  the user's name or "Agent <slot>"), else "the <provider> task started at
+  HH:MM"; titles are the task's first line, 60 characters at most.
+
 ## Activity schema v1
 
 Transport stays at version 1. Additive SQLite schema 4 introduces a separate journal; it does not backfill provider activity from old session history. Each event has `seq`, `session_id`, `project_id`, `at` (Unix milliseconds at runtime receipt), `source`, `kind`, `value`, and optional `file_id`. G11-B adds optional `actor_id` (child actor; absent for root) and `call_id` (provider tool call), limited to 256/512 ASCII identifier bytes for `claude_hooks` and `codex_hooks` records. These are correlation metadata, not additional session owners. Older records decode with both absent. Session/project ownership and provider source/integration are checked in the append transaction, and stored payload ownership is checked again on read. Native attribution also requires the matching provider integration. File identity is canonical standard base64 of relative path bytes (up to 2,048 bytes; no absolute, empty, NUL, dot or parent components). Display paths never establish identity; the journal never reads file contents.

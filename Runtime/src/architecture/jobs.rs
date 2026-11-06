@@ -177,6 +177,8 @@ struct Project {
     /// P0.13: what the newest full map was made from (persisted beside it in
     /// `verified.json`); a run the runtime starts on its own checks it first.
     verified: Option<worker::Expected>,
+    /// AC1: the publication whose names `owners.json` holds.
+    owners_written: Option<String>,
     /// The next run was asked for by the user, who always gets a full analysis.
     explicit_run: bool,
     /// The running run was the user's (its `repository_changing` retries are too).
@@ -265,6 +267,29 @@ pub fn sweep(data: &Path, visible: &std::collections::BTreeSet<String>) {
             }
         }
     }
+}
+
+/// AC1: each entity's name by id for the current map, for the agents' facts
+/// (the code graph names a file's owner by id; the facts run apart from the
+/// runtime and can't load a publication in their time).
+pub const OWNERS: &str = "owners.json";
+/// The names file stays under this; past it the names are cut (`truncated`).
+pub const OWNERS_BYTES: usize = 1024 * 1024;
+
+/// `owners.json`: `{publication_id, names: {id: name}, truncated}`.
+pub fn owner_names(publication: &Publication) -> Value {
+    let mut names = serde_json::Map::new();
+    let (mut bytes, mut truncated) = (64 + publication.publication_id.len(), false);
+    for entity in &publication.entities {
+        // Each entry's JSON: its quoted id and name, a colon and a comma.
+        bytes += entity.id.len() + entity.name.len() + 6;
+        if bytes > OWNERS_BYTES {
+            truncated = true;
+            break;
+        }
+        names.insert(entity.id.clone(), json!(entity.name));
+    }
+    json!({"publication_id": publication.publication_id, "names": names, "truncated": truncated})
 }
 
 /// The last full map's run cost and profile (SM27).
@@ -903,6 +928,32 @@ impl Jobs {
     /// Applies a reader thread's report. A report for a generation that is no
     /// longer running is stale: its files are removed and nothing else changes.
     pub fn complete(&mut self, completion: Completion) {
+        let project_id = completion.project_id.clone();
+        self.complete_report(completion);
+        self.record_owner_names(&project_id);
+    }
+
+    /// AC1: writes `owners.json` when the project's current map changed (a
+    /// restore, a publication); a failed write is tried again next time.
+    fn record_owner_names(&mut self, project_id: &str) {
+        let Ok(publication) = self.current(project_id) else {
+            return;
+        };
+        let Some(project) = self.projects.get_mut(project_id) else {
+            return;
+        };
+        if project.forgotten
+            || project.owners_written.as_deref() == Some(publication.publication_id.as_str())
+        {
+            return;
+        }
+        match write_project_file(&self.data, project_id, OWNERS, &owner_names(&publication)) {
+            Ok(()) => project.owners_written = Some(publication.publication_id.clone()),
+            Err(error) => diag!("architecture: {project_id}: {OWNERS}: {error:#}"),
+        }
+    }
+
+    fn complete_report(&mut self, completion: Completion) {
         if let Outcome::RestoreFinished = completion.outcome {
             self.restored = true;
             self.start_next();

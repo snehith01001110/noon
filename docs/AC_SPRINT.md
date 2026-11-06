@@ -485,6 +485,31 @@ subcommand, both internal). **Probe:** can any path open a store writable;
 is a session of another project ever named; does `behind` cover a base
 that never built; are timings measured on the large store.
 
+**As built (AC1, November 6),** where it differs from the steps above:
+- **Names of systems:** the code graph names a file's owner by entity id, and
+  loading a publication takes too long for a hook, so the runtime writes
+  `owners.json` (each entity's name) beside the code graph when the current
+  map changes (`architecture::jobs::owner_names`).
+- **`shared`** reads CO1's pairs from this task's side with one indexed
+  query (`codegraph::facts::shared_with`: the same count, first 16 paths in
+  path order and delete/modify count), not through `coordination::read`,
+  whose dependency walks over every pair took 116 ms on the large store.
+  Dependencies are `file`'s `near`.
+- **`others`' systems:** ND4's grouping by one query for a task that only
+  changed base files, the footprint for one that added files (whose owner
+  is its folder's).
+- **`near`** is CO2's dependencies one import deep around the asked file,
+  read directly (`codegraph::facts::near`): its imports in this task's view
+  that another live task changed, and other tasks' changed files whose own
+  edges import it.
+- **`file`** names only other live tasks; `touched_by` is filled from the
+  database even without an index.
+- **Timings** are a Rust benchmark on a synthetic store
+  (`agents::tests::bench_facts_on_ten_tasks_of_five_thousand_files`,
+  `cargo test --release -- --ignored`): p95 with the stores opened each call,
+  `others` 15.8 ms, `shared` 6.1 ms, `find` 2.8 ms, `file` 0.5 ms, `near`
+  0.5 ms. `scripts/test_agent_facts.py` checks the equalities on a real runtime.
+
 ## AC2: told when it matters
 
 **Goal.** The hook commands print one short, model-visible text at four

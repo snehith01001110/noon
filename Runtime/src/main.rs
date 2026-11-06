@@ -9,6 +9,8 @@ macro_rules! diag {
 }
 
 mod activity;
+// AC1: what Noon tells an agent about the other tasks.
+mod agents;
 // EN1: the parsers, in their own crate.
 use atlas_syntax::{
     go_index, js_index, python_index, rust_index, rust_loose, swift_index, swift_modules,
@@ -75,6 +77,7 @@ fn main() {
         Some("merge-output") => merge::collect_output(),
         Some("codegraph") => codegraph::cli(),
         Some("index") => codegraph::index_main::run(),
+        Some("facts") => agents::facts::cli(),
         Some("claude-event") => {
             let _ = provider::forward_hook();
             Ok(())
