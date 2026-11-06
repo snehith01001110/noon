@@ -9,6 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
+- From MS9's review: a child folded into a "+N more" frame, selected from
+  the outline, gets the whole frame's owners in its connection counts; a
+  frame's imports of a sibling in its own group count that group as "1
+  system". The hubs query counts a self-import; `file_edges` doesn't.
+  Non-UTF-8 paths miss both ways (lossy decoding).
 - From MS10's review: `wantCommunities` doesn't wait while a retry is
   pending (a layout or a toggle during the backoff asks at once), and a reply
   doesn't cancel the pending retry (it then does nothing). The legend names
