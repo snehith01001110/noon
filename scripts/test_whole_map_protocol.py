@@ -108,6 +108,37 @@ class WholeMapProtocolTests(unittest.TestCase):
             refused = self.client.call('project.map.files', {'id': self.project, 'cursor': cursor}, error='full')
             self.assertEqual(refused['code'], 'invalid_cursor', (cursor, refused))
 
+    def test_edge_summary_counts_owner_pairs_by_confidence(self):
+        # MS6: the whole map's bundles. Two systems joined by two file edges
+        # (one exact, one likely: a Python script importing its neighbour) and
+        # one within a system, which a pair never counts.
+        self.assertIn('whole_map_edge_summary_v1', self.client.call('hello')['capabilities'])
+        web = self.repo / 'web' / 'src'
+        web.mkdir(parents=True)
+        (self.repo / 'web' / 'package.json').write_text(json.dumps({'name': 'web'}) + '\n')
+        (self.repo / 'web' / 'tsconfig.json').write_text(json.dumps({'compilerOptions': {'moduleResolution': 'bundler'}}) + '\n')
+        (web / 'a.ts').write_text("import { b } from './b';\nimport { c } from '../../api/c';\nimport x from 'missing-package';\n")
+        (web / 'b.ts').write_text("import { c } from '../../api/c';\nexport const b = 1;\n")
+        api = self.repo / 'api'
+        api.mkdir()
+        (api / 'package.json').write_text(json.dumps({'name': 'api'}) + '\n')
+        (api / 'c.ts').write_text('export const c = 1;\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'fixture')
+        self.mapped()
+        [page] = self.pages()
+        summary = self.client.call('project.map.edge_summary', {'id': self.project, 'revision': page['revision']})
+        self.assertEqual(summary['revision'], page['revision'])
+        self.assertFalse(summary['truncated'])
+        pairs = {(summary['owners'][a], summary['owners'][b]): (exact, likely) for a, b, exact, likely in summary['pairs']}
+        self.assertEqual(len(pairs), 1, summary)
+        (source, target), counts = next(iter(pairs.items()))
+        self.assertEqual(counts, (2, 0), 'two file edges from web to api, both exact')
+        self.assertEqual(summary['totals'], {'exact': 3, 'likely': 0}, 'within web counts in the totals only')
+        self.assertGreaterEqual(summary['unresolved'].get('TypeScript', 0), 1, summary)
+        refused = self.client.call('project.map.edge_summary', {'id': self.project, 'revision': page['revision'] - 1}, error='full')
+        self.assertEqual(refused['code'], 'invalid_cursor', refused)
+
     def test_edges_of_a_large_dense_owner_come_quickly(self):
         """LM6 re-review: one owner of thousands of files, each importing three."""
         web = self.repo / 'web' / 'src'

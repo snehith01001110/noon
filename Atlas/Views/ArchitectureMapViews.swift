@@ -375,6 +375,13 @@ struct ArchitectureMapHeader: View {
                 .onHover { hovering = $0 }
                 // Zoomed out, the title sits in the gap between projects: one row, status beside it.
                 if compact { statusLine.lineLimit(1) }
+                // MS6: the whole map's connections, as its bundles show them.
+                if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
+                    Text(set.legend).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
+                        .help(set.legend + ". Lines join systems whose files import each other; dashed ones are mostly likely: "
+                              + "Noon matched a name to the one place it is declared, without a compiler’s proof.")
+                        .accessibilityLabel("Connections: \(set.legend)")
+                }
                 Spacer(minLength: 4)
                 if map.laidOut[projectID]?.fallback == true {
                     Text("Basic layout").font(.caption2).foregroundStyle(AtlasTheme.muted)

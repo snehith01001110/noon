@@ -10,6 +10,31 @@ import SwiftUI
 /// boundaries, alternate folders a shade apart (a folder band), clipped to
 /// the visible tile columns, so gaps show the frame.
 enum WholeMapTileDrawing {
+    /// MS6: a whole map's bundles between frames' centres (view points): a
+    /// straight line each, its width by its connections (log scale, 0.75–3 pt),
+    /// lighter when mostly likely, bright when it touches a selected frame.
+    /// Shared with the render probe, which holds it to the 8 ms budget at fit
+    /// (dashes, curves and one merged path each cost several times more).
+    static func drawBundles(_ set: WholeMapBundleSet, centers: [String: CGPoint], selected: Set<String>, color: Color,
+                            context: inout GraphicsContext) {
+        // A few strokes, one a (width step, likely, lit) bucket: straight lines
+        // merge cheaply (MS6's probe).
+        struct Bucket: Hashable { let step: Int; let likely: Bool; let lit: Bool }
+        var paths: [Bucket: Path] = [:]
+        for bundle in set.bundles {
+            guard let a = centers[bundle.a], let b = centers[bundle.b] else { continue }
+            let step = min(3, Int(log2(Double(max(bundle.total, 1))) / 3))
+            let key = Bucket(step: step, likely: bundle.dashed, lit: selected.contains(bundle.a) || selected.contains(bundle.b))
+            paths[key, default: Path()].move(to: a)
+            paths[key, default: Path()].addLine(to: b)
+        }
+        for (key, path) in paths.sorted(by: { ($0.key.lit ? 1 : 0, $0.key.step) < ($1.key.lit ? 1 : 0, $1.key.step) }) {
+            let width = 0.75 + 0.75 * Double(key.step) + (key.lit ? 0.5 : 0)
+            let opacity = key.lit ? 0.9 : (key.likely ? 0.18 : 0.32) + 0.06 * Double(key.step)
+            context.stroke(path, with: .color(color.opacity(opacity)), lineWidth: width)
+        }
+    }
+
     enum Drawn: Equatable {
         /// Nothing of the frame is on screen: the caller draws nothing over it.
         case offscreen

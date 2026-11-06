@@ -105,7 +105,23 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
 
 /// Each run renders a new canvas (an `ImageRenderer` replays a canvas it drew
 /// before), so a run's time includes the renderer's setup: it errs high.
-@MainActor private func measure(_ tiles: WholeMapTiles, _ zoom: Zoom) -> Measured {
+/// MS6: the canvas's most bundles among the frames (`WholeMapBundleSet.limit`), heaviest
+/// between frames far apart, for the fit case.
+private func bundles(_ tiles: WholeMapTiles) throws -> WholeMapBundleSet {
+    let ids = tiles.frames.keys.sorted()
+    var pairs: [JSONValue] = []
+    for k in 0..<min(4 * WholeMapBundleSet.limit, ids.count * (ids.count - 1) / 2) {
+        let a = k % ids.count, b = (k * 7 + 1 + k / ids.count) % ids.count
+        guard a != b else { continue }
+        pairs.append(.array([.number(Double(a)), .number(Double(b)), .number(Double(4 * WholeMapBundleSet.limit - k)), .number(Double(k % 3))]))
+    }
+    let summary = try WholeMapEdgeSummary(.object(["revision": .number(1), "owners": .array(ids.map(JSONValue.string)),
+        "pairs": .array(pairs), "totals": .object(["exact": .number(1), "likely": .number(1)]),
+        "unresolved": .object([:]), "truncated": .bool(false)]))
+    return WholeMapBundleSet(summary, frameByOwner: Dictionary(uniqueKeysWithValues: ids.map { ($0, $0) }))
+}
+
+@MainActor private func measure(_ tiles: WholeMapTiles, _ zoom: Zoom, bundles: WholeMapBundleSet? = nil) -> Measured {
     let frames = tiles.frames.values.sorted { $0.nodeID < $1.nodeID }
     let v = zoom.viewport
     let width = Int(view.width * displayScale), height = Int(view.height * displayScale)
@@ -133,6 +149,14 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
                 case .filled: counts.drawn += 1; counts.tiles += grid.count
                 case .tiles(let rows, let columns): counts.drawn += 1; counts.tiles += rows.count * columns.count
                 }
+            }
+            if let bundles {
+                var centers: [String: CGPoint] = [:]
+                for frame in frames {
+                    let c = frame.grid.content
+                    centers[frame.nodeID] = CGPoint(x: (c.x + c.width / 2 - v.x) * v.scale, y: (c.y + c.height / 2 - v.y) * v.scale)
+                }
+                WholeMapTileDrawing.drawBundles(bundles, centers: centers, selected: [], color: muted, context: &context)
             }
             counts.closure = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
         }.frame(width: view.width, height: view.height)
@@ -177,9 +201,11 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
             let placed = tiles.frames.values.reduce(0) { $0 + $1.grid.count }
             for zoom in zooms(tiles) {
                 // Over budget: measured again, up to three times, the best kept.
-                var result = measure(tiles, zoom), attempts = 1
+                // MS6: fit with the canvas's 400 bundles over the tiles.
+                let lines = zoom.name == "fit" ? try bundles(tiles) : nil
+                var result = measure(tiles, zoom, bundles: lines), attempts = 1
                 while result.p95 > budget, attempts < 3 {
-                    let again = measure(tiles, zoom)
+                    let again = measure(tiles, zoom, bundles: lines)
                     if again.p95 < result.p95 { result = again }
                     attempts += 1
                 }
@@ -189,6 +215,7 @@ private func percentile(_ values: [Double], _ p: Double) -> Double {
                 if empty { named.append("\(total) files at \(zoom.name): drew nothing") }
                 else if result.p95 > budget { named.append("\(total) files at \(zoom.name): p95 \((result.p95 * 100).rounded() / 100) ms") }
                 rows.append(["files": total, "placed": placed, "frames": tiles.frames.count, "zoom": zoom.name,
+                             "bundles": lines?.bundles.count ?? 0,
                              "frames_drawn": result.drawn, "tile_cells_in_view": result.tiles, "lit_pixels": result.litPixels,
                              "drew_once_a_run": result.oncePerRun, "attempts": attempts,
                              "p50_ms": (result.p50 * 100).rounded() / 100, "p95_ms": (result.p95 * 100).rounded() / 100,

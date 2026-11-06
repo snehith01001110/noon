@@ -304,6 +304,15 @@ final class AtlasStore: ObservableObject {
             }
         }
         architectureMap.onWholeEdgesWant = { [weak self] in self?.inspections.scheduleLookups() }
+        // The whole map's bundles (MS6), the same way.
+        inspections.wholeMapEdgeSummaryRequests = { [weak self] in self?.architectureMap.wholeEdgeSummaryRequests ?? [] }
+        inspections.onWholeMapEdgeSummary = { [weak self] request, result in
+            switch result {
+            case .success(let summary): self?.architectureMap.applyEdgeSummary(summary, for: request)
+            case .failure(let error): self?.architectureMap.failEdgeSummary(code: (error as? RuntimeFailure)?.code, for: request)
+            }
+        }
+        architectureMap.onEdgeSummaryWant = { [weak self] in self?.inspections.scheduleLookups() }
         // The tasks' overlays (LM9a), the same way.
         inspections.wholeMapLiveRequests = { [weak self] in self?.architectureMap.wholeLiveRequests ?? [] }
         inspections.onWholeMapLive = { [weak self] request, result in

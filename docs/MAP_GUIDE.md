@@ -26,6 +26,11 @@ values (for `.env` files it reads the names only).
     for another, or a proxy route;
   - lighter, thinner arrows are dependencies: which code imports or
     references which.
+- **Connections on the whole map:** lines join the systems whose files import
+  each other, thicker for more imports; the heaviest 100 are drawn, and the
+  line beside the Whole map button counts them all, how many are likely, and
+  the imports Noon couldn't resolve, by language. Select a system to brighten
+  its lines; zoom in and the lines between its files take over.
 - **Likely connections (whole map):** a dashed line between files means Noon
   matched a name to the one place it is declared (a Swift type called or
   used inside an extension, a file behind conditional compilation) without

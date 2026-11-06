@@ -870,6 +870,13 @@ struct WorkspaceCanvasView: View {
                           shared: sharedTiles, live: glowing[frame.nodeID], labels: &labels, context: &context)
             }
         }
+        // MS6: the bundles between frames, while file-to-file lines aren't shown.
+        if map.wholeEdges[block.projectID]?.edges == nil, let set = map.bundles[block.projectID] {
+            let selectedFrames = Set(laidOut.scene.frames.filter { frame in
+                frame.role != .group && (selectedEntity.map { $0.project == block.projectID && $0.entity == frame.entityID } ?? false)
+            }.map(\.nodeID))
+            drawFrameBundles(set, laidOut: laidOut, block: block, viewport: viewport, selected: selectedFrames, context: &context)
+        }
         // LM8d: file-to-file edges among the frames in view, over the tiles.
         if let tiles = map.tiles[block.projectID], let found = map.wholeEdges[block.projectID]?.edges {
             drawFileEdges(found, tiles: tiles, block: block, viewport: viewport,
@@ -1061,6 +1068,22 @@ struct WorkspaceCanvasView: View {
     /// LM8d: each edge a line between its files' tiles while both are big enough on
     /// screen; likely ones dashed; those of the highlighted tile brighter. At most
     /// 2,000 (the request's limit), so one path of each kind.
+    /// MS6: the bundles between the laid-out frames' centres (`WholeMapTileDrawing`).
+    private func drawFrameBundles(_ set: WholeMapBundleSet, laidOut: ArchitectureLaidOutScene, block: ArchitectureMapBlock,
+                                  viewport: WorkspaceViewport, selected: Set<String>, context: inout GraphicsContext) {
+        var centers: [String: CGPoint] = [:]
+        for bundle in set.bundles {
+            for node in [bundle.a, bundle.b] where centers[node] == nil {
+                guard let rect = laidOut.frames[node] else { continue }
+                let world = block.world(rect)
+                let point = viewport.viewPoint(from: GraphPoint(x: world.origin.x + world.size.width / 2,
+                                                                y: world.origin.y + world.size.height / 2))
+                centers[node] = CGPoint(x: point.x, y: point.y)
+            }
+        }
+        WholeMapTileDrawing.drawBundles(set, centers: centers, selected: selected, color: AtlasTheme.accent, context: &context)
+    }
+
     private func drawFileEdges(_ found: WholeMapEdges, tiles: WholeMapTiles, block: ArchitectureMapBlock, viewport: WorkspaceViewport,
                                highlighted: (frame: String, tile: Int)?, context: inout GraphicsContext) {
         var exact = Path(), likely = Path(), bright = Path()

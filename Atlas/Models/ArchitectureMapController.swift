@@ -37,6 +37,16 @@ struct WholeMapFilesListing: Equatable {
     var failures = 0
 }
 
+/// MS6: a project's whole-map bundles: what was asked, and the summary of the
+/// file set's revision.
+struct WholeMapSummaryListing: Equatable {
+    var requested: WholeMapEdgeSummaryRequest?
+    var summary: WholeMapEdgeSummary?
+    var attempt = 0
+    /// Failed reads in a row (the retry's backoff).
+    var failures = 0
+}
+
 /// LM8d: a project's file-to-file edges among its whole map's frames in view:
 /// what was asked, and the edges answering the last request.
 struct WholeMapEdgeListing: Equatable {
@@ -157,6 +167,12 @@ final class ArchitectureMapController: ObservableObject {
     /// LM8d: each whole map's edges among the frames in view, and the hook that sends a request.
     @Published private(set) var wholeEdges: [String: WholeMapEdgeListing] = [:]
     var onWholeEdgesWant: (() -> Void)?
+    /// MS6: each whole map's bundles (the summary, and its frame pairs for the
+    /// laid-out scene), and the hook that sends a request.
+    private(set) var edgeSummaries: [String: WholeMapSummaryListing] = [:]
+    @Published private(set) var bundles: [String: WholeMapBundleSet] = [:]
+    var onEdgeSummaryWant: (() -> Void)?
+    private var summaryRetries: [String: Task<Void, Never>] = [:]
     var onWholeFilesWant: (() -> Void)?
     /// LM8a review: how long after the n-th failed read in a row it is made again
     /// (2, 6, 18, 54 s, then each minute); the tests shorten it.
@@ -241,6 +257,7 @@ final class ArchitectureMapController: ObservableObject {
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
+            summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
@@ -396,6 +413,9 @@ final class ArchitectureMapController: ObservableObject {
                 if let listing = self.wholeEdges[projectID], tiles == nil || listing.shownFor.map({ $0.revision != fileSet?.revision }) == true {
                     self.wholeEdges[projectID] = nil
                 }
+                // MS6: the bundles follow the layout and the file set.
+                self.rebuildBundles(projectID)
+                self.wantEdgeSummary(projectID)
                 self.updateFolderFiles(projectID)
             case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
             }
@@ -888,6 +908,64 @@ final class ArchitectureMapController: ObservableObject {
         listing.requested = nil
         listing.failed = code != "invalid_cursor"
         wholeEdges[request.projectID] = listing
+    }
+
+    // MARK: The whole map's bundles (MS6)
+
+    var wholeEdgeSummaryRequests: [WholeMapEdgeSummaryRequest] {
+        edgeSummaries.keys.sorted().compactMap { edgeSummaries[$0]?.requested }
+    }
+
+    /// Asks for the bundles of the shown file set's revision, once (a failure
+    /// asks again after the backoff).
+    func wantEdgeSummary(_ projectID: String) {
+        guard let revision = tileFiles[projectID]?.revision else { return }
+        var listing = edgeSummaries[projectID] ?? WholeMapSummaryListing()
+        if listing.summary?.revision == revision || listing.requested?.revision == revision || summaryRetries[projectID] != nil { return }
+        listing.attempt += 1
+        listing.requested = WholeMapEdgeSummaryRequest(projectID: projectID, revision: revision, attempt: listing.attempt)
+        edgeSummaries[projectID] = listing
+        onEdgeSummaryWant?()
+    }
+
+    func applyEdgeSummary(_ summary: WholeMapEdgeSummary, for request: WholeMapEdgeSummaryRequest) {
+        guard var listing = edgeSummaries[request.projectID], listing.requested == request else { return }
+        listing.requested = nil
+        listing.failures = 0
+        if summary.revision == tileFiles[request.projectID]?.revision { listing.summary = summary }
+        edgeSummaries[request.projectID] = listing
+        rebuildBundles(request.projectID)
+        wantEdgeSummary(request.projectID)
+    }
+
+    /// A failure: asked again after the backoff; a moved base (`invalid_cursor`)
+    /// waits for its files to be read again.
+    func failEdgeSummary(code: String?, for request: WholeMapEdgeSummaryRequest) {
+        guard var listing = edgeSummaries[request.projectID], listing.requested == request else { return }
+        listing.requested = nil
+        edgeSummaries[request.projectID] = listing
+        guard code != "invalid_cursor" else { return }
+        listing.failures += 1
+        edgeSummaries[request.projectID] = listing
+        let delay = wholeRetryDelay(listing.failures)
+        let projectID = request.projectID
+        summaryRetries[projectID] = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.summaryRetries[projectID] = nil
+            self?.wantEdgeSummary(projectID)
+        }
+    }
+
+    /// The summary folded into the laid-out scene's frame pairs (only when either changes).
+    private func rebuildBundles(_ projectID: String) {
+        guard let summary = edgeSummaries[projectID]?.summary, summary.revision == tileFiles[projectID]?.revision,
+              let scene = laidOut[projectID]?.scene, !scene.frames.isEmpty else {
+            if bundles[projectID] != nil { bundles[projectID] = nil }
+            return
+        }
+        let next = WholeMapBundleSet(summary, frameByOwner: scene.frameByOwner)
+        if bundles[projectID] != next { bundles[projectID] = next }
     }
 
     /// LM8c: what a tile's hover label says: its name, its folder, and its

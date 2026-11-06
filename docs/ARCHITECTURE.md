@@ -499,6 +499,17 @@ same content dumps the same whatever the order of writes.
       (`WholeMapTiles.tile(ofFile:)`).
     - Edges are context, not clickable. A new file set drops them, and no
       frames in view drops them.
+  - MS6, bundles: once a whole map's files are read, the app asks for
+    `project.map.edge_summary` at that revision (a failure retries with the
+    files' backoff; a moved base waits for the files). Its owner pairs fold
+    into frame pairs (`WholeMapBundleSet`: both directions together, pairs
+    within one frame left out), the 100 heaviest drawn as straight lines
+    between frame centres while file-to-file lines aren't shown: width by
+    connections (log scale, 0.75–3 pt), lighter when mostly likely, bright
+    when touching the selected frame, a few strokes in all
+    (`WholeMapTileDrawing.drawBundles`, also in the render probe's fit
+    cases). The header's legend says the totals, the likely ones, the
+    unresolved imports by language and the bundles not drawn.
   - LM9a:
     - While a whole map is shown, the app reads `project.map.live` (LM5a)
       once, then again each time the code graph's `overlays` count moves.

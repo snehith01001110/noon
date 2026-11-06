@@ -225,6 +225,103 @@ pub fn edges(
     )
 }
 
+/// MS6: pairs of owners (systems) the base's resolved file edges connect,
+/// most connected first, with their file edges by confidence; the totals; the
+/// unresolved imports by language. The whole map's bundles and legend. Base
+/// only (a task's overlay doesn't change it).
+pub const MAX_SUMMARY_PAIRS: usize = 50_000;
+pub fn edge_summary(project_dir: &Path, revision: i64) -> Result<Value> {
+    let Some(store) = open(project_dir)? else {
+        bail!("this project has no code graph");
+    };
+    let snapshot = store.conn.unchecked_transaction()?;
+    let now = store.revision()?;
+    if now != revision {
+        return Err(
+            anyhow::Error::new(MethodError::InvalidCursor).context(format!(
+                "the code graph changed (revision {revision}, now {now}); read its files again"
+            )),
+        );
+    }
+    let mut owners: Vec<String> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut pairs: BTreeMap<(usize, usize), (i64, i64)> = BTreeMap::new();
+    {
+        let mut statement = snapshot.prepare(
+            "SELECT a.owner, b.owner, e.confidence, count(*)
+             FROM file_edges e JOIN files a ON a.id = e.source JOIN files b ON b.path = e.target
+             WHERE e.target IS NOT NULL AND a.owner IS NOT NULL AND b.owner IS NOT NULL
+               AND a.owner != b.owner
+             GROUP BY 1, 2, 3",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (a, b, confidence, n): (String, String, String, i64) =
+                (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+            let (a, b) = (
+                intern(&mut owners, &mut index, a),
+                intern(&mut owners, &mut index, b),
+            );
+            let entry = pairs.entry((a, b)).or_default();
+            if confidence == "likely" {
+                entry.1 += n;
+            } else {
+                entry.0 += n;
+            }
+        }
+    }
+    let mut totals = (0i64, 0i64);
+    {
+        let mut statement = snapshot.prepare(
+            "SELECT confidence, count(*) FROM file_edges WHERE target IS NOT NULL GROUP BY 1",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (confidence, n): (String, i64) = (row.get(0)?, row.get(1)?);
+            if confidence == "likely" {
+                totals.1 += n;
+            } else {
+                totals.0 += n;
+            }
+        }
+    }
+    let mut unresolved = serde_json::Map::new();
+    {
+        let mut statement = snapshot.prepare(
+            "SELECT coalesce(f.language, ''), count(*)
+             FROM file_edges e JOIN files f ON f.id = e.source
+             WHERE e.target IS NULL GROUP BY 1",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (language, n): (String, i64) = (row.get(0)?, row.get(1)?);
+            if !language.is_empty() {
+                unresolved.insert(language, json!(n));
+            }
+        }
+    }
+    let mut list: Vec<((usize, usize), (i64, i64))> = pairs.into_iter().collect();
+    list.sort_by(|x, y| {
+        (y.1 .0 + y.1 .1)
+            .cmp(&(x.1 .0 + x.1 .1))
+            .then(x.0.cmp(&y.0))
+    });
+    let truncated = list.len() > MAX_SUMMARY_PAIRS;
+    list.truncate(MAX_SUMMARY_PAIRS);
+    let pairs: Vec<Value> = list
+        .into_iter()
+        .map(|((a, b), (exact, likely))| json!([a, b, exact, likely]))
+        .collect();
+    Ok(json!({
+        "revision": revision,
+        "owners": owners,
+        "pairs": pairs,
+        "totals": {"exact": totals.0, "likely": totals.1},
+        "unresolved": unresolved,
+        "truncated": truncated,
+    }))
+}
+
 /// LM8d: the edges from any of `from`'s files to any of `to`'s, as `edges`;
 /// each side at most `MAX_EDGE_OWNERS` owners (repeats count once).
 pub fn edges_among(

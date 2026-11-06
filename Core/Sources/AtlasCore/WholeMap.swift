@@ -117,6 +117,122 @@ public struct WholeMapEdgesRequest: Hashable, Sendable {
     }
 }
 
+/// MS6: the whole map's bundles for one revision of the files the tiles index.
+public struct WholeMapEdgeSummaryRequest: Hashable, Sendable {
+    public let projectID: String
+    public let revision: Int
+    public let attempt: Int
+    public init(projectID: String, revision: Int, attempt: Int) {
+        self.projectID = projectID; self.revision = revision; self.attempt = attempt
+    }
+}
+
+/// MS6: owner (system) pairs the base's resolved file edges connect, most
+/// connected first, their file edges by confidence; the totals; the
+/// unresolved imports by language (`project.map.edge_summary`).
+public struct WholeMapEdgeSummary: Sendable, Equatable {
+    public struct Pair: Sendable, Equatable {
+        public let source: String
+        public let target: String
+        public let exact: Int
+        public let likely: Int
+        public var total: Int { exact + likely }
+    }
+    public let revision: Int
+    public let pairs: [Pair]
+    public let exact: Int
+    public let likely: Int
+    /// Language name to unresolved imports.
+    public let unresolved: [String: Int]
+    public let truncated: Bool
+
+    public init(_ value: JSONValue) throws {
+        let invalid = ArchitectureError(.invalidValue, "invalid code graph edge summary")
+        guard case .number(let r) = value["revision"], let revision = Int(exactly: r),
+              case .array(let ownerValues) = value["owners"], case .array(let pairValues) = value["pairs"],
+              case .object(let totals) = value["totals"], case .number(let e) = totals["exact"], let exact = Int(exactly: e),
+              case .number(let l) = totals["likely"], let likely = Int(exactly: l),
+              case .object(let unresolvedValues) = value["unresolved"], case .bool(let truncated) = value["truncated"] else { throw invalid }
+        let owners: [String] = try ownerValues.map { guard case .string(let s) = $0 else { throw invalid }; return s }
+        self.revision = revision
+        self.exact = exact
+        self.likely = likely
+        self.truncated = truncated
+        self.pairs = try pairValues.map { pair in
+            guard case .array(let p) = pair, p.count == 4,
+                  case .number(let a) = p[0], let ai = Int(exactly: a), ai >= 0, ai < owners.count,
+                  case .number(let b) = p[1], let bi = Int(exactly: b), bi >= 0, bi < owners.count,
+                  case .number(let x) = p[2], let ex = Int(exactly: x), ex >= 0,
+                  case .number(let y) = p[3], let li = Int(exactly: y), li >= 0 else { throw invalid }
+            return Pair(source: owners[ai], target: owners[bi], exact: ex, likely: li)
+        }
+        var unresolved: [String: Int] = [:]
+        for (language, count) in unresolvedValues {
+            guard case .number(let n) = count, let value = Int(exactly: n), value >= 0 else { throw invalid }
+            unresolved[language] = value
+        }
+        self.unresolved = unresolved
+    }
+}
+
+/// MS6: one bundle of the whole map: the connections between two frames, both
+/// directions together.
+public struct WholeMapBundle: Equatable, Sendable {
+    public let a: String
+    public let b: String
+    public let exact: Int
+    public let likely: Int
+    public var total: Int { exact + likely }
+    /// Drawn dashed: mostly likely connections.
+    public var dashed: Bool { likely > exact }
+}
+
+/// MS6: a whole map's bundles: the heaviest frame pairs, and how many lighter
+/// ones aren't drawn.
+public struct WholeMapBundleSet: Equatable, Sendable {
+    public let bundles: [WholeMapBundle]
+    public let hidden: Int
+    public let summary: WholeMapEdgeSummary
+
+    /// The heaviest drawn at most: the render probe's 8 ms at fit (100,000
+    /// files: 150 lines took 15 ms), and more is a tangle; the legend counts the rest.
+    public static let limit = 100
+
+    /// Folds the summary's owner pairs into frame pairs (an owner's frame from
+    /// `frameByOwner`; owners without one, and pairs within one frame, are left
+    /// out), heaviest first (ties by frame ids), at most `limit`.
+    public init(_ summary: WholeMapEdgeSummary, frameByOwner: [String: String], limit: Int = WholeMapBundleSet.limit) {
+        struct Key: Hashable { let a: String; let b: String }
+        var folded: [Key: (exact: Int, likely: Int)] = [:]
+        for pair in summary.pairs {
+            guard let x = frameByOwner[pair.source], let y = frameByOwner[pair.target], x != y else { continue }
+            let key = x < y ? Key(a: x, b: y) : Key(a: y, b: x)
+            let old = folded[key] ?? (0, 0)
+            folded[key] = (old.exact + pair.exact, old.likely + pair.likely)
+        }
+        let sorted = folded
+            .map { WholeMapBundle(a: $0.key.a, b: $0.key.b, exact: $0.value.exact, likely: $0.value.likely) }
+            .sorted { $0.total != $1.total ? $0.total > $1.total : ($0.a, $0.b) < ($1.a, $1.b) }
+        self.bundles = Array(sorted.prefix(limit))
+        self.hidden = max(0, sorted.count - limit)
+        self.summary = summary
+    }
+
+    /// The legend's line: "3,414 connections · 294 likely · 1,075 imports unresolved (TypeScript 1,040, …)".
+    public var legend: String {
+        let total = summary.exact + summary.likely
+        var parts = ["\(total.formatted()) connection\(total == 1 ? "" : "s")"]
+        if summary.likely > 0 { parts.append("\(summary.likely.formatted()) likely") }
+        let unresolved = summary.unresolved.values.reduce(0, +)
+        if unresolved > 0 {
+            let top = summary.unresolved.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(3)
+            parts.append("\(unresolved.formatted()) imports unresolved (" + top.map { "\($0.key) \($0.value.formatted())" }.joined(separator: ", ") + ")")
+        }
+        if hidden > 0 { parts.append("+\(hidden.formatted()) weaker connections not drawn") }
+        return parts.joined(separator: " · ")
+    }
+}
+
 /// LM8a: a project's code graph files read page by page into one set, in the
 /// pages' order (owner, folder, name): a file's position is its index. Each
 /// page's tables are merged into one, and a run split across pages is one run.

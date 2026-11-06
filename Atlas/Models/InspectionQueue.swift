@@ -50,6 +50,9 @@ enum InspectionKey: Hashable, Sendable {
     /// The file-to-file edges among the owners of the whole map's frames in view
     /// (`project.map.edges`, LM8d). On demand only, one per project at a time.
     case wholeMapEdges(WholeMapEdgesRequest)
+    /// The whole map's bundles (`project.map.edge_summary`, MS6): once per file
+    /// set revision, one per project at a time.
+    case wholeMapEdgeSummary(WholeMapEdgeSummaryRequest)
     /// Each task's overlay for the whole map (`project.map.live`, LM9a). On demand
     /// only, one per project at a time.
     case wholeMapLive(WholeMapLiveRequest)
@@ -141,6 +144,10 @@ struct RuntimeInspectionLoader: InspectionLoading {
             guard await client.supportsCoordination() else { throw RuntimeFailure("This copy of Noon can’t compare the tasks’ changes.") }
             method = "project.coordination.read"
             params = .object(["id": .string(request.projectID)])
+        case .wholeMapEdgeSummary(let request):
+            guard await client.supportsWholeMapEdgeSummary() else { throw RuntimeFailure("This copy of Noon can’t summarize the whole map’s connections.") }
+            method = "project.map.edge_summary"
+            params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision))])
         case .wholeMapEdges(let request):
             guard await client.supportsWholeMap() else { throw RuntimeFailure("This copy of Noon can’t show the whole map.") }
             method = "project.map.edges"
@@ -241,7 +248,7 @@ struct InspectionReply: Sendable {
             // A whole-map page (up to 6 MiB) is charged to no cache: not encoded to size it.
             let cost: Int
             switch key {
-            case .wholeMapFiles, .wholeMapEdges, .wholeMapLive, .coordination, .footprint: cost = 0
+            case .wholeMapFiles, .wholeMapEdges, .wholeMapEdgeSummary, .wholeMapLive, .coordination, .footprint: cost = 0
             default: cost = try JSONEncoder().encode(json).count * 3
             }
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?

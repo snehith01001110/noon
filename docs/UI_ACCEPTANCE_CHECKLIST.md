@@ -758,6 +758,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Zoomed in on a few frames, thin lines join files that import each
     other, a moment after the camera stops (LM8d). Likely imports are
     dashed.
+  - MS6: at fit, lines join the frames whose files import each other
+    (excalidraw: dozens; this repository: Atlas, Core, the runtime), thicker
+    for more, lighter when mostly likely, brighter for a selected frame; the
+    header's line counts connections, likely ones and unresolved imports;
+    zooming in, the file lines replace them.
   - MS1: on this repository, zoomed into the `Atlas` and `Core` frames, most
     Swift files have lines (a view using a model of AtlasCore, a view
     calling another's type), nearly all dashed; Find a type's file and its
