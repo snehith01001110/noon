@@ -528,14 +528,7 @@ pairs). The whole map draws no connection at fit (LM8d: frames in view at
   (State). Left:
   1. SK2a landed (State).
   2. **Findings to ticket after it:**
-     - **SK2c [Opus 5.5 or Fable 5.1, high+]:** the workspace watcher drops
-       deletions (`workspace_watch.rs`, "never reads, metadata or
-       deletions"). So a file created and deleted between two Git status
-       samples stays "added" in its task's overlay until a relist.
-       `build/Soak/dev6/report.json` shows 2 markers left after the writers
-       stopped. Removals should reach the code graph's delta tracker
-       (`LiveSet`) without going into the activity journal (the map's
-       touches stay writes).
+     - SK2c: in review (branch `sk2c-watch-removals`).
      - **GO1, the Go analyzer on real large repositories [Opus 5.5 or
        Fable 5.1, high+].** Mapping kubernetes (31,435 files, 17,904 Go;
        `build/SM17/repos/kubernetes`) on November 5 gave 2,415 systems and
@@ -877,7 +870,8 @@ without that evidence.
   - the first big burst into an ignored folder not yet learned (`npm
     install`) overflows the pending paths: one spurious `tracking_limit` gap;
   - ignore answers go stale on `info/exclude`, index (`git add -f`), a
-    deleted `.gitignore` (a removal isn't an event the watcher reads) or a
+    deleted `.gitignore` (a removal reaches only the code graph's deltas,
+    SK2c, not the ignore rules) or a
     removed nested `.git` until the next `.gitignore` write; paths over the
     query budget or starting with `:` are dropped without a gap;
   - a Claude Write is both a hook edit and a workspace edit in the journal

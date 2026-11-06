@@ -593,13 +593,15 @@ impl Observer {
                 while !status_stop.load(Ordering::Relaxed) {
                     let began = Instant::now();
                     let sample = binding.sample(pace.deadline);
-                    let interval = pace.after(
-                        began.elapsed(),
-                        sample
-                            .as_ref()
-                            .err()
-                            .is_some_and(|e| e.to_string().contains("timed out")),
-                    );
+                    let interval = pace
+                        .after(
+                            began.elapsed(),
+                            sample
+                                .as_ref()
+                                .err()
+                                .is_some_and(|e| e.to_string().contains("timed out")),
+                        )
+                        .max(debug_status_interval());
                     let now_available = sample.is_ok();
                     let now_at_limit = sample
                         .as_ref()
@@ -712,6 +714,20 @@ impl Drop for Observer {
             let _ = worker.join();
         }
     }
+}
+
+/// SK2c: a debug build's test knob holding the Git status sampler off
+/// (`ATLAS_DEBUG_GIT_STATUS_INTERVAL_MS`), so a test sees what the workspace
+/// watcher alone reports. Zero in release builds.
+fn debug_status_interval() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("ATLAS_DEBUG_GIT_STATUS_INTERVAL_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    Duration::ZERO
 }
 
 /// SK2a: how a task's Git status sampler keeps pace with what `git status`

@@ -2839,8 +2839,12 @@ impl Server {
                 if session.state != "running" {
                     return Ok(());
                 }
+                let removal = observation.source == crate::workspace_watch::SOURCE
+                    && observation.kind == "edit"
+                    && observation.value == crate::workspace_watch::REMOVE;
                 if observation.source == crate::workspace_watch::SOURCE
                     && observation.kind == "edit"
+                    && !removal
                 {
                     self.busy.wrote(id, Instant::now());
                 }
@@ -2853,6 +2857,11 @@ impl Server {
                     Instant::now(),
                     crate::protocol::now(),
                 );
+                // SK2c: a removal is for the code graph's deltas only; the
+                // journal (the map's touches, presence) keeps writes.
+                if removal {
+                    return Ok(());
+                }
                 let tx = self.db.0.unchecked_transaction()?;
                 crate::activity::append(
                     &tx,

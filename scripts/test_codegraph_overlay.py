@@ -17,6 +17,7 @@ import test_architecture_worker as worker
 import test_runtime as runtime
 import test_git_activity as git_activity
 import test_workspace_watch as workspace_watch
+from test_architecture_worker import DEBUG, client_with
 
 
 class CodegraphOverlayTests(unittest.TestCase):
@@ -110,6 +111,25 @@ class CodegraphOverlayTests(unittest.TestCase):
         self.until(lambda: all(not s['live'] for s in self.live().values()) and len(self.live()) >= 2, 'overlays after a restart', 20)
         self.assertEqual(self.files(a), [('src/app.js', 'modified'), ('src/new.js', 'added')])
         self.assertEqual(self.files(b), [('src/b.js', 'deleted')])
+
+    @unittest.skipUnless(DEBUG, 'holding the Git status sampler off needs a debug runtime')
+    def test_a_file_created_and_deleted_between_samples_leaves_the_overlay(self):
+        # SK2c: the sampler (held off) never sees the file; the watcher's
+        # write puts it in the overlay and its removal takes it out again.
+        self.client.close()
+        self.client = client_with(self.directory, {'ATLAS_DEBUG_GIT_STATUS_INTERVAL_MS': '600000'})
+        self.client.call('hello')
+        self.mapped()
+        task = self.start_shell()
+        workspace = Path(task['workspace'])
+        time.sleep(3)  # the sampler's first sample and the task's first listing
+        (workspace/'src/ghost.js').write_text('export const g = 1;\n')
+        self.until(lambda: self.files(task) == [('src/ghost.js', 'added')], 'the ghost in the overlay', 20)
+        (workspace/'src/ghost.js').unlink()
+        self.until(lambda: self.files(task) == [], 'the ghost gone from the overlay', 15)
+        # The removal never reached the journal (the map's touches are writes).
+        records = self.client.call('activity.read', {'limit': 128}).get('records', [])
+        self.assertFalse([r for r in records if r.get('value') == 'remove'], records)
 
     def oedges(self, session):
         """A task's overlay edges in the canonical dump: (source, target)."""

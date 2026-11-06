@@ -44,10 +44,50 @@ const MAX_SPLIT: usize = 16;
 /// Saves announced at once (ED0's OwnWrite); the oldest gives way.
 const MAX_OWN_WRITES: usize = 64;
 
-/// The vocabulary: `edit` (`write`, with a file), `observer_state` and `observer_gap`.
+/// An edit's values: a file written (or created, or renamed to), and (SK2c) a
+/// path gone (deleted, or renamed away). A removal reaches the code graph's
+/// delta tracker only, never the activity journal: the map's touches and a
+/// task's Working stay writes.
+pub const WRITE: &str = "write";
+pub const REMOVE: &str = "remove";
+
+/// SK2c: the identity of a path that no longer exists under `root`: its raw
+/// relative bytes, when nothing at it (not even a link) remains, it names no
+/// `.git` part, and no folder above it that still exists is a link.
+fn removed_identity(root: &Path, raw: &[u8]) -> Option<String> {
+    if raw.is_empty()
+        || raw.len() > 2048
+        || raw
+            .split(|b| *b == b'/')
+            .any(|s| s.is_empty() || s == b"." || s == b".." || s.eq_ignore_ascii_case(b".git"))
+    {
+        return None;
+    }
+    let path = root.join(std::ffi::OsStr::from_bytes(raw));
+    match std::fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        _ => return None,
+    }
+    let mut ancestor = path.parent();
+    while let Some(folder) = ancestor.filter(|f| f.starts_with(root) && *f != root) {
+        if let Ok(metadata) = std::fs::symlink_metadata(folder) {
+            if metadata.file_type().is_symlink() {
+                return None;
+            }
+        }
+        ancestor = folder.parent();
+    }
+    Some(base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        raw,
+    ))
+}
+
+/// The vocabulary: `edit` (`write` or `remove`, with a file), `observer_state`
+/// and `observer_gap`.
 pub fn valid(kind: &str, value: &str) -> bool {
     match kind {
-        "edit" => value == "write",
+        "edit" => value == WRITE || value == REMOVE,
         "observer_state" => ["available", "unavailable"].contains(&value),
         "observer_gap" => ["tracking_limit", "queue_pressure"].contains(&value),
         _ => false,
@@ -270,10 +310,12 @@ fn observe(shared: &Shared, root: &Path, result: notify::Result<Event>) {
     if event.need_rescan() {
         state.lost = true;
     }
-    // Writes, creations and renames; never reads, metadata or deletions.
+    // Writes, creations, renames and (SK2c) deletions; never reads or
+    // metadata. A path gone when its batch is read is a removal.
     let wanted = matches!(
         event.kind,
         EventKind::Create(_)
+            | EventKind::Remove(_)
             | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Any)
             | EventKind::Any
     );
@@ -383,13 +425,14 @@ impl Worker {
     }
 
     /// The batch's files that count: not in a nested repository, not ignored by
-    /// repository-local rules, existing regular files with an identity.
+    /// repository-local rules, existing regular files with an identity
+    /// (`write`), or paths gone (`remove`, SK2c).
     fn edits(
         &mut self,
         batch: BTreeSet<Vec<u8>>,
         epoch: u64,
         nested: &mut BTreeSet<Vec<u8>>,
-    ) -> Vec<String> {
+    ) -> Vec<(String, &'static str)> {
         let mut plain = BTreeSet::new();
         let batch: BTreeSet<Vec<u8>> = batch
             .into_iter()
@@ -464,17 +507,17 @@ impl Worker {
             .iter()
             .filter(|p| !ignored.contains(*p))
             .filter_map(|p| {
-                crate::provider::file_identity(
-                    &self.root,
-                    &self.root.join(std::ffi::OsStr::from_bytes(p)),
-                )
+                let path = self.root.join(std::ffi::OsStr::from_bytes(p));
+                crate::provider::file_identity(&self.root, &path)
+                    .map(|file| (file, WRITE))
+                    .or_else(|| removed_identity(&self.root, p).map(|file| (file, REMOVE)))
             })
             .collect()
     }
 
     /// Emits edits under the rate cap, with one tracking-limit gap per episode (an
     /// episode ends after a full second under the cap).
-    fn emit(&mut self, edits: Vec<String>, overflow: bool) {
+    fn emit(&mut self, edits: Vec<(String, &'static str)>, overflow: bool) {
         // A quiet second ends the episode even without a batch under the cap, so
         // the next burst reports its own gap.
         if self
@@ -484,7 +527,7 @@ impl Worker {
             self.limited_at = None;
         }
         let mut limited = overflow;
-        for file in edits {
+        for (file, value) in edits {
             let now = Instant::now();
             while self
                 .emitted
@@ -498,7 +541,7 @@ impl Worker {
                 break;
             }
             self.emitted.push_back(now);
-            self.send(metadata("edit", "write", Some(file)));
+            self.send(metadata("edit", value, Some(file)));
         }
         if limited {
             if self.limited_at.is_none() {
@@ -615,9 +658,17 @@ mod tests {
     }
 
     fn edits(events: &[Metadata]) -> Vec<String> {
+        files(events, WRITE)
+    }
+
+    fn removals(events: &[Metadata]) -> Vec<String> {
+        files(events, REMOVE)
+    }
+
+    fn files(events: &[Metadata], value: &str) -> Vec<String> {
         events
             .iter()
-            .filter(|e| e.kind == "edit")
+            .filter(|e| e.kind == "edit" && e.value == value)
             .map(|e| {
                 let raw = base64::Engine::decode(
                     &base64::engine::general_purpose::STANDARD,
@@ -686,7 +737,10 @@ mod tests {
         let seen: Vec<Metadata> = seen.into_iter().chain(watcher.poll()).collect();
         assert_eq!(seen[0].kind, "observer_state");
         assert_eq!(seen[0].value, "available");
-        assert_eq!(edits(&seen), ["src/a.rs"], "{seen:?}");
+        // A remove event for a file still there (replaced) is a write (SK2c).
+        assert_eq!(edits(&seen), ["README.md", "src/a.rs"], "{seen:?}");
+        // A path created then gone is a removal (SK2c), ignored ones aren't.
+        assert_eq!(removals(&seen), ["gone.txt"], "{seen:?}");
         // A later write in a new window is a new edit.
         observe(
             &shared,
@@ -934,6 +988,40 @@ mod tests {
         observe(&shared, &root, event(write(), &root, &["README.md"]));
         let real = collect(&mut watcher, 5, |e| !edits(e).is_empty());
         assert_eq!(edits(&real), ["README.md"]);
+    }
+
+    #[test]
+    fn a_file_deleted_or_renamed_away_is_a_removal() {
+        // SK2c: a file created and deleted between two Git status samples
+        // must leave its task's overlay.
+        let (_dir, root) = repository();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/kept.rs"), "x").unwrap();
+        let mut watcher = Watcher::detached(&root, &root.join(".git"));
+        let shared = Arc::clone(&watcher.shared);
+        observe(
+            &shared,
+            &root,
+            event(EventKind::Remove(RemoveKind::File), &root, &["src/old.rs"]),
+        );
+        observe(
+            &shared,
+            &root,
+            event(
+                EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::From)),
+                &root,
+                &["src/moved.rs"],
+            ),
+        );
+        observe(
+            &shared,
+            &root,
+            event(EventKind::Remove(RemoveKind::File), &root, &[".git/index"]),
+        );
+        let seen = collect(&mut watcher, 5, |e| removals(e).len() >= 2);
+        assert_eq!(removals(&seen), ["src/moved.rs", "src/old.rs"], "{seen:?}");
+        assert!(edits(&seen).is_empty(), "{seen:?}");
+        assert!(valid("edit", REMOVE) && valid("edit", WRITE) && !valid("edit", "delete"));
     }
 
     #[test]
