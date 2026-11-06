@@ -388,6 +388,129 @@ before their deadlines; repair confirmed. Rust 394 + 1, runtime 64, Codex
 18 (1 skip), git activity 21, Terminal 36, Core 302, Debug build (exit 0).
 Hands-on check from the Finder with the user's own profile pending.
 
+## The map sprint (November 6–7)
+
+Maps of other people's repositories, MS0–MS11, executed and reviewed by
+Opus 5.5 at medium effort (the user's override). The user's decisions
+(November 6): both the data and the picture, data first; likely connections
+allowed, drawn dashed (later lighter) and counted apart, ambiguous names
+counted, not guessed; Swift, Rust, Python scripts, TypeScript monorepos and
+Go (Java and Kotlin after); the whole map as the default view with the cards
+as the Structure lens; CG5 out; communities required; one hands-on at the
+end, on this repository and excalidraw. The ticket file (`docs/MAP_SPRINT.md`,
+removed at the close) is in history: `git log --diff-filter=D -1 --
+docs/MAP_SPRINT.md`.
+
+The baseline (November 6, `build/Density/`, Debug runtime at `1d86f9d`):
+
+| repository | files | edges | unresolved | pairs | files with an edge, by language |
+| --- | --- | --- | --- | --- | --- |
+| atlas (this repository) | 841 | 3 | 663 | 0 | Swift 3/274 · Rust 0/114 · Python 0/78 |
+| excalidraw | 1,315 | 3,120 | 1,369 | 291 | TypeScript 460/684 |
+| calcom | 7,702 | 369 | 24,084 | 86 | TypeScript 261/5,026 |
+| full-stack-fastapi-template | 252 | 371 | 313 | 66 | TypeScript 84/109 · Python 23/43 |
+| microservices-demo | 364 | 0 | 91 | 0 | Go 0/29 · Python 0/13 · C# 0/9 |
+| ripgrep | 237 | 0 | 0 | 0 | Rust 0/110 |
+
+The result (November 7, `build/Density/MS11/`, `MS11-atlas/`): atlas 1,912
+edges (114 exact), ripgrep 266 (78), excalidraw 3,414 (3,120), cal.com
+6,789 (469), kubernetes 131,059 (0), Online Boutique 35 (0); the table is
+in the worktable's State. The tickets as the worktable recorded them:
+
+- **MS1 (the map sprint, November 6):** Swift references on the code graph,
+  exact or likely (`swift_index::Analyzer::for_codegraph`; exact edges are
+  the strict rules' by a tested invariant; publications byte-identical over
+  the 56 oracle dumps). This repository: Swift 236 of 274 files connected
+  (3 before), 1,182 edges (3 exact, as before), 27 connected system pairs
+  (0). One fresh Opus review: two majors (exactness leaks) repaired and
+  confirmed. Model: Opus 5.5 medium (the sprint's override).
+- **MS2 (the map sprint):** Rust modules and crate paths on the code graph:
+  the strict analyzer (exact) beside `rust_loose` (a crate's module tree
+  through any manifest; `mod`, `use` trees and qualified paths; a plain
+  `mod x;` exact, the rest likely). This repository: Rust 99 of 114 files
+  (0 before), 1,773 edges with MS1, 48 connected system pairs; ripgrep 76
+  of 110 (0), 23 pairs. Publications byte-identical. One fresh Opus
+  review: two majors (squared counts, a crates × files scan) repaired and
+  confirmed. Left as minors: `#[path]` inside an inline module, a file
+  reached from two roots, a deadline-cut manifest loop isn't said.
+- **SK2a (MS0):** overlays under load: small deltas ahead of relists, the
+  Git status sampler paced by its cost and cancellable on stop, commits and
+  failed listings relisted at the task's pace, the watcher's lost events
+  relisted. Stress soak (100,000 × 8, `build/Soak/sk2a-stress/`, beside the
+  map work's builds): markers seen p50 25 s, p95 55 s (33 s and 58 s on
+  `main`), 813 not seen within 60 s (1,664); still failing, not required for
+  v1. Realistic soak (`build/Soak/sk2a-realistic/`): overlay p95 4.2 s
+  (4.4–4.5 s), memory flat, no restarts; failed only on SK2c's two ghost
+  markers. One fresh review: three majors repaired and confirmed.
+- **MS3 (the map sprint):** Python scripts on the code graph: a script's
+  neighbour module (only for "not found", only in a folder without a
+  regular `__init__.py`, never a built-in name), nested imports and
+  `sys.path` files' imports, all likely, in a second pass with budgets of
+  their own; exact edges are the strict rules'. This repository: Python 66
+  of 78 files (0 before), 1,905 edges in all. One fresh Opus review: two
+  majors (shared budgets, the fallback inside packages) repaired and
+  confirmed.
+- **SK2c:** a file deleted or renamed away leaves its task's overlay: the
+  watcher reports a removal (only of a path it reported written, outside
+  the writes' rate cap) to the code graph's deltas, never to the journal.
+  **The release gate passes** (`build/Soak/sk2c-realistic-2/`: no failures
+  or errors, overlay p95 4.3 s, no timeouts). One fresh review: one major
+  (atomic saves' temporary files) repaired and confirmed.
+- **MS4 (the map sprint):** TypeScript monorepos on the code graph: the
+  map's resolver first (exact), then a permissive one with its own budget
+  for what failed (a workspace member by package name, a `tsconfig` that
+  extends a workspace package's: likely); each workspace's members found
+  once. Cal.com 369 → 6,789 edges, 2,469 of 5,026 TypeScript files, 1,685
+  connected pairs (86), its code graph faster (65 s, 72 s before);
+  excalidraw 3,120 → 3,414. Publications byte-identical. One fresh Opus
+  review: two majors (a loose configuration's exact edges; overlays missing
+  an extended configuration) repaired and confirmed.
+- **MS5 (the map sprint, GO1):** Go on real repositories: each `go.mod`/
+  `go.work` parse keeps the strict verdict and a lenient one; the code
+  graph also searches modules and workspaces only the lenient one accepts
+  and modules a local `replace` names (likely); `vendor/` never read.
+  Kubernetes 0 → 131,059 Go file edges, 10,659 connected pairs, Go 5,336
+  of 17,904 files (61 % of those not vendored, tests or build-constrained),
+  indexer peak 221 MiB; Online Boutique every local Go import. One fresh
+  Opus review: one major (a loose workspace member's exact edges) repaired
+  and confirmed.
+- **MS6 (the map sprint):** connections at every zoom of the whole map:
+  `project.map.edge_summary` (owner pairs by confidence, totals, unresolved
+  by language; on demand, cal.com 25 ms) and the app's bundles between
+  frames (the 100 heaviest, straight lines, width by connections, lighter
+  when mostly likely, bright for the selected frame) with a legend. Render
+  probe at fit with bundles: 4.5 ms (10,000 files), 8.1 ms (100,000, a
+  warning at the 8 ms budget). One fresh Opus review, confirmed with minors.
+  The look is the user's (the sprint's hands-on).
+- **MS7 (the map sprint):** connected systems sit together on the whole
+  map and stay put: the layout packs groups and frames in a connected order
+  (weights from the edge summary), keeps the last order while it is at
+  least 90 % as good, and keeps it too while a new file set waits for its
+  summary; 1,990 nodes in about 30 ms. No layout-input schema change (the
+  ticket's `SceneEdge.weight`): weights go beside the input; the order lives
+  in memory, so a relaunch starts from the fresh, deterministic order. One
+  fresh Opus review: one major (a double jump after each re-map) repaired
+  and confirmed.
+- **MS8 (the map sprint):** the whole map is the map: a project opens on it
+  (at fit: the first default drops the card overview's saved camera and
+  re-arms the canvas's fit, and the all-projects camera too), unless the
+  user chose the structure for it; the grid button's choice is remembered
+  per project (`atlas.mapLevel.v1`). Whole-map reads run only for projects
+  on the canvas. One fresh Opus review: two majors (no fit; every project
+  reading at launch), the fit repaired twice, all confirmed.
+- **MS10 (the map sprint):** communities on the whole map: a palette
+  button (whole map only, remembered per project) tints each system by its
+  community (Louvain over the code graph's owner pairs,
+  `project.map.communities`, capability `map_communities_v1`; cal.com
+  29 ms, 23 communities; kubernetes 442 ms, 9), and the header names the
+  largest with their most imported files. One fresh Opus review: one major
+  (a failed read ended the lens) repaired and confirmed.
+- **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
+  much of a repository the code graph connects, through a private runtime
+  (`build/Density/`: this repository 3 resolved file edges in 840 files;
+  excalidraw 3,120; ripgrep 0). Measurement tooling, no gate runs it, no
+  review.
+
 ## The map platform plan's Phase 0 (November 3–4)
 
 **The map platform plan (the user's request, approved November 3):**

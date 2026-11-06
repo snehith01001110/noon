@@ -15,7 +15,7 @@ without a one-line meaning.
 1. `docs/WORKTABLE.md`: **Release scope** (what v1 promises), **State** (what
    is published and what landed since), **Next** (the current sprint or
    plan), **Waiting on the user**.
-2. The sprint or plan file Next names (for example `docs/MAP_SPRINT.md`),
+2. The sprint or plan file Next names (for example `docs/TICKETS.md`),
    only for where it is and why it matters.
 3. One or two real numbers that show the current work's effect, newest first
    (`build/Density/*/table.txt`, `build/Soak/*/report.json`); never invented.

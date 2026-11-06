@@ -24,7 +24,7 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (November 4, 2026)
+## State (November 7, 2026)
 
 - **Published:** Noon 0.1.0 (RC10, from `d054465`, October 29), notarized,
   with the Homebrew tap and the site.
@@ -431,140 +431,68 @@ below pass. No readiness percentage or date.
       - 71 forecast changes, converged in 0.2 s, no errors.
     - The stress profile (100,000 × 8 × 30 minutes) is SK2a's comparison
       (Next).
-- **MS1 (the map sprint, November 6):** Swift references on the code graph,
-  exact or likely (`swift_index::Analyzer::for_codegraph`; exact edges are
-  the strict rules' by a tested invariant; publications byte-identical over
-  the 56 oracle dumps). This repository: Swift 236 of 274 files connected
-  (3 before), 1,182 edges (3 exact, as before), 27 connected system pairs
-  (0). One fresh Opus review: two majors (exactness leaks) repaired and
-  confirmed. Model: Opus 5.5 medium (the sprint's override).
-- **MS2 (the map sprint):** Rust modules and crate paths on the code graph:
-  the strict analyzer (exact) beside `rust_loose` (a crate's module tree
-  through any manifest; `mod`, `use` trees and qualified paths; a plain
-  `mod x;` exact, the rest likely). This repository: Rust 99 of 114 files
-  (0 before), 1,773 edges with MS1, 48 connected system pairs; ripgrep 76
-  of 110 (0), 23 pairs. Publications byte-identical. One fresh Opus
-  review: two majors (squared counts, a crates × files scan) repaired and
-  confirmed. Left as minors: `#[path]` inside an inline module, a file
-  reached from two roots, a deadline-cut manifest loop isn't said.
-- **SK2a (MS0):** overlays under load: small deltas ahead of relists, the
-  Git status sampler paced by its cost and cancellable on stop, commits and
-  failed listings relisted at the task's pace, the watcher's lost events
-  relisted. Stress soak (100,000 × 8, `build/Soak/sk2a-stress/`, beside the
-  map work's builds): markers seen p50 25 s, p95 55 s (33 s and 58 s on
-  `main`), 813 not seen within 60 s (1,664); still failing, not required for
-  v1. Realistic soak (`build/Soak/sk2a-realistic/`): overlay p95 4.2 s
-  (4.4–4.5 s), memory flat, no restarts; failed only on SK2c's two ghost
-  markers. One fresh review: three majors repaired and confirmed.
-- **MS3 (the map sprint):** Python scripts on the code graph: a script's
-  neighbour module (only for "not found", only in a folder without a
-  regular `__init__.py`, never a built-in name), nested imports and
-  `sys.path` files' imports, all likely, in a second pass with budgets of
-  their own; exact edges are the strict rules'. This repository: Python 66
-  of 78 files (0 before), 1,905 edges in all. One fresh Opus review: two
-  majors (shared budgets, the fallback inside packages) repaired and
-  confirmed.
-- **SK2c:** a file deleted or renamed away leaves its task's overlay: the
-  watcher reports a removal (only of a path it reported written, outside
-  the writes' rate cap) to the code graph's deltas, never to the journal.
-  **The release gate passes** (`build/Soak/sk2c-realistic-2/`: no failures
-  or errors, overlay p95 4.3 s, no timeouts). One fresh review: one major
-  (atomic saves' temporary files) repaired and confirmed.
-- **MS4 (the map sprint):** TypeScript monorepos on the code graph: the
-  map's resolver first (exact), then a permissive one with its own budget
-  for what failed (a workspace member by package name, a `tsconfig` that
-  extends a workspace package's: likely); each workspace's members found
-  once. Cal.com 369 → 6,789 edges, 2,469 of 5,026 TypeScript files, 1,685
-  connected pairs (86), its code graph faster (65 s, 72 s before);
-  excalidraw 3,120 → 3,414. Publications byte-identical. One fresh Opus
-  review: two majors (a loose configuration's exact edges; overlays missing
-  an extended configuration) repaired and confirmed.
-- **MS5 (the map sprint, GO1):** Go on real repositories: each `go.mod`/
-  `go.work` parse keeps the strict verdict and a lenient one; the code
-  graph also searches modules and workspaces only the lenient one accepts
-  and modules a local `replace` names (likely); `vendor/` never read.
-  Kubernetes 0 → 131,059 Go file edges, 10,659 connected pairs, Go 5,336
-  of 17,904 files (61 % of those not vendored, tests or build-constrained),
-  indexer peak 221 MiB; Online Boutique every local Go import. One fresh
-  Opus review: one major (a loose workspace member's exact edges) repaired
-  and confirmed.
-- **MS6 (the map sprint):** connections at every zoom of the whole map:
-  `project.map.edge_summary` (owner pairs by confidence, totals, unresolved
-  by language; on demand, cal.com 25 ms) and the app's bundles between
-  frames (the 100 heaviest, straight lines, width by connections, lighter
-  when mostly likely, bright for the selected frame) with a legend. Render
-  probe at fit with bundles: 4.5 ms (10,000 files), 8.1 ms (100,000, a
-  warning at the 8 ms budget). One fresh Opus review, confirmed with minors.
-  The look is the user's (the sprint's hands-on).
-- **MS7 (the map sprint):** connected systems sit together on the whole
-  map and stay put: the layout packs groups and frames in a connected order
-  (weights from the edge summary), keeps the last order while it is at
-  least 90 % as good, and keeps it too while a new file set waits for its
-  summary; 1,990 nodes in about 30 ms. No layout-input schema change (the
-  ticket's `SceneEdge.weight`): weights go beside the input; the order lives
-  in memory, so a relaunch starts from the fresh, deterministic order. One
-  fresh Opus review: one major (a double jump after each re-map) repaired
-  and confirmed.
-- **MS8 (the map sprint):** the whole map is the map: a project opens on it
-  (at fit: the first default drops the card overview's saved camera and
-  re-arms the canvas's fit, and the all-projects camera too), unless the
-  user chose the structure for it; the grid button's choice is remembered
-  per project (`atlas.mapLevel.v1`). Whole-map reads run only for projects
-  on the canvas. One fresh Opus review: two majors (no fit; every project
-  reading at launch), the fit repaired twice, all confirmed.
-- **MS10 (the map sprint):** communities on the whole map: a palette
-  button (whole map only, remembered per project) tints each system by its
-  community (Louvain over the code graph's owner pairs,
-  `project.map.communities`, capability `map_communities_v1`; cal.com
-  29 ms, 23 communities; kubernetes 442 ms, 9), and the header names the
-  largest with their most imported files. One fresh Opus review: one major
-  (a failed read ended the lens) repaired and confirmed.
-- **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
-  much of a repository the code graph connects, through a private runtime
-  (`build/Density/`: this repository 3 resolved file edges in 840 files;
-  excalidraw 3,120; ripgrep 0). Measurement tooling, no gate runs it, no
-  review.
+- **The map sprint (MS0–MS11, November 6–7; the user's decisions and the
+  tickets are in HISTORY.md, "The map sprint"):** the code graph connects
+  Swift (likely type references), Rust (modules and crate paths), Python
+  scripts, TypeScript workspaces and Go on real repositories, all byte-
+  identical in the publications; the whole map is the default view, with
+  bundled connections at every zoom (likely ones lighter), a stable
+  connectivity-aware layout, communities (the palette button), and the
+  inspector's connections and most imported files (MS9: a system's imports
+  each way from the summary, a file's `project.map.file_edges`, the
+  project's `hubs`; one fresh Opus review, one major (a frame's counts
+  missed the owners it holds) repaired and confirmed). Every ticket had one
+  fresh Opus review; every major was repaired and confirmed. The final
+  measurement (`build/Density/MS11/`, `MS11-atlas/`; the baseline is in
+  HISTORY.md):
+
+  | repository | files | edges (exact / likely) | unresolved | system pairs | files with an edge |
+  | --- | --- | --- | --- | --- | --- |
+  | atlas (this repository) | 846 | 1,912 (114 / 1,798) | 654 | 48 | Swift 237/274 · Rust 101/116 · Python 66/78 |
+  | excalidraw | 1,315 | 3,414 (3,120 / 294) | 1,075 | 314 | TypeScript 560/684 |
+  | calcom | 7,702 | 6,789 (469 / 6,320) | 17,659 | 1,685 | TypeScript 2,469/5,026 |
+  | full-stack-fastapi-template | 252 | 371 (371 / 0) | 313 | 66 | TypeScript 84/109 · Python 23/43 |
+  | microservices-demo | 364 | 35 (0 / 35) | 77 | 0 | Go 9/29 · Python 6/13 |
+  | ripgrep | 237 | 266 (78 / 188) | 0 | 23 | Rust 76/110 |
+  | kubernetes | 31,435 | 131,059 (0 / 131,059) | 25 | 10,659 | Go 5,336/17,904 |
+
+  What stays unresolved: Python's imports of third-party and standard
+  modules (654 here, by design); cal.com's `tsconfig` shapes the resolver
+  refuses (12,852 `web_configuration_unsupported`, N6 in TICKETS.md);
+  excalidraw's imports of assets and npm packages. Go's connections are all
+  likely: the strict Go rules prove nothing on real modules (every edge is
+  `go_local_package_member`).
 - **Pushed as we go** (the user's instruction, November 4, AGENTS.md):
   `origin/main` equals `main`.
 
 ## Next
 
-**The map sprint (November 6, 2026):** [MAP_SPRINT.md](MAP_SPRINT.md)
-holds the user's decisions and the tickets MS0–MS11, written for an
-executor that is Opus 5.5 at medium effort (the user's override of the
-"[Opus 5.5 or Fable 5.1, high+]" tags for the sprint; it also reviews). In
-order: MS0 finish SK2a (paused, below) · MS1 Swift references · MS2 Rust
-modules and crate paths · MS3 Python scripts · MS4 TypeScript workspace
-packages · MS5 Go on real repositories · MS6 bundled connections at every
-zoom of the whole map · MS7 a stable, connectivity-aware layout · MS8 the
-whole map as the default view · MS9 hub files and counts in the inspector ·
-MS10 communities · MS11 close (the user's one hands-on, on this repository
-and excalidraw). Each ticket states its measured bar (EM0's density script,
-baseline in the sprint file), its checks and its docs. Likely connections
-are allowed (dashed, counted apart); CG5 is out; Java and Kotlin follow the
-sprint.
-
-The measurement behind it (November 6, `scripts/measure_codegraph_density.py`,
-`build/Density/`): this repository gets 3 resolved file edges in 841 (Swift
-3 of 274 files, Rust 0 of 114, scripts 0 of 78, no system pair connected);
-ripgrep 0 of 110; Online Boutique 0 in five languages; cal.com 369 edges
-with 261 of 5,026 TypeScript files; excalidraw 3,120 (460 of 684, 291
-pairs). The whole map draws no connection at fit (LM8d: frames in view at
-10 pt or more only).
+**The queued tickets (November 7, 2026):** [TICKETS.md](TICKETS.md) holds
+N1–N9 in order, written for an executor that is Opus 5.5 at medium effort
+or higher (the user's "hand off to opus", November 7; it also reviews): N1
+`main` passes `verify.sh full` and the realistic soak after the sprint · N2
+the whole map's first minutes (what it says while the base builds and the
+files load; a project with no files; the in-app help for the whole map) ·
+N3 the sprint's visible follow-ups, one day at most · N4 the MCP trust
+spike through the real-agents tier · N5 the read-only MCP server for agents
+(`where_am_i`, `who_is_working_on`, `changes_near_me`, `conflicts`, the
+graph tools), if N4 allows · N6 cal.com's unresolved TypeScript
+configurations · N7 Java · N8 Kotlin · N9 the file-size ratchet. Each
+states its result, bar, checks and docs. The map sprint (MS0–MS11) closed
+on November 7; its summary is in HISTORY.md.
 
 - **The roadmap (approved November 5):** `~/.claude/plans/abstract-sleeping-dragonfly.md`,
-  three items: real agents and truthful presence (landed; AG1–AG2 wait for
-  AG0), one code engine for every language (item 2 above, widened), truthful
-  under load (TR1 landed, SK1 landed, SK2a–SK2c above). Small: MT1 a file-size
-  ratchet in `verify.sh fast`; P1.13a one capability table, with the first
-  ticket that adds a capability. Still the user's: whether Noon records
+  three items: real agents and truthful presence (landed; AG0–AG2 are N4–N5
+  in TICKETS.md), one code engine for every language (the map sprint landed;
+  N6–N8 follow), truthful under load (TR1, SK1, SK2a–SK2c landed). Small:
+  MT1 (N9); P1.13a one capability table, with N5 (the first ticket that adds
+  a capability). Still the user's: whether Noon records
   Claude's folder trust for its own task workspaces (AG-R4b says what to
   press).
 - **Decisions (Fable 5.1, November 5–6, 2026):**
-  - **Order:** the map sprint (MAP_SPRINT.md, the user's decisions of
-    November 6) replaces November 5's evening order: the user's own
-    repository is Swift and Rust, where the map has no connections, so the
-    engine comes first, then the one-screen view; CG5 is out; GO1 is MS5.
+  - **Order (November 7):** TICKETS.md's N1–N9, above; the map sprint
+    (closed) had replaced November 5's evening order because the user's own
+    repository is Swift and Rust. CG5 stays out.
   - **The release gate is the realistic soak** (`verify.sh soak`: 20,000
     files, 3 agents, 15 minutes, what the first users run). The stress
     profile (`--profile stress`: 100,000 × 8 × 30 min) is reported in State,
@@ -573,24 +501,18 @@ pairs). The whole map draws no connection at fit (LM8d: frames in view at
     **[Opus 5.5 or Fable 5.1, high+]** need that model, and their fresh
     review runs on an opus-or-stronger subagent (`Agent` with
     `model: opus`). A weaker session warns before taking them and does the
-    untagged work meanwhile. **The map sprint's MS0–MS11 are the user's
-    standing override (November 6): Opus 5.5 at medium effort executes and
-    reviews them.**
+    untagged work meanwhile. **The user's standing override (November 6–7):
+    Opus 5.5 at medium effort or higher executes and reviews the map
+    sprint's MS0–MS11 and TICKETS.md's N1–N9.**
   - **The user's hands-on run** (one real Claude task and one real Codex
     task in Play, the checklist's new rows) is the highest-value unblocked
     step: nothing from November 5 has been seen by a human.
-- **In progress (November 5–6, 2026):** SK1, SK2b and AG-R4c landed
-  (State). Left:
-  1. SK2a landed (State).
-  2. **Findings to ticket after it:**
-     - SK2c landed (State).
-     - GO1 landed as MS5 (State).
-
-  After them, the priorities above. A note for SK1: 190 live pairs at 0.5 s
+- A note for SK1: 190 live pairs at 0.5 s
   each pass the forecaster's 60 s deadline, so late pairs read `merge_failed`
   until a later round. Everything the reviews found and no ticket holds is in
   [FOLLOW_UPS.md](FOLLOW_UPS.md), kept whole. Phase 3 (AG1 onward) and
-  ND2–ND3 wait for the user's MCP trust spike (AG0).
+  ND2–ND3 wait for the MCP trust spike, now N4 (run through the real-agents
+  tier, on the user's November 5 permission).
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
@@ -622,22 +544,25 @@ Open:
 
 ## Waiting on the user
 
-- **The map sprint's hands-on (MS11):** once MS1–MS10 land, open this
-  repository and `build/SM17/repos/excalidraw` in Play and go through the
-  checklist rows the sprint added (the whole map at fit with bundles,
-  zoomed to files, the Structure toggle, communities, a running task's
-  token on a tile). The executor contacts you before that only when
-  blocked.
+- **The map sprint's hands-on (MS11, ready now):** press Play, open this
+  repository and `build/SM17/repos/excalidraw`, and go through the
+  checklist's whole-map rows (UI_ACCEPTANCE_CHECKLIST.md, "the whole map"
+  through MS10): the whole map at fit with bundles between the systems (the
+  lighter ones likely), zoom to the files and their names, the grid
+  button's Structure lens and back, the palette button's communities, a
+  selected system's and file's "Connections" and the project's "Most
+  imported files", and a running task's token on the tile it last touched.
+  Each finding becomes a ticket. Known before you look: the first launch of
+  this build rebuilds every project's code graph (the frames show before
+  their tiles; N2 in TICKETS.md adds the status), and Go's connections are
+  all likely.
 - **In this order (the roadmap's list):**
   1. **Move `noon-sparkle-key.txt` out of the repository root** to offline
      storage and back it up. It is excluded only by `.git/info/exclude`,
      which a fresh clone doesn't have, while `main` is pushed after every
      merge.
-  2. **AG0, ten minutes:** Claude Code once with a stub MCP server declared in
-     `--plugin-dir`'s `.mcp.json`, Codex once with `-c mcp_servers.*`; note
-     whether a prompt appears. It chooses how Phase 3 installs.
-  3. **GitHub Actions billing**, so the hosted gate runs when asked.
-  4. **The hands-on run**, once AG-R1 lands: on a clean Mac, the published
+  2. **GitHub Actions billing**, so the hosted gate runs when asked.
+  3. **The hands-on run**, once AG-R1 lands: on a clean Mac, the published
      build, a disposable repository, one real Claude Code task and one real
      Codex task editing the same file at once, and the checklist's rows
      (trust prompts, approvals, Stop, Resume, Changes, Merge, the amber link,
@@ -658,8 +583,6 @@ Open:
 - **Rust pinning (P0.10):** still yours: whether to pin Rust locally with
   `rust-toolchain.toml` (rustup would download 1.94.1 beside `stable`
   before the next build, Play's included).
-- **The MCP trust spike (AG0, Phase 3):** run Claude Code and Codex once
-  each with a stub server declared and report whether a prompt appears.
 - **New checklist rows:** "Map progress and Cancel (P0.8)", "Save
   Diagnostics (P0.9)", the map status lines (P0.4, SF1, "Over the file
   limit" P0.12), the whole map's live rows (each task's changed files
@@ -711,17 +634,17 @@ app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
 without that evidence.
 
-- **Connections on the map (measured November 6, EM0):** the code graph
-  connects JavaScript, TypeScript and packaged Python. Swift gets only
-  explicit type annotations, inheritance and extensions inside one module
-  (this repository: 3 edges in 274 files); Rust nothing in typical crates (0
-  of 114 here, 0 of 110 in ripgrep: a `[workspace]`, a `build.rs`, attributes
-  or `cfg` withhold the crate); scripts in a folder that isn't a package
-  nothing; Go nothing on kubernetes (GO1). The whole map draws connections
-  only among frames in view at 10 pt or more, so a fit view shows none, and
-  its groups are packed by size, not by what they import. Until SW1, RS1,
-  PY1 and MAP1–MAP2 (Next), the map of a Swift or Rust repository shows the
-  manifests' dependencies only.
+- **Connections on the map (measured November 7, after the map sprint):**
+  most connections outside TypeScript are likely, not proved: here 114 of
+  1,912 are exact (Rust `mod` declarations and unique Swift type names);
+  Go's are all likely (the strict rules prove nothing on real modules);
+  cal.com's exact edges are 469 of 6,789. Likely connections are drawn
+  lighter and counted apart, never passed off as exact; an ambiguous name
+  is counted, not guessed. Python's imports of third-party and standard
+  modules stay unresolved by design. The whole map draws connections among
+  frames in view at 10 pt or more, and bundles between frames at fit (the
+  100 heaviest). Java, Kotlin, C#, C++, Ruby, PHP and Dart get folders and
+  a name only (N7–N8 in TICKETS.md for Java and Kotlin).
 - **Swift's likely references (MS1):** a single file past 50,000 records or
   200,000 syntax nodes in the code graph's permissive mode (but not in the
   strict one: generated sources) has its declarations dropped and its module
