@@ -758,13 +758,19 @@ impl Analyzer {
                     // MS5: modules a local `replace` of the source's module names.
                     let mut replaced = vec![];
                     if self.permissive {
-                        for (_, path) in parsed
+                        for (old, path) in parsed
                             .get(source_mod)
                             .map(|p| p.replaces.as_slice())
                             .unwrap_or(&[])
                         {
                             if let Some(r) = relative(root, path) {
-                                if modules.contains_key(&r) && !roots.contains(&r) {
+                                // Only a module whose own name is the replaced one.
+                                let named = modules
+                                    .get(&r)
+                                    .and_then(|m| parsed.get(m))
+                                    .and_then(|p| p.module.as_ref())
+                                    .is_some_and(|name| name == old);
+                                if named && !roots.contains(&r) {
                                     replaced.push(r);
                                 }
                             }
@@ -828,6 +834,9 @@ impl Analyzer {
                             }
                         }
                     }
+                    // MS5 review: any module the strict rules wouldn't search (or
+                    // a dropped one) changes every resolution: all likely.
+                    let set_loose = !dropped.is_empty() || active.iter().any(|a| a.3);
                     let active: Vec<_> = active
                         .into_iter()
                         .enumerate()
@@ -836,7 +845,7 @@ impl Analyzer {
                         .collect();
                     let source_entry = active.iter().find(|a| &a.0 == root).unwrap();
                     let (source_name, source_loose) =
-                        (&source_entry.2, source_entry.3 || work_loose);
+                        (&source_entry.2, source_entry.3 || work_loose || set_loose);
                     let relative = parent(source).strip_prefix(root.as_slice()).unwrap();
                     let relative = relative.strip_prefix(b"/").unwrap_or(relative);
                     let importer = join(source_name.as_bytes(), relative);
@@ -1360,6 +1369,33 @@ mod permissive_tests {
         let found = resolved(true, &sources);
         assert!(
             found.contains(&edge("main.go", "staging/api/v1/types.go", "likely")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_loose_member_of_a_strict_workspace_makes_every_edge_likely() {
+        // MS5 review: the strict rules refuse the whole workspace (c's
+        // go.mod); with c searched, a's edges are likely, and c (ambiguous
+        // with b) goes.
+        let sources = [
+            ("go.work", "go 1.25\nuse (\n\t./a\n\t./b\n\t./c\n)\n"),
+            ("a/go.mod", "module example.com/a\ngo 1.25\n"),
+            (
+                "a/main.go",
+                "package main\nimport (\n\t\"example.com/b/lib\"\n)\nfunc main() { lib.F() }\n",
+            ),
+            ("b/go.mod", "module example.com/b\ngo 1.25\n"),
+            ("b/lib/lib.go", "package lib\nfunc F() {}\n"),
+            (
+                "c/go.mod",
+                "module example.com/b/sub\ngo 1.25\ngodebug default=go1.25\n",
+            ),
+            ("c/x/x.go", "package x\nfunc X() {}\n"),
+        ];
+        let found = resolved(true, &sources);
+        assert!(
+            !found.is_empty() && found.iter().all(|e| e.2 == "likely"),
             "{found:?}"
         );
     }
