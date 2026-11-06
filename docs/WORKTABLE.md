@@ -470,6 +470,15 @@ below pass. No readiness percentage or date.
   **The release gate passes** (`build/Soak/sk2c-realistic-2/`: no failures
   or errors, overlay p95 4.3 s, no timeouts). One fresh review: one major
   (atomic saves' temporary files) repaired and confirmed.
+- **MS4 (the map sprint):** TypeScript monorepos on the code graph: the
+  map's resolver first (exact), then a permissive one with its own budget
+  for what failed (a workspace member by package name, a `tsconfig` that
+  extends a workspace package's: likely); each workspace's members found
+  once. Cal.com 369 → 6,789 edges, 2,469 of 5,026 TypeScript files, 1,685
+  connected pairs (86), its code graph faster (65 s, 72 s before);
+  excalidraw 3,120 → 3,414. Publications byte-identical. One fresh Opus
+  review: two majors (a loose configuration's exact edges; overlays missing
+  an extended configuration) repaired and confirmed.
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
