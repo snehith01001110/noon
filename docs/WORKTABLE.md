@@ -484,15 +484,58 @@ below pass. No readiness percentage or date.
     step: nothing from November 5 has been seen by a human.
 - **In progress (November 5–6, 2026):** SK1, SK2b and AG-R4c landed
   (State). Left:
-  1. **SK2a, overlays under load [Opus 5.5 or Fable 5.1, high+]:
-     `sk2a-delta-latency` in `~/Developer/atlas-sk2a`, `35691a0`.**
-     - The change: small deltas ahead of relists, the Git status sampler
-       paced by its cost (`Pace`), blind relists backed off, no relist for a
-       commit, a slow-delta log.
-     - Passed: the Rust gate (566) and `test_git_activity`,
-       `test_coordination_triggers`, `test_codegraph_overlay`,
-       `test_workspace_watch`, `test_codegraph_job`, `test_runtime`
-       (`build/SK2a/`).
+  1. **Paused (November 6, 2026): SK2a, overlays under load [Opus 5.5 or
+     Fable 5.1, high+; the user's "continue" taken as the override].**
+     Branch `sk2a-delta-latency` in `~/Developer/atlas-sk2a`. The commit
+     `cb46003` is SK2a rebased onto `main` 3b34466; the repair is uncommitted.
+     - The change (`cb46003`): small deltas ahead of relists, the Git status
+       sampler paced by its cost (`Pace`), blind relists backed off, no
+       relist for a commit, a slow-delta log.
+     - Passed on `cb46003` (`build/SK2a/rebased/`): fmt, clippy, the Rust
+       gate, and `test_git_activity`, `test_coordination_triggers`,
+       `test_codegraph_overlay`, `test_workspace_watch`, `test_codegraph_job`,
+       `test_runtime`, `test_last_touch` and `test_terminal_busy`, plus the
+       Debug build.
+     - Its review (an Opus subagent) found 3 majors. This chat wrote the
+       repair, uncommitted; its commit message is drafted in the session
+       scratchpad (`sk2a-repair-msg.txt`, rewrite it if lost):
+       - `coordination/triggers.rs`:
+         - a commit and a failed listing ask for a listing at the task's
+           pace (`Meaning::Paced`, `Live::wanted`; `Finished::{Done,
+           Unlisted, Lost}` replaces the `delivered` bool);
+         - the watcher's `unavailable` lists the task at once, and at its
+           pace while it stays unavailable (`watch_blind`);
+         - the pace is capped at `MAX_PACE` 60 s, and `first_at` is set
+           wherever `first` is;
+         - 4 new tests, and the backoff test rescaled to a 10 s cost.
+       - `codegraph/indexer.rs`: `Finished` from `listing_failed`; `slow`
+         is pruned on `forget`.
+       - `inspection.rs`: `Cancellable`. `git_activity.rs`: the sampler runs
+         in it, and `Observer::drop` cancels it, so a slow `git status` ends
+         at once. The first `Pace` deadline is 10 s. Two tests: a stop ends
+         a 30 s sample in under 1 s, its process group gone; a 5.5 s command
+         passes with `whole_deadline`.
+       - `review.rs`: `GitReader::command_limit` and `whole_deadline()`, used
+         only by the sampler.
+       - `server.rs` (the reap comment), `index_main.rs` (queue-order
+         comments), `docs/PROTOCOL.md` (the observer's pacing and stop),
+         `docs/ARCHITECTURE.md` (paced listings, the queue order, the slow
+         log).
+     - Passed on the repair: fmt, clippy, and the unit tests
+       `coordination::triggers`, `git_activity`, `codegraph::index_main` and
+       `inspection`.
+     - Stopped by the pause, so not run: the full Rust gate, the nine Python
+       suites (the eight above plus `test_terminal_shutdown`) and the Debug
+       build (`build/SK2a/repair/` holds partial logs).
+     - **To resume:**
+       1. rerun that gate;
+       2. commit with the drafted message;
+       3. send the repair to the SK2a reviewer (an Opus subagent) for
+          confirmation;
+       4. build the release runtime, then run both soak profiles with
+          `ATLAS_RUNTIME` set to it, compared with `build/Soak/sk1-realistic/`
+          and `build/Soak/sk1-stress/`;
+       5. merge, push, update Play.
      - The stress baseline on `main` (`build/Soak/sk1-stress/`, November 5;
        load up to 124 on 18 cores, `inconclusive_load`):
        - seen markers p50 33 s, p95 58 s, every task alike;
@@ -501,9 +544,6 @@ below pass. No readiness percentage or date.
        - Changes p95 3.6 s;
        - memory flat, no restarts;
        - 22 of 28 forecast pairs unavailable at the end.
-     - Stopped: its review. Not run: a Debug build, and both profiles with
-       `ATLAS_RUNTIME` set to this worktree's release runtime, compared with
-       `build/Soak/sk1-realistic/` and `build/Soak/sk1-stress/`.
   2. **Findings to ticket after it:**
      - **SK2c [Opus 5.5 or Fable 5.1, high+]:** the workspace watcher drops
        deletions (`workspace_watch.rs`, "never reads, metadata or
@@ -794,6 +834,12 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 
 - **Veto, if you want it:** Fable 5.1 reviewed the November 5 kubernetes map
   check and wrote GO1 (Next), placed ahead of Java and Kotlin.
+- **The map's direction (asked November 6):** the user expected the map to
+  look like "graphify" (one big map per repository) and saw no visible change
+  since November 5. Proposed: once SK2a lands, switch to CG5 (connections for
+  every language from the code graph, so Go and Rust show on the systems map)
+  ahead of SK2c and GO1. Waiting for their answer, and for an example of what
+  "graphify" means to them.
 - **In this order (the roadmap's list):**
   1. **Move `noon-sparkle-key.txt` out of the repository root** to offline
      storage and back it up. It is excluded only by `.git/info/exclude`,
