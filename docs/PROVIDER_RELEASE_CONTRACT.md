@@ -190,13 +190,15 @@ called it; no dialog asked about the server itself, on the first task or the
 second (the folder-trust dialog was the usual one).
 - **Claude Code 2.1.319:** declared in a plugin's `.mcp.json` (a second
   `--plugin-dir`, as Noon's own plugin would carry it) or with
-  `--mcp-config`. In the default permission mode, calling the tool asks on
+  `--mcp-config`. In the default permission mode (run with `--mcp-config`
+  only; the plugin route ran in the user's auto mode), calling the tool asks on
   every task ("Tool use: noon — Ping Tool (MCP) … Do you want to proceed?";
   Noon shows Needs input; its "don't ask again" covers that task's folder
   only). With `--allowedTools mcp__noon__ping` (and `--mcp-config`) nothing
   asks. A user whose mode approves tools by itself (auto mode, as here)
   isn't asked either way. The plugin route's tool names weren't checked
-  against `--allowedTools`.
+  against `--allowedTools`, and only the literal name was checked, not the
+  `mcp__noon__*` pattern AC4 passes (AC4 checks it).
 - **Codex 0.166.0:** declared with `-c mcp_servers.noon.command=…` and
   `-c mcp_servers.noon.args=[…]` beside Noon's hook options. With on-request
   approvals, each task asks 'Allow the noon MCP server to run tool "ping"?'

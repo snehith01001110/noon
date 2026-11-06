@@ -379,12 +379,11 @@ struct ArchitectureMapHeader: View {
                 // MS10: the communities' colours, the largest first.
                 if map.navigation[projectID]?.level == .whole, map.communityLens.contains(projectID),
                    let found = map.communities[projectID], !found.communities.isEmpty {
-                    let titles = Dictionary(map.laidOut[projectID]?.scene.frames.map { ($0.entityID, $0.title) } ?? [], uniquingKeysWith: { a, _ in a })
                     HStack(spacing: 6) {
                         ForEach(found.communities.prefix(6), id: \.rank) { community in
                             HStack(spacing: 3) {
                                 Circle().fill(ArchitectureMapController.communityColor(community.rank)).frame(width: 7, height: 7)
-                                Text(community.owners.lazy.compactMap { titles[$0] }.first ?? "\(community.owners.count) systems")
+                                Text(map.communityName(projectID: projectID, community))
                                     .font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                             }
                             .help("\(community.owners.count) systems, \(community.files.formatted()) files"
@@ -400,9 +399,12 @@ struct ArchitectureMapHeader: View {
                           map.communities[projectID]?.status == "limited" {
                     // MS10 review: said, not an empty lens.
                     Text("Too many systems to group into communities").font(.caption2).foregroundStyle(AtlasTheme.muted)
-                } else if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
-                    // MS6: the whole map's connections, as its bundles show them.
+                }
+                if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
+                    // MS6: the whole map's connections, as its bundles show them (N3: with
+                    // the communities too, giving way to them when space runs out).
                     Text(set.legend).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
+                        .layoutPriority(-1)
                         .help(set.legend + ". Lines join systems whose files import each other; lighter ones are mostly likely: "
                               + "Noon matched a name to the one place it is declared, without a compiler’s proof.")
                         .accessibilityLabel("Connections: \(set.legend)")
@@ -656,89 +658,6 @@ struct ArchitectureCoverageView: View {
     }
 }
 
-/// Every system and connection of each project's current scene as a list, for the
-/// keyboard and VoiceOver. Rows are built off the main actor with each layout;
-/// selection is shared with the canvas.
-struct ArchitectureOutlinePanel: View {
-    @EnvironmentObject private var store: AtlasStore
-    let projectIDs: [String]
-    let close: () -> Void
-    /// The row the user moved to: a connection row selects its other end, so the
-    /// row itself is remembered to keep the list's highlight and position.
-    @State private var outlineRow: String?
-
-    private var rows: [ArchitectureOutlineRow] {
-        projectIDs.compactMap { project in
-            guard let children = store.architectureMap.outlineRows[project] else { return nil }
-            let name = store.projects.first { $0.id.uuidString.lowercased() == project }?.name ?? project
-            return ArchitectureOutlineRow(id: "\(project)|project", entityID: "", title: name, detail: "project", children: children)
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Outline").font(.headline)
-                Spacer()
-                Button(action: close) { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Close outline")
-            }.padding(12)
-            Divider()
-            List(selection: Binding(get: { selectedRowID }, set: { id in
-                guard let id, let target = store.architectureMap.outlineTarget(id) else { return }
-                outlineRow = id
-                let selection = WorkspaceSelection.entity(projectID: target.projectID, entityID: target.entityID)
-                // Moving through the list shows details only; Return or double-click opens.
-                guard selection != store.workspace.state.selection else { return }
-                store.architectureMap.quietSelection = "\(target.projectID)|\(target.entityID)"
-                store.workspace.select(selection)
-            })) {
-                OutlineGroup(rows, children: \.children) { row in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(row.title).lineLimit(1).truncationMode(.middle)
-                        Text(row.detail).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                    }.tag(row.id).accessibilityLabel("\(row.title), \(row.detail)")
-                    .accessibilityHint("Press Return to show it on the map.")
-                }
-            }.listStyle(.sidebar)
-            .contextMenu(forSelectionType: String.self) { ids in
-                if let id = ids.first, store.architectureMap.outlineTarget(id) != nil {
-                    Button("Show on Map") { show(id) }
-                }
-            } primaryAction: { ids in
-                if let id = ids.first { show(id) }
-            }
-        }
-    }
-
-    /// Shows a row's system on the map: opens it when it is a card that has parts,
-    /// otherwise opens the nearest drawn system that contains it.
-    private func show(_ rowID: String) {
-        guard let target = store.architectureMap.outlineTarget(rowID) else { return }
-        let map = store.architectureMap
-        store.workspace.select(.entity(projectID: target.projectID, entityID: target.entityID))
-        // The whole map: the camera goes onto the row's frame (the canvas aims it, LM7b).
-        if map.navigation[target.projectID]?.level == .whole {
-            map.open(projectID: target.projectID, entityID: target.entityID)
-            return
-        }
-        if let card = map.laidOut[target.projectID]?.scene.cards.first(where: { $0.entityID == target.entityID }) {
-            if !card.previews.isEmpty || !card.hidden.isEmpty {
-                map.open(projectID: target.projectID, entityID: target.entityID)
-                store.workspace.requestMap(.navigated)
-            }
-        } else if map.reveal(projectID: target.projectID, entityID: target.entityID) {
-            store.workspace.requestMap(.navigated)
-        }
-    }
-
-    private var selectedRowID: String? {
-        guard case .entity(let project, let entity) = store.workspace.state.selection else { return nil }
-        if let outlineRow, let target = store.architectureMap.outlineTarget(outlineRow),
-           target.projectID == project, target.entityID == entity { return outlineRow }
-        return "\(project)|e|\(entity)"
-    }
-}
-
 /// The inspector for a map selection: what it is, what it contains, what it connects
 /// to, and the source evidence (fetched on demand, marked stale when files changed).
 struct ArchitectureInspector: View {
@@ -858,7 +777,8 @@ struct ArchitectureInspector: View {
            let scene = map.laidOut[projectID]?.scene {
             // MS9 review: every owner the selected frame holds, as the bundles fold them.
             let owners = scene.wholeOwners(forEntity: details.entity.id)
-            let c = summary.connections(of: owners.isEmpty ? [details.entity.id] : owners, systemOf: scene.wholeSystemByOwner)
+            let c = summary.connections(of: owners.isEmpty ? [details.entity.id] : owners, systemOf: scene.wholeSystemByOwner,
+                                        frameOf: scene.frameByOwner)
             section("Connections") {
                 if c.isEmpty {
                     Text("No imports to or from other systems found.").font(.caption).foregroundStyle(AtlasTheme.muted)

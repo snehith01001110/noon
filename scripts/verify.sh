@@ -129,6 +129,7 @@ if runs app; then
   bash scripts/test_session_inspector.sh
   bash scripts/test_file_viewer.sh
   bash scripts/test_workbench.sh
+  bash scripts/test_prompt_editor.sh
   bash scripts/test_entity_files.sh
   bash scripts/test_commit_controls.sh
   bash scripts/test_repository_pane.sh

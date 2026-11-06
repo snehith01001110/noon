@@ -21,8 +21,12 @@ struct WorkspaceCanvasView: View {
     /// when a new map moves it while the camera hasn't been moved away.
     @State private var frameAim: (project: String, scope: CanvasScope, viewport: WorkspaceViewport)?
     @State private var pendingFit: Task<Void, Never>?
+    /// Follow: the camera keeps every agent in view, zoomed onto where they work, until
+    /// the user moves it (pan, zoom, Fit, Locate) or navigates.
+    @State private var following = false
+    /// The next follow move, made once a burst of token moves has settled.
+    @State private var followTask: Task<Void, Never>?
     @State private var coverageProjectID: String?
-    @State private var showOutline = false
     /// Set by navigation: the next scene to arrive is fitted, even though navigating
     /// also changed the selection (which otherwise keeps the camera).
     @State private var fitPending = false
@@ -98,11 +102,13 @@ struct WorkspaceCanvasView: View {
     /// LM9b: the tiles of each agent's newest touch while it is live, by frame:
     /// where its token stands on the whole map. The live check (`liveUntil`)
     /// redraws when the first of them ends.
-    private func liveTiles(_ projectID: String) -> [String: [WholeMapTiles.LiveTile]] {
+    /// N3 (P1.13f): made once per view update from the overlay sessions the
+    /// overlays use, never on each drawing pass (a camera glide draws many).
+    private func liveTiles(_ projectID: String, sessions: [ArchitectureOverlaySession]) -> [String: [WholeMapTiles.LiveTile]] {
         guard let tiles = map.tiles[projectID], let set = map.tileFiles[projectID], let locator = map.tileLocators[projectID] else { return [:] }
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         var newest: [String: [ArchitectureTouch]] = [:]
-        for session in overlaySessions(projectID) {
+        for session in sessions {
             if let touch = session.touches.reduce(nil as ArchitectureTouch?, { newest, touch in newest.map { touch.isNewer(than: $0) ? touch : $0 } ?? touch }) {
                 newest[session.sessionID] = [touch]
             }
@@ -127,11 +133,13 @@ struct WorkspaceCanvasView: View {
                                               touches: touches, requestedAreaKeys: keys, requestedEntityIDs: systems, attention: session.attention)
         }
     }
-    private func overlays(_ blocks: [ArchitectureMapBlock]) -> [String: ArchitectureOverlay] {
+    private func overlays(_ blocks: [ArchitectureMapBlock], sessions: [String: [ArchitectureOverlaySession]]? = nil)
+        -> [String: ArchitectureOverlay] {
         var result = [String: ArchitectureOverlay]()
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         for block in blocks where block.laidOut != nil {
-            if let overlay = map.overlay(projectID: block.projectID, sessions: overlaySessions(block.projectID), now: now) { result[block.projectID] = overlay }
+            let shown = sessions?[block.projectID] ?? overlaySessions(block.projectID)
+            if let overlay = map.overlay(projectID: block.projectID, sessions: shown, now: now) { result[block.projectID] = overlay }
         }
         return result
     }
@@ -147,6 +155,10 @@ struct WorkspaceCanvasView: View {
         /// The project's scene (`sceneKey`): a new scene draws a new token instead of
         /// animating the old one across it.
         let scene: String
+        /// N3: on a whole-map tile, its frame's tile pitch (world points): while
+        /// those tiles can be picked the token takes clicks only on its dot. Nil
+        /// elsewhere (the whole capsule).
+        var tilePitch: Double? = nil
         var id: String { "\(session.id)|\(scene)" }
     }
     private struct AgentTokens {
@@ -163,7 +175,14 @@ struct WorkspaceCanvasView: View {
         /// touches stops being live.
         var live: Set<String> = []
         var liveUntil: Int64?
+        /// What each agent works in, for Follow: the system, file card or whole-map
+        /// frame it stands on (its token when parked beside its project).
+        var areas: [String: GraphRect] = [:]
         var rects: [GraphRect] { tokens.map(\.placed.rect) }
+        /// Every agent's token and area, in a fixed order.
+        var followed: [MapFollow.Agent] {
+            located.keys.sorted().compactMap { id in located[id].map { MapFollow.Agent(token: $0, area: areas[id] ?? $0) } }
+        }
     }
     struct AgentSpot: Equatable {
         let host: String
@@ -185,7 +204,7 @@ struct WorkspaceCanvasView: View {
     private func agentTokens(_ blocks: [ArchitectureMapBlock], _ overlays: [String: ArchitectureOverlay]) -> AgentTokens {
         var tokens = [ArchitectureTokenPlacement.Token](), hosts = [String: ArchitectureTokenPlacement.Host]()
         var titles = [String: String](), presences = [String: ArchitecturePresence](), sessions = [String: SessionRecord]()
-        var scenes = [String: String]()
+        var scenes = [String: String](), areas = [String: GraphRect](), tilePitches = [String: Double]()
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         for block in blocks {
             let shown = mapSessions.filter { $0.projectID == block.projectID }
@@ -220,10 +239,15 @@ struct WorkspaceCanvasView: View {
                       let place = tiles.place(ofPath: path, in: tileSet, locator: locator),
                       laidOut?.frames[place.frame] != nil else { return nil }
                 let key = "\(block.projectID)|tile|\(place.file)"
+                tilePitches[key] = tiles.frames[place.frame]?.grid.side
                 if hosts[key] == nil {
                     hosts[key] = .init(rect: block.world(place.rect), kind: .system)
-                    // Named for its system, as the frame it stands in: "Edited a.swift in App".
-                    titles[key] = laidOut?.scene.frames.first { $0.nodeID == place.frame }?.title ?? tileSet.files[place.file].name
+                    // Follow zooms onto the tile's frame: the system the file is in.
+                    areas[key] = laidOut?.frames[place.frame].map { block.world($0) }
+                    // Named for its system, as the frame it stands in: "Edited a.swift in App"
+                    // ("in App › Views" in a frame that isn't one system's own, N3).
+                    titles[key] = map.tilePlace(projectID: block.projectID, frameNode: place.frame, file: place.file)
+                        ?? tileSet.files[place.file].name
                 }
                 return key
             }
@@ -261,10 +285,14 @@ struct WorkspaceCanvasView: View {
         for (id, placed) in result.tokens.sorted(by: { SceneOrder.precedes($0.key, $1.key) }) {
             guard let session = sessions[id] else { continue }
             let scene = scenes[id] ?? ""
-            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host], scene: scene))
+            // N3: on a whole-map tile the capsule covers its neighbours; while they
+            // can be picked it takes clicks only on its dot (the view decides by zoom).
+            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host], scene: scene,
+                                            tilePitch: tilePitches[placed.host]))
             layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
+            if let host = hosts[placed.host] { layout.areas[id] = areas[placed.host] ?? (host.kind == .system ? host.rect : placed.rect) }
             if let touch = presences[id]?.touch {
                 layout.activity[id] = agentActivity(touch: touch, place: titles[placed.host])
                 layout.lastFiles[id] = touch.path
@@ -418,24 +446,22 @@ struct WorkspaceCanvasView: View {
     /// The first-run welcome: connected, projects loaded, and none added yet.
     private var showingWelcome: Bool { store.runtimeReady && store.projectsLoaded && store.projects.allSatisfy(\.isDemo) }
     var body: some View {
-        HStack(spacing: 0) {
-            canvas
-            // Behind a file the outline goes too (its list would keep keyboard focus);
-            // it comes back with the map.
-            if showOutline && !hidden {
-                // Beside the canvas, outside its gesture surface, so the list scrolls.
-                ArchitectureOutlinePanel(projectIDs: order, close: { showOutline = false })
-                    .frame(width: 300).frame(maxHeight: .infinity).background(AtlasTheme.sidebar)
-                    .overlay(alignment: .leading) { Divider() }
-            }
-        }
+        canvas
     }
 
     private var canvas: some View {
         GeometryReader { geometry in
             let _ = liveTick
             let blocks = self.blocks
-            let overlays = MainThreadActivity.run("map overlays") { self.overlays(blocks) }
+            // N3 (P1.13f): each project's overlay sessions once per update, for its
+            // overlay and its glowing tiles; the drawing passes reuse them.
+            let sessions = MainThreadActivity.run("map overlay sessions") {
+                Dictionary(blocks.map { ($0.projectID, self.overlaySessions($0.projectID)) }, uniquingKeysWith: { a, _ in a })
+            }
+            let overlays = MainThreadActivity.run("map overlays") { self.overlays(blocks, sessions: sessions) }
+            let glowing = Dictionary(blocks.compactMap { block in
+                map.tiles[block.projectID] == nil ? nil : (block.projectID, self.liveTiles(block.projectID, sessions: sessions[block.projectID] ?? []))
+            }, uniquingKeysWith: { a, _ in a })
             let agents = MainThreadActivity.run("map agent tokens") { self.agentTokens(blocks, overlays) }
             // A camera move is laid out once, for its end (`layout`); each frame only
             // transforms that layer and redraws the connections.
@@ -454,15 +480,17 @@ struct WorkspaceCanvasView: View {
                     var labels: [TileLabel] = []
                     for block in blocks {
                         drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil,
-                                  labels: &labels, in: &context)
+                                  glowing: glowing[block.projectID] ?? [:], labels: &labels, in: &context)
                     }
                     drawTileLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), context: &context)
                 }
                 // The welcome scrolls; the map's gesture surface would take its scroll events.
                 // Hidden behind a file, its event monitor would take the file's.
                 if !showingWelcome && !hidden {
-                CanvasInputSurface(onPan: { delta in setViewport(viewport.panned(by: delta)) },
-                                   onZoom: { factor, cursor in setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: cursor)) },
+                // A trackpad's resting, begin and end events carry no movement: they leave
+                // the camera (and Follow) alone.
+                CanvasInputSurface(onPan: { delta in if delta.x != 0 || delta.y != 0 { setViewport(viewport.panned(by: delta)) } },
+                                   onZoom: { factor, cursor in if factor != 1 { setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: cursor)) } },
                                    onClick: { point in click(point, blocks: blocks) },
                                    onDoubleClick: { point in doubleClick(point, blocks: blocks) },
                                    onActivate: { enterSelected() },
@@ -566,7 +594,8 @@ struct WorkspaceCanvasView: View {
                                    showChanges: { showChanges(token.session) },
                                    rename: { store.agentRenameRequest = token.session.id },
                                    hover: { inside in tokenHovered(token.session.id, inside) },
-                                   pan: { delta in setViewport(viewport.panned(by: delta)) })
+                                   pan: { delta in setViewport(viewport.panned(by: delta)) },
+                                   dotOnly: token.tilePitch.map { $0 * layout.scale >= ArchitectureMapController.pickableTile } ?? false)
                         .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale, alignment: .leading)
                         .offset(x: origin.x, y: origin.y)
                         // A live move springs; pans and zooms (the same world rect) don't, and a
@@ -667,7 +696,8 @@ struct WorkspaceCanvasView: View {
             .onChange(of: store.workspace.mapRequests.open) { _, _ in enterSelected() }
             .onChange(of: store.workspace.mapRequests.fit) { _, _ in fit() }
             .onChange(of: store.workspace.mapRequests.navigated) { _, _ in navigated() }
-            .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
+            .onChange(of: store.workspace.projectRemovalRevision) { _, _ in if following { followNow(animated: true) } else { fit() } }
+            .onChange(of: agents.followed) { _, _ in followSoon() }
             .onChange(of: agents.spots) { old, new in
                 trace(from: old, to: new)
                 if let id = pendingLocate, let rect = agents.located[id] { locateAfterUpdate(id, rect) }
@@ -719,6 +749,11 @@ struct WorkspaceCanvasView: View {
                     if handoff.opening { aimOpening(handoff.world) }
                     return
                 }
+                if following {
+                    lastFocusMode = focusMode
+                    followNow(animated: false)
+                    return
+                }
                 if focusMode != .workspace || focusMode != lastFocusMode {
                     // Temporary focus/restore changes pane space, never the saved viewpoint.
                     lastFocusMode = focusMode
@@ -737,6 +772,7 @@ struct WorkspaceCanvasView: View {
                 fitInitially()
             }
             .onChange(of: store.workspace.focusRevision) { _, _ in
+                if following { followNow(animated: false); return }
                 pendingFit?.cancel(); autoFitScopes.insert(scope); applyFit(); fitInitially()
             }
             .onChange(of: store.workspace.layoutResetRevision) { _, _ in
@@ -762,11 +798,9 @@ struct WorkspaceCanvasView: View {
                 fitInitially()
             }
             // Every selection, even one repeating the current value (a preview row, Find or the
-            // navigator picking what the outline selected quietly), brings it into view.
+            // navigator), brings it into view.
             .onChange(of: store.workspace.selectionRevision) { _, _ in
-                let quiet = map.quietSelection
-                map.quietSelection = nil
-                if case .entity(let project, let entity) = store.workspace.state.selection, quiet != "\(project)|\(entity)",
+                if case .entity(let project, let entity) = store.workspace.state.selection,
                    map.reveal(projectID: project, entityID: entity) { navigated() }
             }
             .onChange(of: store.workspace.state.selection) { _, current in
@@ -805,6 +839,7 @@ struct WorkspaceCanvasView: View {
     // MARK: Drawing
 
     private func drawBlock(_ block: ArchitectureMapBlock, viewport: WorkspaceViewport, highlight: ArchitectureHoverHighlight?,
+                           glowing: [String: [WholeMapTiles.LiveTile]],
                            labels: inout [TileLabel], in context: inout GraphicsContext) {
         let frame = block.frame
         let topLeft = viewport.viewPoint(from: GraphPoint(x: frame.minX - 16, y: frame.minY - 8))
@@ -846,8 +881,8 @@ struct WorkspaceCanvasView: View {
                              with: .color(AtlasTheme.muted.opacity(0.7)))
             }
         }
-        // LM9b: the tiles agents work on now (each one's newest touch, while live).
-        let glowing = liveTiles(block.projectID)
+        // LM9b: the tiles agents work on now (each one's newest touch, while live),
+        // made once per update (N3).
         // MS10: frames tinted by their community, when the lens is on.
         let communityRanks = map.communityLens.contains(block.projectID) ? map.communities[block.projectID]?.rankByOwner : nil
         // N2: inside frames still waiting for their tiles, what the map is doing
@@ -1016,7 +1051,9 @@ struct WorkspaceCanvasView: View {
                 let cell = block.world(grid.rect(tile))
                 let at = viewport.viewPoint(from: cell.origin)
                 let width = cell.size.width * viewport.scale
-                let side = max(4, width) + 4
+                // N3: the selected file's ring stays outside its square (at least 6 pt
+                // on screen, drawn after), which covered it on small tiles.
+                let side = tile == selected ? max(6, width) + 6 : max(4, width) + 4
                 let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
                 if rect.intersects(view) { outlines.addRect(rect) }
             }
@@ -1321,6 +1358,7 @@ struct WorkspaceCanvasView: View {
     /// none, back over everything. Fit always shows everything.
     private func frameStepped(_ step: ArchitectureMapController.FrameStep) {
         guard blocks.contains(where: { $0.projectID == step.projectID }) else { return }
+        stopFollowing()
         aim(at: step.projectID, frames: frameSignature, fitWhenNone: true)
     }
 
@@ -1493,6 +1531,7 @@ struct WorkspaceCanvasView: View {
 
     /// Navigation changed the scene: fit the one that arrives next.
     private func navigated() {
+        stopFollowing()
         frameAim = nil
         fitPending = true
         autoFitScopes.insert(scope)
@@ -1640,22 +1679,64 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Controls and camera
 
+    /// Follow and Fit: pinch, scroll and the keyboard (+, -, F) zoom.
     private var canvasControls: some View {
         HStack(spacing: 6) {
-            Button { showOutline.toggle() } label: { Label("Outline", systemImage: "list.bullet.indent") }
-                .buttonStyle(AtlasIconButtonStyle()).help("Show every system and connection as a list (keyboard and VoiceOver)")
-                .accessibilityLabel(showOutline ? "Hide outline" : "Show outline")
-            Divider().frame(height: 16)
-            Button { zoom(1 / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }.buttonStyle(AtlasIconButtonStyle()).help("Zoom out").accessibilityLabel("Zoom out")
-            Text("\(Int(layoutViewport.scale * 100))%").font(.system(size: 11, design: .monospaced)).frame(width: 43)
-            Button { zoom(1.25) } label: { Image(systemName: "plus.magnifyingglass") }.buttonStyle(AtlasIconButtonStyle()).help("Zoom in").accessibilityLabel("Zoom in")
+            Button { toggleFollow() } label: {
+                Label("Follow", systemImage: following ? "location.fill" : "location").labelStyle(.titleAndIcon)
+                    .foregroundStyle(following ? AtlasTheme.accent : AtlasTheme.text)
+            }.frame(minHeight: 30)
+                .help(following ? "Stop following the agents (moving the map stops it too)"
+                                : "Follow the agents: keep every agent in view, zoomed onto where they work")
+                .accessibilityLabel("Follow agents").accessibilityValue(following ? "On" : "Off")
+                .accessibilityAddTraits(following ? .isSelected : [])
             Divider().frame(height: 16)
             Button("Fit") { fit() }.frame(minWidth: 32, minHeight: 30).help("Fit the map (F with canvas focus)")
-        }.fixedSize().font(.system(size: 12, weight: .medium)).buttonStyle(.plain).padding(10)
+        }.fixedSize().font(.system(size: 12, weight: .medium)).buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 4)
             .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9)).padding(size.width <= 340 ? 10 : 16)
     }
+
+    // MARK: Follow
+
+    private func toggleFollow() {
+        if following { stopFollowing(); return }
+        following = true
+        handoff = nil
+        followNow(animated: true)
+    }
+
+    private func stopFollowing() {
+        following = false
+        followTask?.cancel(); followTask = nil
+    }
+
+    /// Tokens moved: follow them shortly, once per burst (an agent reading file after
+    /// file moves its token many times a second). The move is computed when it's made.
+    private func followSoon() {
+        guard following, followTask == nil else { return }
+        followTask = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            followTask = nil
+            followNow(animated: true)
+        }
+    }
+
+    /// Glides to show every agent on this canvas (`MapFollow`), or everything when none
+    /// is; a change too small to notice isn't made. Follow owns the camera: no fit
+    /// waits behind it.
+    private func followNow(animated: Bool) {
+        guard following, size.width > 0, size.height > 0 else { return }
+        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; frameAim = nil
+        let view = GraphSize(width: size.width, height: size.height), blocks = self.blocks
+        let agents = agentTokens(blocks, overlays(blocks)).followed
+        let target = MapFollow.target(agents, in: view) ?? fitted.normalized
+        guard MapFollow.shouldMove(from: layoutViewport, to: target, agents: agents, in: view) else { return }
+        move(to: target, animated: animated, duration: 0.6)
+    }
+
     private func projectName(_ id: String) -> String { store.projects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Unavailable project" }
     private func setViewport(_ value: WorkspaceViewport) {
+        stopFollowing()
         autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; pendingLocate = nil; handoff = nil
         move(to: value, animated: false)
     }
@@ -1675,8 +1756,8 @@ struct WorkspaceCanvasView: View {
         }
         store.workspace.setViewport(target, scope: scope)
     }
-    private func zoom(_ factor: Double) { setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))) }
     private func fit() {
+        stopFollowing()
         autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil; applyFit(animated: true)
     }
     private var fitted: WorkspaceViewport {
@@ -1690,7 +1771,8 @@ struct WorkspaceCanvasView: View {
             if store.workspace.state.viewportByScope[scope] == nil { autoFitScopes.insert(scope) }
             fittedScopes.insert(scope)
         }
-        guard autoFitScopes.contains(scope) else { return }
+        // Follow owns the camera while it is on.
+        guard autoFitScopes.contains(scope), !following else { return }
         pendingFit?.cancel()
         let requestedScope = scope
         pendingFit = Task { @MainActor in
@@ -1788,7 +1870,7 @@ private final class CanvasGestureView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Systems map")
-        setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ or the mouse's back button goes back. The Outline lists every system and connection.")
+        setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ or the mouse's back button goes back. The Files tab lists every file.")
         // Pointer moves are generated over the whole canvas; the monitor reads them.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
                                        owner: self, userInfo: nil))

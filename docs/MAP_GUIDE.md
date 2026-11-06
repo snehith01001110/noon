@@ -86,8 +86,12 @@ values (for `.env` files it reads the names only).
   from configuration, or a dependency), the connections it stands for and
   where its evidence is; click it for the full details and source. Panning or
   zooming clears the hover.
-- **Outline and Find:** the outline beside the map lists every system and
-  connection in the current view, and works with the keyboard and VoiceOver.
+- **Zoom, Follow and Find:** pinch or scroll to zoom (+ and − with the map
+  focused); Fit (F) shows everything. Follow keeps every agent on screen:
+  one agent sits in the middle, zoomed onto the system (on the whole map,
+  the frame) it works in, and the camera glides after it as it moves; several
+  are framed together, zooming out as far as needed; with none, the map
+  fits. Panning, zooming, Fit, Locate on Map or navigating turns Follow off.
   Find (⌘F) searches systems and connections across projects.
 - **The inspector:** select a system or connection to see what it is, what it
   contains and connects to, and the evidence: the files and lines Noon read.

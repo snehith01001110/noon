@@ -10,8 +10,9 @@ its line in the worktable's State.
 
 ## Who executes, and the rules
 
-- **Executor and reviewer: Opus 5.5 at medium effort or higher** (the
-  user's "hand off to opus", November 6). This is the user's override of
+- **Executor and reviewer: Opus 5.5 at high effort** (the user's "hand
+  off to opus", November 6, raised to high the same afternoon; AC_SPRINT.md
+  says the same). This is the user's override of
   the roadmap's "[Opus 5.5 or Fable 5.1, high+]" tags for N1–N9, as the map
   sprint's was. Reviews run on a fresh Opus subagent (`Agent` with
   `model: opus`), blockers and majors only; repairs confirmed by the same
@@ -76,87 +77,14 @@ updated).
 **Size.** S–M (mostly machine time; run the soak in the background while
 N2 is implemented). **Docs:** the worktable's State (the numbers).
 
-## N3: what the user will see first (the sprint's visible follow-ups), time-boxed
+## N5: superseded by the agents' coordination sprint
 
-**Why.** The reviews left small things a person will notice in the hands-on
-before anything else. Fixing them now saves a round of findings. One day at
-most; what isn't done by then stays in FOLLOW_UPS.
-
-**Result.** In this order, each confirmed by the existing harness or a new
-check:
-1. LM9b: an agent's token on a tile rises over the tile above its own and
-   takes its clicks. The token must not steal the neighbouring tile's click
-   (hit-test the tile first when the pointer is inside the tile's rect, or
-   shrink the token's hit area to its disc).
-2. LM9b: a file in a frame that isn't a system's own reads "… in +3 more"
-   or "… in Files in App"; say the system and the folder ("App › Files").
-3. MS10: the legend names a community after its first owner with a frame
-   title; name it after its largest system by files, and keep the bundle
-   legend's totals visible while communities are shown.
-4. MS9: a frame's imports of a sibling in its own group count that group as
-   "1 system"; leave the selection's own group out of the system counts.
-5. CO4b: under about 6 pt the selection's square covers a shared tile's
-   ring; draw the ring outside the square at small sizes.
-6. P1.13f: `overlaySessions` and `liveTiles` rebuilt every canvas pass
-   (about 0.35 ms); memoize on their inputs' revisions.
-
-**Checks.** The map harness and `test_inspection_coordinator.swift` where
-they apply; the render probe (`verify.sh app`) for 6; the Debug build.
-**Size.** S each.
-
-## N5: the read-only map for agents (AG1 + AG2)
-
-**Why.** This is the control room's first real feature: an agent working in
-a task can ask Noon who else is working on the file it is about to change,
-what changed near it, and whether its work conflicts, instead of finding out
-at merge time. Everything it answers already exists in the runtime
-(`project.map.*`, `project.coordination.read`, `session.footprint`); this
-ticket exposes it to the agents, read-only.
-
-**Result.** `atlas-runtime mcp --data-dir D --project P --session S`: a
-stdio MCP server (JSON-RPC, `initialize`, `tools/list`, `tools/call`),
-read-only (it opens the stores read-only and never writes a file), bounded
-(each reply under 64 KiB, each tool under 2 s, a cut said in the reply),
-with these tools:
-- `where_am_i`: the task's project, its systems (the footprint, ND4), its
-  changed files, its warnings (CO4a's), its forecast (CO5's);
-- `who_is_working_on(path)`: the other live tasks that changed the file or
-  its system, from their overlays, with their last touch;
-- `changes_near_me(path, depth = 1)`: files other live tasks changed that
-  import or are imported by `path` (the code graph's edges, the task's own
-  view), with the chains;
-- `conflicts`: the task's predicted conflicts and shared files
-  (`project.coordination.read` for this task's pairs);
-- `find(name)`, `neighbors(path)`, `systems`: the graph at file grain
-  (`project.map.*`), as the plan's AG1 lists them.
-Each reply says its freshness (the overlay's listed time, the forecast's
-age) so an agent never takes a stale answer as current. The task's agent
-gets the server declared the way N4 found works (PROVIDER_RELEASE_CONTRACT,
-"An MCP server Noon declares": Claude Code `--mcp-config` with
-`--allowedTools` naming the tools; Codex `-c mcp_servers.noon.*` with
-`default_tools_approval_mode="approve"`; both added by the runtime, never
-the user's arguments), and one sentence in the
-task-context block (`Runtime/src/task_context.rs`) says the tools exist.
-Capability `mcp_v1` (and P1.13a: this is the first ticket adding a
-capability, so the capability list becomes one table generating the
-runtime's strings and the Swift list, as EN3d did for analyzer names).
-
-**Checks.** `scripts/test_mcp.py`: speaks the protocol over stdio; each
-tool against `test_coordination.py`'s fixture, answers equal to
-`project.coordination.read` and `project.map.edges`; the bounds; the server
-writes nothing (the data folder's hash before and after); a killed client
-leaves no process. `cargo test`; the fast gate. One real run through the
-real-agents tier (`ATLAS_REAL_AGENTS=1`): a Claude task asked "who else is
-working on hello.txt?" while a second task holds it, the reply naming that
-task (recorded, not asserted on wording). **Docs:** PROTOCOL (the server
-and its tools), the provider contract (the declaration, the trust), Help
-(one paragraph: what agents can ask Noon, and that Noon never reads
-prompts). Checklist: "an agent asked who else is working on a file names
-the other task".
-
-**Size.** L. **Risks:** the agents' MCP client quirks (test both); reply
-size on large footprints (cut and say). **Not in scope:** AG3's intents and
-writes of any kind; ND2 holds.
+N5 (the read-only MCP server, AG1 + AG2) was reviewed on November 6 at the
+user's request and replaced by [AC_SPRINT.md](AC_SPRINT.md): the research,
+the decision (agents don't message each other; Noon tells each one what
+the others do through the hooks it already has, and answers through three
+read-only tools) and tickets AC0–AC6. Take that sprint after N4's merge
+and before N6.
 
 ## N6: cal.com's unresolved imports (TypeScript configurations)
 

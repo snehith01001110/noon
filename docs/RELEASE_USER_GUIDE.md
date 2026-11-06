@@ -56,8 +56,8 @@ It explains each refusal with a next step.
 - **Larger repositories:** every project automatically uses the larger
   reading budget, up to 512 MiB of text and 250,000 files. Map coverage (ⓘ)
   shows what each map took; no checkbox is needed.
-- **Keyboard and VoiceOver:** the outline, Find and inspector are built to be
-  used with both. Hands-on acceptance is pending.
+- **Keyboard and VoiceOver:** Find, the Files tab and the inspector are built
+  to be used with both. Hands-on acceptance is pending.
 
 **At scale:** Noon stays responsive with many projects, tasks and large
 change sets. It pauses background reads while no window is open.

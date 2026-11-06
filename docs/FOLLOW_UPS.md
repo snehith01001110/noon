@@ -9,19 +9,25 @@ map tickets.
 
 ## Open follow-ups
 
+- From N4's review: `build/Agents/ag0/findings.json` appends runs without
+  the agents' versions or the time (the versions show only on the
+  screens); `test_mcp_trust.py`'s Codex tool-approval pattern is broad and
+  case-insensitive ("run … ping" matches "Skipping"), so a stray Enter is
+  possible (none happened).
+- From N3's repair review: `AgentTokenView.dotFrame` has no automated test
+  (it is in the app target). Zoomed in, moving from a token's dot to its
+  card crosses 30–40 pt of capsule that isn't the token; the 250 ms grace
+  should cover it (a checklist row asks).
 - From N2's review: zoomed out (the header's one line), a partial map whose
   code graph failed shows only the partial note; the failure is said once
   zoomed in.
 - From MS9's review: a child folded into a "+N more" frame, selected from
-  the outline, gets the whole frame's owners in its connection counts; a
-  frame's imports of a sibling in its own group count that group as "1
-  system". The hubs query counts a self-import; `file_edges` doesn't.
+  the outline, gets the whole frame's owners in its connection counts. The
+  hubs query counts a self-import; `file_edges` doesn't.
   Non-UTF-8 paths miss both ways (lossy decoding).
 - From MS10's review: `wantCommunities` doesn't wait while a retry is
   pending (a layout or a toggle during the backoff asks at once), and a reply
-  doesn't cancel the pending retry (it then does nothing). The legend names
-  a community after its first owner with a frame title, not its largest;
-  while communities are shown, the bundle legend is hidden.
+  doesn't cancel the pending retry (it then does nothing).
 - From MS5's review: an import that would be ambiguous between a strict module
   and a dropped lenient one resolves into the strict one (likely); Go
   reports it ambiguous. A `go.work`'s own `replace` lines aren't applied.
@@ -118,8 +124,7 @@ map tickets.
 - From LM11's reviews (follow-ups): twice as many busy processes as cores
   can pass the 24 ms ceiling; a 6K view isn't probed; the script recompiles Core `-O`
   each run (about 50 s of `verify.sh app`).
-- From CO4b's reviews (follow-ups): under about 6 pt the selection's
-  square covers most of a selected shared tile's ring; the ring's halo can
+- From CO4b's reviews (follow-ups): the ring's halo can
   darken a neighbouring tile's mark; a live move springs the token while
   its link jumps; notes are rebuilt on every snapshot even when nothing
   changed; the capsule's count (the app's shared files, added ones
@@ -163,14 +168,6 @@ map tickets.
     them leaves rows unmarked (the relist still fixes them);
   - an unchanged importer of a file the task added keeps the base's
     unresolved edge (documented).
-- From LM9b's review (follow-ups):
-  - every canvas pass on the whole map runs `overlaySessions` (about
-    0.35 ms in release, 1 ms in Debug); the glowing tiles could come from
-    the tokens;
-  - a token rises over the tile above its own and takes its clicks
-    (hands-on);
-  - a file in a frame that isn't a system's own reads "… in +3 more" or
-    "… in Files in App".
 - From LM5a's reviews (follow-ups):
   - deltas wait through a build's setup (store open, publication,
     listing) before its first batch;

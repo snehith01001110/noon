@@ -31,8 +31,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - The sidebar's Projects | Tasks | Explorer and Changes' Diff | File show
     dark text on amber, keep working by keyboard, and icons appear on a narrow
     sidebar. With VoiceOver on, each tab is read by its own name. A deleted
-    file's Diff | File tooltip still says why File is off. A selected row in
-    the map's outline is readable.
+    file's Diff | File tooltip still says why File is off.
   - A working agent reads aqua and one waiting for you reads amber, side by side.
   - A terminal, an editor tab and a diff use the theme's colours; the caret is
     amber, the letter under a block caret is readable, and selected text is
@@ -236,8 +235,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     the inspector's Open <system>, a Find result, a system row in the
     navigator, Locate on Map, a project's Show on Map (and its Map menu's
     Collapse/Expand on Map), a task's Show Project on Map, Focus Map and
-    View → Back / Fit Map show the Map tab and act there; an open Outline
-    hides with the map and comes back with it. Choosing a project scope (the
+    View → Back / Fit Map show the Map tab and act there. Choosing a project scope (the
     toolbar's picker, "All projects" or a project row in the navigator)
     keeps the file shown.
   - A file tab updates within about 3 seconds while an agent edits it, with
@@ -664,11 +662,18 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Tasks list.
 - [ ] **Header at 1120 × 720 with both side panes open:** the project name,
   Back, breadcrumbs, activity and ⓘ stay readable without crowding.
-- [ ] **Outline, with VoiceOver on:**
-  - arrowing through it, including into an expanded system, leaves the map
-    and the list in place;
-  - Return opens the selected system;
-  - the header navigation and Map coverage button have clear spoken labels.
+- [ ] **Map controls:** Follow and Fit are the only buttons at the map's
+  bottom right (no Outline, no zoom buttons or percentage); pinch, scroll and
+  + / − zoom.
+- [ ] **Follow:** with one working agent, Follow (amber while on) glides to
+  it in the middle of the map, zoomed onto the system or whole-map frame it
+  works in, and follows it to the next system without jitter while it reads
+  file after file; with two or three agents in different systems, every
+  token stays on screen; with no agent left on the map, it fits. Panning,
+  pinching, Fit, Locate on Map, opening a system or Back turns Follow off;
+  resizing a pane or switching project scope keeps following.
+  With VoiceOver on, the header navigation and Map coverage button have
+  clear spoken labels.
 - [ ] **Inspector:**
   - "Open …" fits the opened view;
   - the expand and close buttons work, and so does Escape;
@@ -732,8 +737,6 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - A click selects the frame's folder or package in the inspector, and
     the camera stays where it is.
   - Fit (F) shows everything, also in All projects with a frame entered.
-  - The Outline lists each group with its frames, and Return on a row
-    glides onto it.
   - Changing the lens keeps the whole map, and the button returns to the
     systems map.
   - The map looks about as wide as tall, not a tall column.
@@ -806,6 +809,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     glow then stops without flickering, also with Reduce Motion on. A file
     the whole map doesn't show (an added one) leaves the token on its
     system's frame.
+  - Zoomed in on a token on a tile (N3): only its dot takes clicks and
+    shows its card; the tiles under the rest of its capsule keep their
+    clicks and hovers. Two or three agents on one file each have their own
+    dot. Moving from the dot onto the agent's card keeps the card open.
+    The token's line reads where the file is ("Edited a.swift in App ›
+    Views" in a frame that isn't one system's own).
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping
