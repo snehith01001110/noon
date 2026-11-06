@@ -662,8 +662,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Tasks list.
 - [ ] **Header at 1120 × 720 with both side panes open:** the project name,
   Back, breadcrumbs, activity and ⓘ stay readable without crowding.
-- [ ] **Map controls:** Fit is the only button at the map's bottom right
-  (no Outline, no zoom buttons or percentage); pinch, scroll and + / − zoom.
+- [ ] **Map controls:** Follow and Fit are the only buttons at the map's
+  bottom right (no Outline, no zoom buttons or percentage); pinch, scroll and
+  + / − zoom.
+- [ ] **Follow:** with one working agent, Follow (amber while on) glides to
+  it in the middle of the map, zoomed onto the system or whole-map frame it
+  works in, and follows it to the next system without jitter while it reads
+  file after file; with two or three agents in different systems, every
+  token stays on screen; with no agent left on the map, it fits. Panning,
+  pinching, Fit, Locate on Map, opening a system or Back turns Follow off;
+  resizing a pane or switching project scope keeps following.
   With VoiceOver on, the header navigation and Map coverage button have
   clear spoken labels.
 - [ ] **Inspector:**
