@@ -126,6 +126,22 @@ below pass. No readiness percentage or date.
 - **CI:** the hosted fast gate runs on pull requests and by hand only (the
   user's decision); GitHub refuses hosted runs until billing is fixed
   (Waiting on the user). The local gate runs before every merge.
+- **N6 reviewed, not merged** (`task/n6-typescript`, `8532094`, temporary
+  worktree `~/Developer/atlas-n6`; Sol / medium explicitly authorized November
+  6): shared bounded configuration discovery for base and live scans;
+  configuration first, sources next, data JSON last within the same 32 MiB
+  budget; infer omitted module resolution and excluded importers' nearest
+  config as likely; retain the fallback's actual failure reason. Cal.com:
+  6,789 → 18,520 resolved, all 469 exact retained; 17,659 → 6,204 unresolved
+  (**original <6,000 target unmet**), 51.4 s (<72 s). Excalidraw's code graph:
+  3,414 → 3,934 resolved, 1,075 → 554 unresolved, exact unchanged; template
+  unchanged (371 resolved, 313 unresolved). Fast gate, private Debug build,
+  web integration, jobs (14) and overlays (7): exit 0.
+  SM27 oracles: 27 pass, 2 corpus cases unavailable; all 54 publication dumps
+  byte-identical after replacing only each run's project UUID. One fresh
+  Opus 5.5 / high review found a major (all JSON put before sources), repaired
+  with configuration-only priority and two budget regressions, confirmed with
+  no remaining blockers/majors. Evidence: `build/Density/N6/`; branch pushed.
 - **Pushed as we go** (AGENTS.md): `origin/main` equals `main`.
 
 ## Next
@@ -143,8 +159,9 @@ merge, push, Play.
    6: AC6 and the decision on holding or denying edits (ND2) wait for the
    user's own research into whether agents act on what Noon tells them.
    Don't start AC6 until they say so.
-3. **N6–N9** in [TICKETS.md](TICKETS.md): cal.com's TypeScript
-   configurations, Java, Kotlin, the file-size ratchet.
+3. **N6** is prepared on `task/n6-typescript` (State); resolve the unmet <6,000 target before merging (fresh review passed). Sol / medium
+   has the user's explicit implementation override for N6. Then **N7–N9**
+   in [TICKETS.md](TICKETS.md): Java, Kotlin, the file-size ratchet.
 
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -196,7 +213,16 @@ or later.
 
 ## Waiting on the user
 
-- **Research before AC6** (the user's own, November 6): whether agents act
+- **N6's result versus its target:** the tested branch leaves 6,204 imports
+  unresolved, including 5,304 bare-import failures, 229 external resources
+  and absent generated Prisma files. Accepting this result instead of the
+  original <6,000 target is a product decision; no acceptance or merge is
+  assumed. The final reason counts are in
+  `build/Density/N6/repaired/calcom.json`; the earlier 6,075-path diagnostic
+  is `build/Density/N6/remaining.json`.
+
+- **Research before AC6** (assigned by the user to another Fable agent,
+  November 6): whether agents act
   on what Noon tells them. In the paid run with notes on
   (`build/Agents/ac2/run1/`) Codex was told twice that Claude had just
   changed `shared.py` and edited it anyway. AC6 and the decision on holding
