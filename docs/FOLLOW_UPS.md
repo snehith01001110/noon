@@ -9,6 +9,26 @@ map tickets.
 
 ## Open follow-ups
 
+- From AC4's review: an older runtime refuses `agent_tools: false`
+  (`deny_unknown_fields`, no capability; only when the app and runtime
+  differ); flipping the switch while a slow launch is pending makes its
+  retry "a different launch" (fix the value per launch id, as
+  `launchModes`); a failed `declare` is silent (the supervisor's stderr is
+  closed); a user's or project's own server named `noon` would collide and
+  get the pre-approval; under heavy load Codex's 5 s startup timeout may
+  print an MCP start failure.
+- From AC5's review: what Noon told an agent is read from the app's newest
+  512 activity records of all tasks, so the row's count and the card's
+  section are recent ("Noon told it 3× recently"); a lasting count needs the
+  runtime to keep one per task with its last exchanges (as `last_touches`,
+  AG-R2), read from the snapshot. A task told only a brief has no
+  Coordination popover (it needs a coordination note); multi-sentence
+  advice drops only its first "Noon: "; the card grows about 200 pt with
+  five three-line entries.
+- From AC3's repair review: `repository_path` opens the database on the
+  request thread, outside the 2 s deadline (absolute or `..` paths only, one
+  read-only row); `a/./b` isn't normalized; a path that resolves to the
+  workspace root gives an empty path and its `asked` packet is dropped.
 - From AC2's review: the code graph's read-only open waits up to 5 s on its
   first pragma before the hook's shorter wait applies; `told.json` is read
   and written without a lock (parallel tool hooks can repeat a note or put

@@ -107,6 +107,9 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         case "read": return "\(name) read a file"
         case "edit": return "\(name) edited a file"
         case "search": return "\(name) searched"
+        // AC5 review: Noon's words and the agent's questions, never as if the agent said them.
+        case "advice": return "Noon told \(name) a \(event.value)"
+        case "asked": return "\(name) asked Noon (\(event.value))"
         case "observer_gap":
             let reason = switch event.value {
             case "tracking_limit": "more activity than Noon can track"

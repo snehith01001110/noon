@@ -462,7 +462,9 @@ and what it says when a map is partial.
   turn off Noon → Settings… → "Agents may ask Noon about other tasks"; the
   notes are given either way. What Noon told an agent, and what it asked,
   shows on its card on the map and in the task's Coordination popover
-  ("Noon and the agent"); the task's row says "Noon told it 3×".
+  ("Recently, Noon and the agent"); the task's row says "Noon told it 3×
+  recently". Both show what Noon still holds of the recent activity of all
+  tasks, so an old note drops out on a busy project.
 - **Activity observation:** Claude Code's activity reaches Noon over a
   temporary local connection, without transcripts, prompt or tool contents,
   or credentials. Terminal output is kept separately and can contain

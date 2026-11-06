@@ -439,4 +439,7 @@ private func member(_ path: Data) throws -> GraphFile {
     #expect(lines[4] == "Asked Noon who else is working here")
     #expect(lines[0].count == ActivityObservation.exchangeCharacters && lines[0].hasSuffix("…"))
     #expect(ActivityObservation.noonToldCount(events, of: task) == 3)
+    // An agent's path with a control or a bidirectional mark shows a space.
+    let odd = try record(9, "asked", "noon_file", file: "src/a\u{202E}b\u{07}.ts")
+    #expect(ActivityObservation.noonExchanges([odd], of: task, agent: "Agent 1").first?.text == "Asked Noon about a b .ts")
 }

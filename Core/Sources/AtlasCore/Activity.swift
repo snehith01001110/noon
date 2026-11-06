@@ -429,6 +429,12 @@ extension ActivityObservation {
             }
         default: return nil
         }
-        return line.count <= Self.exchangeCharacters ? line : String(line.prefix(Self.exchangeCharacters - 1)) + "…"
+        // An agent's path or a title may hold controls or bidirectional
+        // marks: shown as spaces (AC5 review).
+        let shown = String(line.unicodeScalars.map { scalar -> Character in
+            let format = scalar.properties.generalCategory == .format
+            return CharacterSet.controlCharacters.contains(scalar) || format ? " " : Character(scalar)
+        })
+        return shown.count <= Self.exchangeCharacters ? shown : String(shown.prefix(Self.exchangeCharacters - 1)) + "…"
     }
 }

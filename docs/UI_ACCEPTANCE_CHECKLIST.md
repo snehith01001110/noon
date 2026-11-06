@@ -822,9 +822,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   agent calls `noon_status` with no permission dialog and names the other
   task. Noon → Settings… "Agents may ask Noon about other tasks" off: a new
   task has no noon tools and still gets the notes. The agent's card and the
-  task's Coordination popover list "Noon and the agent" (the newest five:
-  "Told Agent 1: …", "Asked Noon about session.rs"), and the task's row
-  reads "Noon told it 3×".
+  task's Coordination popover list "Recently, Noon and the agent" (the
+  newest five: "Told Agent 1: …", "Asked Noon about session.rs"), and the
+  task's row reads "Noon told it 3× recently".
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping

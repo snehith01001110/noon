@@ -661,13 +661,16 @@ struct AgentTaskRow: View {
         let told = ActivityObservation.noonToldCount(store.inspections.activity.observations, of: session)
         return ((showsProject ? [store.projectName(for: session)] : []) + [session.provider]
             + (changed.map { $0 == 0 ? [] : ["\($0) \($0 == 1 ? "file" : "files") changed"] } ?? [])
-            + (told > 0 ? ["Noon told it \(told)×"] : []))
+            // AC5 review: the app keeps the newest 512 records of every task,
+            // so this is a recent count, and says so.
+            + (told > 0 ? ["Noon told it \(told)× recently"] : []))
             .joined(separator: " · ")
     }
 
     private func accessibility(status: String, activity: String?, changed: Int?) -> String {
-        [name, session.attention ? "new" : nil, session.headline, activity ?? status, store.projectName(for: session), session.provider,
-         changed.map { "\($0) files changed" }]
+        let told = ActivityObservation.noonToldCount(store.inspections.activity.observations, of: session)
+        return [name, session.attention ? "new" : nil, session.headline, activity ?? status, store.projectName(for: session), session.provider,
+         changed.map { "\($0) files changed" }, told > 0 ? "Noon told it \(told) \(told == 1 ? "time" : "times") recently" : nil]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -715,7 +718,7 @@ struct NoonExchangesSection: View {
         let lines = ActivityObservation.noonExchanges(store.inspections.activity.observations, of: session, agent: agent)
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Noon and the agent").font(.system(size: 11, weight: .semibold))
+                Text("Recently, Noon and the agent").font(.system(size: 11, weight: .semibold))
                 ForEach(lines) { line in
                     Text(line.text).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)

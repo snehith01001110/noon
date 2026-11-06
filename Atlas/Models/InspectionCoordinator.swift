@@ -1175,7 +1175,8 @@ final class InspectionCoordinator: ObservableObject {
             wanted.formUnion(graph.areas.map(\.id))
         }
         if activity.observations.contains(where: { event in
-            event.projectID == projectID && event.fileID != nil
+            // Files touched, not Noon's notes or questions about them (AC5 review).
+            event.projectID == projectID && event.fileID != nil && !["advice", "asked"].contains(event.kind)
                 && sessions.contains(where: { event.belongs(to: $0) })
         }) {
             wanted.formUnion(graph.areas.map(\.id))

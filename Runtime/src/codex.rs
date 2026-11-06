@@ -462,8 +462,6 @@ impl Observer {
         args.extend(["--".into(), prompt.into()]);
         Ok(args)
     }
-    /// `--no-daemon` and the hook configuration, without a prompt (for `codex
-    /// resume`, which takes the same options).
     /// AC4: declares Noon's read-only MCP server for this task, its tools
     /// approved in its own options (`default_tools_approval_mode`).
     pub fn declare(&mut self, data: &Path, project: &str) -> Result<()> {
@@ -477,6 +475,8 @@ impl Observer {
         self.server = Some(toml::Value::try_from(server)?);
         Ok(())
     }
+    /// `--no-daemon` and the hook configuration, without a prompt (for `codex
+    /// resume`, which takes the same options), and Noon's server once declared.
     pub fn hook_args(&self) -> Result<Vec<String>> {
         let command = toml::Value::String(HOOK_COMMAND.into()).to_string();
         let mut args = vec!["--no-daemon".into()];
