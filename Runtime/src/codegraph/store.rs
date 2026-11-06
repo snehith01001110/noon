@@ -338,7 +338,12 @@ pub struct Unresolved {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Count {
     Exactly(usize),
-    AtLeast(usize),
+    /// At least `past`, keeping what it had, but never more than the
+    /// language's changed files now (`total`).
+    AtLeast {
+        past: usize,
+        total: usize,
+    },
 }
 
 fn unresolved_total(value: &str) -> usize {
@@ -1861,7 +1866,7 @@ impl OverlayBatch<'_> {
             let kept = map.get(language).copied().unwrap_or(0);
             let n = match *count {
                 Count::Exactly(n) => n,
-                Count::AtLeast(n) => n.max(kept),
+                Count::AtLeast { past, total } => past.max(kept).min(total),
             };
             map.insert(language.clone(), n);
         }

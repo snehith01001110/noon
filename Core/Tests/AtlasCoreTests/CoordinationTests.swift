@@ -69,7 +69,7 @@ struct CoordinationTests {
             "A file deleted by this task or B and changed by the other",
             "2 more warnings not shown",
             "What it has in common with 2 other tasks isn't listed (too many to list)",
-            "Not every import was followed (too many changed files)",
+            "Not every import was followed",
         ])
         #expect(CoordinationNote(uncheckedOf: a).lines(names: names).count == 3)
         #expect(CoordinationNote(warningsOf: a).lines(names: names) == ["A file deleted by this task or B and changed by the other"])
@@ -77,7 +77,7 @@ struct CoordinationTests {
         // pair with A forecasts a conflict.
         let c = CoordinationNote(session: "c", partners: [:], coordination: value)
         #expect(!c.isEmpty && c.warns && c.lines(names: names) == [
-            "Merging with A is predicted to conflict in 2 files", "Not every import was followed (too many changed files)"])
+            "Merging with A is predicted to conflict in 2 files", "Not every import was followed"])
         // A task with no changes of its own isn't told about the walk's cut.
         let idle = try Coordination(json("""
             {"status": "complete", "tasks": [{"session": "d", "live": true, "overlay": {"files": 0}, "warnings": [],
@@ -117,7 +117,7 @@ struct CoordinationTests {
         #expect(a.unchecked && !a.warns && a.lines(names: names)
                 == ["The imports of 476 changed files weren't followed"])
         let b = CoordinationNote(session: "b", partners: [:], coordination: value)
-        #expect(b.lines(names: names) == ["Not every import was followed (too many changed files)"])
+        #expect(b.lines(names: names) == ["Not every import was followed"])
         #expect(CoordinationNote(session: "c", partners: [:], coordination: value).isEmpty, "no changes of its own")
         #expect(CoordinationNote(uncheckedOf: a).unfollowedFiles == 476)
     }

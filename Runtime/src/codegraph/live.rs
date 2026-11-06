@@ -487,7 +487,7 @@ pub fn resolve(
             _ if total == 0 => super::store::Count::Exactly(0),
             Some(true) => super::store::Count::Exactly(past),
             Some(false) => super::store::Count::Exactly(total),
-            None => super::store::Count::AtLeast(past),
+            None => super::store::Count::AtLeast { past, total },
         };
         resolved.unresolved.languages.insert(name, unresolved);
     }

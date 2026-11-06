@@ -433,7 +433,8 @@ public struct CoordinationNote: Sendable, Equatable {
         if unfollowedFiles > 0 {
             lines.append("The imports of \(unfollowedFiles == 1 ? "1 changed file" : "\(unfollowedFiles) changed files") weren't followed")
         }
-        if importsNotAllFollowed { lines.append("Not every import was followed (too many changed files)") }
+        // The walk's cut, or another task's files (past a delta's, deferred, failed).
+        if importsNotAllFollowed { lines.append("Not every import was followed") }
         return lines
     }
 }
