@@ -38,7 +38,8 @@ Uses Runtime/target/debug/atlas-runtime, or ATLAS_RUNTIME. Exit 0 when every
 step passes, 1 otherwise."""
 import argparse
 import base64
-import getpass
+import os
+import pwd
 import http.server
 import json
 from pathlib import Path
@@ -143,7 +144,7 @@ def main():
     # `env` could send the turn to a real (billed) provider.
     managed = [Path('/Library/Application Support/ClaudeCode'),
                Path('/Library/Managed Preferences/com.anthropic.claudecode.plist'),
-               Path('/Library/Managed Preferences') / getpass.getuser() / 'com.anthropic.claudecode.plist']
+               Path('/Library/Managed Preferences') / pwd.getpwuid(os.getuid()).pw_name / 'com.anthropic.claudecode.plist']
     present = [str(p) for p in managed if p.exists()]
     if present:
         sys.exit(f"managed Claude Code settings exist ({', '.join(present)}): they could send the check to a real model; not run")
