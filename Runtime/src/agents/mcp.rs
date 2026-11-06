@@ -41,6 +41,25 @@ pub struct Server {
     pub agent: Agent,
 }
 
+/// AC4: Claude Code's `--allowedTools` pattern pre-approving Noon's tools.
+pub const ALLOWED: &str = "mcp__noon__*";
+
+/// AC4: how an agent starts this server for one task: `{command, args}`.
+pub fn declaration(
+    data: &std::path::Path,
+    project: &str,
+    session: &str,
+    events: &std::path::Path,
+    agent: &str,
+) -> Result<Value> {
+    let program = std::env::current_exe()?;
+    Ok(json!({
+        "command": program.to_string_lossy(),
+        "args": ["mcp", "--data-dir", data.to_string_lossy(), "--project", project, "--session", session,
+                 "--events", events.to_string_lossy(), "--agent", agent],
+    }))
+}
+
 /// `atlas-runtime mcp --data-dir D --project P --session S [--events SOCK]
 /// [--agent claude|codex]`.
 pub fn cli() -> Result<()> {
@@ -245,10 +264,31 @@ fn parse(name: &str, arguments: &Value) -> std::result::Result<Ask, String> {
     }
 }
 
+/// A path as `noon_file` asks it: repository-relative; an absolute one, or one
+/// with `..`, made so against the task's workspace (`None` outside it).
+fn repository_path(server: &Server, path: &str) -> Option<String> {
+    let plain = !path.starts_with('/') && !path.split('/').any(|part| part == "..");
+    if plain {
+        return Some(path.to_owned());
+    }
+    let db = crate::database::Database::open_read_only(&server.data.join("atlas.sqlite3")).ok()?;
+    let workspace = std::path::PathBuf::from(db.session(&server.session).ok()?.workspace);
+    super::hooks::relative(&workspace, Some(&workspace), path)
+}
+
 /// A `tools/call`: its result, never an error the client must handle apart.
 fn call(server: &Server, params: &Value) -> Value {
     let name = params["name"].as_str().unwrap_or("");
-    let parsed = parse(name, &params["arguments"]);
+    let mut parsed = parse(name, &params["arguments"]);
+    // AC3 review: Claude's tools use absolute paths; one in the task's
+    // workspace is asked about as its repository path (never a false
+    // all-clear for the raw string), one outside it is refused.
+    if let Ok(Ask::File { path }) = &parsed {
+        parsed = match repository_path(server, path) {
+            Some(path) => Ok(Ask::File { path }),
+            None => Err("noon_file takes a path inside your workspace: {\"path\": \"<repository-relative path>\"}".into()),
+        };
+    }
     // Every call of one of Noon's tools is recorded, its path when it has one.
     if tools::is_tool(name) {
         let path = match &parsed {
@@ -275,6 +315,12 @@ fn call(server: &Server, params: &Value) -> Value {
     }
     match rx.recv_timeout(CALL_DEADLINE) {
         Ok(Ok(Ok(text))) => tool_text(text, false),
+        Ok(Ok(Err(error))) => {
+            // A lasting cause (no such task, an unreadable data folder) says
+            // why in the server's log; the agent hears it is busy.
+            diag!("noon mcp: {error:#}");
+            tool_text(BUSY.into(), true)
+        }
         _ => tool_text(BUSY.into(), true),
     }
 }

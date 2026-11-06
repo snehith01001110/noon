@@ -47,6 +47,10 @@ pub struct Session {
     /// (`session.resume`); absent until the first resume.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub resumes: u32,
+    /// AC4: false when the task was started with Noon's tools off (the app's
+    /// Settings switch); absent means on. Notes are given either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_tools: Option<bool>,
 }
 fn is_zero(value: &u32) -> bool {
     *value == 0

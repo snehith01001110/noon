@@ -426,6 +426,21 @@ fn run_owned() -> Result<()> {
     } else {
         None
     };
+    // AC4: Noon's read-only MCP server for the agent, its tools pre-approved,
+    // unless the task was started with them off (never for a terminal task).
+    let declared = match (
+        spec["data_dir"].as_str(),
+        session.agent_tools,
+        &mut observer,
+    ) {
+        (Some(data), None | Some(true), Some(Observer::Claude(o))) => o
+            .declare(std::path::Path::new(data), &session.project_id)
+            .is_ok(),
+        (Some(data), None | Some(true), Some(Observer::Codex(o))) => o
+            .declare(std::path::Path::new(data), &session.project_id)
+            .is_ok(),
+        _ => false,
+    };
     let pair = native_pty_system().openpty(PtySize {
         rows: 30,
         cols: 100,
@@ -487,6 +502,11 @@ fn run_owned() -> Result<()> {
         }
         command.env(crate::agents::hooks::PROJECT_ENV, &session.project_id);
         command.env(crate::agents::hooks::NOTES_ENV, "1");
+        // Set either way, so a task started inside another never inherits it.
+        command.env(
+            crate::agents::hooks::TOOLS_ENV,
+            if declared { "1" } else { "0" },
+        );
     }
     command.cwd(&session.workspace);
     command.env("TERM", "xterm-256color");

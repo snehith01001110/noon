@@ -211,6 +211,21 @@ is kept beside the task's events socket (`told.json`) and recorded in the
 activity journal (`advice`). A task started with notes off
 (`ATLAS_AGENT_NOTES=0`, AC4's switch) is told nothing.
 
+**Noon's own server, declared (AC4).** Every observed task's agent gets
+Noon's read-only MCP server (`atlas-runtime mcp`, three tools: `noon_status`,
+`noon_file`, `noon_find`), its tools pre-approved in the runtime's own
+options (Claude Code: `--mcp-config` and `--allowedTools mcp__noon__*`;
+Codex: `-c mcp_servers.noon.*` with `default_tools_approval_mode="approve"`),
+on start and on Resume, unless the user turned it off in Settings. Measured
+without an account (`measure_agent_channels.py --call mcp__noon__noon_status`):
+Claude Code 2.1.319 carries the three tools' names (65 characters) in every
+request and loads them with ToolSearch before a call, which its print mode
+then answers (the pattern pre-approves); Codex 0.166.0 carries the
+`mcp__noon` namespace (1,529 characters, its instructions included) and
+answers the call. The brief's last sentence names the tools only when they
+are declared. With the real agents under their default permissions, see
+`build/Agents/ac4/` (`test_mcp_trust.py`, `test_noon_server_declared_*`).
+
 **An MCP server Noon declares (N4, November 6; `scripts/test_mcp_trust.py`,
 opt-in like the agents tier; records in `build/Agents/ag0/`):** a stand-in
 stdio server (`scripts/mcp_stub_server.py`, one `ping` tool) was declared to

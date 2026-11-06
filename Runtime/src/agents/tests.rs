@@ -1682,3 +1682,141 @@ fn a_reply_is_kept_only_once_printed_and_its_packet_text_fits() {
     );
     assert_eq!(hooks::packet_text("short"), "short");
 }
+
+// AC4: the declaration.
+
+#[test]
+fn claude_gets_noon_s_server_pre_approved_on_start_and_resume_and_never_strict() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut observer = crate::provider::ClaudeObserver::new("s1", dir.path(), false).unwrap();
+    let plain = observer.args("prompt");
+    assert!(
+        !plain
+            .iter()
+            .any(|a| a == "--mcp-config" || a == "--allowedTools"),
+        "{plain:?}"
+    );
+    observer.declare(Path::new("/data dir"), "p1").unwrap();
+    for args in [observer.args("prompt"), observer.resume_args()] {
+        let at = args
+            .iter()
+            .position(|a| a == "--mcp-config")
+            .expect("declared");
+        let config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&args[at + 1]).unwrap()).unwrap();
+        let server = &config["mcpServers"]["noon"];
+        let server_args: Vec<&str> = server["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            &server_args[..7],
+            [
+                "mcp",
+                "--data-dir",
+                "/data dir",
+                "--project",
+                "p1",
+                "--session",
+                "s1"
+            ]
+        );
+        assert_eq!(server_args[7], "--events");
+        assert!(server_args[8].ends_with("events.sock"));
+        assert_eq!(&server_args[9..], ["--agent", "claude"]);
+        assert_eq!(
+            args[at + 2..at + 4],
+            ["--allowedTools".to_owned(), "mcp__noon__*".to_owned()]
+        );
+        assert!(!args.iter().any(|a| a == "--strict-mcp-config"));
+    }
+    // The prompt stays last, after `--`.
+    let args = observer.args("prompt");
+    assert_eq!(
+        &args[args.len() - 2..],
+        ["--".to_owned(), "prompt".to_owned()]
+    );
+}
+
+#[test]
+fn codex_gets_noon_s_server_approved_in_its_own_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut observer = crate::codex::Observer::new("s1", dir.path()).unwrap();
+    let plain = observer.hook_args().unwrap();
+    assert!(
+        !plain.iter().any(|a| a.starts_with("mcp_servers.")),
+        "{plain:?}"
+    );
+    observer.declare(Path::new("/data dir"), "p1").unwrap();
+    let args = observer.hook_args().unwrap();
+    let declared: Vec<&str> = args
+        .iter()
+        .filter(|a| a.starts_with("mcp_servers.noon."))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(declared.len(), 5, "{args:?}");
+    assert!(declared[0].starts_with("mcp_servers.noon.command=\""));
+    let parsed: toml::Table =
+        toml::from_str(&declared[1].replacen("mcp_servers.noon.args=", "args=", 1)).unwrap();
+    let server_args: Vec<&str> = parsed["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        &server_args[..7],
+        [
+            "mcp",
+            "--data-dir",
+            "/data dir",
+            "--project",
+            "p1",
+            "--session",
+            "s1"
+        ]
+    );
+    assert_eq!(server_args[7], "--events");
+    assert!(server_args[8].ends_with("events.sock"));
+    assert_eq!(&server_args[9..], ["--agent", "codex"]);
+    assert!(declared.contains(&"mcp_servers.noon.default_tools_approval_mode=\"approve\""));
+    // Noon's hooks are the same as without the server: no new trust prompt.
+    let hooks = |a: &[String]| {
+        a.iter()
+            .filter(|a| a.starts_with("hooks."))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hooks(&args), hooks(&plain));
+}
+
+#[test]
+fn noon_file_takes_an_absolute_path_in_the_workspace_and_refuses_one_outside() {
+    // AC3 review: an absolute path answered a false all-clear.
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _store, _context) = noted(dir.path());
+    let workspace = dir.path().join("w-me");
+    std::fs::create_dir_all(workspace.join("src")).unwrap();
+    let mut me = db.session("me").unwrap();
+    me.workspace = workspace.to_string_lossy().into_owned();
+    db.0.execute(
+        "UPDATE sessions SET data = ?1 WHERE id = 'me'",
+        [serde_json::to_string(&me).unwrap()],
+    )
+    .unwrap();
+    let s = server(dir.path());
+    let text =
+        |result: serde_json::Value| result["content"][0]["text"].as_str().unwrap().to_owned();
+    let absolute = call(&s, "noon_file", json!({"path": workspace.join("src/a.ts")}));
+    assert_eq!(absolute["isError"], false);
+    assert!(text(absolute).starts_with("Agent 2 (Codex, “Task a”) modified src/a.ts "));
+    let outside = call(&s, "noon_file", json!({"path": "/etc/hosts"}));
+    assert_eq!(outside["isError"], true);
+    assert!(text(outside).contains("inside your workspace"));
+    assert_eq!(
+        call(&s, "noon_file", json!({"path": "../x/a.ts"}))["isError"],
+        true
+    );
+}

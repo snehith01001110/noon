@@ -139,6 +139,8 @@ struct PendingRequest {
 }
 pub struct ClaudeObserver {
     directory: crate::private_tmp::Folder,
+    /// AC4: Noon's MCP server, declared to Claude Code (`--mcp-config`).
+    mcp_config: Option<std::path::PathBuf>,
     socket: UnixDatagram,
     id: String,
     state: String,
@@ -214,6 +216,7 @@ impl ClaudeObserver {
         )?;
         Ok(Self {
             directory,
+            mcp_config: None,
             socket,
             id: id.into(),
             state: "connecting".into(),
@@ -229,24 +232,57 @@ impl ClaudeObserver {
             unsettled: None,
         })
     }
+    /// AC4: declares Noon's read-only MCP server for this task (`mcp.json`
+    /// beside the hooks), its tools pre-approved in `args` and `resume_args`.
+    /// Never `--strict-mcp-config`: the user's own servers stay.
+    pub fn declare(&mut self, data: &Path, project: &str) -> Result<()> {
+        let path = self.directory.path().join("mcp.json");
+        let server = crate::agents::mcp::declaration(
+            data,
+            project,
+            &self.id,
+            &self.directory.path().join("events.sock"),
+            "claude",
+        )?;
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&json!({"mcpServers": {"noon": server}}))?,
+        )?;
+        self.mcp_config = Some(path);
+        Ok(())
+    }
+    /// `--mcp-config <file> --allowedTools mcp__noon__*` once declared.
+    fn declared(&self) -> Vec<String> {
+        match &self.mcp_config {
+            Some(path) => vec![
+                "--mcp-config".into(),
+                path.to_string_lossy().into_owned(),
+                "--allowedTools".into(),
+                crate::agents::mcp::ALLOWED.into(),
+            ],
+            None => Vec::new(),
+        }
+    }
     pub fn args(&self, prompt: &str) -> Vec<String> {
-        vec![
+        let mut args = vec![
             "--plugin-dir".into(),
             self.directory.path().to_string_lossy().into_owned(),
             "--session-id".into(),
             self.id.clone(),
-            "--".into(),
-            prompt.into(),
-        ]
+        ];
+        args.extend(self.declared());
+        args.extend(["--".into(), prompt.into()]);
+        args
     }
     /// Continues the conversation this observer's session id names.
     pub fn resume_args(&self) -> Vec<String> {
-        vec![
+        let mut args = vec![
             "--plugin-dir".into(),
             self.directory.path().to_string_lossy().into_owned(),
-            "--resume".into(),
-            self.id.clone(),
-        ]
+        ];
+        args.extend(self.declared());
+        args.extend(["--resume".into(), self.id.clone()]);
+        args
     }
     pub fn poll(&mut self) -> Vec<Update> {
         let mut updates = Vec::new();

@@ -1459,6 +1459,9 @@ impl Server {
             requested_scope: Option<crate::task_scope::Scope>,
             #[serde(default)]
             requested_context: Option<crate::task_context::Context>,
+            /// AC4: Noon's MCP tools for the agent (default true).
+            #[serde(default)]
+            agent_tools: Option<bool>,
         }
         let p: Start = serde_json::from_value(value)?;
         self.db.require_visible_project(&p.project_id)?;
@@ -1495,6 +1498,7 @@ impl Server {
                 || existing.requested_scope != p.requested_scope
                 || existing.requested_context != p.requested_context
                 || existing.effective_prompt != effective_prompt
+                || existing.agent_tools != (p.agent_tools == Some(false)).then_some(false)
             {
                 bail!("session id already belongs to a different launch");
             }
@@ -1598,6 +1602,8 @@ impl Server {
             requested_context: p.requested_context,
             effective_prompt,
             resumes: 0,
+            // Stored only when off, so a default launch's record is as before.
+            agent_tools: (p.agent_tools == Some(false)).then_some(false),
         };
         if serde_json::to_vec(&session)?.len() > crate::database::SESSION_START_LIMIT {
             bail!("These task instructions are too large to store; shorten them");

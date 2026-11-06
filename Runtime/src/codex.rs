@@ -429,6 +429,8 @@ pub struct Observer {
     gap: bool,
     gap_reason: &'static str,
     gap_reported: bool,
+    /// AC4: Noon's MCP server, declared to Codex in `hook_args`.
+    server: Option<toml::Value>,
 }
 impl Observer {
     pub fn new(owner: &str, workspace: &Path) -> Result<Self> {
@@ -452,6 +454,7 @@ impl Observer {
             gap: false,
             gap_reason: "tracking_limit",
             gap_reported: false,
+            server: None,
         })
     }
     pub fn args(&self, prompt: &str) -> Result<Vec<String>> {
@@ -461,9 +464,37 @@ impl Observer {
     }
     /// `--no-daemon` and the hook configuration, without a prompt (for `codex
     /// resume`, which takes the same options).
+    /// AC4: declares Noon's read-only MCP server for this task, its tools
+    /// approved in its own options (`default_tools_approval_mode`).
+    pub fn declare(&mut self, data: &Path, project: &str) -> Result<()> {
+        let server = crate::agents::mcp::declaration(
+            data,
+            project,
+            &self.owner,
+            &self.directory.path().join("events.sock"),
+            "codex",
+        )?;
+        self.server = Some(toml::Value::try_from(server)?);
+        Ok(())
+    }
     pub fn hook_args(&self) -> Result<Vec<String>> {
         let command = toml::Value::String(HOOK_COMMAND.into()).to_string();
         let mut args = vec!["--no-daemon".into()];
+        if let Some(server) = &self.server {
+            // Each a `-c` of Codex's `mcp_servers.noon` (not hooks: no trust prompt).
+            args.extend([
+                "-c".into(),
+                format!("mcp_servers.noon.command={}", server["command"]),
+                "-c".into(),
+                format!("mcp_servers.noon.args={}", server["args"]),
+                "-c".into(),
+                "mcp_servers.noon.startup_timeout_sec=5".into(),
+                "-c".into(),
+                "mcp_servers.noon.tool_timeout_sec=5".into(),
+                "-c".into(),
+                "mcp_servers.noon.default_tools_approval_mode=\"approve\"".into(),
+            ]);
+        }
         for event in EVENTS {
             // Codex gathers hook sources per config layer; this invocation layer
             // adds hooks alongside existing lower-layer hooks. Trust stays normal.

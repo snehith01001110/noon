@@ -34,7 +34,8 @@ fixture = pathlib.Path(sys.argv.pop(1))
 fixture.with_suffix('.argv').write_text(json.dumps(sys.argv[1:]))
 hooks = {}
 for index, arg in enumerate(sys.argv):
-    if arg == '-c': hooks.update(tomllib.loads(sys.argv[index+1])['hooks'])
+    # Noon's hooks; AC4's `mcp_servers.noon.*` options are other tables.
+    if arg == '-c': hooks.update(tomllib.loads(sys.argv[index+1]).get('hooks', {}))
 if not hooks:
     print('TERMINAL_FALLBACK', flush=True)
     for line in sys.stdin: print('ECHO:'+line.strip(), flush=True)
@@ -135,7 +136,11 @@ exec python3 BODY \"$0\" \"$@\"
         argv = json.loads((self.root/'fake-codex.argv').read_text())
         self.assertEqual(argv[-2:], ['--', args['title']])
         self.assertEqual(argv[0], '--no-daemon')
-        self.assertEqual(len(argv), 17)
+        # `--no-daemon`, AC4's five `-c mcp_servers.noon.*`, seven hooks, `--`, the prompt.
+        self.assertEqual(len(argv), 27)
+        servers = [argv[i + 1] for i, a in enumerate(argv) if a == '-c' and argv[i + 1].startswith('mcp_servers.noon.')]
+        self.assertEqual(len(servers), 5)
+        self.assertIn('mcp_servers.noon.default_tools_approval_mode="approve"', servers)
         self.assertFalse(any('bypass' in s or 'sandbox_mode' in s or 'approval_policy' in s for s in argv))
         # The metadata hook can arrive before the subsequent PTY writes. Wait
         # for the actual prompt instead of treating "working" as an output fence.
@@ -285,7 +290,11 @@ exec python3 BODY \"$0\" \"$@\"
             self.wait_state(session['id'], {'stopped','exited'})
         (first_argv, first, first_env, one), (second_argv, second, second_env, two) = seen
         # Codex hashes each hook definition for trust: they must not change.
-        self.assertEqual(first_argv, second_argv)
+        # (AC4's server options name each task, and aren't hooks.)
+        def hook_options(argv):
+            return [a for i, a in enumerate(argv) if not a.startswith('mcp_servers.')
+                    and not (a == '-c' and i + 1 < len(argv) and argv[i + 1].startswith('mcp_servers.'))]
+        self.assertEqual(hook_options(first_argv), hook_options(second_argv))
         self.assertEqual(first, second)
         self.assertEqual(len(set(first.values())), 1)
         command = next(iter(first.values()))

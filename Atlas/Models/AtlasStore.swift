@@ -986,6 +986,8 @@ final class AtlasStore: ObservableObject {
             ]
             // The launch carries exactly what the draft saved.
             if let context = draft["requested_context"] { start["requested_context"] = context }
+            // AC4: sent only when off, so a default launch is what it was.
+            if !AtlasSettingsView.agentToolsOn { start["agent_tools"] = .bool(false) }
             let result = try await client.request("session.start", params: .object(start))
             self.launchIDs[submission] = nil
             self.launchModes[sessionID] = nil
@@ -1118,6 +1120,7 @@ final class AtlasStore: ObservableObject {
             ]
             // A saved draft launches with exactly the systems it captured.
             if let context = draft.requestedContext { start["requested_context"] = try JSONValue.encode(context) }
+            if !AtlasSettingsView.agentToolsOn { start["agent_tools"] = .bool(false) }
             let result = try await client.request("session.start", params: .object(start))
             self.launchModes[sessionID] = nil
             self.selectedLiveSessionID = result["id"].string

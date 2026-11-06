@@ -223,6 +223,9 @@ pub const STATUS_CONCISE: usize = 1_200;
 pub const STATUS_FULL: usize = 6_000;
 /// `noon_file` is at most this long.
 pub const FILE_REPLY: usize = 1_000;
+/// `noon_find` is at most this long (AC3 review: 50 long paths with their
+/// changers ran to 100 KB).
+pub const FIND_REPLY: usize = 4_000;
 
 /// "As of 2 min ago." and why it may be incomplete.
 fn footer(now: i64, as_of: i64, behind: Option<&str>) -> String {
@@ -413,10 +416,14 @@ pub fn file(facts: &FileFacts, now: i64) -> String {
         ));
     }
     for touch in &facts.touched_by {
+        let did = match touch.kind.as_str() {
+            "read" => "read",
+            "search" => "searched",
+            _ => "edited",
+        };
         lines.push(format!(
-            "{} last made a {} of it {}.",
+            "{} last {did} it {}.",
             touch.task.name,
-            touch.kind,
             ago(now, touch.at)
         ));
     }
@@ -477,8 +484,10 @@ pub fn find(found: &Found, limit: usize, now: i64) -> String {
     } else if found.files.len() >= limit || found.systems.len() >= limit {
         lines.push("There may be more; raise limit.".into());
     }
-    let mut text = lines.join("\n");
-    text.push('\n');
-    text.push_str(&footer(now, found.as_of, found.behind.as_deref()));
-    text
+    lines_within(
+        lines,
+        footer(now, found.as_of, found.behind.as_deref()),
+        FIND_REPLY,
+        "raise limit or narrow the query",
+    )
 }

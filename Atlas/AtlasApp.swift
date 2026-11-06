@@ -57,6 +57,11 @@ struct AtlasApp: App {
             }
             AtlasWorkspaceCommands()
         }
+        // AC4: Noon → Settings… (⌘,).
+        Settings {
+            AtlasSettingsView()
+                .preferredColorScheme(.dark)
+        }
 
         MenuBarExtra("Noon", systemImage: "square.stack.3d.up") {
             AtlasMenu()

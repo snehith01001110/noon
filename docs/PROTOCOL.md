@@ -785,6 +785,17 @@ Limits: 1 MiB/source, 64 KiB/manifest, 32 MiB scan input, 512 configurations, 50
 `requested_scope` is optional on draft/save and session/start and on returned draft/session records. Missing or null means unscoped. Its shape is `{"project_id":"<registered project>","areas":[{"id":"<project-namespaced area ID>","name":"<captured name>"}]}`. It contains 1–16 distinct area IDs, at most 16 KiB serialized metadata, IDs up to 4,096 UTF-8 bytes and names up to 256 UTF-8 bytes. Only `dir`, `logical` and `module-family` namespaces with the exact project owner and a nonempty ASCII alphanumeric/underscore/hyphen suffix are accepted. Names must be nonempty and contain no control characters. These are captured user-requested IDs/names, not proof of current graph membership or a file-access boundary.
 
 **Selected systems (SM12, capability `architecture_task_context_v1`).**
+`agent_tools` (AC4) is optional on `session.start`: `false` starts the task
+without Noon's MCP server (the app's Settings switch); absent or `true`
+declares it to an observed task (`claude_hooks`, `codex_hooks`; never a
+terminal task), with its tools pre-approved: for Claude Code, a
+`--mcp-config` file beside the hook plugin and `--allowedTools mcp__noon__*`
+(never `--strict-mcp-config`); for Codex, `-c mcp_servers.noon.*` with
+`default_tools_approval_mode="approve"`. The same on Resume. The session
+record keeps `agent_tools: false` only when off; a running task keeps what
+it started with. The agent's environment says `ATLAS_AGENT_TOOLS=1` when
+declared, else `0`.
+
 `requested_context` is optional on `draft.save` and `session.start` and on
 returned draft and session records. Missing or null means no systems. Its shape
 is `{"project_id":"<project>","publication_id":"sha256:<64 hex>","systems":[{"id","name","kind","paths"}]}`:

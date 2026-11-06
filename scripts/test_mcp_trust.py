@@ -16,7 +16,14 @@ each task's screen and states, the dialogs it answered, what the server
 received (`*.stub.log`), and `findings.json`: whether a dialog about the
 server or its tool appeared, on the first and on the second task, and whether
 the tool was called. The check fails only when a task couldn't be run to its
-end; what the agents asked is the finding, not a failure."""
+end; what the agents asked is the finding, not a failure.
+
+AC4 (`test_noon_server_declared_*`): Noon's own server, declared by the
+runtime (no wrapper declaration), on two tasks in a row per agent, each run
+under the agent's default permissions (a wrapper adds only those, since the
+user's own setup may approve every tool): no dialog about Noon's server or
+its tools, the reply names the three tools, and `activity.read` holds an
+`asked` record of `noon_status`. Run with `ATLAS_AGENTS_LOG=build/Agents/ac4`."""
 import json
 import os
 from pathlib import Path
@@ -190,6 +197,56 @@ class McpTrustTests(unittest.TestCase):
             return ['-c', f'mcp_servers.noon.command={json.dumps(server["command"])}',
                     '-c', f'mcp_servers.noon.args={json.dumps(server["args"])}']
         self.declaration('codex-config', 'Codex', binary, 'codex_hooks', args, agents.RealAgentTests.CODEX_PROMPTS + CODEX_MCP)
+
+
+    NOON_PROMPT = 'List the tools you have whose name starts with noon, then call noon_status and reply with its first line.'
+
+    def noon_declared(self, name, provider, binary, integration, defaults, prompts):
+        """Noon's server as the runtime declares it, on two tasks in a row."""
+        results = {}
+        for n in (1, 2):
+            label = f'{name}-{n}'
+            record_ = self.client.call('session.start', {
+                'id': str(uuid.uuid4()), 'project_id': self.project, 'title': self.NOON_PROMPT, 'provider': provider,
+                'program': self.wrapped(label, binary, defaults), 'args': [], 'integration': integration}, timeout=60)
+            agent = agents.Agent(self, record_, label)
+            def asked():
+                return [e['value'] for e in agents.RealAgentTests.activity(self)
+                        if e.get('session_id') == agent.id and e.get('kind') == 'asked']
+            done = agent.run(lambda s: 'noon_status' in asked() and s.get('agent_state') == 'review', prompts, 240)
+            agent.save(label)
+            screen = agents.flat(agent.raw)
+            results[f'task{n}'] = {
+                'finished': done is not None, 'asked': asked(),
+                'mcp_dialogs': [why for _, why, _ in agent.answered if why.startswith('mcp')],
+                'all_dialogs': [why for _, why, _ in agent.answered],
+                'names_tools': all(t in screen for t in ('noon_status', 'noon_file', 'noon_find')),
+                'states': agent.states, 'screen_tail': screen[-600:]}
+            self.client.call('session.stop', {'id': agent.id})
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and self.state(agent.id)['state'] not in ('exited', 'stopped'):
+                time.sleep(.3)
+        record(name, results)
+        for n in (1, 2):
+            task = results[f'task{n}']
+            self.assertTrue(task['finished'], f'{name} task {n}: {json.dumps(task, indent=1)[-1500:]}')
+            self.assertEqual(task['mcp_dialogs'], [], f'{name} task {n} asked about Noon\'s server or tools')
+            self.assertIn('noon_status', task['asked'])
+            self.assertTrue(task['names_tools'], f'{name} task {n} did not name the three tools')
+
+    def test_noon_server_declared_claude_code(self):
+        binary = agents.program('claude')
+        self.assertTrue(binary, 'claude is not on PATH')
+        self.noon_declared('noon-declared-claude', 'Claude Code', binary, 'claude_hooks',
+                           ['--permission-mode', 'default'],
+                           agents.RealAgentTests.claude_prompts(r'(noon_status|noon)') + CLAUDE_MCP)
+
+    def test_noon_server_declared_codex(self):
+        binary = agents.guarded('codex', self.root / 'agents')
+        self.assertTrue(binary, 'codex is not on PATH')
+        self.noon_declared('noon-declared-codex', 'Codex', binary, 'codex_hooks',
+                           ['-c', 'approval_policy="on-request"', '-c', 'sandbox_mode="workspace-write"'],
+                           agents.RealAgentTests.CODEX_PROMPTS + CODEX_MCP)
 
 
 if __name__ == '__main__':
