@@ -560,6 +560,16 @@ environment.
       its own module has nothing of that name.
     An analysis's evidence says `confidence: likely`, and a file pair is
     exact once any of its sites is. Ambiguous names stay unresolved.
+  - MS2: Rust runs the strict analyzer (`rust_index`, its edges exact) beside
+    `rust_loose`, one cached parse holding both forms. The loose one builds
+    each crate's module tree from its roots through any manifest (`[lib]`,
+    `[[bin]]`, `src/bin`, `tests`, `examples`, `benches`, `build.rs`) and
+    follows `mod` declarations (`#[path]`, inline modules), expanded `use`
+    trees and qualified paths in bodies (`crate::`, `super::`, `self::`, a
+    child or top-level module, another local crate by its library name) to
+    the module file of their longest module prefix. A plain `mod x;`
+    naming exactly one file is exact; the rest `likely`. A `use` of an
+    outside crate is counted (`rust_external_crates`).
 - Past 512 MiB of resident memory the child says `recycle` after a batch and
   exits.
   - RB1: memory is also checked after deltas ran, outside a build: their

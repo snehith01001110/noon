@@ -258,6 +258,25 @@ class CodegraphJobTests(unittest.TestCase):
         self.assertIsNone(edge('web/src/a.ts', '?./b'), edges)
         self.assertEqual(status['state'], 'complete')
 
+    def test_rust_modules_resolve_through_a_typical_workspace(self):
+        # MS2: a workspace manifest with sections the strict analyzer refuses,
+        # attributes and a build script: `mod` is exact, paths are likely.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
+        (self.repo / 'Cargo.toml').write_text('[workspace]\nmembers = ["app"]\n[profile.release]\nlto = true\n')
+        src = self.repo / 'app' / 'src'
+        src.mkdir(parents=True)
+        (self.repo / 'app' / 'Cargo.toml').write_text('[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n[dev-dependencies]\n[features]\nx = []\n')
+        (self.repo / 'app' / 'build.rs').write_text('fn main() {}\n')
+        (src / 'main.rs').write_text('#![allow(dead_code)]\nmod util;\nuse crate::util::helper;\nfn main() { helper(); }\n')
+        (src / 'util.rs').write_text('#[derive(Debug)]\npub struct S;\npub fn helper() {}\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'rust')
+        time.sleep(3.1)
+        self.complete(self.map()['generation'])
+        edges = self.edges()
+        line = next((l for l in edges if l.startswith('edge /app/src/main.rs imports /app/src/util.rs ')), '')
+        self.assertIn('confidence=exact', line, edges)
+
     def test_swift_references_are_exact_or_likely(self):
         # MS1: an annotation in a clean file is exact; a call is likely; a file
         # no target claims resolves in its folder's module, likely.

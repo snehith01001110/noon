@@ -11,7 +11,8 @@ macro_rules! diag {
 mod activity;
 // EN1: the parsers, in their own crate.
 use atlas_syntax::{
-    go_index, js_index, python_index, rust_index, swift_index, swift_modules, web_resolve,
+    go_index, js_index, python_index, rust_index, rust_loose, swift_index, swift_modules,
+    web_resolve,
 };
 // Analysis worker (SM04); the publication store and methods arrive in SM05.
 #[cfg_attr(not(test), allow(dead_code))]

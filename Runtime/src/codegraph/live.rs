@@ -200,7 +200,7 @@ static PYTHON_PARSES: LazyLock<Mutex<Parses<crate::python_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::new()));
 static GO_PARSES: LazyLock<Mutex<Parses<crate::go_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::new()));
-static RUST_PARSES: LazyLock<Mutex<Parses<crate::rust_index::Parsed>>> =
+static RUST_PARSES: LazyLock<Mutex<Parses<crate::rust_loose::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::new()));
 static SWIFT_PARSES: LazyLock<Mutex<Parses<crate::swift_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::new()));
@@ -208,7 +208,7 @@ static PYTHON_CONTEXT: LazyLock<Mutex<Parses<crate::python_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
 static GO_CONTEXT: LazyLock<Mutex<Parses<crate::go_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
-static RUST_CONTEXT: LazyLock<Mutex<Parses<crate::rust_index::Parsed>>> =
+static RUST_CONTEXT: LazyLock<Mutex<Parses<crate::rust_loose::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
 static SWIFT_CONTEXT: LazyLock<Mutex<Parses<crate::swift_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
@@ -435,7 +435,7 @@ pub fn resolve(
         &GO_CONTEXT
     );
     language!(
-        crate::rust_index::Analyzer,
+        crate::rust_loose::Analyzer,
         Language::Rust,
         crate::rust_index::supported,
         rust_wakes,

@@ -9,6 +9,7 @@ pub mod js_index;
 pub mod paths;
 pub mod python_index;
 pub mod rust_index;
+pub mod rust_loose;
 pub mod swift_index;
 pub mod swift_modules;
 pub mod symbols;

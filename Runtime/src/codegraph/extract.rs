@@ -215,11 +215,12 @@ impl Resolving for crate::go_index::Analyzer {
     }
 }
 
-impl Resolving for crate::rust_index::Analyzer {
+impl Resolving for crate::rust_loose::Analyzer {
     const LANGUAGE: Language = Language::Rust;
-    type Parsed = crate::rust_index::Parsed;
+    type Parsed = crate::rust_loose::Parsed;
     fn start(deadline: Instant) -> Self {
-        Self::for_architecture(deadline, FILE_TIME)
+        // MS2: the strict analyzer (exact) and the loose one (likely).
+        Self::for_codegraph(deadline, FILE_TIME)
     }
     fn observe(
         &mut self,
@@ -229,7 +230,7 @@ impl Resolving for crate::rust_index::Analyzer {
         retained: Option<Self::Parsed>,
         length: Option<usize>,
     ) -> Result<Option<Self::Parsed>> {
-        crate::rust_index::Analyzer::observe(self, path, kind, source, retained, length)
+        crate::rust_loose::Analyzer::observe(self, path, kind, source, retained, length)
     }
     fn resolve(
         self,
@@ -245,7 +246,7 @@ impl Resolving for crate::rust_index::Analyzer {
         parsed.context()
     }
     fn parse_context(path: &[u8], content: &[u8]) -> Option<Self::Parsed> {
-        crate::rust_index::parse_any(path, content, Instant::now() + DEADLINE, FILE_TIME)
+        crate::rust_loose::parse_both(path, content, Instant::now() + DEADLINE, FILE_TIME)
             .map(Self::context)
     }
 }
@@ -548,7 +549,7 @@ fn parse(language: Language, path: &[u8], content: &[u8], digest: &str) -> Resul
             .transpose()?,
         Language::Python => parse_with::<crate::python_index::Analyzer>(path, content)?,
         Language::Go => parse_with::<crate::go_index::Analyzer>(path, content)?,
-        Language::Rust => parse_with::<crate::rust_index::Analyzer>(path, content)?,
+        Language::Rust => parse_with::<crate::rust_loose::Analyzer>(path, content)?,
         Language::Swift => parse_with::<crate::swift_index::Analyzer>(path, content)?,
     };
     Ok(durable.filter(|_| read_digest == digest))
@@ -748,7 +749,7 @@ pub fn extract(
         panicked.insert(Language::Go);
     }
     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        resolve_with::<crate::rust_index::Analyzer>(
+        resolve_with::<crate::rust_loose::Analyzer>(
             rows,
             parents,
             &caches[&Language::Rust],
