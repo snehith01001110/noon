@@ -31,9 +31,9 @@ class Client:
     """One connection with requests in flight together, as the app's RuntimeClient
     sends them: replies are matched by ID, so a slow inspection doesn't hold
     the others up."""
-    def __init__(self, directory):
+    def __init__(self, directory, stderr=subprocess.DEVNULL):
         self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)],
-                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr)
         self.lock = threading.Lock()
         self.counter = 0
         self.waiting = {}

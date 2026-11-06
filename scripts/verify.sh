@@ -1,5 +1,5 @@
 #!/bin/bash
-# The local gate, in tiers (P0.10). Usage: scripts/verify.sh [fast|runtime|app|full|agents]
+# The local gate, in tiers (P0.10). Usage: scripts/verify.sh [fast|runtime|app|full|agents|soak]
 #   fast     static checks and the Rust crate (fmt, clippy, tests, debug build):
 #            the hosted CI gate (.github/workflows/fast.yml), on pull requests and by hand;
 #   runtime  the runtime's Python suites against the debug runtime;
@@ -7,7 +7,12 @@
 #   full     all three in that order (the default): the release regression;
 #   agents   AG-R1: real Claude Code and Codex through the runtime, on your own
 #            login (a few cents a run), in disposable repositories with private
-#            app data; never part of `full`. Transcripts in build/Agents/<run>/.
+#            app data; never part of `full`. Transcripts in build/Agents/<run>/;
+#   soak     SK1: the release runtime under writing agents and the app's polling
+#            (by hand or nightly; never part of `full`): the `realistic` profile
+#            (20,000 files, 3 agents, 15 min) is the release gate; `--profile
+#            stress` (100,000 files, 8 agents, 30 min) is reported. Report in
+#            build/Soak/<run>/.
 # The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
 # don't have; run them here before merging.
 set -euo pipefail
@@ -17,8 +22,8 @@ export ATLAS_TEST_TMPDIR="${ATLAS_TEST_TMPDIR:-${PWD}/build/test-fixtures}"
 mkdir -p "${ATLAS_TEST_TMPDIR}"
 tier="${1:-full}"
 case "${tier}" in
-  fast | runtime | app | full | agents) ;;
-  *) echo "usage: scripts/verify.sh [fast|runtime|app|full|agents]" >&2; exit 2 ;;
+  fast | runtime | app | full | agents | soak) ;;
+  *) echo "usage: scripts/verify.sh [fast|runtime|app|full|agents|soak]" >&2; exit 2 ;;
 esac
 runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 
@@ -137,4 +142,10 @@ if [ "${tier}" = agents ]; then
   cargo build --locked --manifest-path Runtime/Cargo.toml
   export PATH="${HOME}/.local/bin:${PATH}"
   ATLAS_REAL_AGENTS=1 python3 scripts/test_real_agents.py -v
+fi
+
+# Opt-in only: the release runtime under load (15 minutes for the realistic profile).
+if [ "${tier}" = soak ]; then
+  cargo build --locked --release --manifest-path Runtime/Cargo.toml
+  ATLAS_RUNTIME="${PWD}/Runtime/target/release/atlas-runtime" python3 scripts/soak.py "${@:2}"
 fi

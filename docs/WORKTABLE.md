@@ -395,6 +395,22 @@ below pass. No readiness percentage or date.
     delta's 1,024, deferred, an analyzer failed, or while a base builds) are
     counted per language in the code graph (schema 7) and said on its row,
     card and popover, and to the tasks it may meet.
+  - SK1: the soak tier (`scripts/soak.py`, `verify.sh soak`). It runs the
+    release runtime on a synthetic project, with stand-in agents writing,
+    committing and switching branches, and the app's polling.
+    - It measures each task's overlay latency (open-loop markers), the
+      requests, the runtime's and the indexer's memory and restarts,
+      forecasts, and status-exact convergence after the writers stop.
+    - **The realistic profile, the release gate (20,000 files, 3 agents,
+      15 minutes), passed on `main` once** (`build/Soak/sk1-realistic/`). It
+      can fail intermittently until SK2c: a 1.5-minute run, `build/Soak/dev6/`,
+      left 2 deleted markers in their overlays. The run's numbers:
+      - overlay p95 4.4–4.5 s per task, no timeouts;
+      - snapshot p95 8 ms, Changes p95 0.38 s;
+      - runtime 24 MiB and indexer 97 MiB, flat, no restarts;
+      - 71 forecast changes, converged in 0.2 s, no errors.
+    - The stress profile (100,000 × 8 × 30 minutes) is SK2a's comparison
+      (Next).
 - **Pushed as we go** (the user's instruction, November 4, AGENTS.md):
   `origin/main` equals `main`.
 
@@ -448,31 +464,8 @@ below pass. No readiness percentage or date.
   - **The user's hands-on run** (one real Claude task and one real Codex
     task in Play, the checklist's new rows) is the highest-value unblocked
     step: nothing from November 5 has been seen by a human.
-- **Paused (November 5, 2026, evening).** Two branches are committed and
-  unmerged, both written by this chat; each needs a fresh review or its
-  confirmation. Nothing is uncommitted.
-  1. **SK1, the soak tier: `sk1-soak` in `~/Developer/atlas-sk1`.**
-     - `8a51326` is the tier (`scripts/soak.py`, `verify.sh soak`,
-       `measure_load.Client`'s `stderr`, DEVELOPMENT, the worktable).
-     - `06aa759` repairs its review's three majors (the WIP message is to be
-       reworded), and `dcf2574` adds the two profiles (realistic, stress):
-       - overlay latency per task, with open-loop markers and timeouts
-         counted apart;
-       - the indexer's memory and restarts gated;
-       - convergence compares each file's status;
-       - per-agent branches, partial reports.
-     - The repair isn't confirmed yet, and the worktable text in `8a51326`
-       still misstates the old baseline (the review's major 3). Correct it
-       with the new baseline's numbers.
-     - Passed: a 1.5-minute soak (`build/Soak/dev6/`).
-     - Stopped (not run): the baselines, `main`'s release runtime, one
-       after the other, nothing else heavy running:
-       `cd ~/Developer/atlas-sk1 && ATLAS_TEST_TMPDIR=$PWD/build/test-fixtures bash scripts/verify.sh soak --out ~/Documents/atlas/build/Soak/sk1-realistic`
-       then the same with `--profile stress --out …/sk1-stress`.
-       `build/Soak/sk1-baseline/` is partial: discard it.
-     - Then: send the repair and the corrected text to a reviewer for
-       confirmation, merge, push.
-  2. **SK2a, overlays under load [Opus 5.5 or Fable 5.1, high+]:
+- **In progress (November 5–6, 2026):** SK1 landed (State). Left:
+  1. **SK2a, overlays under load [Opus 5.5 or Fable 5.1, high+]:
      `sk2a-delta-latency` in `~/Developer/atlas-sk2a`, `35691a0`.**
      - The change: small deltas ahead of relists, the Git status sampler
        paced by its cost (`Pace`), blind relists backed off, no relist for a
@@ -481,10 +474,11 @@ below pass. No readiness percentage or date.
        `test_coordination_triggers`, `test_codegraph_overlay`,
        `test_workspace_watch`, `test_codegraph_job`, `test_runtime`
        (`build/SK2a/`).
-     - Stopped: its review. Not run: a Debug build, and both soak profiles
-       with `ATLAS_RUNTIME` set to this worktree's release runtime, compared
-       with SK1's baselines in State.
-  3. **Findings to ticket after them:**
+     - Stopped: its review. Not run: a Debug build, the stress profile's
+       baseline on `main` (`verify.sh soak --profile stress`), and both
+       profiles with `ATLAS_RUNTIME` set to this worktree's release runtime,
+       compared with the baselines.
+  2. **Findings to ticket after it:**
      - **SK2b:** 3 of 8 tasks started at once on a 100,000-file project failed
        at the project's lock after 40 s (`PREPARATION_LOCK_WAIT`). The log
        wasn't kept: reproduce it first.

@@ -54,6 +54,26 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
   harness scripts.
 - `full` (the default): all three in that order, exactly the steps before
   the tiers; the release checkpoint's regression.
+- `soak` (SK1, opt-in, never part of `full`; by hand or nightly): the release
+  runtime on a synthetic project (TypeScript, Python and Go importing their
+  neighbours), with stand-in agents writing, committing and switching
+  branches while the app's polling runs (`scripts/soak.py`). Two profiles:
+  `realistic` (20,000 files, 3 agents, 15 minutes: what the first users run,
+  and the gate a release candidate must pass) and `--profile stress`
+  (100,000 files, 8 agents, 30 minutes: reported in the worktable, not
+  required). It checks:
+  - a new file reaching its task's overlay within 5 s, at p95 for the
+    slowest task (the 3 s delta cap, the 1 s poll, the apply), and none
+    still missing after 60 s;
+  - the requests' latencies;
+  - the runtime's and the code graph indexer's memory staying flat, the
+    indexer never restarting, and the code graph never failing;
+  - forecasts following the changes;
+  - every overlay converging to its worktree within 60 s of the writers
+    stopping.
+
+  The report, samples and the runtime's log go to `build/Soak/<run>/`. A busy
+  Mac makes latencies worse (the load average is recorded).
 - `agents` (AG-R1, opt-in, never part of `full`): real Claude Code and Codex
   started through the runtime as the app starts them, on your own login (a
   few cents a run), in disposable repositories with private app data
