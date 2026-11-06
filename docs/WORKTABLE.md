@@ -431,6 +431,13 @@ below pass. No readiness percentage or date.
       - 71 forecast changes, converged in 0.2 s, no errors.
     - The stress profile (100,000 × 8 × 30 minutes) is SK2a's comparison
       (Next).
+- **MS1 (the map sprint, November 6):** Swift references on the code graph,
+  exact or likely (`swift_index::Analyzer::for_codegraph`; exact edges are
+  the strict rules' by a tested invariant; publications byte-identical over
+  the 56 oracle dumps). This repository: Swift 236 of 274 files connected
+  (3 before), 1,182 edges (3 exact, as before), 27 connected system pairs
+  (0). One fresh Opus review: two majors (exactness leaks) repaired and
+  confirmed. Model: Opus 5.5 medium (the sprint's override).
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
