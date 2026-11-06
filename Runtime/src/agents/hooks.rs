@@ -29,6 +29,9 @@ pub const TOOLS_ENV: &str = "ATLAS_AGENT_TOOLS";
 /// A reply not ready by then prints nothing (hooks have a 2 s timeout).
 pub const DEADLINE: Duration = Duration::from_millis(500);
 pub const TOLD: &str = "told.json";
+/// An advice packet's text is cut to this many bytes, so the packet stays
+/// under the 2,048-byte datagram limit.
+pub const ADVICE_PACKET_BYTES: usize = 1_400;
 const TOLD_BYTES: u64 = 256 * 1024;
 /// A note on one path repeats only after this, unless its fact changed.
 pub const REPEAT_MS: i64 = 10 * 60 * 1000;
@@ -65,6 +68,26 @@ pub struct Advice {
 pub struct Reply {
     pub output: String,
     pub advice: Vec<Advice>,
+    /// What the agent will know once `output` is printed: the caller keeps
+    /// it with `remember` only then (AC2 review: a reply dropped after
+    /// `told.json` was written was never said).
+    pub told: Told,
+    pub now: i64,
+}
+
+/// Keeps what a printed reply told (`told.json`).
+pub fn remember(context: &Context, reply: &Reply) {
+    write_told(&context.folder, &mut reply.told.clone(), reply.now);
+}
+
+/// An advice packet's text: at most `ADVICE_PACKET_BYTES` bytes, cut at a
+/// character (macOS refuses a local datagram over 2,048 bytes).
+pub fn packet_text(text: &str) -> String {
+    let mut end = text.len().min(ADVICE_PACKET_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_owned()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,7 +180,11 @@ pub fn answer(
     started: Instant,
     now: i64,
 ) -> anyhow::Result<Option<Reply>> {
-    let facts = Facts::open(&context.data, &context.project, &context.session)?;
+    // The stores wait no longer than the time left.
+    let left = DEADLINE
+        .saturating_sub(started.elapsed())
+        .max(Duration::from_millis(10));
+    let facts = Facts::open_waiting(&context.data, &context.project, &context.session, left)?;
     late(started)?;
     let mut told = read_told(&context.folder);
     let mut advice = Vec::new();
@@ -265,9 +292,10 @@ pub fn answer(
             }
         }
     }
-    write_told(&context.folder, &mut told, now);
     late(started)?;
     if advice.is_empty() {
+        // Nothing to print: what is known now is kept at once.
+        write_told(&context.folder, &mut told, now);
         return Ok(None);
     }
     let context_text = advice
@@ -280,6 +308,8 @@ pub fn answer(
     Ok(Some(Reply {
         output: serde_json::to_string(&output)?,
         advice,
+        told,
+        now,
     }))
 }
 

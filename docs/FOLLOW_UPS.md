@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From AC2's review: the code graph's read-only open waits up to 5 s on its
+  first pragma before the hook's shorter wait applies; `told.json` is read
+  and written without a lock (parallel tool hooks can repeat a note or put
+  back an older `known`); `since` marks paths a delta cut (8 at most, 400
+  characters) as told; the brief counts live tasks among the 8 listed only;
+  a failed Read is noted; NotebookEdit isn't covered; neither agent's
+  PreToolUse (edit) note was checked end to end (the reads were);
+  `ATLAS_AGENT_TOOLS` is inherited by a nested task until AC4 sets it.
 - From AC1's repair review: a delta names at most 8 newly shared paths
   and says nothing of the rest (once told, they aren't named again: add
   "and N more"); `Facts::store` reads any open error as no index (a busy or

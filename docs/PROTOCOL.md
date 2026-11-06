@@ -507,8 +507,12 @@ the agent: `value` is `brief`, `delta` or `note`, `text` (only on these
 records, at most 600 characters) is the text, and a note's `file_id` is the
 file it is about. They change no task state, touch or overlay. The hook
 packets that carry them (`event: "advice"`, a `text` field) are accepted
-from the task's own hook only; both providers' packets may be 4,096 bytes
-(2,048 before).
+from the task's own hook only. A packet stays under macOS's 2,048-byte
+local datagram limit, so an advice packet's text is cut to 1,400 bytes (at
+a character; the hook's printed text isn't cut). A runtime from before AC2
+(the installed 0.1.0, RC11, an older Play build) can't read a journal that
+holds `advice` or `asked` records (AC3) until newer records push them out:
+run older builds on their own data folder.
 
 The supervisor gives an observed task's agent `ATLAS_DATA_DIR` (the
 runtime's data folder, from the supervise specification's `data_dir`),

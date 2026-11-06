@@ -310,7 +310,10 @@ without that evidence.
   that turn read as Claude's wake, so its reply stays held by the rest (a
   dev server) until the next prompt; a new command started in a turn that
   ended another isn't held. Codex: an interrupted turn doesn't settle the
-  commands it started, so the next reply is held once by a dev server. An older runtime
+  commands it started, so the next reply is held once by a dev server. A
+  runtime from before AC2 (0.1.0, RC11, an older Play build) can't read the
+  activity journal while it holds `advice` or `asked` records (the agents'
+  notes and questions). An older runtime
   (RC2) stops reading the activity feed on this build's `background`
   records, so run older candidates on their own data folder. Codex: a command
   that detached from the agent's tree (a daemon, `nohup … &` from a finished

@@ -13,8 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// AC2: room for an advice packet's 600 characters (2,048 before).
-const PACKET_BYTES: usize = 4096;
+/// macOS refuses a local datagram over 2,048 bytes (`net.local.dgram.maxdgram`).
+const PACKET_BYTES: usize = 2048;
 /// A task's hook endpoint, owner and workspace reach the hook through these
 /// variables, which Codex passes to hooks from its own process environment
 /// (`--no-daemon` keeps the session in the process Atlas starts). Keeping them
@@ -816,10 +816,12 @@ pub fn forward_hook() -> Result<()> {
     // AC2: the raw payload is kept for what the agent is told (a patch's
     // paths are read before the command's 16 KiB rule).
     let mut raw = Vec::new();
-    std::io::stdin()
+    // A read that fails partway leaves what was read: an unreadable payload
+    // is still reported as one (`read_hook`).
+    let _ = std::io::stdin()
         .lock()
         .take(PAYLOAD_LIMIT + 1)
-        .read_to_end(&mut raw)?;
+        .read_to_end(&mut raw);
     let Some(hook) = read_hook(&raw[..], PAYLOAD_LIMIT, &owner, &workspace) else {
         return Ok(());
     };
@@ -864,10 +866,16 @@ pub fn forward_hook() -> Result<()> {
                 .filter_map(|r| crate::agents::facts::decode_path(r.file.as_deref()?))
                 .collect(),
         ))
-    } else {
+    } else if matches!(
+        p.event.as_str(),
+        "SessionStart" | "UserPromptSubmit" | "PreToolUse"
+    ) {
+        // Parsed again only for the events that may say something.
         serde_json::from_slice::<serde_json::Value>(&raw)
             .ok()
             .and_then(|value| crate::agents::hooks::codex_moment(&value, Path::new(&workspace)))
+    } else {
+        None
     };
     let (Some(moment), Some(folder)) = (moment, Path::new(&endpoint).parent()) else {
         return Ok(());
@@ -886,6 +894,7 @@ pub fn forward_hook() -> Result<()> {
     {
         return Ok(());
     }
+    crate::agents::hooks::remember(&context, &reply);
     for advice in &reply.advice {
         let packet = Packet {
             owner: owner.clone(),
@@ -902,13 +911,7 @@ pub fn forward_hook() -> Result<()> {
                 .path
                 .as_deref()
                 .map(crate::agents::facts::encode_path),
-            text: Some(
-                advice
-                    .text
-                    .chars()
-                    .take(crate::provider::ADVICE_CHARS)
-                    .collect(),
-            ),
+            text: Some(crate::agents::hooks::packet_text(&advice.text)),
         };
         if !send(&packet)? {
             break;

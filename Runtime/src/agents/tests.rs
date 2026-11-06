@@ -1122,6 +1122,21 @@ fn notes_off_or_an_older_runtime_s_task_says_nothing() {
     assert!(!Context::from_vars("s", folder, vars("1")).unwrap().tools);
 }
 
+/// `hooks::answer`, keeping what a reply told as its hook does once printed.
+fn told_answer(
+    event: &str,
+    moment: Moment,
+    context: &Context,
+    started: std::time::Instant,
+    now: i64,
+) -> anyhow::Result<Option<hooks::Reply>> {
+    let reply = hooks::answer(event, moment, context, started, now)?;
+    if let Some(reply) = &reply {
+        hooks::remember(context, reply);
+    }
+    Ok(reply)
+}
+
 /// A project where task `a` modified `src/a.ts` and `me` is the hook's task.
 fn noted(dir: &Path) -> (Database, crate::codegraph::store::Store, Context) {
     use crate::codegraph::store::OverlayStatus::Modified;
@@ -1157,7 +1172,7 @@ fn a_note_repeats_after_ten_minutes_or_when_its_fact_changes() {
         .unwrap()
         .as_millis() as i64;
     let read = |at: i64| {
-        hooks::answer(
+        told_answer(
             "PostToolUse",
             Moment::Read(vec!["src/a.ts".into(), "src/b.ts".into()]),
             &context,
@@ -1223,7 +1238,7 @@ fn the_brief_and_delta_follow_told_json() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as i64;
-    let brief = hooks::answer(
+    let brief = told_answer(
         "SessionStart",
         Moment::Start,
         &context,
@@ -1241,7 +1256,7 @@ fn the_brief_and_delta_follow_told_json() {
         brief.advice[0].text
     );
     // Nothing changed: a prompt says nothing.
-    assert!(hooks::answer(
+    assert!(told_answer(
         "UserPromptSubmit",
         Moment::Prompt,
         &context,
@@ -1258,7 +1273,7 @@ fn the_brief_and_delta_follow_told_json() {
             ("b", "src/b.ts", Modified, &[]),
         ],
     );
-    let delta = hooks::answer(
+    let delta = told_answer(
         "UserPromptSubmit",
         Moment::Prompt,
         &context,
@@ -1271,7 +1286,7 @@ fn the_brief_and_delta_follow_told_json() {
         delta.advice[0].text,
         "Noon: you now share src/b.ts with Agent 3."
     );
-    assert!(hooks::answer(
+    assert!(told_answer(
         "UserPromptSubmit",
         Moment::Prompt,
         &context,
@@ -1287,7 +1302,10 @@ fn a_hook_past_its_deadline_or_failing_says_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (_db, _store, context) = noted(dir.path());
     let late = std::time::Instant::now() - hooks::DEADLINE - std::time::Duration::from_millis(1);
-    assert!(hooks::answer(
+    // AC2 review: a late answer keeps nothing, so the next hook tells it.
+    assert!(hooks::answer("SessionStart", Moment::Start, &context, late, 0).is_err());
+    assert!(!context.folder.join(hooks::TOLD).exists());
+    assert!(told_answer(
         "PostToolUse",
         Moment::Read(vec!["src/a.ts".into()]),
         &context,
@@ -1331,7 +1349,7 @@ fn bench_hooks_on_ten_tasks_of_five_thousand_files() {
             .map(|n| {
                 let now = 100_000_000 + n as i64 * hooks::REPEAT_MS; // every note is due again
                 let started = std::time::Instant::now();
-                let reply = hooks::answer(event, moment.clone(), &context, started, now).unwrap();
+                let reply = told_answer(event, moment.clone(), &context, started, now).unwrap();
                 let took = started.elapsed();
                 assert!(
                     matches!(moment, Moment::Prompt) || reply.is_some(),
@@ -1619,4 +1637,48 @@ fn bench_noon_status_on_ten_tasks_of_five_thousand_files() {
     let p95 = runs[18];
     eprintln!("noon_status full p95 of 20: {p95:?}");
     assert!(p95.as_millis() <= 300);
+}
+
+#[test]
+fn a_reply_is_kept_only_once_printed_and_its_packet_text_fits() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, _store, context) = noted(dir.path());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    // Answered but not printed (the caller never remembers it): said again.
+    let first = hooks::answer(
+        "PostToolUse",
+        Moment::Read(vec!["src/a.ts".into()]),
+        &context,
+        std::time::Instant::now(),
+        now,
+    )
+    .unwrap();
+    assert!(first.is_some());
+    assert!(!hooks::read_told(&context.folder)
+        .notes
+        .contains_key("src/a.ts"));
+    let again = told_answer(
+        "PostToolUse",
+        Moment::Read(vec!["src/a.ts".into()]),
+        &context,
+        std::time::Instant::now(),
+        now,
+    )
+    .unwrap();
+    assert!(again.is_some());
+    assert!(hooks::read_told(&context.folder)
+        .notes
+        .contains_key("src/a.ts"));
+    // 600 four-byte characters fit a packet, cut at a character.
+    let wide = "𝄞".repeat(600);
+    let cut = hooks::packet_text(&wide);
+    assert!(
+        cut.len() <= hooks::ADVICE_PACKET_BYTES
+            && wide.starts_with(&cut)
+            && cut.chars().all(|c| c == '𝄞')
+    );
+    assert_eq!(hooks::packet_text("short"), "short");
 }

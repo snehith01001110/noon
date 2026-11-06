@@ -933,7 +933,7 @@ fn tell(endpoint: &str, session: &str, event: &str, moment: crate::agents::hooks
                 .map(crate::agents::facts::encode_path),
             background: 0,
             commands: 0,
-            text: Some(advice.text.chars().take(ADVICE_CHARS).collect()),
+            text: Some(crate::agents::hooks::packet_text(&advice.text)),
         })
         .collect();
     use std::io::Write as _;
@@ -942,6 +942,7 @@ fn tell(endpoint: &str, session: &str, event: &str, moment: crate::agents::hooks
         .and_then(|_| out.flush())
         .is_ok()
     {
+        crate::agents::hooks::remember(&context, &reply);
         let _ = send_packets(endpoint, packets);
     }
 }
