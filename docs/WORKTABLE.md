@@ -476,10 +476,17 @@ below pass. No readiness percentage or date.
        `test_coordination_triggers`, `test_codegraph_overlay`,
        `test_workspace_watch`, `test_codegraph_job`, `test_runtime`
        (`build/SK2a/`).
-     - Stopped: its review. Not run: a Debug build, the stress profile's
-       baseline on `main` (`verify.sh soak --profile stress`), and both
-       profiles with `ATLAS_RUNTIME` set to this worktree's release runtime,
-       compared with the baselines.
+     - The stress baseline on `main` (`build/Soak/sk1-stress/`, November 5;
+       load up to 124 on 18 cores, `inconclusive_load`):
+       - seen markers p50 33 s, p95 58 s, every task alike;
+       - 1,664 markers (about 60 %) not seen within 60 s;
+       - not converged 65 s after the writers stopped;
+       - Changes p95 3.6 s;
+       - memory flat, no restarts;
+       - 22 of 28 forecast pairs unavailable at the end.
+     - Stopped: its review. Not run: a Debug build, and both profiles with
+       `ATLAS_RUNTIME` set to this worktree's release runtime, compared with
+       `build/Soak/sk1-realistic/` and `build/Soak/sk1-stress/`.
   2. **Findings to ticket after it:**
      - **SK2b:** 3 of 8 tasks started at once on a 100,000-file project failed
        at the project's lock after 40 s (`PREPARATION_LOCK_WAIT`). The log
