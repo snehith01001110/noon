@@ -79,7 +79,9 @@ Workspace Cleanup or when you remove a merged task.
   Codex, its newest conversation there). A task that can be resumed, such
   as one that stopped when Noon closed, also shows **Resume**.
 - **What Noon shows about an agent:**
-  - Claude Code: what it reads, edits and asks.
+  - Claude Code: what it reads, edits and asks. Each task has a folder of
+    its own, and Claude may ask whether you trust it, with "No, exit"
+    selected: choose "Yes, I trust this folder" in the task's terminal.
   - Codex: its tools and when it needs you, through Codex hooks. The first
     time, Codex says "Hooks need review": trust Noon's hooks. Codex shows
     their command as `"${ATLAS_CODEX_HOOK:-/usr/bin/true}" codex-event`: for

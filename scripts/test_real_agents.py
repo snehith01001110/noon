@@ -278,6 +278,12 @@ class RealAgentTests(unittest.TestCase):
         runtime.RuntimeTests.tearDown(self)
         self.assertEqual(tried, '', 'an agent tried to update or install something')
 
+    def on_the_map(self, agent, file_id):
+        """AG-R4b: the agent stands on the file it wrote: the runtime's last
+        touch (AG-R2), which places its token on the map."""
+        touch = self.client.call('snapshot', {}).get('last_touches', {}).get(agent.id)
+        self.assertEqual((touch or {}).get('file_id'), file_id, f'its last touch: {touch}')
+
     def edits(self, session_id, source):
         return [e for e in self.activity() if e.get('session_id') == session_id and e.get('kind') == 'edit'
                 and e.get('source') == source]
@@ -311,6 +317,7 @@ class RealAgentTests(unittest.TestCase):
         if set(tools) & {'Write', 'Edit', 'MultiEdit'}:
             self.assertTrue(any(e['file_id'] == hello for e in self.edits(agent.id, 'claude_hooks')), 'the hook edit')
         self.assertTrue(any(e['file_id'] == hello for e in self.edits(agent.id, 'workspace_watch')), 'the watched write')
+        self.on_the_map(agent, hello)
         self.stopped(agent, workspace, 'claude-stopped')
         # The folder is trusted now: Resume asks nothing.
         self.resumes(agent, workspace, prompts, 'claude-resumed')
@@ -360,6 +367,7 @@ class RealAgentTests(unittest.TestCase):
             self.assertTrue(any(e['kind'] == 'tool_started' for e in events), 'the shell command')
         hello = base64.b64encode(b'hello.txt').decode()
         self.assertTrue(any(e['file_id'] == hello for e in self.edits(agent.id, 'workspace_watch')), 'the watched write')
+        self.on_the_map(agent, hello)
         self.stopped(agent, workspace, 'codex-stopped')
         self.resumes(agent, workspace, self.CODEX_PROMPTS, 'codex-resumed')
         self.stopped(agent, workspace, 'codex-final')

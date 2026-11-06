@@ -91,7 +91,11 @@ private func member(_ path: Data) throws -> GraphFile {
         let encoded = try JSONEncoder().encode(owner(integration: integration))
         guard case .object(var fields) = try JSONDecoder().decode(JSONValue.self, from: encoded) else { return }
         fields["agent_state"] = .string("connecting")
-        #expect(try JSONValue.object(fields).decode(SessionRecord.self).statusLabel == "Waiting for \(name) status")
+        #expect(try JSONValue.object(fields).decode(SessionRecord.self).statusLabel == "Waiting for \(name) (see its terminal)")
+        // A resumed Codex reports from its next prompt; a resumed Claude at once.
+        fields["resumes"] = .number(1)
+        #expect(try JSONValue.object(fields).decode(SessionRecord.self).statusLabel
+                == (name == "Codex" ? "Resumed: Codex reports from your next prompt" : "Waiting for Claude (see its terminal)"))
         fields["agent_state"] = .string("ready")
         #expect(try JSONValue.object(fields).decode(SessionRecord.self).statusLabel == "\(name) ready")
     }

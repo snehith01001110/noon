@@ -143,7 +143,12 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         guard state == .running else { return state.displayName }
         let observedProvider = integration == "codex_hooks" ? "Codex" : "Claude"
         switch agentState {
-        case "connecting": return "Waiting for \(observedProvider) status"
+        // AG-R4b (the real-agent tier): a new task's Claude asks to trust its folder,
+        // Codex its folder and Noon's hooks, in the terminal; a resumed Codex reports
+        // nothing until its next prompt.
+        case "connecting":
+            if integration == "codex_hooks", (resumes ?? 0) > 0 { return "Resumed: Codex reports from your next prompt" }
+            return "Waiting for \(observedProvider) (see its terminal)"
         case "ready": return "\(observedProvider) ready"
         case "working": return "Working"
         case "background": return "Running in background"
