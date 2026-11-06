@@ -425,8 +425,11 @@ impl Analyzer {
             }
             for (source, import, result) in attempts.iter_mut() {
                 if result.is_err() {
-                    if let Ok(found) = loose.resolve(source, &import.specifier, &import.kind) {
-                        *result = Ok(found);
+                    match loose.resolve(source, &import.specifier, &import.kind) {
+                        // N6: retain the final cause, not the strict pass's
+                        // refusal to read a workspace config that we did read.
+                        Err("web_resolution_budget") => {}
+                        final_result => *result = final_result,
                     }
                 }
             }
@@ -1226,6 +1229,105 @@ mod tests {
             );
         }
         found
+    }
+
+    #[test]
+    fn inferred_module_resolution_recovers_paths_base_url_and_dotted_imports_as_likely() {
+        for config_name in ["tsconfig.json", "jsconfig.json"] {
+            let sources = [
+                (
+                    config_name,
+                    r#"{"compilerOptions":{"module":"commonjs","baseUrl":".","paths":{"@/*":["src/*"]}}}"#,
+                ),
+                ("a.ts", "import '@/service.worker';"),
+                ("b.ts", "import 'src/service.worker';"),
+                ("c.ts", "import './src/service.worker';"),
+                ("src/service.worker.ts", "export const x = 1;"),
+            ];
+            let found = workspace_edges(true, &sources);
+            assert_eq!(
+                found,
+                ["a.ts", "b.ts", "c.ts"]
+                    .into_iter()
+                    .map(|p| (p.into(), "src/service.worker.ts".into(), "likely".into()))
+                    .collect()
+            );
+            assert!(workspace_edges(false, &sources).is_empty());
+        }
+    }
+
+    #[test]
+    fn excluded_importer_uses_nearest_config_only_as_likely() {
+        let sources = [
+            (
+                "tsconfig.json",
+                r#"{"compilerOptions":{"moduleResolution":"bundler","paths":{"@/*":["src/*"]}},"include":["src"],"exclude":["tests"]}"#,
+            ),
+            ("tests/a.ts", "import '@/b';"),
+            ("src/b.ts", "export const b = 1;"),
+        ];
+        assert_eq!(
+            workspace_edges(true, &sources),
+            BTreeSet::from([("tests/a.ts".into(), "src/b.ts".into(), "likely".into())])
+        );
+        assert!(workspace_edges(false, &sources).is_empty());
+    }
+
+    #[test]
+    fn inferred_configuration_does_not_choose_ambiguous_aliases_or_missing_files() {
+        let sources = [
+            (
+                "tsconfig.json",
+                r#"{"compilerOptions":{"paths":{"@/*y":["src/a"],"@/*xy":["src/b"]}}}"#,
+            ),
+            ("a.ts", "import '@/xy'; import '@/missing'; import 'react';"),
+            ("src/a.ts", "export const a = 1;"),
+            ("src/b.ts", "export const b = 1;"),
+        ];
+        // Both patterns have the same prefix length: no arbitrary winner.
+        assert!(workspace_edges(true, &sources).is_empty());
+    }
+
+    #[test]
+    fn failed_workspace_fallback_reports_its_actual_cause() {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut analyzer = Analyzer::for_codegraph(deadline, Duration::from_secs(2));
+        let sources = [
+            ("packages/config/package.json", r#"{"name":"@acme/config"}"#),
+            (
+                "packages/config/base.json",
+                r#"{"compilerOptions":{"moduleResolution":"bundler"}}"#,
+            ),
+            (
+                "app/tsconfig.json",
+                r#"{"extends":"@acme/config/base.json"}"#,
+            ),
+            ("app/a.ts", "import 'react'; import './missing';"),
+        ];
+        let mut files = BTreeMap::new();
+        for (path, text) in sources {
+            analyzer
+                .observe(
+                    path.as_bytes(),
+                    "regular",
+                    text.as_bytes(),
+                    Some(text.as_bytes()),
+                )
+                .unwrap();
+            files.insert(path.as_bytes().to_vec(), "regular");
+        }
+        let (_, unresolved) = analyzer.finish_collecting("p", &files, &BTreeMap::new());
+        let reasons: BTreeSet<_> = unresolved
+            .iter()
+            .map(|u| (u.specifier.as_str(), u.code))
+            .collect();
+        assert_eq!(
+            reasons,
+            BTreeSet::from([
+                ("react", "unresolved_bare_imports"),
+                ("./missing", "unresolved_relative_imports")
+            ])
+        );
     }
 
     #[test]

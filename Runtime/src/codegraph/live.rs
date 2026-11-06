@@ -673,7 +673,13 @@ fn web(
     let mut analyzer =
         crate::js_index::Analyzer::for_codegraph(Instant::now() + DEADLINE, FILE_TIME);
     let mut observed = Vec::new();
-    for row in view.iter().filter(|row| crate::js_index::supported(&row.0)) {
+    // Keep the same configuration-first budget order as the base extraction.
+    let web_rows = view.iter().filter(|row| crate::js_index::supported(&row.0));
+    for row in web_rows
+        .clone()
+        .filter(|r| crate::web_resolve::metadata(&r.0))
+        .chain(web_rows.filter(|r| !crate::web_resolve::metadata(&r.0)))
+    {
         let (path, status, digest, size) = row;
         let source = wanted.contains(path.as_slice());
         if !source && !context.contains(path) {

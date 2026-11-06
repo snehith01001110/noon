@@ -171,12 +171,26 @@ than one place is never guessed.
 
 | Language | Proven | Likely | Left unresolved |
 | --- | --- | --- | --- |
-| TypeScript, JavaScript | Relative imports and `require`s, `tsconfig` `paths` and `baseUrl`, workspace packages through their `package.json` | A workspace package found by its name alone; imports through a configuration Noon could read only leniently | npm packages, assets, and `tsconfig` shapes Noon doesn't read yet (common in large monorepos) |
+| TypeScript, JavaScript | Relative imports and `require`s, `tsconfig` `paths` and `baseUrl`, workspace packages through their `package.json` | A workspace package found by its name alone; imports through a configuration Noon could read only leniently; Node-style lookup when `moduleResolution` is omitted; the nearest configuration for a file outside its declared scope | npm packages, assets, and `tsconfig` shapes Noon doesn't read yet (common in large monorepos) |
 | Python | Imports between your own modules and packages | A script's import of a module beside it (scripts run from their own folder); imports inside functions or conditions; files that change `sys.path` or the import machinery | Third-party and standard-library modules, by design |
 | Swift | A type declared once, used from a Swift package target Noon read in full | The same in an Xcode app's folders, or where Noon matched a type's name (a call, an extension) | Names declared in several places; very large generated files |
 | Rust | `mod` declarations with one file | `use` paths, including other crates of the repository by their library name; conditional and `#[path]` modules | Crates from outside the repository |
 | Go | (none yet: Go's module rules aren't proven) | A file importing a package of its own module, to that package's files | Modules outside the repository |
 | Java, Kotlin, C#, C++, Ruby, PHP, Dart | — | — | Their files are tiles, without connections |
+
+TypeScript and JavaScript configuration is read as data, never executed.
+Relative JSON/JSONC `extends` chains preserve each config's path origins;
+`paths` supports one wildcard and ordered fallback targets, with `baseUrl`
+when supplied. A shared config found by a workspace package's unique name
+is likely. Missing `moduleResolution` uses Node-style lookup only as likely,
+as does applying the nearest config to an excluded file (imports can bring
+excluded files into a program). Ambiguous aliases and duplicate package names
+are not guessed. External npm packages and absent generated files remain
+unresolved; after a fallback, the failure reason describes that attempt rather
+than the strict resolver's initial configuration refusal. The code graph loads
+JSON configuration before source files within its existing 32 MiB web scan
+budget, so a large source tree cannot crowd out its shared configuration.
+Sources beyond the remaining budget are reported as partial coverage.
 
 ## Limits
 

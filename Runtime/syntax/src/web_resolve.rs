@@ -67,6 +67,8 @@ pub struct Resolver<'a> {
     members: Option<BTreeMap<String, Vec<Vec<u8>>>>,
     /// MS4: the last resolution's configuration was loose.
     last_loose: bool,
+    /// N6: configuration inferred beyond the strict subset.
+    last_inferred: bool,
     /// MS4: each workspace root's members by name, found once (the code
     /// graph's resolvers only: the systems map's budget counts the search).
     workspaces: Option<BTreeMap<Vec<u8>, Result<Members, Failure>>>,
@@ -89,6 +91,7 @@ impl<'a> Resolver<'a> {
             permissive: false,
             members: None,
             last_loose: false,
+            last_inferred: false,
             workspaces: None,
         }
     }
@@ -483,10 +486,13 @@ impl<'a> Resolver<'a> {
             return result.clone();
         }
         self.last_loose = false;
+        self.last_inferred = false;
         let mut result = self.resolve_uncached(source, specifier, kind);
         // MS4: resolved under a configuration found by name: likely.
         if let Ok(resolved) = &mut result {
-            if self.last_loose && !resolved.resolver.ends_with("_likely") {
+            if self.last_inferred && !resolved.resolver.ends_with("_likely") {
+                resolved.resolver = "typescript_configuration_likely";
+            } else if self.last_loose && !resolved.resolver.ends_with("_likely") {
                 resolved.resolver = "workspace_configuration_likely";
             }
         }
@@ -634,7 +640,7 @@ impl<'a> Resolver<'a> {
         let config = self.nearest(source, &[b"tsconfig.json", b"jsconfig.json"])?;
         let profile = if let Some(path) = config {
             let p = self.profile(&path, &mut vec![]);
-            let p = match p {
+            let mut p = match p {
                 Ok(p) => p,
                 Err(e) => {
                     if self.profiles.len() < 500 || self.profiles.contains_key(&path) {
@@ -645,6 +651,13 @@ impl<'a> Resolver<'a> {
                     return Err(e);
                 }
             };
+            // Without an explicit moduleResolution the compiler infers it from
+            // module (and its version). The code graph tries Node-style lookup,
+            // labelled likely; strict publications keep their existing subset.
+            if self.permissive && p.mode.is_empty() {
+                p.mode = "node".into();
+                self.last_inferred = true;
+            }
             // MS4 review: a loose configuration decides even when it doesn't
             // apply (its inherited `include`), so what follows is likely.
             self.last_loose = p.loose;
@@ -654,6 +667,11 @@ impl<'a> Resolver<'a> {
                 let referenced = self.referenced(&p, source)?;
                 self.last_loose |= referenced.as_ref().is_some_and(|r| r.loose);
                 referenced
+            } else if self.permissive {
+                // An excluded file can still enter a TypeScript program through
+                // an import. Its nearest config is a useful, unproved context.
+                self.last_inferred = true;
+                Some(p)
             } else {
                 None
             }
