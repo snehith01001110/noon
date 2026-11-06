@@ -505,6 +505,13 @@ below pass. No readiness percentage or date.
   in memory, so a relaunch starts from the fresh, deterministic order. One
   fresh Opus review: one major (a double jump after each re-map) repaired
   and confirmed.
+- **MS8 (the map sprint):** the whole map is the map: a project opens on it
+  (at fit: the first default drops the card overview's saved camera and
+  re-arms the canvas's fit, and the all-projects camera too), unless the
+  user chose the structure for it; the grid button's choice is remembered
+  per project (`atlas.mapLevel.v1`). Whole-map reads run only for projects
+  on the canvas. One fresh Opus review: two majors (no fit; every project
+  reading at launch), the fit repaired twice, all confirmed.
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
