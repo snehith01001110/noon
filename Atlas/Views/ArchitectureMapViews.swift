@@ -445,6 +445,13 @@ struct ArchitectureMapHeader: View {
                         Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
                     }
                 }.padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
+            } else if map.navigation[projectID]?.level == .whole, map.wholeLoadKinds[projectID] != nil {
+                // N2: what the whole map waits for (its own object: the numbers move each second).
+                WholeMapLoadLine(projectID: projectID, model: map.wholeLoadModel, compact: compact) {
+                    map.chooseLevel(projectID: projectID, .standard)
+                    fitScene()
+                }
+                .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
             } else if showsStatus, let empty = emptyViewMessage {
                 Text(empty).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 1)
                     .background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
@@ -521,6 +528,30 @@ struct ArchitectureMapHeader: View {
               let scene = map.laidOut[projectID]?.scene,
               scene.edges.isEmpty, counts.count(.all) == 0 else { return nil }
         return "No connections mapped in this view."
+    }
+}
+
+/// N2: the whole map's line while it waits for its tiles (the code graph's
+/// base indexing, its files read), or why it has none, with Structure offered
+/// when the project has no files to show.
+struct WholeMapLoadLine: View {
+    let projectID: String
+    @ObservedObject var model: WholeMapLoadModel
+    var compact = false
+    let showStructure: () -> Void
+
+    var body: some View {
+        if let load = model.loads[projectID] {
+            HStack(spacing: 6) {
+                if load.busy { ProgressView().controlSize(.mini) }
+                Text(load.message).font(.caption.monospacedDigit()).foregroundStyle(load.warns ? AtlasTheme.amber : AtlasTheme.muted)
+                    .lineLimit(compact ? 1 : 2).help(load.help)
+                if load == .empty {
+                    Button("Show Structure", action: showStructure).controlSize(.small)
+                        .help("The systems and what their manifests declare")
+                }
+            }
+        }
     }
 }
 

@@ -850,6 +850,12 @@ struct WorkspaceCanvasView: View {
         let glowing = liveTiles(block.projectID)
         // MS10: frames tinted by their community, when the lens is on.
         let communityRanks = map.communityLens.contains(block.projectID) ? map.communities[block.projectID]?.rankByOwner : nil
+        // N2: inside frames still waiting for their tiles, what the map is doing
+        // (resolved once a pass, drawn where it fits below the title band).
+        let waiting = map.wholeLoadKinds[block.projectID]?.placeholder.map {
+            context.resolve(Text($0).font(.system(size: 11)).foregroundColor(AtlasTheme.muted))
+        }
+        let waitingSize = waiting?.measure(in: CGSize(width: 400, height: 40)) ?? .zero
         // LM7b: the whole map's frames that hold files, over their groups.
         for frame in laidOut.scene.frames where frame.role != .group {
             guard let rect = laidOut.frames[frame.nodeID] else { continue }
@@ -882,6 +888,12 @@ struct WorkspaceCanvasView: View {
                 drawTiles(tiles, block: block, viewport: viewport, view: view, selected: selectedTile?.frame == frame.nodeID ? selectedTile?.tile : nil,
                           files: map.tileFiles[block.projectID], marks: map.liveMarks[block.projectID]?[frame.nodeID],
                           shared: sharedTiles, live: glowing[frame.nodeID], labels: &labels, context: &context)
+            } else if let waiting {
+                let band = SceneBinTable.frameTitleBand * viewport.scale
+                let content = CGRect(x: frameRect.minX, y: frameRect.minY + band, width: frameRect.width, height: frameRect.height - band)
+                if content.width >= waitingSize.width + 12, content.height >= waitingSize.height + 6 {
+                    context.draw(waiting, at: CGPoint(x: content.midX, y: content.midY), anchor: .center)
+                }
             }
         }
         // MS6: the bundles between frames, while file-to-file lines aren't shown.

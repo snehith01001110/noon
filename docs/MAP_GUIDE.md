@@ -12,6 +12,12 @@ values (for `.env` files it reads the names only).
   them. The grid button beside the project's name switches to the
   structure (the systems as cards, with what their manifests declare) and
   back; Noon remembers the choice for each project.
+- **Tiles:** each file is a tile in the frame of the system holding it, in
+  bands by folder. Zoom in and the folders' names, then the files' names,
+  appear; rest on a tile to see its file, click it to select the file, and
+  double-click it to open it. The tiles come from Noon's index of the
+  project's files, made after its map (see "While the whole map loads"
+  below).
 
 - **Cards** are systems. A card lists a preview of what it contains, largest
   source folders first; "+N more" means there is more inside. A folder's card
@@ -150,6 +156,24 @@ coverage with a reason.
 | Go, Kubernetes | Skaffold, Kustomize resources, Kubernetes manifests, workloads, ingress, addresses through Services, gRPC calls between Go services | Helm templates, Kustomize patches and overlays, Skaffold profiles, gRPC servers written in other languages |
 | Anything else | Folders and files | — |
 
+## Connections between files (the whole map)
+
+The whole map's lines come from Noon's index of each project's files, which
+reads every file's imports. A proven connection is one the language's own
+tools would make the same way; a likely one is Noon's best reading where it
+can't prove it. Likely connections are drawn lighter (dashed between files)
+and counted apart in the header and the details. A name declared in more
+than one place is never guessed.
+
+| Language | Proven | Likely | Left unresolved |
+| --- | --- | --- | --- |
+| TypeScript, JavaScript | Relative imports and `require`s, `tsconfig` `paths` and `baseUrl`, workspace packages through their `package.json` | A workspace package found by its name alone; imports through a configuration Noon could read only leniently | npm packages, assets, and `tsconfig` shapes Noon doesn't read yet (common in large monorepos) |
+| Python | Imports between your own modules and packages | Imports inside functions or conditions; files that change `sys.path` or the import machinery | Third-party and standard-library modules, by design |
+| Swift | A type declared once, used from a Swift package target Noon read in full | The same in an Xcode app's folders, or where Noon matched a type's name (a call, an extension) | Names declared in several places; very large generated files |
+| Rust | `mod` declarations with one file | `use` paths, conditional and `#[path]` modules | Other crates |
+| Go | (none yet: Go's module rules aren't proven) | A file importing a package of its own module, to that package's files | Modules outside the repository |
+| Java, Kotlin, C#, C++, Ruby, PHP, Dart | — | — | Their files are tiles, without connections |
+
 ## Limits
 
 | Limit | What happens |
@@ -204,6 +228,20 @@ a few seconds after files change.
   Again** (or reopen Noon). A first map cancelled while its connections were
   mapped keeps its folders and packages ("Mapping was cancelled. Showing
   folders and packages; connections weren't mapped.").
+- **While the whole map loads** ("Indexing 12,400 of 31,435 files…", then
+  "Reading 31,435 files…"): Noon indexes a project's files after its map is
+  made, the first time and whenever a new version of Noon reads files
+  differently, then places them as tiles. Until they appear, the frames show
+  their systems with "Indexing files…" inside. A large project takes a few
+  minutes; later updates only read what changed. Indexing pauses while a map
+  is made ("Indexing paused while the map is made"), and resumes by itself.
+- **"No files to show: Noon found none to index in this project."**: an
+  empty repository, for example. **Show Structure** shows its systems.
+- **"Couldn't index this project's files: …"**: the index failed, for the
+  reason given; the whole map keeps the files last indexed, if any. Help →
+  Reveal Logs has more.
+- **"Couldn't read this project's files. Trying again…"**: Noon reads them
+  again by itself, a little later each time.
 - **"Structure ready. Mapping supported connections…":** a project's first
   map shows its folders and packages as soon as they're found, while
   connections are still being worked out. When a project already has a map,

@@ -185,6 +185,7 @@ struct ArchitectureMapFixtures {
         try await wholeMap(map, fastapi: fastapi, atlas: atlas)
         try await wholeFiles(map)
         try await wholeTiles(map, atlas: atlas, atlasFull: try publication("atlas.full"), fastapi: fastapi)
+        try await wholeLoad(map, atlas: atlas)
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
                   && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
@@ -435,6 +436,104 @@ struct ArchitectureMapFixtures {
             "files_total": .number(Double(total)), "first": .number(Double(first)), "owners": .array(owners.map(JSONValue.string)),
             "folders": .array([.string("src")]), "languages": .array([]), "runs": .array(runRows), "files": .array(files),
             "next_cursor": next.map(JSONValue.string) ?? .null]))
+    }
+
+    /// N2: what the whole map says while it waits for its tiles (queued, indexing,
+    /// paused, reading, laid out), kept while the activity feed fails, and why it
+    /// has none (a failed base, a failed read, no files); nothing off the whole map.
+    @MainActor static func wholeLoad(_ map: ArchitectureMapController, atlas: ArchitecturePublication) async throws {
+        let id = "p-atlas"
+        map.retain(projectIDs: ["p-fastapi"])
+        map.wholeRetryDelay = { _ in .seconds(3600) }
+        map.setWholeMapAvailable(true)
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "queued", generation: 1)])
+        map.update(publications: ["p-atlas": atlas])
+        await map.settle()
+        map.setLevel(projectID: id, .standard)
+        await map.settle()
+        try check(map.wholeLoadModel.loads[id] == nil && map.wholeLoadKinds[id] == nil, "the systems map says nothing")
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        try check(map.wholeLoadModel.loads[id] == .waiting && map.wholeLoadKinds[id]?.placeholder == "Indexing files…"
+                  && map.wholeFileRequests.isEmpty, "a queued base: waiting, nothing read")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "building", generation: 1, filesDone: 1200, filesTotal: 31435)])
+        try check(map.wholeLoadModel.loads[id] == .indexing(done: 1200, total: 31435, paused: false)
+                  && map.wholeLoadModel.loads[id]?.message == "Indexing 1,200 of 31,435 files…" && map.wholeLoadKinds[id] == .indexing,
+                  "a building base: its progress, \(map.wholeLoadModel.loads[id]?.message ?? "nil")")
+        let kindsBefore = map.wholeLoadKinds
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "building", generation: 1, filesDone: 2400, filesTotal: 31435)])
+        try check(map.wholeLoadModel.loads[id] == .indexing(done: 2400, total: 31435, paused: false) && map.wholeLoadKinds == kindsBefore,
+                  "progress moves the line only")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "paused", generation: 1, filesDone: 2400, filesTotal: 31435)])
+        try check(map.wholeLoadModel.loads[id]?.message.hasPrefix("Indexing paused while the map is made") == true, "a paused base says so")
+        // The activity feed failing (or the child recycled) keeps the line, never an error.
+        map.adoptCodeGraph(nil)
+        try check(map.wholeLoadModel.loads[id] == .indexing(done: 2400, total: 31435, paused: true), "no statuses: the last line stays")
+        // Finished: read, then laid out as tiles, "Reading" until they're drawn.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 1, filesDone: 5, filesTotal: 5)])
+        let first = try unwrap(map.wholeFileRequests.first, "a finished base is read")
+        try check(map.wholeLoadModel.loads[id] == .reading(total: 5) && map.wholeLoadModel.loads[id]?.message == "Reading 5 files…"
+                  && map.wholeLoadKinds[id]?.placeholder == "Reading files…", "reading its files")
+        let owners = Array(try requireScene(map, id).scene.frames.filter { $0.role == .entity }.prefix(2).map(\.entityID))
+        map.applyWholeFiles(try wholePage(total: 5, first: 0, owners: [owners[0]], runs: [(0, 3)], next: "5:3"), for: first)
+        try check(map.wholeLoadModel.loads[id] == .reading(total: 5), "still reading between pages")
+        map.applyWholeFiles(try wholePage(total: 5, first: 3, owners: [owners[0], owners[1]], runs: [(0, 1), (1, 1)], next: nil),
+                            for: WholeMapFilesRequest(projectID: id, cursor: "5:3", attempt: first.attempt))
+        try check(map.wholeLoadModel.loads[id] == .reading(total: 5) && map.wholeLoadKinds[id] == .reading,
+                  "a set read but not laid out yet still reads (no flash)")
+        await map.settle()
+        try check(map.tiles[id] != nil && map.wholeLoadModel.loads[id] == nil && map.wholeLoadKinds[id] == nil, "the tiles end the line")
+        // A rebuild while tiles are shown says nothing; a failed one says so, over the last files.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "building", generation: 2, filesDone: 1, filesTotal: 5)])
+        try check(map.wholeLoadModel.loads[id] == nil, "a rebuild under tiles: nothing")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "failed", generation: 2, reason: "disk full")])
+        let failed = try unwrap(map.wholeLoadModel.loads[id], "a failed base is said")
+        try check(failed == .failed(reason: "disk full", tilesShown: true) && failed.warns
+                  && failed.message == "Couldn’t index this project’s files: disk full. Showing the files last indexed.", failed.message)
+
+        // A read that failed: said, then read again.
+        map.retain(projectIDs: ["p-fastapi"])
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 3, filesTotal: 5)])
+        map.update(publications: ["p-atlas": atlas])
+        await map.settle()
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        let busy = try unwrap(map.wholeFileRequests.first, "a read for generation 3")
+        map.failWholeFiles(code: "busy", detail: "The task service is busy.", for: busy)
+        try check(map.wholeLoadModel.loads[id] == .readFailed(detail: "The task service is busy.") && map.wholeLoadKinds[id]?.placeholder == nil,
+                  "a failed read: said, no word in the frames")
+        // A code graph with no files: said, Structure offered (the line's button), no word in the frames.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 4, filesTotal: 0)])
+        let empty = try unwrap(map.wholeFileRequests.first, "a read for generation 4")
+        map.applyWholeFiles(try wholePage(total: 0, first: 0, owners: [], runs: [], next: nil), for: empty)
+        await map.settle()
+        try check(map.wholeLoadModel.loads[id] == .empty && map.wholeLoadKinds[id] == .empty && map.wholeLoadKinds[id]?.placeholder == nil,
+                  "no files: said once laid out, \(String(describing: map.wholeLoadModel.loads[id]))")
+        // No code graph at all for a finished status: nothing to show either.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 5)])
+        let none = try unwrap(map.wholeFileRequests.first, "a read for generation 5")
+        map.applyWholeFiles(try WholeMapFiles(.object(["status": .string("none")])), for: none)
+        await map.settle()
+        try check(map.wholeLoadModel.loads[id] == .empty, "no code graph: nothing to show")
+        // A base the indexer gave up on, with no tiles.
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "failed", generation: 6, reason: "indexer_stopped")])
+        try check(map.wholeLoadModel.loads[id] == .failed(reason: "indexer_stopped", tilesShown: false)
+                  && map.wholeLoadModel.loads[id]?.message.contains("starts again when Noon reopens") == true, "the indexer stopped")
+        // Off the whole map, or off the canvas, nothing is said; a removed project goes.
+        map.setLevel(projectID: id, .standard)
+        await map.settle()
+        try check(map.wholeLoadModel.loads[id] == nil && map.wholeLoadKinds[id] == nil, "the systems map: nothing")
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        try check(map.wholeLoadModel.loads[id] != nil, "back on the whole map: said again")
+        map.isShown = { $0 != id }
+        map.shownChanged()
+        try check(map.wholeLoadModel.loads[id] == nil, "not on the canvas: nothing")
+        map.isShown = { _ in true }
+        map.shownChanged()
+        map.retain(projectIDs: ["p-fastapi"])
+        try check(map.wholeLoadModel.loads[id] == nil && map.wholeLoadKinds[id] == nil, "a removed project's line goes")
+        print("PASS N2 whole-map load: queued, indexing with its progress, paused, kept without statuses, reading until the tiles, a failed base (over tiles too), a failed read, no files; nothing off the whole map")
     }
 
     /// LM8a: the whole map reads the code graph's files page by page and is sized by them.

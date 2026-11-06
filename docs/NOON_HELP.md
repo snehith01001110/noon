@@ -383,9 +383,36 @@ opens the same window.
 
 ## The systems map
 
-The map shows each project's packages, services, apps and routes, and how
-they connect. It updates by itself as files change.
-- **Open a system:** double-click it.
+The map shows each project's systems (its packages, services, apps and
+routes) and how they connect. It updates by itself as files change.
+
+A project opens on its **whole map**: every system is a frame holding its
+files as small tiles, and lines join the systems whose files import each
+other.
+- **Whole map and Structure:** the grid button beside the project's name
+  switches to Structure, the systems as cards with what their manifests
+  declare, and back. Noon remembers the choice for each project.
+- **Connections:** bright lines are proven imports. Lighter ones are
+  likely: Noon matched a name to the one place it is declared, without a
+  compiler's proof. Zoom in and the lines between files take over.
+- **Communities:** the palette button colours the systems whose files import
+  each other more than the rest. A community shows where imports cluster;
+  it isn't a team or a system.
+- **Details:** select a system to see its connections with other systems.
+  Click a tile to select its file: the files it imports and the files
+  importing it, each one a click away. Double-click a tile to open the file.
+  The project's details list its most imported files.
+- **Agents:** each task's token stands on the tile of the file it last
+  touched, glowing in the agent's colour while it works there; the files a
+  task changed are lit in its colour.
+- **While it loads:** Noon indexes a project's files after its map is made
+  (for every project the first time a new version of Noon reads files
+  differently). The header says what it is doing ("Indexing 12,400 of
+  31,435 files…") until the tiles appear; a large project takes a few
+  minutes. A project with no files to index says so and offers **Show
+  Structure**.
+- **Open a system:** double-click it (on the whole map, the camera moves
+  onto its frame).
 - **Go back:** ⌘[.
 - **Move around:** drag to pan; + and − zoom; F fits.
 - **Hover:** point at a system to light its connections; rest on a

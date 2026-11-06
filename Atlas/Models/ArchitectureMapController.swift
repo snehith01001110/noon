@@ -37,6 +37,132 @@ struct WholeMapFilesListing: Equatable {
     var failures = 0
 }
 
+/// N2: what a shown whole map is waiting for while it has no tiles (the code
+/// graph's base queued, building or paused, its files being read or laid out),
+/// or why it has none (the base failed, the files couldn't be read, the code
+/// graph holds no files). A failed base is said with tiles shown too: they are
+/// the last files indexed.
+enum WholeMapLoad: Equatable, Sendable {
+    case waiting
+    case indexing(done: Int, total: Int, paused: Bool)
+    case reading(total: Int)
+    case failed(reason: String?, tilesShown: Bool)
+    case readFailed(detail: String)
+    case empty
+
+    /// What the canvas needs (the word inside empty frames), without the
+    /// numbers that move each second.
+    enum Kind: Equatable, Sendable {
+        case waiting, indexing, reading, failed, readFailed, empty
+        /// The word inside a frame still waiting for its tiles.
+        var placeholder: String? {
+            switch self {
+            case .waiting, .indexing: "Indexing files…"
+            case .reading: "Reading files…"
+            case .failed, .readFailed, .empty: nil
+            }
+        }
+    }
+
+    var kind: Kind {
+        switch self {
+        case .waiting: .waiting
+        case .indexing: .indexing
+        case .reading: .reading
+        case .failed: .failed
+        case .readFailed: .readFailed
+        case .empty: .empty
+        }
+    }
+
+    /// Still on its way (a spinner beside the line).
+    var busy: Bool { kind == .waiting || kind == .indexing || kind == .reading }
+    var warns: Bool { kind == .failed || kind == .readFailed }
+
+    /// The header's line.
+    var message: String {
+        switch self {
+        case .waiting: return "Waiting to index this project’s files…"
+        case .indexing(let done, let total, let paused):
+            let count = total > 0 ? " \(done.formatted()) of \(total.formatted()) files" : " files"
+            return paused ? "Indexing paused while the map is made:\(count)" : "Indexing\(count)…"
+        case .reading(let total): return total > 0 ? "Reading \(total.formatted()) files…" : "Reading files…"
+        case .failed(let reason, let tilesShown):
+            return "Couldn’t index this project’s files: \(Self.describe(reason))."
+                + (tilesShown ? " Showing the files last indexed." : "")
+        case .readFailed: return "Couldn’t read this project’s files. Trying again…"
+        case .empty: return "No files to show: Noon found none to index in this project."
+        }
+    }
+
+    /// The tooltip: what the line means and the full reason.
+    var help: String {
+        switch self {
+        case .waiting, .indexing:
+            return "Noon indexes each project’s files after its map is made, then shows them as tiles in their systems. "
+                + "A large project takes a few minutes the first time; later updates are quicker."
+        case .reading: return "The indexed files are being read and placed in their systems."
+        case .failed(let reason, _): return "The code graph’s build failed: \(reason ?? "no reason given"). Help → Reveal Logs has more."
+        case .readFailed(let detail): return detail
+        case .empty: return "The whole map shows the files Noon indexes. Structure shows the systems and what their manifests declare."
+        }
+    }
+
+    static func describe(_ reason: String?) -> String {
+        switch reason {
+        case nil, "": "no reason was given"
+        case "indexer_stopped": "the indexer stopped several times, and starts again when Noon reopens"
+        case let reason?: String(reason.prefix(160))
+        }
+    }
+
+    /// The whole map's state from the code graph's status (the last one known
+    /// while the activity feed fails), its files' listing and whether tiles
+    /// with files are drawn. A set read but not yet laid out still reads
+    /// "Reading", so nothing flashes between the read and the tiles.
+    static func of(status: CodeGraphStatus?, listing: WholeMapFilesListing?, tilesShown: Bool) -> WholeMapLoad? {
+        if let status, status.state == "failed" { return .failed(reason: status.reason, tilesShown: tilesShown) }
+        if tilesShown { return nil }
+        let listing = listing ?? WholeMapFilesListing()
+        let reading = listing.requested != nil || listing.reading != nil
+        if let shown = listing.shown, !reading {
+            if !shown.files.isEmpty { return .reading(total: shown.filesTotal) }
+            // An empty set while a newer base builds: the build's progress.
+            return status.flatMap(progress) ?? .empty
+        }
+        if let status, let progress = progress(status) { return progress }
+        if !reading, let failure = listing.failure { return .readFailed(detail: failure) }
+        if reading { return .reading(total: listing.reading?.filesTotal ?? status?.filesTotal ?? 0) }
+        if let status, status.finished {
+            // Read for this status and nothing came back (no code graph): nothing
+            // to show; not read yet: the read starts now.
+            return listing.read && listing.readFor == status.filesKey ? .empty : .reading(total: status.filesTotal ?? 0)
+        }
+        // No status: the project's first full map, or its indexing, hasn't begun.
+        return .waiting
+    }
+
+    private static func progress(_ status: CodeGraphStatus) -> WholeMapLoad? {
+        switch status.state {
+        case "queued": .waiting
+        case "building": .indexing(done: status.filesDone ?? 0, total: status.filesTotal ?? 0, paused: false)
+        case "paused": .indexing(done: status.filesDone ?? 0, total: status.filesTotal ?? 0, paused: true)
+        default: nil
+        }
+    }
+}
+
+/// N2: each whole map's load, with its numbers, for the header's line. Its own
+/// object, observed only by that line, so progress (about once a second while a
+/// base builds) never redraws the window.
+@MainActor
+final class WholeMapLoadModel: ObservableObject {
+    @Published private(set) var loads: [String: WholeMapLoad] = [:]
+    func set(_ projectID: String, _ load: WholeMapLoad?) {
+        if loads[projectID] != load { loads[projectID] = load }
+    }
+}
+
 /// MS6: a project's whole-map bundles: what was asked, and the summary of the
 /// file set's revision.
 struct WholeMapSummaryListing: Equatable {
@@ -178,6 +304,14 @@ final class ArchitectureMapController: ObservableObject {
         for id in navigation.keys.sorted() { updateWholeFiles(id); updateWholeLive(id); wantEdgeSummary(id); wantCommunities(id) }
     }
     private(set) var codeGraph: [String: CodeGraphStatus]?
+    /// N2: the last statuses an activity page carried, so a page failing (or
+    /// the indexer child recycled) never turns the whole map's line into an error.
+    private var lastCodeGraph: [String: CodeGraphStatus] = [:]
+    /// N2: each shown whole map's load: its line, with numbers, in its own
+    /// object; its kind here, published only when it changes (the canvas's word
+    /// inside frames waiting for tiles).
+    let wholeLoadModel = WholeMapLoadModel()
+    @Published private(set) var wholeLoadKinds: [String: WholeMapLoad.Kind] = [:]
     /// LM8b: each whole map's tiles, and the file set they index (the one the
     /// layout was sized by, which a newer read doesn't replace until relaid out).
     @Published private(set) var tiles: [String: WholeMapTiles] = [:]
@@ -319,6 +453,7 @@ final class ArchitectureMapController: ObservableObject {
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
             awaitingWhole.remove(id)
             fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; wholeEdges[id] = nil
+            wholeLoadModel.set(id, nil); wholeLoadKinds[id] = nil; lastCodeGraph[id] = nil
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
@@ -493,6 +628,8 @@ final class ArchitectureMapController: ObservableObject {
                 if self.tiles[projectID] != tiles { self.tiles[projectID] = tiles; self.tilesSerial &+= 1 }
                 if tiles != nil { self.tileFiles[projectID] = fileSet } else { self.tileFiles[projectID] = nil }
                 self.tileLocators[projectID] = tiles != nil ? locator : nil
+                // N2: the tiles drawn end the whole map's "Reading" in the same pass.
+                self.updateLoad(projectID)
                 self.rebuildLiveMarks(projectID)
                 // Edges are file indexes of one revision: another set (or none) drops them.
                 if let listing = self.wholeEdges[projectID], tiles == nil || listing.shownFor.map({ $0.revision != fileSet?.revision }) == true {
@@ -664,7 +801,19 @@ final class ArchitectureMapController: ObservableObject {
     func adoptCodeGraph(_ statuses: [String: CodeGraphStatus]?) {
         guard codeGraph != statuses else { return }
         codeGraph = statuses
+        if let statuses { lastCodeGraph = statuses }
         for id in navigation.keys.sorted() { updateWholeFiles(id); updateWholeLive(id) }
+    }
+
+    /// N2: what the project's whole map says while it waits for its tiles.
+    private func updateLoad(_ projectID: String) {
+        let load: WholeMapLoad? = if wholeMapAvailable, projections[projectID] != nil, navigation[projectID]?.level == .whole,
+            isShown(projectID) {
+            WholeMapLoad.of(status: codeGraph == nil ? lastCodeGraph[projectID] : codeGraph?[projectID],
+                            listing: wholeFiles[projectID], tilesShown: tileFiles[projectID].map { !$0.files.isEmpty } ?? false)
+        } else { nil }
+        wholeLoadModel.set(projectID, load)
+        if wholeLoadKinds[projectID] != load?.kind { wholeLoadKinds[projectID] = load?.kind }
     }
 
     /// Reads a project's files while its whole map is shown: once, then again
@@ -712,6 +861,7 @@ final class ArchitectureMapController: ObservableObject {
     private func store(_ listing: WholeMapFilesListing, _ projectID: String) {
         let asked = wholeFiles[projectID]?.requested
         if wholeFiles[projectID] != listing { wholeFiles[projectID] = listing }
+        updateLoad(projectID)
         if let wanted = listing.requested, wanted != asked { onWholeFilesWant?() }
     }
 

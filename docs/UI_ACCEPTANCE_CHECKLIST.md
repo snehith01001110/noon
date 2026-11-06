@@ -768,6 +768,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - MS8: adding a project (or a first launch) opens it on the whole map, not
     the cards; the grid button switches to the structure and back, and after
     choosing the structure the project opens on it next launch.
+  - N2: a newly added large project (kubernetes in `build/SM17/repos`) says
+    what the whole map is doing until its tiles arrive: "Indexing N of M
+    files…" in the header (paused while its map is made) and "Indexing
+    files…" inside the frames, then "Reading M files…", then the tiles with
+    no flash between; an empty repository says "No files to show" with Show
+    Structure. Help → Noon Help, "The systems map", describes the whole map.
   - MS7: a moment after the whole map opens, connected systems move next to
     each other once (excalidraw: `packages/excalidraw` beside the packages it
     imports most); editing a file and letting the map refresh moves nothing.
