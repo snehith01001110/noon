@@ -1005,6 +1005,21 @@ final class ArchitectureMapController: ObservableObject {
         wholeEdges[request.projectID] = listing
     }
 
+    // MARK: The inspector's connections (MS9)
+
+    /// The shown file set's edge summary, when it is current.
+    func currentSummary(_ projectID: String) -> WholeMapEdgeSummary? {
+        guard let summary = edgeSummaries[projectID]?.summary, summary.revision == tileFiles[projectID]?.revision else { return nil }
+        return summary
+    }
+    /// The code graph revision of the shown file set (a file's edges are read at it).
+    func wholeRevision(_ projectID: String) -> Int? { tileFiles[projectID]?.revision }
+
+    /// MS9: how a count of connections reads ("1 import", "at least 12 imports").
+    static func connectionText(_ count: Int, _ one: String, _ many: String, atLeast: Bool) -> String {
+        (atLeast ? "at least " : "") + "\(count.formatted()) " + (count == 1 ? one : many)
+    }
+
     // MARK: The whole map's communities (MS10)
 
     var communityRequests: [WholeMapCommunitiesRequest] { communityAsked.keys.sorted().compactMap { communityAsked[$0] } }

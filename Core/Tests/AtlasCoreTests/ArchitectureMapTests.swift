@@ -591,3 +591,29 @@ private final class TestClock: @unchecked Sendable {
         try WholeMapCommunities(try JSONDecoder().decode(JSONValue.self, from: Data(#"{"revision": 1, "status": "complete", "communities": [{"rank": 0}]}"#.utf8)))
     }
 }
+
+@Test func aSystemsConnectionsAndAFilesEdgesDecode() throws {
+    // MS9.
+    let summary = try WholeMapEdgeSummary(try JSONDecoder().decode(JSONValue.self, from: Data(#"""
+    {"revision": 3, "owners": ["a", "b", "c"], "pairs": [[0, 1, 100, 20], [0, 2, 5, 0], [2, 0, 30, 6]],
+     "totals": {"exact": 135, "likely": 26}, "unresolved": {}, "truncated": false, "hubs": [["b/core.ts", 9]]}
+    """#.utf8)))
+    #expect(summary.hubs == [.init(path: "b/core.ts", importers: 9)])
+    let a = summary.connections(of: "a")
+    #expect(a.imports == 125 && a.importsSystems == 2 && a.importedBy == 36 && a.importedBySystems == 1 && a.likely == 26)
+    #expect(summary.connections(of: "b").importedBy == 120 && summary.connections(of: "b").imports == 0)
+    #expect(summary.connections(of: "none").isEmpty)
+    // An older runtime's summary has no hubs.
+    let old = try WholeMapEdgeSummary(try JSONDecoder().decode(JSONValue.self, from: Data(#"""
+    {"revision": 3, "owners": [], "pairs": [], "totals": {"exact": 0, "likely": 0}, "unresolved": {}, "truncated": false}
+    """#.utf8)))
+    #expect(old.hubs.isEmpty)
+    let edges = try WholeMapFileEdges(try JSONDecoder().decode(JSONValue.self, from: Data(#"""
+    {"revision": 3, "path": "b/core.ts", "imports": [], "imported_by": [["a/x.ts", "a", "exact"], ["c/y.ts", null, "likely"]],
+     "imports_count": 0, "imported_by_count": 2, "truncated": false}
+    """#.utf8)))
+    #expect(edges.importedBy == [.init(path: "a/x.ts", owner: "a", likely: false), .init(path: "c/y.ts", owner: nil, likely: true)])
+    #expect(throws: (any Error).self) {
+        try WholeMapFileEdges(try JSONDecoder().decode(JSONValue.self, from: Data(#"{"revision": 3, "path": "x", "imports": [["a", null, "maybe"]], "imported_by": [], "imports_count": 1, "imported_by_count": 0, "truncated": false}"#.utf8)))
+    }
+}

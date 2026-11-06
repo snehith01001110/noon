@@ -353,6 +353,12 @@ final class InspectionCoordinator: ObservableObject {
 
     /// Evidence excerpts for one map entity or relation, re-read by the runtime under
     /// the repository-inspection lane (stale when the file changed).
+    /// MS9: a file's connections in the code graph (nil from a runtime without them).
+    func fileEdges(projectID: String, revision: Int, path: String) async throws -> WholeMapFileEdges? {
+        guard let client, await client.supportsFileEdges() else { return nil }
+        return try await client.fileEdges(projectID: projectID, revision: revision, path: path)
+    }
+
     func architectureEvidence(projectID: String, publicationID: String, entityID: String? = nil,
                               relationID: String? = nil) async throws -> [ArchitectureEvidenceItem] {
         guard let client else { throw RuntimeFailure("Noon isn’t connected to its task service yet.") }

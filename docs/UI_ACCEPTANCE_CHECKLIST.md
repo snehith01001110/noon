@@ -758,6 +758,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Zoomed in on a few frames, thin lines join files that import each
     other, a moment after the camera stops (LM8d). Likely imports are
     dashed.
+  - MS9: on the whole map, a selected system's details show "Connections"
+    (imports of and from other systems, likely ones counted); a selected
+    file's show its imports and importers, each opening that file; the
+    project's details list "Most imported files".
   - MS10: the palette button (whole map only) tints the frames by community
     and names the largest in the header (hover: size and most imported
     files); off again, the tint goes; the choice is remembered next launch.

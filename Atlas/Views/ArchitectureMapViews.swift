@@ -809,6 +809,26 @@ struct ArchitectureInspector: View {
             ForEach(details.ownedPaths, id: \.self) { path in Text(path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled) }
             if details.ownedPaths.isEmpty { Text("Owns no files directly.").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
+        // MS9: its connections on the whole map, from the edge summary.
+        if map.navigation[projectID]?.level == .whole, let summary = map.currentSummary(projectID) {
+            let c = summary.connections(of: details.entity.id)
+            section("Connections") {
+                if c.isEmpty {
+                    Text("No imports to or from other systems found.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                } else {
+                    let atLeast = summary.truncated
+                    Text(ArchitectureMapController.connectionText(c.imports, "import", "imports", atLeast: atLeast)
+                         + " of " + ArchitectureMapController.connectionText(c.importsSystems, "system", "systems", atLeast: false))
+                        .font(.callout)
+                    Text(ArchitectureMapController.connectionText(c.importedBy, "import", "imports", atLeast: atLeast)
+                         + " from " + ArchitectureMapController.connectionText(c.importedBySystems, "system", "systems", atLeast: false))
+                        .font(.callout)
+                    if c.likely > 0 {
+                        Text("\(c.likely.formatted()) of them likely, not proved").font(.caption).foregroundStyle(AtlasTheme.muted)
+                    }
+                }
+            }
+        }
         // Its files (WB3): a leaf folder's inspector ends here, at the files themselves.
         if store.inspections.entityFilesAvailable, Self.listsFiles(details),
            let publication = map.projection(projectID)?.publication {
@@ -959,6 +979,9 @@ struct FileInspector: View {
     let path: [UInt8]
     /// "Open in <editor>": the remembered editor, read once on appear.
     @State private var editorName = "Editor"
+    /// MS9: its connections in the code graph, read when shown on the whole map.
+    @State private var edges: WholeMapFileEdges?
+    @State private var edgesError: String?
 
     private var fileID: String { FilesNavigation.fileID(rawPath: path) }
     private var display: String { String(decoding: path, as: UTF8.self) }
@@ -1015,6 +1038,7 @@ struct FileInspector: View {
                             Button("Copy Path") { if let url { FileActions.copyPath(url) } }.disabled(url == nil)
                         }
                     }.controlSize(.small)
+                    connections
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Agents here").font(.headline)
                         if agents.isEmpty {
@@ -1038,5 +1062,66 @@ struct FileInspector: View {
         .background(AtlasTheme.sidebar)
         .onAppear { editorName = FileActions.primaryEditor.name }
         .onExitCommand { store.workspace.hideDetails() }
+        .task(id: edgesKey) { await loadEdges() }
+    }
+
+    /// MS9: read again for another file or another file set.
+    private var edgesKey: String {
+        guard store.architectureMap.navigation[projectID]?.level == .whole,
+              let revision = store.architectureMap.wholeRevision(projectID) else { return "" }
+        return "\(revision)|\(display)"
+    }
+
+    private func loadEdges() async {
+        edges = nil; edgesError = nil
+        guard !edgesKey.isEmpty, let revision = store.architectureMap.wholeRevision(projectID) else { return }
+        do { edges = try await store.inspections.fileEdges(projectID: projectID, revision: revision, path: display) }
+        catch is CancellationError { }
+        catch { edgesError = "Couldn’t read its connections. \(AtlasIssue(error.localizedDescription).message)" }
+    }
+
+    @ViewBuilder private var connections: some View {
+        if let edges {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Connections").font(.headline)
+                if edges.importsCount == 0 && edges.importedByCount == 0 {
+                    Text("No resolved imports to or from this file.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                }
+                edgeRows("Imports", edges.imports, total: edges.importsCount)
+                edgeRows("Imported by", edges.importedBy, total: edges.importedByCount)
+            }
+        } else if let edgesError {
+            Text(edgesError).font(.caption).foregroundStyle(AtlasTheme.amber)
+        }
+    }
+
+    @ViewBuilder private func edgeRows(_ title: String, _ list: [WholeMapFileEdges.Edge], total: Int) -> some View {
+        if total > 0 {
+            DisclosureGroup("\(title) \(total.formatted())") {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(list, id: \.path) { edge in
+                        Button { open(edge) } label: {
+                            HStack(spacing: 4) {
+                                Text(edge.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                if edge.likely { Text("likely").font(.caption2).foregroundStyle(AtlasTheme.muted) }
+                            }
+                        }.buttonStyle(.link).help(edge.likely ? "A likely connection: not proved by the strict rules" : "Show this file")
+                    }
+                    if total > list.count {
+                        Text("\((total - list.count).formatted()) more").font(.caption2).foregroundStyle(AtlasTheme.muted)
+                    }
+                }.padding(.leading, 4)
+            }.font(.callout)
+        }
+    }
+
+    /// The other file: selected under its owner on the map, or opened beside it.
+    private func open(_ edge: WholeMapFileEdges.Edge) {
+        let bytes = Array(edge.path.utf8)
+        if let owner = edge.owner, store.architectureMap.projection(projectID)?.entities[owner] != nil {
+            store.workspace.select(.file(projectID: projectID, entityID: owner, path: bytes))
+        } else {
+            store.workspace.showFile(projectID: projectID, path: bytes)
+        }
     }
 }

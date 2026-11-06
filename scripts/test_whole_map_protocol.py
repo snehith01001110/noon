@@ -179,6 +179,41 @@ class WholeMapProtocolTests(unittest.TestCase):
         refused = self.client.call('project.map.communities', {'id': self.project, 'revision': page['revision'] - 1}, error='full')
         self.assertEqual(refused['code'], 'invalid_cursor', refused)
 
+    def test_a_files_edges_and_the_projects_hubs(self):
+        # MS9: a file's imports and importers, with owners and confidence; the
+        # summary's hubs are the most imported files.
+        self.assertIn('map_file_edges_v1', self.client.call('hello')['capabilities'])
+        for name in ['a', 'b']:
+            folder = self.repo / name
+            folder.mkdir()
+            (folder / 'package.json').write_text(json.dumps({'name': name}) + '\n')
+            (folder / 'tsconfig.json').write_text(json.dumps({'compilerOptions': {'moduleResolution': 'bundler'}}) + '\n')
+        (self.repo / 'b' / 'core.ts').write_text('export const x = 1;\n')
+        (self.repo / 'b' / 'util.ts').write_text("import { x } from './core';\nexport const y = x;\n")
+        for k in range(3):
+            (self.repo / 'a' / f'use{k}.ts').write_text("import { x } from '../b/core';\nimport { y } from '../b/util';\n")
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'fixture')
+        self.mapped()
+        [page] = self.pages()
+        revision = page['revision']
+        core = self.client.call('project.map.file_edges', {'id': self.project, 'revision': revision, 'path': 'b/core.ts'})
+        self.assertEqual(core['imports'], [], core)
+        self.assertEqual([e[0] for e in core['imported_by']], ['a/use0.ts', 'a/use1.ts', 'a/use2.ts', 'b/util.ts'], core)
+        self.assertEqual(core['imported_by_count'], 4)
+        self.assertFalse(core['truncated'])
+        self.assertTrue(all(e[2] == 'exact' and e[1] for e in core['imported_by']), core)
+        owners = {e[0].split('/')[0]: e[1] for e in core['imported_by']}
+        self.assertNotEqual(owners['a'], owners['b'], core)
+        use = self.client.call('project.map.file_edges', {'id': self.project, 'revision': revision, 'path': 'a/use0.ts'})
+        self.assertEqual([e[0] for e in use['imports']], ['b/core.ts', 'b/util.ts'], use)
+        self.assertEqual(use['imported_by'], [])
+        summary = self.client.call('project.map.edge_summary', {'id': self.project, 'revision': revision})
+        self.assertEqual(summary['hubs'][0], ['b/core.ts', 4], summary['hubs'])
+        self.assertEqual(summary['hubs'][1], ['b/util.ts', 3], summary['hubs'])
+        refused = self.client.call('project.map.file_edges', {'id': self.project, 'revision': revision - 1, 'path': 'b/core.ts'}, error='full')
+        self.assertEqual(refused['code'], 'invalid_cursor', refused)
+
     def test_edges_of_a_large_dense_owner_come_quickly(self):
         """LM6 re-review: one owner of thousands of files, each importing three."""
         web = self.repo / 'web' / 'src'

@@ -145,6 +145,12 @@ public struct WholeMapEdgeSummary: Sendable, Equatable {
     /// Language name to unresolved imports.
     public let unresolved: [String: Int]
     public let truncated: Bool
+    /// MS9: the project's most imported files (by the files importing them).
+    public struct Hub: Sendable, Equatable {
+        public let path: String
+        public let importers: Int
+    }
+    public let hubs: [Hub]
 
     public init(_ value: JSONValue) throws {
         let invalid = ArchitectureError(.invalidValue, "invalid code graph edge summary")
@@ -172,10 +178,37 @@ public struct WholeMapEdgeSummary: Sendable, Equatable {
             unresolved[language] = value
         }
         self.unresolved = unresolved
+        // MS9: absent from an older runtime.
+        if case .array(let hubValues) = value["hubs"] {
+            self.hubs = try hubValues.map { hub in
+                guard case .array(let h) = hub, h.count == 2, case .string(let path) = h[0],
+                      case .number(let n) = h[1], let importers = Int(exactly: n), importers >= 0 else { throw invalid }
+                return Hub(path: path, importers: importers)
+            }
+        } else {
+            self.hubs = []
+        }
     }
 }
 
 extension WholeMapEdgeSummary {
+    /// MS9: a system's connections in the summary: the file edges from it to
+    /// other systems and from them to it, and how many systems each way.
+    public struct Connections: Sendable, Equatable {
+        public var imports = 0, importsSystems = 0, importedBy = 0, importedBySystems = 0
+        /// Of those, likely (not proved by the strict rules).
+        public var likely = 0
+        public var isEmpty: Bool { imports == 0 && importedBy == 0 }
+    }
+    public func connections(of owner: String) -> Connections {
+        var c = Connections()
+        for pair in pairs where pair.source != pair.target {
+            if pair.source == owner { c.imports += pair.total; c.importsSystems += 1; c.likely += pair.likely }
+            if pair.target == owner { c.importedBy += pair.total; c.importedBySystems += 1; c.likely += pair.likely }
+        }
+        return c
+    }
+
     /// MS7: every pair's connections between the frames holding their owners,
     /// both directions (`a → b` and `b → a` the same), for the whole map's
     /// layout. Pairs within one frame, and owners without one, are left out.
@@ -533,5 +566,43 @@ extension RuntimeClient {
             "id": .string(projectID), "revision": .number(Double(revision)),
             "from": .string(from), "to": .string(to), "limit": .number(Double(limit)),
         ]), timeout: timeout))
+    }
+}
+
+/// MS9: a file's resolved connections (`project.map.file_edges`): the files it
+/// imports and the files importing it, each with its owner (system) and
+/// whether the connection is only likely.
+public struct WholeMapFileEdges: Sendable, Equatable {
+    public struct Edge: Sendable, Equatable, Hashable {
+        public let path: String
+        public let owner: String?
+        public let likely: Bool
+    }
+    public let revision: Int
+    public let path: String
+    public let imports: [Edge]
+    public let importedBy: [Edge]
+    public let importsCount: Int
+    public let importedByCount: Int
+    public let truncated: Bool
+
+    public init(_ value: JSONValue) throws {
+        let invalid = ArchitectureError(.invalidValue, "invalid code graph file edges")
+        guard case .number(let r) = value["revision"], let revision = Int(exactly: r), case .string(let path) = value["path"],
+              case .array(let i) = value["imports"], case .array(let b) = value["imported_by"],
+              case .number(let ic) = value["imports_count"], let importsCount = Int(exactly: ic),
+              case .number(let bc) = value["imported_by_count"], let importedByCount = Int(exactly: bc),
+              case .bool(let truncated) = value["truncated"] else { throw invalid }
+        func edges(_ values: [JSONValue]) throws -> [Edge] {
+            try values.map { item in
+                guard case .array(let e) = item, e.count == 3, case .string(let path) = e[0], case .string(let confidence) = e[2],
+                      confidence == "exact" || confidence == "likely" else { throw invalid }
+                let owner: String? = if case .string(let o) = e[1] { o } else { nil }
+                return Edge(path: path, owner: owner, likely: confidence == "likely")
+            }
+        }
+        self.revision = revision; self.path = path
+        self.imports = try edges(i); self.importedBy = try edges(b)
+        self.importsCount = importsCount; self.importedByCount = importedByCount; self.truncated = truncated
     }
 }

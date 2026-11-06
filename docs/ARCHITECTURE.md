@@ -523,6 +523,12 @@ same content dumps the same whatever the order of writes.
     (`WholeMapTileDrawing.drawBundles`, also in the render probe's fit
     cases). The header's legend says the totals, the likely ones, the
     unresolved imports by language and the bundles not drawn.
+  - MS9, connections in the inspector: on the whole map, a system's
+    inspector counts its imports each way from the edge summary ("at least"
+    when the summary was cut), a file's reads `project.map.file_edges` at
+    the shown file set's revision (each row selects the other file under its
+    owner, or opens it), and the project's inspector lists the summary's
+    `hubs`.
   - MS10, communities: a palette button beside the grid button (the whole
     map only, remembered per project) colours each frame by its owner's
     community (`project.map.communities`, read once per file set while on;

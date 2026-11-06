@@ -60,7 +60,27 @@ struct ProjectInspector: View {
             }
             Text(project.path).font(.system(size: 11, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
                 .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(project.path)
+            hubs
         }
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+    }
+
+    /// MS9: the project's most imported files, from the whole map's summary.
+    @ViewBuilder private var hubs: some View {
+        if let summary = store.architectureMap.currentSummary(projectID), !summary.hubs.isEmpty {
+            DisclosureGroup("Most imported files") {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(summary.hubs, id: \.path) { hub in
+                        Button { store.workspace.showFile(projectID: projectID, path: Array(hub.path.utf8)) } label: {
+                            HStack(spacing: 4) {
+                                Text(hub.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                Spacer(minLength: 4)
+                                Text(hub.importers.formatted()).font(.caption2).foregroundStyle(AtlasTheme.muted)
+                            }
+                        }.buttonStyle(.link).help("Imported by \(hub.importers.formatted()) files. Open it beside the map.")
+                    }
+                }.padding(.leading, 4)
+            }.font(.callout).padding(.top, 4)
+        }
     }
 }

@@ -31,6 +31,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var wholeMapLiveAvailable = false
     private var wholeMapEdgeSummaryAvailable = false
     private var communitiesAvailable = false
+    private var fileEdgesAvailable = false
     private var wholeMapLiveEdgesAvailable = false
     private var coordinationAvailable = false
     private var footprintAvailable = false
@@ -545,6 +546,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     wholeMapLiveAvailable = capabilities.contains(.string("whole_map_live_v1"))
                     wholeMapEdgeSummaryAvailable = capabilities.contains(.string("whole_map_edge_summary_v1"))
                     communitiesAvailable = capabilities.contains(.string("map_communities_v1"))
+                    fileEdgesAvailable = capabilities.contains(.string("map_file_edges_v1"))
                     wholeMapLiveEdgesAvailable = capabilities.contains(.string("whole_map_live_edges_v1"))
                     coordinationAvailable = capabilities.contains(.string("coordination_v1"))
                     footprintAvailable = capabilities.contains(.string("session_footprint_v1"))
@@ -697,6 +699,18 @@ public final class RuntimeClient: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: communitiesAvailable) }
         }
+    }
+    /// MS9: `project.map.file_edges`.
+    public func supportsFileEdges() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: fileEdgesAvailable) }
+        }
+    }
+    /// MS9: a file's connections in the code graph's base, at `revision`.
+    public func fileEdges(projectID: String, revision: Int, path: String, timeout: TimeInterval = 25) async throws -> WholeMapFileEdges {
+        let reply = try await request("project.map.file_edges", params: .object([
+            "id": .string(projectID), "revision": .number(Double(revision)), "path": .string(path)]), timeout: timeout)
+        return try WholeMapFileEdges(reply)
     }
     /// MS6: `project.map.edge_summary`.
     public func supportsWholeMapEdgeSummary() async -> Bool {

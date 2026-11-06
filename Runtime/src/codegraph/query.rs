@@ -300,6 +300,19 @@ pub fn edge_summary(project_dir: &Path, revision: i64) -> Result<Value> {
             }
         }
     }
+    // MS9: the project's most imported files (by the files importing them).
+    let mut hubs: Vec<Value> = Vec::new();
+    {
+        let mut statement = snapshot.prepare(
+            "SELECT target, count(DISTINCT source) FROM file_edges WHERE target IS NOT NULL
+             GROUP BY target ORDER BY 2 DESC, target LIMIT ?1",
+        )?;
+        let mut rows = statement.query([MAX_HUBS as i64])?;
+        while let Some(row) = rows.next()? {
+            let (path, n): (Vec<u8>, i64) = (row.get(0)?, row.get(1)?);
+            hubs.push(json!([String::from_utf8_lossy(&path), n]));
+        }
+    }
     let mut list: Vec<((usize, usize), (i64, i64))> = pairs.into_iter().collect();
     list.sort_by(|x, y| {
         (y.1 .0 + y.1 .1)
@@ -319,6 +332,66 @@ pub fn edge_summary(project_dir: &Path, revision: i64) -> Result<Value> {
         "totals": {"exact": totals.0, "likely": totals.1},
         "unresolved": unresolved,
         "truncated": truncated,
+        "hubs": hubs,
+    }))
+}
+
+/// MS9: files a file's rows list at most, each way.
+pub const MAX_FILE_EDGES: usize = 500;
+
+/// MS9: a base file's resolved edges, each way: the files it imports and the
+/// files importing it, each with its owner and confidence (exact when any of
+/// the pair's edges is), by path; at most `MAX_FILE_EDGES` each way
+/// (`truncated`), and the counts in full.
+pub fn file_edges(project_dir: &Path, revision: i64, path: &str) -> Result<Value> {
+    let Some(store) = open(project_dir)? else {
+        bail!("this project has no code graph");
+    };
+    let snapshot = store.conn.unchecked_transaction()?;
+    let now = store.revision()?;
+    if now != revision {
+        return Err(
+            anyhow::Error::new(MethodError::InvalidCursor).context(format!(
+                "the code graph changed (revision {revision}, now {now}); read its files again"
+            )),
+        );
+    }
+    let read = |sql: &str| -> Result<(Vec<Value>, usize)> {
+        let mut statement = snapshot.prepare(sql)?;
+        let mut rows = statement.query([path.as_bytes()])?;
+        let mut out: Vec<Value> = Vec::new();
+        let mut count = 0usize;
+        while let Some(row) = rows.next()? {
+            let (other, owner, exact): (Vec<u8>, Option<String>, i64) =
+                (row.get(0)?, row.get(1)?, row.get(2)?);
+            count += 1;
+            if out.len() < MAX_FILE_EDGES {
+                let confidence = if exact > 0 { "exact" } else { "likely" };
+                out.push(json!([String::from_utf8_lossy(&other), owner, confidence]));
+            }
+        }
+        Ok((out, count))
+    };
+    let (imports, imports_count) = read(
+        "SELECT e.target, t.owner, max(e.confidence = 'exact')
+         FROM file_edges e JOIN files s ON s.id = e.source LEFT JOIN files t ON t.path = e.target
+         WHERE s.path = ?1 AND e.target IS NOT NULL AND e.target != s.path
+         GROUP BY e.target ORDER BY e.target",
+    )?;
+    let (imported_by, imported_by_count) = read(
+        "SELECT s.path, s.owner, max(e.confidence = 'exact')
+         FROM file_edges e JOIN files s ON s.id = e.source
+         WHERE e.target = ?1 AND s.path != ?1
+         GROUP BY s.path ORDER BY s.path",
+    )?;
+    Ok(json!({
+        "revision": revision,
+        "path": path,
+        "imports": imports,
+        "imported_by": imported_by,
+        "imports_count": imports_count,
+        "imported_by_count": imported_by_count,
+        "truncated": imports_count > MAX_FILE_EDGES || imported_by_count > MAX_FILE_EDGES,
     }))
 }
 
