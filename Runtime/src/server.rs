@@ -252,6 +252,15 @@ impl Server {
                     Instant::now(),
                 );
                 snapshot["busy"] = json!(busy);
+                // SK2b: the tasks whose workspace waits its turn for the
+                // project's lock, behind other tasks' checkouts.
+                let queued: Vec<&String> = self
+                    .runners
+                    .iter()
+                    .filter(|(_, r)| r.preparing && !r.locked)
+                    .map(|(id, _)| id)
+                    .collect();
+                snapshot["queued"] = json!(queued);
                 Ok(snapshot)
             }
             "activity.read" => {

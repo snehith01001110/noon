@@ -221,3 +221,10 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
     let current = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[],"busy":["t"]}"#.utf8))
     #expect(current.busy == ["t"])
 }
+
+@Test func snapshotsSayWhichTasksWaitTheirTurnForAWorkspace() throws {
+    let old = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[]}"#.utf8))
+    #expect(old.queued == nil)
+    let current = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[],"queued":["q", 7]}"#.utf8))
+    #expect(current.queued == ["q"], "entry by entry")
+}

@@ -167,6 +167,9 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated" }
 }
 extension SessionRecord {
+    /// SK2b: what a task whose workspace waits its turn for the project's lock
+    /// says (behind other tasks' checkouts, a merge or a cleanup).
+    public static let waitingForWorkspaceTurn = "Waiting for another task's workspace to be set up…"
     /// The same record with its attention cleared, so an acknowledgement shows at once,
     /// before the runtime's next snapshot confirms it.
     public func acknowledged() -> SessionRecord {
@@ -464,6 +467,9 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     /// reporting yet) that wrote in their workspace while their terminal printed, both
     /// within the last 5 s. `nil` from runtimes before it.
     public let busy: [String]?
+    /// SK2b: tasks whose workspace waits its turn for the project's lock (behind
+    /// other tasks' checkouts, a merge or a cleanup). `nil` from runtimes before it.
+    public let queued: [String]?
     public struct IntegratedTarget: Decodable, Sendable, Equatable {
         public let sessionID: String; public let targetRef: String
         public init(sessionID: String, targetRef: String) { self.sessionID = sessionID; self.targetRef = targetRef }
@@ -481,8 +487,9 @@ public struct RuntimeSnapshot: Decodable, Sendable {
         lastTouches = try container.decodeIfPresent([String: Lenient<SessionLastTouch>].self, forKey: .lastTouches)?
             .compactMapValues(\.value)
         busy = try container.decodeIfPresent([Lenient<String>].self, forKey: .busy)?.compactMap(\.value)
+        queued = try container.decodeIfPresent([Lenient<String>].self, forKey: .queued)?.compactMap(\.value)
     }
-    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated, busy; case lastTouches = "last_touches" }
+    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated, busy, queued; case lastTouches = "last_touches" }
 }
 
 /// A value decoded where it can be, nil where it can't.

@@ -562,7 +562,14 @@ class RuntimeTests(unittest.TestCase):
         self.git('add', '.gitattributes', 'slow.txt')
         self.git('commit', '-qm', 'slow checkout')
         started = [self.launch('sleep 120')[0] for _ in range(4)]
+        # The ones waiting their turn say so (the snapshot's `queued`).
+        ids, seen, deadline = {x['id'] for x in started}, set(), time.monotonic() + 30
+        while not seen and time.monotonic() < deadline:
+            seen = ids & set(self.client.call('snapshot').get('queued', []))
+            time.sleep(.2)
+        self.assertTrue(seen, 'a task waiting its turn is queued')
         self.wait_all_started(started, 110)
+        self.assertEqual(self.client.call('snapshot')['queued'], [])
         for session in started:
             self.client.call('session.stop', {'id':session['id']})
         for session in started:

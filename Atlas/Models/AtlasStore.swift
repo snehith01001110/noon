@@ -55,6 +55,8 @@ struct TaskDraft: Identifiable, Codable, Equatable {
     /// AG-R3: the terminal tasks the runtime sees busy (a write while printing); nil
     /// from older runtimes, whose tasks look busy from `live` instead.
     var terminalBusy: Set<String>?
+    /// SK2b: tasks whose workspace waits its turn for the project's lock.
+    var queued: Set<String> = []
 }
 
 @MainActor
@@ -552,6 +554,8 @@ final class AtlasStore: ObservableObject {
         if lastTouches != agentLastTouches.touches { agentLastTouches.touches = lastTouches }
         let busy = snapshot.busy.map(Set.init)
         if busy != agentBoard.terminalBusy { agentBoard.terminalBusy = busy }
+        let queued = Set(snapshot.queued ?? [])
+        if queued != agentBoard.queued { agentBoard.queued = queued }
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
         workspaceCommits.reconcile(sessionIDs: Set(sessions.map(\.id)))
         workspaceRecovery.update(sessions: sessions)
