@@ -39,109 +39,26 @@ below pass. No readiness percentage or date.
   (OS1, OS2); the map platform plan's Phase 0 (SF1, P0.2–P0.18), Phase 1,
   the live whole map (LM1–LM11, LMF1), Phase 5, the platform (EN1–EN3,
   FU1–FU3, P1.13f, P1.14a) and Phase 2, coordination (CO1–CO7, RB1–RB3,
-  ND1, ND4); RID1 (projects survive a new device number); CI1; the
-  roadmap's real agents and truthful presence (AG-R1–AG-R4) and truthful
-  under load (SK1, SK2b, TR1); the map sprint (MS0–MS11, its measurements
-  in HISTORY.md, "The map sprint"); and N2 (the whole map says what it
-  waits for); N3 (the sprint's visible follow-ups: a token on a tile takes
-  clicks on its dot, agents' places, the legend, sibling counts, rings,
-  drawing passes; two majors repaired and confirmed); and the map's
-  controls: Follow and Fit (the Outline
-  and zoom buttons removed; Follow keeps every agent in view, zoomed onto
-  where it works; November 6, visual acceptance pending).
-- **N4, the MCP trust spike (AG0)**, through the real-agents tier
-  (`scripts/test_mcp_trust.py`, `build/Agents/ag0/`): a stand-in server
-  declared to Claude Code 2.1.319 and Codex 0.166.0 starts and is called on
-  every task with no dialog about the server. Calling its tool asks on
-  every task under the agents' default permissions, and nothing with the
-  tools pre-approved in the declaration (Claude `--allowedTools`, Codex
-  `default_tools_approval_mode="approve"`). One fresh Opus review approved
-  it; its point for AC4 (verify the pre-approval under default
-  permissions) is in AC_SPRINT.md.
-- **Agents work in their task workspace** (AGENTS.md, "Work where Noon can
-  see you", November 6): Noon sees no file outside it, so AC0's executor,
-  working in `~/Developer/atlas-ac0` as AC_SPRINT.md said, kept its token
-  on `AC_SPRINT.md` for an hour (182 tool calls, 3 writes, none placed).
-  Docs only; N10 in TICKETS.md makes the case visible.
-- **AC0, the measuring stick** (the agents' coordination sprint):
-  `scripts/measure_agent_channels.py` measures, with stand-in models and no
-  account, what each agent sends (Claude Code 2.1.319: 29,499 characters of
-  tool definitions in every request; Codex 0.166.0: 21,160); Noon adds
-  nothing yet. With a stand-in server declared: Claude Code defers every
-  MCP tool (a name each in every request; `ToolSearch` loads one before a
-  call), Codex sends a server as one `mcp__<server>` namespace tool every
-  request, its instructions as the description; `--allowedTools
-  mcp__noon__*` and Codex's `"approve"` mode both pre-approve (checked
-  unpaid). The collision scenario
-  (`test_two_agents_edit_one_file`, paid, `build/Agents/ac0/run2/`): Claude
-  and Codex changed `shared.py` two ways; Noon knew the shared file and
-  forecast the conflict while both were in Review, neither agent was told,
-  and B's merge met that conflict. Tokens: Claude 127,786 input (110,627
-  cached), Codex 67,284 (61,952 cached). Details in AC_SPRINT.md.
-- **AC1, the facts** (`Runtime/src/agents/facts.rs`): what Noon can tell
-  an agent about the other tasks of its project (`others`, `file`,
-  `shared`, `find`, `since`), read-only from the database, the code graph,
-  `forecast.json` and `owners.json` (both new, beside the code graph).
-  p95 on 10 tasks × 5,000 changed and 200 added files: `others` 20.7 ms
-  (at its 20 ms bar), `shared` 6.7, `find` 2.9, `file` 2.4 ms. One fresh
-  Opus review: three majors (added files through the footprint, `since`
-  missing newly shared paths, `near` dropping deletions) repaired and
-  confirmed.
-- **AC2–AC5, the agents told and asking** (each with one fresh Opus review,
-  majors repaired and confirmed):
-  - AC2: both agents' hooks print a brief at session start, a delta at a
-    prompt, a note on a file another live task changed (kept in
-    `told.json` once printed; `advice` records). Verified with real Claude
-    Code 2.1.319 and Codex 0.166.0 against stand-in models (the checks),
-    and once paid (`build/Agents/ac2/run1/`): Codex was told twice that
-    Claude had just changed `shared.py` and edited it anyway.
-  - AC3: `atlas-runtime mcp`, three read-only tools (`noon_status`,
-    `noon_file`, `noon_find`) from one table; `asked` records; P1.13a's
-    capability table and the app's `RuntimeCapability`.
-  - AC4: the server declared to every observed task, its tools
-    pre-approved (Claude `--mcp-config` and `--allowedTools mcp__noon__*`,
-    Codex `default_tools_approval_mode="approve"`); the app's first
-    Settings window ("Agents may ask Noon about other tasks"). Paid, under
-    the agents' default permissions: no dialog, the tools named and called
-    (`build/Agents/ac4/`).
-  - AC5: the agent's card, the Coordination popover and the task's row
-    show what Noon told it and what it asked. The app now reads the new
-    record kinds (it refused unknown ones, which would have stopped its
-    whole activity feed).
-  - Costs per request: Claude 65 characters (three deferred names), Codex
-    1,529 (the namespace); a brief ≈ 37 tokens, a note ≈ 25. Hooks p95: a
-    note 3 ms, a prompt 8 ms, a brief 29 ms.
-- **N1, `main` after the map sprint:** `verify.sh full` passed in parts:
-  everything through `test_workspace_incomplete.py` on `29c794a`
-  (`build/N1/full.log`), then the rest of the runtime tier and the whole
-  app tier on `ed33c90` with no step failing (`build/N1/full-rest.log`).
-  `check_claude_hooks_installed.py` and `check_codex_hooks_installed.py`
-  pass on Claude Code 2.1.319 and Codex 0.166.0. The soak's quiet rerun is
-  still due (Next).
-- **The release gate, the realistic soak** (20,000 files, 3 agents,
-  15 minutes), passed on `29c794a` (`build/Soak/n1-realistic/`): a task's
-  change on the map p95 4.50 s, runtime 24.2 MiB, indexer 97.5 MiB, no
-  restarts, no errors, converged in 0.3 s. One 10 s delay hit all three
-  tasks at once while builds ran beside it, so a quiet rerun is due.
+  ND1, ND4); RID1; CI1; real agents and truthful presence (AG-R1–AG-R4);
+  truthful under load (SK1, SK2b, TR1); the map sprint (MS0–MS11) with N2
+  and N3; the map's controls, Follow and Fit (visual acceptance pending);
+  N4 (the MCP trust spike); the agents' coordination sprint AC0–AC5 (Noon
+  tells each agent what the others do through its hooks and answers three
+  read-only tools; the card, the Coordination popover and the row show it)
+  and AC6's research (Waiting on the user); N6 (cal.com's TypeScript
+  configurations: 17,659 → 6,204 unresolved imports, exact edges kept; the
+  user accepted the result over the <6,000 target).
+- **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
+  and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
+  `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
+  0.166.0 (AC6's 31 runs used Codex 0.167.0 and its hooks fired; the check
+  hasn't been rerun on it). The realistic soak passed on `29c794a`
+  (`build/Soak/n1-realistic/`: a task's change on the map p95 4.50 s,
+  runtime 24.2 MiB, indexer 97.5 MiB, no restarts), with one 10 s delay
+  while builds ran beside it, so its quiet rerun is still due.
 - **CI:** the hosted fast gate runs on pull requests and by hand only (the
   user's decision); GitHub refuses hosted runs until billing is fixed
   (Waiting on the user). The local gate runs before every merge.
-- **N6 landed** (Sol / medium explicitly authorized November 6;
-  reviewed implementation `febaceb`): shared bounded configuration discovery for base and live scans;
-  configuration first, sources next, data JSON last within the same 32 MiB
-  budget; infer omitted module resolution and excluded importers' nearest
-  config as likely; retain the fallback's actual failure reason. Cal.com:
-  6,789 → 18,520 resolved, all 469 exact retained; 17,659 → 6,204 unresolved
-  (the user explicitly accepted 6,204 instead of the original <6,000 target
-  and instructed the merge, November 6), 51.4 s (<72 s). Excalidraw's code graph:
-  3,414 → 3,934 resolved, 1,075 → 554 unresolved, exact unchanged; template
-  unchanged (371 resolved, 313 unresolved). Fast gate, private Debug build,
-  web integration, jobs (14) and overlays (7): exit 0.
-  SM27 oracles: 27 pass, 2 corpus cases unavailable; all 54 publication dumps
-  byte-identical after replacing only each run's project UUID. One fresh
-  Opus 5.5 / high review found a major (all JSON put before sources), repaired
-  with configuration-only priority and two budget regressions, confirmed with
-  no remaining blockers/majors. Evidence: `build/Density/N6/`.
 - **Pushed as we go** (AGENTS.md): `origin/main` equals `main`.
 
 ## Next
@@ -152,20 +69,34 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh Opus review (`Agent` with `model: opus`),
 merge, push, Play.
 
-0. **A runtime exit under concurrent reads** (found in AC6's research,
+The release waits on its gate (the soak) and on the user's hands-on, both
+under Waiting on the user. The agent's work, in the order that serves the
+release:
+
+1. **A runtime exit under concurrent reads** (found in AC6's research,
    `build/Agents/ac6-research/runs/H-claude-codex-3.log`): once in 31 runs
    the runtime exited with "database is locked: Error code 5" while a merge
    ran beside two agents whose hooks and Noon servers read the database.
-   Reproduce it (merges under hook/MCP read load), then fix; it may
-   threaten running sessions.
-1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
-   nothing else building on the Mac for its 15 minutes); record it in State.
-2. **The agents' coordination sprint, [AC_SPRINT.md](AC_SPRINT.md):
-   AC6's research is done** (AC0–AC5 landed). Its conclusion waits for the
-   user's decision (Waiting on the user); don't start AC7, ND2 or the
-   accuracy fixes until they choose.
-3. **N7–N9** in [TICKETS.md](TICKETS.md): Java, Kotlin, the file-size
-   ratchet. N6 landed with the user's acceptance of its measured result.
+   Reproduce it (merges under hook and MCP read load), then fix. It can end
+   every running session, so it comes before anything else.
+2. **N1's last steps:** the realistic soak's quiet rerun (`verify.sh soak`,
+   when the user says the Mac is quiet for 15 minutes), and
+   `check_codex_hooks_installed.py` on Codex 0.167.0. Record both in State.
+3. **AC6's accuracy fixes** (one small ticket, after the user's decision on
+   AC6; not AC7, not ND2): Claude's shell edits (`sed -i`, redirects) count
+   as edits for the notes; notes and tools answer from the activity
+   journal's recent edits, not only the change list; a "no changes" answer
+   says the other task is still working, and on what; then measure
+   dropping the brief's "Ask noon_status … before editing" sentence. Take
+   with it the FOLLOW_UPS.md minors that touch truthfulness (a superseded
+   `forecast.json` reads as current; `told.json` written without a lock).
+4. **N10** ([TICKETS.md](TICKETS.md)): an agent working outside its
+   workspace is said so (S–M; truthful presence).
+5. **N9**: the file-size ratchet (S). Before N7–N8, so their work on the
+   hot files splits them.
+6. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
+   limits say both get folders and a name only); land them before the
+   release only while the user's hands-on finds nothing bigger.
 
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -185,9 +116,9 @@ day.
   observed facts, through the hooks it already has (a brief at session
   start, a delta at each prompt, a one-line note when it touches a
   contested file), and answers three read-only MCP tools on demand. Facts
-  first, intents only if AC6's measurement shows they're needed. Holding or
-  denying an edit stays a separate decision (ND2, back to the user with
-  AC6's evidence; ND3 follows).
+  first. AC6's research (November 6) measured the rest and recommends no
+  intents (AC7) and no holding or denying (ND2); the user's decision is
+  pending (Waiting on the user).
 - **The release gate is the realistic soak** (`verify.sh soak`). The stress
   profile (`--profile stress`: 100,000 files × 8 agents × 30 minutes) is
   reported, never required for v1.
@@ -217,39 +148,11 @@ or later.
 
 ## Waiting on the user
 
-- **AC6's decision** (research done November 6; 31 paid runs, a silent
-  control, one fresh Opus review whose 10 majors were corrected:
-  `build/Agents/ac6-research/CONCLUSION.md`). Agents read what Noon tells
-  them and ask its tools every time (46/46), and Claude reports the other
-  task (22/22; Codex 0/24). But conflicts weren't rarer with Noon on (8 of 17
-  runs against 4 of 7 silent): where to edit follows each agent's habits,
-  fresh facts about the other's change moved an agent 4 times in 8, facts
-  arrive seconds late or after the edit, and Claude's shell edits skip the
-  edit hook (15 of 22 tasks). A hold-once deny changed course 1 in 3.
-  Recommended: no AC7 claims, no ND2 hold; keep the facts and tools as
-  information (about +30 % input tokens a task, mostly cached); three
-  accuracy fixes (shell edits as edits, recent edits from the journal, no
-  "no changes" all-clear); maybe drop the brief's "Ask noon_… before
-  editing" sentence after measuring. The research harness is branch
-  `ac6-research` (never for `main`).
-- **The agents' hands-on in Play** (AC2–AC5): two tasks on one file: the
-  brief and notes in the agents' terminals, "Recently, Noon and the agent"
-  on the card and popover, "Noon told it N× recently" on the row, an agent
-  calling `noon_status` with no dialog, and the Settings switch
-  (UI_ACCEPTANCE_CHECKLIST.md, "What agents are told and can ask").
-- **A quiet Mac for 15 minutes** for N1's soak rerun (nothing running,
-  Noon from Play included); the agent runs it then.
-- **The Sparkle update key:** move `noon-sparkle-key.txt` out of the
-  repository root to offline storage, and back up the key (created October
-  28) with `generate_keys --account dev.thenoonlight.atlas -x <file>`;
-  losing it means installed copies can't be updated. The file is excluded
-  only by `.git/info/exclude`, which a fresh clone doesn't have, while
-  `main` is pushed after every merge. Then `.gitignore` patterns and a
-  secrets check follow (P0.1).
-- **GitHub Actions billing:** since November 5 every hosted run is refused
-  before starting ("recent account payments have failed or your spending
-  limit needs to be increased"). Fix the payment or raise the limit in
-  GitHub's Billing settings. The same gate passes locally.
+In the order that unblocks the most:
+
+- **A quiet Mac for 15 minutes** (nothing running, Noon from Play
+  included) for the soak rerun, the release gate; say when, and the agent
+  runs it.
 - **The hands-on.** Nothing since November 5 has been seen by a person,
   and no authenticated Claude Code or Codex task has ever run through Noon
   (all provider evidence is from fixtures, a stand-in model and
@@ -265,14 +168,19 @@ or later.
      touched. Known before you look: the first launch of this build
      rebuilds every project's code graph (the header says so), and Go's
      connections are all likely.
-  2. **One real Claude Code task and one real Codex task** in a disposable
+  2. **The agents in Play** (AC2–AC5): two tasks on one file: the brief
+     and notes in the agents' terminals, "Recently, Noon and the agent" on
+     the card and popover, "Noon told it N× recently" on the row, an agent
+     calling `noon_status` with no dialog, and the Settings switch
+     (UI_ACCEPTANCE_CHECKLIST.md, "What agents are told and can ask").
+  3. **One real Claude Code task and one real Codex task** in a disposable
      repository, editing the same file at once: whether Claude Code asks
      "Do you trust the files in this folder?" in the new workspace and what
      Noon shows meanwhile, Codex's "Hooks need review", approvals, Stop,
      Resume, Changes, Merge, the amber link and the forecast. Also yours:
      whether Noon records Claude's folder trust for its own task workspaces
      (AG-R4b says what to press).
-  3. **The rest of the [checklist](UI_ACCEPTANCE_CHECKLIST.md)**, including
+  4. **The rest of the [checklist](UI_ACCEPTANCE_CHECKLIST.md)**, including
      several agents typing at once, Resume, Workspace Cleanup, Noon's look,
      and the rows not yet seen: map progress and Cancel (P0.8), Save
      Diagnostics (P0.9), the map's status lines (P0.4, SF1, P0.12), each
@@ -280,15 +188,41 @@ or later.
      coordination line and the hover card's warnings (CO4a), the amber
      links, rings and frames (CO4b), and the forecasts and the Coordination
      popover (CO5).
-  4. **Install:** the notarized ZIP on a clean Mac (Gatekeeper, no Command
+  5. **Install:** the notarized ZIP on a clean Mac (Gatekeeper, no Command
      Line Tools: Install Command Line Tools and Rescan; no agents
      installed), then add a project and run a task; install and upgrade
      keeping project and task history; the first real update once 0.1.1
      exists. Remove an old Atlas.app first (one bundle id).
-  5. **macOS 14 and 15 (OS1):** a Developer ID Release build on the second
+  6. **macOS 14 and 15 (OS1):** a Developer ID Release build on the second
      Mac (the latest 14.x or 15.x), the checklist's "Older macOS (14 and
      15)" with its `git --version`, and the Git row's LFS and sparse cases
      (OS2). Until it passes, the docs say tested on 27.0.1 only.
+- **The Sparkle update key:** move `noon-sparkle-key.txt` out of the
+  repository root to offline storage, and back up the key (created October
+  28) with `generate_keys --account dev.thenoonlight.atlas -x <file>`;
+  losing it means installed copies can't be updated. The file is excluded
+  only by `.git/info/exclude`, which a fresh clone doesn't have, while
+  `main` is pushed after every merge. Then `.gitignore` patterns and a
+  secrets check follow (P0.1).
+- **AC6's decision** (research done November 6; 31 paid runs, a silent
+  control, one fresh Opus review whose 10 majors were corrected:
+  `build/Agents/ac6-research/CONCLUSION.md`). Agents read what Noon tells
+  them and ask its tools every time (46/46), and Claude reports the other
+  task (22/22; Codex 0/24). But conflicts weren't rarer with Noon on (8 of 17
+  runs against 4 of 7 silent): where to edit follows each agent's habits,
+  fresh facts about the other's change moved an agent 4 times in 8, facts
+  arrive seconds late or after the edit, and Claude's shell edits skip the
+  edit hook (15 of 22 tasks). A hold-once deny changed course 1 in 3.
+  Recommended: no AC7 claims, no ND2 hold; keep the facts and tools as
+  information (about +30 % input tokens a task, mostly cached); three
+  accuracy fixes (shell edits as edits, recent edits from the journal, no
+  "no changes" all-clear); maybe drop the brief's "Ask noon_… before
+  editing" sentence after measuring. The research harness is branch
+  `ac6-research` (never for `main`).
+- **GitHub Actions billing:** since November 5 every hosted run is refused
+  before starting ("recent account payments have failed or your spending
+  limit needs to be increased"). Fix the payment or raise the limit in
+  GitHub's Billing settings. The same gate passes locally.
 - **P1.14b–c, removing the legacy graph:** still a decision. It removes the
   new-task sheet's area picker (used while a project has no map yet) and the
   legacy area inspector; the legacy graph's types are shared with the
@@ -363,6 +297,17 @@ without that evidence.
 - **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`), and
   the window needs 1120 × 720 pt, more than a display set to "Larger
   Text" offers.
+- **What agents are told (AC2–AC5; measured by AC6's research, November
+  6, `build/Agents/ac6-research/`):** a note on an edit reaches the model
+  with the tool's result, after the edit; Claude's edits through the shell
+  (`sed -i`, a redirect) get no note and can't be held; Noon's answers
+  trail an edit by 2–6 s (presence keeps a task's last-touched file; the
+  change list refreshes in seconds), so two tasks started together both
+  hear "no changes yet"; Codex never relays Noon's facts to the user,
+  Claude always does and over-warns; the tools cost one or two extra model
+  requests a task (about +30 % input tokens on one-line tasks, nearly all
+  cached). In 17 runs with the channel on, conflicting merges were no rarer
+  than in 7 silent runs.
 - **Running in background:** a command holds only the reply that left it
   running (a dev server holds no later reply). Claude sends counts, so a
   command from a held reply that ends during the user's next turn makes

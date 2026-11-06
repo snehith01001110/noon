@@ -3,7 +3,8 @@
 Written by Fable 5.1 on the night of November 5–6 at the user's request
 ("create tickets to hand off to opus so there can be a bunch of work done,
 prioritized properly, while I'm asleep; not busy work"). The worktable's
-Next points here. Take them in order; each is one branch, one observable
+Next holds their order (reordered November 6 for the release: N10, N9,
+then N7–N8); each is one branch, one observable
 result, its checks, one fresh review, a merge into `main`, a push, and the
 Play folder updated (CLAUDE.md). Remove a ticket here when it lands and put
 its line in the worktable's State.
@@ -88,35 +89,9 @@ and before N6.
 
 ## N6: cal.com's unresolved imports (TypeScript configurations)
 
-**Landed November 6.** 6,789 → 18,520 resolved, all 469 exact retained;
-17,659 → 6,204 unresolved, 51.4 s (<72 s). The user explicitly accepted
-6,204 instead of the original <6,000 target and instructed the merge.
-Fast gate, private Debug build, web integration, codegraph jobs and overlays
-exit 0; 54 publication dumps unchanged after normalizing only project UUID.
-Fresh Opus 5.5 / high review: one major repaired and confirmed. Evidence:
-`build/Density/N6/`; behavior in MAP_GUIDE, review minors in FOLLOW_UPS.
-
-**Why.** The sprint's final measurement (`build/Density/MS11/`): cal.com
-has 17,659 unresolved imports, 12,852 of them `web_configuration_unsupported`
-and 2,204 `web_configuration_unavailable`, against 6,789 resolved. It is the
-largest unresolved count in the corpus by far, and TypeScript monorepos are
-the most common open-source shape. Likely connections are allowed (dashed,
-counted apart); never resolve an ambiguous name to one candidate.
-
-**Result.** Find what in cal.com's `tsconfig` files the resolver refuses
-(`Runtime/syntax/src/web_resolve.rs`: `paths` patterns, `baseUrl`
-variants, `references`, `extends` chains, JS configs), support what is
-well-defined as exact and the rest as likely with its own reason, and
-measure. **Bar:** cal.com's unresolved below 6,000 with exact edges never
-fewer than today's 469, and excalidraw and full-stack-fastapi-template
-byte-identical in the oracle dumps (`run_architecture_oracles.py --ticket
-SM27` parity; publications don't change: the code graph only).
-
-**Checks.** `cargo test` (new cases per configuration shape), the density
-script before and after on cal.com, excalidraw and the template
-(`build/Density/N6/`), the code graph's time on cal.com not above 72 s.
-**Docs:** MAP_GUIDE (what TypeScript resolves and how), Known limits.
-**Size.** M.
+Landed November 6 (`febaceb` and its repairs; the result, checks and review
+are in the worktable's State and HISTORY.md). Cal.com: 17,659 → 6,204
+unresolved; the user accepted that over the <6,000 target.
 
 ## N7: Java on the map (JV1)
 

@@ -6,6 +6,102 @@ and again on November 6, word for word: finished tickets with their checks, revi
 commit. Older handoffs, reviews and logs were removed on October 16, 2026
 (`fe706e8`); read them with `git show fe706e8^:docs/<file>`.
 
+## The worktable's State, November 6, 2026 (second trim)
+
+Moved here word for word from the worktable on November 6, 2026, when it
+was reorganized: N4, the coordination sprint AC0–AC5, N1's gates and N6.
+
+- **N4, the MCP trust spike (AG0)**, through the real-agents tier
+  (`scripts/test_mcp_trust.py`, `build/Agents/ag0/`): a stand-in server
+  declared to Claude Code 2.1.319 and Codex 0.166.0 starts and is called on
+  every task with no dialog about the server. Calling its tool asks on
+  every task under the agents' default permissions, and nothing with the
+  tools pre-approved in the declaration (Claude `--allowedTools`, Codex
+  `default_tools_approval_mode="approve"`). One fresh Opus review approved
+  it; its point for AC4 (verify the pre-approval under default
+  permissions) is in AC_SPRINT.md.
+- **Agents work in their task workspace** (AGENTS.md, "Work where Noon can
+  see you", November 6): Noon sees no file outside it, so AC0's executor,
+  working in `~/Developer/atlas-ac0` as AC_SPRINT.md said, kept its token
+  on `AC_SPRINT.md` for an hour (182 tool calls, 3 writes, none placed).
+  Docs only; N10 in TICKETS.md makes the case visible.
+- **AC0, the measuring stick** (the agents' coordination sprint):
+  `scripts/measure_agent_channels.py` measures, with stand-in models and no
+  account, what each agent sends (Claude Code 2.1.319: 29,499 characters of
+  tool definitions in every request; Codex 0.166.0: 21,160); Noon adds
+  nothing yet. With a stand-in server declared: Claude Code defers every
+  MCP tool (a name each in every request; `ToolSearch` loads one before a
+  call), Codex sends a server as one `mcp__<server>` namespace tool every
+  request, its instructions as the description; `--allowedTools
+  mcp__noon__*` and Codex's `"approve"` mode both pre-approve (checked
+  unpaid). The collision scenario
+  (`test_two_agents_edit_one_file`, paid, `build/Agents/ac0/run2/`): Claude
+  and Codex changed `shared.py` two ways; Noon knew the shared file and
+  forecast the conflict while both were in Review, neither agent was told,
+  and B's merge met that conflict. Tokens: Claude 127,786 input (110,627
+  cached), Codex 67,284 (61,952 cached). Details in AC_SPRINT.md.
+- **AC1, the facts** (`Runtime/src/agents/facts.rs`): what Noon can tell
+  an agent about the other tasks of its project (`others`, `file`,
+  `shared`, `find`, `since`), read-only from the database, the code graph,
+  `forecast.json` and `owners.json` (both new, beside the code graph).
+  p95 on 10 tasks × 5,000 changed and 200 added files: `others` 20.7 ms
+  (at its 20 ms bar), `shared` 6.7, `find` 2.9, `file` 2.4 ms. One fresh
+  Opus review: three majors (added files through the footprint, `since`
+  missing newly shared paths, `near` dropping deletions) repaired and
+  confirmed.
+- **AC2–AC5, the agents told and asking** (each with one fresh Opus review,
+  majors repaired and confirmed):
+  - AC2: both agents' hooks print a brief at session start, a delta at a
+    prompt, a note on a file another live task changed (kept in
+    `told.json` once printed; `advice` records). Verified with real Claude
+    Code 2.1.319 and Codex 0.166.0 against stand-in models (the checks),
+    and once paid (`build/Agents/ac2/run1/`): Codex was told twice that
+    Claude had just changed `shared.py` and edited it anyway.
+  - AC3: `atlas-runtime mcp`, three read-only tools (`noon_status`,
+    `noon_file`, `noon_find`) from one table; `asked` records; P1.13a's
+    capability table and the app's `RuntimeCapability`.
+  - AC4: the server declared to every observed task, its tools
+    pre-approved (Claude `--mcp-config` and `--allowedTools mcp__noon__*`,
+    Codex `default_tools_approval_mode="approve"`); the app's first
+    Settings window ("Agents may ask Noon about other tasks"). Paid, under
+    the agents' default permissions: no dialog, the tools named and called
+    (`build/Agents/ac4/`).
+  - AC5: the agent's card, the Coordination popover and the task's row
+    show what Noon told it and what it asked. The app now reads the new
+    record kinds (it refused unknown ones, which would have stopped its
+    whole activity feed).
+  - Costs per request: Claude 65 characters (three deferred names), Codex
+    1,529 (the namespace); a brief ≈ 37 tokens, a note ≈ 25. Hooks p95: a
+    note 3 ms, a prompt 8 ms, a brief 29 ms.
+- **N1, `main` after the map sprint:** `verify.sh full` passed in parts:
+  everything through `test_workspace_incomplete.py` on `29c794a`
+  (`build/N1/full.log`), then the rest of the runtime tier and the whole
+  app tier on `ed33c90` with no step failing (`build/N1/full-rest.log`).
+  `check_claude_hooks_installed.py` and `check_codex_hooks_installed.py`
+  pass on Claude Code 2.1.319 and Codex 0.166.0. The soak's quiet rerun is
+  still due (Next).
+- **The release gate, the realistic soak** (20,000 files, 3 agents,
+  15 minutes), passed on `29c794a` (`build/Soak/n1-realistic/`): a task's
+  change on the map p95 4.50 s, runtime 24.2 MiB, indexer 97.5 MiB, no
+  restarts, no errors, converged in 0.3 s. One 10 s delay hit all three
+  tasks at once while builds ran beside it, so a quiet rerun is due.
+- **N6 landed** (Sol / medium explicitly authorized November 6;
+  reviewed implementation `febaceb`): shared bounded configuration discovery for base and live scans;
+  configuration first, sources next, data JSON last within the same 32 MiB
+  budget; infer omitted module resolution and excluded importers' nearest
+  config as likely; retain the fallback's actual failure reason. Cal.com:
+  6,789 → 18,520 resolved, all 469 exact retained; 17,659 → 6,204 unresolved
+  (the user explicitly accepted 6,204 instead of the original <6,000 target
+  and instructed the merge, November 6), 51.4 s (<72 s). Excalidraw's code graph:
+  3,414 → 3,934 resolved, 1,075 → 554 unresolved, exact unchanged; template
+  unchanged (371 resolved, 313 unresolved). Fast gate, private Debug build,
+  web integration, jobs (14) and overlays (7): exit 0.
+  SM27 oracles: 27 pass, 2 corpus cases unavailable; all 54 publication dumps
+  byte-identical after replacing only each run's project UUID. One fresh
+  Opus 5.5 / high review found a major (all JSON put before sources), repaired
+  with configuration-only priority and two budget regressions, confirmed with
+  no remaining blockers/majors. Evidence: `build/Density/N6/`.
+
 ## The worktable's State, November 3–6, 2026
 
 Moved here word for word from the worktable on November 6, 2026, when it
