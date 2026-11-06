@@ -643,9 +643,12 @@ fn web(
         // file of that name beside a `package.json` (a few at most) is context.
         if let Some(file) = config.and_then(bare_extends) {
             let suffix = [b"/".as_slice(), file.as_bytes()].concat();
+            // Sorted, so every delta picks the same ones (MS4 review).
+            let mut named: Vec<&&[u8]> = rows.keys().filter(|p| p.ends_with(&suffix)).collect();
+            named.sort();
             targets.extend(
-                rows.keys()
-                    .filter(|p| p.ends_with(&suffix))
+                named
+                    .into_iter()
                     .filter(|p| {
                         let manifest =
                             [&p[..p.len() - file.len()], b"package.json".as_slice()].concat();
