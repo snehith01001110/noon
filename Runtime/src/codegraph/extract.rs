@@ -455,7 +455,10 @@ impl Collect {
         match edges.get_mut(&target) {
             Some(edge) => {
                 edge.count = edge.count.saturating_add(1);
-                edge.line = edge.line.min(line).or(line);
+                // The earliest site of the pair's own confidence (MS1 review).
+                if edge.confidence == confidence {
+                    edge.line = edge.line.min(line).or(line);
+                }
                 if !likely && edge.confidence == Confidence::Likely {
                     // The exact site names the pair (MS1 review).
                     edge.confidence = Confidence::Exact;

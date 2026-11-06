@@ -722,6 +722,11 @@ without that evidence.
   its groups are packed by size, not by what they import. Until SW1, RS1,
   PY1 and MAP1–MAP2 (Next), the map of a Swift or Rust repository shows the
   manifests' dependencies only.
+- **Swift's likely references (MS1):** a single file past 50,000 records or
+  200,000 syntax nodes in the code graph's permissive mode (but not in the
+  strict one: generated sources) has its declarations dropped and its module
+  treated as incomplete, so that module's exact edges become likely or go.
+  No false exact edge appears.
 - **Repositories with a Git filter (Git LFS):** files are read with filters
   off. Changes checks Git LFS files against their pointers (LF1); files under
   other filters, and LFS files it hasn't checked yet (over 2,048 per
