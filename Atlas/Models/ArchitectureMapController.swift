@@ -211,6 +211,8 @@ final class ArchitectureMapController: ObservableObject {
     private var communityAsked: [String: WholeMapCommunitiesRequest] = [:]
     private var communityAttempts: [String: Int] = [:]
     private var communityFailed: Set<String> = []
+    private var communityFailures: [String: Int] = [:]
+    private var communityRetries: [String: Task<Void, Never>] = [:]
     var storedLens: (String) -> Bool = { id in
         (UserDefaults.standard.dictionary(forKey: "atlas.mapCommunities.v1")?[id] as? Bool) ?? false
     }
@@ -321,7 +323,8 @@ final class ArchitectureMapController: ObservableObject {
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
             summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil
-            communityLens.remove(id); communities[id] = nil; communityAsked[id] = nil; communityAttempts[id] = nil; communityFailed.remove(id); wholeOrders[id] = nil
+            communityLens.remove(id); communities[id] = nil; communityAsked[id] = nil; communityAttempts[id] = nil; communityFailed.remove(id)
+            communityFailures[id] = nil; communityRetries[id]?.cancel(); communityRetries[id] = nil; wholeOrders[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
@@ -1014,7 +1017,7 @@ final class ArchitectureMapController: ObservableObject {
     /// The user's choice: shown, remembered, and the communities asked for.
     func setCommunityLens(projectID: String, _ on: Bool) {
         storeLens(projectID, on)
-        if on { communityLens.insert(projectID) } else { communityLens.remove(projectID) }
+        if on { communityLens.insert(projectID); communityFailed.remove(projectID) } else { communityLens.remove(projectID) }
         wantCommunities(projectID)
     }
 
@@ -1032,18 +1035,31 @@ final class ArchitectureMapController: ObservableObject {
     func applyCommunities(_ found: WholeMapCommunities, for request: WholeMapCommunitiesRequest) {
         guard communityAsked[request.projectID] == request else { return }
         communityAsked[request.projectID] = nil
+        communityFailures[request.projectID] = nil
         if found.revision == tileFiles[request.projectID]?.revision, communities[request.projectID] != found {
             communities[request.projectID] = found
         }
         wantCommunities(request.projectID)
     }
 
-    /// A failure: not asked again until the lens is chosen again (a moved base
-    /// waits for its files).
+    /// A failure is retried with backoff, as the edge summary's (MS10 review); a
+    /// runtime without the method isn't asked again until the lens is chosen
+    /// again; a moved base waits for its files.
     func failCommunities(code: String?, for request: WholeMapCommunitiesRequest) {
-        guard communityAsked[request.projectID] == request else { return }
-        communityAsked[request.projectID] = nil
-        if code != "invalid_cursor" { communityFailed.insert(request.projectID) }
+        let projectID = request.projectID
+        guard communityAsked[projectID] == request else { return }
+        communityAsked[projectID] = nil
+        if code == "invalid_cursor" { return }
+        if code == "unsupported" { communityFailed.insert(projectID); return }
+        let failures = (communityFailures[projectID] ?? 0) + 1
+        communityFailures[projectID] = failures
+        communityRetries[projectID]?.cancel()
+        communityRetries[projectID] = Task { [weak self] in
+            try? await Task.sleep(for: self?.wholeRetryDelay(failures) ?? .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.communityRetries[projectID] = nil
+            self?.wantCommunities(projectID)
+        }
     }
 
     /// MS10: a community's colour, by rank (12 hues, then again).

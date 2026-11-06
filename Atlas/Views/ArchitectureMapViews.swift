@@ -396,6 +396,10 @@ struct ArchitectureMapHeader: View {
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Communities: \(found.communities.count)")
+                } else if map.navigation[projectID]?.level == .whole, map.communityLens.contains(projectID),
+                          map.communities[projectID]?.status == "limited" {
+                    // MS10 review: said, not an empty lens.
+                    Text("Too many systems to group into communities").font(.caption2).foregroundStyle(AtlasTheme.muted)
                 } else if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
                     // MS6: the whole map's connections, as its bundles show them.
                     Text(set.legend).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)

@@ -770,13 +770,28 @@ struct ArchitectureMapFixtures {
         try check(asked.revision == revision && map.communityRequests.count == 1, "for the shown set")
         map.wantCommunities(id)
         try check(map.communityRequests == [asked], "once")
+        // MS10 review: a failure is retried with backoff, not the lens's end.
+        map.wholeRetryDelay = { _ in .milliseconds(30) }
+        map.failCommunities(code: "failed", for: asked)
+        try check(map.communityRequests.isEmpty, "not at once")
+        try await until("the communities are asked again after a failure") { !map.communityRequests.isEmpty }
+        let communityRetry = map.communityRequests[0]
+        try check(communityRetry != asked && communityRetry.revision == revision, "a new request for the same set")
+        // A runtime without the method stops it until the lens is chosen again.
+        map.failCommunities(code: "unsupported", for: communityRetry)
+        map.wantCommunities(id)
+        try check(map.communityRequests.isEmpty, "unsupported: not asked again")
+        map.setCommunityLens(projectID: id, false)
+        map.setCommunityLens(projectID: id, true)
+        let chosen = try unwrap(map.communityRequests.first, "chosen again: asked again")
         let found = try WholeMapCommunities(.object(["revision": .number(Double(revision)), "status": .string("complete"),
             "communities": .array([.object(["rank": .number(0), "owners": .array([.string(owners[0]), .string(owners[1])]),
                                              "files": .number(20), "hubs": .array([])])])]))
-        map.applyCommunities(found, for: asked)
+        map.applyCommunities(found, for: chosen)
         try check(map.communities[id]?.rankByOwner[owners[1]] == 0 && map.communityRequests.isEmpty, "coloured by owner, nothing more asked")
         map.setCommunityLens(projectID: id, false)
         try check(lenses[id] == false && !map.communityLens.contains(id), "off, and stored")
+
         // The systems map has no tiles.
         map.setLevel(projectID: id, .standard)
         await map.settle()

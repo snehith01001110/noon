@@ -526,7 +526,9 @@ same content dumps the same whatever the order of writes.
   - MS10, communities: a palette button beside the grid button (the whole
     map only, remembered per project) colours each frame by its owner's
     community (`project.map.communities`, read once per file set while on;
-    a failure isn't asked again until it is chosen again): 12 hues by rank.
+    a failure is retried with backoff, and a runtime without the method isn't
+    asked again until it is chosen again; past 10,000 systems the header says
+    so): 12 hues by rank.
     The header names the six largest by a system they hold, with their size
     and most imported files in the help. It moves nothing.
   - LM9a:
