@@ -447,6 +447,15 @@ below pass. No readiness percentage or date.
   review: two majors (squared counts, a crates × files scan) repaired and
   confirmed. Left as minors: `#[path]` inside an inline module, a file
   reached from two roots, a deadline-cut manifest loop isn't said.
+- **SK2a (MS0):** overlays under load: small deltas ahead of relists, the
+  Git status sampler paced by its cost and cancellable on stop, commits and
+  failed listings relisted at the task's pace, the watcher's lost events
+  relisted. Stress soak (100,000 × 8, `build/Soak/sk2a-stress/`, beside the
+  map work's builds): markers seen p50 25 s, p95 55 s (33 s and 58 s on
+  `main`), 813 not seen within 60 s (1,664); still failing, not required for
+  v1. Realistic soak (`build/Soak/sk2a-realistic/`): overlay p95 4.2 s
+  (4.4–4.5 s), memory flat, no restarts; failed only on SK2c's two ghost
+  markers. One fresh review: three majors repaired and confirmed.
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
@@ -509,66 +518,7 @@ pairs). The whole map draws no connection at fit (LM8d: frames in view at
     step: nothing from November 5 has been seen by a human.
 - **In progress (November 5–6, 2026):** SK1, SK2b and AG-R4c landed
   (State). Left:
-  1. **Paused (November 6, 2026): SK2a, overlays under load [Opus 5.5 or
-     Fable 5.1, high+; the user's "continue" taken as the override].**
-     Branch `sk2a-delta-latency` in `~/Developer/atlas-sk2a`. The commit
-     `cb46003` is SK2a rebased onto `main` 3b34466; the repair is uncommitted.
-     - The change (`cb46003`): small deltas ahead of relists, the Git status
-       sampler paced by its cost (`Pace`), blind relists backed off, no
-       relist for a commit, a slow-delta log.
-     - Passed on `cb46003` (`build/SK2a/rebased/`): fmt, clippy, the Rust
-       gate, and `test_git_activity`, `test_coordination_triggers`,
-       `test_codegraph_overlay`, `test_workspace_watch`, `test_codegraph_job`,
-       `test_runtime`, `test_last_touch` and `test_terminal_busy`, plus the
-       Debug build.
-     - Its review (an Opus subagent) found 3 majors. This chat wrote the
-       repair, uncommitted; its commit message is drafted in the session
-       scratchpad (`sk2a-repair-msg.txt`, rewrite it if lost):
-       - `coordination/triggers.rs`:
-         - a commit and a failed listing ask for a listing at the task's
-           pace (`Meaning::Paced`, `Live::wanted`; `Finished::{Done,
-           Unlisted, Lost}` replaces the `delivered` bool);
-         - the watcher's `unavailable` lists the task at once, and at its
-           pace while it stays unavailable (`watch_blind`);
-         - the pace is capped at `MAX_PACE` 60 s, and `first_at` is set
-           wherever `first` is;
-         - 4 new tests, and the backoff test rescaled to a 10 s cost.
-       - `codegraph/indexer.rs`: `Finished` from `listing_failed`; `slow`
-         is pruned on `forget`.
-       - `inspection.rs`: `Cancellable`. `git_activity.rs`: the sampler runs
-         in it, and `Observer::drop` cancels it, so a slow `git status` ends
-         at once. The first `Pace` deadline is 10 s. Two tests: a stop ends
-         a 30 s sample in under 1 s, its process group gone; a 5.5 s command
-         passes with `whole_deadline`.
-       - `review.rs`: `GitReader::command_limit` and `whole_deadline()`, used
-         only by the sampler.
-       - `server.rs` (the reap comment), `index_main.rs` (queue-order
-         comments), `docs/PROTOCOL.md` (the observer's pacing and stop),
-         `docs/ARCHITECTURE.md` (paced listings, the queue order, the slow
-         log).
-     - Passed on the repair: fmt, clippy, and the unit tests
-       `coordination::triggers`, `git_activity`, `codegraph::index_main` and
-       `inspection`.
-     - Stopped by the pause, so not run: the full Rust gate, the nine Python
-       suites (the eight above plus `test_terminal_shutdown`) and the Debug
-       build (`build/SK2a/repair/` holds partial logs).
-     - **To resume:**
-       1. rerun that gate;
-       2. commit with the drafted message;
-       3. send the repair to the SK2a reviewer (an Opus subagent) for
-          confirmation;
-       4. build the release runtime, then run both soak profiles with
-          `ATLAS_RUNTIME` set to it, compared with `build/Soak/sk1-realistic/`
-          and `build/Soak/sk1-stress/`;
-       5. merge, push, update Play.
-     - The stress baseline on `main` (`build/Soak/sk1-stress/`, November 5;
-       load up to 124 on 18 cores, `inconclusive_load`):
-       - seen markers p50 33 s, p95 58 s, every task alike;
-       - 1,664 markers (about 60 %) not seen within 60 s;
-       - not converged 65 s after the writers stopped;
-       - Changes p95 3.6 s;
-       - memory flat, no restarts;
-       - 22 of 28 forecast pairs unavailable at the end.
+  1. SK2a landed (State).
   2. **Findings to ticket after it:**
      - **SK2c [Opus 5.5 or Fable 5.1, high+]:** the workspace watcher drops
        deletions (`workspace_watch.rs`, "never reads, metadata or
