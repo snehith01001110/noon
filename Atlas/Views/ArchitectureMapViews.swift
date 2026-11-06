@@ -378,7 +378,7 @@ struct ArchitectureMapHeader: View {
                 // MS6: the whole map's connections, as its bundles show them.
                 if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
                     Text(set.legend).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
-                        .help(set.legend + ". Lines join systems whose files import each other; dashed ones are mostly likely: "
+                        .help(set.legend + ". Lines join systems whose files import each other; lighter ones are mostly likely: "
                               + "Noon matched a name to the one place it is declared, without a compiler’s proof.")
                         .accessibilityLabel("Connections: \(set.legend)")
                 }

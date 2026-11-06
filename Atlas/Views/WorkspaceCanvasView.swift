@@ -871,7 +871,7 @@ struct WorkspaceCanvasView: View {
             }
         }
         // MS6: the bundles between frames, while file-to-file lines aren't shown.
-        if map.wholeEdges[block.projectID]?.edges == nil, let set = map.bundles[block.projectID] {
+        if map.wholeEdges[block.projectID]?.edges?.edges.isEmpty ?? true, let set = map.bundles[block.projectID] {
             let selectedFrames = Set(laidOut.scene.frames.filter { frame in
                 frame.role != .group && (selectedEntity.map { $0.project == block.projectID && $0.entity == frame.entityID } ?? false)
             }.map(\.nodeID))

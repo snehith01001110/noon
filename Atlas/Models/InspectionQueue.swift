@@ -145,7 +145,9 @@ struct RuntimeInspectionLoader: InspectionLoading {
             method = "project.coordination.read"
             params = .object(["id": .string(request.projectID)])
         case .wholeMapEdgeSummary(let request):
-            guard await client.supportsWholeMapEdgeSummary() else { throw RuntimeFailure("This copy of Noon can’t summarize the whole map’s connections.") }
+            guard await client.supportsWholeMapEdgeSummary() else {
+                throw RuntimeFailure("This copy of Noon can’t summarize the whole map’s connections.", code: "unsupported")
+            }
             method = "project.map.edge_summary"
             params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision))])
         case .wholeMapEdges(let request):

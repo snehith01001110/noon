@@ -944,7 +944,8 @@ final class ArchitectureMapController: ObservableObject {
         guard var listing = edgeSummaries[request.projectID], listing.requested == request else { return }
         listing.requested = nil
         edgeSummaries[request.projectID] = listing
-        guard code != "invalid_cursor" else { return }
+        // A runtime without the method is never asked again (MS6 review).
+        guard code != "invalid_cursor", code != "unsupported" else { return }
         listing.failures += 1
         edgeSummaries[request.projectID] = listing
         let delay = wholeRetryDelay(listing.failures)
