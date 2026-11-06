@@ -37,6 +37,14 @@ pub struct Parsed {
     diagnostics: BTreeMap<String, usize>,
     valid: bool,
     cacheable: bool,
+    /// MS5: `go.mod`/`go.work` read leniently (any requirement version form;
+    /// `godebug`, `retract`, `tool`, `ignore`, `exclude` and remote
+    /// replacements ignored), for the code graph's mode only.
+    #[serde(default)]
+    loose_valid: bool,
+    /// MS5: `replace <module> => ./local/path` lines (module, relative path).
+    #[serde(default)]
+    replaces: Vec<(String, String)>,
 }
 impl Parsed {
     fn diagnostic(&mut self, code: &str) {
@@ -143,6 +151,25 @@ fn package_path(s: &str) -> bool {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'~'))
         })
+}
+/// MS5: `root` joined with a `replace` target (`./x`, `../y`), inside the
+/// repository.
+fn relative(root: &[u8], path: &str) -> Option<Vec<u8>> {
+    let mut parts: Vec<&[u8]> = root
+        .split(|b| *b == b'/')
+        .filter(|p| !p.is_empty())
+        .collect();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ if part.contains('\\') => return None,
+            _ => parts.push(part.as_bytes()),
+        }
+    }
+    Some(parts.join(&b'/'))
 }
 fn local_path(s: &str) -> Option<String> {
     let s = s.strip_prefix("./").unwrap_or(s);
@@ -262,6 +289,71 @@ fn requirement(name: &str, v: &str) -> bool {
         None => false,
     }
 }
+/// MS5: the lenient reading of a `go.mod` or `go.work` (`loose_valid`,
+/// `replaces`), beside the strict one (`valid`), which it never changes.
+fn loose_manifest(raw: &[u8], text: &str, p: &mut Parsed) {
+    if text.len() > 1024 * 1024 {
+        return;
+    }
+    let work = basename(raw) == b"go.work";
+    let mut block: Option<String> = None;
+    let (mut module, mut go, mut uses) = (None, false, vec![]);
+    for line in text.lines() {
+        let Some(ts) = tokens(line) else { return };
+        if ts.is_empty() {
+            continue;
+        }
+        if ts == [")"] {
+            if block.take().is_none() {
+                return;
+            }
+            continue;
+        }
+        if ts.len() == 2 && ts[1] == "(" && block.is_none() {
+            block = Some(ts[0].clone());
+            continue;
+        }
+        let (directive, args) = match &block {
+            Some(b) => (b.as_str(), ts.as_slice()),
+            None => (ts[0].as_str(), &ts[1..]),
+        };
+        match (directive, args) {
+            ("module", [name]) if !work && module.is_none() => module = Some(name.clone()),
+            ("go", [_]) => go = true,
+            ("use", [path]) if work => match local_path(path) {
+                Some(path) => uses.push(path),
+                None => return,
+            },
+            ("replace", args) if !work => {
+                // `old [version] => new [version]`: a local `new` is kept.
+                if let Some(i) = args.iter().position(|a| a == "=>") {
+                    if let (Some(old), Some(new)) = (args.first(), args.get(i + 1)) {
+                        if new.starts_with("./") || new.starts_with("../") {
+                            p.replaces.push((old.clone(), new.clone()));
+                        }
+                    }
+                }
+            }
+            (
+                "require" | "toolchain" | "godebug" | "retract" | "tool" | "ignore" | "exclude"
+                | "replace",
+                _,
+            ) => {}
+            _ => return,
+        }
+    }
+    p.loose_valid = block.is_none() && go && (work || module.is_some());
+    // The strict reading stops at the first line it refuses and can leave a
+    // partial `uses`; a file only the lenient reading accepts takes its own.
+    if work && p.loose_valid && !p.valid {
+        uses.sort();
+        uses.dedup();
+        p.uses = Some(uses);
+    }
+    if !work && (p.module.is_none() || !p.valid) && p.loose_valid {
+        p.module = module;
+    }
+}
 fn manifest(raw: &[u8], text: &str, p: &mut Parsed) {
     if text.len() > 64 * 1024 {
         p.diagnostic("go_configuration_budget");
@@ -376,6 +468,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> R
     };
     if !raw.ends_with(b".go") {
         manifest(raw, text, &mut p);
+        loose_manifest(raw, text, &mut p);
         return Ok(p);
     }
     if inactive(raw) {
@@ -491,8 +584,21 @@ pub struct Analyzer {
     /// LM3c review: the code graph counts file pairs, not evidence bytes (None:
     /// the project graph's budgets).
     pair_budget: Option<usize>,
+    /// MS5: the code graph's mode (`for_codegraph`).
+    permissive: bool,
 }
 impl Analyzer {
+    /// MS5: the code graph's mode. The strict rules (their edges stay exact),
+    /// plus, as likely: modules whose `go.mod` only the lenient reading
+    /// accepts, and modules a local `replace` names; `vendor/` is never read
+    /// nor counted; a larger scan budget (256 MiB).
+    pub fn for_codegraph(deadline: Instant, file_time: Duration) -> Self {
+        Self {
+            permissive: true,
+            remaining: 256 * 1024 * 1024,
+            ..Self::for_architecture(deadline, file_time)
+        }
+    }
     /// The code graph's analyzer (LM3c): its results depend on its input only,
     /// `deadline` and `file_time` being safety limits the caller sets far above
     /// normal use, not the 3-second scan and 100 ms file budgets (a background
@@ -518,6 +624,7 @@ impl Analyzer {
             observations: Default::default(),
             file_time: Duration::from_millis(100),
             pair_budget: None,
+            permissive: false,
         }
     }
     fn diagnostic_at(&mut self, raw: &[u8], code: &str) {
@@ -536,8 +643,12 @@ impl Analyzer {
             return Ok(None);
         }
         self.candidates += usize::from(raw.ends_with(b".go"));
+        let vendored = raw.split(|b| *b == b'/').any(|p| p == b"vendor");
         let reason = if kind != "regular" {
             Some("go_nonregular_files")
+        } else if self.permissive && vendored {
+            // MS5: vendored inputs are withheld anyway; never read or counted.
+            Some("go_vendor_unsupported")
         } else if length.is_none_or(|n| n > 1024 * 1024) {
             Some("go_file_budget")
         } else if length.unwrap() > self.remaining {
@@ -603,6 +714,13 @@ impl Analyzer {
         let mut endpoints = BTreeMap::new();
         let mut bytes = 0;
         let mut work = 0;
+        // MS5: the code graph's resolution work, at most (a workspace of 35
+        // modules costs 35 a import; its own deadline still bounds it).
+        let work_limit = if self.permissive {
+            60_000_000
+        } else {
+            2_000_000
+        };
         let mut count = 0;
         if modules.len() + works.len() > 512 {
             self.diagnostic_at(b"go.mod", "go_configuration_budget");
@@ -616,11 +734,15 @@ impl Analyzer {
                         nearest(source, &modules).ok_or("go_module_unavailable")?;
                     let mut roots = vec![root.clone()];
                     let mut proof = vec![source_mod.clone()];
+                    // MS5: a `go.work` only the lenient reading accepts makes the
+                    // file's edges likely.
+                    let mut work_loose = false;
                     if let Some((work_root, work_file)) = nearest(source, &works) {
                         let wp = parsed
                             .get(work_file)
-                            .filter(|p| p.valid)
+                            .filter(|p| p.valid || self.permissive && p.loose_valid)
                             .ok_or("go_workspace_unavailable")?;
+                        work_loose = !wp.valid;
                         roots = wp
                             .uses
                             .as_ref()
@@ -633,43 +755,94 @@ impl Analyzer {
                         }
                         proof.push(work_file.clone());
                     }
-                    let mut active = vec![];
-                    for r in roots {
+                    // MS5: modules a local `replace` of the source's module names.
+                    let mut replaced = vec![];
+                    if self.permissive {
+                        for (_, path) in parsed
+                            .get(source_mod)
+                            .map(|p| p.replaces.as_slice())
+                            .unwrap_or(&[])
+                        {
+                            if let Some(r) = relative(root, path) {
+                                if modules.contains_key(&r) && !roots.contains(&r) {
+                                    replaced.push(r);
+                                }
+                            }
+                        }
+                    }
+                    // (root, go.mod, module name, likely: found by the lenient rules only)
+                    let mut active: Vec<(Vec<u8>, Vec<u8>, String, bool)> = vec![];
+                    for (r, added) in roots
+                        .into_iter()
+                        .map(|r| (r, false))
+                        .chain(replaced.into_iter().map(|r| (r, true)))
+                    {
                         work += 1;
-                        if work > 2_000_000 || Instant::now() >= self.deadline {
+                        if work > work_limit || Instant::now() >= self.deadline {
                             return Err("go_resolution_budget");
                         }
                         let m = modules.get(&r).ok_or("go_workspace_unavailable")?;
-                        let name = parsed
+                        let strict = parsed
                             .get(m)
                             .filter(|p| p.valid)
-                            .and_then(|p| p.module.as_ref())
-                            .ok_or("go_module_unavailable")?;
+                            .and_then(|p| p.module.as_ref());
+                        let loose = parsed
+                            .get(m)
+                            .filter(|p| self.permissive && p.loose_valid)
+                            .and_then(|p| p.module.as_ref());
+                        let Some(name) = strict.or(loose) else {
+                            if added {
+                                continue;
+                            }
+                            return Err("go_module_unavailable");
+                        };
                         let first = name.split('/').next().unwrap_or_default();
                         if !first.contains('.') && !matches!(first, "example" | "test" | "fixture")
                         {
+                            if added {
+                                continue;
+                            }
                             return Err("go_module_path_unsupported");
                         }
-                        active.push((r, m.clone(), name.clone()));
+                        active.push((r, m.clone(), name.clone(), added || strict.is_none()));
                     }
+                    // A module only the lenient rules add never makes the
+                    // others ambiguous: it goes instead.
+                    let mut dropped = BTreeSet::new();
                     for (i, a) in active.iter().enumerate() {
-                        for b in &active[i + 1..] {
+                        for (j, b) in active.iter().enumerate().skip(i + 1) {
                             work += 1;
-                            if work > 2_000_000 || Instant::now() >= self.deadline {
+                            if work > work_limit || Instant::now() >= self.deadline {
                                 return Err("go_resolution_budget");
                             }
                             if prefix(&a.2, &b.2) || prefix(&b.2, &a.2) {
-                                return Err("go_ambiguous_modules");
+                                match (a.3 && &a.0 != root, b.3 && &b.0 != root) {
+                                    (_, true) => {
+                                        dropped.insert(j);
+                                    }
+                                    (true, false) => {
+                                        dropped.insert(i);
+                                    }
+                                    _ => return Err("go_ambiguous_modules"),
+                                }
                             }
                         }
                     }
-                    let source_name = &active.iter().find(|a| &a.0 == root).unwrap().2;
+                    let active: Vec<_> = active
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(i, _)| !dropped.contains(i))
+                        .map(|(_, a)| a)
+                        .collect();
+                    let source_entry = active.iter().find(|a| &a.0 == root).unwrap();
+                    let (source_name, source_loose) =
+                        (&source_entry.2, source_entry.3 || work_loose);
                     let relative = parent(source).strip_prefix(root.as_slice()).unwrap();
                     let relative = relative.strip_prefix(b"/").unwrap_or(relative);
                     let importer = join(source_name.as_bytes(), relative);
-                    Ok((active, proof, importer))
+                    Ok((active, proof, importer, source_loose))
                 })();
-                let (active, proof, importer) = match resolution {
+                let (active, proof, importer, source_loose) = match resolution {
                     Ok(r) => r,
                     Err(code) => {
                         self.diagnostic_at(source, code);
@@ -678,12 +851,12 @@ impl Analyzer {
                 };
                 for import in &p.imports {
                     work += active.len();
-                    if work > 2_000_000 || Instant::now() >= self.deadline {
+                    if work > work_limit || Instant::now() >= self.deadline {
                         self.diagnostic_at(source, "go_resolution_budget");
                         continue;
                     }
                     let resolved = (|| {
-                        let (target_root, target_mod, name) = active
+                        let (target_root, target_mod, name, target_loose) = active
                             .iter()
                             .find(|a| prefix(&import.path, &a.2))
                             .ok_or("go_external_imports_unresolved")?;
@@ -717,7 +890,7 @@ impl Analyzer {
                         let mut names = BTreeSet::new();
                         for target in members {
                             work += 1;
-                            if work > 2_000_000 || Instant::now() >= self.deadline {
+                            if work > work_limit || Instant::now() >= self.deadline {
                                 return Err("go_resolution_budget");
                             }
                             if nearest(target, &modules).map(|r| r.0) != Some(target_root)
@@ -735,9 +908,14 @@ impl Analyzer {
                         if names.len() != 1 || names.contains(&"main".to_string()) {
                             return Err("go_ambiguous_packages");
                         }
-                        Ok((members, target_mod, names.into_iter().next().unwrap()))
+                        Ok((
+                            members,
+                            target_mod,
+                            names.into_iter().next().unwrap(),
+                            *target_loose,
+                        ))
                     })();
-                    let (members, target_mod, package) = match resolved {
+                    let (members, target_mod, package, target_loose) = match resolved {
                         Ok(r) => r,
                         Err(code) => {
                             self.diagnostic_at(source, code);
@@ -804,7 +982,7 @@ impl Analyzer {
                                 proof.iter().map(|r| identity("file", project, r)).collect()
                             }),
                             specifier_suffix: None,
-                            confidence: None,
+                            confidence: (source_loose || target_loose).then(|| "likely".to_owned()),
                         };
                         let size = if lean {
                             0
@@ -1062,5 +1240,145 @@ import "example.com/app/\x6cib"
         .unwrap();
         assert!(p.diagnostics.contains_key("go_import_path_unsupported"));
         assert!(p.imports.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod permissive_tests {
+    use super::*;
+    use crate::common::identity;
+
+    fn resolved(permissive: bool, sources: &[(&str, &str)]) -> BTreeSet<(String, String, String)> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut analyzer = if permissive {
+            Analyzer::for_codegraph(deadline, Duration::from_secs(2))
+        } else {
+            Analyzer::for_architecture(deadline, Duration::from_secs(2))
+        };
+        let mut files = BTreeMap::new();
+        for (path, text) in sources {
+            analyzer
+                .observe(
+                    path.as_bytes(),
+                    "regular",
+                    Some(text.as_bytes()),
+                    None,
+                    Some(text.len()),
+                )
+                .unwrap();
+            files.insert(path.as_bytes().to_vec(), "regular");
+        }
+        let membership = files.keys().map(|k| (k.clone(), "a".to_owned())).collect();
+        let analysis = analyzer.finish("p", &files, &membership);
+        let path = |id: &str| {
+            sources
+                .iter()
+                .find(|(p, _)| identity("file", "p", p.as_bytes()) == id)
+                .unwrap()
+                .0
+                .to_owned()
+        };
+        let found: BTreeSet<_> = analysis
+            .evidence
+            .values()
+            .flatten()
+            .map(|e| {
+                (
+                    path(&e.source_file_id),
+                    path(&e.target_file_id),
+                    e.confidence.clone().unwrap_or_else(|| "exact".into()),
+                )
+            })
+            .collect();
+        if permissive {
+            let exact: BTreeSet<_> = found.iter().filter(|e| e.2 == "exact").cloned().collect();
+            assert_eq!(
+                exact,
+                resolved(false, sources),
+                "exact edges are the strict rules'"
+            );
+        }
+        found
+    }
+    fn edge(a: &str, b: &str, c: &str) -> (String, String, String) {
+        (a.into(), b.into(), c.into())
+    }
+
+    #[test]
+    fn a_module_the_strict_reader_refuses_is_read_leniently_as_likely() {
+        for manifest in [
+            "module example.com/app\ngo 1.27.0\ngodebug default=go1.27\n",
+            "module example.com/app\ngo 1.25\nrequire example.com/x v0.0.0-20240101000000-abcdefabcdef\n",
+            "module example.com/app\ngo 1.25\nrequire (\n\texample.com/y v2.0.0+incompatible // indirect\n)\n",
+        ] {
+            let found = resolved(true, &[
+                ("go.mod", manifest),
+                ("main.go", "package main\nimport \"example.com/app/lib\"\nfunc main() { lib.F() }\n"),
+                ("lib/lib.go", "package lib\nfunc F() {}\n"),
+            ]);
+            assert!(found.contains(&edge("main.go", "lib/lib.go", "likely")), "{manifest}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_local_replace_resolves_into_the_replaced_module() {
+        let sources = [
+            ("go.mod", "module example.com/app\ngo 1.25\nrequire example.com/api v0.0.0\nreplace example.com/api => ./staging/api\n"),
+            ("main.go", "package main\nimport (\n\t\"example.com/api/v1\"\n\t\"example.com/app/lib\"\n)\nfunc main() { v1.T(); lib.F() }\n"),
+            ("lib/lib.go", "package lib\nfunc F() {}\n"),
+            ("staging/api/go.mod", "module example.com/api\ngo 1.25\n"),
+            ("staging/api/v1/types.go", "package v1\nfunc T() {}\n"),
+        ];
+        let found = resolved(true, &sources);
+        assert!(
+            found.contains(&edge("main.go", "staging/api/v1/types.go", "likely")),
+            "{found:?}"
+        );
+        assert!(
+            found.contains(&edge("main.go", "lib/lib.go", "likely")),
+            "the root module is only leniently valid"
+        );
+    }
+
+    #[test]
+    fn a_workspace_the_strict_reader_refuses_is_read_leniently() {
+        // MS5: kubernetes' `go.work` has a `godebug` line before its `use`
+        // block; its members' files resolve into each other, likely.
+        let sources = [
+            (
+                "go.work",
+                "go 1.27.0\n\ngodebug default=go1.27\n\nuse (\n\t.\n\t./staging/api\n)\n",
+            ),
+            ("go.mod", "module example.com/app\ngo 1.27.0\n"),
+            (
+                "main.go",
+                "package main\nimport \"example.com/api/v1\"\nfunc main() { v1.T() }\n",
+            ),
+            ("staging/api/go.mod", "module example.com/api\ngo 1.27.0\n"),
+            ("staging/api/v1/types.go", "package v1\nfunc T() {}\n"),
+        ];
+        let found = resolved(true, &sources);
+        assert!(
+            found.contains(&edge("main.go", "staging/api/v1/types.go", "likely")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn vendored_files_are_never_read_in_the_code_graph() {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut analyzer = Analyzer::for_codegraph(deadline, Duration::from_secs(2));
+        let text = b"package x\n";
+        assert!(analyzer
+            .observe(
+                b"vendor/x/x.go",
+                "regular",
+                Some(text),
+                None,
+                Some(text.len())
+            )
+            .unwrap()
+            .is_none());
+        assert_eq!(analyzer.remaining, 256 * 1024 * 1024, "nor counted");
     }
 }

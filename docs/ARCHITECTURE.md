@@ -560,6 +560,15 @@ environment.
       its own module has nothing of that name.
     An analysis's evidence says `confidence: likely`, and a file pair is
     exact once any of its sites is. Ambiguous names stay unresolved.
+  - MS5: Go runs in the code graph's own mode
+    (`go_index::Analyzer::for_codegraph`): each `go.mod`/`go.work` parse
+    keeps the strict verdict and a lenient one (`loose_valid`, any
+    requirement version form, unknown directives and remote replacements
+    ignored, local `replace`s kept); a module or workspace only the lenient
+    one accepts, and modules a local `replace` names, join the search, as
+    likely (an added module that would make the others ambiguous goes
+    instead); `vendor/` is never read nor counted; the scan budget is 256
+    MiB and the resolution work 60 million.
   - MS4: JavaScript and TypeScript run the systems map's resolver first
     (exact), then, for what failed, a permissive one with its own work
     budget (`js_index::Analyzer::for_codegraph`): a workspace member found

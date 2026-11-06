@@ -762,6 +762,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Swift files have lines (a view using a model of AtlasCore, a view
     calling another's type), nearly all dashed; Find a type's file and its
     users join it.
+  - MS5: on `build/SM17/repos/kubernetes`, frames of `pkg/` and the staging
+    modules (`k8s.io/api`, `k8s.io/apimachinery`) join, dashed.
   - MS4: on `build/SM17/repos/calcom`, the apps' frames join the packages
     they use (`@calcom/lib`, `@calcom/ui`), dashed.
   - MS3: zoomed into the `scripts` frame, the test scripts join the
