@@ -804,6 +804,7 @@ impl Analyzer {
                                 proof.iter().map(|r| identity("file", project, r)).collect()
                             }),
                             specifier_suffix: None,
+                            confidence: None,
                         };
                         let size = if lean {
                             0

@@ -258,6 +258,32 @@ class CodegraphJobTests(unittest.TestCase):
         self.assertIsNone(edge('web/src/a.ts', '?./b'), edges)
         self.assertEqual(status['state'], 'complete')
 
+    def test_swift_references_are_exact_or_likely(self):
+        # MS1: an annotation in a clean file is exact; a call is likely; a file
+        # no target claims resolves in its folder's module, likely.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
+        (self.repo / 'Package.swift').write_text(
+            'import PackageDescription\nlet package = Package(name: "Demo", targets: [.target(name: "Demo")])\n')
+        demo = self.repo / 'Sources' / 'Demo'
+        demo.mkdir(parents=True)
+        (demo / 'A.swift').write_text('let c: C? = nil\nfunc make() { _ = B() }\n')
+        (demo / 'B.swift').write_text('struct B {}\n')
+        (demo / 'C.swift').write_text('struct C {}\n')
+        tools = self.repo / 'Tools'
+        tools.mkdir()
+        (tools / 'Run.swift').write_text('let r = Runner()\n')
+        (tools / 'Runner.swift').write_text('struct Runner {}\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'swift')
+        time.sleep(3.1)
+        self.complete(self.map()['generation'])
+        edges = self.edges()
+        def edge(source, target):
+            return next((l for l in edges if l.startswith(f'edge /{source} imports {target} ')), None)
+        self.assertIn('confidence=exact', edge('Sources/Demo/A.swift', '/Sources/Demo/C.swift') or '', edges)
+        self.assertIn('confidence=likely', edge('Sources/Demo/A.swift', '/Sources/Demo/B.swift') or '', edges)
+        self.assertIn('confidence=likely', edge('Tools/Run.swift', '/Tools/Runner.swift') or '', edges)
+
     @unittest.skipUnless(DEBUG, 'holding the change watcher off needs a debug runtime')
     def test_a_new_map_reads_only_the_files_that_changed(self):
         # Only this test's maps build bases (the change watcher's own runs would

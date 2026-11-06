@@ -758,6 +758,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Zoomed in on a few frames, thin lines join files that import each
     other, a moment after the camera stops (LM8d). Likely imports are
     dashed.
+  - MS1: on this repository, zoomed into the `Atlas` and `Core` frames, most
+    Swift files have lines (a view using a model of AtlasCore, a view
+    calling another's type), nearly all dashed; Find a type's file and its
+    users join it.
   - Resting on a file, or selecting it, brightens its own lines. Zooming
     out removes them.
   - While agents work, the files each one changed light up in its colour

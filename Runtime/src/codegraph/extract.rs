@@ -254,7 +254,8 @@ impl Resolving for crate::swift_index::Analyzer {
     const LANGUAGE: Language = Language::Swift;
     type Parsed = crate::swift_index::Parsed;
     fn start(deadline: Instant) -> Self {
-        Self::for_architecture(deadline, FILE_TIME)
+        // MS1: the permissive rules (`likely` edges), the code graph's only.
+        Self::for_codegraph(deadline, FILE_TIME)
     }
     fn observe(
         &mut self,
@@ -431,12 +432,34 @@ impl Collect {
         reason: Option<&str>,
         line: usize,
     ) {
+        self.add_with(source, target, resolver, reason, line, false);
+    }
+
+    /// MS1: a `likely` site; a file pair is `exact` once any of its sites is.
+    fn add_with(
+        &mut self,
+        source: &[u8],
+        target: Target,
+        resolver: &str,
+        reason: Option<&str>,
+        line: usize,
+        likely: bool,
+    ) {
         let line = u32::try_from(line).ok();
+        let confidence = if likely {
+            Confidence::Likely
+        } else {
+            Confidence::Exact
+        };
         let edges = self.by_source.entry(source.to_vec()).or_default();
         match edges.get_mut(&target) {
             Some(edge) => {
                 edge.count = edge.count.saturating_add(1);
                 edge.line = edge.line.min(line).or(line);
+                if !likely && edge.confidence == Confidence::Likely {
+                    edge.confidence = Confidence::Exact;
+                    edge.resolver = resolver.to_owned();
+                }
             }
             None => {
                 edges.insert(
@@ -445,7 +468,7 @@ impl Collect {
                         target,
                         kind: EdgeKind::Imports,
                         count: 1,
-                        confidence: Confidence::Exact,
+                        confidence,
                         resolver: resolver.to_owned(),
                         reason: reason.map(str::to_owned),
                         line,
@@ -471,12 +494,13 @@ impl Collect {
                 else {
                     continue;
                 };
-                self.add(
+                self.add_with(
                     &source,
                     Target::Path(target),
                     &item.resolver_kind,
                     None,
                     item.source_location.line,
+                    item.confidence.as_deref() == Some("likely"),
                 );
             }
         }

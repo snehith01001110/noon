@@ -546,6 +546,20 @@ environment.
     Python, Go and Rust files, and Swift's explicit type references. They
     are parsed in batches, cached by digest and runtime build, then
     resolved against the current files.
+  - MS1: Swift runs in the code graph's own mode
+    (`swift_index::Analyzer::for_codegraph`); the systems map's and the
+    legacy graph's are unchanged. What the strict rules prove is `exact`
+    (the same edges as before, a test's invariant). It adds `likely` edges:
+    - conditional compilation, macros, unknown attributes and parse errors
+      no longer withhold a file or its module;
+    - references needing member lookup, and uppercase names called or
+      navigated (`Foo()`, `Foo.bar`, one per name a file);
+    - a file of no known target (an Xcode project whose membership can't be
+      read) belongs to its top folder's module;
+    - public types of a local module the file imports, searched only when
+      its own module has nothing of that name.
+    An analysis's evidence says `confidence: likely`, and a file pair is
+    exact once any of its sites is. Ambiguous names stay unresolved.
 - Past 512 MiB of resident memory the child says `recycle` after a batch and
   exits.
   - RB1: memory is also checked after deltas ran, outside a build: their

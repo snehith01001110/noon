@@ -17,6 +17,8 @@ use tree_sitter::{Node, ParseOptions, Parser};
 
 pub const SETTINGS: &str =
     "swift-grammar-0.7.3/explicit-type-v4/static-spm-pbx-v3/semantic-import-v2/1MiB-32MiB-50000/3s-100ms/nodes-200000";
+/// MS1: the code graph's permissive rules, on top of `SETTINGS`.
+pub const PERMISSIVE_SETTINGS: &str = "swift-permissive-v1/conditional-macro-attribute-kept/member-scope-kept/uppercase-call-navigation/folder-module-for-unknown-membership/imported-local-modules";
 pub const SCOPE: &str = "Swift syntax: explicit nominal type annotations/inheritance/extensions, resolved only to a unique visible top-level declaration within a statically observed SwiftPM/Xcode target or an explicitly imported local SwiftPM dependency. Comments/strings, inferred calls, member resolution, macros, conditional references, nested/shadowed/ambiguous names and unknown target membership do not establish edges. Unparsed files block candidate names conservatively; unavailable source or generated-name scopes withhold target resolution. Syntax evidence is not compiler semantic verification. External SDK/package imports remain unresolved. Existing compiler indexes are opt-in; repository builds/scripts are never run automatically.";
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Module {
@@ -41,6 +43,10 @@ struct Reference {
     location: Location,
     offset: usize,
     in_member_scope: bool,
+    /// MS1: a site only the permissive mode reads (a call, a member access, a
+    /// reference needing member lookup): resolved as `likely`.
+    #[serde(default)]
+    likely: bool,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Parsed {
@@ -53,6 +59,16 @@ pub struct Parsed {
     unknown_member_attribute: bool,
     pub modules: Vec<Module>,
     diagnostics: BTreeMap<String, usize>,
+    /// MS1: the permissive mode kept what the strict rules withhold here
+    /// (conditional compilation, macros, unknown attributes, parse errors):
+    /// every reference from this file is `likely`.
+    #[serde(default)]
+    lenient: bool,
+    /// MS1: what the strict rules would have made of this file: withheld
+    /// (`unsafe_scope`), with `uncertain_names` as they would set them. The
+    /// module's exact edges follow these, so `exact` means what it did.
+    #[serde(default)]
+    strict_unsafe: bool,
 }
 impl Parsed {
     pub fn diagnostic(&mut self, code: &str) {
@@ -412,6 +428,7 @@ fn parse(
     deadline: Instant,
     file_time: Duration,
     lenient: bool,
+    permissive: bool,
 ) -> Result<Parsed> {
     if raw.ends_with(b".pbxproj") {
         return Ok(swift_modules::xcode(raw, source).unwrap_or_else(|_| {
@@ -448,12 +465,23 @@ fn parse(
         p.diagnostic("swift_time_budget");
         return Ok(p);
     };
-    if tree.root_node().has_error() || cancelled {
+    if cancelled || tree.root_node().has_error() && !permissive {
         p.unsafe_scope = true;
         p.diagnostic("swift_parse_errors");
         p.uncertain_names = uncertain_names(source, tree.root_node());
         return Ok(p);
     }
+    if tree.root_node().has_error() {
+        // MS1: errors are local; what parsed is read, as `likely`.
+        p.diagnostic("swift_parse_errors");
+        p.lenient = true;
+        p.strict_unsafe = true;
+        p.uncertain_names = uncertain_names(source, tree.root_node());
+    }
+    let mut strict_global_attribute = false;
+    // MS1: names already referenced from a permissive site (one reference a
+    // name a file is enough for an edge; its count is the sites').
+    let mut likely_names = BTreeSet::<String>::new();
     let mut stack = vec![tree.root_node()];
     let mut count = 0;
     let mut conditional_references = false;
@@ -474,6 +502,18 @@ fn parse(
             | "multi_line_string_literal"
             | "raw_string_literal"
             | "regex_literal" => continue,
+            "attribute" if !known_attribute(node, source) && permissive => {
+                // As the strict rules: one on a member withholds member-scope
+                // references (now `likely`), one at the top the whole file's.
+                if member_scope(node).0 {
+                    p.unknown_member_attribute = true;
+                } else {
+                    p.lenient = true;
+                    p.strict_unsafe = true;
+                    strict_global_attribute = true;
+                }
+                p.diagnostic("swift_attached_attribute_unknown");
+            }
             "attribute" if !known_attribute(node, source) => {
                 if member_scope(node).0 {
                     p.unknown_member_attribute = true;
@@ -488,6 +528,16 @@ fn parse(
                     p.blocked
                         .insert(text(name, source).trim_matches('`').into());
                 }
+            }
+            "directive" | "macro_invocation" | "macro_declaration" if permissive => {
+                // MS1: every branch's declarations and references are kept.
+                p.lenient = true;
+                if node.kind() != "directive"
+                    || node.parent().is_none_or(|n| n.kind() == "source_file")
+                {
+                    p.strict_unsafe = true;
+                }
+                p.diagnostic("swift_conditional_or_macro_scope");
             }
             "directive" | "macro_invocation" | "macro_declaration" => {
                 // Nested directives cannot introduce top-level nominal declarations.
@@ -537,9 +587,43 @@ fn parse(
                     p.blocked.insert(text(*n, source).trim_matches('`').into());
                 }
             }
+            "simple_identifier" if permissive => {
+                // MS1: `Foo(…)`, `Foo.bar`, `Foo.self`: an uppercase name used
+                // as a value is most often a type.
+                let name = text(node, source).trim_matches('`');
+                let value_site = node.parent().is_some_and(|parent| {
+                    matches!(
+                        parent.kind(),
+                        "call_expression"
+                            | "navigation_expression"
+                            | "value_argument"
+                            | "directly_assignable_expression"
+                            | "prefix_expression"
+                            | "key_path_expression"
+                            | "statements"
+                            | "property_declaration"
+                            | "array_literal"
+                            | "dictionary_literal"
+                            | "tuple_expression"
+                            | "return_statement"
+                    ) && parent.child_by_field_name("name") != Some(node)
+                });
+                if value_site
+                    && name.starts_with(|c: char| c.is_ascii_uppercase())
+                    && likely_names.insert(name.to_owned())
+                {
+                    p.references.push(Reference {
+                        name: name.to_owned(),
+                        location: location(node),
+                        offset: node.start_byte(),
+                        in_member_scope: false,
+                        likely: true,
+                    });
+                }
+            }
             "user_type" => {
                 let (in_member_scope, needs_inherited_lookup) = member_scope(node);
-                if needs_inherited_lookup {
+                if needs_inherited_lookup && !permissive {
                     p.diagnostic("swift_member_lookup_unsupported");
                     continue;
                 }
@@ -554,6 +638,7 @@ fn parse(
                         location: location(node),
                         offset: node.start_byte(),
                         in_member_scope,
+                        likely: needs_inherited_lookup,
                     });
                 }
             }
@@ -588,7 +673,17 @@ fn parse(
         p.uncertain_names = None;
         p.references.clear();
     }
-    if p.unknown_member_attribute {
+    if p.strict_unsafe && p.uncertain_names.is_none() && !strict_global_attribute {
+        p.uncertain_names = uncertain_names(source, tree.root_node());
+    }
+    if strict_global_attribute {
+        p.uncertain_names = None;
+    }
+    if p.unknown_member_attribute && permissive {
+        for r in p.references.iter_mut().filter(|r| r.in_member_scope) {
+            r.likely = true;
+        }
+    } else if p.unknown_member_attribute {
         p.references.retain(|r| !r.in_member_scope);
     }
     if manifest(raw) {
@@ -610,6 +705,9 @@ pub struct Analyzer {
     /// SM23: resolve only to declarations in the referencing file's own module,
     /// never through an imported local package.
     same_module: bool,
+    /// MS1: the code graph's mode (`for_codegraph`): `likely` edges where the
+    /// strict rules withhold.
+    permissive: bool,
     remaining: usize,
     parsed: BTreeMap<Vec<u8>, Arc<Parsed>>,
     skipped: BTreeSet<Vec<u8>>,
@@ -623,6 +721,7 @@ impl Analyzer {
             deadline: deadline.min(Instant::now() + Duration::from_secs(3)),
             file_time: Duration::from_millis(100),
             same_module: false,
+            permissive: false,
             remaining: 32 * 1024 * 1024,
             parsed: BTreeMap::new(),
             skipped: BTreeSet::new(),
@@ -641,6 +740,18 @@ impl Analyzer {
             file_time,
             same_module: true,
             ..Self::new(deadline)
+        }
+    }
+    /// MS1: the code graph's mode. Strict rules as the systems map's, plus:
+    /// conditional compilation, macros, unknown attributes and parse errors
+    /// don't withhold a file; references needing member lookup, and uppercase
+    /// names called or navigated (`Foo()`, `Foo.bar`), are read; a file of no
+    /// known target belongs to its top folder's module; local modules a file
+    /// imports are searched. What only these rules find is `likely`.
+    pub fn for_codegraph(deadline: Instant, file_time: Duration) -> Self {
+        Self {
+            permissive: true,
+            ..Self::for_architecture(deadline, file_time)
         }
     }
     fn diagnostic(&mut self, code: &str) {
@@ -683,7 +794,14 @@ impl Analyzer {
         let p = if let Some(p) = retained {
             p
         } else if let Some(source) = source {
-            parse(raw, source, self.deadline, self.file_time, self.same_module)?
+            parse(
+                raw,
+                source,
+                self.deadline,
+                self.file_time,
+                self.same_module,
+                self.permissive,
+            )?
         } else {
             self.skipped.insert(raw.to_vec());
             self.diagnostic_at(raw, "swift_analysis_unavailable");
@@ -703,7 +821,7 @@ impl Analyzer {
         membership: &BTreeMap<Vec<u8>, String>,
     ) -> Analysis {
         let mut owners = BTreeMap::<Vec<u8>, Vec<String>>::new();
-        let mut modules = BTreeMap::<String, (&Module, Vec<u8>)>::new();
+        let mut modules = BTreeMap::<String, (Module, Vec<u8>)>::new();
         let mut scope_work = 0;
         let versioned_roots: BTreeSet<_> = files
             .keys()
@@ -754,14 +872,14 @@ impl Analyzer {
                         owners.entry(raw.clone()).or_default().push(id.clone());
                     }
                 }
-                modules.insert(id, (module, manifest.clone()));
+                modules.insert(id, (module.clone(), manifest.clone()));
             }
         }
         let mut ambiguous_modules = BTreeSet::new();
         for ids in owners.values().filter(|ids| ids.len() != 1) {
             ambiguous_modules.extend(ids.iter().cloned());
         }
-        let owner: BTreeMap<_, _> = owners
+        let mut owner: BTreeMap<_, _> = owners
             .into_iter()
             .filter_map(|(path, ids)| {
                 if ids.len() == 1 {
@@ -771,14 +889,59 @@ impl Analyzer {
                 }
             })
             .collect();
+        // MS1: a Swift file no target claims (an Xcode project whose membership
+        // can't be read, a script folder) belongs to its top folder's module,
+        // whose references are all `likely`. Counted as before.
+        let mut folder_modules = BTreeSet::<String>::new();
+        if self.permissive {
+            for raw in self.parsed.keys() {
+                if manifest(raw) || !raw.ends_with(b".swift") || owner.contains_key(raw) {
+                    continue;
+                }
+                *counts
+                    .entry("swift_unknown_target_membership".into())
+                    .or_default() += 1;
+                self.observations
+                    .record(raw, "swift_unknown_target_membership", 1);
+                let top = raw
+                    .split(|b| *b == b'/')
+                    .next()
+                    .filter(|_| raw.contains(&b'/'))
+                    .unwrap_or(b"");
+                let id = identity("swift-folder-module", project, top);
+                modules.entry(id.clone()).or_insert_with(|| {
+                    (
+                        Module {
+                            key: format!("folder:{}", String::from_utf8_lossy(top)),
+                            name: String::from_utf8_lossy(top).into_owned(),
+                            roots: vec![top.to_vec()],
+                            ..Default::default()
+                        },
+                        Vec::new(),
+                    )
+                });
+                folder_modules.insert(id.clone());
+                owner.insert(raw.clone(), id);
+            }
+        }
+        // MS1: local modules a file may import by name (a name two modules
+        // share is no target).
+        let mut module_names = BTreeMap::<String, Vec<String>>::new();
+        for (id, (module, _)) in &modules {
+            if !folder_modules.contains(id) {
+                module_names
+                    .entry(module.name.clone())
+                    .or_default()
+                    .push(id.clone());
+            }
+        }
         let mut unsafe_modules: BTreeSet<_> = owner
             .iter()
             .filter(|(path, _)| {
                 self.skipped.contains(*path)
-                    || self
-                        .parsed
-                        .get(*path)
-                        .is_none_or(|p| p.unsafe_scope && p.uncertain_names.is_none())
+                    || self.parsed.get(*path).is_none_or(|p| {
+                        (p.unsafe_scope || p.strict_unsafe) && p.uncertain_names.is_none()
+                    })
             })
             .map(|(_, id)| id.clone())
             .collect();
@@ -828,18 +991,25 @@ impl Analyzer {
                     .record(raw, "swift_unknown_target_membership", 1);
                 continue;
             };
+            // MS1: what the strict rules would withhold is `likely` here.
+            let mut file_likely = p.lenient || folder_modules.contains(source_module);
             if unsafe_modules.contains(source_module) {
-                *counts
-                    .entry("swift_incomplete_module_scope".into())
-                    .or_default() += 1;
-                self.observations
-                    .record(raw, "swift_incomplete_module_scope", 1);
-                continue;
+                if !self.permissive {
+                    *counts
+                        .entry("swift_incomplete_module_scope".into())
+                        .or_default() += 1;
+                    self.observations
+                        .record(raw, "swift_incomplete_module_scope", 1);
+                    continue;
+                }
+                file_likely = true;
             }
             let (source_info, manifest) = &modules[source_module];
             for r in &p.references {
                 attempted += 1;
-                if attempted > 50_000 || Instant::now() >= self.deadline {
+                let budget = if self.permissive { 500_000 } else { 50_000 };
+                let mut likely = file_likely || r.likely;
+                if attempted > budget || Instant::now() >= self.deadline {
                     *counts.entry("swift_resolution_budget".into()).or_default() += 1;
                     self.observations.record(raw, "swift_resolution_budget", 1);
                     break 'sources;
@@ -868,6 +1038,17 @@ impl Analyzer {
                         accessible.push(id.clone());
                     }
                 }
+                // MS1: a local module the file imports, by its unique name.
+                let mut imported = vec![];
+                if self.permissive {
+                    for name in &p.imports {
+                        if let Some([id]) = module_names.get(name).map(Vec::as_slice) {
+                            if id != source_module && !accessible.contains(id) {
+                                imported.push(id.clone());
+                            }
+                        }
+                    }
+                }
                 if pieces.len() == 1
                     && accessible.iter().any(|id| {
                         blocked_by_module
@@ -884,6 +1065,14 @@ impl Analyzer {
                         || uncertain_by_module
                             .get(id)
                             .is_some_and(|names| names.contains(&name))
+                }) && self.permissive
+                {
+                    likely = true;
+                } else if accessible.iter().any(|id| {
+                    unsafe_modules.contains(id)
+                        || uncertain_by_module
+                            .get(id)
+                            .is_some_and(|names| names.contains(&name))
                 }) {
                     *counts
                         .entry("swift_incomplete_module_scope".into())
@@ -893,23 +1082,39 @@ impl Analyzer {
                     continue;
                 }
                 let mut found = vec![];
-                for id in accessible {
-                    if pieces.len() == 2
-                        && modules[&id].0.qualified_name.as_deref() != Some(pieces[0])
-                    {
-                        continue;
-                    }
-                    if unsafe_modules.contains(&id) {
-                        continue;
-                    }
-                    if let Some(ds) = declarations.get(&(id.clone(), name.clone())) {
-                        for (target, d) in ds {
-                            if (!d.private || target == raw) && (id == *source_module || d.exported)
-                            {
-                                found.push((target, d, id.clone()));
+                // MS1: the file's own modules first; imported ones only when
+                // they hold nothing of that name (Swift's own shadowing).
+                let mut search = accessible.clone();
+                let mut stage = 0;
+                loop {
+                    for id in std::mem::take(&mut search) {
+                        if pieces.len() == 2
+                            && modules[&id].0.qualified_name.as_deref() != Some(pieces[0])
+                            && !(self.permissive && modules[&id].0.name == pieces[0])
+                        {
+                            continue;
+                        }
+                        if unsafe_modules.contains(&id) && !self.permissive {
+                            continue;
+                        }
+                        if let Some(ds) = declarations.get(&(id.clone(), name.clone())) {
+                            for (target, d) in ds {
+                                if (!d.private || target == raw)
+                                    && (id == *source_module || d.exported)
+                                {
+                                    found.push((target, d, id.clone()));
+                                }
                             }
                         }
                     }
+                    stage += 1;
+                    if !found.is_empty() || stage > 1 || imported.is_empty() {
+                        break;
+                    }
+                    search = imported.clone();
+                }
+                if stage > 1 {
+                    likely = true;
                 }
                 if found.len() != 1 {
                     if !found.is_empty() {
@@ -922,6 +1127,9 @@ impl Analyzer {
                     continue;
                 }
                 let (target, d, target_module) = &found[0];
+                if unsafe_modules.contains(target_module) {
+                    likely |= self.permissive;
+                }
                 let source_area = membership[raw].clone();
                 let target_area = membership[*target].clone();
                 let mut hash = Sha256::new();
@@ -950,13 +1158,18 @@ impl Analyzer {
                     source_location: r.location.clone(),
                     import_specifier: r.name.clone(),
                     target_file_id: identity("file", project, target),
-                    resolver_kind: "swift_unique_explicit_type".into(),
+                    resolver_kind: if likely {
+                        "swift_likely_type".into()
+                    } else {
+                        "swift_unique_explicit_type".into()
+                    },
                     target_location: Some(d.location.clone()),
                     module_evidence_file_id: Some(identity("file", project, manifest)),
                     target_module: Some(modules[target_module].0.name.clone()),
                     symbol_usr: None,
                     configuration_file_ids: None,
                     specifier_suffix: None,
+                    confidence: likely.then(|| "likely".to_owned()),
                 };
                 let size = serde_json::to_vec(&item).unwrap().len();
                 if bytes + size > 16 * 1024 * 1024 {
@@ -1038,6 +1251,216 @@ pub fn diagnostic(code: &str, count: usize) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// MS1: `(source file, target file, confidence)` of every reference
+    /// resolved over `sources`, in either mode.
+    fn resolved(permissive: bool, sources: &[(&str, &str)]) -> BTreeSet<(String, String, String)> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut analyzer = if permissive {
+            Analyzer::for_codegraph(deadline, Duration::from_secs(2))
+        } else {
+            Analyzer::for_architecture(deadline, Duration::from_secs(2))
+        };
+        let mut files = BTreeMap::new();
+        for (path, text) in sources {
+            analyzer
+                .observe(
+                    path.as_bytes(),
+                    "regular",
+                    Some(text.as_bytes()),
+                    None,
+                    Some(text.len()),
+                )
+                .unwrap();
+            files.insert(path.as_bytes().to_vec(), "regular");
+        }
+        let membership = files
+            .keys()
+            .map(|raw| (raw.clone(), "area".into()))
+            .collect();
+        let analysis = analyzer.finish("p", &files, &membership);
+        let found = collect(&analysis, sources);
+        if permissive {
+            // MS1's invariant: exact means what the strict rules prove.
+            let exact: BTreeSet<_> = found.iter().filter(|e| e.2 == "exact").cloned().collect();
+            assert_eq!(
+                exact,
+                resolved(false, sources),
+                "exact edges are the strict rules'"
+            );
+        }
+        found
+    }
+    fn collect(
+        analysis: &Analysis,
+        sources: &[(&str, &str)],
+    ) -> BTreeSet<(String, String, String)> {
+        let path = |id: &str| {
+            sources
+                .iter()
+                .find(|(path, _)| identity("file", "p", path.as_bytes()) == id)
+                .map(|(path, _)| path.to_string())
+                .unwrap()
+        };
+        analysis
+            .evidence
+            .values()
+            .flatten()
+            .map(|e| {
+                (
+                    path(&e.source_file_id),
+                    path(&e.target_file_id),
+                    e.confidence.clone().unwrap_or_else(|| "exact".into()),
+                )
+            })
+            .collect()
+    }
+    const PACKAGE: (&str, &str) = (
+        "Package.swift",
+        "import PackageDescription\nlet package = Package(name: \"Demo\", targets: [.target(name: \"Demo\"), .target(name: \"Lib\")])",
+    );
+    fn edge(source: &str, target: &str, confidence: &str) -> (String, String, String) {
+        (source.into(), target.into(), confidence.into())
+    }
+
+    #[test]
+    fn permissive_mode_keeps_conditional_files_and_reads_calls_as_likely() {
+        let sources = [
+            PACKAGE,
+            ("Sources/Demo/Foo.swift", "struct Foo {}\n"),
+            ("Sources/Demo/Bar.swift", "struct Bar { static let shared = Bar() }\n"),
+            ("Sources/Demo/Baz.swift", "struct Baz {}\n"),
+            (
+                "Sources/Demo/Use.swift",
+                "#if DEBUG\nlet debug = true\n#endif\nstruct Use {\n  let foo: Foo\n  func make() { _ = Bar.shared; _ = Baz() }\n}\n",
+            ),
+        ];
+        // The strict rules withhold the whole file (a top-level `#if`).
+        assert!(resolved(false, &sources).is_empty());
+        let found = resolved(true, &sources);
+        assert!(
+            found.contains(&edge(
+                "Sources/Demo/Use.swift",
+                "Sources/Demo/Foo.swift",
+                "likely"
+            )),
+            "{found:?}"
+        );
+        assert!(found.contains(&edge(
+            "Sources/Demo/Use.swift",
+            "Sources/Demo/Bar.swift",
+            "likely"
+        )));
+        assert!(found.contains(&edge(
+            "Sources/Demo/Use.swift",
+            "Sources/Demo/Baz.swift",
+            "likely"
+        )));
+    }
+
+    #[test]
+    fn exact_references_stay_exact_and_calls_are_likely() {
+        let sources = [
+            PACKAGE,
+            ("Sources/Demo/Foo.swift", "struct Foo {}\n"),
+            ("Sources/Demo/Baz.swift", "struct Baz {}\n"),
+            (
+                "Sources/Demo/Use.swift",
+                "let foo: Foo? = nil\nfunc make() { _ = Baz() }\n",
+            ),
+        ];
+        let strict = resolved(false, &sources);
+        assert_eq!(
+            strict,
+            BTreeSet::from([edge(
+                "Sources/Demo/Use.swift",
+                "Sources/Demo/Foo.swift",
+                "exact"
+            )])
+        );
+        let found = resolved(true, &sources);
+        assert!(
+            strict.is_subset(&found),
+            "every strict edge stays, exact: {found:?}"
+        );
+        assert!(found.contains(&edge(
+            "Sources/Demo/Use.swift",
+            "Sources/Demo/Baz.swift",
+            "likely"
+        )));
+    }
+
+    #[test]
+    fn ambiguous_names_are_counted_never_chosen() {
+        let sources = [
+            PACKAGE,
+            (
+                "Sources/Demo/A.swift",
+                "#if os(macOS)\nstruct Foo {}\n#endif\n",
+            ),
+            ("Sources/Demo/B.swift", "struct Foo {}\n"),
+            ("Sources/Demo/Use.swift", "func make() { _ = Foo() }\n"),
+        ];
+        let found = resolved(true, &sources);
+        assert!(
+            found
+                .iter()
+                .all(|(source, _, _)| source != "Sources/Demo/Use.swift"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn files_of_no_target_resolve_in_their_folder_and_imported_modules() {
+        let sources = [
+            PACKAGE,
+            ("Sources/Lib/Model.swift", "public struct Model {}\nstruct Hidden {}\n"),
+            ("App/Views/Screen.swift", "import Lib\nstruct Screen { let model: Model; let hidden: Hidden?; let theme = Theme() }\n"),
+            ("App/Theme.swift", "struct Theme {}\n"),
+        ];
+        assert!(resolved(false, &sources).is_empty(), "no target owns App/");
+        let found = resolved(true, &sources);
+        assert!(
+            found.contains(&edge(
+                "App/Views/Screen.swift",
+                "Sources/Lib/Model.swift",
+                "likely"
+            )),
+            "{found:?}"
+        );
+        assert!(found.contains(&edge("App/Views/Screen.swift", "App/Theme.swift", "likely")));
+        assert!(
+            found
+                .iter()
+                .all(|(_, target, _)| target != "Sources/Lib/Model.swift" || found.len() == 2),
+            "an imported module's internal type is never a target"
+        );
+    }
+
+    #[test]
+    fn a_local_type_shadows_an_imported_one() {
+        let sources = [
+            PACKAGE,
+            ("Sources/Lib/Model.swift", "public struct Model {}\n"),
+            ("Sources/Demo/Model.swift", "struct Model {}\n"),
+            (
+                "Sources/Demo/Use.swift",
+                "import Lib\nlet m: Model? = nil\n",
+            ),
+        ];
+        let found = resolved(true, &sources);
+        assert!(
+            found.contains(&edge(
+                "Sources/Demo/Use.swift",
+                "Sources/Demo/Model.swift",
+                "exact"
+            )),
+            "{found:?}"
+        );
+        assert!(!found
+            .iter()
+            .any(|(_, target, _)| target == "Sources/Lib/Model.swift"));
+    }
     #[test]
     fn coverage_retains_source_failure_when_scope_resolution_exhausts_budget() {
         let mut analyzer = Analyzer::new(Instant::now() + Duration::from_secs(2));
@@ -1088,6 +1511,7 @@ mod tests {
             Instant::now() + Duration::from_secs(1),
             Duration::from_millis(100),
             false,
+            false,
         )
         .unwrap();
         assert_eq!(p.declarations.len(), 1);
@@ -1097,7 +1521,7 @@ mod tests {
     }
     #[test]
     fn static_package_target_paths_are_not_evaluated() {
-        let p=parse(b"Package.swift",b"import PackageDescription\nlet package = Package(name: \"Example\", targets: [.target(name: \"Store\"), .target(name: \"UI\", dependencies: [\"Store\"], path: \"Custom\")])",Instant::now()+Duration::from_secs(1),Duration::from_millis(100),false).unwrap();
+        let p=parse(b"Package.swift",b"import PackageDescription\nlet package = Package(name: \"Example\", targets: [.target(name: \"Store\"), .target(name: \"UI\", dependencies: [\"Store\"], path: \"Custom\")])",Instant::now()+Duration::from_secs(1),Duration::from_millis(100),false,false).unwrap();
         assert_eq!(p.modules.len(), 2);
         assert_eq!(p.modules[0].roots, vec![b"Sources/Store".to_vec()]);
         assert_eq!(p.modules[1].roots, vec![b"Custom".to_vec()]);

@@ -848,6 +848,7 @@ impl Analyzer {
                             .collect()
                     }),
                     specifier_suffix: None,
+                    confidence: None,
                 };
                 let size = serde_json::to_vec(&item)
                     .expect("serializable evidence")

@@ -1006,6 +1006,7 @@ impl Analyzer {
                         .collect()
                 }),
                 specifier_suffix: None,
+                confidence: None,
             };
             let size = if lean {
                 0

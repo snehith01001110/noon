@@ -49,6 +49,11 @@ pub struct Evidence {
     pub configuration_file_ids: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specifier_suffix: Option<String>,
+    /// MS1: `likely` when the code graph's permissive mode matched it by name
+    /// or module rather than proving it; absent (exact) otherwise, and always
+    /// in the map's and the legacy graph's modes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<String>,
 }
 #[derive(Serialize)]
 pub struct Edge {
@@ -454,6 +459,7 @@ impl Analyzer {
                             .collect()
                     }),
                     specifier_suffix: resolved.suffix,
+                    confidence: None,
                 };
                 let size = serde_json::to_vec(&item)
                     .expect("Evidence serialization is infallible")

@@ -26,6 +26,12 @@ values (for `.env` files it reads the names only).
     for another, or a proxy route;
   - lighter, thinner arrows are dependencies: which code imports or
     references which.
+- **Likely connections (whole map):** a dashed line between files means Noon
+  matched a name to the one place it is declared (a Swift type called or
+  used inside an extension, a file behind conditional compilation) without
+  proving it as a compiler would. A solid one is proven. Names declared in
+  more than one place are never guessed: they are counted under Map
+  coverage (ⓘ).
 - **Whole repository:** every project shows all mapped connections across its
   build and deployment contexts. The header keeps navigation, activity and
   Map coverage (ⓘ) together, without filters to configure.
@@ -117,7 +123,7 @@ coverage with a reason.
 | Supabase | Edge functions, the Postgres database the migrations declare and its tables, which functions read or write which tables | Queries whose table is computed or whose database connection isn't the project's own; GitHub Actions and Cloud Run |
 | Python, FastAPI | Routers and their prefixes, how the app is served, settings used by each service, imports between folders | Outgoing HTTP calls (`requests`, `httpx`); imports inside functions or conditions; projects packaged with Poetry, `setup.py` or another backend than Hatch or setuptools |
 | TypeScript, JavaScript | Workspaces, Next.js routes, Express and Fastify routes, generated API-client calls, imports (lazy `import("./file.js")` too), web pages, Cloudflare Workers | Dynamic imports with a computed target, most CommonJS, imports of other projects' packages |
-| Swift, Rust | Swift packages, Xcode targets (with the folders they compile, in older projects too) and Cargo packages with their dependencies, the outside Swift packages an app uses, how a Swift app's folders use each other's types, an app launching a bundled program | Links between files of different packages; Swift code behind macros or conditional compilation; a folder two targets compile from stays a folder of its own |
+| Swift, Rust | Swift packages, Xcode targets (with the folders they compile, in older projects too) and Cargo packages with their dependencies, the outside Swift packages an app uses, how a Swift app's folders use each other's types, an app launching a bundled program. On the whole map, which Swift files use which (dashed where Noon matched a type's name rather than proving it) | On the systems map, links between files of different packages; a type name declared in several places; a folder two targets compile from stays a folder of its own |
 | Go, Kubernetes | Skaffold, Kustomize resources, Kubernetes manifests, workloads, ingress, addresses through Services, gRPC calls between Go services | Helm templates, Kustomize patches and overlays, Skaffold profiles, gRPC servers written in other languages |
 | Anything else | Folders and files | — |
 

@@ -178,6 +178,7 @@ pub fn finish(
             symbol_usr: Some(r.symbol_usr.clone()),
             configuration_file_ids: None,
             specifier_suffix: None,
+            confidence: None,
         };
         let items = result.evidence.entry(edge.clone()).or_default();
         if !items.iter().any(|existing| existing.id == item.id) {
