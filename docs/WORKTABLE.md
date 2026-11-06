@@ -62,7 +62,14 @@ below pass. No readiness percentage or date.
   runs).
 - **N10 (November 6):** an agent's work in another checkout of its
   repository is counted (Claude's file tools) and said on its card and row.
-  Checks in `build/DB1/n10-*`; review below.
+  Checks in `build/DB1/n10-*` (fast, test_agent_facts, test_runtime, Core
+  509, Debug build); one fresh Opus review: one blocker (the app refused the
+  new record kind, stopping its activity feed), repaired and confirmed.
+- **N9 (November 6):** the hot files stop growing: `verify.sh fast` (and
+  the hosted gate) fails when a tracked Rust or Swift file outside
+  `Terminal/vendor` passes its limit, 1,000 lines or its size on
+  November 6 in `scripts/file_sizes.txt` (60 files); after a split,
+  `scripts/check_file_sizes.py --lower`, never raise.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -90,9 +97,7 @@ release:
 
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
-2. **N9**: the file-size ratchet (S). Before N7–N8, so their work on the
-   hot files splits them.
-3. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
+2. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
    limits say both get folders and a name only); land them before the
    release only while the user's hands-on finds nothing bigger.
 
