@@ -658,6 +658,18 @@ the agent learns the tools exist from the brief, not from the prompt.
    server or its tools on two tasks in a row (the tier's dialog patterns),
    the reply names the three tools, and `activity.read` holds an `asked`
    record for `noon_status`. One paid run per provider.
+   **Under the agents' default permissions** (N4's review): the user's own
+   setup approves every tool by itself (Claude auto mode, Codex "YOLO
+   mode"), so without this the test would pass even if nothing were
+   pre-approved. Each task's program is a wrapper that adds only the
+   default permissions, never Noon's declaration: `--permission-mode
+   default` for Claude; `-c approval_policy="on-request"` and `-c
+   sandbox_mode="workspace-write"` for Codex. The declaration still comes
+   from the runtime. Also, free and unpaid: `measure_agent_channels.py`
+   (print mode denies a tool `--allowedTools` doesn't allow) has its
+   stand-in call `mcp__noon__noon_status` and asserts the result isn't a
+   permission denial, so the `mcp__noon__*` pattern is checked on every
+   Claude Code update.
 6. `scripts/measure_agent_channels.py` (AC0) now reports Noon's tools and
    instructions: assert in the ticket's record that the standing cost is ≤
    2,400 characters (≈ 600 tokens) and the instructions ≤ 400.

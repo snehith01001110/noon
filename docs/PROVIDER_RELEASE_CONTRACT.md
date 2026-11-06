@@ -181,6 +181,39 @@ On 2.1.318 all seven checks pass. Print mode leaves out the interactive
 terminal, the folder-trust dialog and the `Notification` hook behind Needs
 input; only `verify.sh agents` (AG-R1, on the user's account) covers those.
 
+**An MCP server Noon declares (N4, November 6; `scripts/test_mcp_trust.py`,
+opt-in like the agents tier; records in `build/Agents/ag0/`):** a stand-in
+stdio server (`scripts/mcp_stub_server.py`, one `ping` tool) was declared to
+the installed agents, each declaration on two tasks in a row, the task asked
+to call the tool once. Every task started the server, listed its tool and
+called it; no dialog asked about the server itself, on the first task or the
+second (the folder-trust dialog was the usual one).
+- **Claude Code 2.1.319:** declared in a plugin's `.mcp.json` (a second
+  `--plugin-dir`, as Noon's own plugin would carry it) or with
+  `--mcp-config`. In the default permission mode (run with `--mcp-config`
+  only; the plugin route ran in the user's auto mode), calling the tool asks on
+  every task ("Tool use: noon — Ping Tool (MCP) … Do you want to proceed?";
+  Noon shows Needs input; its "don't ask again" covers that task's folder
+  only). With `--allowedTools mcp__noon__ping` (and `--mcp-config`) nothing
+  asks. A user whose mode approves tools by itself (auto mode, as here)
+  isn't asked either way. The plugin route's tool names weren't checked
+  against `--allowedTools`, and only the literal name was checked, not the
+  `mcp__noon__*` pattern AC4 passes (AC4 checks it).
+- **Codex 0.166.0:** declared with `-c mcp_servers.noon.command=…` and
+  `-c mcp_servers.noon.args=[…]` beside Noon's hook options. With on-request
+  approvals, each task asks 'Allow the noon MCP server to run tool "ping"?'
+  (Allow, Allow for this session, Always allow, Cancel); with `-c
+  mcp_servers.noon.default_tools_approval_mode="approve"` nothing asks. A
+  configuration that approves everything ("YOLO mode", as here) isn't asked
+  either way.
+- **So** Noon declares its server read-only with its own tools pre-approved:
+  for Claude Code, `--mcp-config` with `--allowedTools` naming its tools;
+  for Codex, `-c mcp_servers.noon.*` with `default_tools_approval_mode`
+  `"approve"`. A tool that writes would rightly need the agent's approval
+  and isn't part of the read-only server (AG3 holds). The runtime observes a
+  task only with the agent's default arguments, so the declaration is the
+  runtime's own options, never the user's.
+
 On the final release candidate, the user runs one authenticated task per provider
 in a disposable repository, handles input/approval, inspects output/changes,
 switches projects while work runs and stops the task. Record the exact versions

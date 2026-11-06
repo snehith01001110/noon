@@ -77,67 +77,6 @@ updated).
 **Size.** S–M (mostly machine time; run the soak in the background while
 N2 is implemented). **Docs:** the worktable's State (the numbers).
 
-## N3: what the user will see first (the sprint's visible follow-ups), time-boxed
-
-**Why.** The reviews left small things a person will notice in the hands-on
-before anything else. Fixing them now saves a round of findings. One day at
-most; what isn't done by then stays in FOLLOW_UPS.
-
-**Result.** In this order, each confirmed by the existing harness or a new
-check:
-1. LM9b: an agent's token on a tile rises over the tile above its own and
-   takes its clicks. The token must not steal the neighbouring tile's click
-   (hit-test the tile first when the pointer is inside the tile's rect, or
-   shrink the token's hit area to its disc).
-2. LM9b: a file in a frame that isn't a system's own reads "… in +3 more"
-   or "… in Files in App"; say the system and the folder ("App › Files").
-3. MS10: the legend names a community after its first owner with a frame
-   title; name it after its largest system by files, and keep the bundle
-   legend's totals visible while communities are shown.
-4. MS9: a frame's imports of a sibling in its own group count that group as
-   "1 system"; leave the selection's own group out of the system counts.
-5. CO4b: under about 6 pt the selection's square covers a shared tile's
-   ring; draw the ring outside the square at small sizes.
-6. P1.13f: `overlaySessions` and `liveTiles` rebuilt every canvas pass
-   (about 0.35 ms); memoize on their inputs' revisions.
-
-**Checks.** The map harness and `test_inspection_coordinator.swift` where
-they apply; the render probe (`verify.sh app`) for 6; the Debug build.
-**Size.** S each.
-
-## N4: the MCP trust spike (AG0), through the real-agents tier
-
-**Why.** Phase 3 (agents asking the map who is working where) waits on one
-fact: whether Claude Code and Codex accept an MCP server Noon declares
-without prompting the user on every task. The roadmap left it to the user by
-hand; the real-agents tier (AG-R1, `scripts/test_real_agents.py`,
-`ATLAS_REAL_AGENTS=1`) already runs both installed agents on the user's
-login in disposable repositories with private app data (the user's
-permission of November 5), so the spike can be run and recorded without the
-user.
-
-**Result.** A stand-in MCP server (a few lines of Python speaking stdio
-MCP: `initialize`, `tools/list` with one `ping` tool) declared to
-- Claude Code through an `.mcp.json` in the `--plugin-dir` Noon already
-  passes (`Runtime/src/provider.rs` `Observer::args`), and, if that
-  prompts, through `--mcp-config`;
-- Codex through `-c mcp_servers.noon.command/args` beside the hooks
-  configuration (`Runtime/src/codex.rs`).
-For each: whether a prompt appears (its exact text, from the transcript),
-whether it appears again on a second task, and whether the agent lists the
-tool when asked "what tools do you have?" (one prompt, one reply). The
-transcripts go to `build/Agents/ag0/`, the finding to the worktable (a
-"Decisions" line) and `docs/PROVIDER_RELEASE_CONTRACT.md`.
-
-**Then.** If at least one declaration per provider works with no prompt, or
-with a one-time prompt (like the hooks' trust), N5 goes ahead with it. If
-every declaration prompts on every task, stop after N4's record and report:
-how to install becomes the user's decision.
-
-**Size.** S (an hour, a few cents of agent time). **Caution:** AG-R1's
-guards against the agents changing the machine stay in force (stand-in
-package managers, prompts only on a quiet screen).
-
 ## N5: superseded by the agents' coordination sprint
 
 N5 (the read-only MCP server, AG1 + AG2) was reviewed on November 6 at the

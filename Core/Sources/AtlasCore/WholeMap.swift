@@ -204,16 +204,26 @@ extension WholeMapEdgeSummary {
     /// holds) with owners outside it; the other side's systems counted once each
     /// (`systemOf`: an owner's group on the whole map; an owner absent from it
     /// counts as itself). Pairs within the set are inside, not connections.
-    public func connections(of owners: Set<String>, systemOf: [String: String] = [:]) -> Connections {
+    /// N3: a sibling in the set's own group counts as its frame (`frameOf`, an
+    /// owner's frame on the whole map; itself when absent), never as that group
+    /// ("1 system" was the group the selection is in), and a sibling frame
+    /// holding several owners counts once.
+    public func connections(of owners: Set<String>, systemOf: [String: String] = [:],
+                            frameOf: [String: String] = [:]) -> Connections {
         var c = Connections()
         var into = Set<String>(), from = Set<String>()
+        let own = Set(owners.map { systemOf[$0] ?? $0 })
+        func system(_ owner: String) -> String {
+            let group = systemOf[owner] ?? owner
+            return own.contains(group) ? "frame:" + (frameOf[owner] ?? owner) : "system:" + group
+        }
         for pair in pairs where pair.source != pair.target {
             let a = owners.contains(pair.source), b = owners.contains(pair.target)
             guard a != b else { continue }
             if a {
-                c.imports += pair.total; into.insert(systemOf[pair.target] ?? pair.target)
+                c.imports += pair.total; into.insert(system(pair.target))
             } else {
-                c.importedBy += pair.total; from.insert(systemOf[pair.source] ?? pair.source)
+                c.importedBy += pair.total; from.insert(system(pair.source))
             }
             c.likely += pair.likely
         }

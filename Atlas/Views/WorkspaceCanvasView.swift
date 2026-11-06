@@ -102,11 +102,13 @@ struct WorkspaceCanvasView: View {
     /// LM9b: the tiles of each agent's newest touch while it is live, by frame:
     /// where its token stands on the whole map. The live check (`liveUntil`)
     /// redraws when the first of them ends.
-    private func liveTiles(_ projectID: String) -> [String: [WholeMapTiles.LiveTile]] {
+    /// N3 (P1.13f): made once per view update from the overlay sessions the
+    /// overlays use, never on each drawing pass (a camera glide draws many).
+    private func liveTiles(_ projectID: String, sessions: [ArchitectureOverlaySession]) -> [String: [WholeMapTiles.LiveTile]] {
         guard let tiles = map.tiles[projectID], let set = map.tileFiles[projectID], let locator = map.tileLocators[projectID] else { return [:] }
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         var newest: [String: [ArchitectureTouch]] = [:]
-        for session in overlaySessions(projectID) {
+        for session in sessions {
             if let touch = session.touches.reduce(nil as ArchitectureTouch?, { newest, touch in newest.map { touch.isNewer(than: $0) ? touch : $0 } ?? touch }) {
                 newest[session.sessionID] = [touch]
             }
@@ -131,11 +133,13 @@ struct WorkspaceCanvasView: View {
                                               touches: touches, requestedAreaKeys: keys, requestedEntityIDs: systems, attention: session.attention)
         }
     }
-    private func overlays(_ blocks: [ArchitectureMapBlock]) -> [String: ArchitectureOverlay] {
+    private func overlays(_ blocks: [ArchitectureMapBlock], sessions: [String: [ArchitectureOverlaySession]]? = nil)
+        -> [String: ArchitectureOverlay] {
         var result = [String: ArchitectureOverlay]()
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         for block in blocks where block.laidOut != nil {
-            if let overlay = map.overlay(projectID: block.projectID, sessions: overlaySessions(block.projectID), now: now) { result[block.projectID] = overlay }
+            let shown = sessions?[block.projectID] ?? overlaySessions(block.projectID)
+            if let overlay = map.overlay(projectID: block.projectID, sessions: shown, now: now) { result[block.projectID] = overlay }
         }
         return result
     }
@@ -151,6 +155,10 @@ struct WorkspaceCanvasView: View {
         /// The project's scene (`sceneKey`): a new scene draws a new token instead of
         /// animating the old one across it.
         let scene: String
+        /// N3: on a whole-map tile, its frame's tile pitch (world points): while
+        /// those tiles can be picked the token takes clicks only on its dot. Nil
+        /// elsewhere (the whole capsule).
+        var tilePitch: Double? = nil
         var id: String { "\(session.id)|\(scene)" }
     }
     private struct AgentTokens {
@@ -196,7 +204,7 @@ struct WorkspaceCanvasView: View {
     private func agentTokens(_ blocks: [ArchitectureMapBlock], _ overlays: [String: ArchitectureOverlay]) -> AgentTokens {
         var tokens = [ArchitectureTokenPlacement.Token](), hosts = [String: ArchitectureTokenPlacement.Host]()
         var titles = [String: String](), presences = [String: ArchitecturePresence](), sessions = [String: SessionRecord]()
-        var scenes = [String: String](), areas = [String: GraphRect]()
+        var scenes = [String: String](), areas = [String: GraphRect](), tilePitches = [String: Double]()
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         for block in blocks {
             let shown = mapSessions.filter { $0.projectID == block.projectID }
@@ -231,12 +239,15 @@ struct WorkspaceCanvasView: View {
                       let place = tiles.place(ofPath: path, in: tileSet, locator: locator),
                       laidOut?.frames[place.frame] != nil else { return nil }
                 let key = "\(block.projectID)|tile|\(place.file)"
+                tilePitches[key] = tiles.frames[place.frame]?.grid.side
                 if hosts[key] == nil {
                     hosts[key] = .init(rect: block.world(place.rect), kind: .system)
                     // Follow zooms onto the tile's frame: the system the file is in.
                     areas[key] = laidOut?.frames[place.frame].map { block.world($0) }
-                    // Named for its system, as the frame it stands in: "Edited a.swift in App".
-                    titles[key] = laidOut?.scene.frames.first { $0.nodeID == place.frame }?.title ?? tileSet.files[place.file].name
+                    // Named for its system, as the frame it stands in: "Edited a.swift in App"
+                    // ("in App › Views" in a frame that isn't one system's own, N3).
+                    titles[key] = map.tilePlace(projectID: block.projectID, frameNode: place.frame, file: place.file)
+                        ?? tileSet.files[place.file].name
                 }
                 return key
             }
@@ -274,7 +285,10 @@ struct WorkspaceCanvasView: View {
         for (id, placed) in result.tokens.sorted(by: { SceneOrder.precedes($0.key, $1.key) }) {
             guard let session = sessions[id] else { continue }
             let scene = scenes[id] ?? ""
-            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host], scene: scene))
+            // N3: on a whole-map tile the capsule covers its neighbours; while they
+            // can be picked it takes clicks only on its dot (the view decides by zoom).
+            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host], scene: scene,
+                                            tilePitch: tilePitches[placed.host]))
             layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
@@ -439,7 +453,15 @@ struct WorkspaceCanvasView: View {
         GeometryReader { geometry in
             let _ = liveTick
             let blocks = self.blocks
-            let overlays = MainThreadActivity.run("map overlays") { self.overlays(blocks) }
+            // N3 (P1.13f): each project's overlay sessions once per update, for its
+            // overlay and its glowing tiles; the drawing passes reuse them.
+            let sessions = MainThreadActivity.run("map overlay sessions") {
+                Dictionary(blocks.map { ($0.projectID, self.overlaySessions($0.projectID)) }, uniquingKeysWith: { a, _ in a })
+            }
+            let overlays = MainThreadActivity.run("map overlays") { self.overlays(blocks, sessions: sessions) }
+            let glowing = Dictionary(blocks.compactMap { block in
+                map.tiles[block.projectID] == nil ? nil : (block.projectID, self.liveTiles(block.projectID, sessions: sessions[block.projectID] ?? []))
+            }, uniquingKeysWith: { a, _ in a })
             let agents = MainThreadActivity.run("map agent tokens") { self.agentTokens(blocks, overlays) }
             // A camera move is laid out once, for its end (`layout`); each frame only
             // transforms that layer and redraws the connections.
@@ -458,7 +480,7 @@ struct WorkspaceCanvasView: View {
                     var labels: [TileLabel] = []
                     for block in blocks {
                         drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil,
-                                  labels: &labels, in: &context)
+                                  glowing: glowing[block.projectID] ?? [:], labels: &labels, in: &context)
                     }
                     drawTileLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), context: &context)
                 }
@@ -572,7 +594,8 @@ struct WorkspaceCanvasView: View {
                                    showChanges: { showChanges(token.session) },
                                    rename: { store.agentRenameRequest = token.session.id },
                                    hover: { inside in tokenHovered(token.session.id, inside) },
-                                   pan: { delta in setViewport(viewport.panned(by: delta)) })
+                                   pan: { delta in setViewport(viewport.panned(by: delta)) },
+                                   dotOnly: token.tilePitch.map { $0 * layout.scale >= ArchitectureMapController.pickableTile } ?? false)
                         .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale, alignment: .leading)
                         .offset(x: origin.x, y: origin.y)
                         // A live move springs; pans and zooms (the same world rect) don't, and a
@@ -816,6 +839,7 @@ struct WorkspaceCanvasView: View {
     // MARK: Drawing
 
     private func drawBlock(_ block: ArchitectureMapBlock, viewport: WorkspaceViewport, highlight: ArchitectureHoverHighlight?,
+                           glowing: [String: [WholeMapTiles.LiveTile]],
                            labels: inout [TileLabel], in context: inout GraphicsContext) {
         let frame = block.frame
         let topLeft = viewport.viewPoint(from: GraphPoint(x: frame.minX - 16, y: frame.minY - 8))
@@ -857,8 +881,8 @@ struct WorkspaceCanvasView: View {
                              with: .color(AtlasTheme.muted.opacity(0.7)))
             }
         }
-        // LM9b: the tiles agents work on now (each one's newest touch, while live).
-        let glowing = liveTiles(block.projectID)
+        // LM9b: the tiles agents work on now (each one's newest touch, while live),
+        // made once per update (N3).
         // MS10: frames tinted by their community, when the lens is on.
         let communityRanks = map.communityLens.contains(block.projectID) ? map.communities[block.projectID]?.rankByOwner : nil
         // N2: inside frames still waiting for their tiles, what the map is doing
@@ -1027,7 +1051,9 @@ struct WorkspaceCanvasView: View {
                 let cell = block.world(grid.rect(tile))
                 let at = viewport.viewPoint(from: cell.origin)
                 let width = cell.size.width * viewport.scale
-                let side = max(4, width) + 4
+                // N3: the selected file's ring stays outside its square (at least 6 pt
+                // on screen, drawn after), which covered it on small tiles.
+                let side = tile == selected ? max(6, width) + 6 : max(4, width) + 4
                 let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
                 if rect.intersects(view) { outlines.addRect(rect) }
             }

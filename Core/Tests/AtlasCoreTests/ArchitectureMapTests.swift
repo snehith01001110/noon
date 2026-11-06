@@ -609,6 +609,17 @@ private final class TestClock: @unchecked Sendable {
     #expect(ac.imports == 120 && ac.importsSystems == 1 && ac.importedBy == 0 && ac.likely == 20)
     let grouped = summary.connections(of: ["a"], systemOf: ["b": "g", "c": "g"])
     #expect(grouped.importsSystems == 1 && grouped.importedBySystems == 1)
+    // N3: a, b and c in one group g: a's siblings count as themselves, never as g.
+    let siblings = summary.connections(of: ["a"], systemOf: ["a": "g", "b": "g", "c": "g"])
+    #expect(siblings.importsSystems == 2 && siblings.importedBySystems == 1 && siblings.imports == 125)
+    // N3 review: b and c are two owners in one sibling frame f: that frame
+    // counts once.
+    let oneFrame = summary.connections(of: ["a"], systemOf: ["a": "g", "b": "g", "c": "g"],
+                                       frameOf: ["a": "fa", "b": "f", "c": "f"])
+    #expect(oneFrame.importsSystems == 1 && oneFrame.importedBySystems == 1 && oneFrame.imports == 125)
+    // A group named like a sibling's frame stays apart from it.
+    let named = summary.connections(of: ["a"], systemOf: ["a": "g", "b": "g", "c": "x"], frameOf: ["b": "x"])
+    #expect(named.importsSystems == 2)
     // An older runtime's summary has no hubs.
     let old = try WholeMapEdgeSummary(try JSONDecoder().decode(JSONValue.self, from: Data(#"""
     {"revision": 3, "owners": [], "pairs": [], "totals": {"exact": 0, "likely": 0}, "unresolved": {}, "truncated": false}

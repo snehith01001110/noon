@@ -160,6 +160,18 @@ func agentActivity(touch: ArchitectureTouch?, place: String?) -> String {
 /// named capsule, including when sharing a system. Sized in display points
 /// (world size × `scale`), like cards. Resting the pointer on it shows its card
 /// (`AgentHoverCard`) instead of a tooltip.
+/// N3: a token's hit area: its capsule, or on a whole-map tile only its dot
+/// (`AgentTokenView.dotFrame`), so the tiles the capsule covers keep their
+/// clicks and each agent on one file keeps its own.
+struct TokenHitShape: Shape {
+    /// The dot's frame in the token's coordinates; nil for the whole capsule.
+    let dot: CGRect?
+    func path(in rect: CGRect) -> Path {
+        guard let dot else { return Capsule().path(in: rect) }
+        return Path(ellipseIn: dot)
+    }
+}
+
 struct AgentTokenView: View {
     let session: SessionRecord
     let identity: AgentIdentity?
@@ -182,6 +194,9 @@ struct AgentTokenView: View {
     /// The pointer entered (true) or left the token.
     let hover: (Bool) -> Void
     let pan: (GraphPoint) -> Void
+    /// N3: on a whole-map tile whose tiles can be picked, the token takes clicks
+    /// and hovers only on its dot; elsewhere on its whole capsule.
+    var dotOnly = false
     @State private var dragged = CGSize.zero
 
     private var color: Color { identity.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted }
@@ -220,7 +235,7 @@ struct AgentTokenView: View {
         let glyph = agentStateGlyph(session, busy: busy)
         HStack(spacing: 5 * scale) {
             AgentDot(slot: identity?.slot, size: 8 * scale, working: busy)
-            if scale >= 0.45, width >= ArchitectureTokenPlacement.nameWidth {
+            if Self.showsName(width: width, scale: scale) {
                 Text(name).font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(AtlasTheme.text)
                     .lineLimit(1).layoutPriority(1)
                 // In wider capsules, show the last file too; muted once no longer live.
@@ -240,7 +255,23 @@ struct AgentTokenView: View {
         // Working: a steady glow and an outline that grows from the edge and fades.
         .background { if busy { WorkingCapsulePulse(color: color) } }
         .shadow(color: busy ? color.opacity(0.6) : .clear, radius: busy ? 5 : 0)
-        .contentShape(Capsule())
+        .contentShape(TokenHitShape(dot: dotOnly ? Self.dotFrame(width: width, scale: scale) : nil))
+    }
+
+    /// The label shows the agent's name (and so more than its dot).
+    private static func showsName(width: Double, scale: Double) -> Bool {
+        scale >= 0.45 && width >= ArchitectureTokenPlacement.nameWidth
+    }
+
+    /// N3: the dot's hit frame in the token's coordinates, where `label` draws
+    /// a dot shown alone (centred in the capsule), at least 6 pt across so a far
+    /// zoom can still pick it. Nil when the name shows too: then the token takes
+    /// its whole capsule. Tokens on tiles are always `minimumWidth`, so alone.
+    static func dotFrame(width: Double, scale: Double) -> CGRect? {
+        guard !showsName(width: width, scale: scale) else { return nil }
+        let side = max(8 * scale, 6)
+        let center = CGPoint(x: width * scale / 2, y: ArchitectureTokenPlacement.height * scale / 2)
+        return CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
     }
 
     private var activity: String { agentActivity(touch: touch, place: place) }
