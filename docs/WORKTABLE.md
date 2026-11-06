@@ -429,7 +429,56 @@ below pass. No readiness percentage or date.
      the week; this list stays under 20 items.
   Small: MT1 a file-size ratchet in `verify.sh fast`; P1.13a one capability
   table, with the first ticket that adds a capability.
-- **Next:** SK1 (in progress: `scripts/soak.py`, `verify.sh soak`), then AG-R4's remaining ticket (a Claude twin of the Codex hooks check) and RS1. A note for SK1: 190 live pairs at 0.5 s each pass the forecaster's 60 s deadline, so late pairs read `merge_failed` until a later round. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
+- **Paused (November 5, 2026, evening).** Two branches are committed and
+  unmerged, both written by this chat; each needs a fresh review or its
+  confirmation. Nothing is uncommitted.
+  1. **SK1, the soak tier: `sk1-soak` in `~/Developer/atlas-sk1`.**
+     - `8a51326` is the tier (`scripts/soak.py`, `verify.sh soak`,
+       `measure_load.Client`'s `stderr`, DEVELOPMENT, the worktable).
+     - `06aa759` repairs its review's three majors (the WIP message is to be
+       reworded):
+       - overlay latency per task, with open-loop markers and timeouts
+         counted apart;
+       - the indexer's memory and restarts gated;
+       - convergence compares each file's status;
+       - per-agent branches, partial reports.
+     - The repair isn't confirmed yet, and the worktable text in `8a51326`
+       still misstates the old baseline (the review's major 3). Correct it
+       with the new baseline's numbers.
+     - Passed: a 1.5-minute soak (`build/Soak/dev6/`).
+     - Stopped (not run): the honest baseline,
+       `cd ~/Developer/atlas-sk1 && ATLAS_TEST_TMPDIR=$PWD/build/test-fixtures bash scripts/verify.sh soak --out ~/Documents/atlas/build/Soak/sk1-baseline`
+       (30 minutes, `main`'s release runtime). `build/Soak/sk1-baseline/` is
+       partial: discard it and rerun first.
+     - Then: send the repair and the corrected text to a reviewer for
+       confirmation, merge, push.
+  2. **SK2a, overlays under load: `sk2a-delta-latency` in
+     `~/Developer/atlas-sk2a`, `35691a0`.**
+     - The change: small deltas ahead of relists, the Git status sampler
+       paced by its cost (`Pace`), blind relists backed off, no relist for a
+       commit, a slow-delta log.
+     - Passed: the Rust gate (566) and `test_git_activity`,
+       `test_coordination_triggers`, `test_codegraph_overlay`,
+       `test_workspace_watch`, `test_codegraph_job`, `test_runtime`
+       (`build/SK2a/`).
+     - Stopped: its review. Not run: a Debug build, and the soak comparison
+       with SK1's baseline (run SK1's tier with `ATLAS_RUNTIME` set to this
+       worktree's release runtime).
+  3. **Findings to ticket after them:**
+     - **SK2b:** 3 of 8 tasks started at once on a 100,000-file project failed
+       at the project's lock after 40 s (`PREPARATION_LOCK_WAIT`). The log
+       wasn't kept: reproduce it first.
+     - **SK2c:** the workspace watcher drops deletions (`workspace_watch.rs`,
+       "never reads, metadata or deletions"). So a file created and deleted
+       between two Git status samples stays "added" in its task's overlay
+       until a relist. `build/Soak/dev6/report.json` shows 2 markers left
+       after the writers stopped. Removals should reach the code graph's
+       delta tracker (`LiveSet`) without going into the activity journal.
+
+  After them: AG-R4's remaining ticket (a Claude twin of the Codex hooks
+  check) and RS1. A note for SK1: 190 live pairs at 0.5 s each pass the
+  forecaster's 60 s deadline, so late pairs read `merge_failed` until a later
+  round. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
   onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
   - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
     the app, which move to the map's systems before it can go:
@@ -681,6 +730,8 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 
 ## Waiting on the user
 
+- **Your review of the November 5 kubernetes map check** (with a stronger
+  model, your request): no ticket is written until you decide.
 - **In this order (the roadmap's list):**
   1. **Move `noon-sparkle-key.txt` out of the repository root** to offline
      storage and back it up. It is excluded only by `.git/info/exclude`,
