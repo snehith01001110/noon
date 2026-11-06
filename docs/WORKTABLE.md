@@ -379,6 +379,22 @@ below pass. No readiness percentage or date.
   - AG-R3: a terminal task's Working comes from the runtime (`busy`: a write
     while its terminal prints, both within 5 s), on the row and the token,
     wherever the project is shown; the user's own save doesn't count.
+  - AG-R4a: Noon's Codex hooks are the same for every runtime build
+    (`"${ATLAS_CODEX_HOOK:-/usr/bin/true}" codex-event`), so builds from it on
+    share one trust; switching with an earlier build (the installed Noon.app
+    until a release has it) asks each time.
+  - AG-R4b: "Waiting for Claude" or "Waiting for Codex", with where to look
+    (the folder's or the hooks' trust, or the next prompt) in the tooltip,
+    the agent's card, VoiceOver and Help; the tier checks the write reaches
+    the map.
+- **The roadmap's item 3 begun, truthful under load:**
+  - TR1a: what the coordination's pair cut leaves out is said (`pairs_unlisted`,
+    `unlisted_live` with their forecasts, which the merge order now uses),
+    dropped warnings still warn, and the import walk's cut is said.
+  - TR1b: each task's changed files whose imports weren't resolved (past a
+    delta's 1,024, deferred, an analyzer failed, or while a base builds) are
+    counted per language in the code graph (schema 7) and said on its row,
+    card and popover, and to the tasks it may meet.
 - **Pushed as we go** (the user's instruction, November 4, AGENTS.md):
   `origin/main` equals `main`.
 
@@ -398,15 +414,10 @@ below pass. No readiness percentage or date.
   merge, push, Play.
   1. **Real agents, then truthful presence:** AG-R1–AG-R3 landed (State);
      AG-R4 what the tier found:
-     - Claude Code asks to trust every new task workspace with "No, exit"
-       selected (Noon shows Needs input): decide whether Noon says what to
-       press, or records the trust for its own workspaces;
-     - after Resume, Codex shows "connecting" until the next prompt (no hook
-       fires before it);
      - a Claude twin of `check_codex_hooks_installed.py` (payloads of the
        installed version against the fixtures);
-     - the tier checks the write reaches the map (`last_touches`, after
-       AG-R2).
+     - decide (the user): whether Noon records Claude's folder trust for its
+       own task workspaces, so no new task asks (AG-R4b says what to press).
 
      Then AG1–AG2 once AG0 is answered.
   2. **One code engine for every language:** RS1 best-effort Rust and CG5 the
@@ -418,7 +429,7 @@ below pass. No readiness percentage or date.
      the week; this list stays under 20 items.
   Small: MT1 a file-size ratchet in `verify.sh fast`; P1.13a one capability
   table, with the first ticket that adds a capability.
-- **Next:** AG-R4's remaining tickets (Claude's trust dialog, Codex after Resume, a Claude hooks check, the tier's map check), SK1 (note: 190 live pairs at 0.5 s each pass the forecaster's 60 s deadline, so late pairs read `merge_failed` until a later round), RS1. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
+- **Next:** SK1 (in progress: `scripts/soak.py`, `verify.sh soak`), then AG-R4's remaining ticket (a Claude twin of the Codex hooks check) and RS1. A note for SK1: 190 live pairs at 0.5 s each pass the forecaster's 60 s deadline, so late pairs read `merge_failed` until a later round. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
   onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
   - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
     the app, which move to the map's systems before it can go:
