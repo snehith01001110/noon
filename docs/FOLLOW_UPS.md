@@ -9,6 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
+- From AC1's repair review: a delta names at most 8 newly shared paths
+  and says nothing of the rest (once told, they aren't named again: add
+  "and N more"); `Facts::store` reads any open error as no index (a busy or
+  damaged code graph says "Noon hasn't indexed this project yet"); `known()`
+  reads the shared paths twice (16, then 256).
 - From AC1's review: `Database::open_read_only` leaves an empty `-wal` and
   a 32 KiB `-shm` when the runtime isn't running (harmless to `open`; only
   `immutable=1` avoids it, unsafe while the runtime writes). The facts don't

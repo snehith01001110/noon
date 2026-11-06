@@ -78,6 +78,22 @@ below pass. No readiness percentage or date.
   forecast the conflict while both were in Review, neither agent was told,
   and B's merge met that conflict. Tokens: Claude 127,786 input (110,627
   cached), Codex 67,284 (61,952 cached). Details in AC_SPRINT.md.
+- **AC1, the facts** (`Runtime/src/agents/facts.rs`): what Noon can tell
+  an agent about the other tasks of its project (`others`, `file`,
+  `shared`, `find`, `since`), read-only from the database, the code graph,
+  `forecast.json` and `owners.json` (both new, beside the code graph).
+  p95 on 10 tasks × 5,000 changed and 200 added files: `others` 20.7 ms
+  (at its 20 ms bar), `shared` 6.7, `find` 2.9, `file` 2.4 ms. One fresh
+  Opus review: three majors (added files through the footprint, `since`
+  missing newly shared paths, `near` dropping deletions) repaired and
+  confirmed.
+- **N1, `main` after the map sprint:** `verify.sh full` passed in parts:
+  everything through `test_workspace_incomplete.py` on `29c794a`
+  (`build/N1/full.log`), then the rest of the runtime tier and the whole
+  app tier on `ed33c90` with no step failing (`build/N1/full-rest.log`).
+  `check_claude_hooks_installed.py` and `check_codex_hooks_installed.py`
+  pass on Claude Code 2.1.319 and Codex 0.166.0. The soak's quiet rerun is
+  still due (Next).
 - **The release gate, the realistic soak** (20,000 files, 3 agents,
   15 minutes), passed on `29c794a` (`build/Soak/n1-realistic/`): a task's
   change on the map p95 4.50 s, runtime 24.2 MiB, indexer 97.5 MiB, no
@@ -96,18 +112,12 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh Opus review (`Agent` with `model: opus`),
 merge, push, Play.
 
-1. **N1's remainder:** `verify.sh full` passed through
-   `test_workspace_incomplete.py` (`build/N1/full.log`,
-   `build/N1/full-rest.log`; the ownership test's fix `aeddd05` passes 3 of
-   3). Edit `build/N1/runtime-rest.sh` to start at
-   `test_workspace_cleanup_preview.py`, run `build/N1/run-rest.sh` (log
-   `build/N1/full-rest.log`), then `python3
-   scripts/check_claude_hooks_installed.py` and `python3
-   scripts/check_codex_hooks_installed.py`, and the soak's quiet rerun.
-   Record the results in State; fix or record any failure.
-2. **The agents' coordination sprint, [AC_SPRINT.md](AC_SPRINT.md),
-   AC0 → AC6**, in that order; read its "For the executor" section first.
-   P1.13a (one capability table) goes with its first new capability.
+1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
+   nothing else building on the Mac for its 15 minutes); record it in State.
+2. **The agents' coordination sprint, [AC_SPRINT.md](AC_SPRINT.md):
+   AC2 next** (AC0 and AC1 landed), then AC3 → AC6; read its "For the
+   executor" section first. P1.13a (one capability table) goes with its
+   first new capability.
 3. **N6–N9** in [TICKETS.md](TICKETS.md): cal.com's TypeScript
    configurations, Java, Kotlin, the file-size ratchet.
 
