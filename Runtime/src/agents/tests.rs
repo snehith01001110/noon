@@ -1361,3 +1361,262 @@ fn bench_hooks_on_ten_tasks_of_five_thousand_files() {
         );
     }
 }
+
+// AC3: the MCP server.
+
+use super::{mcp, tools};
+
+fn server(dir: &Path) -> mcp::Server {
+    mcp::Server {
+        data: dir.to_path_buf(),
+        project: "p".into(),
+        session: "me".into(),
+        events: None,
+        agent: mcp::Agent::Claude,
+    }
+}
+
+fn call(server: &mcp::Server, name: &str, arguments: serde_json::Value) -> serde_json::Value {
+    mcp::answer(server, &json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": arguments}}))
+        .unwrap()["result"]
+        .clone()
+}
+
+#[test]
+fn the_tool_table_is_small_and_its_instructions_one_paragraph() {
+    let listed = serde_json::to_string(&tools::list()).unwrap();
+    assert!(listed.chars().count() <= 1_800, "{}", listed.len());
+    assert!(tools::INSTRUCTIONS.chars().count() <= 300);
+    assert!(!tools::INSTRUCTIONS.contains("\n\n"));
+    let names: Vec<&str> = tools::TOOLS.iter().map(|t| t.name).collect();
+    assert_eq!(names, ["noon_status", "noon_file", "noon_find"]);
+    for tool in tools::list()["tools"].as_array().unwrap() {
+        assert_eq!(tool["annotations"]["readOnlyHint"], true);
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+    }
+}
+
+#[test]
+fn initialize_answers_a_known_version_and_falls_back_to_the_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(dir.path());
+    for (asked, answered) in [
+        ("2025-06-18", "2025-06-18"),
+        ("2025-11-25", "2025-11-25"),
+        ("2030-01-01", "2025-06-18"),
+        ("", "2025-06-18"),
+    ] {
+        let reply = mcp::answer(&s, &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": asked}})).unwrap();
+        assert_eq!(reply["result"]["protocolVersion"], answered);
+        assert_eq!(reply["result"]["serverInfo"]["name"], "noon");
+        assert_eq!(reply["result"]["capabilities"], json!({"tools": {}}));
+    }
+    assert!(mcp::answer(
+        &s,
+        &json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    )
+    .is_none());
+    assert_eq!(
+        mcp::answer(&s, &json!({"jsonrpc": "2.0", "id": "x", "method": "ping"})).unwrap()["result"],
+        json!({})
+    );
+    assert_eq!(
+        mcp::answer(
+            &s,
+            &json!({"jsonrpc": "2.0", "id": 2, "method": "resources/list"})
+        )
+        .unwrap()["error"]["code"],
+        -32601
+    );
+}
+
+#[test]
+fn the_server_skips_garbage_and_long_lines_and_ends_at_end_of_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(dir.path());
+    let mut input = Vec::new();
+    input.extend_from_slice(b"not json\n");
+    input.extend(std::iter::repeat_n(b'x', mcp::LINE_BYTES + 10));
+    input.push(b'\n');
+    input.extend_from_slice(b"[1,2]\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}\n");
+    input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}");
+    let mut output = Vec::new();
+    mcp::serve(&s, &input[..], &mut output).unwrap();
+    let replies: Vec<serde_json::Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 2, "{replies:?}");
+    assert_eq!(replies[0]["id"], 3);
+    assert_eq!(replies[0]["result"], tools::list());
+    assert_eq!(replies[1]["id"], 4);
+}
+
+#[test]
+fn bad_arguments_show_the_tool_s_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(dir.path());
+    for (name, arguments) in [
+        ("noon_file", json!({})),
+        ("noon_file", json!({"path": "  "})),
+        ("noon_find", json!({"query": "x", "limit": 0})),
+        ("noon_find", json!({"query": "x", "limit": 51})),
+        ("noon_find", json!({"limit": 3})),
+        ("noon_status", json!({"detail": "everything"})),
+        ("noon_status", json!({"other": 1})),
+        ("noon_delete", json!({})),
+    ] {
+        let result = call(&s, name, arguments.clone());
+        assert_eq!(result["isError"], true, "{name} {arguments}");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("takes") || text.contains("unknown tool"),
+            "{text}"
+        );
+    }
+    // A data folder that isn't one: busy, not an error the client can't read.
+    let result = call(&s, "noon_status", json!({}));
+    assert_eq!(
+        (
+            result["isError"].clone(),
+            result["content"][0]["text"].clone()
+        ),
+        (json!(true), json!(mcp::BUSY))
+    );
+}
+
+#[test]
+fn each_tool_answers_from_the_facts_within_its_bounds() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, _store, _context) = noted(dir.path());
+    let s = server(dir.path());
+    let text = |result: serde_json::Value| {
+        assert_eq!(result["isError"], false, "{result}");
+        result["content"][0]["text"].as_str().unwrap().to_owned()
+    };
+    let file = text(call(&s, "noon_file", json!({"path": "./src/a.ts"})));
+    assert!(
+        file.starts_with("Agent 2 (Codex, “Task a”) modified src/a.ts "),
+        "{file}"
+    );
+    assert!(
+        file.ends_with('.')
+            && file.contains("\nAs of ")
+            && file.chars().count() <= text::FILE_REPLY,
+        "{file}"
+    );
+    let quiet = text(call(&s, "noon_file", json!({"path": "src/b.ts"})));
+    assert!(
+        quiet.starts_with("No other running task changed, touched or depends on src/b.ts."),
+        "{quiet}"
+    );
+    let status = text(call(&s, "noon_status", json!({})));
+    assert!(status.starts_with("Your task: no changes; forecast into the branch: pending.\n2 other tasks run on this project."), "{status}");
+    assert!(
+        status.contains("- Agent 2 (Codex, “Task a”) [working]: 1 modified in a system."),
+        "{status}"
+    );
+    assert!(status.chars().count() <= text::STATUS_CONCISE);
+    let full = text(call(&s, "noon_status", json!({"detail": "full"})));
+    assert!(full.chars().count() <= text::STATUS_FULL);
+    let found = text(call(&s, "noon_find", json!({"query": "A.TS", "limit": 5})));
+    assert!(
+        found.starts_with("src/a.ts: changed by Agent 2\n"),
+        "{found}"
+    );
+    let nothing = text(call(&s, "noon_find", json!({"query": "zzz"})));
+    assert!(nothing.starts_with("Nothing matches “zzz”."), "{nothing}");
+}
+
+#[test]
+fn a_long_status_is_cut_and_says_how_to_ask_for_more() {
+    let now = 10_000_000;
+    let others = Others {
+        tasks: (0..8)
+            .map(|n| {
+                other(
+                    task(
+                        &format!("t{n}"),
+                        &format!("Agent {n}"),
+                        "Codex",
+                        &"T".repeat(60),
+                    ),
+                    9,
+                    &"S".repeat(60),
+                    true,
+                    Some(now),
+                )
+            })
+            .collect(),
+        total: 30,
+        as_of: now,
+        behind: None,
+    };
+    let mut shared = no_shared();
+    for n in 0..8 {
+        shared.with.push(SharedWith {
+            task: task(&format!("t{n}"), &format!("Agent {n}"), "Codex", "x"),
+            paths: SharedPaths {
+                count: 40,
+                top: (0..16)
+                    .map(|k| format!("src/a/rather/long/path/{n}/{k}.ts"))
+                    .collect(),
+            },
+            delete_modify: 1,
+            forecast: Forecast {
+                result: "conflicts".into(),
+                count: Some(2),
+                paths: vec!["src/x.ts".into()],
+                reason: None,
+            },
+        });
+    }
+    let own = super::facts::Own {
+        files: FileCounts {
+            added: 1,
+            modified: 2,
+            deleted: 0,
+        },
+        systems: vec![],
+        as_of: now,
+        behind: None,
+    };
+    let concise = text::status(&own, &others, &shared, false, now);
+    assert!(
+        concise.chars().count() <= text::STATUS_CONCISE,
+        "{}",
+        concise.len()
+    );
+    assert!(
+        concise.contains("more; ask with detail: \"full\"."),
+        "{concise}"
+    );
+    assert!(concise.ends_with("As of just now."));
+    let full = text::status(&own, &others, &shared, true, now);
+    assert!(full.chars().count() <= text::STATUS_FULL);
+    assert!(full.chars().count() > concise.chars().count());
+}
+
+#[test]
+#[ignore]
+fn bench_noon_status_on_ten_tasks_of_five_thousand_files() {
+    // AC3's bar (noon_status within 300 ms), release build.
+    let dir = tempfile::tempdir().unwrap();
+    let _writer = large(dir.path());
+    let s = server(dir.path());
+    let mut runs: Vec<std::time::Duration> = (0..20)
+        .map(|_| {
+            let started = std::time::Instant::now();
+            assert_eq!(
+                call(&s, "noon_status", json!({"detail": "full"}))["isError"],
+                false
+            );
+            started.elapsed()
+        })
+        .collect();
+    runs.sort();
+    let p95 = runs[18];
+    eprintln!("noon_status full p95 of 20: {p95:?}");
+    assert!(p95.as_millis() <= 300);
+}

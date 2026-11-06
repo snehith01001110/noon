@@ -261,7 +261,9 @@ impl ClaudeObserver {
                     if let Ok(event) = serde_json::from_slice::<HookEvent>(&bytes[..n]) {
                         // AC2: advice, like a shell read, is a record only: it
                         // never changes the task's state or tool tracking.
-                        let record_only = shell_event(&event) || event.event == "advice";
+                        let record_only = shell_event(&event)
+                            || event.event == "advice"
+                            || event.event == "asked";
                         if event.session_id != self.id
                             || !valid_packet(&event)
                             || (!record_only && self.duplicate(&event))
@@ -598,6 +600,21 @@ impl ClaudeObserver {
 pub const ADVICE_CHARS: usize = 600;
 
 fn valid_packet(event: &HookEvent) -> bool {
+    if event.event == "asked" {
+        // AC3: the agent asked one of Noon's tools (the MCP server's packet).
+        return crate::agents::tools::is_tool(&event.tool)
+            && (event.tool == "noon_file" || event.file_id.is_none())
+            && event.text.is_none()
+            && event.actor.is_empty()
+            && event.call_id.is_none()
+            && !event.successful
+            && event.background == 0
+            && event.commands == 0
+            && event
+                .file_id
+                .as_ref()
+                .is_none_or(|id| crate::activity::safe_file_id(id));
+    }
     if event.event == "advice" {
         // What the hook told the agent: a brief or delta, or a note on a file.
         return matches!(event.tool.as_str(), "brief" | "delta" | "note")
@@ -690,6 +707,7 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
         "ShellRead" => "read",
         "ShellSearch" => "search",
         "advice" => "advice",
+        "asked" => "asked",
         _ => return None,
     };
     Some(ClaudeActivity {
@@ -701,7 +719,7 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
         } else {
             event.tool.clone()
         },
-        file_id: if matches!(kind, "read" | "search" | "edit" | "advice") {
+        file_id: if matches!(kind, "read" | "search" | "edit" | "advice" | "asked") {
             event.file_id.clone()
         } else {
             None

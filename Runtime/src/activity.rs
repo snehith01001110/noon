@@ -129,6 +129,11 @@ fn validate(event: &Observation) -> Result<()> {
         ("claude_hooks", "attention_notification") => event.value == "permission_prompt",
         // Claude's file tools, and both providers' plainly read shell commands.
         ("claude_hooks", "read" | "search" | "edit") => true,
+        // AC3: one of Noon's tools the agent asked (a file for noon_file).
+        ("claude_hooks" | "codex_hooks", "asked") => {
+            crate::agents::tools::is_tool(&event.value)
+                && (event.value == "noon_file" || event.file_id.is_none())
+        }
         // AC2: what the hook told the agent, with its text.
         ("claude_hooks" | "codex_hooks", "advice") => {
             matches!(event.value.as_str(), "brief" | "delta" | "note")
@@ -165,7 +170,7 @@ fn validate(event: &Observation) -> Result<()> {
     if let Some(file) = &event.file_id {
         if !matches!(
             event.kind.as_str(),
-            "read" | "search" | "edit" | "file_state" | "advice"
+            "read" | "search" | "edit" | "file_state" | "advice" | "asked"
         ) {
             bail!("activity kind cannot own a file");
         }

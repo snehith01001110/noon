@@ -213,3 +213,272 @@ pub fn note(
     }
     Some(text)
 }
+
+// AC3: the MCP tools' replies.
+
+use super::facts::{FileFacts, Found, Own};
+
+/// `noon_status` concise is at most this long, `full` at most `STATUS_FULL`.
+pub const STATUS_CONCISE: usize = 1_200;
+pub const STATUS_FULL: usize = 6_000;
+/// `noon_file` is at most this long.
+pub const FILE_REPLY: usize = 1_000;
+
+/// "As of 2 min ago." and why it may be incomplete.
+fn footer(now: i64, as_of: i64, behind: Option<&str>) -> String {
+    let mut text = format!("As of {}.", ago(now, as_of));
+    if let Some(behind) = behind {
+        text.push_str(&format!(" {}{}.", behind[..1].to_uppercase(), &behind[1..]));
+    }
+    text
+}
+
+/// Lines while they fit `limit` with the footer; past it, "and N more" and
+/// how to ask for them.
+fn lines_within(lines: Vec<String>, footer: String, limit: usize, more: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut used = footer.chars().count();
+    let total = lines.len();
+    for (index, line) in lines.into_iter().enumerate() {
+        let size = line.chars().count() + 1;
+        let tail = format!("and {} more; {more}.", total - index)
+            .chars()
+            .count()
+            + 1;
+        if used + size + tail > limit && index + 1 < total || used + size > limit {
+            out.push(format!("and {} more; {more}.", total - index));
+            break;
+        }
+        used += size;
+        out.push(line);
+    }
+    out.push(footer);
+    out.join("\n")
+}
+
+fn counts(files: &super::facts::FileCounts) -> String {
+    let mut parts = Vec::new();
+    for (n, what) in [
+        (files.modified, "modified"),
+        (files.added, "added"),
+        (files.deleted, "deleted"),
+    ] {
+        if n > 0 {
+            parts.push(format!("{n} {what}"));
+        }
+    }
+    if parts.is_empty() {
+        "no changes".into()
+    } else {
+        parts.join(", ")
+    }
+}
+
+/// `noon_status`: this task's changes, the other tasks (each as the brief's
+/// line), what this task shares with them and their forecasts, its place in
+/// the merge order; `full` adds every shared path, delete/modify warnings and
+/// ended tasks.
+pub fn status(
+    own: &Own,
+    others: &super::facts::Others,
+    shared: &super::facts::Shared,
+    full: bool,
+    now: i64,
+) -> String {
+    let mut lines = Vec::new();
+    let mut mine = format!("Your task: {}", counts(&own.files));
+    if !own.systems.is_empty() {
+        let systems: Vec<String> = own
+            .systems
+            .iter()
+            .map(|s| format!("{} ({})", s.name, s.files))
+            .collect();
+        mine.push_str(&format!(" in {}", systems.join(", ")));
+    }
+    mine.push_str(&format!(
+        "; forecast into the branch: {}.",
+        shared.target.result
+    ));
+    lines.push(mine);
+    let live = others.tasks.iter().filter(|t| t.live).count();
+    lines.push(format!(
+        "{} on this project{}.",
+        plural(live, "other task runs", "other tasks run"),
+        if others.total > others.tasks.len() {
+            format!(" ({} tasks in all)", others.total)
+        } else {
+            String::new()
+        }
+    ));
+    for task in others.tasks.iter().filter(|t| t.live || full) {
+        let mut line = format!(
+            "- {} [{}]: {}",
+            who(&task.task),
+            task.state,
+            counts(&task.files)
+        );
+        if let Some(system) = task.systems.first() {
+            line.push_str(&format!(" in {}", system.name));
+        }
+        if let Some(touch) = &task.last_touch {
+            line.push_str(&format!(
+                "; last {} {} {}",
+                touch.kind,
+                touch.path,
+                ago(now, touch.at)
+            ));
+        }
+        line.push('.');
+        lines.push(line);
+    }
+    for with in &shared.with {
+        let shown = if full { with.paths.top.len() } else { 3 };
+        let paths: Vec<&str> = with
+            .paths
+            .top
+            .iter()
+            .take(shown)
+            .map(String::as_str)
+            .collect();
+        let mut line = format!(
+            "You share {} with {}: {}",
+            plural(with.paths.count, "file", "files"),
+            with.task.name,
+            paths.join(", ")
+        );
+        if with.paths.count > paths.len() {
+            line.push_str(&format!(", and {} more", with.paths.count - paths.len()));
+        }
+        line.push_str(&format!("; forecast: {}", with.forecast.result));
+        if !with.forecast.paths.is_empty() {
+            line.push_str(&format!(" in {}", with.forecast.paths.join(", ")));
+        }
+        if full && with.delete_modify > 0 {
+            line.push_str(&format!(
+                "; {} deleted by one of you and changed by the other",
+                plural(with.delete_modify, "file", "files")
+            ));
+        }
+        line.push('.');
+        lines.push(line);
+    }
+    if let Some(order) = &shared.merge_order {
+        let mut line = format!("Merge order: you are {} of {}", order.position, order.of);
+        if !order.conflicts_with.is_empty() {
+            let after: Vec<String> = order
+                .conflicts_with
+                .iter()
+                .map(|(t, n)| format!("{} ({n})", t.name))
+                .collect();
+            line.push_str(&format!(", conflicting with {}", after.join(", ")));
+        }
+        line.push('.');
+        lines.push(line);
+    }
+    let as_of = own.as_of.max(others.as_of).max(shared.as_of);
+    let behind = own
+        .behind
+        .as_deref()
+        .or(others.behind.as_deref())
+        .or(shared.behind.as_deref());
+    let footer = footer(now, as_of, behind);
+    if full {
+        lines_within(lines, footer, STATUS_FULL, "the rest was cut")
+    } else {
+        lines_within(lines, footer, STATUS_CONCISE, "ask with detail: \"full\"")
+    }
+}
+
+/// `noon_file`: who changed or touched one file, the files near it others
+/// changed, and predicted conflicts in it.
+pub fn file(facts: &FileFacts, now: i64) -> String {
+    let mut lines = Vec::new();
+    if facts.changed_by.is_empty()
+        && facts.touched_by.is_empty()
+        && facts.near.is_empty()
+        && facts.conflicts.is_empty()
+    {
+        lines.push(format!(
+            "No other running task changed, touched or depends on {}.",
+            facts.path
+        ));
+    }
+    for change in &facts.changed_by {
+        lines.push(format!(
+            "{} {} {} {}.",
+            who(&change.task),
+            change.status,
+            facts.path,
+            ago(now, change.observed_at)
+        ));
+    }
+    for touch in &facts.touched_by {
+        lines.push(format!(
+            "{} last made a {} of it {}.",
+            touch.task.name,
+            touch.kind,
+            ago(now, touch.at)
+        ));
+    }
+    for near in &facts.near {
+        let relation = if near.direction == "imports" {
+            "It imports"
+        } else {
+            "It is imported by"
+        };
+        lines.push(format!(
+            "{relation} {}, which {} {}.",
+            near.path, near.by.name, near.status
+        ));
+    }
+    for conflict in &facts.conflicts {
+        lines.push(format!(
+            "A merge with {} is predicted to conflict in it ({}).",
+            conflict.with.name,
+            conflict.kinds.join(", ")
+        ));
+    }
+    lines_within(
+        lines,
+        footer(now, facts.as_of, facts.behind.as_deref()),
+        FILE_REPLY,
+        "the rest was cut",
+    )
+}
+
+/// `noon_find`: one line per file and system found.
+pub fn find(found: &Found, limit: usize, now: i64) -> String {
+    let mut lines = Vec::new();
+    for file in &found.files {
+        let mut line = file.path.clone();
+        if let Some(system) = &file.system {
+            line.push_str(&format!(" ({system})"));
+        }
+        if !file.changed_by.is_empty() {
+            let names: Vec<&str> = file.changed_by.iter().map(|t| t.name.as_str()).collect();
+            line.push_str(&format!(": changed by {}", names.join(", ")));
+        }
+        lines.push(line);
+    }
+    for system in &found.systems {
+        let mut line = format!("System {}", system.name);
+        if !system.changed_by.is_empty() {
+            let names: Vec<String> = system
+                .changed_by
+                .iter()
+                .map(|(t, n)| format!("{} ({n} files)", t.name))
+                .collect();
+            line.push_str(&format!(": changed by {}", names.join(", ")));
+        }
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        lines.push(format!("Nothing matches “{}”.", found.query));
+    } else if found.files.len() >= limit || found.systems.len() >= limit {
+        lines.push("There may be more; raise limit.".into());
+    }
+    let mut text = lines.join("\n");
+    text.push('\n');
+    text.push_str(&footer(now, found.as_of, found.behind.as_deref()));
+    text
+}

@@ -428,6 +428,16 @@ call's p95 (the database and code graph opened each time) is 21 ms for
 `others`, 7 ms for `shared`, 3 ms for `find` and 2 ms for `file`
 (`agents::tests::bench_facts_on_ten_tasks_of_five_thousand_files`).
 
+**Noon's MCP server (AC3).** `atlas-runtime mcp` (`Runtime/src/agents/mcp.rs`)
+answers one task's agent over stdio with three read-only tools from one
+table (`agents/tools.rs`: `noon_status`, `noon_file`, `noon_find`), each a
+rendering of the facts (`agents/text.rs`), bounded in size, each call on its
+own thread with a 2 s deadline so a slow index answers "busy" instead of
+stalling the agent; the process never exits on input. P1.13a: `hello`'s
+capabilities come from one table (`Runtime/src/capabilities.rs`), from which
+`scripts/generate_capabilities.py` writes the app's `RuntimeCapability` and
+PROTOCOL's tool table (`verify.sh fast` checks both).
+
 **The whole map (LM7).** A scene request's `level` can be `whole`:
 - Every overview card (system, loose folder, the repository) is a group, and
   its frames are its children that hold files, plus its own files. They

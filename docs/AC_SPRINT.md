@@ -704,6 +704,24 @@ any tool write or open a store writable; can the server exit on input; is
 a reply ever unbounded; does the table generate the docs' table or are
 they typed twice; does `initialize` fail on an unknown version.
 
+**As built (AC3, November 6),** where it differs from the steps above:
+- **`--agent claude|codex`** chooses the `asked` packet's format (each
+  agent's events socket reads its own). Every call of a known tool is
+  `asked`, valid arguments or not (a path only for a valid `noon_file`).
+- **The instructions** are one paragraph (Claude reads `## noon` to the
+  first blank line; a unit test checks it). `tools/list` is 1,433
+  characters.
+- **Replies** say "As of {ago}." (and `behind`) as their last line; a cut
+  says "and N more; ask with detail: "full"" (`noon_status`) or "There may
+  be more; raise limit." (`noon_find`).
+- **A failing read** (a database that can't be opened) answers like a
+  panic or an overrun: "Noon's index is busy; try again in a moment."
+- **Timing** is a Rust benchmark on the large store
+  (`bench_noon_status_on_ten_tasks_of_five_thousand_files`): `noon_status`
+  `full` 28.5 ms p95 (bar 300 ms). `scripts/test_mcp.py` covers the rest.
+- **Capabilities (P1.13a):** `RuntimeClient.swift`'s 18 checks read the
+  generated enum; the tool table in PROTOCOL is generated from `tools.rs`.
+
 ## AC4: declared, and the task knows
 
 **Goal.** Every observed task gets the server, pre-approved, with a switch;

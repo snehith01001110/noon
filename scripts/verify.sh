@@ -32,6 +32,7 @@ if runs fast; then
   python3 scripts/generate-notices.py --check
   python3 scripts/architecture_vectors.py --check
   python3 scripts/generate_analyzer_names.py --check
+  python3 scripts/generate_capabilities.py --check
   python3 scripts/check_architecture_oracles.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
@@ -76,6 +77,9 @@ if runs runtime; then
   python3 scripts/test_codegraph_overlay.py
   python3 scripts/test_coordination.py
   python3 scripts/test_coordination_forecast.py
+  # AC1–AC3: the agents' facts, what the hooks tell, Noon's MCP server.
+  python3 scripts/test_agent_facts.py
+  python3 scripts/test_mcp.py
   # Synthetic oracle cases always; corpus cases need --corpus (see the script's docstring).
   python3 scripts/run_architecture_oracles.py --ticket AM3
   # AM6: every file of the checked-in publications has a drawn home on the

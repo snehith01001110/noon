@@ -434,6 +434,36 @@ temp files. Unknown fields survive supported read-modify-write; future versions
 remain unchanged and unavailable. Common operation lock precedes the state lock.
 Explicit reconciliation/adoption and cleanup remain separate gated work.
 
+## Noon's MCP server (AC3, capability `mcp_v1`)
+
+`atlas-runtime mcp --data-dir D --project P --session S [--events SOCK]
+[--agent claude|codex]` serves one task's agent over stdio (MCP's
+line-delimited JSON-RPC 2.0): `initialize` (the client's protocol version if
+it is `2025-06-18` or `2025-11-25`, else `2025-06-18`; `serverInfo.name`
+`noon`; the one-paragraph `instructions`), `ping`, `tools/list`, `tools/call`;
+notifications are ignored, an unknown method is error `-32601`. A line over
+1 MiB or not JSON is skipped. One request at a time; a tool call answers
+within 2 s, or says "Noon's index is busy; try again in a moment."
+(`isError`), as does a panic. Bad arguments answer `isError` with the
+tool's form. End of input ends it; it writes no file. Each call sends an
+`asked` packet to `--events` (the task's events socket, in its agent's
+format), recorded as `claude_hooks/asked` or `codex_hooks/asked` (`value`
+the tool, `file_id` the path for `noon_file`). The tools, read-only, from
+`Runtime/src/agents/tools.rs` (this table is generated from it):
+
+<!-- noon-tools:begin -->
+| Tool | What it answers |
+| --- | --- |
+| `noon_status` | Your task and the other tasks on this project: who works where, the files you share with them, and the merge forecast. Call it before planning edits. |
+| `noon_file` | One file: which other tasks changed or last touched it, when, the files near it they changed (imports both ways), and whether a merge is predicted to conflict on it. Call it before editing a file you did not create. |
+| `noon_find` | Files and systems matching a name or path fragment, with who is working in each. Prefer it over broad greps when you need to know where something lives and who is there. |
+<!-- noon-tools:end -->
+
+Replies are text: `noon_status` at most 1,200 characters (`detail: "full"`:
+6,000), `noon_file` 1,000, `noon_find` a line per file or system (`limit`
+1–50, 10 by default); each ends with "As of {ago}." and why it may be
+incomplete, and a cut says so.
+
 ## The agents' facts (internal, AC1)
 
 Not protocol methods: files and a subcommand for the agents' facts

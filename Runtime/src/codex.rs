@@ -324,6 +324,24 @@ impl Packet {
         }
     }
     fn valid(&self) -> bool {
+        if self.event == "asked" {
+            // AC3: the agent asked one of Noon's tools (the MCP server's packet).
+            return !self.unreadable
+                && safe_id(&self.owner, 128)
+                && (self.thread.is_empty() || safe_id(&self.thread, 128))
+                && crate::agents::tools::is_tool(&self.tool)
+                && (self.tool == "noon_file" || self.file.is_none())
+                && self
+                    .file
+                    .as_ref()
+                    .is_none_or(|f| crate::activity::safe_file_id(f))
+                && self.text.is_none()
+                && self.actor.is_empty()
+                && self.call.is_none()
+                && self.turn.is_none()
+                && !self.root_start
+                && !self.failed;
+        }
         if self.event == "advice" {
             return !self.unreadable
                 && safe_id(&self.owner, 128)
@@ -525,8 +543,9 @@ impl Observer {
         if !p.valid() || p.owner != self.owner {
             return vec![];
         }
-        // AC2: what the hook told the agent; it changes no state.
-        if p.event == "advice" {
+        // AC2: what the hook told the agent, AC3: what it asked Noon; neither
+        // changes state.
+        if p.event == "advice" || p.event == "asked" {
             if self
                 .thread
                 .as_ref()
@@ -535,7 +554,7 @@ impl Observer {
                 return vec![];
             }
             return vec![Update::Activity(ClaudeActivity {
-                kind: "advice".into(),
+                kind: p.event,
                 value: p.tool,
                 file_id: p.file,
                 actor_id: None,

@@ -86,6 +86,16 @@ pub struct OtherTask {
     pub live: bool,
 }
 
+/// `own`: this task's changed files and the systems they're in (AC3's
+/// `noon_status`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Own {
+    pub files: FileCounts,
+    pub systems: Vec<System>,
+    pub as_of: i64,
+    pub behind: Option<String>,
+}
+
 /// `others`: the project's other tasks, live first, then newest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Others {
@@ -545,6 +555,49 @@ impl Facts {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// This task's own changes, by system.
+    pub fn own(&self) -> Result<Own> {
+        let Some(store) = self.store() else {
+            return Ok(Own {
+                files: FileCounts::default(),
+                systems: Vec::new(),
+                as_of: self.now,
+                behind: Some(NOT_INDEXED.into()),
+            });
+        };
+        let overlay = graph::overlays(&store, std::slice::from_ref(&self.session))?
+            .remove(&self.session)
+            .unwrap_or_default();
+        let owners = self.owner_names();
+        let systems = if overlay.added + overlay.modified + overlay.deleted > 0 {
+            graph::systems(&store, &self.session, MAX_SYSTEMS, &mut HashMap::new())?
+        } else {
+            Vec::new()
+        };
+        Ok(Own {
+            files: FileCounts {
+                added: overlay.added,
+                modified: overlay.modified,
+                deleted: overlay.deleted,
+            },
+            systems: systems
+                .into_iter()
+                .map(|(owner, files)| System {
+                    name: match owner {
+                        Some(owner) => owners
+                            .get(&owner)
+                            .cloned()
+                            .unwrap_or_else(|| "a system".into()),
+                        None => "files outside any system".into(),
+                    },
+                    files,
+                })
+                .collect(),
+            as_of: overlay.listed_at.unwrap_or(self.now),
+            behind: self.behind(Some(&store), overlay.stale > 0)?,
+        })
     }
 
     /// Who else is on this project: at most `MAX_OTHERS`, live first, then

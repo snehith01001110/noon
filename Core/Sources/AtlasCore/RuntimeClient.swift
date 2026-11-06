@@ -491,7 +491,7 @@ public final class RuntimeClient: @unchecked Sendable {
             log.note("\(Self.appDescription) connected to task service \(runtimeVersion), process \(process.processIdentifier)")
         }
         let version: Int
-        if case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string("project_graph_generations")) { version = 2 } else { version = 1 }
+        if case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string(RuntimeCapability.projectGraphGenerations.rawValue)) { version = 2 } else { version = 1 }
         await withCheckedContinuation { continuation in
             queue.async { [self] in
                 // An older hello cannot replace the latest accepted negotiation or
@@ -535,24 +535,24 @@ public final class RuntimeClient: @unchecked Sendable {
                 filesWriteAvailable = framesV2Available && advertised.contains("files_write_v1")
                 filesHighlightAvailable = advertised.contains("files_highlight_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
-                    activityAvailable = capabilities.contains(.string("activity_stream_v1"))
-                    integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
-                    integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
-                    architectureMapAvailable = capabilities.contains(.string("architecture_map_v1"))
-                    architectureSettingsAvailable = capabilities.contains(.string("architecture_settings_v1"))
-                    architectureCancelAvailable = capabilities.contains(.string("architecture_cancel_v1"))
-                    architectureRunsAvailable = capabilities.contains(.string("architecture_runs_v1"))
-                    wholeMapAvailable = capabilities.contains(.string("whole_map_v1"))
-                    wholeMapLiveAvailable = capabilities.contains(.string("whole_map_live_v1"))
-                    wholeMapEdgeSummaryAvailable = capabilities.contains(.string("whole_map_edge_summary_v1"))
-                    communitiesAvailable = capabilities.contains(.string("map_communities_v1"))
-                    fileEdgesAvailable = capabilities.contains(.string("map_file_edges_v1"))
-                    wholeMapLiveEdgesAvailable = capabilities.contains(.string("whole_map_live_edges_v1"))
-                    coordinationAvailable = capabilities.contains(.string("coordination_v1"))
-                    footprintAvailable = capabilities.contains(.string("session_footprint_v1"))
+                    activityAvailable = capabilities.contains(.string(RuntimeCapability.activityStreamV1.rawValue))
+                    integrationPreflightAvailable = capabilities.contains(.string(RuntimeCapability.integrationPreflightV1.rawValue))
+                    integrationMergeAvailable = capabilities.contains(.string(RuntimeCapability.integrationMergeV1.rawValue))
+                    architectureMapAvailable = capabilities.contains(.string(RuntimeCapability.architectureMapV1.rawValue))
+                    architectureSettingsAvailable = capabilities.contains(.string(RuntimeCapability.architectureSettingsV1.rawValue))
+                    architectureCancelAvailable = capabilities.contains(.string(RuntimeCapability.architectureCancelV1.rawValue))
+                    architectureRunsAvailable = capabilities.contains(.string(RuntimeCapability.architectureRunsV1.rawValue))
+                    wholeMapAvailable = capabilities.contains(.string(RuntimeCapability.wholeMapV1.rawValue))
+                    wholeMapLiveAvailable = capabilities.contains(.string(RuntimeCapability.wholeMapLiveV1.rawValue))
+                    wholeMapEdgeSummaryAvailable = capabilities.contains(.string(RuntimeCapability.wholeMapEdgeSummaryV1.rawValue))
+                    communitiesAvailable = capabilities.contains(.string(RuntimeCapability.mapCommunitiesV1.rawValue))
+                    fileEdgesAvailable = capabilities.contains(.string(RuntimeCapability.mapFileEdgesV1.rawValue))
+                    wholeMapLiveEdgesAvailable = capabilities.contains(.string(RuntimeCapability.wholeMapLiveEdgesV1.rawValue))
+                    coordinationAvailable = capabilities.contains(.string(RuntimeCapability.coordinationV1.rawValue))
+                    footprintAvailable = capabilities.contains(.string(RuntimeCapability.sessionFootprintV1.rawValue))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
-                    toolsCheckAvailable = capabilities.contains(.string("tools_check_v1"))
-                    graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
+                    toolsCheckAvailable = capabilities.contains(.string(RuntimeCapability.toolsCheckV1.rawValue))
+                    graphCoverageAvailable = version == 2 && capabilities.contains(.string(RuntimeCapability.projectGraphScopeCoverageV1.rawValue))
                 }
                 continuation.resume()
             }

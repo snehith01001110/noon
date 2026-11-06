@@ -21,6 +21,7 @@ use atlas_syntax::{
 mod architecture;
 mod background;
 mod busy;
+mod capabilities;
 mod code_map;
 mod codegraph;
 mod codex;
@@ -78,6 +79,7 @@ fn main() {
         Some("codegraph") => codegraph::cli(),
         Some("index") => codegraph::index_main::run(),
         Some("facts") => agents::facts::cli(),
+        Some("mcp") => agents::mcp::cli(),
         Some("claude-event") => {
             let _ = provider::forward_hook();
             Ok(())
