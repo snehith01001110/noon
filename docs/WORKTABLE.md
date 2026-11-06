@@ -488,6 +488,55 @@ below pass. No readiness percentage or date.
 
 ## Next
 
+**Paused (November 6, 2026, late morning, at the user's /pause).** Opus 5.5
+wrote everything below this morning; `main` is `a603cc5` (N2 and the N1
+test fix landed, pushed, Play at `a603cc5`). No uncommitted files in any
+worktree. Where each ticket stopped, and the first step on "continue":
+1. **N1** (`main`): the realistic soak passed (`build/Soak/n1-realistic/`);
+   a quiet rerun is due (one 10 s stall while builds ran beside it).
+   `verify.sh full` on `29c794a` passed up to `test_workspace_ownership.py`
+   (`build/N1/full.log`); that test's fix (`aeddd05`) passes 3 of 3. The
+   rest was rerunning on `a603cc5` (`build/N1/run-rest.sh`, log
+   `build/N1/full-rest.log`): ownership, inspection, reconciliation,
+   adoption and incomplete passed; it was **stopped** in
+   `test_workspace_cleanup_preview.py`, so that script, every runtime
+   script after it and the whole app tier are **not run**. First step: edit
+   `build/N1/runtime-rest.sh` to start at `test_workspace_cleanup_preview.py`
+   and run `build/N1/run-rest.sh` again; then run
+   `check_claude_hooks_installed.py` and `check_codex_hooks_installed.py`.
+2. **N3** (branch `n3-visible-follow-ups`, worktree `~/Developer/atlas-n3`,
+   pushed, `e8d62aa` plus a merge of main): its review (Opus) found two
+   majors, **not yet repaired**:
+   - a token on a tile now takes clicks only on its own tile, but its
+     visible dot sits mostly above the tile (y tileTop−6…+2), and a second
+     or third agent on one file gets a sliver or nothing: use each token's
+     dot as its hit area instead, and only while the frame's tiles are
+     pickable (`tileHit`'s 6 pt);
+   - `WholeMapEdgeSummary.connections` now counts a sibling per owner, so
+     a sibling frame holding many owners counts as many systems: count a
+     sibling owner as its frame (`frameByOwner`), and test two owners in
+     one sibling frame.
+   Checks passed so far: the map harness (`build/N3/test_architecture_map.log`),
+   the Core connections test, the Debug build (`build/N3/xcodebuild.log`).
+   Not run: `verify.sh app`. After the repair, the same reviewer confirms.
+3. **N4** (branch `n4-mcp-trust`, worktree `~/Developer/atlas-n4`, pushed,
+   `339ea80`): done and documented (the provider contract's "An MCP server
+   Noon declares"; records in `build/Agents/ag0/`). Its fresh review was
+   **stopped** before it reported: rerun it (read the records only; never
+   rerun the paid agents for a review), then merge after N3.
+4. **N5** (branch `n5-mcp-server`, worktree `~/Developer/atlas-n5`, at
+   `a603cc5`, nothing written yet): the design read so far. `atlas-runtime
+   mcp` reads `atlas.sqlite3` read-only (sessions, `presence::all` for last
+   touches; `Database::open` writes, so it needs a read-only opener) and the
+   project's code graph through `codegraph::query::open` (already read-only)
+   with the existing `coordination::read`, `query::footprint`,
+   `file_edges` and `symbols`. Forecasts live only in the runtime's memory
+   (`forecast::Reader`): the runtime should write each project's newest
+   forecast to its project folder for the server to read, with its age.
+   The declaration is the runtime's own options (N4). Open question for the
+   user (asked in chat): agents get the tools on every task by default, or
+   only when turned on per project.
+
 **The queued tickets (November 6, 2026):** [TICKETS.md](TICKETS.md) holds
 N1–N9 in order, written for an executor that is Opus 5.5 at medium effort
 or higher (the user's "hand off to opus", November 6; it also reviews),
@@ -565,6 +614,10 @@ Open:
 
 ## Waiting on the user
 
+- **N5's default (asked November 6):** should agents get Noon's map tools
+  (who else is working on a file, what changed near it, conflicts) on every
+  task by default, or only once turned on for a project? N5 can be built
+  either way; the answer decides its default.
 - **The map sprint's hands-on (MS11, ready now):** press Play, open this
   repository and `build/SM17/repos/excalidraw`, and go through the
   checklist's whole-map rows (UI_ACCEPTANCE_CHECKLIST.md, "the whole map"
