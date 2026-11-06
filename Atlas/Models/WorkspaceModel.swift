@@ -387,6 +387,13 @@ final class WorkspaceModel: ObservableObject {
         workbench.open(.file(root, fileID: fileID))
         setSelectedPath(fileID, root: root)
     }
+    /// MS8 review: the saved cameras of `scopes` dropped (a project that now opens
+    /// on the whole map): the canvas fits those scopes again.
+    func forgetViewports(_ scopes: [CanvasScope]) {
+        var changed = false
+        for scope in scopes where state.viewportByScope.removeValue(forKey: scope) != nil { changed = true }
+        if changed { persistLayout() }
+    }
     func setViewport(_ viewport: WorkspaceViewport, scope: CanvasScope) {
         state.viewportByScope[scope] = viewport.normalized
         pendingSave?.cancel()

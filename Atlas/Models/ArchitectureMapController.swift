@@ -162,6 +162,21 @@ final class ArchitectureMapController: ObservableObject {
     /// MS8: projects whose map opened before the runtime said it has a whole
     /// map: they switch to it once it does (unless the user chose meanwhile).
     private var awaitingWhole: Set<String> = []
+    /// MS8 review: projects put on the whole map by default since the store last
+    /// looked: their saved cameras (the card overview's) are dropped so the
+    /// canvas fits the whole map.
+    private var defaulted: Set<String> = []
+    func takeDefaulted() -> Set<String> {
+        defer { defaulted.removeAll() }
+        return defaulted
+    }
+    /// MS8 review: whether a project is on the canvas (all of them in the all-
+    /// projects view; one in a project's). Whole-map reads run only for those.
+    var isShown: (String) -> Bool = { _ in true }
+    /// The canvas's scope changed: projects coming into view start their reads.
+    func shownChanged() {
+        for id in navigation.keys.sorted() { updateWholeFiles(id); updateWholeLive(id); wantEdgeSummary(id) }
+    }
     private(set) var codeGraph: [String: CodeGraphStatus]?
     /// LM8b: each whole map's tiles, and the file set they index (the one the
     /// layout was sized by, which a newer read doesn't replace until relaid out).
@@ -251,8 +266,15 @@ final class ArchitectureMapController: ObservableObject {
             path.reconcile(with: projection)
             // MS8: a project opens on the whole map unless the user chose the
             // systems map for it.
-            if opened, storedLevel(id) ?? .whole == .whole {
-                if wholeMapAvailable { path.setLevel(.whole, opening: projection) } else { awaitingWhole.insert(id) }
+            let stored = opened ? storedLevel(id) : nil
+            if opened, stored ?? .whole == .whole {
+                if wholeMapAvailable {
+                    path.setLevel(.whole, opening: projection)
+                    // The first time only: stored, so a later launch keeps its camera.
+                    if stored == nil { defaulted.insert(id); storeLevel(id, .whole) }
+                } else {
+                    awaitingWhole.insert(id)
+                }
             }
             navigation[id] = path
             relayout(id)
@@ -336,6 +358,8 @@ final class ArchitectureMapController: ObservableObject {
         navigate(projectID) { $0.setContext(contextID, opening: projection) }
     }
     /// LM7b: shows the whole map, or the systems map again.
+    /// LM7b: shows the whole map, or the systems map again (`chooseLevel` is the
+    /// user's choice, remembered).
     /// MS8: the user's choice of level for a project: shown, and remembered.
     func chooseLevel(projectID: String, _ level: ArchitectureSceneLevel) {
         awaitingWhole.remove(projectID)
@@ -606,7 +630,10 @@ final class ArchitectureMapController: ObservableObject {
         wholeMapAvailable = available
         // MS8: maps that opened before it was known switch to the whole map once.
         if available {
-            for id in awaitingWhole.sorted() where navigation[id]?.level != .whole { setLevel(projectID: id, .whole) }
+            for id in awaitingWhole.sorted() where navigation[id]?.level != .whole {
+                setLevel(projectID: id, .whole)
+                if storedLevel(id) == nil { defaulted.insert(id); storeLevel(id, .whole) }
+            }
             awaitingWhole.removeAll()
         }
         for id in navigation.keys.sorted() { updateWholeFiles(id) }
@@ -626,7 +653,7 @@ final class ArchitectureMapController: ObservableObject {
     private func updateWholeFiles(_ projectID: String) {
         var listing = wholeFiles[projectID] ?? WholeMapFilesListing()
         defer { store(listing, projectID) }
-        guard wholeMapAvailable, projections[projectID] != nil, navigation[projectID]?.level == .whole else {
+        guard wholeMapAvailable, projections[projectID] != nil, navigation[projectID]?.level == .whole, isShown(projectID) else {
             // Not shown: a read in progress stops, and a read that stopped or failed
             // is made again on coming back; the last complete set is kept.
             wholeRetries[projectID]?.cancel(); wholeRetries[projectID] = nil
@@ -794,7 +821,8 @@ final class ArchitectureMapController: ObservableObject {
             if wholeLive[projectID] != listing { wholeLive[projectID] = listing }
             if let wanted = listing.requested, wanted != asked { onWholeLiveWant?() }
         }
-        guard wholeLiveAvailable, wholeMapAvailable, projections[projectID] != nil, navigation[projectID]?.level == .whole else {
+        guard wholeLiveAvailable, wholeMapAvailable, projections[projectID] != nil, navigation[projectID]?.level == .whole,
+              isShown(projectID) else {
             listing.requested = nil
             return
         }
@@ -965,7 +993,7 @@ final class ArchitectureMapController: ObservableObject {
     /// Asks for the bundles of the shown file set's revision, once (a failure
     /// asks again after the backoff).
     func wantEdgeSummary(_ projectID: String) {
-        guard let revision = tileFiles[projectID]?.revision else { return }
+        guard isShown(projectID), let revision = tileFiles[projectID]?.revision else { return }
         var listing = edgeSummaries[projectID] ?? WholeMapSummaryListing()
         if listing.summary?.revision == revision || listing.requested?.revision == revision || summaryRetries[projectID] != nil { return }
         listing.attempt += 1

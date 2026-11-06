@@ -327,11 +327,19 @@ final class AtlasStore: ObservableObject {
         }
         wholeMapObservation = inspections.$wholeMapAvailable.removeDuplicates().sink { [weak self] available in
             self?.architectureMap.setWholeMapAvailable(available)
+            self?.forgetDefaultedViewports()
         }
         folderFilesObservation = inspections.$entityFilesAvailable.removeDuplicates().sink { [weak self] available in
             self?.architectureMap.setFolderFilesAvailable(available)
         }
+        // MS8 review: whole-map reads only for the projects on the canvas.
+        architectureMap.isShown = { [weak self] id in
+            guard let self else { return true }
+            if case .project(let shown) = self.workspace.state.canvasScope { return shown == id }
+            return true
+        }
         workspace.onPresentationChange = { [weak self] in
+            self?.architectureMap.shownChanged()
             self?.inspections.syncSelection()
             self?.workspaceRecovery.select(sessionID: self?.workspace.state.selection.sessionID)
             self?.acknowledgeViewed()
@@ -998,9 +1006,19 @@ final class AtlasStore: ObservableObject {
     /// forgotten. Each project is refreshed once per runtime connection (and again
     /// after a re-add): that maps a new project, catches changes made while Atlas
     /// was closed, and starts the runtime watching it (SM13.1).
+    /// MS8 review: projects the map just put on the whole map by default lose their
+    /// saved camera (the card overview's), and so does the all-projects view, so
+    /// the canvas fits the whole map.
+    private func forgetDefaultedViewports() {
+        let defaulted = architectureMap.takeDefaulted()
+        guard !defaulted.isEmpty else { return }
+        workspace.forgetViewports([.allProjects] + defaulted.sorted().map { CanvasScope.project($0) })
+    }
+
     private func architectureChanged(_ states: [String: ArchitectureProjectState]) {
         let visible: String? = if case .project(let id) = workspace.state.canvasScope { id } else { nil }
         architectureMap.update(publications: states.compactMapValues(\.publication), visible: visible)
+        forgetDefaultedViewports()
         let current = Set(projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() })
         architectureMap.retain(projectIDs: current)
         autoMapped.formIntersection(current)

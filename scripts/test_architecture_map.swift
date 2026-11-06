@@ -63,6 +63,8 @@ struct ArchitectureMapFixtures {
             again.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
             await again.settle()
             try check(again.navigation["p-fastapi"]?.level == .standard, "remembered on the next launch")
+            try check(opening.takeDefaulted() == ["p-fastapi"] && opening.takeDefaulted().isEmpty,
+                      "the first default is reported once (its camera is dropped)")
             stored = [:]
             let fresh = ArchitectureMapController(layouts: ArchitectureSceneLayouts(engine: engine, store: nil))
             fresh.storedLevel = { stored[$0] }
@@ -72,6 +74,21 @@ struct ArchitectureMapFixtures {
             await fresh.settle()
             try check(fresh.navigation["p-fastapi"]?.level == .whole && fresh.laidOut["p-fastapi"]?.scene.frames.isEmpty == false,
                       "a new project opens on the whole map, laid out")
+            try check(stored["p-fastapi"] == .whole && fresh.takeDefaulted() == ["p-fastapi"], "stored on the first default")
+            let later = ArchitectureMapController(layouts: ArchitectureSceneLayouts(engine: engine, store: nil))
+            later.storedLevel = { stored[$0] }
+            later.storeLevel = { stored[$0] = $1 }
+            later.setWholeMapAvailable(true)
+            later.update(publications: ["p-fastapi": fastapi])
+            await later.settle()
+            try check(later.navigation["p-fastapi"]?.level == .whole && later.takeDefaulted().isEmpty, "not a default again: the camera stays")
+            // MS8 review: whole-map reads only for the projects on the canvas.
+            later.isShown = { $0 == "p-other" }
+            later.shownChanged()
+            try check(later.wholeFileRequests.isEmpty, "a project off the canvas reads nothing")
+            later.isShown = { _ in true }
+            later.shownChanged()
+            try check(later.wholeFileRequests.count == 1, "it reads once on the canvas")
         }
 
         // Overview first, across the whole repository with all connections.
