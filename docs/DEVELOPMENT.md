@@ -120,7 +120,11 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
   `tokens.json`: Claude's from its transcript's `message.usage` only;
   Codex's from a `PostModelRequest` hook its test wrapper adds
   (`scripts/agent_token_usage.py`, numbers only; Codex asks to trust it
-  once) and its session log's `token_count` events.
+  once, and its trust stays in `~/.codex/config.toml` as a `hooks.state`
+  entry for `post_model_request`, inert without the scenario's variables)
+  and its session log's `token_count` events. It fails unless Noon saw the
+  pair and forecast its conflict, A merged, and B's preflight met the
+  conflict.
 
 **Measuring what Noon adds to an agent's context** (AC0, no account, no
 cost): `python3 scripts/measure_agent_channels.py` runs one Claude Code task
@@ -129,9 +133,12 @@ and one Codex task through the runtime against stand-in models on
 Its `summary.json` gives the tool definitions by server, Noon's tools,
 instructions and notes in characters and estimated tokens, and the system
 prompt and conversation for scale. `--agent claude|codex` measures one;
-`--call mcp__noon__<tool>` has the stand-in call that tool, so print mode's
-denial shows whether Claude's pre-approval holds. Run it after changing
-anything Noon tells an agent, and after an agent update.
+`--call mcp__noon__<tool>` has the stand-in call that tool (loading it with
+`ToolSearch` first when Claude Code deferred it), so print mode's denial
+shows whether Claude's pre-approval holds. `--stub-server` declares
+`scripts/mcp_stub_server.py` as `noon` and `--approve-noon` pre-approves it,
+to see where each agent puts a server before Noon declares its own. Run it
+after changing anything Noon tells an agent, and after an agent update.
 
 The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
 don't have, so they run on a Mac before merging. Alone, each builds the

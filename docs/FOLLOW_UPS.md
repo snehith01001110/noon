@@ -9,6 +9,15 @@ map tickets.
 
 ## Open follow-ups
 
+- From AC0's review: the agents tier answers Codex's hooks dialog with
+  "Trust all and continue" (`CODEX_PROMPTS`), which also trusts any other
+  pending hooks of the user's; the collision scenario's usage hook makes
+  that dialog appear on a machine's first run. `codex_usage` parses every
+  Codex session log modified during the run (other sessions' too; only
+  counts are kept). `agent_token_usage.numbers` would keep numeric lists
+  under token-named keys (none in Codex 0.166). Claude's whole-task tokens
+  leave out side requests (titles) its transcript doesn't hold. The
+  scenario's `done()` accepts any change to `shared.py`.
 - From N4's review: `build/Agents/ag0/findings.json` appends runs without
   the agents' versions or the time (the versions show only on the
   screens); `test_mcp_trust.py`'s Codex tool-approval pattern is broad and

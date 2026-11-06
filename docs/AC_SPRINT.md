@@ -166,8 +166,15 @@ relied on; third-party write-ups are marked.
    tools behind a search once they pass a threshold (third-party: about
    10 % of the context or 10K tokens); Codex has deferred tools too
    (`omit_tools_from` `direct|deferred|code_mode`) and compacts input
-   schemas past 5,000 bytes. A small server stays loaded; its definitions
-   must be tiny.
+   schemas past 5,000 bytes. **Measured by AC0 (unpaid, a stand-in
+   server):** Claude Code 2.1.319 defers *every* MCP tool, however small:
+   each request carries only its name (in the environment message's
+   "Use ToolSearch … to load" list), and the model calls `ToolSearch`
+   (`select:mcp__noon__<tool>`) before it can call one. Codex 0.166.0
+   sends a server in every request as one `namespace` tool (`mcp__<server>`)
+   holding its tools, the server's `instructions` as its description. So
+   Codex pays the definitions every request and they must be tiny; Claude
+   pays a name each, then the definitions once it loads them.
 5. **Both agents' hooks can speak to the model at the moment it matters.**
    Claude Code: `hookSpecificOutput.additionalContext` reaches the model on
    `SessionStart` (startup, resume, compaction), `UserPromptSubmit`,
@@ -251,8 +258,8 @@ are doing, from facts, at the moment it matters, and answers when asked.**
 
 | Cost | Estimate | Bar |
 | --- | --- | --- |
-| Three tool definitions, in every request (cached prefix) | 1,566 characters ≈ 400–520 tokens | ≤ 600 tokens |
-| Server `instructions` | 282 characters ≈ 70 tokens | ≤ 100 tokens |
+| Three tools, every request (cached prefix): Codex's `mcp__noon` namespace (definitions and instructions); Claude Code's three names (AC0: definitions deferred) | 1,566 characters ≈ 400–520 tokens (Codex); ≈ 66 characters (Claude) | ≤ 600 tokens (Codex); Claude's definitions ≤ 600 tokens once loaded |
+| Server `instructions` (Claude: a paragraph of its system prompt; Codex: the namespace's description, inside the line above) | 282 characters ≈ 70 tokens | ≤ 100 tokens |
 | Session brief (start, resume, compaction) | ≈ 80 tokens | ≤ 150 tokens |
 | Prompt delta | 0 when nothing changed | ≤ 100 tokens; 0 in at least 4 of 5 prompts of the collision scenario |
 | Collision note | ≈ 35 tokens | ≤ 60 tokens, once per file per task per 10 minutes |
@@ -270,16 +277,31 @@ zero today.
 
 | Agent | Tool definitions, every request | System prompt | First conversation |
 | --- | --- | --- | --- |
-| Claude Code 2.1.319 | 29,499 (≈ 7,375 tokens), built-in | 15,882 (`system` 6,059 + an environment message 9,823) | 11,488 |
+| Claude Code 2.1.319 | 29,499 (≈ 7,375 tokens), built-in | 15,882 (`system` 6,059 + an environment message 9,823) | 11,488 (the environment message included) |
 | Codex 0.166.0 | 21,160 (≈ 5,290 tokens): built-in 19,132, its own `codex_worktrees` server 2,028 | 24,569 (developer messages) | 27,256 (the developer messages included) |
 
 So the tools' bar (≤ 600 tokens) is about 8 % of Claude Code's built-in
-definitions and 11 % of Codex's. The estimates above stand; AC3 and AC4
-measure Noon's parts against them. **Codex nests an MCP server's tools in
-one `namespace` tool named `mcp__<server>`** (its `codex_worktrees` server
-shows it), each nested tool keeping its own name: Noon's three arrive as
-`mcp__noon` holding `noon_status`, `noon_file` and `noon_find`, and the
-measurement counts them so.
+definitions and 11 % of Codex's.
+
+**Where each agent puts a declared server** (AC0's review, then
+`--stub-server` runs: `build/Agents/ac0/stub*/`; N4's stub server with a
+one-line instruction, declared as `noon`):
+
+| | Claude Code 2.1.319 | Codex 0.166.0 |
+| --- | --- | --- |
+| Tools, every request | names only, 16 characters for `mcp__noon__ping` (deferred) | the `mcp__noon` namespace: 367 characters, the instructions included |
+| Instructions | 89 characters: `## noon` and its paragraph in "# MCP Server Instructions" | 81 characters: the namespace's description |
+| Calling a tool | `ToolSearch` (`select:mcp__noon__ping`) first, then the call | the call, by namespace and name |
+| Not pre-approved (print mode) | denied: "Claude requested permissions to use mcp__noon__ping" | — (the TUI asks, N4) |
+| Pre-approved | `--allowedTools mcp__noon__*`: answered "pong" | `default_tools_approval_mode = "approve"`: answered "pong" |
+
+Consequences: Noon's instructions stay **one paragraph** (Claude's section
+ends at the first blank line, and the measurement reads it so); a brief that
+points at Noon's tools works on Claude only if the model loads them with
+`ToolSearch` first (its own system prompt says how; AC6 records whether it
+does); AC4's `mcp__noon__*` pattern is verified without an account by
+`measure_agent_channels.py --call mcp__noon__noon_status` (`called.denied`
+false).
 
 **The collision, with nothing told (AC0, `build/Agents/ac0/run2/`, Claude
 Code 2.1.319 as task A, Codex 0.166.0 as task B, started 0.97 s apart):**
@@ -671,8 +693,13 @@ the agent learns the tools exist from the brief, not from the prompt.
    permission denial, so the `mcp__noon__*` pattern is checked on every
    Claude Code update.
 6. `scripts/measure_agent_channels.py` (AC0) now reports Noon's tools and
-   instructions: assert in the ticket's record that the standing cost is ≤
-   2,400 characters (≈ 600 tokens) and the instructions ≤ 400.
+   instructions with no flag (the runtime declares them): assert in the
+   ticket's record that Codex's `noon_standing_chars` (the namespace, every
+   request) is ≤ 2,400 characters (≈ 600 tokens), Claude's
+   `noon_deferred_chars` names the three tools, the instructions are ≤ 400
+   characters for both, and `--call mcp__noon__noon_status` gives
+   `called.denied: false` for Claude (the pattern pre-approves; free) and an
+   answer for Codex.
 
 **Checks.** `cargo test` (the arguments for both agents, on and off, start
 and resume); `scripts/test_task_context.py` unchanged; `test_mcp_trust.py`'s

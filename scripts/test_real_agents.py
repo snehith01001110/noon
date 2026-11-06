@@ -663,8 +663,14 @@ class RealAgentTests(unittest.TestCase):
                 time.sleep(.3)
             agent.save(f'{agent.name}-stopped')
         self.assertLess(started_apart, 5, 'B started within 5 s of A')
+        # AC0 review: what the baseline stands on. Noon saw the pair and forecast
+        # it while both were in review, A merged, and B then met the conflict.
+        pairs = coordination.get('pairs') or []
+        self.assertEqual(len(pairs), 1, f'one pair while both were in review: {coordination}')
+        self.assertEqual(pairs[0]['paths']['top'], ['shared.py'], pairs[0])
+        self.assertEqual((pairs[0].get('forecast') or {}).get('result'), 'conflicts', pairs[0])
         self.assertEqual(merges['A'].get('merge', {}).get('state'), 'completed', merges['A'])
-        self.assertIn('preflight', merges['B'], merges['B'])
+        self.assertEqual((merges['B'].get('preflight') or {}).get('result'), 'conflicts', merges['B'])
 
     def test_stop_ends_what_codex_left_running(self):
         # A `nohup … &` leaves Codex's process tree, so its turn reads finished.

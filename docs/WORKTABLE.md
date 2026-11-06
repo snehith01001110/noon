@@ -62,8 +62,12 @@ below pass. No readiness percentage or date.
   `scripts/measure_agent_channels.py` measures, with stand-in models and no
   account, what each agent sends (Claude Code 2.1.319: 29,499 characters of
   tool definitions in every request; Codex 0.166.0: 21,160); Noon adds
-  nothing yet. Codex nests an MCP server's tools in one `mcp__<server>`
-  namespace tool. The collision scenario
+  nothing yet. With a stand-in server declared: Claude Code defers every
+  MCP tool (a name each in every request; `ToolSearch` loads one before a
+  call), Codex sends a server as one `mcp__<server>` namespace tool every
+  request, its instructions as the description; `--allowedTools
+  mcp__noon__*` and Codex's `"approve"` mode both pre-approve (checked
+  unpaid). The collision scenario
   (`test_two_agents_edit_one_file`, paid, `build/Agents/ac0/run2/`): Claude
   and Codex changed `shared.py` two ways; Noon knew the shared file and
   forecast the conflict while both were in Review, neither agent was told,

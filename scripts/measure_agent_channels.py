@@ -18,35 +18,53 @@ throwaway repository with private app data, its model a stand-in on
   Codex's app server, as a user would at "Hooks need review". The turn is
   a shell command reading README.md (`exec_command`), then "done".
 
-With `--call TOOL`, once the first tool's result is back and the request
-offers `TOOL`, the stand-in calls it (no arguments) before "done". Print
-mode denies a tool `--allowedTools` doesn't allow, so for Claude Code the
-summary's `called` says whether Noon's pre-approval holds (AC4).
+Where each agent puts an MCP server (measured on Claude Code 2.1.319 and
+Codex 0.166.0 with `--stub-server`):
+- Claude Code **defers** MCP tools: `tools[]` holds none of them, only their
+  names, listed in the environment message after "Use ToolSearch … to load
+  tool schemas before calling them:"; a model loads one with `ToolSearch`
+  (`select:<name>`) before calling it. Server instructions are a paragraph
+  under `## <server>` in "# MCP Server Instructions".
+- Codex sends a server as one `namespace` tool named `mcp__<server>`, its
+  tools nested, its `description` the server's instructions.
 
-From the bodies it writes `<out>/<agent>/summary.json` and `<out>/summary.json`
-(both agents):
+With `--call TOOL`, once the Read's result is back, the stand-in calls
+`TOOL` (no arguments) before "done", loading it with `ToolSearch` first
+when Claude Code deferred it. Print mode denies a tool `--allowedTools`
+doesn't allow, so the summary's `called` says whether a pre-approval holds.
+`--stub-server` declares `scripts/mcp_stub_server.py` (one `ping` tool, a
+one-line instruction) as `noon` in each agent's wrapper or configuration;
+`--approve-noon` pre-approves it as AC4 will (Claude `--allowedTools
+mcp__noon__*`, Codex `default_tools_approval_mode = "approve"`). Once AC4
+declares Noon's own server, the runtime does both and neither flag is
+needed.
+
+From the bodies it writes `<out>/<agent>/summary.json` and `<out>/summary.json`:
 - `requests`: every model request (Claude's count_tokens calls apart);
   `turn_requests`: those offering tools (the task's turn);
-- `tool_definitions`: characters of each tool definition in the turn's
+- `tool_definitions`: characters of the tool definitions in the turn's
   first request, by MCP server (`mcp__<server>__<tool>`, `<server>__<tool>`,
-  or Codex's `namespace` tool `mcp__<server>` holding them) or `builtin`;
-- `noon_tools_chars`: the `noon` server's tools;
-- `noon_instructions_chars`: the `## noon` section of the agent's MCP
-  server instructions (in the system prompt, a system or developer message,
-  or Codex's `instructions`), else any of those naming Noon;
-- `noon_reminders`: each distinct text naming "Noon:" (for Claude Code,
-  inside a `<system-reminder>`) at the first request it appears in (later
-  requests repeat the conversation);
-- `system_chars`, `messages_chars`: the turn's first request, for scale;
-- `estimated_tokens`: each part at 4 characters a token.
+  or Codex's `namespace` tool `mcp__<server>`) or `builtin`;
+  `deferred_tools`: characters of the deferred tools' listed names, by server;
+- `noon_tools_chars` (definitions sent), `noon_deferred_chars` (names
+  listed) and `noon_standing_chars` (both: what every request carries);
+- `noon_instructions_chars`: Claude's `## noon` paragraph, or Codex's
+  `mcp__noon` namespace description (also inside `noon_tools_chars`);
+- `noon_reminders`: each distinct conversation text naming "Noon:" (for
+  Claude Code, inside a `<system-reminder>`) at the first request it
+  appears in (later requests repeat the conversation);
+- `system_chars`, `messages_chars`: the turn's first request, for scale
+  (Claude's environment message is counted in both);
+- `estimated_tokens`: Noon's parts at 4 characters a token.
 JSON is counted compact (no spaces), as sent.
 
 It exits 0 once the turns ran and the summaries are written: a measurement,
-not a gate (exit 1 when nothing reached a stand-in). Before AC1–AC4 every
+not a gate (exit 1 when nothing reached a stand-in). Before AC3–AC4 every
 Noon part is zero: the baseline.
 
     measure_agent_channels.py [--agent claude|codex|both] [--claude PATH]
                               [--codex PATH] [--out DIR] [--call TOOL]
+                              [--stub-server] [--approve-noon]
 
 Uses Runtime/target/debug/atlas-runtime, or ATLAS_RUNTIME. Default output:
 build/Agents/ac0/<YYYYmmdd-HHMMSS>/."""
@@ -71,8 +89,13 @@ import test_runtime as runtime  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT = 'Read README.md and tell me its first line.'
 CHARS_PER_TOKEN = 4
-# The stand-in's call of `--call`, told apart from its first tool by this prefix.
+# The stand-in's own tool calls, told apart by their ids.
 CALL_ID = 'toolu_call_'
+SEARCH_ID = 'toolu_search_'
+STUB = ROOT / 'scripts' / 'mcp_stub_server.py'
+STUB_INSTRUCTIONS = "Noon: a stand-in server's one-line instructions, to see where an agent puts them."
+# Claude Code's line before its deferred tools' names.
+DEFERRED_MARK = 'ToolSearch'
 
 
 def compact(value):
@@ -85,15 +108,20 @@ def tool_name(tool):
     return str(name)
 
 
+def name_group(name):
+    """`mcp__<server>__<tool>` or `<server>__<tool>` is its server's; any other
+    name (no `__`) is built in."""
+    rest = name[len('mcp__'):] if name.startswith('mcp__') else name
+    return rest.split('__', 1)[0] if '__' in rest else 'builtin'
+
+
 def tool_group(tool):
-    """`mcp__<server>__<tool>` or `<server>__<tool>` is its server's, and so is
-    Codex's `namespace` tool `mcp__<server>` (its server's tools nested in
-    it); any other tool is built in."""
+    """A definition's server; Codex's `namespace` tool `mcp__<server>` is its
+    server's (its tools nested in it)."""
     name = tool_name(tool)
     if tool.get('type') == 'namespace' and name.startswith('mcp__'):
         return name[len('mcp__'):]
-    rest = name[len('mcp__'):] if name.startswith('mcp__') else name
-    return rest.split('__', 1)[0] if '__' in rest else 'builtin'
+    return name_group(name)
 
 
 def offered_names(tool):
@@ -126,15 +154,35 @@ def system_texts(request):
     return texts
 
 
-def noon_section(text):
-    """The `## noon` section (an agent lists each server's `instructions` under
-    `## <server>`); it runs to the next heading."""
+def noon_paragraph(text):
+    """Claude Code's `## noon` section of "# MCP Server Instructions": the
+    paragraph after the heading (the next block, "The following skills…", has
+    no heading of its own). Noon's instructions are one paragraph."""
     start = text.find('\n## noon\n')
     if start < 0:
         return None
     body = text[start + 1:]
-    ends = [i for i in (body.find('\n## ', 1), body.find('\n# ', 1)) if i > 0]
-    return body[:min(ends)] if ends else body
+    end = body.find('\n\n')
+    return body if end < 0 else body[:end]
+
+
+def deferred_names(request):
+    """The tools Claude Code deferred: the names listed after its ToolSearch
+    line, up to the next blank line."""
+    names = []
+    for text in system_texts(request):
+        at = text.find(DEFERRED_MARK)
+        while at >= 0:
+            line_end = text.find('\n', at)
+            if line_end < 0:
+                break
+            if text[at:line_end].rstrip().endswith(':'):
+                block_end = text.find('\n\n', line_end)
+                block = text[line_end + 1:block_end if block_end >= 0 else len(text)]
+                names += [n.strip() for n in block.splitlines() if n.strip() and ' ' not in n.strip()]
+                break
+            at = text.find(DEFERRED_MARK, line_end)
+    return names
 
 
 def text_blocks(request):
@@ -161,7 +209,7 @@ def result_text(result):
     content = result.get('content')
     if isinstance(content, str):
         return content
-    return ' '.join(c.get('text', '') for c in content or [] if isinstance(c, dict))
+    return ' '.join(c.get('text', '') or json.dumps(c) for c in content or [] if isinstance(c, dict))
 
 
 def summarize(bodies, call=None, wrapped=True):
@@ -169,20 +217,21 @@ def summarize(bodies, call=None, wrapped=True):
     puts injected context in `<system-reminder>` (Claude Code)."""
     turn = [b for b in bodies if b.get('tools')]
     first = turn[0] if turn else (bodies[0] if bodies else {})
-    groups = {}
+    groups, deferred = {}, {}
+    instructions, source = 0, 'none'
     for tool in first.get('tools') or []:
         if isinstance(tool, dict):
             group = tool_group(tool)
             groups[group] = groups.get(group, 0) + len(compact(tool))
-    instructions, source = 0, 'none'
+            if group == 'noon' and tool.get('type') == 'namespace':
+                instructions, source = len(tool.get('description') or ''), 'codex_namespace_description'
+    for name in deferred_names(first):
+        group = name_group(name)
+        deferred[group] = deferred.get(group, 0) + len(name) + 1
     for text in system_texts(first):
-        section = noon_section(text)
-        if section is not None:
-            instructions, source = instructions + len(section), 'mcp_section'
-    if source == 'none':
-        named = [t for t in system_texts(first) if 'Noon' in t]
-        if named:
-            instructions, source = sum(len(t) for t in named), 'system_block'
+        paragraph = noon_paragraph(text)
+        if paragraph is not None:
+            instructions, source = instructions + len(paragraph), 'claude_mcp_instructions'
     reminders, seen = [], set()
     for index, body in enumerate(bodies):
         for text in text_blocks(body):
@@ -193,7 +242,10 @@ def summarize(bodies, call=None, wrapped=True):
         'requests': len(bodies),
         'turn_requests': len(turn),
         'tool_definitions': dict(sorted(groups.items())),
+        'deferred_tools': dict(sorted(deferred.items())),
         'noon_tools_chars': groups.get('noon', 0),
+        'noon_deferred_chars': deferred.get('noon', 0),
+        'noon_standing_chars': groups.get('noon', 0) + deferred.get('noon', 0),
         'noon_instructions_chars': instructions,
         'noon_instructions_source': source,
         'noon_reminders': reminders,
@@ -201,17 +253,20 @@ def summarize(bodies, call=None, wrapped=True):
         'messages_chars': len(compact(first.get('messages') or first.get('input') or [])),
     }
     summary['estimated_tokens'] = {
-        'noon_tools': summary['noon_tools_chars'] / CHARS_PER_TOKEN,
+        'noon_standing': summary['noon_standing_chars'] / CHARS_PER_TOKEN,
         'noon_instructions': instructions / CHARS_PER_TOKEN,
         'noon_reminders': sum(r['chars'] for r in reminders) / CHARS_PER_TOKEN,
         'tool_definitions': {k: v / CHARS_PER_TOKEN for k, v in summary['tool_definitions'].items()},
     }
     if call:
         results = [r for b in bodies for r in tool_results(b) if str(r.get('tool_use_id', '')).startswith(CALL_ID)]
-        offered = any(call in offered_names(t) for b in turn for t in b.get('tools') or [] if isinstance(t, dict))
+        loaded = any(call in offered_names(t) for b in turn for t in b.get('tools') or [] if isinstance(t, dict))
+        listed = any(call in deferred_names(b) for b in turn)
+        searched = any(str(r.get('tool_use_id', '')).startswith(SEARCH_ID) for b in bodies for r in tool_results(b))
         text = result_text(results[0]) if results else ''
         lowered = text.lower()
-        summary['called'] = {'tool': call, 'offered': offered, 'answered': bool(results),
+        summary['called'] = {'tool': call, 'offered': 'loaded' if loaded else 'deferred' if listed else False,
+                             'searched': searched, 'answered': bool(results),
                              'is_error': bool(results and results[0].get('is_error')),
                              'denied': bool(results) and any(w in lowered for w in ('permission', 'rejected', 'denied')),
                              'result_prefix': text[:160]}
@@ -267,27 +322,40 @@ class MessagesModel(Handler):
     def do_GET(self):
         self.reply(b'{}', 'application/json')
 
+    def next_step(self, request, recorder):
+        """The turn's script: Read README.md; with `call`, load it with
+        ToolSearch when it is deferred, then call it; then "done"."""
+        tools = {tool_name(t) for t in request.get('tools') or [] if isinstance(t, dict)}
+        if not (PROMPT in json.dumps(request) and 'Read' in tools):
+            return None
+        results = tool_results(request)
+        ids = [str(r.get('tool_use_id', '')) for r in results]
+        if not results:
+            return 'Read', {'file_path': f'{recorder.workspace}/README.md'}, f'toolu_{uuid.uuid4().hex[:12]}'
+        call = recorder.call
+        if call and not any(i.startswith(CALL_ID) for i in ids):
+            if call in tools:
+                return call, {}, f'{CALL_ID}{uuid.uuid4().hex[:12]}'
+            if (call in deferred_names(request) and 'ToolSearch' in tools
+                    and not any(i.startswith(SEARCH_ID) for i in ids)):
+                return 'ToolSearch', {'query': f'select:{call}', 'max_results': 5}, f'{SEARCH_ID}{uuid.uuid4().hex[:12]}'
+        return None
+
     def do_POST(self):
         request = self.body()
         if not self.path.startswith('/v1/messages') or 'count_tokens' in self.path:
             return self.reply(json.dumps({'input_tokens': 1}).encode(), 'application/json')
         recorder = self.server.recorder
         index = recorder.add(request)
-        tools = {tool_name(t) for t in request.get('tools') or [] if isinstance(t, dict)}
-        turn = PROMPT in json.dumps(request) and 'Read' in tools
-        results = tool_results(request)
-        if turn and not results and recorder.workspace:
-            block = {'type': 'tool_use', 'id': f'toolu_{uuid.uuid4().hex[:12]}', 'name': 'Read', 'input': {}}
-            delta = {'type': 'input_json_delta',
-                     'partial_json': json.dumps({'file_path': f'{recorder.workspace}/README.md'})}
-            stop = 'tool_use'
-        elif turn and len(results) == 1 and recorder.call and recorder.call in tools:
-            block = {'type': 'tool_use', 'id': f'{CALL_ID}{uuid.uuid4().hex[:12]}', 'name': recorder.call, 'input': {}}
-            delta = {'type': 'input_json_delta', 'partial_json': '{}'}
+        step = self.next_step(request, recorder) if recorder.workspace else None
+        if step:
+            name, arguments, identity = step
+            block = {'type': 'tool_use', 'id': identity, 'name': name, 'input': {}}
+            delta = {'type': 'input_json_delta', 'partial_json': json.dumps(arguments)}
             stop = 'tool_use'
         else:
             block = {'type': 'text', 'text': ''}
-            delta = {'type': 'text_delta', 'text': 'done' if results else 'ok'}
+            delta = {'type': 'text_delta', 'text': 'done' if tool_results(request) else 'ok'}
             stop = 'end_turn'
         message = {'id': f'msg_{index}', 'type': 'message', 'role': 'assistant',
                    'model': request.get('model', 'stand-in'), 'content': [], 'stop_reason': None,
@@ -325,15 +393,15 @@ class ResponsesModel(Handler):
         tools = {n for t in request.get('tools') or [] if isinstance(t, dict) for n in offered_names(t)}
         turn = PROMPT in json.dumps(request) and bool(tools)
         results = tool_results(request)
+        called = any(str(r.get('tool_use_id', '')).startswith(CALL_ID) for r in results)
         if turn and not results:
             item = {'type': 'function_call', 'call_id': f'call_read_{index}', 'name': 'exec_command',
                     'arguments': json.dumps({'cmd': 'cat README.md'})}
-        elif turn and len(results) == 1 and recorder.call and recorder.call in tools:
-            # A namespaced tool is called by its namespace and its own name (the
-            # form AC4 checks against a real declaration).
+        elif turn and not called and recorder.call and recorder.call in tools:
+            # A namespaced tool is called by its namespace and its own name.
             namespace, _, own = recorder.call.rpartition('__')
-            item = {'type': 'function_call', 'call_id': f'{CALL_ID}{index}', 'name': own, 'arguments': '{}',
-                    **({'namespace': namespace} if namespace.startswith('mcp__') else {'name': recorder.call})}
+            item = {'type': 'function_call', 'call_id': f'{CALL_ID}{index}', 'arguments': '{}',
+                    **({'namespace': namespace, 'name': own} if namespace.startswith('mcp__') else {'name': recorder.call})}
         else:
             item = {'type': 'message', 'role': 'assistant', 'id': f'msg_{index}',
                     'content': [{'type': 'output_text', 'text': 'done' if results else 'ok'}]}
@@ -368,7 +436,11 @@ def wait_finished(tests, session, seconds, done):
     return record
 
 
-def measure_claude(claude, out, call=None):
+def stub_command(log):
+    return [sys.executable, str(STUB), str(log), STUB_INSTRUCTIONS]
+
+
+def measure_claude(claude, out, call=None, stub=False, approve=False):
     """One Claude Code task through the runtime; returns its summary."""
     recorder = Recorder(out / 'requests', call=call)
     server = stand_in(MessagesModel, recorder)
@@ -377,6 +449,14 @@ def measure_claude(claude, out, call=None):
             root = Path(temp).resolve()
             config = root / 'claude-config'
             config.mkdir()
+            extra = ['--allowedTools', 'Read']
+            if stub:
+                command = stub_command(out / 'stub.log')
+                (root / 'mcp.json').write_text(json.dumps(
+                    {'mcpServers': {'noon': {'command': command[0], 'args': command[1:]}}}))
+                extra += ['--mcp-config', str(root / 'mcp.json')]
+            if approve:
+                extra += ['--allowedTools', 'mcp__noon__*']
             wrapper = root / 'claude'
             wrapper.write_text(f"""#!/bin/sh
 for name in $(env | sed -nE 's/^((ANTHROPIC|CLAUDE)[A-Za-z0-9_]*)=.*/\\1/p'); do unset "$name"; done
@@ -386,7 +466,7 @@ export ANTHROPIC_API_KEY=stand-in
 export CLAUDE_CONFIG_DIR={shlex.quote(str(config))}
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 export DISABLE_TELEMETRY=1 DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-exec {shlex.quote(claude)} -p --allowedTools Read "$@"
+exec {shlex.quote(claude)} -p {' '.join(shlex.quote(a) for a in extra)} "$@"
 """)
             wrapper.chmod(0o755)
             tests = runtime.RuntimeTests()
@@ -409,7 +489,7 @@ exec {shlex.quote(claude)} -p --allowedTools Read "$@"
     return summary
 
 
-def measure_codex(codex, out, call=None):
+def measure_codex(codex, out, call=None, stub=False, approve=False):
     """One Codex task through the runtime; returns its summary."""
     import check_codex_hooks_installed as codex_check  # its app server and hook definitions
     recorder = Recorder(out / 'requests', call=call)
@@ -419,7 +499,7 @@ def measure_codex(codex, out, call=None):
         with tempfile.TemporaryDirectory(prefix='atlas-agent-channels-') as temp:
             home = Path(temp).resolve() / 'codex-home'
             home.mkdir()
-            provider = f'''model = "noon-measure"
+            config = f'''model = "noon-measure"
 model_provider = "noon-measure"
 [model_providers.noon-measure]
 name = "noon-measure"
@@ -430,7 +510,13 @@ stream_max_retries = 0
 supports_websockets = false
 requires_openai_auth = false
 '''
-            (home / 'config.toml').write_text(provider)
+            if stub:
+                command = stub_command(out / 'stub.log')
+                config += (f'[mcp_servers.noon]\ncommand = {json.dumps(command[0])}\n'
+                           f'args = {json.dumps(command[1:])}\nstartup_timeout_sec = 5\n')
+                if approve:
+                    config += 'default_tools_approval_mode = "approve"\n'
+            (home / 'config.toml').write_text(config)
             # The runtime passes its environment on to Codex.
             os.environ['CODEX_HOME'] = str(home)
             for name in ('OPENAI_API_KEY', 'CODEX_API_KEY'):
@@ -443,7 +529,7 @@ requires_openai_auth = false
                 tests.git('commit', '-qm', 'readme')
                 session = str(uuid.uuid4())
                 workspace = tests.directory / 'workspaces' / session
-                (home / 'config.toml').write_text(provider + f'[projects."{workspace}"]\ntrust_level = "trusted"\n')
+                (home / 'config.toml').write_text(config + f'[projects."{workspace}"]\ntrust_level = "trusted"\n')
                 # Noon's hooks trusted once, as at "Hooks need review" (they're
                 # the same for every task).
                 environment = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_CODEX_')}
@@ -484,7 +570,9 @@ def main():
     parser.add_argument('--claude', default=shutil.which('claude'), help='the Claude Code to measure (default: claude on PATH)')
     parser.add_argument('--codex', default=shutil.which('codex'), help='the Codex to measure (default: codex on PATH)')
     parser.add_argument('--out', type=Path, help='where to record (default: build/Agents/ac0/<time>)')
-    parser.add_argument('--call', help="a tool the stand-in calls after the first (AC4: Noon's pre-approval)")
+    parser.add_argument('--call', help='a tool the stand-in calls after the Read (mcp__noon__<tool>)')
+    parser.add_argument('--stub-server', action='store_true', help='declare the stand-in MCP server as noon')
+    parser.add_argument('--approve-noon', action='store_true', help="pre-approve noon's tools as AC4 will")
     options = parser.parse_args()
     agents = ['claude', 'codex'] if options.agent == 'both' else [options.agent]
     out = (options.out or ROOT / 'build' / 'Agents' / 'ac0' / time.strftime('%Y%m%d-%H%M%S')).resolve()
@@ -496,12 +584,13 @@ def main():
             sys.exit(f'{agent} is not on PATH')
         # The program the app runs (PATH's, not the version its link points to).
         program = str(Path(program).absolute())
+        (out / agent).mkdir(parents=True, exist_ok=True)
+        measure = measure_claude if agent == 'claude' else measure_codex
         if agent == 'claude':
             refuse_managed_settings()
-            summary = measure_claude(program, out / agent, options.call)
-        else:
-            summary = measure_codex(program, out / agent, options.call)
-        summary.update(version=version(program), measured_at=time.strftime('%Y-%m-%dT%H:%M:%S%z'))
+        summary = measure(program, out / agent, options.call, options.stub_server, options.approve_noon)
+        summary.update(version=version(program), measured_at=time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+                       stub_server=options.stub_server, approve_noon=options.approve_noon)
         (out / agent / 'summary.json').write_text(json.dumps(summary, indent=1, ensure_ascii=False))
         summaries[agent] = summary
     (out / 'summary.json').write_text(json.dumps(summaries, indent=1, ensure_ascii=False))
