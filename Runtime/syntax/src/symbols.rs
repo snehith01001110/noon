@@ -40,7 +40,23 @@ pub enum Language {
     Go,
     Rust,
     Swift,
+    Java,
 }
+
+/// N7: Java's definitions. The grammar's own tags query names classes,
+/// interfaces and methods only; this adds enums, records, annotation types,
+/// constructors, fields and enum constants.
+const JAVA_TAGS: &str = r#"
+(class_declaration name: (identifier) @name) @definition.class
+(interface_declaration name: (identifier) @name) @definition.interface
+(enum_declaration name: (identifier) @name) @definition.enum
+(record_declaration name: (identifier) @name) @definition.class
+(annotation_type_declaration name: (identifier) @name) @definition.interface
+(method_declaration name: (identifier) @name) @definition.method
+(constructor_declaration name: (identifier) @name) @definition.method
+(field_declaration declarator: (variable_declarator name: (identifier) @name)) @definition.field
+(enum_constant name: (identifier) @name) @definition.constant
+"#;
 
 impl Language {
     /// The language a path's extension names, if one has symbols.
@@ -54,6 +70,7 @@ impl Language {
             FileType::Go => Language::Go,
             FileType::Rust => Language::Rust,
             FileType::Swift => Language::Swift,
+            FileType::Java => Language::Java,
             _ => return None,
         })
     }
@@ -67,6 +84,7 @@ impl Language {
             Language::Go => tree_sitter_go::LANGUAGE.into(),
             Language::Rust => tree_sitter_rust::LANGUAGE.into(),
             Language::Swift => tree_sitter_swift::LANGUAGE.into(),
+            Language::Java => tree_sitter_java::LANGUAGE.into(),
         }
     }
 
@@ -86,6 +104,7 @@ impl Language {
             Language::Go => tree_sitter_go::TAGS_QUERY.into(),
             Language::Rust => tree_sitter_rust::TAGS_QUERY.into(),
             Language::Swift => tree_sitter_swift::TAGS_QUERY.into(),
+            Language::Java => JAVA_TAGS.into(),
         };
         without_docs(&source)
     }
@@ -93,7 +112,8 @@ impl Language {
     /// The compiled query, once a process, with only its definition patterns
     /// enabled; None when it doesn't compile.
     fn query(self) -> Option<&'static Query> {
-        static QUERIES: [OnceLock<Option<Query>>; 7] = [
+        static QUERIES: [OnceLock<Option<Query>>; 8] = [
+            OnceLock::new(),
             OnceLock::new(),
             OnceLock::new(),
             OnceLock::new(),
@@ -522,6 +542,40 @@ mod tests {
             swift.iter().any(|s| s.0 == "P" && s.1 == "interface"),
             "{swift:?}"
         );
+        // N7: Java's classes, interfaces, enums, records, methods, fields.
+        let java = names(
+            Language::Java,
+            "package a;\npublic class C {\n    int count;\n    C() {}\n    void run() {\n    }\n}\ninterface I {}\nenum E { X }\nrecord R(int x) {}\n@interface Note {}\n",
+        );
+        for (name, kind) in [
+            ("C", "class"),
+            ("count", "field"),
+            ("run", "method"),
+            ("I", "interface"),
+            ("E", "enum"),
+            ("X", "constant"),
+            ("R", "class"),
+            ("Note", "interface"),
+        ] {
+            assert!(
+                java.iter().any(|s| s.0 == name && s.1 == kind),
+                "{name} {java:?}"
+            );
+        }
+        assert!(
+            java.iter().any(|s| s.0 == "run" && s.2 == 5 && s.3 == 6),
+            "{java:?}"
+        );
+        let contained = definitions(Language::Java, b"class C { void run() {} }").symbols;
+        assert_eq!(
+            contained
+                .iter()
+                .find(|s| s.name == "run")
+                .unwrap()
+                .container
+                .as_deref(),
+            Some("C")
+        );
     }
 
     #[test]
@@ -606,6 +660,7 @@ mod tests {
             Language::Go,
             Language::Rust,
             Language::Swift,
+            Language::Java,
         ] {
             assert!(!language.tags().contains("@doc"), "{language:?}");
             assert!(language.query().is_some(), "{language:?}");

@@ -133,6 +133,7 @@ impl FileType {
                 | FileType::Swift
                 | FileType::Go
                 | FileType::Rust
+                | FileType::Java
         )
     }
 }
@@ -153,7 +154,8 @@ mod tests {
         assert!(FileType::Tsx.indexed() && FileType::Tsx.connected());
         assert!(FileType::Go.indexed() && !FileType::Go.connected());
         assert!(!FileType::PythonStub.indexed() && !FileType::PythonStub.counted());
-        assert!(!FileType::Java.indexed() && FileType::Java.counted());
+        assert!(FileType::Java.indexed() && !FileType::Java.connected());
+        assert!(!FileType::Kotlin.indexed() && FileType::Kotlin.counted());
     }
 
     /// EN3b review: the whole table, as the map's language note says it.
@@ -166,7 +168,7 @@ mod tests {
             ("swift", "Swift", true, true),
             ("go", "Go", false, true),
             ("rs", "Rust", false, true),
-            ("java", "Java", false, false),
+            ("java", "Java", false, true),
             ("kt kts", "Kotlin", false, false),
             ("cs", "C#", false, false),
             ("c", "C", false, false),

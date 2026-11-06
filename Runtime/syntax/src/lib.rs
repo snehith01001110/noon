@@ -5,6 +5,7 @@
 pub mod common;
 pub mod filetypes;
 pub mod go_index;
+pub mod java_index;
 pub mod js_index;
 pub mod paths;
 pub mod python_index;

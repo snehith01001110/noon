@@ -77,6 +77,7 @@ pub fn resolves(path: &[u8]) -> bool {
         || path.ends_with(b".go")
         || path.ends_with(b".rs")
         || (path.ends_with(b".swift") && !crate::swift_index::manifest(path))
+        || crate::java_index::supported(path)
 }
 
 fn name(path: &[u8]) -> &[u8] {
@@ -242,6 +243,10 @@ static GO_CONTEXT: LazyLock<Mutex<Parses<crate::go_index::Parsed>>> =
 static RUST_CONTEXT: LazyLock<Mutex<Parses<crate::rust_loose::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
 static SWIFT_CONTEXT: LazyLock<Mutex<Parses<crate::swift_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
+static JAVA_PARSES: LazyLock<Mutex<Parses<crate::java_index::Parsed>>> =
+    LazyLock::new(|| Mutex::new(Parses::new()));
+static JAVA_CONTEXT: LazyLock<Mutex<Parses<crate::java_index::Parsed>>> =
     LazyLock::new(|| Mutex::new(Parses::keeping(KEPT_CONTEXT)));
 
 /// A cache's lock, also after a panic elsewhere left it poisoned (its entries
@@ -481,6 +486,14 @@ pub fn resolve(
         &SWIFT_PARSES,
         &SWIFT_CONTEXT
     );
+    language!(
+        crate::java_index::Analyzer,
+        Language::Java,
+        crate::java_index::supported,
+        nothing_wakes,
+        &JAVA_PARSES,
+        &JAVA_CONTEXT
+    );
 
     for path in analyzed {
         resolved.edges.entry(path).or_default();
@@ -510,6 +523,7 @@ pub fn resolve(
         (Language::Go, crate::go_index::supported),
         (Language::Rust, crate::rust_index::supported),
         (Language::Swift, crate::swift_index::supported),
+        (Language::Java, crate::java_index::supported),
     ] {
         let name = format!("{language:?}");
         let count = |list: &[(Vec<u8>, String)]| list.iter().filter(|(p, _)| supported(p)).count();
@@ -872,7 +886,7 @@ mod tests {
             &serde_json::json!({"extends": "@tsconfig/node"})
         )
         .is_empty());
-        assert!(resolves(b"a.ts") && resolves(b"a.py"));
+        assert!(resolves(b"a.ts") && resolves(b"a.py") && resolves(b"a.java"));
         assert!(!resolves(b"package.json") && !resolves(b"a.md"));
     }
 

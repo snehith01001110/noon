@@ -27,7 +27,7 @@
 1091 Runtime/src/architecture/webclient.rs
 5233 Runtime/src/architecture/worker.rs
 1290 Runtime/src/codegraph/coordination.rs
-1536 Runtime/src/codegraph/extract.rs
+1454 Runtime/src/codegraph/extract.rs
 2185 Runtime/src/codegraph/overlay.rs
 1438 Runtime/src/codegraph/query.rs
 2005 Runtime/src/codegraph/store.rs

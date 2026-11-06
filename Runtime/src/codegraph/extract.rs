@@ -75,14 +75,16 @@ pub(super) enum Language {
     Go,
     Rust,
     Swift,
+    Java,
 }
 
-const LANGUAGES: [Language; 5] = [
+const LANGUAGES: [Language; 6] = [
     Language::Web,
     Language::Python,
     Language::Go,
     Language::Rust,
     Language::Swift,
+    Language::Java,
 ];
 
 impl Language {
@@ -93,6 +95,7 @@ impl Language {
             Language::Go => crate::go_index::supported(path),
             Language::Rust => crate::rust_index::supported(path),
             Language::Swift => crate::swift_index::supported(path),
+            Language::Java => crate::java_index::supported(path),
         }
     }
 
@@ -104,6 +107,7 @@ impl Language {
             Language::Go => "go",
             Language::Rust => "rust",
             Language::Swift => "swift",
+            Language::Java => "java",
         };
         format!("{name}.v1:{}", crate::architecture::worker::build_id())
     }
@@ -149,139 +153,6 @@ pub(super) trait Resolving: Sized {
             .ok()
             .flatten()
             .map(Self::context)
-    }
-}
-
-impl Resolving for crate::python_index::Analyzer {
-    const LANGUAGE: Language = Language::Python;
-    type Parsed = crate::python_index::Parsed;
-    fn start(deadline: Instant) -> Self {
-        // MS3: the permissive rules (`likely` edges), the code graph's only.
-        Self::for_codegraph(deadline, FILE_TIME)
-    }
-    fn observe(
-        &mut self,
-        path: &[u8],
-        kind: &str,
-        source: Option<&[u8]>,
-        retained: Option<Self::Parsed>,
-        length: Option<usize>,
-    ) -> Result<Option<Self::Parsed>> {
-        crate::python_index::Analyzer::observe(self, path, kind, source, retained, length)
-    }
-    fn resolve(
-        self,
-        files: &BTreeMap<Vec<u8>, &'static str>,
-        membership: &BTreeMap<Vec<u8>, String>,
-    ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>) {
-        self.finish_collecting(PROJECT, files, membership)
-    }
-    fn counts(kind: &str) -> bool {
-        kind == "import"
-    }
-}
-
-impl Resolving for crate::go_index::Analyzer {
-    const LANGUAGE: Language = Language::Go;
-    type Parsed = crate::go_index::Parsed;
-    fn start(deadline: Instant) -> Self {
-        // MS5: the permissive rules (`likely` edges), the code graph's only.
-        Self::for_codegraph(deadline, FILE_TIME)
-    }
-    fn observe(
-        &mut self,
-        path: &[u8],
-        kind: &str,
-        source: Option<&[u8]>,
-        retained: Option<Self::Parsed>,
-        length: Option<usize>,
-    ) -> Result<Option<Self::Parsed>> {
-        crate::go_index::Analyzer::observe(self, path, kind, source, retained, length)
-    }
-    fn resolve(
-        self,
-        files: &BTreeMap<Vec<u8>, &'static str>,
-        membership: &BTreeMap<Vec<u8>, String>,
-    ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>) {
-        (self.finish(PROJECT, files, membership), Vec::new())
-    }
-    fn counts(kind: &str) -> bool {
-        kind == "go_import"
-    }
-    fn context(parsed: Self::Parsed) -> Self::Parsed {
-        parsed.context()
-    }
-    fn parse_context(path: &[u8], content: &[u8]) -> Option<Self::Parsed> {
-        crate::go_index::parse_any(path, content, Instant::now() + DEADLINE, FILE_TIME)
-            .map(Self::context)
-    }
-}
-
-impl Resolving for crate::rust_loose::Analyzer {
-    const LANGUAGE: Language = Language::Rust;
-    type Parsed = crate::rust_loose::Parsed;
-    fn start(deadline: Instant) -> Self {
-        // MS2: the strict analyzer (exact) and the loose one (likely).
-        Self::for_codegraph(deadline, FILE_TIME)
-    }
-    fn observe(
-        &mut self,
-        path: &[u8],
-        kind: &str,
-        source: Option<&[u8]>,
-        retained: Option<Self::Parsed>,
-        length: Option<usize>,
-    ) -> Result<Option<Self::Parsed>> {
-        crate::rust_loose::Analyzer::observe(self, path, kind, source, retained, length)
-    }
-    fn resolve(
-        self,
-        files: &BTreeMap<Vec<u8>, &'static str>,
-        membership: &BTreeMap<Vec<u8>, String>,
-    ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>) {
-        (self.finish(PROJECT, files, membership), Vec::new())
-    }
-    fn counts(kind: &str) -> bool {
-        kind == "rust_module" || kind == "rust_use"
-    }
-    fn context(parsed: Self::Parsed) -> Self::Parsed {
-        parsed.context()
-    }
-    fn parse_context(path: &[u8], content: &[u8]) -> Option<Self::Parsed> {
-        crate::rust_loose::parse_both(path, content, Instant::now() + DEADLINE, FILE_TIME)
-            .map(Self::context)
-    }
-}
-
-impl Resolving for crate::swift_index::Analyzer {
-    const LANGUAGE: Language = Language::Swift;
-    type Parsed = crate::swift_index::Parsed;
-    fn start(deadline: Instant) -> Self {
-        // MS1: the permissive rules (`likely` edges), the code graph's only.
-        Self::for_codegraph(deadline, FILE_TIME)
-    }
-    fn observe(
-        &mut self,
-        path: &[u8],
-        kind: &str,
-        source: Option<&[u8]>,
-        retained: Option<Self::Parsed>,
-        length: Option<usize>,
-    ) -> Result<Option<Self::Parsed>> {
-        crate::swift_index::Analyzer::observe(self, path, kind, source, retained, length)
-    }
-    fn resolve(
-        self,
-        files: &BTreeMap<Vec<u8>, &'static str>,
-        membership: &BTreeMap<Vec<u8>, String>,
-    ) -> (crate::js_index::Analysis, Vec<crate::js_index::Unresolved>) {
-        (self.finish(PROJECT, files, membership), Vec::new())
-    }
-    fn counts(kind: &str) -> bool {
-        kind == "swift_type_reference"
-    }
-    fn context(parsed: Self::Parsed) -> Self::Parsed {
-        parsed.context()
     }
 }
 
@@ -553,6 +424,7 @@ fn parse(language: Language, path: &[u8], content: &[u8], digest: &str) -> Resul
         Language::Go => parse_with::<crate::go_index::Analyzer>(path, content)?,
         Language::Rust => parse_with::<crate::rust_loose::Analyzer>(path, content)?,
         Language::Swift => parse_with::<crate::swift_index::Analyzer>(path, content)?,
+        Language::Java => parse_with::<crate::java_index::Analyzer>(path, content)?,
     };
     Ok(durable.filter(|_| read_digest == digest))
 }
@@ -816,6 +688,25 @@ pub fn extract(
     .is_err()
     {
         panicked.insert(Language::Swift);
+    }
+    // N7: Java.
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        resolve_with::<crate::java_index::Analyzer>(
+            rows,
+            parents,
+            &caches[&Language::Java],
+            crate::java_index::supported,
+            &files,
+            &membership,
+            &by_id,
+            &mut analyzed,
+            &mut collect,
+            &mut notes,
+        )
+    }))
+    .is_err()
+    {
+        panicked.insert(Language::Java);
     }
 
     let mut edges: BTreeMap<Vec<u8>, Vec<Edge>> = analyzed
@@ -1215,6 +1106,33 @@ mod tests {
             ["analysis_panicked"]
         );
         assert!(extraction.notes[0].message.contains("Go"));
+    }
+
+    /// N7: Java resolves, and a panicking Java analysis costs only Java's.
+    #[test]
+    fn java_imports_resolve_and_a_java_panic_costs_only_java() {
+        let files: &[(&str, &str)] = &[
+            (
+                "src/org/x/Owner.java",
+                "package org.x;\nimport org.x.model.Person;\nclass Owner extends Person { Pet p; }\n",
+            ),
+            ("src/org/x/Pet.java", "package org.x;\nclass Pet {}\n"),
+            ("src/org/x/model/Person.java", "package org.x.model;\npublic class Person {}\n"),
+            ("rs/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("rs/src/main.rs", "mod util;\n\nfn main() {}\n"),
+            ("rs/src/util.rs", "pub fn helper() {}\n"),
+        ];
+        let extraction = extracted(files);
+        assert_eq!(resolved(&extraction, "src/org/x/Owner.java").len(), 2);
+        PANICKING.with(|p| p.set(Some(Language::Java)));
+        let extraction = extracted(files);
+        PANICKING.with(|p| p.set(None));
+        assert!(resolved(&extraction, "src/org/x/Owner.java").is_empty());
+        assert_eq!(resolved(&extraction, "rs/src/main.rs").len(), 1);
+        assert!(extraction
+            .notes
+            .iter()
+            .any(|n| n.code == "analysis_panicked" && n.message.contains("Java")));
     }
 
     #[test]

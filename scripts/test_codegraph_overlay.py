@@ -165,6 +165,26 @@ class CodegraphOverlayTests(unittest.TestCase):
         self.until(lambda: ('/apps/web/a.ts', '/packages/lib/util.ts') in self.oedges(task),
                    "the changed file's workspace edge", 20)
 
+    def test_a_task_s_changed_java_file_resolves_against_the_base_s_types(self):
+        # N7: a task's changed Java file gets its edges from the base's other
+        # files in their context form (their packages and types), and a type
+        # the task adds resolves in its own view.
+        root = self.repo/'src/org/x'
+        (root/'model').mkdir(parents=True)
+        (root/'model/Person.java').write_text('package org.x.model;\npublic class Person {}\n')
+        (root/'Owner.java').write_text('package org.x;\npublic class Owner {}\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'java')
+        self.mapped()
+        task = self.start_shell()
+        workspace = Path(task['workspace'])
+        (workspace/'src/org/x/Owner.java').write_text(
+            'package org.x;\nimport org.x.model.Person;\npublic class Owner extends Person { Pet pet; }\n')
+        (workspace/'src/org/x/Pet.java').write_text('package org.x;\npublic class Pet {}\n')
+        self.until(lambda: {('/src/org/x/Owner.java', '/src/org/x/model/Person.java'),
+                            ('/src/org/x/Owner.java', '/src/org/x/Pet.java')} <= set(self.oedges(task)),
+                   "the changed Java file's edges", 30)
+
     def stale(self, session):
         return self.live().get(session['id'], {}).get('stale')
 

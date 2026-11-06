@@ -72,6 +72,15 @@ below pass. No readiness percentage or date.
   `scripts/check_file_sizes.py --lower` (after a move, `--rename OLD
   NEW`), never raise. One fresh Opus review: one major (a rename blocked
   the gate), repaired and confirmed.
+- **N7a (November 6):** Java on the whole map: imports, wildcard and
+  same-package references as the code graph's edges (exact when one file
+  declares the type), overlay edges, symbols. spring-petclinic: 41 of 50
+  Java files with an edge either way (82 %; 38 making one: the rest are
+  `package-info.java` and Spring components), code graph 0.5 s; mockito
+  (multi-module Gradle): 953 of 1,015 (94 %), 2.3 s (`build/Density/N7/`).
+  Publications change only in the 4 of 23 corpus repositories with Java
+  (their source counts; `build/N7/compare.log`); oracles 28 pass. Runtime
+  +555 KiB (28.7 MB).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -99,10 +108,12 @@ release:
 
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
-2. **N7, N8**: Java and Kotlin on the map (Opus 5.5 at high effort, the
-   user's choice, November 6). Not release-blocking (Known
-   limits say both get folders and a name only); land them before the
-   release only while the user's hands-on finds nothing bigger.
+2. **N7b, N8**: Java's Gradle and Maven modules as systems (N7b, with the
+   spring-petclinic oracle case), then Kotlin on the map (N8) (Opus 5.5 at
+   high effort, the user's choice, November 6). Not release-blocking; land
+   them before the release only while the user's hands-on finds nothing
+   bigger. `scripts/compare_publications.py` checks that only repositories
+   with those files change.
 
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -247,8 +258,10 @@ without that evidence.
   is counted, not guessed. Python's imports of third-party and standard
   modules stay unresolved by design. The whole map draws connections among
   frames in view at 10 pt or more, and bundles between frames at fit (the
-  100 heaviest). Java, Kotlin, C#, C++, Ruby, PHP and Dart get folders and
-  a name only (N7–N8 in TICKETS.md for Java and Kotlin).
+  100 heaviest). Java connects on the whole map (N7a) but its Gradle and
+  Maven modules aren't systems yet (N7b); a type Java's own package
+  shadows reads as a same-package edge (likely). Kotlin, C#, C++, Ruby,
+  PHP and Dart get folders and a name only (N8 in TICKETS.md for Kotlin).
 - **Swift's likely references (MS1):** a single file past 50,000 records or
   200,000 syntax nodes in the code graph's permissive mode (but not in the
   strict one: generated sources) has its declarations dropped and its module

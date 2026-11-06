@@ -345,6 +345,30 @@ class CodegraphJobTests(unittest.TestCase):
         self.assertIn('confidence=likely', edge('Sources/Demo/A.swift', '/Sources/Demo/B.swift') or '', edges)
         self.assertIn('confidence=likely', edge('Tools/Run.swift', '/Tools/Runner.swift') or '', edges)
 
+    def test_java_imports_are_exact_and_same_package_names_likely(self):
+        # N7: an import of a type one file declares is exact; a type of the
+        # file's own package it names is likely; the JDK makes no edge.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
+        base = self.repo / 'src' / 'main' / 'java' / 'org' / 'x'
+        (base / 'owner').mkdir(parents=True)
+        (base / 'model').mkdir(parents=True)
+        (base / 'owner' / 'Owner.java').write_text(
+            'package org.x.owner;\nimport org.x.model.Person;\nimport java.util.List;\n'
+            'public class Owner extends Person { Pet pet; }\n')
+        (base / 'owner' / 'Pet.java').write_text('package org.x.owner;\npublic class Pet {}\n')
+        (base / 'model' / 'Person.java').write_text('package org.x.model;\npublic class Person {}\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'java')
+        time.sleep(3.1)
+        self.complete(self.map()['generation'])
+        edges = self.edges()
+        def edge(source, target):
+            return next((l for l in edges if l.startswith(f'edge /{source} imports {target} ')), '')
+        root = 'src/main/java/org/x'
+        self.assertIn('confidence=exact', edge(f'{root}/owner/Owner.java', f'/{root}/model/Person.java'), edges)
+        self.assertIn('confidence=likely', edge(f'{root}/owner/Owner.java', f'/{root}/owner/Pet.java'), edges)
+        self.assertFalse([l for l in edges if l.startswith(f'edge /{root}/model/Person.java ')], edges)
+
     @unittest.skipUnless(DEBUG, 'holding the change watcher off needs a debug runtime')
     def test_a_new_map_reads_only_the_files_that_changed(self):
         # Only this test's maps build bases (the change watcher's own runs would

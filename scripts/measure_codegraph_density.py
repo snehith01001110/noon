@@ -69,7 +69,12 @@ def measure(repo: Path, keep_log: Path | None = None) -> dict:
             languages[language] = count
         connected = dict(q('SELECT f.language, count(DISTINCT f.id) FROM files f JOIN file_edges e ON e.source = f.id '
                            'WHERE e.target IS NOT NULL AND f.language IS NOT NULL GROUP BY 1'))
+        # N7: a file an edge leaves or reaches (a leaf class is only reached).
+        touched = dict(q('SELECT f.language, count(DISTINCT f.id) FROM files f JOIN file_edges e '
+                         'ON e.source = f.id OR e.target = f.path '
+                         'WHERE e.target IS NOT NULL AND f.language IS NOT NULL GROUP BY 1'))
         result.update({
+            'files_touched_by_a_resolved_edge_by_language': touched,
             'files': q('SELECT count(*) FROM files')[0][0],
             'files_by_language': dict(languages),
             'files_with_a_resolved_edge_by_language': connected,

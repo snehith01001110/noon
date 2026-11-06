@@ -17,6 +17,7 @@ pub mod facts;
 pub mod ids;
 pub mod index_main;
 pub mod indexer;
+mod languages;
 pub mod live;
 pub mod overlay;
 pub mod query;
