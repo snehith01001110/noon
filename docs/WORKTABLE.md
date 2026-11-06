@@ -69,7 +69,9 @@ below pass. No readiness percentage or date.
   the hosted gate) fails when a tracked Rust or Swift file outside
   `Terminal/vendor` passes its limit, 1,000 lines or its size on
   November 6 in `scripts/file_sizes.txt` (60 files); after a split,
-  `scripts/check_file_sizes.py --lower`, never raise.
+  `scripts/check_file_sizes.py --lower` (after a move, `--rename OLD
+  NEW`), never raise. One fresh Opus review: one major (a rename blocked
+  the gate), repaired and confirmed.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -81,7 +83,12 @@ below pass. No readiness percentage or date.
 - **CI:** the hosted fast gate runs on pull requests and by hand only (the
   user's decision); GitHub refuses hosted runs until billing is fixed
   (Waiting on the user). The local gate runs before every merge.
-- **Pushed as we go** (AGENTS.md): `origin/main` equals `main`.
+- **Pushed as we go** (AGENTS.md): `origin/main` equals `main`. DB1, AF1,
+  N10 and N9 are pushed on task branch
+  `atlas/8eb0ff31-9de8-4dcc-a4e2-d9f206e38782`, not yet in `main`: the
+  fast-forward in `~/Documents/atlas` waits for its two uncommitted doc
+  files (the paused chat's, already on the branch) to be discarded (Waiting
+  on the user).
 
 ## Next
 
@@ -154,6 +161,13 @@ or later.
 
 In the order that unblocks the most:
 
+- **Landing the branch:** discard the paused chat's uncommitted
+  `docs/WORKTABLE.md` and `docs/AC_SPRINT.md` in `~/Documents/atlas` (their
+  content is on the task branch); then the agent fast-forwards `main`,
+  pushes and updates Play.
+- **N7–N8's effort:** they're tagged Opus 5.5 at high effort (L-sized);
+  the paused chat recorded "Opus 5.5 at medium effort for this work". Say
+  whether that covers N7–N8, or switch to high.
 - **A quiet Mac for 15 minutes** (nothing running, Noon from Play
   included) for the soak rerun, the release gate; say when, and the agent
   runs it.

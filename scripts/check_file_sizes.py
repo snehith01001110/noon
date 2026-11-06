@@ -58,8 +58,9 @@ def main():
     if args.rename:
         old, new = args.rename
         limits = read_record()
-        if old not in limits or new in limits:
-            print(f'{old} has no limit, or {new} already has one', file=sys.stderr)
+        # Only a move: OLD is gone and NEW is a tracked file.
+        if old not in limits or new in limits or (ROOT / old).exists() or new not in dict(sources()):
+            print(f'{old} has no limit or still exists, or {new} has one or isn\'t tracked', file=sys.stderr)
             return 1
         limits[new] = limits.pop(old)
         RECORD.write_text(HEADER.format(DEFAULT)
