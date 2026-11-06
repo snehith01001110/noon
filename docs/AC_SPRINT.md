@@ -495,20 +495,28 @@ that never built; are timings measured on the large store.
   path order and delete/modify count), not through `coordination::read`,
   whose dependency walks over every pair took 116 ms on the large store.
   Dependencies are `file`'s `near`.
-- **`others`' systems:** ND4's grouping by one query for a task that only
-  changed base files, the footprint for one that added files (whose owner
-  is its folder's).
+- **`others`' systems:** ND4's grouping (the footprint's rule and order)
+  read by `codegraph::facts::systems`: base files by one query, added files
+  by their folder's owner with a folder cache shared across the tasks.
 - **`near`** is CO2's dependencies one import deep around the asked file,
   read directly (`codegraph::facts::near`): its imports in this task's view
-  that another live task changed, and other tasks' changed files whose own
-  edges import it.
+  that another live task changed or deleted (with how), and other tasks'
+  changed files whose own edges import it.
+- **`since`** compares per task and path against every shared path (256 a
+  task remembered in `Known.shared`, `{session: [paths]}`), so a path past a
+  pair's first 16, or a told path another task now shares too, is named.
+- **An unreadable code graph** (another schema, damaged) answers as none:
+  `others` still names the tasks from the database. `Facts::open_waiting`
+  shortens the stores' waits for a hook's deadline.
 - **`file`** names only other live tasks; `touched_by` is filled from the
   database even without an index.
 - **Timings** are a Rust benchmark on a synthetic store
   (`agents::tests::bench_facts_on_ten_tasks_of_five_thousand_files`,
-  `cargo test --release -- --ignored`): p95 with the stores opened each call,
-  `others` 15.8 ms, `shared` 6.1 ms, `find` 2.8 ms, `file` 0.5 ms, `near`
-  0.5 ms. `scripts/test_agent_facts.py` checks the equalities on a real runtime.
+  `cargo test --release -- --ignored`; each task also added 200 files): p95
+  with the stores opened each call, `others` 20.7 ms (at its 20 ms bar; 15.8
+  ms without added files), `shared` 6.7 ms, `find` 2.9 ms, `file` 2.4 ms,
+  `near` 0.5 ms. `scripts/test_agent_facts.py` checks the equalities on a
+  real runtime.
 
 ## AC2: told when it matters
 

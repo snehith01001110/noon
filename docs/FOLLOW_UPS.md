@@ -9,6 +9,18 @@ map tickets.
 
 ## Open follow-ups
 
+- From AC1's review: `Database::open_read_only` leaves an empty `-wal` and
+  a 32 KiB `-shm` when the runtime isn't running (harmless to `open`; only
+  `immutable=1` avoids it, unsafe while the runtime writes). The facts don't
+  compare `forecast.json`'s `revision` with the current one (a superseded
+  forecast reads as current) and ignore its `truncated` (past 64 KiB every
+  pair's paths go, so `file` reports no conflict). A failed `forecast.json`
+  write waits for the next change; after a restart the old file serves
+  until the first forecast. The forecast write can race a project's removal
+  (a `.tmp` in a folder being deleted). The facts' statements aren't one
+  read transaction (a base commit between them can mix counts). `owners.json`
+  costs two fsyncs per project at startup on the control loop. `others` is at
+  its 20 ms bar on 8 tasks of 5,200 changed files (20.7 ms p95).
 - From AC0's repair review: Claude's instructions are counted to their first
   blank line, so Noon's must stay one paragraph (AC3's golden test can check
   it); the summary reads the turn's first request only, so the size of

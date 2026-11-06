@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Other tasks listed at most (the rest are counted).
 pub const MAX_OTHERS: usize = 8;
@@ -28,6 +29,10 @@ pub const MAX_SYSTEMS: usize = 3;
 pub const MAX_NEAR: usize = 16;
 /// Shared paths named per pair.
 pub const MAX_SHARED_PATHS: usize = 16;
+/// Shared paths remembered per other task, to tell what is newly shared.
+pub const KNOWN_PATHS: usize = 256;
+/// Newly shared paths a delta names at most.
+pub const NEWLY_SHARED: usize = 8;
 /// Results a search returns at most.
 pub const MAX_FIND: usize = 50;
 /// The app's agent names file is read only under this size.
@@ -110,6 +115,8 @@ pub struct Touched {
 pub struct NearFile {
     pub path: String,
     pub by: TaskRef,
+    /// How `by` changed `path` (`deleted` included).
+    pub status: String,
     /// `imports` (the asked file imports it) or `imported_by`.
     pub direction: &'static str,
     pub via: Vec<String>,
@@ -214,8 +221,10 @@ pub struct Found {
 pub struct Known {
     #[serde(default)]
     pub tasks: BTreeMap<String, String>,
+    /// The paths shared with each other live task (at most `KNOWN_PATHS` each,
+    /// in path order).
     #[serde(default)]
-    pub shared: BTreeSet<String>,
+    pub shared: BTreeMap<String, BTreeSet<String>>,
     #[serde(default)]
     pub forecast: BTreeMap<String, String>,
 }
@@ -261,6 +270,8 @@ pub struct Facts {
     sessions: Vec<Session>,
     names: HashMap<String, String>,
     now: i64,
+    /// How long a read waits for a writer (the runtime, the indexer).
+    wait: Duration,
 }
 
 fn now_ms() -> i64 {
@@ -353,14 +364,14 @@ pub fn agent_names(data: &Path) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-fn decode_path(file_id: &str) -> Option<String> {
+pub fn decode_path(file_id: &str) -> Option<String> {
     let raw = base64::engine::general_purpose::STANDARD
         .decode(file_id)
         .ok()?;
     Some(String::from_utf8_lossy(&raw).into_owned())
 }
 
-fn encode_path(path: &str) -> String {
+pub fn encode_path(path: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(path.as_bytes())
 }
 
@@ -401,7 +412,19 @@ impl Facts {
     /// The facts of `session`'s project, read from the data folder. A task
     /// of another project is refused.
     pub fn open(data: &Path, project: &str, session: &str) -> Result<Facts> {
+        Self::open_waiting(data, project, session, Duration::from_secs(1))
+    }
+
+    /// `open`, its reads waiting at most `wait` for a writer (a hook's
+    /// deadline is shorter than the tools' second).
+    pub fn open_waiting(
+        data: &Path,
+        project: &str,
+        session: &str,
+        wait: Duration,
+    ) -> Result<Facts> {
         let db = Database::open_read_only(&data.join("atlas.sqlite3"))?;
+        db.0.busy_timeout(wait)?;
         let sessions: Vec<Session> = db
             .sessions()?
             .into_iter()
@@ -418,11 +441,18 @@ impl Facts {
             sessions,
             names: agent_names(data),
             now: now_ms(),
+            wait,
         })
     }
 
     fn project_dir(&self) -> PathBuf {
         crate::architecture::jobs::project_directory(&self.data, &self.project)
+    }
+
+    /// The project's code graph; one that can't be read (another schema, a
+    /// damaged file) answers as none: the facts still come from the database.
+    fn store(&self) -> Option<crate::codegraph::store::Store> {
+        graph::open(&self.project_dir(), self.wait).ok().flatten()
     }
 
     fn session(&self, id: &str) -> Option<&Session> {
@@ -456,11 +486,6 @@ impl Facts {
                 title: String::new(),
             },
         }
-    }
-
-    /// Every task of the project (the coordination read's `known`).
-    fn known_ids(&self) -> BTreeSet<String> {
-        self.sessions.iter().map(|s| s.id.clone()).collect()
     }
 
     /// The other tasks still running.
@@ -525,8 +550,7 @@ impl Facts {
     /// Who else is on this project: at most `MAX_OTHERS`, live first, then
     /// newest; archived tasks aren't named.
     pub fn others(&self) -> Result<Others> {
-        let dir = self.project_dir();
-        let store = graph::open(&dir)?;
+        let store = self.store();
         let mut listed: Vec<&Session> = self
             .sessions
             .iter()
@@ -545,7 +569,6 @@ impl Facts {
             None => BTreeMap::new(),
         };
         let touches = crate::presence::all(&self.db.0)?;
-        let known = self.known_ids();
         let owners = if overlays
             .values()
             .any(|o| o.added + o.modified + o.deleted > 0)
@@ -557,35 +580,18 @@ impl Facts {
         let mut as_of = 0;
         let mut stale = false;
         let mut tasks = Vec::new();
+        let mut folders = HashMap::new();
         for session in listed {
             let overlay = overlays.get(&session.id).cloned().unwrap_or_default();
             stale |= overlay.stale > 0;
             as_of = as_of.max(overlay.listed_at.unwrap_or(0));
-            // ND4's grouping: by SQL for a task that only changed base files,
-            // the footprint (which walks an added file's folders) otherwise.
-            let mut grouped: Vec<(Option<String>, usize)> = Vec::new();
-            match &store {
-                Some(store) if overlay.added == 0 && overlay.modified + overlay.deleted > 0 => {
-                    grouped = graph::systems(store, &session.id, MAX_SYSTEMS)?;
+            // ND4's grouping (the footprint's rule, read in a few queries).
+            let grouped = match &store {
+                Some(store) if overlay.added + overlay.modified + overlay.deleted > 0 => {
+                    graph::systems(store, &session.id, MAX_SYSTEMS, &mut folders)?
                 }
-                Some(_) if overlay.added > 0 => {
-                    let footprint =
-                        crate::codegraph::query::footprint(&dir, &session.id, &known, None)?;
-                    for system in footprint["systems"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .take(MAX_SYSTEMS)
-                    {
-                        let files = ["added", "modified", "deleted"]
-                            .iter()
-                            .map(|k| system[*k].as_u64().unwrap_or(0) as usize)
-                            .sum();
-                        grouped.push((system["owner"].as_str().map(str::to_owned), files));
-                    }
-                }
-                _ => {}
-            }
+                _ => Vec::new(),
+            };
             let systems = grouped
                 .into_iter()
                 .map(|(owner, files)| System {
@@ -651,7 +657,7 @@ impl Facts {
             }
         }
         touched_by.sort_by(|a, b| b.at.cmp(&a.at));
-        let store = graph::open(&self.project_dir())?;
+        let store = self.store();
         let mut facts = FileFacts {
             path: path.to_owned(),
             changed_by: Vec::new(),
@@ -676,6 +682,7 @@ impl Facts {
                 facts.near.push(NearFile {
                     path: lossy(&near.path),
                     by: self.task_ref_of(&near.by),
+                    status: near.status.clone(),
                     direction: near.direction,
                     via: near.via.iter().map(|p| lossy(p)).collect(),
                 });
@@ -713,8 +720,7 @@ impl Facts {
     /// read, without definitions), each pair's forecast, its forecast against
     /// the branch and its place in the merge order.
     pub fn shared(&self) -> Result<Shared> {
-        let dir = self.project_dir();
-        let store = graph::open(&dir)?;
+        let store = self.store();
         let others = self.live_others();
         let forecast = self.forecast();
         let mut shared = Shared {
@@ -810,7 +816,7 @@ impl Facts {
             as_of: self.now,
             behind: None,
         };
-        let store = graph::open(&self.project_dir())?;
+        let store = self.store();
         let Some(store) = store else {
             found.behind = Some(NOT_INDEXED.into());
             return Ok(found);
@@ -872,15 +878,25 @@ impl Facts {
     pub fn known(&self) -> Result<(Known, Shared)> {
         let shared = self.shared()?;
         let mut known = Known::default();
+        let others = self.live_others();
         for session in &self.sessions {
-            if session.id != self.session && is_live(session) {
+            if others.contains(&session.id) {
                 known
                     .tasks
                     .insert(session.id.clone(), state_of(session).to_owned());
             }
         }
+        // Every shared path, per task (to a bound), not only each pair's first.
+        if let Some(store) = self.store() {
+            for (other, (_, paths, _)) in
+                graph::shared_with(&store, &self.session, &others, KNOWN_PATHS)?
+            {
+                known
+                    .shared
+                    .insert(other, paths.iter().map(|p| lossy(p)).collect());
+            }
+        }
         for with in &shared.with {
-            known.shared.extend(with.paths.top.iter().cloned());
             known
                 .forecast
                 .insert(with.task.session.clone(), with.forecast.result.clone());
@@ -888,8 +904,9 @@ impl Facts {
         Ok((known, shared))
     }
 
-    /// What changed since `told`: tasks started or ended, paths newly shared,
-    /// pairs whose forecast turned to conflicts.
+    /// What changed since `told`: tasks started or ended, paths newly shared
+    /// with a task (each path per task), pairs whose forecast turned to
+    /// conflicts.
     pub fn since(&self, told: &Known) -> Result<Delta> {
         let (known, shared) = self.known()?;
         let started = known
@@ -905,14 +922,19 @@ impl Facts {
             .map(|s| self.task_ref_of(s))
             .collect();
         let mut newly = Vec::new();
-        for with in &shared.with {
-            for path in &with.paths.top {
-                if !told.shared.contains(path) {
-                    newly.push(NewlyShared {
-                        path: path.clone(),
-                        with: with.task.clone(),
-                    });
+        'tasks: for (other, paths) in &known.shared {
+            let before = told.shared.get(other);
+            for path in paths {
+                if before.is_some_and(|b| b.contains(path)) {
+                    continue;
                 }
+                if newly.len() == NEWLY_SHARED {
+                    break 'tasks;
+                }
+                newly.push(NewlyShared {
+                    path: path.clone(),
+                    with: self.task_ref_of(other),
+                });
             }
         }
         let conflicts = known

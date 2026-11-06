@@ -10,12 +10,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::time::Duration;
 
-/// The project's code graph, read-only; `None` before its first base.
-pub fn open(project_dir: &Path) -> Result<Option<Store>> {
+/// The project's code graph, read-only, waiting at most `wait` for the
+/// indexer; `None` before its first base.
+pub fn open(project_dir: &Path, wait: Duration) -> Result<Option<Store>> {
     let Some(store) = super::query::open(project_dir)? else {
         return Ok(None);
     };
-    store.conn.busy_timeout(Duration::from_secs(1))?;
+    store.conn.busy_timeout(wait)?;
     Ok(Some(store))
 }
 
@@ -118,8 +119,10 @@ pub fn changes(store: &Store, path: &[u8], sessions: &BTreeSet<String>) -> Resul
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Near {
     pub path: Vec<u8>,
-    /// The task that changed `path`.
+    /// The task that changed `path`, and how (`deleted` included: CO2 counts
+    /// a changed file "deleted or not").
     pub by: String,
+    pub status: String,
     /// `imports`: the asked file imports `path`; `imported_by`: `path`
     /// imports the asked file.
     pub direction: &'static str,
@@ -128,8 +131,8 @@ pub struct Near {
 }
 
 /// CO2's dependencies, one import deep, around one file in `session`'s view:
-/// the files it imports that `others` changed (not deleted; nor what this task
-/// changed itself, a shared path), and the files `others` changed whose own
+/// the files it imports that `others` changed or deleted (not what this task
+/// changed itself: a shared path), and the files `others` changed whose own
 /// edges import it. At most `limit`, in path order within each direction.
 pub fn near(
     store: &Store,
@@ -178,12 +181,13 @@ pub fn near(
             continue;
         }
         for change in changes(store, &target, others)? {
-            if change.status == "deleted" || change.session == session {
+            if change.session == session {
                 continue;
             }
             found.push(Near {
                 path: target.clone(),
                 by: change.session,
+                status: change.status,
                 direction: "imports",
                 via: vec![path.to_vec(), target.clone()],
             });
@@ -194,19 +198,25 @@ pub fn near(
     }
     if found.len() < limit {
         let mut importers = store.conn.prepare_cached(
-            "SELECT DISTINCT session, source FROM overlay_edges
-             WHERE target = ?1 AND kind = 'imports' ORDER BY source, session",
+            "SELECT DISTINCT e.session, e.source, o.status FROM overlay_edges e
+             JOIN overlays o ON o.session = e.session AND o.path = e.source
+             WHERE e.target = ?1 AND e.kind = 'imports' ORDER BY e.source, e.session",
         )?;
         for row in importers.query_map([path], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, String>(2)?,
+            ))
         })? {
-            let (by, source) = row?;
+            let (by, source, status) = row?;
             if by == session || !others.contains(&by) || source == path {
                 continue;
             }
             found.push(Near {
                 path: source.clone(),
                 by,
+                status,
                 direction: "imported_by",
                 via: vec![source, path.to_vec()],
             });
@@ -302,25 +312,69 @@ pub fn owners(store: &Store) -> Result<Vec<String>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
-/// A task's changed base files grouped by owner, the most changed first, then
-/// by owner (unowned last among equals): `query::footprint`'s order for a task
-/// that added no file (an added file takes its folder's owner there, which
-/// this doesn't walk; callers use the footprint for such a task).
-pub fn systems(store: &Store, session: &str, limit: usize) -> Result<Vec<(Option<String>, usize)>> {
-    Ok(store
+/// ND4's grouping of a task's changed files by the system owning them
+/// (`query::footprint`'s rule and order): a file the base holds takes its
+/// owner, grouped in one query; a file it doesn't (an added one) takes the
+/// system owning most of the base's files in its nearest folder that has any,
+/// walked per folder with `folders` (a cache the caller keeps across tasks).
+/// The most changed first, then by owner (unowned last among equals); at
+/// most `limit`.
+pub fn systems(
+    store: &Store,
+    session: &str,
+    limit: usize,
+    folders: &mut HashMap<Vec<u8>, Option<String>>,
+) -> Result<Vec<(Option<String>, usize)>> {
+    let mut counts: BTreeMap<Option<String>, usize> = BTreeMap::new();
+    for row in store
         .conn
         .prepare_cached(
             "SELECT f.owner, count(*) FROM overlays o JOIN files f ON f.path = o.path
-             WHERE o.session = ?1 GROUP BY f.owner
-             ORDER BY count(*) DESC, f.owner IS NULL, f.owner LIMIT ?2",
+             WHERE o.session = ?1 AND o.status != 'added' GROUP BY f.owner",
         )?
-        .query_map(params![session, limit as i64], |r| {
+        .query_map([session], |r| {
             Ok((
                 r.get::<_, Option<String>>(0)?,
                 r.get::<_, i64>(1)?.max(0) as usize,
             ))
         })?
-        .collect::<rusqlite::Result<_>>()?)
+    {
+        let (owner, count) = row?;
+        *counts.entry(owner).or_default() += count;
+    }
+    let outside: Vec<Vec<u8>> = store
+        .conn
+        .prepare_cached(
+            // An added file is one the base doesn't hold (LM5a), and a
+            // modified or deleted one is the base's.
+            "SELECT path FROM overlays WHERE session = ?1 AND status = 'added'",
+        )?
+        .query_map([session], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for path in outside {
+        let mut folder = path;
+        let mut visited = Vec::new();
+        let found = loop {
+            let cut = folder.iter().rposition(|b| *b == b'/');
+            folder.truncate(cut.unwrap_or(0));
+            if let Some(found) = folders.get(&folder) {
+                break found.clone();
+            }
+            visited.push(folder.clone());
+            let found = store.folder_owner(&folder)?;
+            if found.is_some() || folder.is_empty() {
+                break found;
+            }
+        };
+        for folder in visited {
+            folders.insert(folder, found.clone());
+        }
+        *counts.entry(found).or_default() += 1;
+    }
+    let mut systems: Vec<(Option<String>, usize)> = counts.into_iter().collect();
+    systems.sort_by(|(a, x), (b, y)| y.cmp(x).then((a.is_none(), a).cmp(&(b.is_none(), b))));
+    systems.truncate(limit);
+    Ok(systems)
 }
 
 /// A pair seen from one task: shared paths, the first of them, delete/modify.

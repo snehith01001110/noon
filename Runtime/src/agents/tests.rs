@@ -346,6 +346,27 @@ fn large(data: &Path) -> Database {
                 )
                 .unwrap();
         }
+        // AC1 review: tasks add files too, grouped by their folder's system:
+        // 200 a task in new folders under each system's.
+        for n in 0..200 {
+            let added = format!("src/s{:02}/new/{id}-{n}.ts", n % 20);
+            batch
+                .put(
+                    &OverlayRow {
+                        path: added.clone().into_bytes(),
+                        base_digest: None,
+                        digest: Some(format!("sha256:{added}")),
+                        status: OverlayStatus::Added,
+                        size: Some(1),
+                        language: Some("typescript".into()),
+                        observed_at: 2_000,
+                        extracted_at: Some(2_000),
+                        stale: false,
+                    },
+                    &[edge(1)],
+                )
+                .unwrap();
+        }
         batch.commit().unwrap();
     }
     let names: serde_json::Map<String, serde_json::Value> = (0..20)
@@ -466,4 +487,287 @@ fn forecast_json_reads_back_and_stays_under_its_bound() {
         .all(|p| p.get("paths").is_none()));
     assert!(from_file_json(&value).is_some());
     assert!(from_file_json(&json!({"serial": 1})).is_none());
+}
+
+/// A small project: live tasks `me`, `a` and `b` in the database, a code
+/// graph whose base holds `base` (path, owner, imports) and overlays
+/// (session, path, status, imports). Returns the writer and the store.
+fn small(
+    data: &Path,
+    base: &[(&str, &str, &[&str])],
+    overlays: &[(&str, &str, crate::codegraph::store::OverlayStatus, &[&str])],
+) -> (Database, crate::codegraph::store::Store) {
+    use crate::codegraph::store::{
+        BaseMeta, Confidence, Edge, EdgeKind, FileRow, FileStatus, SessionRow, Status, Store,
+        Target,
+    };
+    let db = Database::open(&data.join("atlas.sqlite3")).unwrap();
+    db.0.execute(
+        "INSERT INTO projects VALUES('p','p','/fixture/p','/fixture/p/.git')",
+        [],
+    )
+    .unwrap();
+    for (n, id) in ["me", "a", "b"].iter().enumerate() {
+        let mut record = session(
+            id,
+            "p",
+            "Codex",
+            "preparing",
+            n as i64,
+            &format!("Task {id}"),
+        );
+        db.save_session(&record).unwrap();
+        record.state = "running".into();
+        db.save_session(&record).unwrap();
+    }
+    let project = crate::architecture::jobs::project_directory(data, "p");
+    std::fs::create_dir_all(&project).unwrap();
+    let edges = |targets: &[&str]| -> Vec<Edge> {
+        targets
+            .iter()
+            .map(|t| Edge {
+                target: Target::Path(t.as_bytes().to_vec()),
+                kind: EdgeKind::Imports,
+                count: 1,
+                confidence: Confidence::Exact,
+                resolver: "test".into(),
+                reason: None,
+                line: Some(1),
+            })
+            .collect()
+    };
+    let mut store: Store = Store::open(&project).unwrap().store;
+    store
+        .begin_base(
+            &BaseMeta {
+                extractor: "test".into(),
+                generation: 1,
+                head: String::new(),
+                index_sha256: String::new(),
+                publication_id: "sha256:p".into(),
+            },
+            "sha256:listing",
+        )
+        .unwrap();
+    let mut sorted = base.to_vec();
+    sorted.sort_by_key(|f| f.0);
+    let mut batch = store.base_batch().unwrap();
+    for (path, owner, imports) in sorted {
+        batch
+            .put_file(
+                &FileRow {
+                    path: path.as_bytes().to_vec(),
+                    owner: Some(owner.to_string()),
+                    language: Some("typescript".into()),
+                    size: 1,
+                    lines: Some(1),
+                    digest: format!("sha256:{path}"),
+                    flags: 0,
+                    status: FileStatus::Extracted,
+                    stamp: None,
+                },
+                &edges(imports),
+            )
+            .unwrap();
+    }
+    batch.commit().unwrap();
+    store.finish_base(Status::Complete, &[]).unwrap();
+    for id in ["me", "a", "b"] {
+        store
+            .put_session(&SessionRow {
+                session: id.into(),
+                worktree: format!("/w/{id}").into_bytes(),
+                head: None,
+                merge_base: None,
+                live: true,
+                listed_at: Some(1_000),
+                tracking_limited: false,
+            })
+            .unwrap();
+    }
+    put(&mut store, overlays);
+    (db, store)
+}
+
+/// Writes overlay rows into a test store.
+fn put(
+    store: &mut crate::codegraph::store::Store,
+    rows: &[(&str, &str, crate::codegraph::store::OverlayStatus, &[&str])],
+) {
+    use crate::codegraph::store::{Confidence, Edge, EdgeKind, OverlayRow, OverlayStatus, Target};
+    for (session, path, status, imports) in rows {
+        let edges: Vec<Edge> = imports
+            .iter()
+            .map(|t| Edge {
+                target: Target::Path(t.as_bytes().to_vec()),
+                kind: EdgeKind::Imports,
+                count: 1,
+                confidence: Confidence::Exact,
+                resolver: "test".into(),
+                reason: None,
+                line: Some(1),
+            })
+            .collect();
+        let mut batch = store.overlay_batch(session).unwrap();
+        batch
+            .put(
+                &OverlayRow {
+                    path: path.as_bytes().to_vec(),
+                    base_digest: (*status != OverlayStatus::Added)
+                        .then(|| format!("sha256:{path}")),
+                    digest: (*status != OverlayStatus::Deleted)
+                        .then(|| format!("sha256:{session}{path}")),
+                    status: *status,
+                    size: Some(1),
+                    language: Some("typescript".into()),
+                    observed_at: 2_000,
+                    extracted_at: Some(2_000),
+                    stale: false,
+                },
+                if *status == OverlayStatus::Deleted {
+                    &[]
+                } else {
+                    &edges
+                },
+            )
+            .unwrap();
+        batch.commit().unwrap();
+    }
+}
+
+#[test]
+fn since_names_each_newly_shared_path_with_each_task() {
+    // AC1 review: the 17th shared path, and a second task on a told path.
+    use crate::codegraph::store::OverlayStatus::Modified;
+    let dir = tempfile::tempdir().unwrap();
+    let names: Vec<String> = (1..=17).map(|n| format!("src/a{n:02}.ts")).collect();
+    let base: Vec<(&str, &str, &[&str])> =
+        names.iter().map(|n| (n.as_str(), "o", &[][..])).collect();
+    let mut rows = Vec::new();
+    for name in &names[..16] {
+        rows.push(("me", name.as_str(), Modified, &[][..]));
+        rows.push(("a", name.as_str(), Modified, &[][..]));
+    }
+    let (_db, mut store) = small(dir.path(), &base, &rows);
+    let facts = Facts::open(dir.path(), "p", "me").unwrap();
+    let told = facts.since(&Known::default()).unwrap().known;
+    assert_eq!(told.shared["a"].len(), 16);
+    assert!(facts.since(&told).unwrap().is_empty());
+    // A and this task both change a 17th path (past the first 16 in order is
+    // what the pair's `top` would cut), and B changes a path already told.
+    put(
+        &mut store,
+        &[
+            ("me", "src/a17.ts", Modified, &[]),
+            ("a", "src/a17.ts", Modified, &[]),
+            ("b", "src/a01.ts", Modified, &[]),
+        ],
+    );
+    let delta = facts.since(&told).unwrap();
+    let mut newly: Vec<(String, String)> = delta
+        .shared
+        .iter()
+        .map(|s| (s.path.clone(), s.with.session.clone()))
+        .collect();
+    newly.sort();
+    assert_eq!(
+        newly,
+        [
+            ("src/a01.ts".into(), "b".into()),
+            ("src/a17.ts".into(), "a".into())
+        ]
+    );
+    // Told now: nothing repeats.
+    assert!(facts.since(&delta.known).unwrap().shared.is_empty());
+}
+
+#[test]
+fn near_names_an_import_another_task_deleted() {
+    // AC1 review: CO2 counts a changed file "deleted or not".
+    use crate::codegraph::store::OverlayStatus::{Deleted, Modified};
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, _store) = small(
+        dir.path(),
+        &[
+            ("src/app.ts", "o", &["src/util.ts"]),
+            ("src/util.ts", "o", &[]),
+            ("src/use.ts", "o", &[]),
+        ],
+        &[
+            ("a", "src/util.ts", Deleted, &[]),
+            ("b", "src/use.ts", Modified, &["src/app.ts"]),
+        ],
+    );
+    let facts = Facts::open(dir.path(), "p", "me").unwrap();
+    let near: Vec<(String, String, String, &str)> = facts
+        .file("src/app.ts")
+        .unwrap()
+        .near
+        .into_iter()
+        .map(|n| (n.path, n.by.session, n.status, n.direction))
+        .collect();
+    assert_eq!(
+        near,
+        [
+            (
+                "src/util.ts".into(),
+                "a".into(),
+                "deleted".into(),
+                "imports"
+            ),
+            (
+                "src/use.ts".into(),
+                "b".into(),
+                "modified".into(),
+                "imported_by"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn others_group_added_files_by_their_folder_as_the_footprint_does() {
+    // AC1 review: a task that added files is grouped without the footprint,
+    // and the same as the footprint.
+    use crate::codegraph::store::OverlayStatus::{Added, Deleted, Modified};
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, _store) = small(
+        dir.path(),
+        &[
+            ("src/x/a.ts", "ox", &[]),
+            ("src/x/b.ts", "ox", &[]),
+            ("src/y/c.ts", "oy", &[]),
+            ("top.ts", "oz", &[]),
+        ],
+        &[
+            ("a", "src/x/a.ts", Modified, &[]),
+            ("a", "src/x/new.ts", Added, &[]),
+            ("a", "src/x/deep/er/new.ts", Added, &[]),
+            ("a", "src/y/c.ts", Deleted, &[]),
+            ("a", "src/other/new.ts", Added, &[]),
+            ("a", "brand/new.ts", Added, &[]),
+        ],
+    );
+    let project = crate::architecture::jobs::project_directory(dir.path(), "p");
+    let store = crate::codegraph::facts::open(&project, std::time::Duration::from_secs(1))
+        .unwrap()
+        .unwrap();
+    let grouped =
+        crate::codegraph::facts::systems(&store, "a", 50, &mut Default::default()).unwrap();
+    let known: std::collections::BTreeSet<String> = ["me", "a", "b"].map(String::from).into();
+    let footprint = crate::codegraph::query::footprint(&project, "a", &known, None).unwrap();
+    let expected: Vec<(Option<String>, usize)> = footprint["systems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let files = ["added", "modified", "deleted"]
+                .iter()
+                .map(|k| s[*k].as_u64().unwrap() as usize)
+                .sum();
+            (s["owner"].as_str().map(str::to_owned), files)
+        })
+        .collect();
+    assert_eq!(grouped, expected);
+    assert_eq!(grouped[0], (Some("ox".into()), 3));
 }

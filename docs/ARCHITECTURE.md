@@ -423,9 +423,9 @@ project's forecasts, rewritten when what a reader sees changes, at most
 map changes, at most 1 MiB). Other projects' tasks are never named. Every
 answer carries `as_of` and `behind` ("Noon hasn't indexed this project yet",
 "Noon's index is being rebuilt", "some changes aren't indexed yet"). On ten
-tasks of 5,000 changed files each over a 20,000-file base, a call's p95
-(the database and code graph opened each time) is 16 ms for `others`, 6 ms
-for `shared`, 3 ms for `find` and under 1 ms for `file`
+tasks of 5,000 changed and 200 added files each over a 20,000-file base, a
+call's p95 (the database and code graph opened each time) is 21 ms for
+`others`, 7 ms for `shared`, 3 ms for `find` and 2 ms for `file`
 (`agents::tests::bench_facts_on_ten_tasks_of_five_thousand_files`).
 
 **The whole map (LM7).** A scene request's `level` can be `whole`:
