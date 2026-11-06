@@ -9,6 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
+- From AC0's repair review: Claude's instructions are counted to their first
+  blank line, so Noon's must stay one paragraph (AC3's golden test can check
+  it); the summary reads the turn's first request only, so the size of
+  Claude's Noon definitions once ToolSearch loads them isn't reported
+  (AC4 measures it); the not-pre-approved row was measured for Claude only.
 - From AC0's review: the agents tier answers Codex's hooks dialog with
   "Trust all and continue" (`CODEX_PROMPTS`), which also trusts any other
   pending hooks of the user's; the collision scenario's usage hook makes
