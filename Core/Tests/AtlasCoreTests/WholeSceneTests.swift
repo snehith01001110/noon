@@ -381,7 +381,11 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
     // ...a large one moves it.
     let moved = try WholeSceneLayout.layout(input, weights: symmetric([("f0", "f9", 100), ("f3", "f7", 100)]), anchor: first.order)
     #expect(moved.order != first.order)
-    #expect(distance(moved.geometry, "g0", "g9") < distance(first.geometry, "g0", "g9") || distance(first.geometry, "g0", "g9") <= distance(moved.geometry, "f0", "f1") * 1.01)
+    let plain = try WholeSceneLayout.layout(input)
+    #expect(distance(moved.geometry, "g0", "g9") <= distance(plain, "f0", "f1") * 1.01, "g0 and g9 now neighbours")
+    // MS7 review: a new file set laid out before its summary (no weights) keeps the order.
+    let unweighted = try WholeSceneLayout.layout(input, weights: [:], anchor: first.order)
+    #expect(unweighted.geometry == first.geometry && unweighted.order == first.order)
 }
 
 @Test func aConnectedLayoutOfTheLargestWholeMapTakesMilliseconds() throws {

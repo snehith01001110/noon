@@ -163,7 +163,9 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                 let children = scene.children[r]
                 let childSizes = children.map { SceneBinTable.size(nodes[$0].sizeBin!) }
                 let ids = children.map { nodes[$0].id }
-                let childOrder = weights.isEmpty ? nil
+                // MS7 review: an anchor applies with no weights too (a new file
+                // set laid out before its summary keeps the order: no jump).
+                let childOrder = weights.isEmpty && anchor == nil ? nil
                     : ordered(childSizes, ids: ids, anchor: anchor?.children[node.id],
                               neighbours: neighbours(count: ids.count, weights: weights,
                                                      owner: Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })))
@@ -181,7 +183,7 @@ public struct WholeSceneLayout: SceneLayoutEngine {
         // A root counts for its frames' weights (a card for its own).
         var rootOf: [String: Int] = [:]
         for (k, r) in roots.enumerated() { for id in members(r) { rootOf[id] = k } }
-        let rootOrder = weights.isEmpty ? nil
+        let rootOrder = weights.isEmpty && anchor == nil ? nil
             : ordered(sizes, ids: rootIDs, anchor: anchor?.roots,
                       neighbours: neighbours(count: roots.count, weights: weights, owner: rootOf))
         if let rootOrder { order.roots = rootOrder.map { rootIDs[$0] } }

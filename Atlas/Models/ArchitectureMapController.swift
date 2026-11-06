@@ -364,8 +364,10 @@ final class ArchitectureMapController: ObservableObject {
         // LM8a: the whole map is sized by the code graph's files once a set is in.
         let fileSet = request.level == .whole ? wholeFiles[projectID]?.shown : nil
         let fileCounts = fileSet?.counts
-        // MS7: connected systems placed together, once the summary of this file set is in.
-        let summary = edgeSummaries[projectID]?.summary.flatMap { $0.revision == fileSet?.revision ? $0 : nil }
+        // MS7: connected systems placed together. The last summary of any revision
+        // weighs the layout (its pairs fold through this scene's frames), so a new
+        // file set laid out before its own summary doesn't jump (MS7 review).
+        let summary = edgeSummaries[projectID]?.summary
         let anchor = wholeOrders[projectID]
         tasks[projectID]?.cancel()
         relayouts[projectID, default: 0] += 1
@@ -390,7 +392,7 @@ final class ArchitectureMapController: ObservableObject {
                         // LM9a: the tasks' changed paths find their tiles through it.
                         let locator = fileSet.map(WholeMapPathLocator.init)
                         return (.success(ArchitectureLaidOutScene(scene: scene, geometry: geometry)), rows, targets, counts, tiles, locator,
-                                weights.isEmpty ? nil : order)
+                                weights.isEmpty && anchor == nil ? nil : order)
                     } catch { return (.failure(error), rows, targets, counts, nil, nil, nil) }
                 }
                 let counts = projection.connectionCounts(request, scene: scene)
