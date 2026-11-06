@@ -51,6 +51,7 @@ mod repository_identity;
 mod review;
 mod server;
 mod shell_reads;
+mod shell_writes;
 mod supervisor;
 mod swift_semantic;
 mod task_context;

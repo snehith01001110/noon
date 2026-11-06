@@ -520,8 +520,11 @@ runtime's data folder, from the supervise specification's `data_dir`),
 started with notes off, AC4); `ATLAS_AGENT_TOOLS=1` when Noon's server is
 declared (AC4). The hook keeps `told.json` beside the task's events socket:
 `{brief_at, known: {tasks: {session: state}, shared: {session: [paths]},
-forecast: {session: result}}, notes: {path: {at, fact}}}` (notes older than
-an hour are dropped; a corrupt file is replaced).
+forecast: {session: result}}, known_at, notes: {path: {at, fact}}}` (notes
+older than an hour are dropped; a corrupt file is replaced). Parallel hooks
+write it under an exclusive `flock` on `told.json.lock`, merging what is on
+disk first: the newer `known` (by `known_at`) and brief, each path's newer
+note (AF1).
 
 ### Last touches (AG-R2)
 

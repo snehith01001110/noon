@@ -122,6 +122,16 @@ pub struct Touched {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Working {
+    pub task: TaskRef,
+    pub last_touch: Option<LastTouch>,
+}
+
+/// AF1: a journal edit counts this long. The change list catches up within
+/// seconds, so an older edit it doesn't list was undone or merged.
+pub const RECENT_EDIT_MS: i64 = 60_000;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct NearFile {
     pub path: String,
     pub by: TaskRef,
@@ -144,6 +154,13 @@ pub struct FileFacts {
     pub path: String,
     pub changed_by: Vec<Changed>,
     pub touched_by: Vec<Touched>,
+    /// AF1: each other live task's newest edit of the file in the activity
+    /// journal within `RECENT_EDIT_MS`, newest first, ahead of the change
+    /// list (seconds behind) and of presence (the last file only).
+    pub edited_by: Vec<Touched>,
+    /// AF1: the other live tasks and the file each last touched, so a
+    /// "nobody changed it" answer says who is still working, and on what.
+    pub working: Vec<Working>,
     pub near: Vec<NearFile>,
     pub conflicts: Vec<Conflict>,
     pub as_of: i64,
@@ -416,6 +433,24 @@ fn forecast_of(outcome: Option<&Outcome>) -> Forecast {
             reason: Some(reason.clone()),
         },
     }
+}
+
+/// AF1: the newest `edit` record of `file_id` per session in the activity
+/// journal at or after `since`, newest first.
+fn recent_edits(
+    conn: &rusqlite::Connection,
+    file_id: &str,
+    since: i64,
+) -> Result<Vec<(String, i64)>> {
+    let mut statement = conn.prepare_cached(
+        "SELECT session_id, max(json_extract(data,'$.at')) AS at FROM activity \
+         WHERE json_extract(data,'$.kind')='edit' AND json_extract(data,'$.file_id')=?1 \
+         AND json_extract(data,'$.at')>=?2 GROUP BY session_id ORDER BY at DESC",
+    )?;
+    let rows = statement.query_map(rusqlite::params![file_id, since], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 impl Facts {
@@ -710,11 +745,37 @@ impl Facts {
             }
         }
         touched_by.sort_by(|a, b| b.at.cmp(&a.at));
+        let mut edited_by = Vec::new();
+        for (session, at) in recent_edits(&self.db.0, &id, self.now - RECENT_EDIT_MS)? {
+            if others.contains(&session) {
+                as_of = as_of.max(at);
+                edited_by.push(Touched {
+                    task: self.task_ref_of(&session),
+                    kind: "edit".into(),
+                    at,
+                });
+            }
+        }
+        let working = others
+            .iter()
+            .map(|session| Working {
+                task: self.task_ref_of(session),
+                last_touch: touches.get(session).and_then(|t| {
+                    Some(LastTouch {
+                        path: decode_path(&t.file_id)?,
+                        kind: t.kind.clone(),
+                        at: t.at,
+                    })
+                }),
+            })
+            .collect();
         let store = self.store();
         let mut facts = FileFacts {
             path: path.to_owned(),
             changed_by: Vec::new(),
             touched_by,
+            edited_by,
+            working,
             near: Vec::new(),
             conflicts: Vec::new(),
             as_of: 0,

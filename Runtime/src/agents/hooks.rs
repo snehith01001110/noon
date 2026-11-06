@@ -104,8 +104,31 @@ pub struct Told {
     pub brief_at: Option<i64>,
     #[serde(default)]
     pub known: Known,
+    /// When `known` was taken (a brief or delta), so a slower hook's older
+    /// `known` doesn't replace a newer one (AF1).
+    #[serde(default)]
+    pub known_at: i64,
     #[serde(default)]
     pub notes: BTreeMap<String, Noted>,
+}
+
+impl Told {
+    /// What both say: the newer `known` and brief, each path's newer note.
+    fn merge(&mut self, other: Told) {
+        if other.known_at > self.known_at {
+            self.known = other.known;
+            self.known_at = other.known_at;
+        }
+        self.brief_at = self.brief_at.max(other.brief_at);
+        for (path, noted) in other.notes {
+            match self.notes.get(&path) {
+                Some(mine) if mine.at >= noted.at => {}
+                _ => {
+                    self.notes.insert(path, noted);
+                }
+            }
+        }
+    }
 }
 
 /// Where a task's hook reads its facts and keeps what it told.
@@ -194,6 +217,7 @@ pub fn answer(
             late(started)?;
             let (known, shared) = facts.known()?;
             told.known = known;
+            told.known_at = now;
             told.brief_at = Some(now);
             if let Some(text) = text::brief(&others, &shared, context.tools, now) {
                 advice.push(Advice {
@@ -206,6 +230,7 @@ pub fn answer(
         Moment::Prompt => {
             let delta = facts.since(&told.known)?;
             told.known = delta.known.clone();
+            told.known_at = now;
             if let Some(text) = text::delta(&delta) {
                 advice.push(Advice {
                     kind: "delta",
@@ -230,6 +255,19 @@ pub fn answer(
                         at: c.observed_at,
                     })
                     .collect();
+                // AF1: a journal edit the change list doesn't show yet.
+                for edited in &file.edited_by {
+                    if !touches
+                        .iter()
+                        .any(|t| t.task.session == edited.task.session)
+                    {
+                        touches.push(Touch {
+                            task: edited.task.clone(),
+                            verb: "edited".into(),
+                            at: edited.at,
+                        });
+                    }
+                }
                 for touched in file.touched_by.iter().filter(|t| now - t.at <= LIVE_MS) {
                     if !touches
                         .iter()
@@ -327,9 +365,26 @@ pub fn read_told(folder: &Path) -> Told {
 
 /// Writes `told.json` (a temporary file renamed over it), forgetting notes
 /// older than an hour. A failure is silent: the next hook tells again.
+/// Parallel tool hooks each read, answer and write: under `told.json.lock`
+/// what is on disk is merged in first (AF1), so neither loses the other's.
 pub fn write_told(folder: &Path, told: &mut Told, now: i64) {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(folder.join(format!("{TOLD}.lock")));
+    let Ok(lock) = lock else {
+        return;
+    };
+    // Held only to read and write a small file; released when `lock` drops.
+    if !flock_within(&lock, Duration::from_millis(200)) {
+        return;
+    }
+    told.merge(read_told(folder));
     told.notes.retain(|_, n| now - n.at < FORGET_MS);
     let Ok(bytes) = serde_json::to_vec(told) else {
         return;
@@ -345,6 +400,21 @@ pub fn write_told(folder: &Path, told: &mut Told, now: i64) {
         .and_then(|mut file| file.write_all(&bytes));
     if written.is_err() || std::fs::rename(&temporary, folder.join(TOLD)).is_err() {
         let _ = std::fs::remove_file(&temporary);
+    }
+}
+
+/// An exclusive `flock` on `file`, tried until `wait` passes.
+fn flock_within(file: &std::fs::File, wait: Duration) -> bool {
+    use std::os::fd::AsRawFd as _;
+    let until = Instant::now() + wait;
+    loop {
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -452,13 +522,27 @@ pub fn claude_moment(value: &Value, workspace: &Path) -> Option<Moment> {
         "PreToolUse" if matches!(tool, "Edit" | "Write" | "MultiEdit") => {
             Some(Moment::Edit(paths(&["file_path"])))
         }
+        "PreToolUse" if tool == "Bash" => shell_edit(input, workspace, cwd),
         _ => None,
     }
 }
 
+/// AF1: a shell command that writes files (`sed -i`, a redirection, a
+/// here-document into a file) is an edit of those inside the workspace;
+/// `None` for one that writes none Atlas can name.
+fn shell_edit(input: &Value, workspace: &Path, cwd: Option<&Path>) -> Option<Moment> {
+    let command = input["command"].as_str()?;
+    let paths: Vec<String> = crate::shell_writes::targets(command, cwd)
+        .iter()
+        .filter_map(|p| relative(workspace, None, p.to_str()?))
+        .collect();
+    (!paths.is_empty()).then_some(Moment::Edit(paths))
+}
+
 /// Codex's moment for a raw hook payload (read before its command's 16 KiB
 /// rule): a patch, through its `apply_patch` tool or a shell command running
-/// `apply_patch`, is an edit of the files it names.
+/// `apply_patch`, is an edit of the files it names, as is a shell command
+/// that writes files (AF1).
 pub fn codex_moment(value: &Value, workspace: &Path) -> Option<Moment> {
     let cwd = value["cwd"].as_str().map(Path::new);
     match value["hook_event_name"].as_str()? {
@@ -469,7 +553,11 @@ pub fn codex_moment(value: &Value, workspace: &Path) -> Option<Moment> {
                 .iter()
                 .filter_map(|p| relative(workspace, cwd, p))
                 .collect();
-            (!paths.is_empty()).then_some(Moment::Edit(paths))
+            if paths.is_empty() {
+                shell_edit(&value["tool_input"], workspace, cwd)
+            } else {
+                Some(Moment::Edit(paths))
+            }
         }
         _ => None,
     }

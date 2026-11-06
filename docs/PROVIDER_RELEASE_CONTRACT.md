@@ -196,10 +196,16 @@ moments, and nothing otherwise:
 - **A read** (Claude's Read, Grep, Glob; both agents' plainly read shell
   commands) and **an edit about to happen** (Claude's Edit, Write,
   MultiEdit; a Codex patch, through its `apply_patch` or a shell command
-  running it): a note on each file (two at most) another live task changed,
-  touched in the last 5 seconds, or is predicted to conflict with this task
-  on. A note repeats for a file after 10 minutes, or at once when what it
-  says changed. At most 240 characters.
+  running it; either agent's shell command that writes a file, AF1:
+  output redirections, here-documents into a file, `tee`, `sed -i`,
+  `perl -i`, plain literal words only): a note on each file (two at most)
+  another live task changed (in its change list, or an edit in the
+  activity journal in the last 60 seconds that the list hasn't caught up
+  with), touched in the last 5 seconds, or is predicted to conflict with
+  this task on. A note repeats for a file after 10 minutes, or at once when
+  what it says changed. At most 240 characters. A task with no listed
+  changes is said to be still working, with the file it last touched
+  (the brief, `noon_file`), so "no changes" never reads as an all-clear.
 Verified with the installed agents and stand-in models
 (`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`):
 Claude Code 2.1.319 sends each as a system message ("SessionStart hook

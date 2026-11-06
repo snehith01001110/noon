@@ -282,11 +282,14 @@ without that evidence.
   Text" offers.
 - **What agents are told (AC2–AC5; measured by AC6's research, November
   6, `build/Agents/ac6-research/`):** a note on an edit reaches the model
-  with the tool's result, after the edit; Claude's edits through the shell
-  (`sed -i`, a redirect) get no note and can't be held; Noon's answers
-  trail an edit by 2–6 s (presence keeps a task's last-touched file; the
-  change list refreshes in seconds), so two tasks started together both
-  hear "no changes yet"; Codex never relays Noon's facts to the user,
+  with the tool's result, after the edit; since AF1 a shell edit (`sed -i`,
+  a redirect, a here-document) gets its note too, but only in plain literal
+  forms (a variable or glob target, a script, `cp`/`mv` don't); notes and
+  `noon_file` also read the activity journal's edits of the last 60 s, so
+  they no longer trail an edit by the change list's 2–6 s, and a task with
+  no listed changes is said to be still working and where (two tasks
+  started together still both decide before either has changed
+  anything); Codex never relays Noon's facts to the user,
   Claude always does and over-warns; the tools cost one or two extra model
   requests a task (about +30 % input tokens on one-line tasks, nearly all
   cached). In 17 runs with the channel on, conflicting merges were no rarer

@@ -79,7 +79,22 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
     for task in live.iter().take(BRIEF_TASKS) {
         let files = task.files.added + task.files.modified + task.files.deleted;
         let mut sentence = if files == 0 {
-            format!("{}: no changes yet", who(&task.task))
+            // AF1: "no changes" isn't an all-clear: say it still works, and where.
+            match &task.last_touch {
+                Some(touch) => format!(
+                    "{}: no changes listed yet, still {} (last {} {} {})",
+                    who(&task.task),
+                    task.state,
+                    did(&touch.kind),
+                    touch.path,
+                    ago(now, touch.at)
+                ),
+                None => format!(
+                    "{}: no changes listed yet, still {}",
+                    who(&task.task),
+                    task.state
+                ),
+            }
         } else {
             match task.systems.first() {
                 Some(system) => format!(
@@ -91,7 +106,11 @@ pub fn brief(others: &Others, shared: &Shared, tools: bool, now: i64) -> Option<
                 None => format!("{}: {}", who(&task.task), plural(files, "file", "files")),
             }
         };
-        if let Some(touch) = task.last_touch.as_ref().filter(|t| t.kind == "edit") {
+        if let Some(touch) = task
+            .last_touch
+            .as_ref()
+            .filter(|t| files > 0 && t.kind == "edit")
+        {
             sentence.push_str(&format!(" (last edit {})", ago(now, touch.at)));
         }
         sentence.push('.');
@@ -392,19 +411,64 @@ pub fn status(
     }
 }
 
+/// A touch's kind as a past verb.
+fn did(kind: &str) -> &'static str {
+    match kind {
+        "read" => "read",
+        "search" => "searched",
+        _ => "edited",
+    }
+}
+
 /// `noon_file`: who changed or touched one file, the files near it others
 /// changed, and predicted conflicts in it.
 pub fn file(facts: &FileFacts, now: i64) -> String {
     let mut lines = Vec::new();
+    let edited: Vec<_> = facts
+        .edited_by
+        .iter()
+        .filter(|e| {
+            !facts
+                .changed_by
+                .iter()
+                .any(|c| c.task.session == e.task.session)
+        })
+        .collect();
     if facts.changed_by.is_empty()
+        && edited.is_empty()
         && facts.touched_by.is_empty()
         && facts.near.is_empty()
         && facts.conflicts.is_empty()
     {
-        lines.push(format!(
-            "No other running task changed, touched or depends on {}.",
+        // AF1: not an all-clear while others still work.
+        let mut line = format!(
+            "No other running task changed, touched or depends on {} yet.",
             facts.path
-        ));
+        );
+        if !facts.working.is_empty() {
+            let shown: Vec<String> = facts
+                .working
+                .iter()
+                .take(3)
+                .map(|w| match &w.last_touch {
+                    Some(t) => format!(
+                        "{} (last {} {} {})",
+                        w.task.name,
+                        did(&t.kind),
+                        t.path,
+                        ago(now, t.at)
+                    ),
+                    None => w.task.name.clone(),
+                })
+                .collect();
+            line.push_str(&format!(
+                " {} still {}: {}; this can change at any moment.",
+                plural(facts.working.len(), "other task is", "other tasks are"),
+                "working",
+                shown.join(", ")
+            ));
+        }
+        lines.push(line);
     }
     for change in &facts.changed_by {
         lines.push(format!(
@@ -415,15 +479,19 @@ pub fn file(facts: &FileFacts, now: i64) -> String {
             ago(now, change.observed_at)
         ));
     }
-    for touch in &facts.touched_by {
-        let did = match touch.kind.as_str() {
-            "read" => "read",
-            "search" => "searched",
-            _ => "edited",
-        };
+    for edit in edited {
         lines.push(format!(
-            "{} last {did} it {}.",
+            "{} edited {} {} (its change list hasn't caught up yet).",
+            who(&edit.task),
+            facts.path,
+            ago(now, edit.at)
+        ));
+    }
+    for touch in &facts.touched_by {
+        lines.push(format!(
+            "{} last {} it {}.",
             touch.task.name,
+            did(&touch.kind),
             ago(now, touch.at)
         ));
     }

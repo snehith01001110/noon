@@ -1,0 +1,279 @@
+//! Files a shell command is about to write, for the notes an agent gets
+//! before it edits a file another task changed (AF1: Claude edited through
+//! Bash in 15 of 22 AC6 tasks, and those edits got no note).
+//!
+//! Only plain, literal forms are followed, as for reads (`shell_reads`): the
+//! targets of output redirections (`>`, `>>`, `>|`, `&>`, here-documents
+//! allowed), `tee`'s files, and the files of `sed -i` and `perl -i`. A word
+//! Atlas can't know exactly (a variable, a glob) is never a file. This is a
+//! heads-up before the command runs, so a command that may not reach the
+//! write (after `||`, a failed `cd`) still counts. Relative paths resolve
+//! against `cwd` until a `cd` to a place that isn't a literal absolute path.
+use crate::shell_reads::{parse_with, Word, COMMAND_LIMIT};
+use std::path::{Path, PathBuf};
+
+/// Files reported for one command.
+pub const FILE_LIMIT: usize = 16;
+
+/// The files `command`, run in `cwd`, writes, as written (absolute, or
+/// joined to the known directory), at most `FILE_LIMIT`, each once, in
+/// order. Nothing for a command the parser refuses.
+pub fn targets(command: &str, cwd: Option<&Path>) -> Vec<PathBuf> {
+    if command.len() > COMMAND_LIMIT {
+        return Vec::new();
+    }
+    let Some(commands) = parse_with(command, true) else {
+        return Vec::new();
+    };
+    let mut here = cwd.map(Path::to_path_buf);
+    let mut found: Vec<PathBuf> = Vec::new();
+    for simple in &commands {
+        let words: Vec<&Word> = simple
+            .words
+            .iter()
+            .skip_while(|w| w.literal && is_assignment(&w.text))
+            .collect();
+        let name = words
+            .first()
+            .filter(|w| w.literal)
+            .map(|w| w.text.rsplit('/').next().unwrap_or(&w.text).to_owned());
+        let args = words.get(1..).unwrap_or(&[]);
+        let mut files: Vec<&Word> = simple.outputs.iter().collect();
+        match name.as_deref() {
+            Some("cd" | "pushd" | "popd") => {
+                here = args
+                    .iter()
+                    .find(|w| !w.text.starts_with('-'))
+                    .filter(|w| w.literal && w.text.starts_with('/'))
+                    .map(|w| PathBuf::from(&w.text));
+            }
+            Some("tee") => files.extend(args.iter().filter(|w| !w.text.starts_with('-'))),
+            Some("sed") => files.extend(sed_files(args)),
+            Some("perl") => files.extend(perl_files(args)),
+            _ => {}
+        }
+        for word in files {
+            if !word.literal || word.text.is_empty() || word.text == "/dev/null" {
+                continue;
+            }
+            let path = Path::new(&word.text);
+            let path = if path.is_absolute() {
+                path.to_path_buf()
+            } else if let Some(here) = &here {
+                here.join(path)
+            } else {
+                continue;
+            };
+            if !found.contains(&path) {
+                found.push(path);
+            }
+            if found.len() == FILE_LIMIT {
+                return found;
+            }
+        }
+    }
+    found
+}
+
+fn is_assignment(text: &str) -> bool {
+    text.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && !name.as_bytes()[0].is_ascii_digit()
+    })
+}
+
+/// `sed -i`'s files: BSD's `-i ''`/`-i .bak` and `-i.bak`, GNU's `-i`,
+/// `--in-place`; the first operand is the script unless `-e` or `-f` gave one.
+fn sed_files<'a>(args: &[&'a Word]) -> Vec<&'a Word> {
+    let mut in_place = false;
+    let mut script_given = false;
+    let mut operands = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let word = args[i];
+        i += 1;
+        let text = word.text.as_str();
+        if !word.literal || !text.starts_with('-') || text == "-" {
+            operands.push(word);
+            continue;
+        }
+        if text == "--" {
+            operands.extend(&args[i..]);
+            break;
+        }
+        if text.starts_with("--in-place") {
+            in_place = true;
+            continue;
+        }
+        if text == "--expression" || text == "--file" {
+            script_given = true;
+            i += 1;
+            continue;
+        }
+        if text.starts_with("--expression=") || text.starts_with("--file=") {
+            script_given = true;
+            continue;
+        }
+        if text.starts_with("--") {
+            continue;
+        }
+        for (at, letter) in text[1..].char_indices() {
+            let last = at + 1 == text.len() - 1;
+            match letter {
+                'i' => {
+                    in_place = true;
+                    // `-i` alone: BSD's next word is its suffix when empty
+                    // or a suffix (`''`, `.bak`); GNU's takes none.
+                    if last
+                        && args.get(i).is_some_and(|w| {
+                            w.literal && (w.text.is_empty() || w.text.starts_with('.'))
+                        })
+                    {
+                        i += 1;
+                    }
+                    break;
+                }
+                'e' | 'f' => {
+                    script_given = true;
+                    if last {
+                        i += 1;
+                    }
+                    break;
+                }
+                'l' => {
+                    if last {
+                        i += 1;
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    if !in_place {
+        return Vec::new();
+    }
+    if !script_given && !operands.is_empty() {
+        operands.remove(0);
+    }
+    operands
+}
+
+/// `perl -i`'s files (`-pi -e '…' f`, `-i.bak -pe '…' f`): every operand
+/// after the options, the first being the script unless `-e`/`-E` gave one.
+fn perl_files<'a>(args: &[&'a Word]) -> Vec<&'a Word> {
+    let mut in_place = false;
+    let mut script_given = false;
+    let mut operands = Vec::new();
+    let mut i = 0;
+    let mut options = true;
+    while i < args.len() {
+        let word = args[i];
+        i += 1;
+        let text = word.text.as_str();
+        if !options || !word.literal || !text.starts_with('-') || text == "-" {
+            options = false;
+            operands.push(word);
+            continue;
+        }
+        if text == "--" {
+            options = false;
+            continue;
+        }
+        for (at, letter) in text[1..].char_indices() {
+            let last = at + 1 == text.len() - 1;
+            match letter {
+                // The rest of the word is `-i`'s suffix.
+                'i' => {
+                    in_place = true;
+                    break;
+                }
+                'e' | 'E' => {
+                    script_given = true;
+                    if last {
+                        i += 1;
+                    }
+                    break;
+                }
+                'I' | 'M' | 'm' | 'x' | 'C' | 'd' | 'D' | '0' => break,
+                _ => {}
+            }
+        }
+    }
+    if !in_place {
+        return Vec::new();
+    }
+    if !script_given && !operands.is_empty() {
+        operands.remove(0);
+    }
+    operands
+}
+
+#[cfg(test)]
+mod tests {
+    use super::targets;
+    use std::path::{Path, PathBuf};
+
+    fn t(command: &str) -> Vec<PathBuf> {
+        targets(command, Some(Path::new("/w")))
+    }
+    fn p(paths: &[&str]) -> Vec<PathBuf> {
+        paths.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn redirections_and_here_documents_name_their_files() {
+        assert_eq!(t("echo hi > a.txt"), p(&["/w/a.txt"]));
+        assert_eq!(t("printf x >> logs/b.log 2>&1"), p(&["/w/logs/b.log"]));
+        assert_eq!(
+            t("cmd &> out.txt; cmd2 >| /abs/c"),
+            p(&["/w/out.txt", "/abs/c"])
+        );
+        assert_eq!(
+            t("cat > src/shared.py <<'EOF'\ndef f():\n    return \"x\" > 'y'\nEOF\n"),
+            p(&["/w/src/shared.py"])
+        );
+        assert_eq!(
+            t("cat <<-EOF > a.py\n\tbody ; | &\n\tEOF\necho done > b.txt"),
+            p(&["/w/a.py", "/w/b.txt"])
+        );
+        assert_eq!(t("python3 - <<'PY'\nopen('x','w')\nPY"), p(&[]));
+        // Inputs, descriptor copies and /dev/null aren't files written.
+        assert_eq!(t("sort < in.txt 2>&1 >&2 > /dev/null"), p(&[]));
+        assert_eq!(t("cat <<< 'text' > here.txt"), p(&["/w/here.txt"]));
+    }
+
+    #[test]
+    fn in_place_editors_and_tee_name_their_files() {
+        assert_eq!(t("sed -i '' 's/a/b/' shared.py"), p(&["/w/shared.py"]));
+        assert_eq!(
+            t("sed -i.bak -e 's/a/b/' x.py y.py"),
+            p(&["/w/x.py", "/w/y.py"])
+        );
+        assert_eq!(t("sed -i -E 's/a/b/' z.py"), p(&["/w/z.py"]));
+        assert_eq!(t("sed --in-place 's/a/b/' g.py"), p(&["/w/g.py"]));
+        assert_eq!(t("sed -n 's/a/b/p' read.py"), p(&[]));
+        assert_eq!(t("perl -pi -e 's/a/b/' p.pl"), p(&["/w/p.pl"]));
+        assert_eq!(t("perl -i.orig -pe 's/a/b/' q.pl"), p(&["/w/q.pl"]));
+        assert_eq!(t("perl -ne 'print' r.pl"), p(&[]));
+        assert_eq!(
+            t("echo x | tee -a one.txt two.txt"),
+            p(&["/w/one.txt", "/w/two.txt"])
+        );
+        assert_eq!(t("LC_ALL=C sed -i '' 's/a/b/' env.py"), p(&["/w/env.py"]));
+    }
+
+    #[test]
+    fn unknown_words_and_directories_name_nothing() {
+        assert_eq!(t("echo x > $OUT"), p(&[]));
+        assert_eq!(t("sed -i '' 's/a/b/' *.py"), p(&[]));
+        assert_eq!(t("echo $(date) > d.txt"), p(&[]));
+        assert_eq!(targets("echo x > rel.txt", None), p(&[]));
+        assert_eq!(t("cd /other && echo x > a.txt"), p(&["/other/a.txt"]));
+        assert_eq!(
+            t("cd sub && echo x > a.txt; echo y > /abs.txt"),
+            p(&["/abs.txt"])
+        );
+    }
+}

@@ -46,9 +46,7 @@ map tickets.
   read-only row); `a/./b` isn't normalized; a path that resolves to the
   workspace root gives an empty path and its `asked` packet is dropped.
 - From AC2's review: the code graph's read-only open waits up to 5 s on its
-  first pragma before the hook's shorter wait applies; `told.json` is read
-  and written without a lock (parallel tool hooks can repeat a note or put
-  back an older `known`); `since` marks paths a delta cut (8 at most, 400
+  first pragma before the hook's shorter wait applies; `since` marks paths a delta cut (8 at most, 400
   characters) as told; the brief counts live tasks among the 8 listed only;
   a failed Read is noted; NotebookEdit isn't covered; neither agent's
   PreToolUse (edit) note was checked end to end (the reads were);
@@ -62,7 +60,9 @@ map tickets.
   a 32 KiB `-shm` when the runtime isn't running (harmless to `open`; only
   `immutable=1` avoids it, unsafe while the runtime writes). The facts don't
   compare `forecast.json`'s `revision` with the current one (a superseded
-  forecast reads as current) and ignore its `truncated` (past 64 KiB every
+  forecast reads as current; AF1 found the current revision lives only in
+  the runtime's indexer, so a hook can't compare without the runtime
+  writing it beside the forecast) and ignore its `truncated` (past 64 KiB every
   pair's paths go, so `file` reports no conflict). A failed `forecast.json`
   write waits for the next change; after a restart the old file serves
   until the first forecast. The forecast write can race a project's removal

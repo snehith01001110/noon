@@ -20,9 +20,9 @@ pub enum Access {
 
 /// One shell word. `text` is exact only when `literal`.
 #[derive(Debug)]
-struct Word {
-    text: String,
-    literal: bool,
+pub(crate) struct Word {
+    pub(crate) text: String,
+    pub(crate) literal: bool,
     assignment: bool,
     /// Starts with an unquoted `=`: zsh replaces it with a command's path and, when
     /// there is none, stops the whole command string.
@@ -43,7 +43,7 @@ enum Separator {
 }
 
 #[derive(Debug)]
-struct Simple {
+pub(crate) struct Simple {
     /// What joins this command to the one before it.
     after: Separator,
     /// Whether a pipe joins it to the next command.
@@ -52,7 +52,20 @@ struct Simple {
     background: bool,
     /// Whether it has a redirection, which can fail.
     redirected: bool,
-    words: Vec<Word>,
+    pub(crate) words: Vec<Word>,
+    /// The targets of its output redirections (`>`, `>>`, `>|`, `&>`), for
+    /// `shell_writes`; not descriptor copies (`2>&1`) or inputs.
+    pub(crate) outputs: Vec<Word>,
+}
+
+/// What the next word is the target of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Target {
+    /// An input, or a descriptor copy: not a file written.
+    Other,
+    Output,
+    /// A here-document's delimiter; `true` for `<<-` (leading tabs dropped).
+    HereDocument(bool),
 }
 
 /// The files `command`, run in `cwd`, read or searched, as workspace file identities,
@@ -593,6 +606,13 @@ fn operands<'a>(name: &str, args: &[&'a Word]) -> Option<(Access, Vec<&'a Word>)
 
 /// Simple commands, or None for anything that isn't a plain list of them.
 fn parse(command: &str) -> Option<Vec<Simple>> {
+    parse_with(command, false)
+}
+
+/// `parse`; with `here_documents`, a here-document (`<<`, `<<-`, `<<<`) is
+/// allowed and its body skipped (`shell_writes`: `cat > f <<'EOF'` is how
+/// agents write files). Reads keep refusing them.
+pub(crate) fn parse_with(command: &str, here_documents: bool) -> Option<Vec<Simple>> {
     let mut commands = Vec::new();
     let mut current = Simple {
         after: Separator::Sequence,
@@ -600,15 +620,30 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
         background: false,
         redirected: false,
         words: Vec::new(),
+        outputs: Vec::new(),
     };
     let mut word: Option<Word> = None;
     // The next word is a redirection target, not an argument.
     let mut redirect = false;
+    let mut target = Target::Other;
+    // Here-documents whose bodies start at the next line break.
+    let mut pending: Vec<(String, bool)> = Vec::new();
     let mut chars = command.chars().peekable();
-    fn finish(word: &mut Option<Word>, current: &mut Simple, redirect: &mut bool) {
+    fn finish(
+        word: &mut Option<Word>,
+        current: &mut Simple,
+        redirect: &mut bool,
+        target: Target,
+        pending: &mut Vec<(String, bool)>,
+    ) {
         if let Some(w) = word.take() {
             if *redirect {
                 *redirect = false;
+                match target {
+                    Target::Output => current.outputs.push(w),
+                    Target::HereDocument(tabs) => pending.push((w.text, tabs)),
+                    Target::Other => {}
+                }
             } else {
                 current.words.push(w);
             }
@@ -623,6 +658,7 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                 background: false,
                 redirected: false,
                 words: Vec::new(),
+                outputs: Vec::new(),
             },
         );
         if !finished.words.is_empty() {
@@ -631,11 +667,35 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
     };
     while let Some(c) = chars.next() {
         match c {
-            ' ' | '\t' => finish(&mut word, &mut current, &mut redirect),
+            ' ' | '\t' => finish(&mut word, &mut current, &mut redirect, target, &mut pending),
             '\n' | ';' | '&' | '|' => {
-                finish(&mut word, &mut current, &mut redirect);
+                finish(&mut word, &mut current, &mut redirect, target, &mut pending);
                 if redirect {
                     return None;
+                }
+                if c == '\n' && !pending.is_empty() {
+                    // The bodies follow, each up to its delimiter's own line.
+                    for (delimiter, tabs) in std::mem::take(&mut pending) {
+                        loop {
+                            let mut line = String::new();
+                            let mut ended = true;
+                            for c in chars.by_ref() {
+                                if c == '\n' {
+                                    ended = false;
+                                    break;
+                                }
+                                line.push(c);
+                            }
+                            let line = if tabs {
+                                line.trim_start_matches('\t')
+                            } else {
+                                &line
+                            };
+                            if line == delimiter || ended {
+                                break;
+                            }
+                        }
+                    }
                 }
                 // A line break after an operator continues its list, as does a
                 // blank line.
@@ -654,6 +714,7 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                             chars.next();
                         }
                         redirect = true;
+                        target = Target::Output;
                         current.redirected = true;
                         continue;
                     }
@@ -692,15 +753,39 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                             && w.text.bytes().all(|b| b.is_ascii_digit()) => {}
                     other => {
                         word = other;
-                        finish(&mut word, &mut current, &mut redirect);
+                        finish(&mut word, &mut current, &mut redirect, target, &mut pending);
                     }
                 }
                 if redirect {
                     return None;
                 }
                 current.redirected = true;
+                target = if c == '>' {
+                    Target::Output
+                } else {
+                    Target::Other
+                };
                 match (c, chars.peek()) {
+                    ('<', Some('<')) if here_documents => {
+                        chars.next();
+                        match chars.peek() {
+                            // A here-string: its word is text, not a file.
+                            Some('<') => {
+                                chars.next();
+                            }
+                            Some('-') => {
+                                chars.next();
+                                target = Target::HereDocument(true);
+                            }
+                            _ => target = Target::HereDocument(false),
+                        }
+                    }
                     ('<', Some('<' | '(')) | ('>', Some('(')) => return None,
+                    ('>', Some('&')) => {
+                        // `>&2`: a descriptor copy.
+                        chars.next();
+                        target = Target::Other;
+                    }
                     (_, Some('>' | '&' | '|')) => {
                         chars.next();
                     }
@@ -800,7 +885,7 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
             }
         }
     }
-    finish(&mut word, &mut current, &mut redirect);
+    finish(&mut word, &mut current, &mut redirect, target, &mut pending);
     if redirect || (current.words.is_empty() && current.after != Separator::Sequence) {
         return None;
     }

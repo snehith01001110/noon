@@ -912,7 +912,7 @@ fn the_brief_names_the_live_tasks_what_is_shared_and_how_to_ask() {
         brief,
         "Noon: 4 other tasks run on this project (Noon's index is being rebuilt). \
          Agent 2 (Codex, “Rename the parser”): 3 files in Runtime. \
-         Reviewer (Claude Code, “Review the map”): no changes yet. \
+         Reviewer (Claude Code, “Review the map”): no changes listed yet, still working. \
          Agent 4 (Codex, “Fix tests”): 1 file. \
          You share 3 files with Agent 2: src/a.ts, src/b.ts (forecast: conflicts). \
          Ask noon_status, noon_file or noon_find before editing files others changed."
@@ -1072,6 +1072,23 @@ fn hook_moments_come_from_each_agent_s_payload() {
         Some(Moment::Edit(vec![]))
     );
     assert_eq!(claude("PreToolUse", "Bash", json!({"command": "ls"})), None);
+    // AF1: shell edits are edits; files outside the workspace aren't named.
+    assert_eq!(
+        claude(
+            "PreToolUse",
+            "Bash",
+            json!({"command": "sed -i '' 's/a/b/' src/a.ts && cat > notes.md <<'EOF'\nx > y\nEOF\necho x > /etc/x"})
+        ),
+        Some(Moment::Edit(vec!["src/a.ts".into(), "notes.md".into()]))
+    );
+    assert_eq!(
+        claude(
+            "PreToolUse",
+            "Bash",
+            json!({"command": "echo x > ../outside.txt"})
+        ),
+        None
+    );
     // Codex: the recorded payload of a patch through the shell (Codex 0.166,
     // `scripts` capture, paths made the fixture's), with its cwd made this workspace.
     let mut fixture: serde_json::Value =
@@ -1098,6 +1115,14 @@ fn hook_moments_come_from_each_agent_s_payload() {
             &workspace
         ),
         None
+    );
+    assert_eq!(
+        hooks::codex_moment(
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": w,
+                "tool_input": {"command": "perl -pi -e 's/a/b/' src/a.ts"}}),
+            &workspace
+        ),
+        Some(Moment::Edit(vec!["src/a.ts".into()]))
     );
     assert_eq!(
         hooks::codex_moment(&json!({"hook_event_name": "SessionStart"}), &workspace),
@@ -1227,6 +1252,99 @@ fn a_note_repeats_after_ten_minutes_or_when_its_fact_changes() {
     assert!(hooks::read_told(&context.folder)
         .notes
         .contains_key("src/a.ts"));
+}
+
+/// AF1: an edit in the activity journal that the change list doesn't show
+/// yet gets a note and is in `noon_file`; one past `RECENT_EDIT_MS` doesn't.
+#[test]
+fn a_journal_edit_the_change_list_lacks_gets_a_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _store, context) = noted(dir.path());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let journal = |session: &str, path: &str, at: i64| {
+        let data = json!({"session_id": session, "project_id": "p", "at": at,
+            "source": "workspace_watch", "kind": "edit", "value": "modified",
+            "file_id": crate::agents::facts::encode_path(path)})
+        .to_string();
+        db.0.execute(
+            "INSERT INTO activity(session_id,data,bytes) VALUES(?1,?2,?3)",
+            rusqlite::params![session, data, data.len() as i64],
+        )
+        .unwrap();
+    };
+    journal("b", "src/b.ts", now - 2_000);
+    journal(
+        "a",
+        "src/b.ts",
+        now - crate::agents::facts::RECENT_EDIT_MS - 5_000,
+    );
+    let reply = told_answer(
+        "PreToolUse",
+        Moment::Edit(vec!["src/b.ts".into()]),
+        &context,
+        std::time::Instant::now(),
+        now,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(reply.advice.len(), 1);
+    assert!(
+        reply.advice[0]
+            .text
+            .starts_with("Noon: Agent 3 (Codex, “Task b”) edited this file "),
+        "{}",
+        reply.advice[0].text
+    );
+    let facts = crate::agents::facts::Facts::open(dir.path(), "p", "me").unwrap();
+    let file = facts.file("src/b.ts").unwrap();
+    assert_eq!(file.edited_by.len(), 1, "{:?}", file.edited_by);
+    let said = text::file(&file, now);
+    assert!(
+        said.starts_with("Agent 3 (Codex, “Task b”) edited src/b.ts ")
+            && said.contains("its change list hasn't caught up yet"),
+        "{said}"
+    );
+    // Listed in the change list: said once, as the change.
+    let listed = facts.file("src/a.ts").unwrap();
+    assert!(listed.edited_by.is_empty());
+}
+
+/// AF1: two hooks that read `told.json` together and write in turn keep
+/// both notes, and an older `known` doesn't replace a newer one.
+#[test]
+fn parallel_hooks_merge_what_they_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path();
+    let mut first = hooks::read_told(folder);
+    let mut second = hooks::read_told(folder);
+    first.notes.insert(
+        "a.ts".into(),
+        hooks::Noted {
+            at: 100,
+            fact: "x".into(),
+        },
+    );
+    second.notes.insert(
+        "b.ts".into(),
+        hooks::Noted {
+            at: 110,
+            fact: "y".into(),
+        },
+    );
+    second.known_at = 200;
+    second.brief_at = Some(200);
+    hooks::write_told(folder, &mut second, 300);
+    first.known_at = 150;
+    hooks::write_told(folder, &mut first, 300);
+    let told = hooks::read_told(folder);
+    assert_eq!(
+        told.notes.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["a.ts", "b.ts"]
+    );
+    assert_eq!((told.known_at, told.brief_at), (200, Some(200)));
 }
 
 #[test]
@@ -1526,7 +1644,7 @@ fn each_tool_answers_from_the_facts_within_its_bounds() {
     );
     let quiet = text(call(&s, "noon_file", json!({"path": "src/b.ts"})));
     assert!(
-        quiet.starts_with("No other running task changed, touched or depends on src/b.ts."),
+        quiet.starts_with("No other running task changed, touched or depends on src/b.ts yet. 2 other tasks are still working: Agent 2, Agent 3; this can change at any moment."),
         "{quiet}"
     );
     let status = text(call(&s, "noon_status", json!({})));
