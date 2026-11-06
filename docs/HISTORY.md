@@ -1,10 +1,461 @@
 # Atlas history
 
-What the worktable held before it was trimmed on November 4, 2026 (P0.18),
-word for word: finished tickets with their checks, reviews and commits.
+What the worktable held before it was trimmed on November 4, 2026 (P0.18)
+and again on November 6, word for word: finished tickets with their checks, reviews and commits.
 [The worktable](WORKTABLE.md) is the resume point; `git log` has every
 commit. Older handoffs, reviews and logs were removed on October 16, 2026
 (`fe706e8`); read them with `git show fe706e8^:docs/<file>`.
+
+## The worktable's State, November 3–6, 2026
+
+Moved here word for word from the worktable on November 6, 2026, when it
+was trimmed again: each ticket's result, checks and review.
+
+- **Phase 0 of the map platform plan** (`~/.claude/plans/create-a-plan-to-fizzy-ocean.md`),
+  each with one fresh review, repairs confirmed:
+  - SF1 (P0.2–3): structure first; a failed run keeps it.
+  - P0.4: "Partial map" for every limit; unmapped languages named.
+  - P0.5: an analyzer's crash costs only its part; gates fail on one.
+  - P0.6: an unreadable map is said once, downloaded once.
+  - P0.7: OS and editor clutter never part of a map.
+  - P0.8: map progress (phase, files, elapsed, queue) and Cancel.
+  - P0.9: map-run records and Help → Save Diagnostics… (maps opt-in).
+  - P0.10: `verify.sh` tiers and a hosted fast gate (not yet pushed).
+  - P0.11: release scripts in `scripts/release/`.
+  - P0.13: runs the runtime starts on its own keep an unchanged map.
+  - P0.14–15: sparse checkouts map; large unused files aren't read.
+  - P0.17: the upgrade tests build their old runtime from history.
+  - P0.18: this file trimmed, its history in HISTORY.md.
+  - P0.16: layout fallbacks logged; a helper failure retried, a scene's
+    kept; saves coalesced and closed at shutdown; the visible project first.
+  - P0.12: over 250,000 files a map of the 250,000 that rank first (none
+    past 1,000,000); folder groups stop at a depth that fits.
+  - OS2: Merge's filter check on Git 2.39; the coordinator harness's
+    flake fixed.
+- **Phase 1 of the plan, the live whole map,** each with one fresh review,
+  repairs confirmed:
+  - LM1: the code graph's store (`codegraph.sqlite3`: a base and per-task
+    overlays, a canonical dump).
+  - LM2: the indexer child builds each project's base (file digests) from
+    its newest map, resuming, skipping unchanged files by stamp, paused
+    while a map runs; `activity.read` `codegraph`.
+  - LM3a: each file's owner (the map's ownership rule), language and
+    lines; an extractor bump never trusts old rows; recycling measures the
+    physical footprint.
+  - LM3b: JavaScript/TypeScript and Python import edges, unresolved ones
+    kept with their reason; parse results cached by digest and runtime
+    build, in committed batches; partial only for limits on own code.
+  - LM6: `project.map.files` (columns in owner, folder, name order, paged
+    under 6 MiB of JSON, by revision) and `project.map.edges` (by file
+    index, linear in its owners); capability `whole_map_v1`; Swift
+    decoders. The revision moves only when a file or its edges change.
+  - LM7a: the whole scene in Core (`level = .whole`): every overview card a
+    group of frames sized by their files (bins F0–F9), titles distinct by
+    path, packed by `WholeSceneLayout` (corpus ratios 0.95–1.35); other
+    scenes byte-identical.
+  - LM7b: the app's Whole map button. Frames are drawn with titles and
+    file counts. A drill is a camera move onto a frame (Back, breadcrumbs,
+    Home, Return, the outline), and Fit shows everything. The camera
+    follows only the project it was aimed at. Two repairs were confirmed.
+  - LM8a: a shown whole map reads `project.map.files` page by page (the
+    activity feed's `codegraph` statuses say when). It is sized by every
+    file each owner holds. A failed read retries with backoff, and a moved
+    base is `invalid_cursor` from the runtime. The repair was confirmed.
+  - LM8b: files as tiles in their owners' frames. The cost follows what is
+    on screen (row strips clipped to the columns, so gaps show the frame).
+    A click picks a file from 6 pt, and a double-click opens it. The repair
+    was confirmed.
+  - LM8c: a tile's file after a rest on it, folder bands, and folder names
+    and then file names up close (120 a redraw, nearest the centre). The
+    repair was confirmed.
+  - LM8d: import edges among the frames in view, once the camera rests (a
+    glide is waited out). `project.map.edges` takes owner lists of 1–64,
+    with first indexes from one grouped pass. The repair was confirmed.
+  - LM3c: Go, Rust and Swift edges in the code graph. Go and Rust parse on
+    the code graph's time. Go keeps up to 250,000 file pairs, measured at
+    about 0.9 KB each. A panicking analyzer costs only its language. Two
+    repairs were confirmed.
+  - LM4: each task's worktree changes reach the indexer as deltas (1 s
+    quiet, 3 s cap, 64 paths; re-lists on gaps, Git operations, Git panel
+    writes, new bases, and every 10 s while the Git status sampler is
+    blind). Ended tasks are followed for saves, after a restart too. Drops
+    are kept until confirmed. The child only acknowledges deltas. The
+    repair was confirmed.
+  - LM5a: each task's overlay in the code graph from its deltas (`added`,
+    `modified`, `deleted` against the base; reverts remove rows),
+    `project.map.live`, capability `whole_map_live_v1`. Deltas run while a
+    build is paused. Listings are lenient and capped. Stores stay open. The
+    reply is under 6 MiB. Clutter and nested repositories are no part of an
+    overlay. An unreadable path costs only itself (limited). Two repairs
+    were confirmed.
+  - LM9a: each task's changed files lit on the whole map in its agent's
+    colour (a deleted file outlined). Reads follow the `overlays` count,
+    with lookups by hash, marks built off the main actor, paths grown in
+    place, and a retry backoff. Two repairs were confirmed.
+  - LM5b: each task's changed JS, TS and Python files carry the import
+    edges of its view (the base without what it changed, plus what it
+    added). They are what a base built from the worktree would give them.
+    - Configuration is followed through `extends` and `references`.
+    - Changed files' parses are kept in the child by path and digest: 1,024
+      changed files cost 1.4 s once, then about 27 ms a delta. Reads are
+      fingerprinted by their own bytes.
+    - A new base leaves rows `stale` until the relist that follows
+      (`project.map.live` counts them).
+    - The repair was confirmed. The design study is `build/LM5b/design.md`.
+  - LM9b: on the whole map, each agent's token stands on the tile of the
+    file it last touched, which glows in its colour while the touch is live.
+    The minors' repair was confirmed.
+  - LM5c: the same edges for Go, Rust and Swift files. Context files (every
+    file of the language) are read in a context form, without their own
+    imports, `use`s or type references.
+    - Context parses missing from the base's cache are kept in the child,
+      and at most 512 are parsed afresh a delta (`overlay_edges_deferred`).
+    - Nothing resolves while a base builds, and a delta resolves only the
+      languages it touched.
+    - About 13 ms a delta at 10,000 Go files. The repair was confirmed.
+  - LM5d: `project.map.live_edges` (capability `whole_map_live_edges_v1`)
+    serves a task's resolved overlay edges, page by page with interned
+    paths, counted as JSON escapes them. Core decodes it
+    (`WholeMapLiveEdges`) and counts it against the client's inspection
+    slots; nothing in the app reads it yet (CO1–CO2). The repair was
+    confirmed.
+  - LMF1 (from LM5c's review): `setup.cfg` and `.cargo/config(.toml)` wake
+    their language, and a path appearing or going in the view (an
+    `App.vue`, a link) wakes the web analysis. The repair was confirmed.
+  - LM10a: each file's definitions in the code graph (`atlas-syntax`'s
+    `symbols`, from the grammars' `tags.scm`), the base's and each task's
+    own, read by `project.map.symbols` (capability `map_symbols_v1`).
+    - Schema 5 adds the tables to a schema 4 code graph in place.
+    - The base's pass is the indexer child's own work after `base_done`,
+      sent to each new child until `symbols_done`.
+    - Only definition patterns run, with no doc-comment parts, and a file
+      stops at 2 s.
+    - A read whose symbols aren't made for the file's content says
+      `pending`; `limited` says what cut them.
+    - A definition's digest leaves out those inside it.
+    - The repair of three majors was confirmed.
+  - LM10b: a task's added, modified and removed definitions against the
+    base (`session.symbol_changes`, capability `session_symbols_v1`).
+    - Matched by text first, then by name and kind in order.
+    - Files pending or limited on either side aren't compared.
+    - The repair of four majors was confirmed. Two of them, a file deleted
+      outright and a version bump, were fixed in LM10a's repair.
+- **Phase 5, the platform:**
+  - EN2: map publications of schema version 2 are read by both decoders,
+    with their unknown fields and values kept and hashed. Writers still
+    write version 1.
+    - The runtime serves a version 2 publication as its tree, and the app
+      keeps the reassembled tree.
+    - Every key is a lowercase identifier. Each record, and the header, is
+      at most 256 KiB.
+    - The vectors come from `architecture_vectors.py`, checked against
+      `docs/architecture-publication.schema.json`. `docs/SCENE.md` is new.
+    - Two repairs were confirmed: the app couldn't receive version 2
+      publications, then their header was unbounded.
+  - EN3b: file types in one table (`atlas_syntax::filetypes`). It is used
+    by the structure tier's language note and source counts, the code
+    graph's own-code test and the symbols. Sets that differ on purpose keep
+    theirs and say so.
+  - EN3d: the app's analyzer names are generated from the runtime's table
+    (`names.rs` and `scripts/generate_analyzer_names.py`, checked in
+    `verify.sh fast`).
+  - EN3e: `Package.swift` manifests are read within a count and byte budget
+    (2,000 manifests, 16 MiB, 1 MiB each), not the clock.
+    `SWIFTPM_VERSION` 2. The repair (the version bump) was confirmed.
+  - All three keep publications' meaning: the oracle dumps' 56 semantic
+    revisions are equal.
+  - FU3: merge orders by project name; the footprint says when only the
+    first 10,000 files were grouped (`files_limit`, its own field) and reads
+    "+N or more" for a next page; the render probe's failure line names its
+    cases and the load. The repair (`truncated` also meant 100 files a
+    system) was confirmed.
+  - FU2: in the Coordination popover, a conflict path the task deleted reads
+    "deleted in this task" instead of opening a missing file. Confirmed.
+  - FU1: every full-tier adapter's panic is unit-tested, the
+    shared-definitions budget is split equally by task, and a cut count
+    reads "at least" on the row, hover card and popover. The repair (two
+    views missed it) was confirmed.
+  - P1.14a: the legacy `project.map` method is removed, with its capability,
+    `code_map::index` and Core's `ProjectMap`. No app ever called it. The
+    review was confirmed.
+  - P1.13f: the canvas's lookups (kinds, frames and edges by id, the group
+    nodes) are built once with each laid-out scene, not on every drawing
+    pass. Confirmed. Follow-ups:
+    - the per-pass agent overlays (`overlaySessions`, `liveTiles`, about
+      0.35 ms) need their inputs' revisions to be memoized;
+    - the whole map's non-group frames could be precomputed like the groups;
+    - a few event-time linear scans could use the new lookups.
+  - EN3a: the full tier's 14 adapters are one table (`FULL_TIER`).
+    - Publications are byte-identical: the 56 oracle-case dumps match, and
+      the review's 16,218 comparisons over budget cuts, dropped layers and
+      every panic hook matched too.
+    - Confirmed with minors.
+- **Phase 2, coordination:**
+  - CO6: where tasks changed the same definitions. A pair of running tasks
+    lists the definitions both changed in the files they share.
+    - Definitions are named by their container (`A.__init__`, `Foo.new`,
+      Go's receiver, a Swift extension's type; `symbols-3`, schema 6).
+    - The rows, the hover card and the Coordination popover say them before
+      shared files.
+    - At most 500,000 definitions are compared a read; a forecast's read
+      skips them.
+    - The repair of three majors was confirmed (same-name methods of
+      different types, removals named from another class, no budget).
+  - CO1: where tasks' changes meet. Pairs of tasks that changed a same path
+    and `delete_modify` warnings (both tasks) come from their overlays.
+    - `activity.read`'s `coordination` counts the live tasks' (the child
+      counts after each changing delta).
+    - `project.coordination.read` (capability `coordination_v1`) gives them
+      in full, within 1 MiB, the tasks at most half.
+    - The shared paths equal the app's own overlaps on the same base.
+    - The repair was confirmed.
+  - CO2: dependency overlap. A file one task changed that imports, to depth
+    2 (3 at most), a file another changed, in its own view, with the
+    shortest chain (`a_depends`, `b_depends`, `top`).
+    - Every changed file's walk runs forwards one level at a time, so a cut
+      (10,000 files a walk, 2,000,000 edges a read, live tasks first) loses
+      only the deepest level.
+    - The slowest read measured is 0.97 s (10 tasks × 5,000 files); dense
+      Go-like graphs read in 0.2 s at depth 3.
+    - Two repairs were confirmed (a budget that starved later pairs, then
+      later dependents at depth 3).
+  - RB1–RB2: the code graph child.
+    - Memory is checked after deltas too, except while a base is due.
+    - After each base, overlays of tasks Noon no longer has, or whose
+      workspace a cleanup removed, are swept (`retain`), and the counts come
+      with the base, so a restart or a late-followed project has them.
+    - The build hands its store back (no second `quick_check`).
+    - Both reviews were confirmed with minors only.
+  - CO4a: the app reads `project.coordination.read` when a project's
+    revision or base moves while it has two tasks: at most every 3 s, one
+    read at a time, failures backed off.
+    - A task's row says the most serious in amber ("Deleted a file Codex
+      changed", "2 files also changed by Codex", "Imports changes by
+      Codex"), all of them in its help.
+    - The agent's hover card lists the warnings' files and up to two import
+      chains.
+    - The app keeps its own per-file overlaps for shared files: they follow
+      the checkout and aren't capped at 16 paths a pair (the plan had the
+      runtime's replace them).
+    - The repair was confirmed (warnings lost after a restart, fixed by
+      RB1's counts).
+  - CO4b: on the map, tokens of tasks whose changes meet are linked in
+    amber, with the shared files' count at the middle (solid, with a warning
+    glyph, for a delete/modify).
+    - On the whole map, a tile two tasks marked is ringed (dashed, over a
+      dark halo, apart from a selection's solid square), and its frame's
+      border is dashed amber.
+    - Notes are built once per change. The repair was confirmed (the ring
+      looked like a selection).
+  - CO3: merge forecasts. Each live task's state (its HEAD plus its changed
+    files as they are now) becomes a commit through a private index, and
+    `merge-tree` forecasts live pairs that meet and each task against the
+    project's branch (`project.coordination.read`'s `forecast` and
+    `target_forecast`, capability `coordination_forecast_v1`).
+    - Everything a forecast writes goes to a private object store, with the
+      repository's as an alternate. The private index writes nothing
+      beside the agent's, and Git through `GitReader` is never the task's
+      own operation. A merge driver, a partial clone or a filtered file
+      makes it unavailable.
+    - The test checks each forecast against a real `git merge`, the agents'
+      indexes byte-identical (a stat-dirty file and a split index
+      included), and the user's object count unchanged.
+    - Two repairs were confirmed (objects in the user's store, a split
+      index written into the agent's gitdir, memoized commits for another
+      state; then porcelain `diff` refreshing the agent's index).
+  - CO5: the app shows the forecasts. Predicted conflicts come first on a
+    task's row and card and make a map link solid. The task's status bar
+    has a Coordination popover (the forecast into the branch, then each
+    other task: its forecast with Open links, shared files, delete/modify,
+    import chains). The merge line adds the forecast with uncommitted
+    changes.
+    - A finished forecast moves `activity.read`'s `forecasts`, so it is
+      read again (the review's major), and one task's forecast is read too.
+      The repair was confirmed.
+  - CO7: merge-order advice (`project.coordination.read`'s `merge_order`):
+    the largest set of running tasks that merge cleanly into the branch and
+    with each other first, then the others by fewest predicted conflicts,
+    shown in the task's Coordination popover. The repair was confirmed
+    (ended tasks kept a frozen order).
+  - RB3: the coordination counts start from the live tasks (11 ms with 18
+    ended tasks sharing 10,000 paths, was 130 ms); a counting error is
+    logged; a row inside a folder that became a nested repository goes,
+    unless the base tracks that folder (the repair: Git still lists its
+    changes); a held edge note is logged once. The repair was confirmed.
+  - ND4: a task's footprint by system (`session.footprint`): its changed
+    files grouped by the system owning them (an added file takes its nearest
+    folder's), shown in its Changes tab ("Runtime 12 · Core 3 · +2 more",
+    each selecting the system on the map). The repair was confirmed (a
+    failed read looped; a second file in a new folder lost its system; the
+    read lagged the overlay).
+  - ND1: the suggested merge order under the running tasks in the Tasks
+    list, and as the first part of the project's Repository pane list. Two
+    repairs were confirmed (it overflowed a short pane, then was squeezed to
+    its label).
+  - EN1: the parsers in their own crate, `atlas-syntax` (`Runtime/syntax`),
+    the three cycles broken through `common.rs` and `paths.rs`; the gates
+    run `--workspace`. Confirmed with minors only.
+  - LM11: the whole map's tile render probe (`measure_tile_render.sh`, in
+    `verify.sh app`), at 10,000 and 100,000 files and four zooms, 2×.
+    - The worst p95 is 6.05 ms on this idle Mac (8 ms budget). It warns past
+      8 ms, and fails past 24 ms or when a case draws nothing; `--strict`
+      fails at 8 ms.
+    - The tile drawing moved unchanged into `WholeMapTileDrawing`. Two
+      repairs were confirmed (it drew at 1× with a case empty; a busy Mac
+      failed it).
+- **RID1 (the user's app, November 5):** after a restart, macOS gave the
+  Data volume another device number (…230 became …232), and every project
+  read as "replaced".
+  - A directory is now the same while its path and inode are; the device
+    number is information only.
+  - That applies in Atlas (project and workspace bindings, owner intents,
+    cleanup journals and restores) and in ISO-Framework (`0cb6ee8`,
+    `117b573`, pushed to its `main` with the user's go-ahead).
+  - `test_repository_renumbering.py` shifts every stored device number and
+    checks the map, merge, a new task, Resume, cleanup before and after,
+    and Finish. A real replacement and a mounted volume are still refused.
+  - Two reviews; both repairs were confirmed.
+- **CI (November 5):** the fast gate runs on pull requests and by hand only
+  (the user's decision, after GitHub stopped starting jobs at the spending
+  limit), not on pushes: macOS minutes count ten times on a private
+  repository, and the local gate runs before every merge. The runtime tier is a manual workflow (`runtime.yml`), not
+  yet run.
+- The shell-trace test (`claims_match_what_bash_and_zsh_actually_ran`) tries
+  each shell up to three times, because a background job's error can split
+  zsh's trace line (it failed about 1 run in 20). Its review was confirmed.
+- A flaky test fixed: `test_codegraph_job.py`'s owner test now holds the
+  map's change watcher off and waits out the racy window (16 of 16; 1 in 8
+  failed before). Its review was confirmed.
+- CI1: the hosted fast gate's first runs on GitHub's `macos-15` (Git
+  2.39.5) failed on two Rust tests that assumed this Mac:
+  - `check-attr --source` is now asked only where Git has it, in both
+    loops of the filter test;
+  - the shell-reads test drains every 2 ms, not 10. The loss the runner
+    showed (5 of 65) is designed, and is in the provider contract's gaps.
+  - The gate passed on `8b30fa9` (513 Rust tests). Git 2.39's fallback
+    reads the sparse case right, so the macOS 14 path is fine. One review
+    blocker (the second loop) was repaired and confirmed.
+- **The roadmap's item 1, real agents and truthful presence** (November 5),
+  each with one fresh review, repairs confirmed:
+  - AG-R1: `verify.sh agents` (opt-in, `ATLAS_REAL_AGENTS=1`) runs the
+    installed Claude Code (2.1.318) and Codex (0.166.0) through a private
+    runtime as the app does: a task, its states and activity, Stop with a
+    background command, Resume into a next prompt; transcripts in
+    `build/Agents/<run>/`. Typing is kept from changing the machine
+    (stand-in package managers, Esc on update offers, prompts only on a
+    quiet screen). An early version's stray Enter updated the user's Codex
+    from 0.162.1 to 0.166.0 (the hooks check passes on it). What it found is
+    AG-R4 below.
+  - AG-R2: each task's last touched file is kept by the runtime
+    (`last_touches` in the snapshot), so a quiet agent keeps its place after
+    the journal lets its records go, and after a restart.
+  - AG-R3: a terminal task's Working comes from the runtime (`busy`: a write
+    while its terminal prints, both within 5 s), on the row and the token,
+    wherever the project is shown; the user's own save doesn't count.
+  - AG-R4a: Noon's Codex hooks are the same for every runtime build
+    (`"${ATLAS_CODEX_HOOK:-/usr/bin/true}" codex-event`), so builds from it on
+    share one trust; switching with an earlier build (the installed Noon.app
+    until a release has it) asks each time.
+  - AG-R4b: "Waiting for Claude" or "Waiting for Codex", with where to look
+    (the folder's or the hooks' trust, or the next prompt) in the tooltip,
+    the agent's card, VoiceOver and Help; the tier checks the write reaches
+    the map.
+  - AG-R4c: `check_claude_hooks_installed.py`, the installed Claude Code
+    checked through Noon's runtime with a stand-in model, no account, none of
+    the user's variables or settings. It covers ready, working, a Read, an
+    approval (denied) and review; the interactive terminal, the trust dialog and Needs
+    input stay `verify.sh agents`'. All seven pass on 2.1.318.
+- **The roadmap's item 3 begun, truthful under load:**
+  - SK2b: tasks started together on a large repository all get their turn.
+    - A queued start waits up to 10 minutes for the project's lock (was 40 s:
+      3 of 8 failed on 100,000 files). The 45 s deadline counts from when
+      the checkout holds the lock, so a task still fails at the lock, never
+      partway through.
+    - Stop ends a task waiting its turn at once, and its agent never starts,
+      also after the lock frees. A burst of controls meanwhile can't end the
+      task or the runtime. A supervisor that ends before its agent fails the
+      task, never the runtime.
+    - A task whose creator found the lock held says so where its terminal
+      will be (the snapshot's `queued`): "Waiting its turn: another
+      workspace, a merge or a cleanup is using the repository…".
+    - Its repairs were confirmed (two for the queue, one for the text).
+  - TR1a: what the coordination's pair cut leaves out is said (`pairs_unlisted`,
+    `unlisted_live` with their forecasts, which the merge order now uses),
+    dropped warnings still warn, and the import walk's cut is said.
+  - TR1b: each task's changed files whose imports weren't resolved (past a
+    delta's 1,024, deferred, an analyzer failed, or while a base builds) are
+    counted per language in the code graph (schema 7) and said on its row,
+    card and popover, and to the tasks it may meet.
+  - SK1: the soak tier (`scripts/soak.py`, `verify.sh soak`). It runs the
+    release runtime on a synthetic project, with stand-in agents writing,
+    committing and switching branches, and the app's polling.
+    - It measures each task's overlay latency (open-loop markers), the
+      requests, the runtime's and the indexer's memory and restarts,
+      forecasts, and status-exact convergence after the writers stop.
+    - **The realistic profile, the release gate (20,000 files, 3 agents,
+      15 minutes), passed on `main` once** (`build/Soak/sk1-realistic/`). It
+      can fail intermittently until SK2c: a 1.5-minute run, `build/Soak/dev6/`,
+      left 2 deleted markers in their overlays. The run used the script
+      before its final review fix (the convergence's expected statuses; that
+      run converged, so its numbers hold). The run's numbers:
+      - overlay p95 4.4–4.5 s per task, no timeouts;
+      - snapshot p95 8 ms, Changes p95 0.38 s;
+      - runtime 24 MiB and indexer 97 MiB, flat, no restarts;
+      - 71 forecast changes, converged in 0.2 s, no errors.
+    - The stress profile (100,000 × 8 × 30 minutes) is SK2a's comparison
+      (Next).
+- **The map sprint (MS0–MS11, November 5–6; the user's decisions and the
+  tickets are in HISTORY.md, "The map sprint"):** the code graph connects
+  Swift (likely type references), Rust (modules and crate paths), Python
+  scripts, TypeScript workspaces and Go on real repositories, all byte-
+  identical in the publications; the whole map is the default view, with
+  bundled connections at every zoom (likely ones lighter), a stable
+  connectivity-aware layout, communities (the palette button), and the
+  inspector's connections and most imported files (MS9: a system's imports
+  each way from the summary, a file's `project.map.file_edges`, the
+  project's `hubs`; one fresh Opus review, one major (a frame's counts
+  missed the owners it holds) repaired and confirmed). Every ticket had one
+  fresh Opus review; every major was repaired and confirmed. The final
+  measurement (`build/Density/MS11/`, `MS11-atlas/`; the baseline is in
+  HISTORY.md):
+
+  | repository | files | edges (exact / likely) | unresolved | system pairs | files with an edge |
+  | --- | --- | --- | --- | --- | --- |
+  | atlas (this repository) | 846 | 1,912 (114 / 1,798) | 654 | 48 | Swift 237/274 · Rust 101/116 · Python 66/78 |
+  | excalidraw | 1,315 | 3,414 (3,120 / 294) | 1,075 | 314 | TypeScript 560/684 |
+  | calcom | 7,702 | 6,789 (469 / 6,320) | 17,659 | 1,685 | TypeScript 2,469/5,026 |
+  | full-stack-fastapi-template | 252 | 371 (371 / 0) | 313 | 66 | TypeScript 84/109 · Python 23/43 |
+  | microservices-demo | 364 | 35 (0 / 35) | 77 | 0 | Go 9/29 · Python 6/13 |
+  | ripgrep | 237 | 266 (78 / 188) | 0 | 23 | Rust 76/110 |
+  | kubernetes | 31,435 | 131,059 (0 / 131,059) | 25 | 10,659 | Go 5,336/17,904 |
+
+  What stays unresolved: Python's imports of third-party and standard
+  modules (654 here, by design); cal.com's `tsconfig` shapes the resolver
+  refuses (12,852 `web_configuration_unsupported`, N6 in TICKETS.md);
+  excalidraw's imports of assets and npm packages. Go's connections are all
+  likely: the strict Go rules prove nothing on real modules (every edge is
+  `go_local_package_member`).
+- **The queued tickets (TICKETS.md), November 6, executed by Opus 5.5:**
+  - N1 (in progress): the realistic soak passed on `29c794a`
+    (`build/Soak/n1-realistic/`): a task's change on the map p95 4.50 s
+    (sk2c-realistic-2: 4.27 s), runtime 24.2 MiB, indexer 97.5 MiB, no
+    restarts, no errors, converged in 0.3 s. One 10 s delay hit all three
+    tasks at the same moment (max was 6.0 s) while builds ran beside the
+    soak; a quiet rerun is due. `verify.sh full` stopped at a stale test:
+    since SK2b a supervisor whose control pipe closes before its agent runs
+    takes the parent as gone, and the ownership test closed it at once
+    (`aeddd05`, the pipe kept open; its review approved). The rest of the
+    regression is rerunning.
+  - N2: the whole map says what it waits for: in its header, before the
+    map's notes ("Indexing 12,400 of 31,435 files…", "Reading 31,435
+    files…", a failed index with its reason, "No files to show" with Show
+    Structure, "The files show once the project's map is complete" for a
+    structure-only map), and a word inside frames without tiles. The
+    numbers are their own object, so progress never redraws the window.
+    Help and MAP_GUIDE describe the whole map and each language's proven
+    and likely connections. One fresh review; three majors (the line hidden
+    on Go and Rust repositories, a promise of indexing without a complete
+    map, the guide's Rust and Python rows) repaired and confirmed.
 
 ## State on October 27, 2026
 

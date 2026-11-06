@@ -30,8 +30,11 @@ shipped as a signed, notarized direct download. See the
   and the connections between them, each with cited evidence. It covers
   npm, Python, Cargo, SwiftPM and Xcode, Compose, Dockerfiles, Kubernetes,
   Skaffold and Kustomize, Next.js, Express and Fastify, FastAPI, gRPC in Go,
-  Cloudflare Workers and Supabase. The map refreshes when files change. Each
-  agent is a numbered, colored token on the system it's working in. See
+  Cloudflare Workers and Supabase. The whole map, the default view, draws
+  every file as a tile in its system with the imports between them. The map
+  refreshes when files change. Each agent is a numbered, colored token on
+  the file it last touched, and tasks whose changes meet are linked. See the
+  [map guide](docs/MAP_GUIDE.md) and
   [what the map understands](docs/MAP_SUPPORT_MATRIX.md).
 - **Review and merge.** The Changes tab reads like `git status` against the
   project's branch. A merge check runs on its own, and Merge… runs a real
@@ -95,8 +98,7 @@ variables they use.
 - [Architecture](docs/ARCHITECTURE.md)
 - [Runtime protocol](docs/PROTOCOL.md)
 - [Development and verification](docs/DEVELOPMENT.md)
-- [ISO integration](docs/ISO.md) and the
-  [ISO dependency status and remaining publication step](docs/ISO_DEPENDENCY_PLAN.md)
+- [ISO integration](docs/ISO.md)
 - [Provider contract](docs/PROVIDER_RELEASE_CONTRACT.md): Claude Code and
   Codex versions, hooks and known gaps.
 - [Map support matrix](docs/MAP_SUPPORT_MATRIX.md) and the

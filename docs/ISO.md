@@ -109,9 +109,27 @@ repositories already hold them.
 2. The user pushes it. Merge into ISO's `main` by merge commit or
    fast-forward, never squash or rebase, so pinned commits stay reachable.
 3. In Atlas, set `rev` in `Runtime/Cargo.toml`, run `cargo update -p iso-code
-   --manifest-path Runtime/Cargo.toml`, run the ISO-touching suites listed in
-   the [ISO dependency plan](ISO_DEPENDENCY_PLAN.md), and commit the manifest
-   and lock together.
+   --manifest-path Runtime/Cargo.toml`, run the checks below, and commit the
+   manifest and lock together.
+
+The checks, against disposable repositories and private app data:
+
+- `cargo test --locked --manifest-path Runtime/Cargo.toml`, then
+  `cargo build --locked --offline` after one online fetch (the pin builds
+  from cache);
+- under `scripts/`: `test_runtime.py`, `test_workspace_ownership.py`,
+  `test_workspace_reconciliation.py`, `test_workspace_adoption.py`,
+  `test_workspace_incomplete.py`, `test_workspace_cleanup_preview.py`,
+  `test_workspace_cleanup_commit.py`, `test_workspace_cleanup_full.py`,
+  `test_repository_renumbering.py`, `test_integration.py` and
+  `test_operation_lock.py`;
+- `python3 scripts/generate-notices.py --check` and a private Debug build;
+- one fresh review, as AGENTS.md requires.
+
+Publishing iso-code to crates.io (so Atlas could depend on
+`iso-code = { version = "0.2", default-features = false }`) is optional and
+after release; the user runs `cargo publish`. Keep the Git pin until a
+published crate holds the owned-worktree API and the safety fixes.
 
 To try an unpushed ISO change, use an uncommitted `Runtime/.cargo/config.toml`:
 
