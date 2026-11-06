@@ -156,7 +156,8 @@ impl Resolving for crate::python_index::Analyzer {
     const LANGUAGE: Language = Language::Python;
     type Parsed = crate::python_index::Parsed;
     fn start(deadline: Instant) -> Self {
-        Self::for_architecture(deadline, FILE_TIME)
+        // MS3: the permissive rules (`likely` edges), the code graph's only.
+        Self::for_codegraph(deadline, FILE_TIME)
     }
     fn observe(
         &mut self,

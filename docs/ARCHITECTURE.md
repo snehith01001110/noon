@@ -560,6 +560,13 @@ environment.
       its own module has nothing of that name.
     An analysis's evidence says `confidence: likely`, and a file pair is
     exact once any of its sites is. Ambiguous names stay unresolved.
+  - MS3: Python runs in the code graph's own mode
+    (`python_index::Analyzer::for_codegraph`): the systems map's edges stay
+    exact (a tested invariant); imports inside functions, conditions and
+    `try` blocks, imports of files that change the import machinery, and an
+    absolute import no package resolves but a module beside the importing
+    file does (`python_sibling_module`, as a script's own folder heads
+    Python's search path) are likely.
   - MS2: Rust runs the strict analyzer (`rust_index`, its edges exact) beside
     `rust_loose`, one cached parse holding both forms. The loose one builds
     each crate's module tree from its roots through any manifest (`[lib]`,

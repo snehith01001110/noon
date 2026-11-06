@@ -277,6 +277,23 @@ class CodegraphJobTests(unittest.TestCase):
         line = next((l for l in edges if l.startswith('edge /app/src/main.rs imports /app/src/util.rs ')), '')
         self.assertIn('confidence=exact', line, edges)
 
+    def test_python_scripts_import_their_neighbours(self):
+        # MS3: a folder of scripts (no package): a sibling import is likely.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
+        tools = self.repo / 'tools'
+        tools.mkdir()
+        (tools / 'run.py').write_text('import helper\ndef main():\n    import other\n')
+        (tools / 'helper.py').write_text('x = 1\n')
+        (tools / 'other.py').write_text('y = 1\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'scripts')
+        time.sleep(3.1)
+        self.complete(self.map()['generation'])
+        edges = self.edges()
+        for target in ('/tools/helper.py', '/tools/other.py'):
+            line = next((l for l in edges if l.startswith(f'edge /tools/run.py imports {target} ')), '')
+            self.assertIn('confidence=likely', line, edges)
+
     def test_swift_references_are_exact_or_likely(self):
         # MS1: an annotation in a clean file is exact; a call is likely; a file
         # no target claims resolves in its folder's module, likely.

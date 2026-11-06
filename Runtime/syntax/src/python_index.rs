@@ -24,6 +24,11 @@ struct Import {
     location: Location,
     offset: usize,
     from: bool,
+    /// MS3: an import only the code graph's permissive mode reads (inside a
+    /// function, a condition or a `try`; in a file that changes the import
+    /// machinery): resolved as `likely`.
+    #[serde(default)]
+    likely: bool,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Parsed {
@@ -120,6 +125,7 @@ fn record(p: &mut Parsed, n: Node<'_>, source: &[u8], from: bool, starts: &[usiz
         },
         offset,
         from,
+        likely: false,
     });
 }
 fn config(source: &[u8]) -> Parsed {
@@ -302,7 +308,13 @@ fn config(source: &[u8]) -> Parsed {
     p.roots = Some(roots);
     p
 }
-fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> Result<Parsed> {
+fn parse(
+    raw: &[u8],
+    source: &[u8],
+    deadline: Instant,
+    file_time: Duration,
+    permissive: bool,
+) -> Result<Parsed> {
     if basename(raw) == b"pyproject.toml" {
         return Ok(config(source));
     }
@@ -450,7 +462,9 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> R
                         }
                     }
                 }
-                if n.parent().is_none_or(|parent| parent.kind() != "module") {
+                let nested = n.parent().is_none_or(|parent| parent.kind() != "module");
+                let before = p.imports.len();
+                if nested && !permissive {
                     p.diagnostic("python_nested_imports_unsupported");
                 } else if n.kind() == "import_from_statement" {
                     if let Some(module) = n.child_by_field_name("module_name") {
@@ -472,6 +486,12 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> R
                         } else {
                             record(&mut p, name, source, false, &starts);
                         }
+                    }
+                }
+                if nested && permissive {
+                    p.diagnostic("python_nested_imports_unsupported");
+                    for import in &mut p.imports[before..] {
+                        import.likely = true;
                     }
                 }
             }
@@ -517,7 +537,13 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> R
     }) {
         p.unsafe_scope = true;
     }
-    if p.unsafe_scope {
+    if p.unsafe_scope && permissive {
+        // MS3: kept, as likely: the import machinery may change them.
+        for import in &mut p.imports {
+            import.likely = true;
+        }
+        p.diagnostic("python_custom_paths_unsupported");
+    } else if p.unsafe_scope {
         p.imports.clear();
         p.diagnostic("python_custom_paths_unsupported");
     }
@@ -542,7 +568,39 @@ pub struct Analyzer {
     parsed: BTreeMap<Vec<u8>, Parsed>,
     diagnostics: BTreeMap<String, usize>,
     observations: crate::common::Observations,
+    /// MS3: the code graph's mode (`for_codegraph`).
+    permissive: bool,
 }
+
+/// MS3: the module an absolute import names beside the importing file (a
+/// script's own folder comes first on Python's search path): `x` as
+/// `<folder>/x.py` or `<folder>/x/__init__.py`, `x.y` under `<folder>/x/`.
+fn sibling(
+    source: &[u8],
+    module: &str,
+    files: &BTreeMap<Vec<u8>, &'static str>,
+) -> Option<Vec<u8>> {
+    if module.starts_with('.') || module.is_empty() {
+        return None;
+    }
+    let folder = parent(source);
+    let relative = module.replace('.', "/");
+    let base = if folder.is_empty() {
+        relative.into_bytes()
+    } else {
+        [folder, b"/", relative.as_bytes()].concat()
+    };
+    let candidates = [
+        [base.as_slice(), b".py"].concat(),
+        [base.as_slice(), b"/__init__.py"].concat(),
+    ];
+    let found: Vec<_> = candidates
+        .into_iter()
+        .filter(|c| files.get(c) == Some(&"regular"))
+        .collect();
+    (found.len() == 1).then(|| found[0].clone())
+}
+
 impl Analyzer {
     pub fn new(deadline: Instant) -> Self {
         Self {
@@ -554,6 +612,17 @@ impl Analyzer {
             parsed: BTreeMap::new(),
             diagnostics: BTreeMap::new(),
             observations: Default::default(),
+            permissive: false,
+        }
+    }
+    /// MS3: the code graph's mode. The systems map's rules, whose edges stay
+    /// exact, plus `likely` edges: imports inside functions, conditions and
+    /// `try` blocks, imports of files that change the import machinery, and
+    /// an import no package resolves found beside the importing file.
+    pub fn for_codegraph(deadline: Instant, file_time: Duration) -> Self {
+        Self {
+            permissive: true,
+            ..Self::for_architecture(deadline, file_time)
         }
     }
     /// The systems map's mode (SM22): the caller's deadline and per-file time are
@@ -606,7 +675,7 @@ impl Analyzer {
         let mut p = if let Some(p) = retained {
             p
         } else if let Some(source) = source {
-            parse(raw, source, self.deadline, self.file_time)?
+            parse(raw, source, self.deadline, self.file_time, self.permissive)?
         } else {
             self.diagnostic_at(raw, "python_analysis_unavailable");
             return Ok(None);
@@ -737,20 +806,24 @@ impl Analyzer {
                 continue;
             }
             let scope = scope_for(source);
-            let Some(configuration) = scopes[&scope].as_ref() else {
+            let configuration = scopes[&scope].as_ref();
+            if configuration.is_none() {
                 self.diagnostic_at(source, "python_configuration_unavailable");
-                // LM3b: the code graph keeps each of the file's imports, unresolved.
-                for import in &p.imports {
-                    unresolved.push(crate::js_index::Unresolved {
-                        source: source.clone(),
-                        line: import.location.line,
-                        specifier: import.module.clone(),
-                        kind: "import".into(),
-                        code: "python_configuration_unavailable",
-                    });
+                // LM3b: the code graph keeps each of the file's imports, unresolved
+                // (MS3: unless one is found beside the file).
+                if !self.permissive {
+                    for import in &p.imports {
+                        unresolved.push(crate::js_index::Unresolved {
+                            source: source.clone(),
+                            line: import.location.line,
+                            specifier: import.module.clone(),
+                            kind: "import".into(),
+                            code: "python_configuration_unavailable",
+                        });
+                    }
+                    continue;
                 }
-                continue;
-            };
+            }
             for import in &p.imports {
                 attempts += 1;
                 if attempts > RECORDS {
@@ -761,15 +834,33 @@ impl Analyzer {
                     self.diagnostic_at(source, "python_time_budget");
                     continue;
                 }
-                let resolved = resolve(
-                    source,
-                    import,
-                    configuration,
-                    files,
-                    &scope_for,
-                    &scope,
-                    &mut budget,
-                );
+                let resolved = match configuration {
+                    Some(configuration) => resolve(
+                        source,
+                        import,
+                        configuration,
+                        files,
+                        &scope_for,
+                        &scope,
+                        &mut budget,
+                    ),
+                    None => Err("python_configuration_unavailable"),
+                };
+                let mut likely = import.likely;
+                let mut resolver = "python_static_import";
+                let resolved = match resolved {
+                    Err(code) if self.permissive && code != "python_builtin_imports" => {
+                        match sibling(source, &import.module, files) {
+                            Some(target) => {
+                                likely = true;
+                                resolver = "python_sibling_module";
+                                Ok((target, vec![]))
+                            }
+                            None => Err(code),
+                        }
+                    }
+                    other => other,
+                };
                 let (target, mut proof) = match resolved {
                     Ok(r) => r,
                     Err(code) => {
@@ -789,6 +880,13 @@ impl Analyzer {
                     parsed_files
                         .get(raw)
                         .is_none_or(|p| p.unsafe_scope || !p.diagnostics.is_empty())
+                }) && self.permissive
+                {
+                    likely = true;
+                } else if proof.iter().any(|raw| {
+                    parsed_files
+                        .get(raw)
+                        .is_none_or(|p| p.unsafe_scope || !p.diagnostics.is_empty())
                 }) {
                     self.diagnostic_at(source, "python_package_scope_unavailable");
                     unresolved.push(crate::js_index::Unresolved {
@@ -800,7 +898,7 @@ impl Analyzer {
                     });
                     continue;
                 }
-                if !configuration.manifest.is_empty() {
+                if let Some(configuration) = configuration.filter(|c| !c.manifest.is_empty()) {
                     proof.push(configuration.manifest.clone());
                 }
                 proof.sort();
@@ -836,7 +934,7 @@ impl Analyzer {
                     source_location: import.location.clone(),
                     import_specifier: import.module.clone(),
                     target_file_id: identity("file", project, &target),
-                    resolver_kind: "python_static_import".into(),
+                    resolver_kind: resolver.into(),
                     target_location: None,
                     module_evidence_file_id: None,
                     target_module: None,
@@ -848,7 +946,7 @@ impl Analyzer {
                             .collect()
                     }),
                     specifier_suffix: None,
-                    confidence: None,
+                    confidence: likely.then(|| "likely".to_owned()),
                 };
                 let size = serde_json::to_vec(&item)
                     .expect("serializable evidence")
@@ -1163,6 +1261,121 @@ pub fn diagnostic_message(code: &str) -> &str {
 mod tests {
     use super::*;
 
+    /// MS3: `(source, target, confidence)` of every resolved import.
+    fn resolved(permissive: bool, sources: &[(&str, &str)]) -> BTreeSet<(String, String, String)> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut analyzer = if permissive {
+            Analyzer::for_codegraph(deadline, Duration::from_secs(2))
+        } else {
+            Analyzer::for_architecture(deadline, Duration::from_secs(2))
+        };
+        let mut files = BTreeMap::new();
+        for (path, text) in sources {
+            analyzer
+                .observe(
+                    path.as_bytes(),
+                    "regular",
+                    Some(text.as_bytes()),
+                    None,
+                    Some(text.len()),
+                )
+                .unwrap();
+            files.insert(path.as_bytes().to_vec(), "regular");
+        }
+        let membership = files
+            .keys()
+            .map(|raw| (raw.clone(), "area".into()))
+            .collect();
+        let (analysis, _) = analyzer.finish_collecting("p", &files, &membership);
+        let path = |id: &str| {
+            sources
+                .iter()
+                .find(|(p, _)| identity("file", "p", p.as_bytes()) == id)
+                .unwrap()
+                .0
+                .to_owned()
+        };
+        let found: BTreeSet<_> = analysis
+            .evidence
+            .values()
+            .flatten()
+            .map(|e| {
+                (
+                    path(&e.source_file_id),
+                    path(&e.target_file_id),
+                    e.confidence.clone().unwrap_or_else(|| "exact".into()),
+                )
+            })
+            .collect();
+        if permissive {
+            let exact: BTreeSet<_> = found.iter().filter(|e| e.2 == "exact").cloned().collect();
+            assert_eq!(
+                exact,
+                resolved(false, sources),
+                "exact edges are the strict rules'"
+            );
+        }
+        found
+    }
+    fn edge(a: &str, b: &str, c: &str) -> (String, String, String) {
+        (a.into(), b.into(), c.into())
+    }
+
+    #[test]
+    fn scripts_import_their_neighbours_as_likely() {
+        let sources = [
+            (
+                "tools/a.py",
+                "import b\nfrom c import x\ndef f():\n    import d\nimport os\n",
+            ),
+            ("tools/b.py", "y = 1\n"),
+            ("tools/c.py", "x = 1\n"),
+            ("tools/d.py", "z = 1\n"),
+        ];
+        assert!(resolved(false, &sources).is_empty());
+        let found = resolved(true, &sources);
+        for target in ["tools/b.py", "tools/c.py", "tools/d.py"] {
+            assert!(
+                found.contains(&edge("tools/a.py", target, "likely")),
+                "{found:?}"
+            );
+        }
+        assert_eq!(found.len(), 3, "os is no neighbour: {found:?}");
+    }
+
+    #[test]
+    fn a_package_s_imports_stay_exact() {
+        let sources = [
+            ("pkg/__init__.py", ""),
+            (
+                "pkg/mod.py",
+                "from .other import x\ndef f():\n    from . import other\n",
+            ),
+            ("pkg/other.py", "x = 1\n"),
+        ];
+        let found = resolved(true, &sources);
+        assert!(
+            found.contains(&edge("pkg/mod.py", "pkg/other.py", "exact")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_file_changing_sys_path_keeps_its_imports_as_likely() {
+        let sources = [
+            (
+                "tools/run.py",
+                "import sys\nsys.path.insert(0, '.')\nimport helper\n",
+            ),
+            ("tools/helper.py", "x = 1\n"),
+        ];
+        let found = resolved(true, &sources);
+        assert!(
+            found.contains(&edge("tools/run.py", "tools/helper.py", "likely")),
+            "{found:?}"
+        );
+    }
+
     #[test]
     fn shared_reference_budget_bounds_retained_analysis_and_does_not_cache_truncation() {
         let parsed = Parsed {
@@ -1176,6 +1389,7 @@ mod tests {
                     },
                     offset: i * 14 + 7,
                     from: false,
+                    likely: false,
                 })
                 .collect(),
             ..Parsed::default()
@@ -1219,7 +1433,14 @@ mod tests {
             b"#!/usr/bin/python\r\n# coding: latin-1\r\nimport target\n".as_slice(),
             b"\xef\xbb\xbf# coding: latin-1\nimport target\n",
         ] {
-            let p = parse(b"main.py", source, deadline, Duration::from_millis(100)).unwrap();
+            let p = parse(
+                b"main.py",
+                source,
+                deadline,
+                Duration::from_millis(100),
+                false,
+            )
+            .unwrap();
             assert!(p.imports.is_empty());
             assert!(p.diagnostics.contains_key("python_encoding_unsupported"));
         }
@@ -1228,6 +1449,7 @@ mod tests {
             b"#!/usr/bin/python\r\n# coding: utf-8\r\nimport target\n",
             deadline,
             Duration::from_millis(100),
+            false,
         )
         .unwrap();
         assert_eq!(p.imports.len(), 1);
