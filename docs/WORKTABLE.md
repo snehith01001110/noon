@@ -464,6 +464,12 @@ below pass. No readiness percentage or date.
   of 78 files (0 before), 1,905 edges in all. One fresh Opus review: two
   majors (shared budgets, the fallback inside packages) repaired and
   confirmed.
+- **SK2c:** a file deleted or renamed away leaves its task's overlay: the
+  watcher reports a removal (only of a path it reported written, outside
+  the writes' rate cap) to the code graph's deltas, never to the journal.
+  **The release gate passes** (`build/Soak/sk2c-realistic-2/`: no failures
+  or errors, overlay p95 4.3 s, no timeouts). One fresh review: one major
+  (atomic saves' temporary files) repaired and confirmed.
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
@@ -528,7 +534,7 @@ pairs). The whole map draws no connection at fit (LM8d: frames in view at
   (State). Left:
   1. SK2a landed (State).
   2. **Findings to ticket after it:**
-     - SK2c: in review (branch `sk2c-watch-removals`).
+     - SK2c landed (State).
      - **GO1, the Go analyzer on real large repositories [Opus 5.5 or
        Fable 5.1, high+].** Mapping kubernetes (31,435 files, 17,904 Go;
        `build/SM17/repos/kubernetes`) on November 5 gave 2,415 systems and

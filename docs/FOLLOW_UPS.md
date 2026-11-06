@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From SK2c's first realistic soak (`build/Soak/sk2c-realistic/`): one
+  `session.changes` failed with "Git inspection failed: " and no message
+  (not seen in the rerun or earlier runs). Say the exit code or signal in
+  that error (`review.rs` `execute`), so a repeat can be traced.
+- From SK2c's review: a path removed and written again sits twice in the
+  watcher's order queue, so it can leave `written` early (its removal is
+  then Git status's); a bulk delete sends up to 4,096 removals into the
+  supervisor's 256-slot queue (one `queue_pressure` gap and a relist).
 - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
   the app, which move to the map's systems before it can go:
   - the legacy area inspector (`GraphInspector`, `.area`/`.dependency`
