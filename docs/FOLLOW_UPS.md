@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From DB1's review: since the runtime's transactions are IMMEDIATE,
+  `repository_identity::register` (re-adding a legacy project with no
+  identity record) holds the write lock while it captures each task
+  workspace's repository and worktree, so a slow capture (over 5–10 s) can
+  time out a worker's write. Rare; it failed outright before DB1. Also not
+  checked exhaustively: a write while an earlier query's rows are still
+  being stepped on the same connection, outside a transaction.
+
 - From N6's repair review: the
   shared web configuration discovery follows at most 500 targets, so an
   arbitrary-named config beyond that bound falls into the data-JSON group;

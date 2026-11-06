@@ -48,6 +48,10 @@ below pass. No readiness percentage or date.
   and AC6 (researched; the user accepted its conclusion: no AC7, no ND2); N6 (cal.com's TypeScript
   configurations: 17,659 → 6,204 unresolved imports, exact edges kept; the
   user accepted the result over the <6,000 target).
+- **DB1 (November 6):** the runtime no longer exits with "database is
+  locked" when a merge writes beside it (its transactions take the write
+  lock first and wait; AC6's 1-in-31 exit). Checks in `build/DB1/`; one
+  fresh Opus review, no blockers or majors.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -73,16 +77,9 @@ The release waits on its gate (the soak) and on the user's hands-on, both
 under Waiting on the user. The agent's work, in the order that serves the
 release:
 
-1. **A runtime exit under concurrent reads** (Opus 5.5 at medium effort,
-   the user's override, November 6; found in AC6's research,
-   `build/Agents/ac6-research/runs/H-claude-codex-3.log`): once in 31 runs
-   the runtime exited with "database is locked: Error code 5" while a merge
-   ran beside two agents whose hooks and Noon servers read the database.
-   Reproduce it (merges under hook and MCP read load), then fix. It can end
-   every running session, so it comes before anything else.
-2. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
+1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
-3. **AC6's accuracy fixes** (one small ticket; the user accepted AC6's
+2. **AC6's accuracy fixes** (one small ticket; the user accepted AC6's
    conclusion, November 6): Claude's shell edits (`sed -i`, redirects) count
    as edits for the notes; notes and tools answer from the activity
    journal's recent edits, not only the change list; a "no changes" answer
@@ -90,11 +87,11 @@ release:
    dropping the brief's "Ask noon_status … before editing" sentence. Take
    with it the FOLLOW_UPS.md minors that touch truthfulness (a superseded
    `forecast.json` reads as current; `told.json` written without a lock).
-4. **N10** ([TICKETS.md](TICKETS.md)): an agent working outside its
+3. **N10** ([TICKETS.md](TICKETS.md)): an agent working outside its
    workspace is said so (S–M; truthful presence).
-5. **N9**: the file-size ratchet (S). Before N7–N8, so their work on the
+4. **N9**: the file-size ratchet (S). Before N7–N8, so their work on the
    hot files splits them.
-6. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
+5. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
    limits say both get folders and a name only); land them before the
    release only while the user's hands-on finds nothing bigger.
 
