@@ -80,7 +80,9 @@ below pass. No readiness percentage or date.
   (multi-module Gradle): 953 of 1,015 (94 %), 2.3 s (`build/Density/N7/`).
   Publications change only in the 4 of 23 corpus repositories with Java
   (their source counts; `build/N7/compare.log`); oracles 28 pass. Runtime
-  +555 KiB (28.7 MB).
+  +555 KiB (28.7 MB). One fresh Opus review: one major (an import was
+  exact while an unread JVM file could declare the same type), repaired
+  (`java_unique_read_type`, likely) and confirmed; the numbers above held.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -260,7 +262,10 @@ without that evidence.
   frames in view at 10 pt or more, and bundles between frames at fit (the
   100 heaviest). Java connects on the whole map (N7a) but its Gradle and
   Maven modules aren't systems yet (N7b); a type Java's own package
-  shadows reads as a same-package edge (likely). Kotlin, C#, C++, Ruby,
+  shadows reads as a same-package edge (likely); an import is still exact
+  when another module's copy of its type sits in a file not named after it
+  (a non-public type, a multi-class Kotlin file), and types generated at
+  build time (annotation processors, protobuf) aren't seen at all. Kotlin, C#, C++, Ruby,
   PHP and Dart get folders and a name only (N8 in TICKETS.md for Kotlin).
 - **Swift's likely references (MS1):** a single file past 50,000 records or
   200,000 syntax nodes in the code graph's permissive mode (but not in the
