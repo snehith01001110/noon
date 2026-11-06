@@ -88,6 +88,14 @@ and before N6.
 
 ## N6: cal.com's unresolved imports (TypeScript configurations)
 
+**Landed November 6.** 6,789 → 18,520 resolved, all 469 exact retained;
+17,659 → 6,204 unresolved, 51.4 s (<72 s). The user explicitly accepted
+6,204 instead of the original <6,000 target and instructed the merge.
+Fast gate, private Debug build, web integration, codegraph jobs and overlays
+exit 0; 54 publication dumps unchanged after normalizing only project UUID.
+Fresh Opus 5.5 / high review: one major repaired and confirmed. Evidence:
+`build/Density/N6/`; behavior in MAP_GUIDE, review minors in FOLLOW_UPS.
+
 **Why.** The sprint's final measurement (`build/Density/MS11/`): cal.com
 has 17,659 unresolved imports, 12,852 of them `web_configuration_unsupported`
 and 2,204 `web_configuration_unavailable`, against 6,789 resolved. It is the

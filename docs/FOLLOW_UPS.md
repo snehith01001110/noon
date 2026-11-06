@@ -9,12 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
-- From N6's repair review (branch `task/n6-typescript`, not merged): the
+- From N6's repair review: the
   shared web configuration discovery follows at most 500 targets, so an
   arbitrary-named config beyond that bound falls into the data-JSON group;
   array-valued `extends` remains unsupported. A config without a stored
-  parse can be read twice on its first scan. No blockers/majors remain;
-  the ticket's unresolved-import count still needs a product decision.
+  parse can be read twice on its first scan.
 
 - From AC5's repair review: `noonLine` shows U+200D (a format character) as
   a space, so an emoji sequence in a task title shows as separate pictures.
