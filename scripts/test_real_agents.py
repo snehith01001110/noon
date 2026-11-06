@@ -282,8 +282,10 @@ class RealAgentTests(unittest.TestCase):
         """AG-R4b: the agent stands on the file it wrote: the runtime's last
         touch (AG-R2), which places its token on the map."""
         touch = self.client.call('snapshot', {}).get('last_touches', {}).get(agent.id) or {}
-        # The write, or a read or search the agent made after it.
-        self.assertTrue(touch.get('file_id') == file_id or touch.get('kind') in ('read', 'search'), f'its last touch: {touch}')
+        # The write, or a read or search the agent made after it (later in the journal).
+        written = max(e['seq'] for e in self.edits(agent.id, 'workspace_watch') if e['file_id'] == file_id)
+        self.assertTrue(touch.get('file_id') == file_id or (touch.get('kind') in ('read', 'search') and touch.get('seq', 0) > written),
+                        f'its last touch: {touch}')
 
     def edits(self, session_id, source):
         return [e for e in self.activity() if e.get('session_id') == session_id and e.get('kind') == 'edit'

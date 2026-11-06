@@ -578,8 +578,8 @@ struct AgentTaskRow: View {
             .help(([session.headline, "\(store.projectName(for: session)) · \(session.provider) · \(status.text)"]
                    + (session.statusHelp.map { [$0] } ?? []) + coordination).joined(separator: "\n"))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(([accessibility(status: status.text, activity: activity, changed: changed)] + coordination)
-                .joined(separator: ", "))
+            .accessibilityLabel(([accessibility(status: status.text, activity: activity, changed: changed)]
+                                 + (session.statusHelp.map { [$0] } ?? []) + coordination).joined(separator: ", "))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(named: Text("Locate on Map")) { store.locateAgent(session) }
             .accessibilityAction(named: Text(session.state.isActive ? "Stop and Remove" : "Remove")) { store.removeSession(session) }

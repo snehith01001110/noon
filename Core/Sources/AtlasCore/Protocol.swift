@@ -161,8 +161,8 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         guard state == .running, agentState == "connecting" else { return nil }
         let provider = integration == "codex_hooks" ? "Codex" : "Claude"
         return integration == "codex_hooks"
-            ? "Noon hasn't heard from Codex's hooks yet. See its terminal: Codex may ask to trust the folder or Noon's hooks, or wait for your next prompt (a resumed Codex reports from it)."
-            : "Noon hasn't heard from \(provider)'s hooks yet. See its terminal: \(provider) may ask whether you trust the folder."
+            ? "Noon isn't hearing from Codex's hooks now. See its terminal: Codex may ask to trust the folder or Noon's hooks, or wait for your next prompt (Codex reports again from it)."
+            : "Noon isn't hearing from \(provider)'s hooks now. See its terminal: \(provider) may ask whether you trust the folder."
     }
     enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated" }
 }
