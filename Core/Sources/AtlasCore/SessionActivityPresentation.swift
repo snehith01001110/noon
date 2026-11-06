@@ -107,6 +107,10 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         case "read": return "\(name) read a file"
         case "edit": return "\(name) edited a file"
         case "search": return "\(name) searched"
+        // N10: in another checkout of the repository; the map can't place it.
+        case "outside":
+            let did = ["read": "read a file", "search": "searched", "edit": "edited a file"][event.value] ?? event.value
+            return "\(name) \(did) outside its workspace"
         // AC5 review: Noon's words and the agent's questions, never as if the agent said them.
         case "advice": return "Noon told \(name) a \(event.value)"
         case "asked": return "\(name) asked Noon (\(event.value))"

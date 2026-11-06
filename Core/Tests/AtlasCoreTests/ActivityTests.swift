@@ -373,6 +373,27 @@ private func member(_ path: Data) throws -> GraphFile {
     try timeline.apply(page, requestedCursor: nil)
 }
 
+@Test func workOutsideTheWorkspaceDecodesWithoutStoppingTheFeed() throws {
+    // N10 review: an `outside` record refused would stop the whole feed.
+    func record(_ seq: Int, _ kind: String, _ value: String, file: String? = nil) -> JSONValue {
+        var fields: [String: JSONValue] = ["seq": .number(Double(seq)), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string("claude_hooks"), "kind": .string(kind), "value": .string(value)]
+        if let file { fields["file_id"] = .string(Data(file.utf8).base64EncodedString()) }
+        return .object(fields)
+    }
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage([record(1, "outside", "edit"), record(2, "outside", "read"), record(3, "edit", "Edit", file: "src/a.ts")],
+                                    position: 3), requestedCursor: nil)
+    #expect(timeline.observations.map(\.kind) == ["outside", "outside", "edit"])
+    // Never a file touch: the map can't place it.
+    let session = try owner()
+    #expect(ArchitectureOverlaySession.observedFiles(timeline.observations, of: session).touches.map(\.path) == [Array("src/a.ts".utf8)])
+    for bad in [record(1, "outside", "Bash"), record(1, "outside", "edit", file: "src/a.ts")] {
+        var refused = ActivityTimeline()
+        #expect(throws: RuntimeFailure.self) { try refused.apply(activityPage([bad], position: 1), requestedCursor: nil) }
+    }
+}
+
 @Test func whatNoonToldAndWhatAgentsAskedDecodeWithoutStoppingTheFeed() throws {
     // AC2–AC3: `advice` and `asked` records are read, not refused (one refused
     // record stops the whole feed).

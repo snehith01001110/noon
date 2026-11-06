@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From N10's review: the app refuses a whole activity page holding a record
+  kind it doesn't know (N10's own `outside` was caught in review), so each
+  new runtime kind must land in `ActivityObservation.validate` with it;
+  skipping unknown kinds instead would end that trap. Also: a Read of the
+  main checkout's `.git/…` counts as work outside; a FIFO planted as a
+  worktree's `commondir` could hold the hook until Claude's 2 s timeout.
+
 - From AF1's review: bash's `>& file` (both streams to a file) reads as a
   descriptor copy, so that shell write gets no note (never a false one).
 
