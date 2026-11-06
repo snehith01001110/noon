@@ -51,6 +51,9 @@ const MAX_OWN_WRITES: usize = 64;
 pub const WRITE: &str = "write";
 pub const REMOVE: &str = "remove";
 
+/// SK2c review: paths remembered as written, for their removals.
+const MAX_WRITTEN: usize = 4096;
+
 /// SK2c: the identity of a path that no longer exists under `root`: its raw
 /// relative bytes, when nothing at it (not even a link) remains, it names no
 /// `.git` part, and no folder above it that still exists is a link.
@@ -240,6 +243,8 @@ impl Watcher {
             emitted: VecDeque::new(),
             limited_at: None,
             classify_failed: false,
+            written: Default::default(),
+            written_order: VecDeque::new(),
         };
         // Never joined: the worker may be inside `git check-ignore` when the
         // session stops, and stopping must not wait for it.
@@ -365,6 +370,12 @@ struct Worker {
     /// When the current tracking-limit episode last dropped an edit.
     limited_at: Option<Instant>,
     classify_failed: bool,
+    /// SK2c review: paths this watcher reported written, newest last (at most
+    /// `MAX_WRITTEN`). Only one of them is reported removed: an atomic save's
+    /// temporary file, gone before its batch is read, never is, and a file
+    /// older than the watcher is Git status's to report.
+    written: std::collections::HashSet<Vec<u8>>,
+    written_order: VecDeque<Vec<u8>>,
 }
 
 impl Worker {
@@ -503,16 +514,40 @@ impl Worker {
                 }
             }
         }
-        batch
-            .iter()
-            .filter(|p| !ignored.contains(*p))
-            .filter_map(|p| {
-                let path = self.root.join(std::ffi::OsStr::from_bytes(p));
-                crate::provider::file_identity(&self.root, &path)
-                    .map(|file| (file, WRITE))
-                    .or_else(|| removed_identity(&self.root, p).map(|file| (file, REMOVE)))
-            })
-            .collect()
+        let mut out = Vec::new();
+        for p in batch.iter().filter(|p| !ignored.contains(*p)) {
+            let path = self.root.join(std::ffi::OsStr::from_bytes(p));
+            if let Some(file) = crate::provider::file_identity(&self.root, &path) {
+                self.remember(p);
+                out.push((file, WRITE));
+            } else if self.written.contains(p) {
+                if let Some(file) = removed_identity(&self.root, p) {
+                    self.written.remove(p);
+                    out.push((file, REMOVE));
+                }
+            }
+        }
+        out
+    }
+
+    /// SK2c review: a path reported written, for its removal later.
+    fn remember(&mut self, raw: &[u8]) {
+        if self.written.insert(raw.to_vec()) {
+            self.written_order.push_back(raw.to_vec());
+        }
+        while self.written.len() > MAX_WRITTEN {
+            match self.written_order.pop_front() {
+                Some(old) => {
+                    self.written.remove(&old);
+                }
+                None => break,
+            }
+        }
+        // Paths already removed leave stale entries behind; keep the queue bounded.
+        if self.written_order.len() > 2 * MAX_WRITTEN {
+            let written = &self.written;
+            self.written_order.retain(|p| written.contains(p));
+        }
     }
 
     /// Emits edits under the rate cap, with one tracking-limit gap per episode (an
@@ -527,6 +562,13 @@ impl Worker {
             self.limited_at = None;
         }
         let mut limited = overflow;
+        // SK2c review: removals (bounded by the paths reported written) never
+        // take a write's place under the rate cap.
+        let (removals, edits): (Vec<_>, Vec<_>) =
+            edits.into_iter().partition(|(_, v)| *v == REMOVE);
+        for (file, value) in removals {
+            self.send(metadata("edit", value, Some(file)));
+        }
         for (file, value) in edits {
             let now = Instant::now();
             while self
@@ -739,8 +781,9 @@ mod tests {
         assert_eq!(seen[0].value, "available");
         // A remove event for a file still there (replaced) is a write (SK2c).
         assert_eq!(edits(&seen), ["README.md", "src/a.rs"], "{seen:?}");
-        // A path created then gone is a removal (SK2c), ignored ones aren't.
-        assert_eq!(removals(&seen), ["gone.txt"], "{seen:?}");
+        // A path created then gone before it was ever reported written isn't a
+        // removal (SK2c review: an atomic save's temporary file).
+        assert!(removals(&seen).is_empty(), "{seen:?}");
         // A later write in a new window is a new edit.
         observe(
             &shared,
@@ -993,16 +1036,33 @@ mod tests {
     #[test]
     fn a_file_deleted_or_renamed_away_is_a_removal() {
         // SK2c: a file created and deleted between two Git status samples
-        // must leave its task's overlay.
+        // must leave its task's overlay. Only paths reported written count.
         let (_dir, root) = repository();
         std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("src/kept.rs"), "x").unwrap();
+        for file in ["src/kept.rs", "src/old.rs", "src/moved.rs"] {
+            std::fs::write(root.join(file), "x").unwrap();
+        }
         let mut watcher = Watcher::detached(&root, &root.join(".git"));
         let shared = Arc::clone(&watcher.shared);
         observe(
             &shared,
             &root,
-            event(EventKind::Remove(RemoveKind::File), &root, &["src/old.rs"]),
+            event(write(), &root, &["src/old.rs", "src/moved.rs"]),
+        );
+        let seen = collect(&mut watcher, 5, |e| edits(e).len() >= 2);
+        assert_eq!(edits(&seen), ["src/moved.rs", "src/old.rs"], "{seen:?}");
+        for file in ["src/kept.rs", "src/old.rs", "src/moved.rs"] {
+            std::fs::remove_file(root.join(file)).unwrap();
+        }
+        // `kept.rs` was never reported written: Git status's to report.
+        observe(
+            &shared,
+            &root,
+            event(
+                EventKind::Remove(RemoveKind::File),
+                &root,
+                &["src/old.rs", "src/kept.rs"],
+            ),
         );
         observe(
             &shared,
@@ -1022,6 +1082,49 @@ mod tests {
         assert_eq!(removals(&seen), ["src/moved.rs", "src/old.rs"], "{seen:?}");
         assert!(edits(&seen).is_empty(), "{seen:?}");
         assert!(valid("edit", REMOVE) && valid("edit", WRITE) && !valid("edit", "delete"));
+    }
+
+    #[test]
+    fn an_atomic_save_s_temporary_file_is_never_a_removal() {
+        // SK2c review: a save written beside its target and renamed over it
+        // is one write, no removal (and so no share of the rate cap).
+        let (_dir, root) = repository();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/x.rs"), "new").unwrap();
+        let mut watcher = Watcher::detached(&root, &root.join(".git"));
+        let shared = Arc::clone(&watcher.shared);
+        observe(
+            &shared,
+            &root,
+            event(
+                EventKind::Create(CreateKind::File),
+                &root,
+                &["src/.x.rs.tmp.123"],
+            ),
+        );
+        observe(
+            &shared,
+            &root,
+            event(
+                EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::From)),
+                &root,
+                &["src/.x.rs.tmp.123"],
+            ),
+        );
+        observe(
+            &shared,
+            &root,
+            event(
+                EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::To)),
+                &root,
+                &["src/x.rs"],
+            ),
+        );
+        let seen = collect(&mut watcher, 5, |e| !edits(e).is_empty());
+        std::thread::sleep(Duration::from_millis(600));
+        let seen: Vec<Metadata> = seen.into_iter().chain(watcher.poll()).collect();
+        assert_eq!(edits(&seen), ["src/x.rs"], "{seen:?}");
+        assert!(removals(&seen).is_empty(), "{seen:?}");
     }
 
     #[test]

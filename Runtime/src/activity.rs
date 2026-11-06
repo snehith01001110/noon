@@ -131,8 +131,10 @@ fn validate(event: &Observation) -> Result<()> {
             crate::git_activity::valid(source, kind, &event.value)
         }
         // Any program's writes in the workspace, for every integration (AM4).
+        // SK2c: a removal reaches the code graph's deltas only, never the journal.
         (crate::workspace_watch::SOURCE, kind) => {
             crate::workspace_watch::valid(kind, &event.value)
+                && event.value != crate::workspace_watch::REMOVE
                 && (kind == "edit") == event.file_id.is_some()
         }
         _ => false,
