@@ -512,6 +512,13 @@ below pass. No readiness percentage or date.
   per project (`atlas.mapLevel.v1`). Whole-map reads run only for projects
   on the canvas. One fresh Opus review: two majors (no fit; every project
   reading at launch), the fit repaired twice, all confirmed.
+- **MS10 (the map sprint):** communities on the whole map: a palette
+  button (whole map only, remembered per project) tints each system by its
+  community (Louvain over the code graph's owner pairs,
+  `project.map.communities`, capability `map_communities_v1`; cal.com
+  29 ms, 23 communities; kubernetes 442 ms, 9), and the header names the
+  largest with their most imported files. One fresh Opus review: one major
+  (a failed read ended the lens) repaired and confirmed.
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;

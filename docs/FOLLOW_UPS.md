@@ -9,6 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
+- From MS10's review: `wantCommunities` doesn't wait while a retry is
+  pending (a layout or a toggle during the backoff asks at once), and a reply
+  doesn't cancel the pending retry (it then does nothing). The legend names
+  a community after its first owner with a frame title, not its largest;
+  while communities are shown, the bundle legend is hidden.
 - From MS5's review: an import that would be ambiguous between a strict module
   and a dropped lenient one resolves into the strict one (likely); Go
   reports it ambiguous. A `go.work`'s own `replace` lines aren't applied.
