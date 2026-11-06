@@ -3,19 +3,32 @@
 (AG-R4c, the twin of `check_codex_hooks_installed.py`).
 
 Run this after a Claude Code update. It needs no account and changes no
-settings: Claude Code runs in print mode (`-p`) with a private
-CLAUDE_CONFIG_DIR, a dummy API key and a stand-in model on 127.0.0.1, in a
-throwaway repository and private app data. It is started through Noon's
-runtime as the app starts it (`integration: claude_hooks`: Noon's
-session-only hook plugin, `--plugin-dir`, `--session-id`); a small wrapper
-adds `-p` and the stand-in's settings, set last, so no real key or login is
-ever used.
+settings. Claude Code is started through Noon's runtime with Noon's
+session-only hook plugin (`integration: claude_hooks`, `--plugin-dir`,
+`--session-id`), in a throwaway repository and private app data. A small
+wrapper then:
+- clears every inherited `ANTHROPIC*` and `CLAUDE*` variable (the provider
+  switches such as Bedrock or Vertex, keys, tokens, session markers) and
+  `AWS_BEARER_TOKEN_BEDROCK`;
+- sets print mode (`-p`), a stand-in model on 127.0.0.1 (`NO_PROXY` for it),
+  a dummy key and a private `CLAUDE_CONFIG_DIR`.
+
+It refuses to run where managed settings could override that
+(`/Library/Application Support/ClaudeCode/managed-settings.json`).
 
 1. The installed version is recorded.
-2. The stand-in model asks for a `Read` of the workspace's README.md, then
-   answers "done": Noon observes ready, working, the tool's start, its
-   return as the read of README.md, and review, from Claude's own hooks.
-3. Every request went to the stand-in (none elsewhere is needed).
+2. The stand-in asks for a `Read` of the workspace's README.md, then for a
+   command that needs permission (`touch …`), then answers "done". Noon
+   observes, from Claude's own hooks: ready, working, the Read's start and
+   its return as the read of README.md, the command's approval request (the
+   `approval` state), and review.
+3. The turn's requests reached the stand-in.
+
+What print mode leaves out, and only the real-agent tier (`verify.sh agents`,
+AG-R1, on the user's account) covers: the interactive terminal the app runs,
+the folder-trust dialog, and the `Notification` hook (`permission_prompt`,
+`idle_prompt`) behind Needs input. Print mode denies the command rather than
+asking, so no answer to an approval is checked.
 
     check_claude_hooks_installed.py [--claude PATH]
 
@@ -25,9 +38,8 @@ import argparse
 import base64
 import http.server
 import json
-import os
 from pathlib import Path
-import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -72,20 +84,25 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
         if not self.path.startswith('/v1/messages') or 'count_tokens' in self.path:
             return self.reply(json.dumps({'input_tokens': 1}).encode(), 'application/json')
         text = json.dumps(request)
-        last = (request.get('messages') or [{}])[-1]
-        content = last.get('content') if isinstance(last.get('content'), list) else []
-        answered = any(isinstance(c, dict) and c.get('type') == 'tool_result' for c in content)
+        tools = {t.get('name') for t in request.get('tools') or [] if isinstance(t, dict)}
+        # The task's turn: the request offering tools, with the prompt.
+        turn = PROMPT in text and 'Read' in tools
+        results = sum(1 for m in request.get('messages') or [] if isinstance(m.get('content'), list)
+                      for c in m['content'] if isinstance(c, dict) and c.get('type') == 'tool_result')
         workspace = StandInModel.workspace
-        found = re.search(r'Working directory: ([^\s"\\]+)', text)
-        if found:
-            workspace = found.group(1)
-        if PROMPT in text and not answered and workspace:
+        if turn and results == 0 and workspace:
             block = {'type': 'tool_use', 'id': f'toolu_{uuid.uuid4().hex[:12]}', 'name': 'Read', 'input': {}}
             delta = {'type': 'input_json_delta', 'partial_json': json.dumps({'file_path': f'{workspace}/README.md'})}
             stop = 'tool_use'
+        elif turn and results == 1 and 'Bash' in tools:
+            # A command outside `--allowedTools`: what print mode does with it.
+            block = {'type': 'tool_use', 'id': f'toolu_{uuid.uuid4().hex[:12]}', 'name': 'Bash', 'input': {}}
+            delta = {'type': 'input_json_delta',
+                     'partial_json': json.dumps({'command': 'touch noon-approval-check.txt', 'description': 'A check'})}
+            stop = 'tool_use'
         else:
             block = {'type': 'text', 'text': ''}
-            delta = {'type': 'text_delta', 'text': 'done' if answered else 'ok'}
+            delta = {'type': 'text_delta', 'text': 'done' if results else 'ok'}
             stop = 'end_turn'
         message = {'id': f'msg_{StandInModel.requests}', 'type': 'message', 'role': 'assistant',
                    'model': request.get('model', 'stand-in'), 'content': [], 'stop_reason': None,
@@ -117,6 +134,10 @@ def main():
     options = parser.parse_args()
     if not options.claude:
         sys.exit('claude is not on PATH')
+    options.claude = str(Path(options.claude).resolve())
+    managed = Path('/Library/Application Support/ClaudeCode/managed-settings.json')
+    if managed.exists():
+        sys.exit(f'{managed} exists: its settings could send the check to a real model; not run')
     failures = []
 
     def check(passed, label, detail=''):
@@ -138,12 +159,16 @@ def main():
         # after the task's environment so nothing of the user's is used.
         wrapper = root / 'claude'
         wrapper.write_text(f"""#!/bin/sh
-export ANTHROPIC_BASE_URL='http://127.0.0.1:{server.server_address[1]}'
-export ANTHROPIC_API_KEY='stand-in'
-unset ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
-export CLAUDE_CONFIG_DIR='{config}'
+# Nothing of the user's: every inherited Anthropic or Claude variable goes
+# (provider switches, keys, tokens, session markers), then the stand-in's.
+for name in $(env | sed -nE 's/^((ANTHROPIC|CLAUDE)[A-Za-z0-9_]*)=.*/\\1/p'); do unset "$name"; done
+unset AWS_BEARER_TOKEN_BEDROCK
+export ANTHROPIC_BASE_URL={shlex.quote(f'http://127.0.0.1:{server.server_address[1]}')}
+export ANTHROPIC_API_KEY=stand-in
+export CLAUDE_CONFIG_DIR={shlex.quote(str(config))}
+export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 export DISABLE_TELEMETRY=1 DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-exec '{options.claude}' -p --allowedTools Read "$@"
+exec {shlex.quote(options.claude)} -p --allowedTools Read "$@"
 """)
         wrapper.chmod(0o755)
         tests = runtime.RuntimeTests()
@@ -177,7 +202,7 @@ exec '{options.claude}' -p --allowedTools Read "$@"
             agent = [s for _, s in states if s]
             reported = [value for kind, value in observed if kind == 'provider_state']
             # Print mode ends fast: the feed has every state, the samples may not.
-            check(reported[:3] == ['ready', 'working', 'review'] or reported[:2] == ['working', 'review'],
+            check(reported[:2] == ['ready', 'working'] and reported[-1:] == ['review'],
                   'the hooks report ready, working, then review', json.dumps(reported))
             # A file tool's return is its read (`provider.rs` `activity_for`).
             check(observed.index(('tool_started', 'Read')) < observed.index(('read', 'Read'))
@@ -186,8 +211,10 @@ exec '{options.claude}' -p --allowedTools Read "$@"
             readme = base64.b64encode(b'README.md').decode()
             check(any(e['kind'] == 'read' and e.get('file_id') == readme for e in events if e.get('source') == 'claude_hooks'),
                   'the read names the workspace\'s README.md')
+            check(('approval_requested', 'Bash') in observed and 'approval' in reported,
+                  "the command's approval request reaches Noon (the approval state)", json.dumps(observed))
             check('review' in agent, 'the finished turn reads review', json.dumps(agent))
-            check(StandInModel.requests >= 2, 'the model requests went to the stand-in', str(StandInModel.requests))
+            check(StandInModel.requests >= 3, "the turn's requests reached the stand-in", str(StandInModel.requests))
         finally:
             tests.tearDown()
     server.shutdown()
