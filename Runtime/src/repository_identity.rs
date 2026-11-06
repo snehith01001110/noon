@@ -24,6 +24,10 @@ pub const PREPARATION_LOCK_WAIT: Duration = Duration::from_secs(600);
 /// The runtime's limit for a preparation still waiting for the lock: past the
 /// wait, so the creator fails at the lock with its own message first.
 pub const PREPARATION_QUEUE_LIMIT: Duration = Duration::from_secs(630);
+/// What a lock wait that was stopped returns (its caller recognizes it).
+pub const STOPPED_WAITING: &str = "stopped while waiting for the project's lock";
+/// What a task says when its turn for the lock never came.
+pub const WAITED_TOO_LONG: &str = "Waited more than 10 minutes for the project's lock (other tasks' workspaces, a merge or a cleanup)";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -147,12 +151,29 @@ impl Repository {
     /// Waits up to `timeout` for the project's operation lock: tasks started
     /// together queue behind each checkout (PF1).
     pub fn locked_within(&self, timeout: Duration) -> Result<iso_code::lock::StateLock> {
+        self.locked_unless(timeout, || false)
+    }
+
+    /// SK2b: `locked_within`, giving up as soon as `stop` says so (a task
+    /// stopped while its turn hasn't come). Each attempt is at most 250 ms,
+    /// so a stop is seen within about that; iso-code's own back-off isn't
+    /// waited out. `None` when stopped.
+    pub fn locked_unless(
+        &self,
+        timeout: Duration,
+        stop: impl Fn() -> bool,
+    ) -> Result<iso_code::lock::StateLock> {
         self.validate()?;
         let start = Instant::now();
         // iso-code gives up after 15 attempts (about 8 s of back-off) whatever
         // the timeout, so contention is retried here until `timeout`.
         let lock = loop {
-            let left = timeout.saturating_sub(start.elapsed());
+            if stop() {
+                bail!(STOPPED_WAITING);
+            }
+            let left = timeout
+                .saturating_sub(start.elapsed())
+                .min(Duration::from_millis(250));
             match iso_code::lock::StateLock::acquire_existing_checked(
                 &self.common().join("atlas-operation.lock"),
                 left.as_millis().max(1) as u64,

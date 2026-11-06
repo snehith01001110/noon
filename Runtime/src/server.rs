@@ -3700,7 +3700,7 @@ pub fn run() -> Result<()> {
                 if locked {
                     "Workspace preparation exceeded 45 seconds. Any created checkout is retained."
                 } else {
-                    "Workspace preparation waited more than 10 minutes for other tasks' workspaces. Nothing was created."
+                    "Workspace preparation waited more than 10 minutes for the project's lock (other tasks' workspaces, a merge or a cleanup). Any created checkout is retained."
                 }
                 .into(),
             )?;

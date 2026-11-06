@@ -111,7 +111,17 @@ pub fn create() -> Result<()> {
     if Path::new(repo) != identity.root() {
         bail!("Workspace request contradicts repository identity");
     }
-    let _lock = identity.locked_within(crate::repository_identity::PREPARATION_LOCK_WAIT)?;
+    let _lock = identity
+        .locked_within(crate::repository_identity::PREPARATION_LOCK_WAIT)
+        .map_err(
+            |error| match error.downcast_ref::<iso_code::WorktreeError>() {
+                Some(iso_code::WorktreeError::StateLockContention { .. }) => anyhow::anyhow!(
+                    "{}. Nothing was checked out.",
+                    crate::repository_identity::WAITED_TOO_LONG
+                ),
+                _ => error,
+            },
+        )?;
     // The runtime's 45 s preparation deadline restarts here, for the checkout.
     let mut out = std::io::stdout();
     out.write_all(crate::server::WORKSPACE_LOCKED.as_bytes())?;

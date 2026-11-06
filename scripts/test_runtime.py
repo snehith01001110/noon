@@ -567,6 +567,46 @@ class RuntimeTests(unittest.TestCase):
             self.client.call('session.stop', {'id':session['id']})
         for session in started:
             self.wait_state(session['id'], {'exited', 'stopped'})
+    def test_a_task_stopped_while_its_launch_waits_its_turn_never_starts(self):
+        # SK2b review: the supervisor waits for the project's lock before it
+        # launches the agent; Stop then must end the task at once, with no
+        # agent, even once the lock is free.
+        import fcntl
+        self.git('config', 'filter.slow.smudge', 'sleep 2; cat')
+        self.git('config', 'filter.slow.clean', 'cat')
+        (self.repo/'.gitattributes').write_text('slow.txt filter=slow\n')
+        (self.repo/'slow.txt').write_text('slow checkout\n')
+        self.git('add', '.gitattributes', 'slow.txt')
+        self.git('commit', '-qm', 'slow checkout')
+        marker = self.root/'agent-ran'
+        session, _ = self.launch(f'touch "{marker}"; sleep 60')
+        # The moment the creator lets go of the lock, this test holds it.
+        lock = self.repo/'.git'/'atlas-operation.lock'
+        workspace = Path(session['workspace'])
+        deadline = time.monotonic() + 30
+        while not (lock.exists() and workspace.exists()) and time.monotonic() < deadline:
+            time.sleep(.001)
+        held = os.open(lock, os.O_RDWR)
+        try:
+            while True:
+                try:
+                    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    self.assertLess(time.monotonic(), deadline, 'never got the lock')
+                    time.sleep(.0005)
+            time.sleep(1)
+            self.assertIn(self.state(session['id'])['state'], ('preparing', 'running'))
+            asked = time.monotonic()
+            self.client.call('session.stop', {'id': session['id']})
+            stopped = self.wait_state(session['id'], {'stopped', 'exited'})
+            self.assertEqual(stopped['state'], 'stopped', stopped)
+            self.assertLess(time.monotonic() - asked, 5, 'stopped at once, not at the lock')
+        finally:
+            os.close(held)
+        time.sleep(2)
+        self.assertFalse(marker.exists(), "the agent started after Stop")
+        self.assertEqual(self.state(session['id'])['state'], 'stopped')
     def test_a_queued_checkout_gets_its_full_preparation_time(self):
         # PF1 review: the 45 s preparation deadline counted the wait for the
         # lock too, so the second of two 24 s checkouts was killed partway

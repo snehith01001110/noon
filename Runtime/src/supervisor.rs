@@ -166,6 +166,34 @@ fn discard_pending_output(terminal: &File) {
         libc::tcflush(terminal.as_raw_fd(), libc::TCIOFLUSH);
     }
 }
+/// The running agent, for the parent-death watchdog.
+struct Watched {
+    pid: i32,
+    terminal: Arc<File>,
+    state: Arc<Mutex<ChildState>>,
+}
+
+impl Watched {
+    /// Independent of stdout: backpressure must not defeat parent-death cleanup.
+    fn parent_gone(self) {
+        signal_owned(
+            self.pid,
+            self.terminal.as_raw_fd(),
+            &self.state,
+            libc::SIGTERM,
+        );
+        std::thread::sleep(Duration::from_millis(750));
+        // Reap independently of stdout: a dead but unreaped leader would remain
+        // while the main thread is blocked delivering output to a missing parent.
+        if reap_undeliverable(self.pid, &self.terminal, &self.state).is_err() {
+            // Delivery is impossible and bounded exact-child cleanup failed.
+            // Exit this supervisor to release all PTY descriptors, including
+            // reader/writer threads blocked behind undeliverable queues.
+            crate::private_tmp::exit(1);
+        }
+    }
+}
+
 fn signal_owned(pid: i32, terminal_fd: i32, state: &Mutex<ChildState>, signal: i32) {
     let state = state.lock().unwrap();
     if state.exit_code.is_none() {
@@ -276,7 +304,70 @@ fn run_owned() -> Result<()> {
     }
     identity.validate()?;
     worktree.validate_locked(&identity)?;
-    let launch_lock = identity.locked_within(crate::repository_identity::PREPARATION_LOCK_WAIT)?;
+    // SK2b: the control pipe is read from here on, so a Stop while the task
+    // waits its turn for the project's lock (behind other tasks' checkouts, up
+    // to `PREPARATION_LOCK_WAIT`) is seen, and its agent never starts. The
+    // parent-death watchdog learns the agent once it runs (`watched`).
+    let (control_tx, control_rx) = mpsc::sync_channel(32);
+    let disconnected = Arc::new(AtomicBool::new(false));
+    let watched: Arc<Mutex<Option<Watched>>> = Arc::new(Mutex::new(None));
+    {
+        let closed = Arc::clone(&disconnected);
+        let watched = Arc::clone(&watched);
+        std::thread::spawn(move || {
+            while let Ok(Some(frame)) = read_frame(&mut input) {
+                match serde_json::from_slice::<Control>(&frame) {
+                    Ok(value) => {
+                        if control_tx.try_send(value).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            // Under the lock, so the agent's start can't slip between them.
+            let agent = {
+                let mut agent = watched.lock().unwrap_or_else(|e| e.into_inner());
+                closed.store(true, Ordering::SeqCst);
+                agent.take()
+            };
+            if let Some(agent) = agent {
+                agent.parent_gone();
+            }
+        });
+    }
+    // What arrived while waiting (a resize), for the agent once it runs.
+    let early = std::cell::RefCell::new(std::collections::VecDeque::new());
+    let stop = || {
+        if disconnected.load(Ordering::SeqCst) {
+            return true;
+        }
+        while let Ok(control) = control_rx.try_recv() {
+            if matches!(control, Control::Stop) {
+                return true;
+            }
+            early.borrow_mut().push_back(control);
+        }
+        false
+    };
+    let launch_lock =
+        match identity.locked_unless(crate::repository_identity::PREPARATION_LOCK_WAIT, stop) {
+            Ok(lock) => lock,
+            // Stopped before its turn: never launched, the task is over.
+            Err(error) if error.to_string() == crate::repository_identity::STOPPED_WAITING => {
+                let _ = emit(Event::Exited { code: 0 });
+                return Ok(());
+            }
+            Err(error) => {
+                return Err(match error.downcast_ref::<iso_code::WorktreeError>() {
+                    Some(iso_code::WorktreeError::StateLockContention { .. }) => {
+                        anyhow::anyhow!(crate::repository_identity::WAITED_TOO_LONG)
+                    }
+                    _ => error,
+                })
+            }
+        };
+    let mut early = early.into_inner();
     worktree.validate_locked(&identity)?;
     let owner_record: iso_code::restricted::OwnerRecord =
         serde_json::from_value(spec["atlas_owner_record"].clone())?;
@@ -420,39 +511,22 @@ fn run_owned() -> Result<()> {
     let reader = pair.master.try_clone_reader()?;
     let readiness = duplicate_terminal(terminal_fd)?;
     let mut writer = pair.master.take_writer()?;
-    let disconnected = Arc::new(AtomicBool::new(false));
-    let closed = Arc::clone(&disconnected);
-    let watchdog_terminal = Arc::clone(&terminal);
-    let (control_tx, control_rx) = mpsc::sync_channel(32);
-    std::thread::spawn(move || {
-        while let Ok(Some(frame)) = read_frame(&mut input) {
-            match serde_json::from_slice::<Control>(&frame) {
-                Ok(value) => {
-                    if control_tx.try_send(value).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-        closed.store(true, Ordering::SeqCst);
-        // Independent watchdog: stdout backpressure must not defeat parent-death cleanup.
-        signal_owned(
+    // The agent runs: the watchdog takes it, or, if the parent went meanwhile,
+    // it is ended now (the reader saw the end under the same lock).
+    {
+        let agent = Watched {
             pid,
-            watchdog_terminal.as_raw_fd(),
-            &watchdog_state,
-            libc::SIGTERM,
-        );
-        std::thread::sleep(Duration::from_millis(750));
-        // Reap independently of stdout: a dead but unreaped leader would remain
-        // while the main thread is blocked delivering output to a missing parent.
-        if reap_undeliverable(pid, &watchdog_terminal, &watchdog_state).is_err() {
-            // Delivery is impossible and bounded exact-child cleanup failed.
-            // Exit this supervisor to release all PTY descriptors, including
-            // reader/writer threads blocked behind undeliverable queues.
-            crate::private_tmp::exit(1);
+            terminal: Arc::clone(&terminal),
+            state: watchdog_state,
+        };
+        let mut slot = watched.lock().unwrap_or_else(|e| e.into_inner());
+        if disconnected.load(Ordering::SeqCst) {
+            drop(slot);
+            std::thread::spawn(move || agent.parent_gone());
+        } else {
+            *slot = Some(agent);
         }
-    });
+    }
     let (output_tx, output_rx) = mpsc::sync_channel(64);
     let child_done = Arc::new(AtomicBool::new(false));
     let reader_done = Arc::clone(&child_done);
@@ -569,7 +643,7 @@ fn run_owned() -> Result<()> {
             stopping = Some(Instant::now());
         }
         for _ in 0..16 {
-            let Ok(control) = control_rx.try_recv() else {
+            let Some(control) = early.pop_front().or_else(|| control_rx.try_recv().ok()) else {
                 break;
             };
             match control {

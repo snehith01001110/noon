@@ -947,6 +947,11 @@ without that evidence.
   Breadcrumb jumps glide to fit without the box handoff.
   Resizing the canvas continuously during a zoom (dragging a divider)
   restarts it from rest, and a Back fit that pans far can start its pan fast.
+- **Tasks started together (SK2b):** a task waiting its turn for the
+  project's lock (behind other tasks' checkouts, up to 10 minutes) shows
+  "Starting…" with no word of what it waits for; a merge or cleanup, whose
+  own lock waits are seconds, can be refused while a burst of starts polls
+  for the lock.
 - **Workspace Cleanup:** an always-visible "N GB can be freed" notice needs
   background previews. A workspace folder deleted outside Atlas can't be
   cleaned and blocks Remove All Atlas Data. Since RG6 a Time Machine restore
