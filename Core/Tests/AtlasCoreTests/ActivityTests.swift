@@ -372,3 +372,41 @@ private func member(_ path: Data) throws -> GraphFile {
     var timeline = ActivityTimeline()
     try timeline.apply(page, requestedCursor: nil)
 }
+
+@Test func whatNoonToldAndWhatAgentsAskedDecodeWithoutStoppingTheFeed() throws {
+    // AC2–AC3: `advice` and `asked` records are read, not refused (one refused
+    // record stops the whole feed).
+    func record(_ seq: Int, _ source: String, _ kind: String, _ value: String, file: String? = nil, text: String? = nil) -> [String: JSONValue] {
+        var fields: [String: JSONValue] = ["seq": .number(Double(seq)), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string(source), "kind": .string(kind), "value": .string(value)]
+        if let file { fields["file_id"] = .string(Data(file.utf8).base64EncodedString()) }
+        if let text { fields["text"] = .string(text) }
+        return fields
+    }
+    let good = [
+        record(1, "claude_hooks", "advice", "brief", text: "Noon: 1 other task runs on this project."),
+        record(2, "codex_hooks", "advice", "note", file: "src/a.ts", text: "Noon: Agent 2 modified this file just now."),
+        record(3, "claude_hooks", "advice", "delta", text: "Noon: Agent 3 ended."),
+        record(4, "claude_hooks", "asked", "noon_file", file: "src/a.ts"),
+        record(5, "codex_hooks", "asked", "noon_status"),
+    ]
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage(good.map(JSONValue.object), position: 5), requestedCursor: nil)
+    #expect(timeline.observations.map(\.kind) == ["advice", "advice", "advice", "asked", "asked"])
+    #expect(timeline.observations[1].text == "Noon: Agent 2 modified this file just now.")
+    // Advice and questions are never a file touch.
+    let session = try owner()
+    #expect(ArchitectureOverlaySession.observedFiles(timeline.observations, of: session).touches.isEmpty)
+    for bad in [
+        record(1, "claude_hooks", "advice", "brief"),  // no text
+        record(1, "claude_hooks", "advice", "note", text: "x"),  // a note without its file
+        record(1, "claude_hooks", "advice", "brief", text: String(repeating: "x", count: 601)),
+        record(1, "claude_hooks", "asked", "noon_delete"),
+        record(1, "claude_hooks", "asked", "noon_status", file: "src/a.ts"),
+        record(1, "claude_hooks", "read", "Read", file: "a", text: "text only on advice"),
+        record(1, "runtime", "advice", "brief", text: "x"),
+    ] {
+        var refused = ActivityTimeline()
+        #expect(throws: RuntimeFailure.self) { try refused.apply(activityPage([.object(bad)], position: 1), requestedCursor: nil) }
+    }
+}

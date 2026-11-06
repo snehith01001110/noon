@@ -18,10 +18,16 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
     public let fileID: String?
     public let actorID: String?
     public let callID: String?
+    /// AC2: an `advice` record's text, what Noon told the agent.
+    public let text: String?
     enum CodingKeys: String, CodingKey {
-        case seq, at, source, kind, value
+        case seq, at, source, kind, value, text
         case sessionID = "session_id", projectID = "project_id", fileID = "file_id", actorID = "actor_id", callID = "call_id"
     }
+    /// AC2–AC3: Noon's own tools, the values of `asked` records.
+    public static let noonTools: Set<String> = ["noon_status", "noon_file", "noon_find"]
+    /// AC2: an advice text is at most this many characters.
+    public static let adviceCharacters = 600
     func validate() throws {
         guard seq > 0, at >= 0, !sessionID.isEmpty, sessionID.utf8.count <= 128,
               !projectID.isEmpty, projectID.utf8.count <= 128, !value.isEmpty, value.utf8.count <= 128,
@@ -56,8 +62,16 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
         case ("workspace_watch", "edit"): valid = value == "write" && fileID != nil
         case ("workspace_watch", "observer_state"): valid = ["available", "unavailable"].contains(value)
         case ("workspace_watch", "observer_gap"): valid = ["tracking_limit", "queue_pressure"].contains(value)
+        // AC2: what Noon told the agent (a note is about a file), with its text.
+        case ("claude_hooks", "advice"), ("codex_hooks", "advice"):
+            valid = ["brief", "delta", "note"].contains(value) && (value == "note") == (fileID != nil)
+                && text.map { !$0.isEmpty && $0.count <= Self.adviceCharacters } == true
+        // AC3: one of Noon's tools the agent asked (a file for noon_file).
+        case ("claude_hooks", "asked"), ("codex_hooks", "asked"):
+            valid = Self.noonTools.contains(value) && (value == "noon_file" || fileID == nil)
         default: valid = false
         }
+        guard text == nil || kind == "advice" else { throw RuntimeFailure("Activity text belongs to advice only") }
         guard valid else { throw RuntimeFailure("Unsupported activity source or kind") }
         for (id, limit) in [(actorID, 256), (callID, 512)] {
             if let id {
@@ -67,7 +81,7 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
             }
         }
         if let fileID {
-            guard ["read", "search", "edit", "file_state"].contains(kind),
+            guard ["read", "search", "edit", "file_state", "advice", "asked"].contains(kind),
                   WorkspaceFileIdentity.isSafeRelativeFileID(fileID) else {
                 throw RuntimeFailure("Invalid activity file identity")
             }
