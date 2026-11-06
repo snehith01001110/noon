@@ -488,6 +488,14 @@ below pass. No readiness percentage or date.
   indexer peak 221 MiB; Online Boutique every local Go import. One fresh
   Opus review: one major (a loose workspace member's exact edges) repaired
   and confirmed.
+- **MS6 (the map sprint):** connections at every zoom of the whole map:
+  `project.map.edge_summary` (owner pairs by confidence, totals, unresolved
+  by language; on demand, cal.com 25 ms) and the app's bundles between
+  frames (the 100 heaviest, straight lines, width by connections, lighter
+  when mostly likely, bright for the selected frame) with a legend. Render
+  probe at fit with bundles: 4.5 ms (10,000 files), 8.1 ms (100,000, a
+  warning at the 8 ms budget). One fresh Opus review, confirmed with minors.
+  The look is the user's (the sprint's hands-on).
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
