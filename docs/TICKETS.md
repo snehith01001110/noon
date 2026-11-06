@@ -137,55 +137,14 @@ how to install becomes the user's decision.
 guards against the agents changing the machine stay in force (stand-in
 package managers, prompts only on a quiet screen).
 
-## N5: the read-only map for agents (AG1 + AG2)
+## N5: superseded by the agents' coordination sprint
 
-**Why.** This is the control room's first real feature: an agent working in
-a task can ask Noon who else is working on the file it is about to change,
-what changed near it, and whether its work conflicts, instead of finding out
-at merge time. Everything it answers already exists in the runtime
-(`project.map.*`, `project.coordination.read`, `session.footprint`); this
-ticket exposes it to the agents, read-only.
-
-**Result.** `atlas-runtime mcp --data-dir D --project P --session S`: a
-stdio MCP server (JSON-RPC, `initialize`, `tools/list`, `tools/call`),
-read-only (it opens the stores read-only and never writes a file), bounded
-(each reply under 64 KiB, each tool under 2 s, a cut said in the reply),
-with these tools:
-- `where_am_i`: the task's project, its systems (the footprint, ND4), its
-  changed files, its warnings (CO4a's), its forecast (CO5's);
-- `who_is_working_on(path)`: the other live tasks that changed the file or
-  its system, from their overlays, with their last touch;
-- `changes_near_me(path, depth = 1)`: files other live tasks changed that
-  import or are imported by `path` (the code graph's edges, the task's own
-  view), with the chains;
-- `conflicts`: the task's predicted conflicts and shared files
-  (`project.coordination.read` for this task's pairs);
-- `find(name)`, `neighbors(path)`, `systems`: the graph at file grain
-  (`project.map.*`), as the plan's AG1 lists them.
-Each reply says its freshness (the overlay's listed time, the forecast's
-age) so an agent never takes a stale answer as current. The task's agent
-gets the server declared the way N4 found works, and one sentence in the
-task-context block (`Runtime/src/task_context.rs`) says the tools exist.
-Capability `mcp_v1` (and P1.13a: this is the first ticket adding a
-capability, so the capability list becomes one table generating the
-runtime's strings and the Swift list, as EN3d did for analyzer names).
-
-**Checks.** `scripts/test_mcp.py`: speaks the protocol over stdio; each
-tool against `test_coordination.py`'s fixture, answers equal to
-`project.coordination.read` and `project.map.edges`; the bounds; the server
-writes nothing (the data folder's hash before and after); a killed client
-leaves no process. `cargo test`; the fast gate. One real run through the
-real-agents tier (`ATLAS_REAL_AGENTS=1`): a Claude task asked "who else is
-working on hello.txt?" while a second task holds it, the reply naming that
-task (recorded, not asserted on wording). **Docs:** PROTOCOL (the server
-and its tools), the provider contract (the declaration, the trust), Help
-(one paragraph: what agents can ask Noon, and that Noon never reads
-prompts). Checklist: "an agent asked who else is working on a file names
-the other task".
-
-**Size.** L. **Risks:** the agents' MCP client quirks (test both); reply
-size on large footprints (cut and say). **Not in scope:** AG3's intents and
-writes of any kind; ND2 holds.
+N5 (the read-only MCP server, AG1 + AG2) was reviewed on November 6 at the
+user's request and replaced by [AC_SPRINT.md](AC_SPRINT.md): the research,
+the decision (agents don't message each other; Noon tells each one what
+the others do through the hooks it already has, and answers through three
+read-only tools) and tickets AC0–AC6. Take that sprint after N4's merge
+and before N6.
 
 ## N6: cal.com's unresolved imports (TypeScript configurations)
 

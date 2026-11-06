@@ -524,42 +524,43 @@ worktree. Where each ticket stopped, and the first step on "continue":
    Noon declares"; records in `build/Agents/ag0/`). Its fresh review was
    **stopped** before it reported: rerun it (read the records only; never
    rerun the paid agents for a review), then merge after N3.
-4. **N5** (branch `n5-mcp-server`, worktree `~/Developer/atlas-n5`, at
-   `a603cc5`, nothing written yet): the design read so far. `atlas-runtime
-   mcp` reads `atlas.sqlite3` read-only (sessions, `presence::all` for last
-   touches; `Database::open` writes, so it needs a read-only opener) and the
-   project's code graph through `codegraph::query::open` (already read-only)
-   with the existing `coordination::read`, `query::footprint`,
-   `file_edges` and `symbols`. Forecasts live only in the runtime's memory
-   (`forecast::Reader`): the runtime should write each project's newest
-   forecast to its project folder for the server to read, with its age.
-   The declaration is the runtime's own options (N4). Open question for the
-   user (asked in chat): agents get the tools on every task by default, or
-   only when turned on per project.
+4. **N5** is superseded: after the pause the user asked for a proper
+   review of how agents should learn what the others work on.
+   [AC_SPRINT.md](AC_SPRINT.md) holds the research, the decision and
+   tickets AC0–AC6; nothing of it is implemented. The `atlas-n5` worktree
+   (nothing written) was removed. N4's branch (`n4-mcp-trust`) edits this
+   file's roadmap and Phase 3 lines too: merge them by hand.
 
 **The queued tickets (November 6, 2026):** [TICKETS.md](TICKETS.md) holds
 N1–N9 in order, written for an executor that is Opus 5.5 at medium effort
 or higher (the user's "hand off to opus", November 6; it also reviews),
-being worked by Opus 5.5 since the morning of November 6 (N2 landed; N1's
-regression rerunning; N3 in review next): N1 `main` passes `verify.sh
-full` and the realistic soak after the sprint · N3 the sprint's visible
-follow-ups, one day at most · N4 the MCP trust
-spike through the real-agents tier · N5 the read-only MCP server for agents
-(`where_am_i`, `who_is_working_on`, `changes_near_me`, `conflicts`, the
-graph tools), if N4 allows · N6 cal.com's unresolved TypeScript
+being worked by Opus 5.5 since the morning of November 6 (N2 landed; N4
+done, its review to rerun; N1's regression to finish; N3's two majors to
+repair): N1 `main` passes `verify.sh full` and the realistic soak after
+the sprint · N3 the sprint's visible follow-ups, one day at most · N4 the
+MCP trust spike through the real-agents tier · **then the agents'
+coordination sprint, [AC_SPRINT.md](AC_SPRINT.md), AC0–AC6, in place of
+N5** · N6 cal.com's unresolved TypeScript
 configurations · N7 Java · N8 Kotlin · N9 the file-size ratchet. Each
 states its result, bar, checks and docs. The map sprint (MS0–MS11) closed
 on November 6; its summary is in HISTORY.md.
 
 - **The roadmap (approved November 5):** `~/.claude/plans/abstract-sleeping-dragonfly.md`,
-  three items: real agents and truthful presence (landed; AG0–AG2 are N4–N5
-  in TICKETS.md), one code engine for every language (the map sprint landed;
+  three items: real agents and truthful presence (landed; AG0 is N4, done;
+  AG1–AG5 are the agents' coordination sprint, AC_SPRINT.md), one code engine for every language (the map sprint landed;
   N6–N8 follow), truthful under load (TR1, SK1, SK2a–SK2c landed). Small:
   MT1 (N9); P1.13a one capability table, with N5 (the first ticket that adds
   a capability). Still the user's: whether Noon records
   Claude's folder trust for its own task workspaces (AG-R4b says what to
   press).
 - **Decisions (Fable 5.1, November 5–6, 2026):**
+  - **How agents learn about each other (AC_SPRINT.md, November 6):**
+    agents never message each other; Noon tells each agent what the others
+    do, from observed facts, through the hooks it already has (a brief at
+    session start, a delta at each prompt, a one-line note when it touches
+    a contested file) and answers three read-only MCP tools on demand;
+    facts first, intents only if AC6's measurement shows they're needed;
+    holding or denying an edit stays a separate decision (ND2).
   - **Order (November 6):** TICKETS.md's N1–N9, above; the map sprint
     (closed) had replaced November 5's evening order because the user's own
     repository is Swift and Rust. CG5 stays out.
@@ -580,9 +581,10 @@ on November 6; its summary is in HISTORY.md.
 - A note for SK1: 190 live pairs at 0.5 s
   each pass the forecaster's 60 s deadline, so late pairs read `merge_failed`
   until a later round. Everything the reviews found and no ticket holds is in
-  [FOLLOW_UPS.md](FOLLOW_UPS.md), kept whole. Phase 3 (AG1 onward) and
-  ND2–ND3 wait for the MCP trust spike, now N4 (run through the real-agents
-  tier, on the user's November 5 permission).
+  [FOLLOW_UPS.md](FOLLOW_UPS.md), kept whole. Phase 3 (AG1 onward) is the
+  agents' coordination sprint (AC_SPRINT.md), now that N4 found a
+  declaration neither agent asks about; ND2 returns to the user with AC6's
+  evidence, ND3 follows.
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
@@ -614,10 +616,12 @@ Open:
 
 ## Waiting on the user
 
-- **N5's default (asked November 6):** should agents get Noon's map tools
-  (who else is working on a file, what changed near it, conflicts) on every
-  task by default, or only once turned on for a project? N5 can be built
-  either way; the answer decides its default.
+- **The agents' coordination sprint's three decisions** (AC_SPRINT.md,
+  "Decisions for the user"; the recommendations stand unless overruled
+  before AC4): the notes and tools on for every task with a Settings
+  switch (recommended: on); other tasks' titles, first line, in what an
+  agent is told (recommended: yes); hold or deny on contested files stays
+  off until AC6's evidence (recommended: yes).
 - **The map sprint's hands-on (MS11, ready now):** press Play, open this
   repository and `build/SM17/repos/excalidraw`, and go through the
   checklist's whole-map rows (UI_ACCEPTANCE_CHECKLIST.md, "the whole map"
