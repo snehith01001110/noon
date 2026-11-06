@@ -196,12 +196,20 @@ or later.
 
 ## Waiting on the user
 
-- **The coordination sprint's three decisions** (AC_SPRINT.md, "Decisions
-  for the user"; the recommendations stand unless overruled before AC4):
-  the notes and tools on for every task, with a Settings switch
-  (recommended: on); other tasks' titles, first line, in what an agent is
-  told (recommended: yes); hold or deny on contested files stays off until
-  AC6's evidence (recommended: yes).
+- **Research before AC6** (the user's own, November 6): whether agents act
+  on what Noon tells them. In the paid run with notes on
+  (`build/Agents/ac2/run1/`) Codex was told twice that Claude had just
+  changed `shared.py` and edited it anyway. AC6 and the decision on holding
+  or denying edits (ND2) wait for it. (The sprint's three decisions were
+  applied as recommended: notes and tools on with a Settings switch, other
+  tasks' titles in what agents are told, no holding or denying.)
+- **The agents' hands-on in Play** (AC2–AC5): two tasks on one file: the
+  brief and notes in the agents' terminals, "Recently, Noon and the agent"
+  on the card and popover, "Noon told it N× recently" on the row, an agent
+  calling `noon_status` with no dialog, and the Settings switch
+  (UI_ACCEPTANCE_CHECKLIST.md, "What agents are told and can ask").
+- **A quiet Mac for 15 minutes** for N1's soak rerun (nothing running,
+  Noon from Play included); the agent runs it then.
 - **The Sparkle update key:** move `noon-sparkle-key.txt` out of the
   repository root to offline storage, and back up the key (created October
   28) with `generate_keys --account dev.thenoonlight.atlas -x <file>`;
