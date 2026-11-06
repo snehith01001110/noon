@@ -457,8 +457,11 @@ impl Collect {
                 edge.count = edge.count.saturating_add(1);
                 edge.line = edge.line.min(line).or(line);
                 if !likely && edge.confidence == Confidence::Likely {
+                    // The exact site names the pair (MS1 review).
                     edge.confidence = Confidence::Exact;
                     edge.resolver = resolver.to_owned();
+                    edge.reason = reason.map(str::to_owned);
+                    edge.line = line;
                 }
             }
             None => {

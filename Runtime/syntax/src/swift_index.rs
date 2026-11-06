@@ -17,8 +17,6 @@ use tree_sitter::{Node, ParseOptions, Parser};
 
 pub const SETTINGS: &str =
     "swift-grammar-0.7.3/explicit-type-v4/static-spm-pbx-v3/semantic-import-v2/1MiB-32MiB-50000/3s-100ms/nodes-200000";
-/// MS1: the code graph's permissive rules, on top of `SETTINGS`.
-pub const PERMISSIVE_SETTINGS: &str = "swift-permissive-v1/conditional-macro-attribute-kept/member-scope-kept/uppercase-call-navigation/folder-module-for-unknown-membership/imported-local-modules";
 pub const SCOPE: &str = "Swift syntax: explicit nominal type annotations/inheritance/extensions, resolved only to a unique visible top-level declaration within a statically observed SwiftPM/Xcode target or an explicitly imported local SwiftPM dependency. Comments/strings, inferred calls, member resolution, macros, conditional references, nested/shadowed/ambiguous names and unknown target membership do not establish edges. Unparsed files block candidate names conservatively; unavailable source or generated-name scopes withhold target resolution. Syntax evidence is not compiler semantic verification. External SDK/package imports remain unresolved. Existing compiler indexes are opt-in; repository builds/scripts are never run automatically.";
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Module {
@@ -688,7 +686,10 @@ fn parse(
     }
     if manifest(raw) {
         match package(raw, tree.root_node(), source, lenient) {
-            Some(modules) if !p.unsafe_scope && basename(raw) == b"Package.swift" => {
+            // MS1 review: membership only from a manifest the strict rules accept.
+            Some(modules)
+                if !p.unsafe_scope && !p.strict_unsafe && basename(raw) == b"Package.swift" =>
+            {
                 p.modules = modules
             }
             _ => p.diagnostic("swift_package_membership_unsupported"),
@@ -1130,6 +1131,13 @@ impl Analyzer {
                 if unsafe_modules.contains(target_module) {
                     likely |= self.permissive;
                 }
+                // MS1 review: `Module.Type` matched by the module's name, not
+                // the qualified name the strict rules require (Xcode targets).
+                if pieces.len() == 2
+                    && modules[target_module].0.qualified_name.as_deref() != Some(pieces[0])
+                {
+                    likely = true;
+                }
                 let source_area = membership[raw].clone();
                 let target_area = membership[*target].clone();
                 let mut hash = Sha256::new();
@@ -1436,6 +1444,41 @@ mod tests {
             "an imported module's internal type is never a target"
         );
     }
+
+    #[test]
+    fn a_manifest_the_strict_rules_refuse_gives_no_exact_edge() {
+        // MS1 review: a syntax error in a part the target list doesn't need.
+        for manifest in [
+            "import PackageDescription\nlet package = Package(name: \"Demo\", products: [.library(name: \"Demo\" targets: [\"Demo\"])], targets: [.target(name: \"Demo\")])",
+            "import PackageDescription\nlet package = Package(name: \"Demo\", dependencies: [.package(url: \"x\", from: \"1.0.0\"),,], targets: [.target(name: \"Demo\")])",
+        ] {
+            let found = resolved(true, &[
+                ("Package.swift", manifest),
+                ("Sources/Demo/Foo.swift", "struct Foo {}\n"),
+                ("Sources/Demo/Use.swift", "let f: Foo? = nil\n"),
+            ]);
+            assert!(found.iter().all(|e| e.2 == "likely"), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_target_qualified_by_its_name_is_likely() {
+        // MS1 review: Xcode targets have no qualified name for the strict rules.
+        let found = resolved(
+            true,
+            &[
+                ("App.xcodeproj/project.pbxproj", PBX),
+                ("App/Widget.swift", "struct Widget {}\n"),
+                ("App/Use.swift", "let w: App.Widget? = nil\n"),
+            ],
+        );
+        assert!(
+            found.contains(&edge("App/Use.swift", "App/Widget.swift", "likely")),
+            "{found:?}"
+        );
+    }
+
+    const PBX: &str = "// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {\n\t};\n\tobjectVersion = 77;\n\tobjects = {\n\n/* Begin PBXFileSystemSynchronizedRootGroup section */\n\t\tAA0000000000000000000002 /* App */ = {\n\t\t\tisa = PBXFileSystemSynchronizedRootGroup;\n\t\t\tpath = App;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXFileSystemSynchronizedRootGroup section */\n\n/* Begin PBXGroup section */\n\t\tAA0000000000000000000001 = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXGroup section */\n\n/* Begin PBXNativeTarget section */\n\t\tAA0000000000000000000010 /* App */ = {\n\t\t\tisa = PBXNativeTarget;\n\t\t\tbuildPhases = (\n\t\t\t);\n\t\t\tdependencies = (\n\t\t\t);\n\t\t\tfileSystemSynchronizedGroups = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tname = App;\n\t\t\tpackageProductDependencies = (\n\t\t\t\tAA0000000000000000000031 /* Sparkline */,\n\t\t\t);\n\t\t\tproductName = App;\n\t\t\tproductType = \"com.apple.product-type.application\";\n\t\t};\n/* End PBXNativeTarget section */\n\n/* Begin PBXProject section */\n\t\tAA0000000000000000000020 /* Project object */ = {\n\t\t\tisa = PBXProject;\n\t\t\tmainGroup = AA0000000000000000000001;\n\t\t\tpackageReferences = (\n\t\t\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */,\n\t\t\t);\n\t\t\tprojectDirPath = \"\";\n\t\t\tprojectRoot = \"\";\n\t\t\ttargets = (\n\t\t\t\tAA0000000000000000000010 /* App */,\n\t\t\t);\n\t\t};\n/* End PBXProject section */\n\n/* Begin XCRemoteSwiftPackageReference section */\n\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */ = {\n\t\t\tisa = XCRemoteSwiftPackageReference;\n\t\t\trepositoryURL = \"https://github.com/example/Sparkline\";\n\t\t\trequirement = {\n\t\t\t\tkind = upToNextMajorVersion;\n\t\t\t\tminimumVersion = 2.0.0;\n\t\t\t};\n\t\t};\n/* End XCRemoteSwiftPackageReference section */\n\n/* Begin XCSwiftPackageProductDependency section */\n\t\tAA0000000000000000000031 /* Sparkline */ = {\n\t\t\tisa = XCSwiftPackageProductDependency;\n\t\t\tpackage = AA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */;\n\t\t\tproductName = Sparkline;\n\t\t};\n/* End XCSwiftPackageProductDependency section */\n\t};\n\trootObject = AA0000000000000000000020 /* Project object */;\n}\n";
 
     #[test]
     fn a_local_type_shadows_an_imported_one() {
