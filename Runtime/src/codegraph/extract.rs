@@ -656,15 +656,39 @@ pub fn extract(
     let web_step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         test_panic(Language::Web);
         let mut web = crate::js_index::Analyzer::for_codegraph(deadline, FILE_TIME);
-        // N6: configuration must be present before source bytes consume the
-        // scan budget. Path order alone can strand a monorepo's shared config
-        // after its imports. Both passes still consume the same byte budget.
-        let web_rows = rows.iter().filter(|r| crate::js_index::supported(&r.0));
-        for (path, status, digest, size) in web_rows
-            .clone()
-            .filter(|r| crate::web_resolve::metadata(&r.0))
-            .chain(web_rows.filter(|r| !crate::web_resolve::metadata(&r.0)))
-        {
+        let context = super::live::web_configuration_context(rows, |row| {
+            let (path, status, digest, size) = row;
+            if !readable(*status, digest, *size) {
+                return Ok(None);
+            }
+            let retained = caches[&Language::Web]
+                .get(path)
+                .filter(|(cached, _)| cached == digest)
+                .and_then(|(_, data)| serde_json::from_slice::<crate::js_index::Parsed>(data).ok());
+            if let Some(parsed) = retained {
+                return Ok(parsed.config);
+            }
+            let content = read(parents, path, MAX_SOURCE);
+            let mut analyzer = crate::js_index::Analyzer::for_codegraph(deadline, FILE_TIME);
+            Ok(content
+                .as_ref()
+                .and_then(|content| {
+                    analyzer
+                        .observe_cached(
+                            path,
+                            kind(*status, digest),
+                            digest.as_bytes(),
+                            Some(content),
+                            None,
+                            Some(content.len()),
+                        )
+                        .ok()
+                        .flatten()
+                })
+                .and_then(|p| p.config.clone()))
+        })
+        .expect("base configuration reads return no errors");
+        for (path, status, digest, size) in super::live::web_scan_order(rows, &context) {
             analyzed.push(path.clone());
             let kind = kind(*status, digest);
             let retained = caches[&Language::Web]
@@ -962,6 +986,34 @@ mod tests {
                 .any(|n| n.message.contains("javascript_scan_budget")),
             "the budget must still be enforced"
         );
+    }
+
+    #[test]
+    fn data_json_cannot_crowd_web_sources_out_of_scan_budget() {
+        let data = format!("{{\"padding\":\"{}\"}}", " ".repeat(1024 * 1024 - 14));
+        let mut owned = vec![
+            ("src/a.ts".to_owned(), "import './b';".to_owned()),
+            ("src/b.ts".to_owned(), "export const b = 1;".to_owned()),
+            (
+                "tsconfig.json".to_owned(),
+                r#"{"extends":"./shared/base.json"}"#.to_owned(),
+            ),
+            (
+                "shared/base.json".to_owned(),
+                r#"{"compilerOptions":{"moduleResolution":"bundler"}}"#.to_owned(),
+            ),
+        ];
+        for n in 0..33 {
+            owned.push((format!("000-locales/{n:02}.json"), data.clone()));
+        }
+        let files: Vec<_> = owned
+            .iter()
+            .map(|(p, s)| (p.as_str(), s.as_str()))
+            .collect();
+        let result = extracted(&files);
+        assert!(resolved(&result, "src/a.ts")
+            .iter()
+            .any(|(p, r, _)| p == "src/b.ts" && r == "typescript_source_resolution"));
     }
 
     fn resolved(extraction: &Extraction, source: &str) -> Vec<(String, String, u32)> {

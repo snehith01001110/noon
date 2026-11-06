@@ -582,28 +582,22 @@ fn web_parse(
 
 /// The web analysis of the changed files `wanted` and the configuration their
 /// resolution reads; the changed files it observed.
-fn web(
-    batch: &OverlayBatch<'_>,
-    parents: &mut Parents<'_>,
+/// Shared, bounded web configuration discovery for base and live scans.
+/// Other JSON is data unless a configuration names it through inheritance.
+pub(super) fn web_configuration_context(
     view: &[StoredFile],
-    wanted: &HashSet<&[u8]>,
-    files: &BTreeMap<Vec<u8>, &'static str>,
-    membership: &BTreeMap<Vec<u8>, String>,
-) -> Result<Analyzed> {
-    let key = Language::Web.key();
+    mut read_config: impl FnMut(&StoredFile) -> Result<Option<serde_json::Value>>,
+) -> Result<BTreeSet<Vec<u8>>> {
     let rows: HashMap<&[u8], &StoredFile> = view
         .iter()
         .filter(|row| crate::js_index::supported(&row.0))
         .map(|row| (row.0.as_slice(), row))
         .collect();
-    // The configuration: by name, then what their `extends` and `references`
-    // reach, read as the observation will read them (LM5b review).
     let mut context: BTreeSet<Vec<u8>> = rows
         .keys()
         .filter(|path| web_context(path))
         .map(|path| path.to_vec())
         .collect();
-    let mut parses: HashMap<Vec<u8>, WebParse> = HashMap::new();
     let mut queue: Vec<Vec<u8>> = context
         .iter()
         .filter(|p| project_file(p))
@@ -614,34 +608,15 @@ fn web(
         let Some(row) = rows.get(path.as_slice()) else {
             continue;
         };
-        if !readable(row) {
-            continue;
-        }
-        let mut parse = web_parse(batch, parents, &key, row, wanted.contains(path.as_slice()))?;
-        if parse.parsed.is_none() {
-            if let Some(content) = &parse.content {
-                parse.parsed =
-                    crate::js_index::Analyzer::for_codegraph(Instant::now() + DEADLINE, FILE_TIME)
-                        .observe_cached(
-                            &path,
-                            "regular",
-                            parse.fingerprint.as_bytes(),
-                            Some(content),
-                            None,
-                            Some(content.len()),
-                        )
-                        .ok()
-                        .flatten();
-            }
-        }
-        let config = parse.parsed.as_ref().and_then(|p| p.config.as_ref());
+        let config = read_config(row)?;
         let mut targets = config
+            .as_ref()
             .map(|config| followed(&path, config))
             .unwrap_or_default();
         // MS4 review: `"extends": "@acme/tsconfig/base.json"` names a workspace
         // package's file; the resolver picks it by the package's name, so each
         // file of that name beside a `package.json` (a few at most) is context.
-        if let Some(file) = config.and_then(bare_extends) {
+        if let Some(file) = config.as_ref().and_then(bare_extends) {
             let suffix = [b"/".as_slice(), file.as_bytes()].concat();
             // Sorted, so every delta picks the same ones (MS4 review).
             let mut named: Vec<&&[u8]> = rows.keys().filter(|p| p.ends_with(&suffix)).collect();
@@ -658,7 +633,6 @@ fn web(
                     .map(|p| p.to_vec()),
             );
         }
-        parses.insert(path, parse);
         for target in targets {
             if followed_count < MAX_FOLLOWED
                 && rows.contains_key(target.as_slice())
@@ -669,17 +643,70 @@ fn web(
             }
         }
     }
+    Ok(context)
+}
+
+/// Configuration first, source next, data JSON last; each group keeps path order.
+pub(super) fn web_scan_order<'a>(
+    view: &'a [StoredFile],
+    context: &BTreeSet<Vec<u8>>,
+) -> Vec<&'a StoredFile> {
+    let mut rows: Vec<_> = view
+        .iter()
+        .filter(|r| crate::js_index::supported(&r.0))
+        .collect();
+    rows.sort_by_key(|r| {
+        if context.contains(&r.0) {
+            0
+        } else if !crate::web_resolve::metadata(&r.0) {
+            1
+        } else {
+            2
+        }
+    });
+    rows
+}
+
+fn web(
+    batch: &OverlayBatch<'_>,
+    parents: &mut Parents<'_>,
+    view: &[StoredFile],
+    wanted: &HashSet<&[u8]>,
+    files: &BTreeMap<Vec<u8>, &'static str>,
+    membership: &BTreeMap<Vec<u8>, String>,
+) -> Result<Analyzed> {
+    let key = Language::Web.key();
+    let mut parses: HashMap<Vec<u8>, WebParse> = HashMap::new();
+    let context = web_configuration_context(view, |row| {
+        if !readable(row) {
+            return Ok(None);
+        }
+        let mut parse = web_parse(batch, parents, &key, row, wanted.contains(row.0.as_slice()))?;
+        if parse.parsed.is_none() {
+            if let Some(content) = &parse.content {
+                parse.parsed =
+                    crate::js_index::Analyzer::for_codegraph(Instant::now() + DEADLINE, FILE_TIME)
+                        .observe_cached(
+                            &row.0,
+                            "regular",
+                            parse.fingerprint.as_bytes(),
+                            Some(content),
+                            None,
+                            Some(content.len()),
+                        )
+                        .ok()
+                        .flatten();
+            }
+        }
+        let config = parse.parsed.as_ref().and_then(|p| p.config.clone());
+        parses.insert(row.0.clone(), parse);
+        Ok(config)
+    })?;
 
     let mut analyzer =
         crate::js_index::Analyzer::for_codegraph(Instant::now() + DEADLINE, FILE_TIME);
     let mut observed = Vec::new();
-    // Keep the same configuration-first budget order as the base extraction.
-    let web_rows = view.iter().filter(|row| crate::js_index::supported(&row.0));
-    for row in web_rows
-        .clone()
-        .filter(|r| crate::web_resolve::metadata(&r.0))
-        .chain(web_rows.filter(|r| !crate::web_resolve::metadata(&r.0)))
-    {
+    for row in web_scan_order(view, &context) {
         let (path, status, digest, size) = row;
         let source = wanted.contains(path.as_slice());
         if !source && !context.contains(path) {

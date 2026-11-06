@@ -188,7 +188,8 @@ excluded files into a program). Ambiguous aliases and duplicate package names
 are not guessed. External npm packages and absent generated files remain
 unresolved; after a fallback, the failure reason describes that attempt rather
 than the strict resolver's initial configuration refusal. The code graph loads
-JSON configuration before source files within its existing 32 MiB web scan
+package manifests, named project configs and their inherited configs before
+source files, with other JSON last, within its existing 32 MiB web scan
 budget, so a large source tree cannot crowd out its shared configuration.
 Sources beyond the remaining budget are reported as partial coverage.
 
