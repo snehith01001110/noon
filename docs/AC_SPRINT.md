@@ -837,11 +837,15 @@ stopped its whole activity feed.
 
 ## AC6: the proof, and the decision on intents
 
-**On hold (the user's instruction, November 6):** don't start AC6 until the
-user says so. They are researching the question it answers, whether agents
-act on what Noon tells them (in AC2's paid run, `build/Agents/ac2/run1/`,
-Codex was told twice that Claude had just changed `shared.py` and edited it
-anyway), before any decision on intents or on holding edits (ND2).
+**Researched (the user's request, November 6); the decision is the user's.**
+31 paid runs, with a silent control, a phrasing variant and a hold-once deny,
+are in `build/Agents/ac6-research/CONCLUSION.md`. In short: agents read and
+ask every time, but conflicts weren't rarer with Noon on (8 of 17 against 4
+of 7 silent). The recommendation is no AC7 claims and no ND2 hold; keep the
+facts as information, with three accuracy fixes. The steps below were
+written before the research. Its runs replace step 1, and its conclusion
+departs from step 3's rule, with reasons. Nothing here proceeds until the
+user decides.
 
 **Goal.** Evidence that facts delivered at the right moment are enough, or
 the ticket that adds declarations.

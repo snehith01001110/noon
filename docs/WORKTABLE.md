@@ -152,13 +152,18 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh Opus review (`Agent` with `model: opus`),
 merge, push, Play.
 
+0. **A runtime exit under concurrent reads** (found in AC6's research,
+   `build/Agents/ac6-research/runs/H-claude-codex-3.log`): once in 31 runs
+   the runtime exited with "database is locked: Error code 5" while a merge
+   ran beside two agents whose hooks and Noon servers read the database.
+   Reproduce it (merges under hook/MCP read load), then fix; it may
+   threaten running sessions.
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    nothing else building on the Mac for its 15 minutes); record it in State.
 2. **The agents' coordination sprint, [AC_SPRINT.md](AC_SPRINT.md):
-   stopped before AC6** (AC0–AC5 landed). The user's instruction, November
-   6: AC6 and the decision on holding or denying edits (ND2) wait for the
-   user's own research into whether agents act on what Noon tells them.
-   Don't start AC6 until they say so.
+   AC6's research is done** (AC0–AC5 landed). Its conclusion waits for the
+   user's decision (Waiting on the user); don't start AC7, ND2 or the
+   accuracy fixes until they choose.
 3. **N7–N9** in [TICKETS.md](TICKETS.md): Java, Kotlin, the file-size
    ratchet. N6 landed with the user's acceptance of its measured result.
 
@@ -212,14 +217,21 @@ or later.
 
 ## Waiting on the user
 
-- **Research before AC6** (assigned by the user to another Fable agent,
-  November 6): whether agents act
-  on what Noon tells them. In the paid run with notes on
-  (`build/Agents/ac2/run1/`) Codex was told twice that Claude had just
-  changed `shared.py` and edited it anyway. AC6 and the decision on holding
-  or denying edits (ND2) wait for it. (The sprint's three decisions were
-  applied as recommended: notes and tools on with a Settings switch, other
-  tasks' titles in what agents are told, no holding or denying.)
+- **AC6's decision** (research done November 6; 31 paid runs, a silent
+  control, one fresh Opus review whose 10 majors were corrected:
+  `build/Agents/ac6-research/CONCLUSION.md`). Agents read what Noon tells
+  them and ask its tools every time (46/46), and Claude reports the other
+  task (22/22; Codex 0/24). But conflicts weren't rarer with Noon on (8 of 17
+  runs against 4 of 7 silent): where to edit follows each agent's habits,
+  fresh facts about the other's change moved an agent 4 times in 8, facts
+  arrive seconds late or after the edit, and Claude's shell edits skip the
+  edit hook (15 of 22 tasks). A hold-once deny changed course 1 in 3.
+  Recommended: no AC7 claims, no ND2 hold; keep the facts and tools as
+  information (about +30 % input tokens a task, mostly cached); three
+  accuracy fixes (shell edits as edits, recent edits from the journal, no
+  "no changes" all-clear); maybe drop the brief's "Ask noon_… before
+  editing" sentence after measuring. The research harness is branch
+  `ac6-research` (never for `main`).
 - **The agents' hands-on in Play** (AC2–AC5): two tasks on one file: the
   brief and notes in the agents' terminals, "Recently, Noon and the agent"
   on the card and popover, "Noon told it N× recently" on the row, an agent
