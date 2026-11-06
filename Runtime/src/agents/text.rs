@@ -452,19 +452,19 @@ pub fn file(facts: &FileFacts, now: i64) -> String {
                 .take(3)
                 .map(|w| match &w.last_touch {
                     Some(t) => format!(
-                        "{} (last {} {} {})",
+                        "{} ({}, last {} {} {})",
                         w.task.name,
+                        w.state,
                         did(&t.kind),
                         t.path,
                         ago(now, t.at)
                     ),
-                    None => w.task.name.clone(),
+                    None => format!("{} ({})", w.task.name, w.state),
                 })
                 .collect();
             line.push_str(&format!(
-                " {} still {}: {}; this can change at any moment.",
+                " {} still running: {}; this can change at any moment.",
                 plural(facts.working.len(), "other task is", "other tasks are"),
-                "working",
                 shown.join(", ")
             ));
         }

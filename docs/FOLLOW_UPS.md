@@ -9,6 +9,9 @@ map tickets.
 
 ## Open follow-ups
 
+- From AF1's review: bash's `>& file` (both streams to a file) reads as a
+  descriptor copy, so that shell write gets no note (never a false one).
+
 - From DB1's review: since the runtime's transactions are IMMEDIATE,
   `repository_identity::register` (re-adding a legacy project with no
   identity record) holds the write lock while it captures each task

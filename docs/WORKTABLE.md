@@ -52,6 +52,14 @@ below pass. No readiness percentage or date.
   locked" when a merge writes beside it (its transactions take the write
   lock first and wait; AC6's 1-in-31 exit). Checks in `build/DB1/`; one
   fresh Opus review, no blockers or majors.
+- **AF1 (November 6):** what Noon tells agents is accurate: a shell
+  command that writes a file (redirection, here-document, `tee`, `sed -i`,
+  `perl -i`) is an edit for the notes; notes and `noon_file` read the
+  journal's edits of the last 60 s; "no changes" says the task still runs
+  and where; `told.json` merged under a lock. Checks in `build/DB1/af1-*`
+  (both installed-agent checks pass); one fresh Opus review, no blockers or
+  majors. Not measured: the brief without its "Ask noon_…" sentence (paid
+  runs).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -79,19 +87,11 @@ release:
 
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
-2. **AC6's accuracy fixes** (one small ticket; the user accepted AC6's
-   conclusion, November 6): Claude's shell edits (`sed -i`, redirects) count
-   as edits for the notes; notes and tools answer from the activity
-   journal's recent edits, not only the change list; a "no changes" answer
-   says the other task is still working, and on what; then measure
-   dropping the brief's "Ask noon_status … before editing" sentence. Take
-   with it the FOLLOW_UPS.md minors that touch truthfulness (a superseded
-   `forecast.json` reads as current; `told.json` written without a lock).
-3. **N10** ([TICKETS.md](TICKETS.md)): an agent working outside its
+2. **N10** ([TICKETS.md](TICKETS.md)): an agent working outside its
    workspace is said so (S–M; truthful presence).
-4. **N9**: the file-size ratchet (S). Before N7–N8, so their work on the
+3. **N9**: the file-size ratchet (S). Before N7–N8, so their work on the
    hot files splits them.
-5. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
+4. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
    limits say both get folders and a name only); land them before the
    release only while the user's hands-on finds nothing bigger.
 

@@ -124,6 +124,8 @@ pub struct Touched {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Working {
     pub task: TaskRef,
+    /// `working`, `waiting for input`, `in review` (`state_of`).
+    pub state: &'static str,
     pub last_touch: Option<LastTouch>,
 }
 
@@ -760,6 +762,11 @@ impl Facts {
             .iter()
             .map(|session| Working {
                 task: self.task_ref_of(session),
+                state: self
+                    .sessions
+                    .iter()
+                    .find(|s| &s.id == session)
+                    .map_or("working", state_of),
                 last_touch: touches.get(session).and_then(|t| {
                     Some(LastTouch {
                         path: decode_path(&t.file_id)?,

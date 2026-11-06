@@ -298,7 +298,16 @@ pub fn answer(
                 }
                 let mut sessions: Vec<String> = touches
                     .iter()
-                    .map(|t| format!("{}:{}", t.task.session, t.verb))
+                    // A journal edit the change list then lists is the same
+                    // fact: not noted again (AF1 review).
+                    .map(|t| {
+                        let verb = if t.verb == "edited" {
+                            "modified"
+                        } else {
+                            &t.verb
+                        };
+                        format!("{}:{verb}", t.task.session)
+                    })
                     .collect();
                 sessions.sort();
                 let fact = format!(
