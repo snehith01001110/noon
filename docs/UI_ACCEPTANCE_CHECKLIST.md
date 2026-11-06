@@ -636,6 +636,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     `for i in 1 2 3 4 5; do echo $i >> README.md; echo tick; sleep 1; done`
     with Focus Details open (the map hidden): its row shows Working while the
     loop runs;
+  - AG-R4b: start a Claude Code task in a new project. While Claude asks
+    whether you trust the folder, its row reads "Waiting for Claude"; the row's
+    tooltip, the agent's card and the inspector's status say to see its
+    terminal. A resumed Codex task reads "Waiting for Codex" until you send it
+    a prompt;
   - in a Claude Code task, ask for an edit made with `sed -i`: its token moves
     to the file's card. A Codex task in terminal mode (hooks not trusted)
     moves on edits too and shows Working while it writes;

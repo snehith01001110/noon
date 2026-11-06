@@ -22,7 +22,7 @@ acceptance.
   terminal prints, both within five seconds (AG-R3, the runtime's rule,
   wherever the project is shown); the user's own save while the agent prints
   nothing doesn't count. No reads, approvals or finished turns. A Codex task
-  whose hooks weren't trusted stays "Waiting for Codex status" and counts as
+  whose hooks weren't trusted stays "Waiting for Codex" and counts as
   this tier: it moves on edits and looks busy while it writes and prints.
 - **Tier C, manual:** observation unavailable (the watcher couldn't start); process
   status only.
@@ -156,8 +156,8 @@ Until a change is reviewed, a payload whose form Atlas can't read (not JSON, an
 unknown event, a field Atlas needs missing or of another type) becomes a minimal
 notice from the hook. Size alone never does: the hook reads only the fields it
 uses and skips the rest, such as an MCP screenshot's result, and drops a payload
-over 64 MiB. Atlas then stops claiming that turn's status, shows "Waiting for Codex
-status" with attention, records one incomplete-activity note, and resumes with
+over 64 MiB. Atlas then stops claiming that turn's status, shows "Waiting for Codex"
+with attention, records one incomplete-activity note, and resumes with
 the next prompt; the terminal keeps working. A change that keeps the same form
 but changes what an event means can't be detected this way, which is what the
 two checks above are for. [Official OpenAI hooks documentation](https://learn.chatgpt.com/docs/hooks)

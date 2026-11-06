@@ -274,6 +274,10 @@ struct AgentHoverCard: View {
                 if let glyph = agentStateGlyph(session, busy: busy) { Image(systemName: glyph.symbol).font(.system(size: 11)).foregroundStyle(glyph.color) }
                 Text(status.text).font(.system(size: 11, weight: .medium)).foregroundStyle(status.color).lineLimit(1)
             }
+            // AG-R4b: why Noon hasn't heard from the agent, where to look.
+            if let help = session.statusHelp {
+                Text(help).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.headline).font(.system(size: 12)).lineLimit(2)
                 Text("\(store.projectName(for: session)) · \(session.provider)").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
@@ -571,8 +575,8 @@ struct AgentTaskRow: View {
                 .padding(.vertical, 8).padding(.leading, 16).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(([session.headline, "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)"]
-                   + coordination).joined(separator: "\n"))
+            .help(([session.headline, "\(store.projectName(for: session)) · \(session.provider) · \(status.text)"]
+                   + (session.statusHelp.map { [$0] } ?? []) + coordination).joined(separator: "\n"))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(([accessibility(status: status.text, activity: activity, changed: changed)] + coordination)
                 .joined(separator: ", "))

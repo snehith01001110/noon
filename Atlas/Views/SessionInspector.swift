@@ -236,7 +236,8 @@ private struct SessionStatusPill: View {
         Text(status.text).font(.system(size: 10, weight: .medium)).foregroundStyle(status.color)
             .lineLimit(1).padding(.horizontal, 7).padding(.vertical, 3)
             .background(status.color.opacity(0.13), in: Capsule())
-            .accessibilityLabel("Status: \(status.text)")
+            .help(session.statusHelp ?? status.text)
+            .accessibilityLabel("Status: \(status.text)" + (session.statusHelp.map { ". \($0)" } ?? ""))
     }
 }
 

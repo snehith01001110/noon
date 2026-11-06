@@ -143,12 +143,8 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         guard state == .running else { return state.displayName }
         let observedProvider = integration == "codex_hooks" ? "Codex" : "Claude"
         switch agentState {
-        // AG-R4b (the real-agent tier): a new task's Claude asks to trust its folder,
-        // Codex its folder and Noon's hooks, in the terminal; a resumed Codex reports
-        // nothing until its next prompt.
-        case "connecting":
-            if integration == "codex_hooks", (resumes ?? 0) > 0 { return "Resumed: Codex reports from your next prompt" }
-            return "Waiting for \(observedProvider) (see its terminal)"
+        // AG-R4b: short and true whatever the reason (see `statusHelp`).
+        case "connecting": return "Waiting for \(observedProvider)"
         case "ready": return "\(observedProvider) ready"
         case "working": return "Working"
         case "background": return "Running in background"
@@ -158,6 +154,15 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         case "error": return "Provider error"
         default: return state.displayName
         }
+    }
+    /// AG-R4b: what a state can't say in a few words, for tooltips and VoiceOver:
+    /// why Noon hasn't heard from the agent yet (nil for the other states).
+    public var statusHelp: String? {
+        guard state == .running, agentState == "connecting" else { return nil }
+        let provider = integration == "codex_hooks" ? "Codex" : "Claude"
+        return integration == "codex_hooks"
+            ? "Noon hasn't heard from Codex's hooks yet. See its terminal: Codex may ask to trust the folder or Noon's hooks, or wait for your next prompt (a resumed Codex reports from it)."
+            : "Noon hasn't heard from \(provider)'s hooks yet. See its terminal: \(provider) may ask whether you trust the folder."
     }
     enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated" }
 }

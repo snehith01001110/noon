@@ -82,8 +82,12 @@ Workspace Cleanup or when you remove a merged task.
   - Claude Code: what it reads, edits and asks. Each task has a folder of
     its own, and Claude may ask whether you trust it, with "No, exit"
     selected: choose "Yes, I trust this folder" in the task's terminal.
-  - Codex: its tools and when it needs you, through Codex hooks. The first
-    time, Codex says "Hooks need review": trust Noon's hooks. Codex shows
+    Until Claude's hooks report, the task reads "Waiting for Claude".
+  - Codex: its tools and when it needs you, through Codex hooks. Codex first
+    asks "Trust this folder?" for the project (with "Trust and continue"
+    selected), then, the first time, says "Hooks need review": trust Noon's
+    hooks. Until they report, the task reads "Waiting for Codex"; a resumed
+    Codex reports from your next prompt. Codex shows
     their command as `"${ATLAS_CODEX_HOOK:-/usr/bin/true}" codex-event`: for
     each task Noon sets `ATLAS_CODEX_HOOK` to its own `atlas-runtime`. Codex
     asks once more after you update from an earlier Noon, and each time you
