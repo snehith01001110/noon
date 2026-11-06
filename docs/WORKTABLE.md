@@ -456,6 +456,14 @@ below pass. No readiness percentage or date.
   v1. Realistic soak (`build/Soak/sk2a-realistic/`): overlay p95 4.2 s
   (4.4–4.5 s), memory flat, no restarts; failed only on SK2c's two ghost
   markers. One fresh review: three majors repaired and confirmed.
+- **MS3 (the map sprint):** Python scripts on the code graph: a script's
+  neighbour module (only for "not found", only in a folder without a
+  regular `__init__.py`, never a built-in name), nested imports and
+  `sys.path` files' imports, all likely, in a second pass with budgets of
+  their own; exact edges are the strict rules'. This repository: Python 66
+  of 78 files (0 before), 1,905 edges in all. One fresh Opus review: two
+  majors (shared budgets, the fallback inside packages) repaired and
+  confirmed.
 - **EM0 (November 6):** `scripts/measure_codegraph_density.py` measures how
   much of a repository the code graph connects, through a private runtime
   (`build/Density/`: this repository 3 resolved file edges in 840 files;
