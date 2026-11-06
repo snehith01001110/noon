@@ -348,9 +348,13 @@ fn run_owned() -> Result<()> {
         while let Ok(control) = control_rx.try_recv() {
             match control {
                 Control::Stop => stopped.set(true),
-                Control::Resize { .. } | Control::OwnWrite { .. } => {
-                    early.borrow_mut().push_back(control)
+                // The last size is the one that counts.
+                Control::Resize { .. } => {
+                    let mut early = early.borrow_mut();
+                    early.retain(|c| !matches!(c, Control::Resize { .. }));
+                    early.push_back(control);
                 }
+                Control::OwnWrite { .. } => early.borrow_mut().push_back(control),
                 _ => {}
             }
         }
