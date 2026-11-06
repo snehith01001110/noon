@@ -43,8 +43,9 @@ below pass. No readiness percentage or date.
   roadmap's real agents and truthful presence (AG-R1–AG-R4) and truthful
   under load (SK1, SK2b, TR1); the map sprint (MS0–MS11, its measurements
   in HISTORY.md, "The map sprint"); and N2 (the whole map says what it
-  waits for); and the map's controls: Fit only (the Outline and
-  zoom buttons removed, November 6; visual acceptance pending).
+  waits for); and the map's controls: Follow and Fit (the Outline
+  and zoom buttons removed; Follow keeps every agent in view, zoomed onto
+  where it works; November 6, visual acceptance pending).
 - **The release gate, the realistic soak** (20,000 files, 3 agents,
   15 minutes), passed on `29c794a` (`build/Soak/n1-realistic/`): a task's
   change on the map p95 4.50 s, runtime 24.2 MiB, indexer 97.5 MiB, no
