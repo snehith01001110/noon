@@ -24,7 +24,7 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (November 7, 2026)
+## State (November 6, 2026)
 
 - **Published:** Noon 0.1.0 (RC10, from `d054465`, October 29), notarized,
   with the Homebrew tap and the site.
@@ -431,7 +431,7 @@ below pass. No readiness percentage or date.
       - 71 forecast changes, converged in 0.2 s, no errors.
     - The stress profile (100,000 × 8 × 30 minutes) is SK2a's comparison
       (Next).
-- **The map sprint (MS0–MS11, November 6–7; the user's decisions and the
+- **The map sprint (MS0–MS11, November 5–6; the user's decisions and the
   tickets are in HISTORY.md, "The map sprint"):** the code graph connects
   Swift (likely type references), Rust (modules and crate paths), Python
   scripts, TypeScript workspaces and Go on real repositories, all byte-
@@ -462,24 +462,45 @@ below pass. No readiness percentage or date.
   excalidraw's imports of assets and npm packages. Go's connections are all
   likely: the strict Go rules prove nothing on real modules (every edge is
   `go_local_package_member`).
+- **The queued tickets (TICKETS.md), November 6, executed by Opus 5.5:**
+  - N1 (in progress): the realistic soak passed on `29c794a`
+    (`build/Soak/n1-realistic/`): a task's change on the map p95 4.50 s
+    (sk2c-realistic-2: 4.27 s), runtime 24.2 MiB, indexer 97.5 MiB, no
+    restarts, no errors, converged in 0.3 s. One 10 s delay hit all three
+    tasks at the same moment (max was 6.0 s) while builds ran beside the
+    soak; a quiet rerun is due. `verify.sh full` stopped at a stale test:
+    since SK2b a supervisor whose control pipe closes before its agent runs
+    takes the parent as gone, and the ownership test closed it at once
+    (`aeddd05`, the pipe kept open; its review approved). The rest of the
+    regression is rerunning.
+  - N2: the whole map says what it waits for: in its header, before the
+    map's notes ("Indexing 12,400 of 31,435 files…", "Reading 31,435
+    files…", a failed index with its reason, "No files to show" with Show
+    Structure, "The files show once the project's map is complete" for a
+    structure-only map), and a word inside frames without tiles. The
+    numbers are their own object, so progress never redraws the window.
+    Help and MAP_GUIDE describe the whole map and each language's proven
+    and likely connections. One fresh review; three majors (the line hidden
+    on Go and Rust repositories, a promise of indexing without a complete
+    map, the guide's Rust and Python rows) repaired and confirmed.
 - **Pushed as we go** (the user's instruction, November 4, AGENTS.md):
   `origin/main` equals `main`.
 
 ## Next
 
-**The queued tickets (November 7, 2026):** [TICKETS.md](TICKETS.md) holds
+**The queued tickets (November 6, 2026):** [TICKETS.md](TICKETS.md) holds
 N1–N9 in order, written for an executor that is Opus 5.5 at medium effort
-or higher (the user's "hand off to opus", November 7; it also reviews): N1
-`main` passes `verify.sh full` and the realistic soak after the sprint · N2
-the whole map's first minutes (what it says while the base builds and the
-files load; a project with no files; the in-app help for the whole map) ·
-N3 the sprint's visible follow-ups, one day at most · N4 the MCP trust
+or higher (the user's "hand off to opus", November 6; it also reviews),
+being worked by Opus 5.5 since the morning of November 6 (N2 landed; N1's
+regression rerunning; N3 in review next): N1 `main` passes `verify.sh
+full` and the realistic soak after the sprint · N3 the sprint's visible
+follow-ups, one day at most · N4 the MCP trust
 spike through the real-agents tier · N5 the read-only MCP server for agents
 (`where_am_i`, `who_is_working_on`, `changes_near_me`, `conflicts`, the
 graph tools), if N4 allows · N6 cal.com's unresolved TypeScript
 configurations · N7 Java · N8 Kotlin · N9 the file-size ratchet. Each
 states its result, bar, checks and docs. The map sprint (MS0–MS11) closed
-on November 7; its summary is in HISTORY.md.
+on November 6; its summary is in HISTORY.md.
 
 - **The roadmap (approved November 5):** `~/.claude/plans/abstract-sleeping-dragonfly.md`,
   three items: real agents and truthful presence (landed; AG0–AG2 are N4–N5
@@ -490,7 +511,7 @@ on November 7; its summary is in HISTORY.md.
   Claude's folder trust for its own task workspaces (AG-R4b says what to
   press).
 - **Decisions (Fable 5.1, November 5–6, 2026):**
-  - **Order (November 7):** TICKETS.md's N1–N9, above; the map sprint
+  - **Order (November 6):** TICKETS.md's N1–N9, above; the map sprint
     (closed) had replaced November 5's evening order because the user's own
     repository is Swift and Rust. CG5 stays out.
   - **The release gate is the realistic soak** (`verify.sh soak`: 20,000
@@ -501,7 +522,7 @@ on November 7; its summary is in HISTORY.md.
     **[Opus 5.5 or Fable 5.1, high+]** need that model, and their fresh
     review runs on an opus-or-stronger subagent (`Agent` with
     `model: opus`). A weaker session warns before taking them and does the
-    untagged work meanwhile. **The user's standing override (November 6–7):
+    untagged work meanwhile. **The user's standing override (November 5–6):
     Opus 5.5 at medium effort or higher executes and reviews the map
     sprint's MS0–MS11 and TICKETS.md's N1–N9.**
   - **The user's hands-on run** (one real Claude task and one real Codex
@@ -634,7 +655,7 @@ app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
 without that evidence.
 
-- **Connections on the map (measured November 7, after the map sprint):**
+- **Connections on the map (measured November 6, after the map sprint):**
   most connections outside TypeScript are likely, not proved: here 114 of
   1,912 are exact (Rust `mod` declarations and unique Swift type names);
   Go's are all likely (the strict rules prove nothing on real modules);

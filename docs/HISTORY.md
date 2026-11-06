@@ -388,7 +388,7 @@ before their deadlines; repair confirmed. Rust 394 + 1, runtime 64, Codex
 18 (1 skip), git activity 21, Terminal 36, Core 302, Debug build (exit 0).
 Hands-on check from the Finder with the user's own profile pending.
 
-## The map sprint (November 6–7)
+## The map sprint (November 5–6)
 
 Maps of other people's repositories, MS0–MS11, executed and reviewed by
 Opus 5.5 at medium effort (the user's override). The user's decisions
@@ -412,7 +412,7 @@ The baseline (November 6, `build/Density/`, Debug runtime at `1d86f9d`):
 | microservices-demo | 364 | 0 | 91 | 0 | Go 0/29 · Python 0/13 · C# 0/9 |
 | ripgrep | 237 | 0 | 0 | 0 | Rust 0/110 |
 
-The result (November 7, `build/Density/MS11/`, `MS11-atlas/`): atlas 1,912
+The result (November 6, `build/Density/MS11/`, `MS11-atlas/`): atlas 1,912
 edges (114 exact), ripgrep 266 (78), excalidraw 3,414 (3,120), cal.com
 6,789 (469), kubernetes 131,059 (0), Online Boutique 35 (0); the table is
 in the worktable's State. The tickets as the worktable recorded them:
