@@ -53,6 +53,9 @@ enum InspectionKey: Hashable, Sendable {
     /// The whole map's bundles (`project.map.edge_summary`, MS6): once per file
     /// set revision, one per project at a time.
     case wholeMapEdgeSummary(WholeMapEdgeSummaryRequest)
+    /// The whole map's communities (`project.map.communities`, MS10): once per
+    /// file set revision while the lens is on, one per project at a time.
+    case communities(WholeMapCommunitiesRequest)
     /// Each task's overlay for the whole map (`project.map.live`, LM9a). On demand
     /// only, one per project at a time.
     case wholeMapLive(WholeMapLiveRequest)
@@ -144,6 +147,12 @@ struct RuntimeInspectionLoader: InspectionLoading {
             guard await client.supportsCoordination() else { throw RuntimeFailure("This copy of Noon can’t compare the tasks’ changes.") }
             method = "project.coordination.read"
             params = .object(["id": .string(request.projectID)])
+        case .communities(let request):
+            guard await client.supportsCommunities() else {
+                throw RuntimeFailure("This copy of Noon can’t find the map’s communities.", code: "unsupported")
+            }
+            method = "project.map.communities"
+            params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision))])
         case .wholeMapEdgeSummary(let request):
             guard await client.supportsWholeMapEdgeSummary() else {
                 throw RuntimeFailure("This copy of Noon can’t summarize the whole map’s connections.", code: "unsupported")
@@ -250,7 +259,7 @@ struct InspectionReply: Sendable {
             // A whole-map page (up to 6 MiB) is charged to no cache: not encoded to size it.
             let cost: Int
             switch key {
-            case .wholeMapFiles, .wholeMapEdges, .wholeMapEdgeSummary, .wholeMapLive, .coordination, .footprint: cost = 0
+            case .wholeMapFiles, .wholeMapEdges, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: cost = 0
             default: cost = try JSONEncoder().encode(json).count * 3
             }
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?

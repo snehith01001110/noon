@@ -313,6 +313,14 @@ final class AtlasStore: ObservableObject {
             }
         }
         architectureMap.onEdgeSummaryWant = { [weak self] in self?.inspections.scheduleLookups() }
+        // The whole map's communities (MS10), the same way.
+        inspections.communitiesRequests = { [weak self] in self?.architectureMap.communityRequests ?? [] }
+        inspections.onCommunities = { [weak self] request, result in
+            switch result {
+            case .success(let found): self?.architectureMap.applyCommunities(found, for: request)
+            case .failure(let error): self?.architectureMap.failCommunities(code: (error as? RuntimeFailure)?.code, for: request)
+            }
+        }
         // The tasks' overlays (LM9a), the same way.
         inspections.wholeMapLiveRequests = { [weak self] in self?.architectureMap.wholeLiveRequests ?? [] }
         inspections.onWholeMapLive = { [weak self] request, result in

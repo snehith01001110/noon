@@ -322,6 +322,122 @@ pub fn edge_summary(project_dir: &Path, revision: i64) -> Result<Value> {
     }))
 }
 
+/// MS10: owners at most for communities (past it, `limited`).
+pub const MAX_COMMUNITY_OWNERS: usize = 10_000;
+/// MS10: hub files a community lists at most.
+pub const MAX_HUBS: usize = 10;
+
+/// MS10: the whole map's communities: systems whose files import each other
+/// more than the rest (Louvain over the owner pairs of `edge_summary`), of two
+/// systems or more, the largest (by files) first, each with its most imported
+/// files. Base only, on demand.
+pub fn communities(project_dir: &Path, revision: i64) -> Result<Value> {
+    let Some(store) = open(project_dir)? else {
+        bail!("this project has no code graph");
+    };
+    let snapshot = store.conn.unchecked_transaction()?;
+    let now = store.revision()?;
+    if now != revision {
+        return Err(
+            anyhow::Error::new(MethodError::InvalidCursor).context(format!(
+                "the code graph changed (revision {revision}, now {now}); read its files again"
+            )),
+        );
+    }
+    let mut owners: Vec<String> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut files: Vec<i64> = Vec::new();
+    {
+        let mut statement = snapshot.prepare(
+            "SELECT owner, count(*) FROM files WHERE owner IS NOT NULL GROUP BY 1 ORDER BY 1",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (owner, n): (String, i64) = (row.get(0)?, row.get(1)?);
+            intern(&mut owners, &mut index, owner);
+            files.push(n);
+        }
+    }
+    if owners.len() > MAX_COMMUNITY_OWNERS {
+        return Ok(
+            json!({"revision": revision, "status": "limited", "reason": "owners", "communities": []}),
+        );
+    }
+    let mut graph = super::communities::Graph {
+        edges: vec![BTreeMap::new(); owners.len()],
+    };
+    {
+        let mut statement = snapshot.prepare(
+            "SELECT a.owner, b.owner, count(*)
+             FROM file_edges e JOIN files a ON a.id = e.source JOIN files b ON b.path = e.target
+             WHERE e.target IS NOT NULL AND a.owner IS NOT NULL AND b.owner IS NOT NULL
+               AND a.owner != b.owner
+             GROUP BY 1, 2",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (a, b, n): (String, String, i64) = (row.get(0)?, row.get(1)?, row.get(2)?);
+            let (Some(&x), Some(&y)) = (index.get(&a), index.get(&b)) else {
+                continue;
+            };
+            *graph.edges[x].entry(y).or_default() += n as f64;
+            *graph.edges[y].entry(x).or_default() += n as f64;
+        }
+    }
+    let membership = super::communities::louvain(&graph);
+    // Communities of two owners or more, by files (then first owner).
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (owner, community) in membership.iter().enumerate() {
+        groups.entry(*community).or_default().push(owner);
+    }
+    let mut kept: Vec<Vec<usize>> = groups.into_values().filter(|g| g.len() >= 2).collect();
+    kept.sort_by(|a, b| {
+        let (fa, fb) = (
+            a.iter().map(|o| files[*o]).sum::<i64>(),
+            b.iter().map(|o| files[*o]).sum::<i64>(),
+        );
+        fb.cmp(&fa).then(a[0].cmp(&b[0]))
+    });
+    let rank_of: HashMap<usize, usize> = kept
+        .iter()
+        .enumerate()
+        .flat_map(|(rank, g)| g.iter().map(move |o| (*o, rank)))
+        .collect();
+    // Hubs: each community's most imported files (from other files anywhere).
+    let mut hubs: Vec<Vec<(String, i64)>> = vec![Vec::new(); kept.len()];
+    {
+        let mut statement = snapshot.prepare(
+            "SELECT b.path, b.owner, count(*) AS n
+             FROM file_edges e JOIN files b ON b.path = e.target
+             WHERE e.target IS NOT NULL AND b.owner IS NOT NULL
+             GROUP BY b.id ORDER BY n DESC, b.path",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (path, owner, n): (Vec<u8>, String, i64) = (row.get(0)?, row.get(1)?, row.get(2)?);
+            let Some(rank) = index.get(&owner).and_then(|o| rank_of.get(o)) else {
+                continue;
+            };
+            if hubs[*rank].len() < MAX_HUBS {
+                hubs[*rank].push((String::from_utf8_lossy(&path).into_owned(), n));
+            }
+        }
+    }
+    let communities: Vec<Value> = kept
+        .iter()
+        .enumerate()
+        .map(|(rank, group)| {
+            json!({
+                "rank": rank,
+                "owners": group.iter().map(|o| owners[*o].clone()).collect::<Vec<_>>(),
+                "files": group.iter().map(|o| files[*o]).sum::<i64>(),
+                "hubs": hubs[rank].iter().map(|(p, n)| json!([p, n])).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    Ok(json!({"revision": revision, "status": "complete", "communities": communities}))
+}
+
 /// LM8d: the edges from any of `from`'s files to any of `to`'s, as `edges`;
 /// each side at most `MAX_EDGE_OWNERS` owners (repeats count once).
 pub fn edges_among(

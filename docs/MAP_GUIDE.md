@@ -32,6 +32,11 @@ values (for `.env` files it reads the names only).
     for another, or a proxy route;
   - lighter, thinner arrows are dependencies: which code imports or
     references which.
+- **Communities (the palette button):** colours the whole map's systems by
+  community: systems whose files import each other more than they import the
+  rest. A community isn't a system or a team, just where the imports cluster;
+  the header names the largest, and their most imported files show on
+  hover.
 - **Placement on the whole map:** systems that import each other most sit
   next to each other, and keep their places when the map is made again
   unless the connections changed a lot.

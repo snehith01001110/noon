@@ -248,6 +248,61 @@ public struct WholeMapBundleSet: Equatable, Sendable {
     }
 }
 
+/// MS10: the whole map's communities for one revision of the files.
+public struct WholeMapCommunitiesRequest: Hashable, Sendable {
+    public let projectID: String
+    public let revision: Int
+    public let attempt: Int
+    public init(projectID: String, revision: Int, attempt: Int) {
+        self.projectID = projectID; self.revision = revision; self.attempt = attempt
+    }
+}
+
+/// MS10: systems whose files import each other more than the rest
+/// (`project.map.communities`), the largest (by files) first.
+public struct WholeMapCommunities: Sendable, Equatable {
+    public struct Community: Sendable, Equatable {
+        public let rank: Int
+        public let owners: [String]
+        public let files: Int
+        /// The most imported files: repository path and imports.
+        public let hubs: [(path: String, imports: Int)]
+        public static func == (a: Community, b: Community) -> Bool {
+            a.rank == b.rank && a.owners == b.owners && a.files == b.files
+                && a.hubs.map(\.path) == b.hubs.map(\.path) && a.hubs.map(\.imports) == b.hubs.map(\.imports)
+        }
+    }
+    public let revision: Int
+    /// `complete`, or `limited` (too many systems: none listed).
+    public let status: String
+    public let communities: [Community]
+    /// Each owner's community rank.
+    public let rankByOwner: [String: Int]
+
+    public init(_ value: JSONValue) throws {
+        let invalid = ArchitectureError(.invalidValue, "invalid code graph communities")
+        guard case .number(let r) = value["revision"], let revision = Int(exactly: r),
+              case .string(let status) = value["status"], case .array(let list) = value["communities"] else { throw invalid }
+        self.revision = revision
+        self.status = status
+        var byOwner: [String: Int] = [:]
+        self.communities = try list.map { item in
+            guard case .number(let k) = item["rank"], let rank = Int(exactly: k),
+                  case .array(let ownerValues) = item["owners"], case .number(let f) = item["files"], let files = Int(exactly: f),
+                  case .array(let hubValues) = item["hubs"] else { throw invalid }
+            let owners: [String] = try ownerValues.map { guard case .string(let o) = $0 else { throw invalid }; return o }
+            let hubs: [(path: String, imports: Int)] = try hubValues.map { hub in
+                guard case .array(let h) = hub, h.count == 2, case .string(let path) = h[0],
+                      case .number(let n) = h[1], let imports = Int(exactly: n) else { throw invalid }
+                return (path, imports)
+            }
+            for owner in owners { byOwner[owner] = rank }
+            return Community(rank: rank, owners: owners, files: files, hubs: hubs)
+        }
+        self.rankByOwner = byOwner
+    }
+}
+
 /// LM8a: a project's code graph files read page by page into one set, in the
 /// pages' order (owner, folder, name): a file's position is its index. Each
 /// page's tables are merged into one, and a run split across pages is one run.

@@ -36,6 +36,8 @@ struct ArchitectureMapFixtures {
         let map = ArchitectureMapController(layouts: ArchitectureSceneLayouts(engine: engine, store: nil))
         map.storedLevel = { _ in .standard }
         map.storeLevel = { _, _ in }
+        map.storedLens = { _ in false }
+        map.storeLens = { _, _ in }
         map.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
         await map.settle()
 
@@ -755,6 +757,26 @@ struct ArchitectureMapFixtures {
         map.applyWholeLive(try WholeMapLive(liveJSON), for: retriedLive)
         await map.settleMarks()
         try check(map.liveMarks[id]?[node]?.count == 2 && map.wholeLiveRequests.isEmpty, "read, and marked again")
+        // MS10: the community lens asks for the communities of the shown set, once;
+        // a reply colours by owner; a failure isn't asked again; it is remembered.
+        var lenses: [String: Bool] = [:]
+        map.storedLens = { lenses[$0] ?? false }
+        map.storeLens = { lenses[$0] = $1 }
+        let revision = try unwrap(map.tileFiles[id]?.revision, "the shown set's revision")
+        try check(map.communityRequests.isEmpty, "nothing asked while the lens is off")
+        map.setCommunityLens(projectID: id, true)
+        try check(lenses[id] == true, "the choice is stored")
+        let asked = try unwrap(map.communityRequests.first, "the communities asked for")
+        try check(asked.revision == revision && map.communityRequests.count == 1, "for the shown set")
+        map.wantCommunities(id)
+        try check(map.communityRequests == [asked], "once")
+        let found = try WholeMapCommunities(.object(["revision": .number(Double(revision)), "status": .string("complete"),
+            "communities": .array([.object(["rank": .number(0), "owners": .array([.string(owners[0]), .string(owners[1])]),
+                                             "files": .number(20), "hubs": .array([])])])]))
+        map.applyCommunities(found, for: asked)
+        try check(map.communities[id]?.rankByOwner[owners[1]] == 0 && map.communityRequests.isEmpty, "coloured by owner, nothing more asked")
+        map.setCommunityLens(projectID: id, false)
+        try check(lenses[id] == false && !map.communityLens.contains(id), "off, and stored")
         // The systems map has no tiles.
         map.setLevel(projectID: id, .standard)
         await map.settle()

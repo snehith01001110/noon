@@ -576,3 +576,18 @@ private final class TestClock: @unchecked Sendable {
     // A malformed reply is refused.
     #expect(throws: (any Error).self) { try WholeMapEdgeSummary(try JSONDecoder().decode(JSONValue.self, from: Data(#"{"revision": 1, "owners": [], "pairs": [[0, 1, 1, 1]], "totals": {"exact": 0, "likely": 0}, "unresolved": {}, "truncated": false}"#.utf8))) }
 }
+
+@Test func communitiesDecodeWithTheirHubsAndRanks() throws {
+    // MS10.
+    let json = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
+    {"revision": 4, "status": "complete", "communities": [
+      {"rank": 0, "owners": ["a", "b"], "files": 12, "hubs": [["a/core.ts", 9]]},
+      {"rank": 1, "owners": ["c", "d"], "files": 5, "hubs": []}]}
+    """#.utf8))
+    let communities = try WholeMapCommunities(json)
+    #expect(communities.rankByOwner == ["a": 0, "b": 0, "c": 1, "d": 1])
+    #expect(communities.communities[0].hubs.first?.path == "a/core.ts")
+    #expect(throws: (any Error).self) {
+        try WholeMapCommunities(try JSONDecoder().decode(JSONValue.self, from: Data(#"{"revision": 1, "status": "complete", "communities": [{"rank": 0}]}"#.utf8)))
+    }
+}

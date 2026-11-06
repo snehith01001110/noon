@@ -362,6 +362,7 @@ struct ArchitectureMapHeader: View {
                         .accessibilityLabel("\(collapsed.contains(projectID) ? "Expand" : "Collapse") \(projectName)")
                     breadcrumbs.layoutPriority(1)
                     wholeMapToggle
+                    communityToggle
                     // Coverage stays available even when the repository exceeds the reading limits.
                     if state?.publication != nil || state?.read?.settings != nil {
                         Button(action: showCoverage) { Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
@@ -375,8 +376,28 @@ struct ArchitectureMapHeader: View {
                 .onHover { hovering = $0 }
                 // Zoomed out, the title sits in the gap between projects: one row, status beside it.
                 if compact { statusLine.lineLimit(1) }
-                // MS6: the whole map's connections, as its bundles show them.
-                if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
+                // MS10: the communities' colours, the largest first.
+                if map.navigation[projectID]?.level == .whole, map.communityLens.contains(projectID),
+                   let found = map.communities[projectID], !found.communities.isEmpty {
+                    let titles = Dictionary(map.laidOut[projectID]?.scene.frames.map { ($0.entityID, $0.title) } ?? [], uniquingKeysWith: { a, _ in a })
+                    HStack(spacing: 6) {
+                        ForEach(found.communities.prefix(6), id: \.rank) { community in
+                            HStack(spacing: 3) {
+                                Circle().fill(ArchitectureMapController.communityColor(community.rank)).frame(width: 7, height: 7)
+                                Text(community.owners.lazy.compactMap { titles[$0] }.first ?? "\(community.owners.count) systems")
+                                    .font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                            }
+                            .help("\(community.owners.count) systems, \(community.files.formatted()) files"
+                                  + (community.hubs.isEmpty ? "" : ". Most imported: " + community.hubs.prefix(3).map { "\($0.path) (\($0.imports))" }.joined(separator: ", ")))
+                        }
+                        if found.communities.count > 6 {
+                            Text("+\(found.communities.count - 6)").font(.caption2).foregroundStyle(AtlasTheme.muted)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Communities: \(found.communities.count)")
+                } else if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
+                    // MS6: the whole map's connections, as its bundles show them.
                     Text(set.legend).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
                         .help(set.legend + ". Lines join systems whose files import each other; lighter ones are mostly likely: "
                               + "Noon matched a name to the one place it is declared, without a compiler’s proof.")
@@ -428,6 +449,20 @@ struct ArchitectureMapHeader: View {
     }
 
     /// LM7b: the whole map, every system with its files, or the systems map.
+    /// MS10: colour the whole map's frames by community (remembered per project).
+    @ViewBuilder private var communityToggle: some View {
+        if map.navigation[projectID]?.level == .whole {
+            let on = map.communityLens.contains(projectID)
+            Button { map.setCommunityLens(projectID: projectID, !on) } label: {
+                Image(systemName: on ? "paintpalette.fill" : "paintpalette")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(on ? AtlasTheme.accent : AtlasTheme.muted)
+                    .frame(width: 24, height: 24).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .help(on ? "Stop colouring by community" : "Colour by community: systems whose files import each other more than the rest")
+                .accessibilityLabel(on ? "Stop colouring by community" : "Colour by community")
+        }
+    }
+
     @ViewBuilder private var wholeMapToggle: some View {
         let whole = map.navigation[projectID]?.level == .whole
         Button {

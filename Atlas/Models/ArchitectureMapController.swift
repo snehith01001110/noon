@@ -175,7 +175,7 @@ final class ArchitectureMapController: ObservableObject {
     var isShown: (String) -> Bool = { _ in true }
     /// The canvas's scope changed: projects coming into view start their reads.
     func shownChanged() {
-        for id in navigation.keys.sorted() { updateWholeFiles(id); updateWholeLive(id); wantEdgeSummary(id) }
+        for id in navigation.keys.sorted() { updateWholeFiles(id); updateWholeLive(id); wantEdgeSummary(id); wantCommunities(id) }
     }
     private(set) var codeGraph: [String: CodeGraphStatus]?
     /// LM8b: each whole map's tiles, and the file set they index (the one the
@@ -204,6 +204,21 @@ final class ArchitectureMapController: ObservableObject {
     private var wholeOrders: [String: WholeSceneLayout.Order] = [:]
     @Published private(set) var bundles: [String: WholeMapBundleSet] = [:]
     var onEdgeSummaryWant: (() -> Void)?
+    /// MS10: the projects whose whole map is coloured by community (the user's
+    /// choice, stored like the level), and each one's communities.
+    @Published private(set) var communityLens: Set<String> = []
+    @Published private(set) var communities: [String: WholeMapCommunities] = [:]
+    private var communityAsked: [String: WholeMapCommunitiesRequest] = [:]
+    private var communityAttempts: [String: Int] = [:]
+    private var communityFailed: Set<String> = []
+    var storedLens: (String) -> Bool = { id in
+        (UserDefaults.standard.dictionary(forKey: "atlas.mapCommunities.v1")?[id] as? Bool) ?? false
+    }
+    var storeLens: (String, Bool) -> Void = { id, on in
+        var lenses = UserDefaults.standard.dictionary(forKey: "atlas.mapCommunities.v1") ?? [:]
+        lenses[id] = on
+        UserDefaults.standard.set(lenses, forKey: "atlas.mapCommunities.v1")
+    }
     private var summaryRetries: [String: Task<Void, Never>] = [:]
     var onWholeFilesWant: (() -> Void)?
     /// LM8a review: how long after the n-th failed read in a row it is made again
@@ -266,6 +281,8 @@ final class ArchitectureMapController: ObservableObject {
             path.reconcile(with: projection)
             // MS8: a project opens on the whole map unless the user chose the
             // systems map for it.
+            // MS10: the community colouring chosen for it before.
+            if opened, storedLens(id) { communityLens.insert(id) }
             let stored = opened ? storedLevel(id) : nil
             if opened, stored ?? .whole == .whole {
                 if wholeMapAvailable {
@@ -303,7 +320,8 @@ final class ArchitectureMapController: ObservableObject {
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil
-            summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil; wholeOrders[id] = nil
+            summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil
+            communityLens.remove(id); communities[id] = nil; communityAsked[id] = nil; communityAttempts[id] = nil; communityFailed.remove(id); wholeOrders[id] = nil
             connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
@@ -480,6 +498,7 @@ final class ArchitectureMapController: ObservableObject {
                 // MS6: the bundles follow the layout and the file set.
                 self.rebuildBundles(projectID)
                 self.wantEdgeSummary(projectID)
+                self.wantCommunities(projectID)
                 self.updateFolderFiles(projectID)
             case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
             }
@@ -981,6 +1000,56 @@ final class ArchitectureMapController: ObservableObject {
         listing.requested = nil
         listing.failed = code != "invalid_cursor"
         wholeEdges[request.projectID] = listing
+    }
+
+    // MARK: The whole map's communities (MS10)
+
+    var communityRequests: [WholeMapCommunitiesRequest] { communityAsked.keys.sorted().compactMap { communityAsked[$0] } }
+
+    /// Whether a project's whole map is coloured by community (stored per project).
+    func colouredByCommunity(_ projectID: String) -> Bool {
+        communityLens.contains(projectID)
+    }
+
+    /// The user's choice: shown, remembered, and the communities asked for.
+    func setCommunityLens(projectID: String, _ on: Bool) {
+        storeLens(projectID, on)
+        if on { communityLens.insert(projectID) } else { communityLens.remove(projectID) }
+        wantCommunities(projectID)
+    }
+
+    /// Asks for the communities of the shown file set's revision while the lens is on.
+    func wantCommunities(_ projectID: String) {
+        guard isShown(projectID), colouredByCommunity(projectID), !communityFailed.contains(projectID),
+              let revision = tileFiles[projectID]?.revision else { return }
+        if communities[projectID]?.revision == revision || communityAsked[projectID]?.revision == revision { return }
+        let attempt = (communityAttempts[projectID] ?? 0) + 1
+        communityAttempts[projectID] = attempt
+        communityAsked[projectID] = WholeMapCommunitiesRequest(projectID: projectID, revision: revision, attempt: attempt)
+        onEdgeSummaryWant?()
+    }
+
+    func applyCommunities(_ found: WholeMapCommunities, for request: WholeMapCommunitiesRequest) {
+        guard communityAsked[request.projectID] == request else { return }
+        communityAsked[request.projectID] = nil
+        if found.revision == tileFiles[request.projectID]?.revision, communities[request.projectID] != found {
+            communities[request.projectID] = found
+        }
+        wantCommunities(request.projectID)
+    }
+
+    /// A failure: not asked again until the lens is chosen again (a moved base
+    /// waits for its files).
+    func failCommunities(code: String?, for request: WholeMapCommunitiesRequest) {
+        guard communityAsked[request.projectID] == request else { return }
+        communityAsked[request.projectID] = nil
+        if code != "invalid_cursor" { communityFailed.insert(request.projectID) }
+    }
+
+    /// MS10: a community's colour, by rank (12 hues, then again).
+    static func communityColor(_ rank: Int) -> Color {
+        let hues: [Double] = [0.58, 0.08, 0.33, 0.92, 0.15, 0.48, 0.75, 0.0, 0.25, 0.65, 0.4, 0.83]
+        return Color(hue: hues[rank % hues.count], saturation: 0.55, brightness: 0.85)
     }
 
     // MARK: The whole map's bundles (MS6)

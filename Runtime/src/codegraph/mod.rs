@@ -9,6 +9,7 @@
 #![allow(dead_code)]
 
 pub mod base;
+pub mod communities;
 pub mod coordination;
 pub mod export;
 pub mod extract;

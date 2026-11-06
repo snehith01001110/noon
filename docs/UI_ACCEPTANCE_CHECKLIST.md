@@ -758,6 +758,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Zoomed in on a few frames, thin lines join files that import each
     other, a moment after the camera stops (LM8d). Likely imports are
     dashed.
+  - MS10: the palette button (whole map only) tints the frames by community
+    and names the largest in the header (hover: size and most imported
+    files); off again, the tint goes; the choice is remembered next launch.
   - MS8: adding a project (or a first launch) opens it on the whole map, not
     the cards; the grid button switches to the structure and back, and after
     choosing the structure the project opens on it next launch.

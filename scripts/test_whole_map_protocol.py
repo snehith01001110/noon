@@ -139,6 +139,46 @@ class WholeMapProtocolTests(unittest.TestCase):
         refused = self.client.call('project.map.edge_summary', {'id': self.project, 'revision': page['revision'] - 1}, error='full')
         self.assertEqual(refused['code'], 'invalid_cursor', refused)
 
+    def test_communities_group_systems_that_import_each_other(self):
+        # MS10: two pairs of packages that import each other heavily, joined
+        # by one import, are two communities; each lists its most imported file.
+        self.assertIn('map_communities_v1', self.client.call('hello')['capabilities'])
+        names = ['a', 'b', 'c', 'd']
+        for name in names:
+            folder = self.repo / name
+            folder.mkdir()
+            (folder / 'package.json').write_text(json.dumps({'name': name}) + '\n')
+            (folder / 'tsconfig.json').write_text(json.dumps({'compilerOptions': {'moduleResolution': 'bundler'}}) + '\n')
+            (folder / 'core.ts').write_text('export const x = 1;\n')
+        def imports(source, target, count):
+            for k in range(count):
+                (self.repo / source / f'use{k}.ts').write_text(f"import {{ x }} from '../{target}/core';\n")
+        imports('a', 'b', 4)
+        imports('b', 'a', 4)
+        imports('c', 'd', 4)
+        imports('d', 'c', 4)
+        (self.repo / 'b' / 'bridge.ts').write_text("import { x } from '../c/core';\n")
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'fixture')
+        self.mapped()
+        [page] = self.pages()
+        result = self.client.call('project.map.communities', {'id': self.project, 'revision': page['revision']})
+        self.assertEqual(result['status'], 'complete', result)
+        groups = [sorted(c['owners']) for c in result['communities']]
+        self.assertEqual(len(groups), 2, result)
+        owner_of = {}
+        for owner, first, count in page['runs']:
+            for i in range(first, first + count):
+                f = page['files'][i]
+                path = (page['folders'][f[0]] + '/' if page['folders'][f[0]] else '') + f[1]
+                owner_of[path.split('/')[0]] = page['owners'][owner] if owner >= 0 else None
+        expected = sorted([sorted([owner_of['a'], owner_of['b']]), sorted([owner_of['c'], owner_of['d']])])
+        self.assertEqual(sorted(groups), expected)
+        for community in result['communities']:
+            self.assertTrue(community['hubs'] and community['hubs'][0][0].endswith('core.ts'), community)
+        refused = self.client.call('project.map.communities', {'id': self.project, 'revision': page['revision'] - 1}, error='full')
+        self.assertEqual(refused['code'], 'invalid_cursor', refused)
+
     def test_edges_of_a_large_dense_owner_come_quickly(self):
         """LM6 re-review: one owner of thousands of files, each importing three."""
         web = self.repo / 'web' / 'src'

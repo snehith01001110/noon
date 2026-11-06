@@ -848,6 +848,8 @@ struct WorkspaceCanvasView: View {
         }
         // LM9b: the tiles agents work on now (each one's newest touch, while live).
         let glowing = liveTiles(block.projectID)
+        // MS10: frames tinted by their community, when the lens is on.
+        let communityRanks = map.communityLens.contains(block.projectID) ? map.communities[block.projectID]?.rankByOwner : nil
         // LM7b: the whole map's frames that hold files, over their groups.
         for frame in laidOut.scene.frames where frame.role != .group {
             guard let rect = laidOut.frames[frame.nodeID] else { continue }
@@ -859,6 +861,10 @@ struct WorkspaceCanvasView: View {
                 && (selectedEntity.map { $0.project == block.projectID && $0.entity == frame.entityID } ?? false)
             let corner = min(6, 6 * viewport.scale * 2)
             context.fill(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(AtlasTheme.panel.opacity(frame.files > 0 ? 0.75 : 0.35)))
+            if let rank = communityRanks?[frame.entityID] {
+                context.fill(Path(roundedRect: frameRect, cornerRadius: corner),
+                             with: .color(ArchitectureMapController.communityColor(rank).opacity(0.35)))
+            }
             // CO4b: a frame holding a file two tasks changed is outlined in amber,
             // dashed (a selection is solid).
             let sharedTiles = map.sharedTiles[block.projectID]?[frame.nodeID]

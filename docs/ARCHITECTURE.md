@@ -523,6 +523,12 @@ same content dumps the same whatever the order of writes.
     (`WholeMapTileDrawing.drawBundles`, also in the render probe's fit
     cases). The header's legend says the totals, the likely ones, the
     unresolved imports by language and the bundles not drawn.
+  - MS10, communities: a palette button beside the grid button (the whole
+    map only, remembered per project) colours each frame by its owner's
+    community (`project.map.communities`, read once per file set while on;
+    a failure isn't asked again until it is chosen again): 12 hues by rank.
+    The header names the six largest by a system they hold, with their size
+    and most imported files in the help. It moves nothing.
   - LM9a:
     - While a whole map is shown, the app reads `project.map.live` (LM5a)
       once, then again each time the code graph's `overlays` count moves.

@@ -30,6 +30,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var wholeMapAvailable = false
     private var wholeMapLiveAvailable = false
     private var wholeMapEdgeSummaryAvailable = false
+    private var communitiesAvailable = false
     private var wholeMapLiveEdgesAvailable = false
     private var coordinationAvailable = false
     private var footprintAvailable = false
@@ -543,6 +544,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     wholeMapAvailable = capabilities.contains(.string("whole_map_v1"))
                     wholeMapLiveAvailable = capabilities.contains(.string("whole_map_live_v1"))
                     wholeMapEdgeSummaryAvailable = capabilities.contains(.string("whole_map_edge_summary_v1"))
+                    communitiesAvailable = capabilities.contains(.string("map_communities_v1"))
                     wholeMapLiveEdgesAvailable = capabilities.contains(.string("whole_map_live_edges_v1"))
                     coordinationAvailable = capabilities.contains(.string("coordination_v1"))
                     footprintAvailable = capabilities.contains(.string("session_footprint_v1"))
@@ -690,6 +692,12 @@ public final class RuntimeClient: @unchecked Sendable {
         }
     }
     /// LM9a: the runtime serves each task's overlay (`project.map.live`).
+    /// MS10: `project.map.communities`.
+    public func supportsCommunities() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: communitiesAvailable) }
+        }
+    }
     /// MS6: `project.map.edge_summary`.
     public func supportsWholeMapEdgeSummary() async -> Bool {
         await withCheckedContinuation { continuation in
