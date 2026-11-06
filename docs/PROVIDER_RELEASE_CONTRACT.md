@@ -151,6 +151,13 @@ Already-running terminal-only tasks cannot acquire hooks in place.
   task, that every hook Atlas reads (including an approval request) reaches
   the task's socket, and that a task through Atlas's runtime is observed from
   ready to review. On 0.162.1 all eight checks pass.
+- `scripts/check_claude_hooks_installed.py` (AG-R4c) runs the installed
+  Claude Code the same way. It starts in print mode through Noon's runtime,
+  with Noon's session-only hook plugin, as the app starts it. A private
+  `CLAUDE_CONFIG_DIR`, a dummy key and a stand-in model on 127.0.0.1 are set
+  last, so nothing of the user's is used. It checks ready, working, a `Read`'s
+  start and its return as the read of README.md, review, and that every model
+  request went to the stand-in. On 2.1.318 all five checks pass.
 
 Until a change is reviewed, a payload whose form Atlas can't read (not JSON, an
 unknown event, a field Atlas needs missing or of another type) becomes a minimal
