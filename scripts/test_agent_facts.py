@@ -276,6 +276,21 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
                          ('claude_hooks', 'brief', told['additionalContext']))
         self.assertEqual((note_record['value'], note_record['text'], base64.b64decode(note_record['file_id']).decode()),
                          ('note', note, 'src/b.js'))
+        # N10: a Read and an Edit in another checkout of this repository (B's
+        # workspace) are counted as work outside the workspace, with no path;
+        # /etc/hosts above isn't.
+        elsewhere = Path(b['workspace']).resolve() / 'src/b.js'
+        self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_5', tool_input={'file_path': str(elsewhere)}))
+        self.hook(record, endpoint, env, {'hook_event_name': 'PostToolUse', 'tool_name': 'Edit',
+                                          'tool_use_id': 'toolu_6', 'tool_input': {'file_path': str(elsewhere)},
+                                          'tool_response': {'success': True}, 'cwd': str(workspace)})
+        def outside():
+            return self.client.call('snapshot').get('outside', {}).get(record['id'])
+        self.until(lambda: outside() and outside()['edits'] == 1, 'the work outside', 10)
+        self.assertEqual((outside()['reads'], outside()['searches'], outside()['edits']), (1, 0, 1))
+        records = [e for e in self.client.call('activity.read', {'limit': 128})['events']
+                   if e.get('session_id') == record['id'] and e['kind'] == 'outside']
+        self.assertEqual([(e['value'], e.get('file_id')) for e in records], [('read', None), ('edit', None)])
         # Notes off: nothing printed, nothing recorded.
         self.assertEqual(self.hook(record, endpoint, dict(env, ATLAS_AGENT_NOTES='0'),
                                    {'hook_event_name': 'SessionStart', 'source': 'startup', 'cwd': str(workspace)}), '')

@@ -281,6 +281,16 @@ struct AgentTokenView: View {
 /// An agent's card on the map, shown while the pointer rests on its token: its name and
 /// state, task, what it last did and when, its changes and the files another agent
 /// changed too, with Open Task and Show Changes.
+/// N10: "Working outside its workspace (3 edits, 1 min ago)" while it is recent
+/// (10 minutes), else nil.
+@MainActor func outsideLine(_ outside: SessionOutside?, now: Date = Date()) -> String? {
+    guard let outside, outside.isRecent(now: Int64(now.timeIntervalSince1970 * 1000)) else { return nil }
+    let formatter = RelativeDateTimeFormatter()
+    formatter.unitsStyle = .short
+    let ago = formatter.localizedString(for: Date(timeIntervalSince1970: Double(outside.at) / 1000), relativeTo: now)
+    return outside.sentence(ago: ago)
+}
+
 struct AgentHoverCard: View {
     static let width: CGFloat = 280
     /// Shared files named on the card; the rest are counted.
@@ -322,6 +332,10 @@ struct AgentHoverCard: View {
                     }
                 }
             } icon: { Image(systemName: touch?.kind.symbol ?? "mappin") }
+            // N10: work the map can't place, in another checkout of the repository.
+            if let line = outsideLine(store.agentBoard.outside[session.id]) {
+                Label(line, systemImage: "arrow.up.right.square").foregroundStyle(AtlasTheme.amber)
+            }
             if changed > 0 {
                 Label("\(changed) \(changed == 1 ? "file" : "files") changed", systemImage: "pencil.line")
             }
@@ -657,13 +671,16 @@ struct AgentTaskRow: View {
 
     /// "atlas · Claude Code · 3 files changed"; the project only when several are listed.
     private func meta(changed: Int?) -> String {
+        // N10: recent work in another checkout of the repository.
+        let outside = store.agentBoard.outside[session.id].map { $0.isRecent(now: Int64(Date().timeIntervalSince1970 * 1000)) } == true
         // AC5: how often Noon told this task's agent about the other tasks.
         let told = ActivityObservation.noonToldCount(store.inspections.activity.observations, of: session)
         return ((showsProject ? [store.projectName(for: session)] : []) + [session.provider]
             + (changed.map { $0 == 0 ? [] : ["\($0) \($0 == 1 ? "file" : "files") changed"] } ?? [])
             // AC5 review: the app keeps the newest 512 records of every task,
             // so this is a recent count, and says so.
-            + (told > 0 ? ["Noon told it \(told)× recently"] : []))
+            + (told > 0 ? ["Noon told it \(told)× recently"] : [])
+            + (outside ? ["working outside its workspace"] : []))
             .joined(separator: " · ")
     }
 

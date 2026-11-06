@@ -815,6 +815,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     dot. Moving from the dot onto the agent's card keeps the card open.
     The token's line reads where the file is ("Edited a.swift in App ›
     Views" in a frame that isn't one system's own).
+- [ ] **Work outside the workspace (N10):** in a Claude Code task, ask it
+  to read and edit a file in another worktree of the same repository (or
+  the main checkout): within seconds its hover card shows "Working outside
+  its workspace (1 edit, 1 read, now)" in amber and its row adds "working
+  outside its workspace"; both go 10 minutes after the last such touch.
+  Reading a file in an unrelated folder (`/etc/hosts`) shows nothing.
 - [ ] **What agents are told and can ask (AC2–AC4):** two tasks change
   one file in Play: in the second agent's terminal, Noon's brief at its
   start and a note when it reads the file the first changed ("Noon: Agent 2

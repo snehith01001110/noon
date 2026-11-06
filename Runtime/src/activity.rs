@@ -63,6 +63,8 @@ pub fn append(tx: &Transaction<'_>, event: &Observation) -> Result<()> {
     )?;
     // The task's last touch outlives the record (AG-R2).
     crate::presence::observe(tx, tx.last_insert_rowid(), event)?;
+    // N10: work in another checkout of the repository, counted.
+    crate::outside::observe(tx, event)?;
     let cutoff: Option<i64> = tx.query_row("SELECT max(seq) FROM (SELECT seq, row_number() OVER (ORDER BY seq DESC) AS ordinal, sum(bytes) OVER (ORDER BY seq DESC) AS total FROM activity) WHERE ordinal>?1 OR total>?2", params![RETENTION_COUNT, RETENTION_BYTES], |r| r.get(0))?;
     if let Some(cutoff) = cutoff {
         tx.execute("DELETE FROM activity WHERE seq<=?1", [cutoff])?;
@@ -143,6 +145,10 @@ fn validate(event: &Observation) -> Result<()> {
                 && (event.value == "note") == event.file_id.is_some()
         }
         ("codex_hooks", "read" | "search") => true,
+        // N10: a read, search or edit in another checkout of the repository.
+        ("claude_hooks", crate::outside::KIND) => {
+            crate::outside::valid(&event.value) && event.file_id.is_none()
+        }
         (source @ ("git_status" | "git_trace2"), kind) => {
             crate::git_activity::valid(source, kind, &event.value)
         }

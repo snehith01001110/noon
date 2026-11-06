@@ -57,6 +57,9 @@ struct TaskDraft: Identifiable, Codable, Equatable {
     var terminalBusy: Set<String>?
     /// SK2b: tasks whose workspace waits its turn for the project's lock.
     var queued: Set<String> = []
+    /// N10: each task's work in another checkout of its repository, which the map
+    /// can't place.
+    var outside: [String: SessionOutside] = [:]
 }
 
 @MainActor
@@ -581,6 +584,8 @@ final class AtlasStore: ObservableObject {
         if busy != agentBoard.terminalBusy { agentBoard.terminalBusy = busy }
         let queued = Set(snapshot.queued ?? [])
         if queued != agentBoard.queued { agentBoard.queued = queued }
+        let outside = (snapshot.outside ?? [:]).filter { entry in sessions.contains { $0.id == entry.key } }
+        if outside != agentBoard.outside { agentBoard.outside = outside }
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
         workspaceCommits.reconcile(sessionIDs: Set(sessions.map(\.id)))
         workspaceRecovery.update(sessions: sessions)

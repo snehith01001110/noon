@@ -629,6 +629,7 @@ impl Database {
             tx.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [id])?;
         }
         crate::presence::forget(&tx, id)?;
+        crate::outside::forget(&tx, id)?;
         for prefix in [
             "workspace_cleanup",
             "worktree_identity",
@@ -783,9 +784,16 @@ impl Database {
             .iter()
             .filter_map(|s| touches.remove(&s.id).map(|t| (s.id.clone(), json!(t))))
             .collect();
+        // N10: each task's work in another checkout of the repository.
+        let mut elsewhere = crate::outside::all(&self.0)?;
+        let outside: serde_json::Map<String, Value> = sessions
+            .iter()
+            .filter_map(|s| elsewhere.remove(&s.id).map(|o| (s.id.clone(), json!(o))))
+            .collect();
         Ok(json!({"projects":projects,"drafts":drafts,
             "sessions":sessions.iter().map(snapshot_session).collect::<Result<Vec<_>>>()?,
             "last_touches":last_touches,
+            "outside":outside,
             "integrations":crate::merge::recent(&self.0)?,
             "integrated":crate::merge::integrated(&self.0)?}))
     }

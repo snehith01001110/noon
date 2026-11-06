@@ -60,6 +60,9 @@ below pass. No readiness percentage or date.
   (both installed-agent checks pass); one fresh Opus review, no blockers or
   majors. Not measured: the brief without its "Ask noon_…" sentence (paid
   runs).
+- **N10 (November 6):** an agent's work in another checkout of its
+  repository is counted (Claude's file tools) and said on its card and row.
+  Checks in `build/DB1/n10-*`; review below.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -87,11 +90,9 @@ release:
 
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
-2. **N10** ([TICKETS.md](TICKETS.md)): an agent working outside its
-   workspace is said so (S–M; truthful presence).
-3. **N9**: the file-size ratchet (S). Before N7–N8, so their work on the
+2. **N9**: the file-size ratchet (S). Before N7–N8, so their work on the
    hot files splits them.
-4. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
+3. **N7, N8**: Java and Kotlin on the map. Not release-blocking (Known
    limits say both get folders and a name only); land them before the
    release only while the user's hands-on finds nothing bigger.
 
@@ -447,10 +448,12 @@ without that evidence.
     query budget or starting with `:` are dropped without a gap;
   - a Claude Write is both a hook edit and a workspace edit in the journal
     (the map skips the watcher's copy within 2 s); reads and writes outside
-    the workspace aren't seen, so an agent that moves its work to another
-    worktree of the repository (AC0's executor did, told to by
-    AC_SPRINT.md, November 6) keeps its token on the file it last touched
-    inside, with no sign of it (N10);
+    the workspace never light the map, and since N10 an agent's work in
+    another checkout of the repository is said on its card and row
+    ("Working outside its workspace"), but only from Claude Code's file
+    tools: Claude's shell commands there and all of Codex's work there stay
+    unseen, and the token itself shows nothing (the ticket's hollow ring
+    wasn't drawn);
   - a terminal task (or a Codex task still "connecting") looks busy from the
     runtime (AG-R3): a write in its workspace while its terminal printed,
     both within 5 s. So an agent that writes without printing doesn't look

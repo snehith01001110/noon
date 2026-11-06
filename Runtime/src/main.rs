@@ -43,6 +43,7 @@ mod integration;
 mod lfs;
 mod login_env;
 mod merge;
+mod outside;
 mod presence;
 mod private_tmp;
 mod protocol;

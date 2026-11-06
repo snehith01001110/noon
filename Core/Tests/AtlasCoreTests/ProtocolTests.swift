@@ -215,6 +215,23 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
             "only shown tasks, known kinds and safe paths")
 }
 
+@Test func snapshotsCarryEachTasksWorkOutsideItsWorkspace() throws {
+    let old = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[]}"#.utf8))
+    #expect(old.outside == nil)
+    let current = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"""
+        {"projects":[],"drafts":[],"sessions":[],"outside":{
+          "s":{"reads":2,"searches":0,"edits":3,"at":1000000},
+          "e":{"edits":1,"at":5},
+          "broken":{"edits":"x"}}}
+        """#.utf8))
+    #expect(current.outside?.count == 2, "a bad entry costs only itself")
+    let s = try #require(current.outside?["s"])
+    #expect(s == SessionOutside(reads: 2, searches: 0, edits: 3, at: 1_000_000))
+    #expect(s.sentence(ago: "1 min ago") == "Working outside its workspace (3 edits, 2 reads, 1 min ago)")
+    #expect(current.outside?["e"]?.sentence(ago: "now") == "Working outside its workspace (1 edit, now)")
+    #expect(s.isRecent(now: 1_000_000 + 60_000) && !s.isRecent(now: 1_000_000 + 11 * 60_000))
+}
+
 @Test func snapshotsSayWhichTerminalTasksLookBusy() throws {
     let old = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[]}"#.utf8))
     #expect(old.busy == nil, "older runtimes: the map's live touches decide")

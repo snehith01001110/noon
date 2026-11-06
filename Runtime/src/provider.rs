@@ -299,7 +299,8 @@ impl ClaudeObserver {
                         // never changes the task's state or tool tracking.
                         let record_only = shell_event(&event)
                             || event.event == "advice"
-                            || event.event == "asked";
+                            || event.event == "asked"
+                            || event.event == "Outside";
                         if event.session_id != self.id
                             || !valid_packet(&event)
                             || (!record_only && self.duplicate(&event))
@@ -681,6 +682,7 @@ fn valid_packet(event: &HookEvent) -> bool {
                 | "PostToolBatch"
                 | "ShellRead"
                 | "ShellSearch"
+                | "Outside"
                 | "Stop"
                 | "StopFailure"
                 | "permission_prompt"
@@ -707,6 +709,8 @@ fn valid_packet(event: &HookEvent) -> bool {
         && (event.event != "PostToolBatch"
             || (event.call_id.is_some() && event.file_id.is_none() && !event.successful))
         && (!shell_event(event) || (event.file_id.is_some() && event.successful))
+        && (event.event != "Outside"
+            || (crate::outside::valid(&event.tool) && event.file_id.is_none() && event.successful))
         && (event.actor.is_empty() || safe_id(&event.actor, 256))
         && (event.background == 0 || (event.event == "Stop" && event.actor.is_empty()))
         && (event.commands == 0 || (event.event == "Stop" && event.actor.is_empty()))
@@ -742,6 +746,7 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
         },
         "ShellRead" => "read",
         "ShellSearch" => "search",
+        "Outside" => crate::outside::KIND,
         "advice" => "advice",
         "asked" => "asked",
         _ => return None,
@@ -898,7 +903,35 @@ pub fn forward_hook() -> Result<()> {
         },
         text: None,
     };
+    // N10: a file tool's path in another checkout of this repository.
+    let kind = match tool {
+        "Read" => "read",
+        "Edit" | "Write" => "edit",
+        _ => "search",
+    };
+    let outside = path.filter(|_| packet.file_id.is_none()).and_then(|p| {
+        crate::outside::elsewhere_in_repository(
+            Path::new(&args[4]),
+            value["cwd"].as_str().map(Path::new),
+            p,
+        )
+        .then_some(kind)
+    });
     let mut packets = vec![packet];
+    if let Some(kind) = outside {
+        packets.push(HookEvent {
+            session_id: args[3].clone(),
+            event: "Outside".into(),
+            tool: kind.into(),
+            actor: agent.into(),
+            call_id: call_id.map(str::to_owned),
+            successful: true,
+            file_id: None,
+            background: 0,
+            commands: 0,
+            text: None,
+        });
+    }
     if successful && tool == "Bash" {
         if let Some(command) = value["tool_input"]["command"].as_str() {
             let cwd = value["cwd"].as_str().map(Path::new);
@@ -1098,6 +1131,59 @@ pub(crate) fn send_by(
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    /// N10: work in another checkout is an `outside` record with no file, a
+    /// record only; a packet naming a file, or an unknown kind, is refused.
+    #[test]
+    fn outside_packets_are_records_without_files() {
+        let outside = |tool: &str| HookEvent {
+            session_id: "fixture".into(),
+            event: "Outside".into(),
+            tool: tool.into(),
+            actor: String::new(),
+            call_id: Some("call".into()),
+            successful: true,
+            file_id: None,
+            background: 0,
+            commands: 0,
+            text: None,
+        };
+        for kind in ["read", "search", "edit"] {
+            assert!(valid_packet(&outside(kind)));
+            let activity = activity_for(&outside(kind)).unwrap();
+            assert_eq!(
+                (activity.kind.as_str(), activity.value.as_str()),
+                ("outside", kind)
+            );
+            assert_eq!(activity.file_id, None);
+        }
+        assert!(!valid_packet(&outside("Bash")));
+        assert!(!valid_packet(&HookEvent {
+            file_id: Some("YQ==".into()),
+            ..outside("read")
+        }));
+        let mut observer = ClaudeObserver::new("fixture", Path::new("/fixture"), true).unwrap();
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        let endpoint = observer
+            .directory
+            .path()
+            .join("events.sock")
+            .to_string_lossy()
+            .into_owned();
+        send_packets(&endpoint, vec![outside("edit")]).unwrap();
+        let mut seen = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while seen.is_empty() && Instant::now() < deadline {
+            seen.extend(observer.poll());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            matches!(&seen[..], [Update::Activity(a)] if a.kind == "outside" && a.value == "edit"),
+            "{} updates",
+            seen.len()
+        );
+        assert!(observer.active_tools.is_empty());
+    }
 
     #[test]
     fn shell_reads_reach_the_observer_as_files_without_changing_state() {

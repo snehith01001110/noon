@@ -470,6 +470,9 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     /// SK2b: tasks whose workspace waits its turn for the project's lock (behind
     /// other tasks' checkouts, a merge or a cleanup). `nil` from runtimes before it.
     public let queued: [String]?
+    /// N10: each task's work in another checkout of its repository (counts and the
+    /// newest time, no paths). `nil` from runtimes before it.
+    public let outside: [String: SessionOutside]?
     public struct IntegratedTarget: Decodable, Sendable, Equatable {
         public let sessionID: String; public let targetRef: String
         public init(sessionID: String, targetRef: String) { self.sessionID = sessionID; self.targetRef = targetRef }
@@ -488,14 +491,41 @@ public struct RuntimeSnapshot: Decodable, Sendable {
             .compactMapValues(\.value)
         busy = try container.decodeIfPresent([Lenient<String>].self, forKey: .busy)?.compactMap(\.value)
         queued = try container.decodeIfPresent([Lenient<String>].self, forKey: .queued)?.compactMap(\.value)
+        outside = try container.decodeIfPresent([String: Lenient<SessionOutside>].self, forKey: .outside)?
+            .compactMapValues(\.value)
     }
-    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated, busy, queued; case lastTouches = "last_touches" }
+    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated, busy, queued, outside; case lastTouches = "last_touches" }
 }
 
 /// A value decoded where it can be, nil where it can't.
 struct Lenient<Value: Decodable>: Decodable {
     let value: Value?
     init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
+}
+
+/// N10: a task's reads, searches and edits in another checkout of its repository, and
+/// the newest one's time (Unix ms). The map can't place them; the card says so.
+public struct SessionOutside: Decodable, Equatable, Sendable {
+    public let reads: Int; public let searches: Int; public let edits: Int; public let at: Int64
+    public init(reads: Int, searches: Int, edits: Int, at: Int64) {
+        self.reads = reads; self.searches = searches; self.edits = edits; self.at = at
+    }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reads = try c.decodeIfPresent(Int.self, forKey: .reads) ?? 0
+        searches = try c.decodeIfPresent(Int.self, forKey: .searches) ?? 0
+        edits = try c.decodeIfPresent(Int.self, forKey: .edits) ?? 0
+        at = try c.decode(Int64.self, forKey: .at)
+    }
+    /// Recent enough to say: within `window` of `now` (both Unix ms).
+    public func isRecent(now: Int64, window: Int64 = 10 * 60 * 1000) -> Bool { at > 0 && now - at <= window }
+    /// "Working outside its workspace (3 edits, 1 min ago)"; `ago` names the time.
+    public func sentence(ago: String) -> String {
+        let parts = [(edits, "edit", "edits"), (reads, "read", "reads"), (searches, "search", "searches")]
+            .filter { $0.0 > 0 }.map { "\($0.0) \($0.0 == 1 ? $0.1 : $0.2)" }
+        return "Working outside its workspace (" + (parts + [ago]).joined(separator: ", ") + ")"
+    }
+    enum CodingKeys: String, CodingKey { case reads, searches, edits, at }
 }
 
 /// A task's newest read, search or edit of a file, as the runtime keeps it (AG-R2), by
