@@ -758,6 +758,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Zoomed in on a few frames, thin lines join files that import each
     other, a moment after the camera stops (LM8d). Likely imports are
     dashed.
+  - MS8: adding a project (or a first launch) opens it on the whole map, not
+    the cards; the grid button switches to the structure and back, and after
+    choosing the structure the project opens on it next launch.
   - MS7: a moment after the whole map opens, connected systems move next to
     each other once (excalidraw: `packages/excalidraw` beside the packages it
     imports most); editing a file and letting the map refresh moves nothing.

@@ -7,6 +7,12 @@ values (for `.env` files it reads the names only).
 
 ## Reading the map
 
+- **First screen:** a project opens on its whole map: every system as a
+  group of frames holding its files as tiles, with the connections between
+  them. The grid button beside the project's name switches to the
+  structure (the systems as cards, with what their manifests declare) and
+  back; Noon remembers the choice for each project.
+
 - **Cards** are systems. A card lists a preview of what it contains, largest
   source folders first; "+N more" means there is more inside. A folder's card
   says how many source files it has.

@@ -32,9 +32,47 @@ struct ArchitectureMapFixtures {
         }
         let fastapi = try publication("fastapi-default.full"), atlas = try publication("atlas.structure")
         let engine = SwitchableEngine()
+        // MS8: these checks start on the structure; nothing is stored.
         let map = ArchitectureMapController(layouts: ArchitectureSceneLayouts(engine: engine, store: nil))
+        map.storedLevel = { _ in .standard }
+        map.storeLevel = { _, _ in }
         map.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
         await map.settle()
+
+        // MS8: a project opens on the whole map, unless the user chose the
+        // structure for it; one that opened before the runtime said it has a
+        // whole map switches once it does; the choice is remembered.
+        do {
+            var stored: [String: ArchitectureSceneLevel] = ["p-atlas": .standard]
+            let opening = ArchitectureMapController(layouts: ArchitectureSceneLayouts(engine: engine, store: nil))
+            opening.storedLevel = { stored[$0] }
+            opening.storeLevel = { stored[$0] = $1 }
+            opening.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
+            await opening.settle()
+            try check(opening.navigation["p-fastapi"]?.level == .standard, "no whole map before the runtime has one")
+            opening.setWholeMapAvailable(true)
+            await opening.settle()
+            try check(opening.navigation["p-fastapi"]?.level == .whole, "then the whole map, once")
+            try check(opening.navigation["p-atlas"]?.level == .standard, "the stored choice wins")
+            opening.chooseLevel(projectID: "p-fastapi", .standard)
+            try check(stored["p-fastapi"] == .standard && opening.navigation["p-fastapi"]?.level == .standard, "a choice is stored")
+            let again = ArchitectureMapController(layouts: ArchitectureSceneLayouts(engine: engine, store: nil))
+            again.storedLevel = { stored[$0] }
+            again.storeLevel = { stored[$0] = $1 }
+            again.setWholeMapAvailable(true)
+            again.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
+            await again.settle()
+            try check(again.navigation["p-fastapi"]?.level == .standard, "remembered on the next launch")
+            stored = [:]
+            let fresh = ArchitectureMapController(layouts: ArchitectureSceneLayouts(engine: engine, store: nil))
+            fresh.storedLevel = { stored[$0] }
+            fresh.storeLevel = { stored[$0] = $1 }
+            fresh.setWholeMapAvailable(true)
+            fresh.update(publications: ["p-fastapi": fastapi])
+            await fresh.settle()
+            try check(fresh.navigation["p-fastapi"]?.level == .whole && fresh.laidOut["p-fastapi"]?.scene.frames.isEmpty == false,
+                      "a new project opens on the whole map, laid out")
+        }
 
         // Overview first, across the whole repository with all connections.
         var overview = try requireScene(map, "p-fastapi")

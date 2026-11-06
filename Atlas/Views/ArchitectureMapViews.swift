@@ -431,15 +431,16 @@ struct ArchitectureMapHeader: View {
     @ViewBuilder private var wholeMapToggle: some View {
         let whole = map.navigation[projectID]?.level == .whole
         Button {
-            map.setLevel(projectID: projectID, whole ? .standard : .whole)
+            // MS8: remembered for the project.
+            map.chooseLevel(projectID: projectID, whole ? .standard : .whole)
             fitScene()
         } label: {
             Image(systemName: whole ? "square.grid.3x3.square.fill" : "square.grid.3x3.square")
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(whole ? AtlasTheme.accent : AtlasTheme.muted)
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .help(whole ? "Back to the systems map" : "Whole map: every system with the files it holds")
-            .accessibilityLabel(whole ? "Show the systems map" : "Show the whole map")
+            .help(whole ? "Structure: the systems and what their manifests declare" : "Whole map: every system with the files it holds, and their connections")
+            .accessibilityLabel(whole ? "Show the structure" : "Show the whole map")
     }
 
     @ViewBuilder private var breadcrumbs: some View {

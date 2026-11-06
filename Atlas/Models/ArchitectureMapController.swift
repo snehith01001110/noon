@@ -148,6 +148,20 @@ final class ArchitectureMapController: ObservableObject {
     /// (`whole_map_v1`), the code graph statuses, and the hook that sends a page.
     @Published private(set) var wholeFiles: [String: WholeMapFilesListing] = [:]
     @Published private(set) var wholeMapAvailable = false
+    /// MS8: the level the user last chose for a project (nil: never chose; a
+    /// project then opens on the whole map). Stored with the app's other
+    /// preferences; the tests replace both.
+    var storedLevel: (String) -> ArchitectureSceneLevel? = { id in
+        (UserDefaults.standard.dictionary(forKey: "atlas.mapLevel.v1")?[id] as? String).flatMap(ArchitectureSceneLevel.init(rawValue:))
+    }
+    var storeLevel: (String, ArchitectureSceneLevel) -> Void = { id, level in
+        var levels = UserDefaults.standard.dictionary(forKey: "atlas.mapLevel.v1") ?? [:]
+        levels[id] = level.rawValue
+        UserDefaults.standard.set(levels, forKey: "atlas.mapLevel.v1")
+    }
+    /// MS8: projects whose map opened before the runtime said it has a whole
+    /// map: they switch to it once it does (unless the user chose meanwhile).
+    private var awaitingWhole: Set<String> = []
     private(set) var codeGraph: [String: CodeGraphStatus]?
     /// LM8b: each whole map's tiles, and the file set they index (the one the
     /// layout was sized by, which a newer read doesn't replace until relaid out).
@@ -232,8 +246,14 @@ final class ArchitectureMapController: ObservableObject {
             let projection = ArchitectureProjection(publication)
             projections[id] = projection
             ownership[id] = ArchitectureOwnershipIndex(publication)
+            let opened = navigation[id] == nil
             var path = navigation[id] ?? ArchitectureMapNavigation(overview: .initialOverview(publication))
             path.reconcile(with: projection)
+            // MS8: a project opens on the whole map unless the user chose the
+            // systems map for it.
+            if opened, storedLevel(id) ?? .whole == .whole {
+                if wholeMapAvailable { path.setLevel(.whole, opening: projection) } else { awaitingWhole.insert(id) }
+            }
             navigation[id] = path
             relayout(id)
         }
@@ -256,6 +276,7 @@ final class ArchitectureMapController: ObservableObject {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
+            awaitingWhole.remove(id)
             fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; wholeEdges[id] = nil
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
@@ -315,6 +336,13 @@ final class ArchitectureMapController: ObservableObject {
         navigate(projectID) { $0.setContext(contextID, opening: projection) }
     }
     /// LM7b: shows the whole map, or the systems map again.
+    /// MS8: the user's choice of level for a project: shown, and remembered.
+    func chooseLevel(projectID: String, _ level: ArchitectureSceneLevel) {
+        awaitingWhole.remove(projectID)
+        storeLevel(projectID, level)
+        setLevel(projectID: projectID, level)
+    }
+
     func setLevel(projectID: String, _ level: ArchitectureSceneLevel) {
         let projection = projections[projectID]
         navigate(projectID) { $0.setLevel(level, opening: projection) }
@@ -576,6 +604,11 @@ final class ArchitectureMapController: ObservableObject {
     func setWholeMapAvailable(_ available: Bool) {
         guard wholeMapAvailable != available else { return }
         wholeMapAvailable = available
+        // MS8: maps that opened before it was known switch to the whole map once.
+        if available {
+            for id in awaitingWhole.sorted() where navigation[id]?.level != .whole { setLevel(projectID: id, .whole) }
+            awaitingWhole.removeAll()
+        }
         for id in navigation.keys.sorted() { updateWholeFiles(id) }
     }
 
