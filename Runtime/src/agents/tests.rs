@@ -771,3 +771,593 @@ fn others_group_added_files_by_their_folder_as_the_footprint_does() {
     assert_eq!(grouped, expected);
     assert_eq!(grouped[0], (Some("ox".into()), 3));
 }
+
+// AC2: what the hooks tell.
+
+use super::facts::{
+    FileCounts, Forecast, LastTouch, OtherTask, Others, Shared, SharedPaths, SharedWith, System,
+    TaskRef,
+};
+use super::hooks::{self, Context, Moment};
+use super::text;
+
+fn task(session: &str, name: &str, provider: &str, title: &str) -> TaskRef {
+    TaskRef {
+        session: session.into(),
+        name: name.into(),
+        provider: provider.into(),
+        title: title.into(),
+    }
+}
+
+fn other(t: TaskRef, files: usize, system: &str, live: bool, edit_at: Option<i64>) -> OtherTask {
+    OtherTask {
+        task: t,
+        state: if live { "working" } else { "ended" },
+        files: FileCounts {
+            added: 0,
+            modified: files,
+            deleted: 0,
+        },
+        systems: if system.is_empty() {
+            vec![]
+        } else {
+            vec![System {
+                name: system.into(),
+                files,
+            }]
+        },
+        last_touch: edit_at.map(|at| LastTouch {
+            path: "src/a.ts".into(),
+            kind: "edit".into(),
+            at,
+        }),
+        live,
+    }
+}
+
+fn no_shared() -> Shared {
+    Shared {
+        with: vec![],
+        target: Forecast {
+            result: "pending".into(),
+            count: None,
+            paths: vec![],
+            reason: None,
+        },
+        merge_order: None,
+        as_of: 0,
+        behind: None,
+    }
+}
+
+#[test]
+fn the_brief_names_the_live_tasks_what_is_shared_and_how_to_ask() {
+    let now = 10_000_000;
+    let alone = Others {
+        tasks: vec![other(
+            task("x", "Agent 2", "Codex", "Old"),
+            3,
+            "Core",
+            false,
+            None,
+        )],
+        total: 1,
+        as_of: now,
+        behind: None,
+    };
+    assert_eq!(text::brief(&alone, &no_shared(), true, now), None);
+    let one = Others {
+        tasks: vec![other(
+            task("a", "Agent 2", "Codex", "Rename the parser"),
+            3,
+            "Runtime",
+            true,
+            Some(now - 240_000),
+        )],
+        total: 1,
+        as_of: now,
+        behind: None,
+    };
+    assert_eq!(
+        text::brief(&one, &no_shared(), false, now).unwrap(),
+        "Noon: 1 other task runs on this project. Agent 2 (Codex, “Rename the parser”): 3 files in Runtime (last edit 4 min ago)."
+    );
+    let mut shared = no_shared();
+    shared.with.push(SharedWith {
+        task: task("a", "Agent 2", "Codex", "Rename the parser"),
+        paths: SharedPaths {
+            count: 3,
+            top: vec!["src/a.ts".into(), "src/b.ts".into(), "src/c.ts".into()],
+        },
+        delete_modify: 0,
+        forecast: Forecast {
+            result: "conflicts".into(),
+            count: Some(1),
+            paths: vec![],
+            reason: None,
+        },
+    });
+    let three = Others {
+        tasks: vec![
+            other(
+                task("a", "Agent 2", "Codex", "Rename the parser"),
+                3,
+                "Runtime",
+                true,
+                None,
+            ),
+            other(
+                task("b", "Reviewer", "Claude Code", "Review the map"),
+                0,
+                "",
+                true,
+                None,
+            ),
+            other(
+                task("c", "Agent 4", "Codex", "Fix tests"),
+                1,
+                "",
+                true,
+                None,
+            ),
+            other(task("d", "Agent 5", "Codex", "More"), 1, "Core", true, None),
+        ],
+        total: 4,
+        as_of: now,
+        behind: Some(super::facts::REBUILDING.into()),
+    };
+    let brief = text::brief(&three, &shared, true, now).unwrap();
+    assert_eq!(
+        brief,
+        "Noon: 4 other tasks run on this project (Noon's index is being rebuilt). \
+         Agent 2 (Codex, “Rename the parser”): 3 files in Runtime. \
+         Reviewer (Claude Code, “Review the map”): no changes yet. \
+         Agent 4 (Codex, “Fix tests”): 1 file. \
+         You share 3 files with Agent 2: src/a.ts, src/b.ts (forecast: conflicts). \
+         Ask noon_status, noon_file or noon_find before editing files others changed."
+    );
+    assert!(brief.chars().count() <= text::BRIEF_CHARS);
+    // Long titles are cut at 60 characters by the facts; a brief never passes 600.
+    let many = Others {
+        tasks: (0..3)
+            .map(|n| {
+                other(
+                    task(
+                        &format!("t{n}"),
+                        &"N".repeat(60),
+                        "Claude Code",
+                        &"T".repeat(60),
+                    ),
+                    9,
+                    &"S".repeat(60),
+                    true,
+                    Some(now),
+                )
+            })
+            .collect(),
+        total: 3,
+        as_of: now,
+        behind: None,
+    };
+    assert!(
+        text::brief(&many, &no_shared(), true, now)
+            .unwrap()
+            .chars()
+            .count()
+            <= text::BRIEF_CHARS
+    );
+}
+
+#[test]
+fn a_delta_says_each_change_and_nothing_when_nothing_changed() {
+    use super::facts::{Delta, Known, NewlyShared};
+    let empty = Delta {
+        started: vec![],
+        ended: vec![],
+        shared: vec![],
+        conflicts: vec![],
+        known: Known::default(),
+        as_of: 0,
+        behind: None,
+    };
+    assert_eq!(text::delta(&empty), None);
+    let delta = Delta {
+        started: vec![task("b", "Agent 3", "Claude Code", "Add the cache")],
+        ended: vec![task("c", "Agent 4", "Codex", "x")],
+        shared: vec![NewlyShared {
+            path: "src/cache.rs".into(),
+            with: task("b", "Agent 3", "Claude Code", "Add the cache"),
+        }],
+        conflicts: vec![task("a", "Agent 2", "Codex", "y")],
+        known: Known::default(),
+        as_of: 0,
+        behind: None,
+    };
+    assert_eq!(
+        text::delta(&delta).unwrap(),
+        "Noon: Agent 3 (Claude Code) started on “Add the cache”. Noon: Agent 4 ended. \
+         Noon: you now share src/cache.rs with Agent 3. Noon: the merge forecast with Agent 2 turned to conflicts."
+    );
+}
+
+#[test]
+fn a_note_names_who_changed_the_file_and_when() {
+    let now = 10_000_000;
+    let a = text::Touch {
+        task: task("a", "Agent 2", "Codex", "Rename the parser"),
+        verb: "modified".into(),
+        at: now - 120_000,
+    };
+    assert_eq!(
+        text::note(std::slice::from_ref(&a), false, false, now, None).unwrap(),
+        "Noon: Agent 2 (Codex, “Rename the parser”) modified this file 2 min ago."
+    );
+    assert_eq!(
+        text::note(std::slice::from_ref(&a), true, true, now, None).unwrap(),
+        "Noon: Agent 2 (Codex, “Rename the parser”) modified this file 2 min ago; a merge is predicted to conflict in it. noon_file has the details."
+    );
+    let b = text::Touch {
+        task: task("b", "Agent 3", "Claude Code", "z"),
+        verb: "last touched".into(),
+        at: now - 2_000,
+    };
+    assert_eq!(
+        text::note(&[a.clone(), b], false, false, now, None).unwrap(),
+        "Noon: Agent 2 and Agent 3 changed this file, the latest just now."
+    );
+    let long = text::Touch {
+        task: task("a", &"N".repeat(100), "Codex", &"T".repeat(60)),
+        verb: "added".into(),
+        at: now,
+    };
+    let note = text::note(
+        &[long],
+        true,
+        true,
+        now,
+        Some("some changes aren't indexed yet"),
+    )
+    .unwrap();
+    assert!(note.chars().count() <= text::NOTE_CHARS, "{note}");
+    assert_eq!(text::ago(now, now - 7_200_000), "2 h ago");
+    assert_eq!(text::note(&[], false, false, now, None), None);
+}
+
+#[test]
+fn hook_moments_come_from_each_agent_s_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("w");
+    std::fs::create_dir_all(workspace.join("src")).unwrap();
+    std::fs::write(workspace.join("src/a.ts"), "").unwrap();
+    let w = workspace.canonicalize().unwrap();
+    let claude = |event: &str, tool: &str, input: serde_json::Value| {
+        hooks::claude_moment(
+            &json!({"hook_event_name": event, "tool_name": tool, "tool_input": input, "cwd": w}),
+            &workspace,
+        )
+    };
+    assert_eq!(claude("SessionStart", "", json!({})), Some(Moment::Start));
+    assert_eq!(
+        claude("UserPromptSubmit", "", json!({})),
+        Some(Moment::Prompt)
+    );
+    assert_eq!(
+        claude(
+            "PostToolUse",
+            "Read",
+            json!({"file_path": w.join("src/a.ts")})
+        ),
+        Some(Moment::Read(vec!["src/a.ts".into()]))
+    );
+    // A file about to be written need not exist; one outside the workspace is ignored.
+    assert_eq!(
+        claude(
+            "PreToolUse",
+            "Write",
+            json!({"file_path": w.join("src/new/b.ts")})
+        ),
+        Some(Moment::Edit(vec!["src/new/b.ts".into()]))
+    );
+    assert_eq!(
+        claude("PreToolUse", "Edit", json!({"file_path": "/etc/hosts"})),
+        Some(Moment::Edit(vec![]))
+    );
+    assert_eq!(
+        claude(
+            "PreToolUse",
+            "Edit",
+            json!({"file_path": w.join("../w/../x/a.ts")})
+        ),
+        Some(Moment::Edit(vec![]))
+    );
+    assert_eq!(claude("PreToolUse", "Bash", json!({"command": "ls"})), None);
+    // Codex: the recorded payload of a patch through the shell (Codex 0.166,
+    // `scripts` capture, paths made the fixture's), with its cwd made this workspace.
+    let mut fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/codex_apply_patch_pre_tool_use.json")).unwrap();
+    assert_eq!(
+        hooks::patch_paths(&fixture["tool_input"]),
+        ["README.md", "docs/new.md"]
+    );
+    fixture["cwd"] = json!(w);
+    assert_eq!(
+        hooks::codex_moment(&fixture, &workspace),
+        Some(Moment::Edit(vec!["README.md".into(), "docs/new.md".into()]))
+    );
+    // Codex's own apply_patch tool, its input the patch.
+    let tool = json!({"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "cwd": w,
+        "tool_input": {"input": "*** Begin Patch\n*** Update File: src/a.ts\n*** Move to: src/b.ts\n*** Delete File: ../outside.ts\n*** End Patch"}});
+    assert_eq!(
+        hooks::codex_moment(&tool, &workspace),
+        Some(Moment::Edit(vec!["src/a.ts".into(), "src/b.ts".into()]))
+    );
+    assert_eq!(
+        hooks::codex_moment(
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}}),
+            &workspace
+        ),
+        None
+    );
+    assert_eq!(
+        hooks::codex_moment(&json!({"hook_event_name": "SessionStart"}), &workspace),
+        Some(Moment::Start)
+    );
+}
+
+#[test]
+fn notes_off_or_an_older_runtime_s_task_says_nothing() {
+    let folder = Path::new("/fixture");
+    let vars = |notes: &'static str| {
+        move |name: &str| match name {
+            "ATLAS_AGENT_NOTES" => Some(notes.to_owned()),
+            "ATLAS_DATA_DIR" => Some("/data".into()),
+            "ATLAS_PROJECT_ID" => Some("p".into()),
+            _ => None,
+        }
+    };
+    assert!(Context::from_vars("s", folder, vars("1")).is_some());
+    assert!(Context::from_vars("s", folder, vars("0")).is_none());
+    assert!(Context::from_vars("s", folder, |_| None).is_none());
+    assert!(!Context::from_vars("s", folder, vars("1")).unwrap().tools);
+}
+
+/// A project where task `a` modified `src/a.ts` and `me` is the hook's task.
+fn noted(dir: &Path) -> (Database, crate::codegraph::store::Store, Context) {
+    use crate::codegraph::store::OverlayStatus::Modified;
+    let (db, store) = small(
+        dir,
+        &[("src/a.ts", "o", &[]), ("src/b.ts", "o", &[])],
+        &[("a", "src/a.ts", Modified, &[])],
+    );
+    std::fs::write(
+        dir.join("agent-identities-v1.json"),
+        json!({"schemaVersion": 1, "agents": [{"sessionID": "a", "slot": 2}, {"sessionID": "b", "slot": 3}]}).to_string(),
+    )
+    .unwrap();
+    let folder = dir.join("hooks");
+    std::fs::create_dir(&folder).unwrap();
+    let context = Context {
+        data: dir.to_path_buf(),
+        project: "p".into(),
+        session: "me".into(),
+        folder,
+        tools: false,
+    };
+    (db, store, context)
+}
+
+#[test]
+fn a_note_repeats_after_ten_minutes_or_when_its_fact_changes() {
+    use crate::codegraph::store::OverlayStatus::Modified;
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, mut store, context) = noted(dir.path());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let read = |at: i64| {
+        hooks::answer(
+            "PostToolUse",
+            Moment::Read(vec!["src/a.ts".into(), "src/b.ts".into()]),
+            &context,
+            std::time::Instant::now(),
+            at,
+        )
+        .unwrap()
+    };
+    let first = read(now).unwrap();
+    assert_eq!(first.advice.len(), 1);
+    assert_eq!(first.advice[0].kind, "note");
+    assert_eq!(first.advice[0].path.as_deref(), Some("src/a.ts"));
+    assert!(
+        first.advice[0]
+            .text
+            .starts_with("Noon: Agent 2 (Codex, “Task a”) modified this file "),
+        "{}",
+        first.advice[0].text
+    );
+    let output: serde_json::Value = serde_json::from_str(&first.output).unwrap();
+    assert_eq!(
+        output,
+        json!({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": first.advice[0].text}})
+    );
+    assert!(!first.output.contains('\n'));
+    // Within ten minutes, the same fact: nothing.
+    assert!(read(now + 60_000).is_none());
+    // The fact changes (B changes it too): at once.
+    put(&mut store, &[("b", "src/a.ts", Modified, &[])]);
+    let changed = read(now + 120_000).unwrap();
+    assert!(
+        changed.advice[0]
+            .text
+            .starts_with("Noon: Agent 2 and Agent 3 changed this file"),
+        "{}",
+        changed.advice[0].text
+    );
+    assert!(read(now + 180_000).is_none());
+    // Ten minutes later: again; and notes older than an hour are forgotten.
+    assert!(read(now + 120_000 + hooks::REPEAT_MS).is_some());
+    let mut told = hooks::read_told(&context.folder);
+    assert_eq!(told.notes.len(), 1);
+    hooks::write_told(
+        &context.folder,
+        &mut told,
+        now + 120_000 + hooks::REPEAT_MS + hooks::FORGET_MS,
+    );
+    assert!(hooks::read_told(&context.folder).notes.is_empty());
+    // A corrupt told.json is replaced.
+    std::fs::write(context.folder.join(hooks::TOLD), "{nope").unwrap();
+    assert!(read(now).is_some());
+    assert!(hooks::read_told(&context.folder)
+        .notes
+        .contains_key("src/a.ts"));
+}
+
+#[test]
+fn the_brief_and_delta_follow_told_json() {
+    use crate::codegraph::store::OverlayStatus::Modified;
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, mut store, context) = noted(dir.path());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let brief = hooks::answer(
+        "SessionStart",
+        Moment::Start,
+        &context,
+        std::time::Instant::now(),
+        now,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(brief.advice[0].kind, "brief");
+    assert!(
+        brief.advice[0]
+            .text
+            .starts_with("Noon: 2 other tasks run on this project."),
+        "{}",
+        brief.advice[0].text
+    );
+    // Nothing changed: a prompt says nothing.
+    assert!(hooks::answer(
+        "UserPromptSubmit",
+        Moment::Prompt,
+        &context,
+        std::time::Instant::now(),
+        now
+    )
+    .unwrap()
+    .is_none());
+    // This task and B now share a file: the next prompt says so, once.
+    put(
+        &mut store,
+        &[
+            ("me", "src/b.ts", Modified, &[]),
+            ("b", "src/b.ts", Modified, &[]),
+        ],
+    );
+    let delta = hooks::answer(
+        "UserPromptSubmit",
+        Moment::Prompt,
+        &context,
+        std::time::Instant::now(),
+        now,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        delta.advice[0].text,
+        "Noon: you now share src/b.ts with Agent 3."
+    );
+    assert!(hooks::answer(
+        "UserPromptSubmit",
+        Moment::Prompt,
+        &context,
+        std::time::Instant::now(),
+        now
+    )
+    .unwrap()
+    .is_none());
+}
+
+#[test]
+fn a_hook_past_its_deadline_or_failing_says_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, _store, context) = noted(dir.path());
+    let late = std::time::Instant::now() - hooks::DEADLINE - std::time::Duration::from_millis(1);
+    assert!(hooks::answer(
+        "PostToolUse",
+        Moment::Read(vec!["src/a.ts".into()]),
+        &context,
+        late,
+        0
+    )
+    .is_err());
+    // A data folder that isn't one: no reply, no panic.
+    let missing = Context {
+        data: dir.path().join("missing"),
+        ..context.clone()
+    };
+    assert!(hooks::reply("SessionStart", Moment::Start, &missing).is_none());
+    // The real thing within its deadline.
+    assert!(hooks::reply(
+        "PostToolUse",
+        Moment::Read(vec!["src/a.ts".into()]),
+        &context
+    )
+    .is_some());
+}
+
+#[test]
+#[ignore]
+fn bench_hooks_on_ten_tasks_of_five_thousand_files() {
+    // AC2's bar (a hook adds at most 30 ms at p95), release build:
+    // `cargo test --release -- --ignored bench_hooks --nocapture`.
+    let dir = tempfile::tempdir().unwrap();
+    let _writer = large(dir.path());
+    let folder = dir.path().join("hooks");
+    std::fs::create_dir(&folder).unwrap();
+    let context = Context {
+        data: dir.path().to_path_buf(),
+        project: "p".into(),
+        session: "me".into(),
+        folder,
+        tools: true,
+    };
+    let p95 = |event: &str, moment: Moment| {
+        let mut runs: Vec<std::time::Duration> = (0..40)
+            .map(|n| {
+                let now = 100_000_000 + n as i64 * hooks::REPEAT_MS; // every note is due again
+                let started = std::time::Instant::now();
+                let reply = hooks::answer(event, moment.clone(), &context, started, now).unwrap();
+                let took = started.elapsed();
+                assert!(
+                    matches!(moment, Moment::Prompt) || reply.is_some(),
+                    "{event} said nothing"
+                );
+                took
+            })
+            .collect();
+        runs.sort();
+        runs[runs.len() * 95 / 100 - 1]
+    };
+    let read = p95(
+        "PostToolUse",
+        Moment::Read(vec!["src/s01/f00001.ts".into()]),
+    );
+    let edit = p95(
+        "PreToolUse",
+        Moment::Edit(vec!["src/s02/f01502.ts".into(), "src/s03/f03003.ts".into()]),
+    );
+    let prompt = p95("UserPromptSubmit", Moment::Prompt);
+    let start = p95("SessionStart", Moment::Start);
+    eprintln!("hook p95 of 40 (facts opened each call): read {read:?}, edit {edit:?}, prompt {prompt:?}, start {start:?}");
+    for (what, took) in [("read", read), ("edit", edit), ("prompt", prompt)] {
+        assert!(
+            took.as_secs_f64() * 1000.0 <= 30.0,
+            "{what} {took:?} past 30 ms"
+        );
+    }
+}

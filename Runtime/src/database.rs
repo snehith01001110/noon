@@ -552,6 +552,7 @@ impl Database {
             file_id: None,
             actor_id: None,
             call_id: None,
+            text: None,
         };
         if old.as_ref().map(|s| &s.state) != Some(&session.state) {
             crate::activity::append(

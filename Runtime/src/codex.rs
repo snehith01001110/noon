@@ -13,7 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PACKET_BYTES: usize = 2048;
+/// AC2: room for an advice packet's 600 characters (2,048 before).
+const PACKET_BYTES: usize = 4096;
 /// A task's hook endpoint, owner and workspace reach the hook through these
 /// variables, which Codex passes to hooks from its own process environment
 /// (`--no-daemon` keeps the session in the process Atlas starts). Keeping them
@@ -296,6 +297,9 @@ struct Packet {
     /// The workspace file of a shell read or search. Left out otherwise, like `unreadable`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<String>,
+    /// AC2: on an `advice` packet only, what the agent was told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
 }
 impl Packet {
     /// Carries only the owner and, when readable, the thread.
@@ -316,9 +320,32 @@ impl Packet {
             failed: false,
             unreadable: true,
             file: None,
+            text: None,
         }
     }
     fn valid(&self) -> bool {
+        if self.event == "advice" {
+            return !self.unreadable
+                && safe_id(&self.owner, 128)
+                && (self.thread.is_empty() || safe_id(&self.thread, 128))
+                && matches!(self.tool.as_str(), "brief" | "delta" | "note")
+                && self.text.as_ref().is_some_and(|t| {
+                    !t.is_empty() && t.chars().count() <= crate::provider::ADVICE_CHARS
+                })
+                && (self.tool == "note")
+                    == self
+                        .file
+                        .as_ref()
+                        .is_some_and(|f| crate::activity::safe_file_id(f))
+                && self.actor.is_empty()
+                && self.call.is_none()
+                && self.turn.is_none()
+                && !self.root_start
+                && !self.failed;
+        }
+        if self.text.is_some() {
+            return false;
+        }
         if self.unreadable {
             return safe_id(&self.owner, 128)
                 && (self.thread.is_empty() || safe_id(&self.thread, 128))
@@ -489,6 +516,7 @@ impl Observer {
                 file_id: None,
                 actor_id: None,
                 call_id: None,
+                text: None,
             }));
         }
         out
@@ -496,6 +524,24 @@ impl Observer {
     fn accept(&mut self, p: Packet) -> Vec<Update> {
         if !p.valid() || p.owner != self.owner {
             return vec![];
+        }
+        // AC2: what the hook told the agent; it changes no state.
+        if p.event == "advice" {
+            if self
+                .thread
+                .as_ref()
+                .is_some_and(|t| !p.thread.is_empty() && *t != p.thread)
+            {
+                return vec![];
+            }
+            return vec![Update::Activity(ClaudeActivity {
+                kind: "advice".into(),
+                value: p.tool,
+                file_id: p.file,
+                actor_id: None,
+                call_id: None,
+                text: p.text,
+            })];
         }
         if self.thread.is_none() && p.unreadable {
             return vec![];
@@ -549,6 +595,7 @@ impl Observer {
                         file_id: None,
                         actor_id: None,
                         call_id: None,
+                        text: None,
                     })];
                 }
                 return vec![];
@@ -580,6 +627,7 @@ impl Observer {
                 file_id: Some(file),
                 actor_id: (!p.actor.is_empty()).then_some(p.actor),
                 call_id: p.call,
+                text: None,
             })];
         }
         let mut out = Vec::new();
@@ -704,6 +752,7 @@ impl Observer {
                 file_id: None,
                 actor_id: (!p.actor.is_empty()).then_some(p.actor),
                 call_id: p.call,
+                text: None,
             }));
         }
         if self.gap && !self.gap_reported {
@@ -714,6 +763,7 @@ impl Observer {
                 file_id: None,
                 actor_id: None,
                 call_id: None,
+                text: None,
             }));
         }
         if self.state != previous {
@@ -744,7 +794,14 @@ pub fn forward_hook() -> Result<()> {
         let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
         return Ok(());
     };
-    let Some(hook) = read_hook(std::io::stdin().lock(), PAYLOAD_LIMIT, &owner, &workspace) else {
+    // AC2: the raw payload is kept for what the agent is told (a patch's
+    // paths are read before the command's 16 KiB rule).
+    let mut raw = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(PAYLOAD_LIMIT + 1)
+        .read_to_end(&mut raw)?;
+    let Some(hook) = read_hook(&raw[..], PAYLOAD_LIMIT, &owner, &workspace) else {
         return Ok(());
     };
     let socket = UnixDatagram::unbound()?;
@@ -770,7 +827,70 @@ pub fn forward_hook() -> Result<()> {
     if !send(&hook.packet)? {
         return Ok(());
     }
-    for packet in hook.reads(&workspace) {
+    let reads = hook.reads(&workspace);
+    for packet in &reads {
+        if !send(packet)? {
+            break;
+        }
+    }
+    // AC2: the brief, delta or notes, after the hook's own packets.
+    let p = &hook.packet;
+    if p.unreadable || !p.actor.is_empty() {
+        return Ok(());
+    }
+    let moment = if !reads.is_empty() {
+        Some(crate::agents::hooks::Moment::Read(
+            reads
+                .iter()
+                .filter_map(|r| crate::agents::facts::decode_path(r.file.as_deref()?))
+                .collect(),
+        ))
+    } else {
+        serde_json::from_slice::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|value| crate::agents::hooks::codex_moment(&value, Path::new(&workspace)))
+    };
+    let (Some(moment), Some(folder)) = (moment, Path::new(&endpoint).parent()) else {
+        return Ok(());
+    };
+    let Some(context) = crate::agents::hooks::Context::from_env(&owner, folder) else {
+        return Ok(());
+    };
+    let Some(reply) = crate::agents::hooks::reply(&p.event, moment, &context) else {
+        return Ok(());
+    };
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    if writeln!(out, "{}", reply.output)
+        .and_then(|_| out.flush())
+        .is_err()
+    {
+        return Ok(());
+    }
+    for advice in &reply.advice {
+        let packet = Packet {
+            owner: owner.clone(),
+            thread: p.thread.clone(),
+            event: "advice".into(),
+            tool: advice.kind.into(),
+            actor: String::new(),
+            call: None,
+            turn: None,
+            root_start: false,
+            failed: false,
+            unreadable: false,
+            file: advice
+                .path
+                .as_deref()
+                .map(crate::agents::facts::encode_path),
+            text: Some(
+                advice
+                    .text
+                    .chars()
+                    .take(crate::provider::ADVICE_CHARS)
+                    .collect(),
+            ),
+        };
         if !send(&packet)? {
             break;
         }
@@ -821,6 +941,7 @@ impl Hook {
                 failed: false,
                 unreadable: false,
                 file: Some(file),
+                text: None,
             })
             .filter(Packet::valid)
             .collect()
@@ -1182,6 +1303,7 @@ fn read_hook(input: impl Read, limit: u64, owner: &str, workspace: &str) -> Opti
         failed: event == "PostToolUse" && payload.tool_response.error,
         unreadable: false,
         file: None,
+        text: None,
     };
     packet.valid().then(|| Hook {
         packet,
@@ -1214,6 +1336,7 @@ mod tests {
             failed: false,
             unreadable: false,
             file: None,
+            text: None,
         }
     }
     fn observer() -> (tempfile::TempDir, Observer) {

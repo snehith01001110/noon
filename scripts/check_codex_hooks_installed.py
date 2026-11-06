@@ -19,6 +19,9 @@ model provider is a stand-in server on 127.0.0.1, in a throwaway repository.
 5. A turn that leaves a command running (Codex's exec returns while it
    sleeps) shows "Running in background" (`background`) until the command
    ends, then review.
+6. AC2, what Noon tells Codex: the project is mapped, a shell task changes
+   README.md, and a Codex task whose command reads README.md gets Noon's
+   brief and, after the command, Noon's note, in its model requests.
 
     check_codex_hooks_installed.py [--codex PATH]
 
@@ -51,6 +54,8 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
     answers; never reads the request."""
     requests = 0
     arguments = {'cmd': 'echo atlas-hooks-check; cat README.md'}
+    # AC2: every request body, in order.
+    bodies = []
 
     def log_message(self, *args):
         pass
@@ -60,7 +65,11 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get('content-length') or 0))
+        raw = self.rfile.read(int(self.headers.get('content-length') or 0))
+        try:
+            StandInModel.bodies.append(json.loads(raw or b'{}'))
+        except ValueError:
+            pass
         StandInModel.requests += 1
         number = StandInModel.requests
         item = ({'type': 'function_call', 'call_id': 'atlas-check-call', 'name': 'exec_command',
@@ -78,6 +87,64 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
         self.send_header('content-length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+
+def noon_texts(body):
+    """The texts naming "Noon:" in a Responses request's input."""
+    found = []
+    for item in body.get('input') or []:
+        content = item.get('content') if isinstance(item, dict) else None
+        for c in content if isinstance(content, list) else []:
+            text = c.get('text', '') if isinstance(c, dict) else ''
+            if 'Noon:' in text:
+                found.append(text)
+    return found
+
+
+def told_by_noon(client, project, session, codex, check):
+    """AC2: Codex's requests carry Noon's brief and note."""
+    target = client.call('project.architecture.refresh', {'id': project})['generation']
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        job = client.call('project.architecture.read', {'id': project})['job']
+        base = client.call('activity.read', {'limit': 1}).get('codegraph', {}).get(project) or {}
+        if job['state'] == 'idle' and job['generation'] >= target and base.get('state') == 'complete':
+            break
+        time.sleep(.2)
+    other = client.call('session.start', {
+        'id': str(uuid.uuid4()), 'project_id': project, 'title': 'Edit the readme', 'provider': 'Shell',
+        'program': '/bin/sh', 'args': ['-c', 'printf "edited\\n" >> README.md; exec sleep 120']})
+    deadline, changed = time.monotonic() + 30, False
+    while time.monotonic() < deadline and not changed:
+        live = client.call('project.map.live', {'id': project})['sessions']
+        changed = any(s['session'] == other['id'] and any(f[0] == 'README.md' for f in s['files']) for s in live)
+        time.sleep(.2)
+    check(changed, "the shell task's change to README.md is in its overlay")
+    StandInModel.requests, StandInModel.bodies = 0, []
+    StandInModel.arguments = {'cmd': 'cat README.md'}
+    client.call('session.start', dict(id=session, project_id=project, title='atlas hooks check', provider='Codex',
+                                      program=codex, args=[], integration='codex_hooks'))
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        current = next(s for s in client.call('snapshot')['sessions'] if s['id'] == session)
+        if current.get('agent_state') == 'review' or current['state'] in ('exited', 'stopped'):
+            break
+        time.sleep(.1)
+    first = noon_texts(StandInModel.bodies[0]) if StandInModel.bodies else []
+    check(any('Noon: 1 other task runs on this project.' in t for t in first),
+          "the task's first request carries Noon's brief", json.dumps(first)[:400])
+    after = [b for b in StandInModel.bodies
+             if any(i.get('type') == 'function_call_output' for i in b.get('input') or [] if isinstance(i, dict))]
+    notes = [t for t in noon_texts(after[0]) if 'this file' in t] if after else []
+    check(any('modified this file' in t for t in notes),
+          'the request after its command read README.md carries the note', json.dumps(notes)[:400])
+    print('  told:', json.dumps(first + notes)[:600])
+    advice = [e for e in client.call('activity.read', {'limit': 128})['events']
+              if e.get('session_id') == session and e['kind'] == 'advice']
+    check([e['value'] for e in advice] == ['brief', 'note'], 'the journal records the brief and the note',
+          json.dumps([(e['value'], e.get('text', '')[:60]) for e in advice]))
+    client.call('session.stop', {'id': session})
+    client.call('session.stop', {'id': other['id']})
 
 
 def hook_arguments():
@@ -176,7 +243,7 @@ def main():
         subprocess.run(['/usr/bin/git', '-C', str(repo), 'commit', '-qm', 'fixture'], check=True)
         state = root / 'state'
         state.mkdir()
-        session, left_running = str(uuid.uuid4()), str(uuid.uuid4())
+        session, left_running, told = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
         workspace = state / 'workspaces' / session
         home = root / 'codex-home'
         home.mkdir()
@@ -195,6 +262,8 @@ requires_openai_auth = false
 [projects."{workspace}"]
 trust_level = "trusted"
 [projects."{state / 'workspaces' / left_running}"]
+trust_level = "trusted"
+[projects."{state / 'workspaces' / told}"]
 trust_level = "trusted"
 ''')
         environment = {k: v for k, v in os.environ.items()
@@ -303,6 +372,7 @@ trust_level = "trusted"
                   and states[-1][1] - held[0][1] >= 4,
                   'a command the turn left running holds “review” until it ends', json.dumps(states))
             client.call('session.stop', {'id': left_running})
+            told_by_noon(client, project, told, options.codex, check)
         finally:
             client.close()
         check(StandInModel.requests >= 2, 'every model request went to the stand-in server', str(StandInModel.requests))

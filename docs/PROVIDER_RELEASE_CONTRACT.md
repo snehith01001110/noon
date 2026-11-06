@@ -181,6 +181,36 @@ On 2.1.318 all seven checks pass. Print mode leaves out the interactive
 terminal, the folder-trust dialog and the `Notification` hook behind Needs
 input; only `verify.sh agents` (AG-R1, on the user's account) covers those.
 
+**What Noon tells agents, and when (AC2, the agents' coordination sprint).**
+Through the hooks it already has (no definition changed, so no new trust
+prompt), Noon's hook command prints one line of
+`{"hookSpecificOutput": {"hookEventName", "additionalContext"}}` at four
+moments, and nothing otherwise:
+- **Session start** (startup, resume, compaction): a brief, when another
+  task of the project runs: up to three of them (name, provider, the first
+  line of their instruction, how many files in which system, last edit),
+  the files this task shares with them and their merge forecast. At most
+  600 characters.
+- **A prompt:** what changed since the agent was last told (a task started
+  or ended, a file newly shared, a forecast turned to conflicts), or nothing.
+- **A read** (Claude's Read, Grep, Glob; both agents' plainly read shell
+  commands) and **an edit about to happen** (Claude's Edit, Write,
+  MultiEdit; a Codex patch, through its `apply_patch` or a shell command
+  running it): a note on each file (two at most) another live task changed,
+  touched in the last 5 seconds, or is predicted to conflict with this task
+  on. A note repeats for a file after 10 minutes, or at once when what it
+  says changed. At most 240 characters.
+Verified with the installed agents and stand-in models
+(`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`):
+Claude Code 2.1.319 sends each as a system message ("SessionStart hook
+additional context: Noon: …", "PostToolUse:Read hook additional context:
+Noon: …"); Codex 0.166.0 as input text of its next request. The hook works
+within 500 ms (p95 on 10 tasks of 5,000 changed files: a note 3 ms, a
+prompt 8 ms, a brief 29 ms) and prints nothing on any error. What it told
+is kept beside the task's events socket (`told.json`) and recorded in the
+activity journal (`advice`). A task started with notes off
+(`ATLAS_AGENT_NOTES=0`, AC4's switch) is told nothing.
+
 **An MCP server Noon declares (N4, November 6; `scripts/test_mcp_trust.py`,
 opt-in like the agents tier; records in `build/Agents/ag0/`):** a stand-in
 stdio server (`scripts/mcp_stub_server.py`, one `ping` tool) was declared to

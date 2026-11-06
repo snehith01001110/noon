@@ -470,6 +470,25 @@ Current producers emit actual `runtime/process_state` transitions, `runtime/sess
 
 The G11-E presentation consumes this same feed without a protocol change. It validates exact owner/integration, bounds direct projection input to 512 records and displays up to 20 recent provider/Git rows. Tool outcomes do not imply file access, historical starts do not establish live commands, and retained Git transitions cannot establish complete worktree state. Session snapshots and creation-baseline changes remain separate. The UI exposes feed failure, pending pages, history loss and observer gaps rather than reconstructing missing state.
 
+### Advice (AC2)
+
+`claude_hooks/advice` and `codex_hooks/advice` record what Noon's hook told
+the agent: `value` is `brief`, `delta` or `note`, `text` (only on these
+records, at most 600 characters) is the text, and a note's `file_id` is the
+file it is about. They change no task state, touch or overlay. The hook
+packets that carry them (`event: "advice"`, a `text` field) are accepted
+from the task's own hook only; both providers' packets may be 4,096 bytes
+(2,048 before).
+
+The supervisor gives an observed task's agent `ATLAS_DATA_DIR` (the
+runtime's data folder, from the supervise specification's `data_dir`),
+`ATLAS_PROJECT_ID` and `ATLAS_AGENT_NOTES` (`1`; `0` when the task was
+started with notes off, AC4); `ATLAS_AGENT_TOOLS=1` when Noon's server is
+declared (AC4). The hook keeps `told.json` beside the task's events socket:
+`{brief_at, known: {tasks: {session: state}, shared: {session: [paths]},
+forecast: {session: result}}, notes: {path: {at, fact}}}` (notes older than
+an hour are dropped; a corrupt file is replaced).
+
 ### Last touches (AG-R2)
 
 Where an agent stands on the map is its newest touch: a `read`, `search` or `edit` record naming a file, the newest by `at` and then `seq`. A `workspace_watch/edit` of a file whose newest hook `edit` came at most 2,000 ms before it doesn't count (the same edit seen again). The journal keeps 4,096 records and the app 512, so a task writing continuously used to push a quiet task's records out in about 30 s, and that agent lost its place.

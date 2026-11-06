@@ -261,6 +261,7 @@ mod tests {
             file_id: Some(id(path)),
             actor_id: None,
             call_id: None,
+            text: None,
         }
     }
     fn append(db: &Database, events: &[Observation]) {

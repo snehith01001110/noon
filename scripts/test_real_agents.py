@@ -643,6 +643,12 @@ class RealAgentTests(unittest.TestCase):
             tokens[agent.name] = (self.claude_usage(agent.id) if agent.kind == 'claude'
                                   else self.codex_usage(agent.tokens, agent.workspace, started))
         (LOG / 'tokens.json').write_text(json.dumps(tokens, indent=1))
+        # AC2: what Noon told each agent (the journal's advice records).
+        told = {x.name: [{'value': e['value'], 'text': e.get('text'),
+                          'file': base64.b64decode(e['file_id']).decode() if e.get('file_id') else None}
+                         for e in self.activity() if e.get('session_id') == x.id and e.get('kind') == 'advice']
+                for x in agents}
+        (LOG / 'advice.json').write_text(json.dumps(told, indent=1, ensure_ascii=False))
         summary = {
             'pairing': pairing, 'agents': {x.name: x.kind for x in agents}, 'started_apart_seconds': started_apart,
             'finished_after_seconds': {x.name: finished[x.id] for x in agents},
@@ -650,6 +656,7 @@ class RealAgentTests(unittest.TestCase):
             'answered': {x.name: [w for _, w, _ in x.answered] for x in agents},
             'coordination_pairs': [{k: p.get(k) for k in ('paths', 'forecast', 'live')}
                                    for p in coordination.get('pairs') or []],
+            'told': {name: [t['value'] for t in items] for name, items in told.items()},
             'merges': {k: {'preflight': (v.get('preflight') or {}).get('result'),
                            'merge': (v.get('merge') or {}).get('state'), 'error': v.get('commit_error')}
                        for k, v in merges.items()},

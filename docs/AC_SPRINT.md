@@ -602,6 +602,32 @@ another project or an ended task; is anything printed when the index is
 missing; does a path outside the workspace reach the stores; is the
 Codex patch parser fed the raw payload, not the 16 KiB-limited command.
 
+**As built (AC2, November 6),** where it differs from the steps above:
+- **Where the texts arrive:** Claude Code 2.1.319 sends a hook's context as
+  a system-role message, `<Event> hook additional context: Noon: …` (not a
+  `<system-reminder>`); Codex 0.166.0 as input text. Both checks
+  (`check_claude_hooks_installed.py`, `check_codex_hooks_installed.py`)
+  verify the brief and a note reach the model's requests, with stand-in
+  models and no account; `measure_agent_channels.py` reads them there.
+- **Codex's patches:** the recorded payload (`Runtime/src/agents/fixtures/`)
+  is a `PreToolUse` of `Bash` whose command runs `apply_patch` (Codex offers
+  a stand-in model no `apply_patch` tool; two attempts to get one failed).
+  The parser reads the patch's lines from any string of the tool's input,
+  so Codex's own `apply_patch` tool is covered too; the paid run shows
+  which a real model uses.
+- **Freshness in the texts:** the brief and notes say `behind` ("Noon's
+  index is being rebuilt") instead of "as of", since `as_of` (the newest
+  observation) isn't staleness.
+- **A name without an agent name:** "the Shell task started at 11:41
+  (“Edit the readme”)", the provider not repeated.
+- **Notes come from `facts.file`:** changed or deleted by another live task,
+  touched within 5 s, or a predicted conflict naming the file.
+- **Latency** (release benchmark, facts opened each call, 10 tasks × 5,000
+  changed files): a note on a read 2.9 ms, on an edit 1.2 ms, a prompt
+  8.0 ms, a brief 29.4 ms (p95 of 40).
+- **Sizes** in the checks: a brief of one other task is 147 characters
+  (≈ 37 tokens), a note 98 (≈ 25 tokens), within the bars (150 and 60 tokens).
+
 ## AC3: asked on demand
 
 **Goal.** `atlas-runtime mcp`, a stdio MCP server with three read-only
@@ -773,6 +799,12 @@ kind still decode everywhere the timeline is read; is any record text
 longer than its bound shown unclipped.
 
 ## AC6: the proof, and the decision on intents
+
+**On hold (the user's instruction, November 6):** don't start AC6 until the
+user says so. They are researching the question it answers, whether agents
+act on what Noon tells them (in AC2's paid run, `build/Agents/ac2/run1/`,
+Codex was told twice that Claude had just changed `shared.py` and edited it
+anyway), before any decision on intents or on holding edits (ND2).
 
 **Goal.** Evidence that facts delivered at the right moment are enough, or
 the ticket that adds declarations.

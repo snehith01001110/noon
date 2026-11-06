@@ -81,6 +81,9 @@ pub struct ClaudeActivity {
     pub file_id: Option<String>,
     pub actor_id: Option<String>,
     pub call_id: Option<String>,
+    /// AC2: an `advice` record's text (Noon's own words to the agent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 pub enum Update {
     State(String),
@@ -109,6 +112,10 @@ pub struct HookEvent {
     /// The reply has ended; Claude wakes the main agent when they finish.
     #[serde(default, skip_serializing_if = "is_zero")]
     commands: u16,
+    /// AC2: on an `advice` packet only, what the agent was told (a brief, a
+    /// delta or a note), at most `ADVICE_CHARS` characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
 }
 fn is_zero(value: &u16) -> bool {
     *value == 0
@@ -252,16 +259,19 @@ impl ClaudeObserver {
                         continue;
                     }
                     if let Ok(event) = serde_json::from_slice::<HookEvent>(&bytes[..n]) {
+                        // AC2: advice, like a shell read, is a record only: it
+                        // never changes the task's state or tool tracking.
+                        let record_only = shell_event(&event) || event.event == "advice";
                         if event.session_id != self.id
                             || !valid_packet(&event)
-                            || (!shell_event(&event) && self.duplicate(&event))
+                            || (!record_only && self.duplicate(&event))
                         {
                             continue;
                         }
                         if let Some(activity) = activity_for(&event) {
                             updates.push(Update::Activity(activity));
                         }
-                        if shell_event(&event) {
+                        if record_only {
                             continue;
                         }
                         let previous = self.state.clone();
@@ -274,6 +284,7 @@ impl ClaudeObserver {
                                 file_id: None,
                                 actor_id: None,
                                 call_id: None,
+                                text: None,
                             }));
                         }
                         if self.state != previous {
@@ -583,41 +594,65 @@ impl ClaudeObserver {
     }
 }
 
+/// AC2: an advice packet's text is at most this many characters.
+pub const ADVICE_CHARS: usize = 600;
+
 fn valid_packet(event: &HookEvent) -> bool {
-    matches!(
-        event.event.as_str(),
-        "SessionStart"
-            | "UserPromptSubmit"
-            | "PreToolUse"
-            | "PermissionRequest"
-            | "PostToolUse"
-            | "PostToolUseFailure"
-            | "PostToolBatch"
-            | "ShellRead"
-            | "ShellSearch"
-            | "Stop"
-            | "StopFailure"
-            | "permission_prompt"
-            | "idle_prompt"
-            | "elicitation_dialog"
-            | "elicitation_url_dialog"
-    ) && (if event.event == "StopFailure" {
-        event.tool == failure_kind(&event.tool)
-    } else if matches!(
-        event.event.as_str(),
-        "PreToolUse"
-            | "PermissionRequest"
-            | "PostToolUse"
-            | "PostToolUseFailure"
-            | "PostToolBatch"
-            | "ShellRead"
-            | "ShellSearch"
-    ) {
-        safe_tool(&event.tool)
-    } else {
-        event.tool.is_empty() || safe_tool(&event.tool)
-    }) && (event.event != "PostToolBatch"
-        || (event.call_id.is_some() && event.file_id.is_none() && !event.successful))
+    if event.event == "advice" {
+        // What the hook told the agent: a brief or delta, or a note on a file.
+        return matches!(event.tool.as_str(), "brief" | "delta" | "note")
+            && event
+                .text
+                .as_ref()
+                .is_some_and(|t| !t.is_empty() && t.chars().count() <= ADVICE_CHARS)
+            && (event.tool == "note") == event.file_id.is_some()
+            && event.actor.is_empty()
+            && event.call_id.is_none()
+            && !event.successful
+            && event.background == 0
+            && event.commands == 0
+            && event
+                .file_id
+                .as_ref()
+                .is_none_or(|id| crate::activity::safe_file_id(id));
+    }
+    event.text.is_none()
+        && matches!(
+            event.event.as_str(),
+            "SessionStart"
+                | "UserPromptSubmit"
+                | "PreToolUse"
+                | "PermissionRequest"
+                | "PostToolUse"
+                | "PostToolUseFailure"
+                | "PostToolBatch"
+                | "ShellRead"
+                | "ShellSearch"
+                | "Stop"
+                | "StopFailure"
+                | "permission_prompt"
+                | "idle_prompt"
+                | "elicitation_dialog"
+                | "elicitation_url_dialog"
+        )
+        && (if event.event == "StopFailure" {
+            event.tool == failure_kind(&event.tool)
+        } else if matches!(
+            event.event.as_str(),
+            "PreToolUse"
+                | "PermissionRequest"
+                | "PostToolUse"
+                | "PostToolUseFailure"
+                | "PostToolBatch"
+                | "ShellRead"
+                | "ShellSearch"
+        ) {
+            safe_tool(&event.tool)
+        } else {
+            event.tool.is_empty() || safe_tool(&event.tool)
+        })
+        && (event.event != "PostToolBatch"
+            || (event.call_id.is_some() && event.file_id.is_none() && !event.successful))
         && (!shell_event(event) || (event.file_id.is_some() && event.successful))
         && (event.actor.is_empty() || safe_id(&event.actor, 256))
         && (event.background == 0 || (event.event == "Stop" && event.actor.is_empty()))
@@ -654,6 +689,7 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
         },
         "ShellRead" => "read",
         "ShellSearch" => "search",
+        "advice" => "advice",
         _ => return None,
     };
     Some(ClaudeActivity {
@@ -665,13 +701,14 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
         } else {
             event.tool.clone()
         },
-        file_id: if matches!(kind, "read" | "search" | "edit") {
+        file_id: if matches!(kind, "read" | "search" | "edit" | "advice") {
             event.file_id.clone()
         } else {
             None
         },
         actor_id: (!event.actor.is_empty()).then(|| event.actor.clone()),
         call_id: event.call_id.clone(),
+        text: event.text.clone(),
     })
 }
 
@@ -805,6 +842,7 @@ pub fn forward_hook() -> Result<()> {
         } else {
             0
         },
+        text: None,
     };
     let mut packets = vec![packet];
     if successful && tool == "Bash" {
@@ -825,11 +863,69 @@ pub fn forward_hook() -> Result<()> {
                     file_id: Some(file),
                     background: 0,
                     commands: 0,
+                    text: None,
                 });
             }
         }
     }
-    send_packets(&args[2], packets)
+    // AC2: what the agent is told, after its own packets: the shell
+    // command's plainly read files, or the moment its payload names.
+    let shell: Vec<String> = packets
+        .iter()
+        .filter(|p| p.event == "ShellRead" || p.event == "ShellSearch")
+        .filter_map(|p| crate::agents::facts::decode_path(p.file_id.as_deref()?))
+        .collect();
+    let sent = send_packets(&args[2], packets);
+    let moment = if shell.is_empty() {
+        crate::agents::hooks::claude_moment(&value, Path::new(&args[4]))
+    } else {
+        Some(crate::agents::hooks::Moment::Read(shell))
+    };
+    if let Some(moment) = moment {
+        tell(&args[2], &args[3], event, moment);
+    }
+    sent
+}
+
+/// AC2: prints the agent's brief, delta or notes as the hook's one line of
+/// output, and records each as an `advice` packet. Nothing on any failure.
+fn tell(endpoint: &str, session: &str, event: &str, moment: crate::agents::hooks::Moment) {
+    let Some(folder) = Path::new(endpoint).parent() else {
+        return;
+    };
+    let Some(context) = crate::agents::hooks::Context::from_env(session, folder) else {
+        return;
+    };
+    let Some(reply) = crate::agents::hooks::reply(event, moment, &context) else {
+        return;
+    };
+    let packets: Vec<HookEvent> = reply
+        .advice
+        .iter()
+        .map(|advice| HookEvent {
+            session_id: session.into(),
+            event: "advice".into(),
+            tool: advice.kind.into(),
+            actor: String::new(),
+            call_id: None,
+            successful: false,
+            file_id: advice
+                .path
+                .as_deref()
+                .map(crate::agents::facts::encode_path),
+            background: 0,
+            commands: 0,
+            text: Some(advice.text.chars().take(ADVICE_CHARS).collect()),
+        })
+        .collect();
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    if writeln!(out, "{}", reply.output)
+        .and_then(|_| out.flush())
+        .is_ok()
+    {
+        let _ = send_packets(endpoint, packets);
+    }
 }
 
 fn batch_packets(value: &Value, session_id: &str, actor: &str) -> Vec<HookEvent> {
@@ -850,6 +946,7 @@ fn batch_packets(value: &Value, session_id: &str, actor: &str) -> Vec<HookEvent>
                 successful: false,
                 background: 0,
                 commands: 0,
+                text: None,
             };
             valid_packet(&packet).then_some(packet)
         })
@@ -970,6 +1067,7 @@ mod tests {
             file_id: Some(id(i)),
             background: 0,
             commands: 0,
+            text: None,
         };
         // The command's own return, then a file per packet: more than the socket's
         // 4 KiB buffer holds, drained while the sender waits. The supervisor
@@ -1233,6 +1331,7 @@ mod tests {
             successful: name == "PostToolUse",
             background: 0,
             commands: 0,
+            text: None,
         }
     }
     #[test]
@@ -1264,6 +1363,7 @@ mod tests {
             successful: name == "PostToolUse",
             background: 0,
             commands: 0,
+            text: None,
         }
     }
 

@@ -25,6 +25,9 @@ pub struct Observation {
     pub actor_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
+    /// AC2: an `advice` record's text: what Noon told the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -126,6 +129,14 @@ fn validate(event: &Observation) -> Result<()> {
         ("claude_hooks", "attention_notification") => event.value == "permission_prompt",
         // Claude's file tools, and both providers' plainly read shell commands.
         ("claude_hooks", "read" | "search" | "edit") => true,
+        // AC2: what the hook told the agent, with its text.
+        ("claude_hooks" | "codex_hooks", "advice") => {
+            matches!(event.value.as_str(), "brief" | "delta" | "note")
+                && event.text.as_ref().is_some_and(|t| {
+                    !t.is_empty() && t.chars().count() <= crate::provider::ADVICE_CHARS
+                })
+                && (event.value == "note") == event.file_id.is_some()
+        }
         ("codex_hooks", "read" | "search") => true,
         (source @ ("git_status" | "git_trace2"), kind) => {
             crate::git_activity::valid(source, kind, &event.value)
@@ -139,7 +150,7 @@ fn validate(event: &Observation) -> Result<()> {
         }
         _ => false,
     };
-    if !valid || event.at < 0 {
+    if !valid || event.at < 0 || (event.text.is_some() && event.kind != "advice") {
         bail!("invalid activity observation");
     }
     for (field, limit) in [(&event.actor_id, 256), (&event.call_id, 512)] {
@@ -154,7 +165,7 @@ fn validate(event: &Observation) -> Result<()> {
     if let Some(file) = &event.file_id {
         if !matches!(
             event.kind.as_str(),
-            "read" | "search" | "edit" | "file_state"
+            "read" | "search" | "edit" | "file_state" | "advice"
         ) {
             bail!("activity kind cannot own a file");
         }
@@ -312,6 +323,7 @@ mod tests {
             file_id: Some(base64::engine::general_purpose::STANDARD.encode(b"src/a.swift")),
             actor_id: None,
             call_id: None,
+            text: None,
         }
     }
     #[test]
@@ -440,6 +452,7 @@ mod tests {
             file_id: None,
             actor_id: None,
             call_id: None,
+            text: None,
         };
         db.0.execute(
             "UPDATE activity SET data=?1",

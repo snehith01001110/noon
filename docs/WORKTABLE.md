@@ -115,9 +115,12 @@ merge, push, Play.
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    nothing else building on the Mac for its 15 minutes); record it in State.
 2. **The agents' coordination sprint, [AC_SPRINT.md](AC_SPRINT.md):
-   AC2 next** (AC0 and AC1 landed), then AC3 → AC6; read its "For the
-   executor" section first. P1.13a (one capability table) goes with its
-   first new capability.
+   AC2 next** (AC0 and AC1 landed), then AC3 → AC5, **and stop before
+   AC6** (the user's instruction, November 6: AC6 and the decision on
+   holding or denying edits, ND2, wait for the user's own research into
+   whether agents act on what Noon tells them). Read its "For the executor"
+   section first. P1.13a (one capability table) goes with its first new
+   capability.
 3. **N6–N9** in [TICKETS.md](TICKETS.md): cal.com's TypeScript
    configurations, Java, Kotlin, the file-size ratchet.
 

@@ -1922,6 +1922,8 @@ impl Server {
         let mut specification = serde_json::to_value(session)?;
         specification["resume"] = json!(resume);
         specification["login_environment"] = json!(crate::login_env::environment());
+        // AC2: the hook commands read the agents' facts from here.
+        specification["data_dir"] = json!(self.dir);
         specification["git_common_dir"] = json!(identity.common());
         specification["repository_identity"] = serde_json::to_value(identity)?;
         specification["worktree_identity"] = serde_json::to_value(worktree)?;
@@ -2924,6 +2926,7 @@ impl Server {
                         file_id: observation.file_id,
                         actor_id: None,
                         call_id: None,
+                        text: None,
                     },
                 )?;
                 return Ok(tx.commit()?);
@@ -2959,6 +2962,7 @@ impl Server {
                         file_id: observation.file_id,
                         actor_id: observation.actor_id,
                         call_id: observation.call_id,
+                        text: observation.text,
                     },
                 )?;
                 return Ok(tx.commit()?);

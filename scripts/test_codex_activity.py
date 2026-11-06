@@ -55,7 +55,11 @@ def emit(event):
     # Through a shell, as Codex runs hooks (with the user's shell, `-c`): the
     # program is `$ATLAS_CODEX_HOOK`.
     result = subprocess.run(['/bin/sh', '-c', command], input=json.dumps(event).encode(), capture_output=True)
-    assert result.returncode == 0 and result.stdout == b'' and result.stderr == b'', result
+    # AC2: a hook prints nothing, or one line telling the agent about the
+    # project's other tasks (another task runs beside this one in some tests).
+    told = result.stdout.decode().splitlines()
+    assert result.returncode == 0 and result.stderr == b'' and (
+        not told or (len(told) == 1 and set(json.loads(told[0])) == {'hookSpecificOutput'})), result
     print('ACK:'+str(counter)+':'+str(os.getpid())+':retained-marker', flush=True)
 def spawn(seconds, own):
     # Codex starts a command in a session of its own, an MCP server in a group of its own.

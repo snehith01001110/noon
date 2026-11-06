@@ -8,6 +8,8 @@
 //! render its answers; neither writes to a store.
 
 pub mod facts;
+pub mod hooks;
+pub mod text;
 
 #[cfg(test)]
 mod tests;

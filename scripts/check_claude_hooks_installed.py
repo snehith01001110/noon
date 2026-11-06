@@ -25,6 +25,11 @@ It refuses to run where managed settings could override that: the
    its return as the read of README.md, the command's approval request (the
    `approval` state), and review.
 3. The turn's requests reached the stand-in.
+4. AC2, what Noon tells Claude: the task above, alone in its project, sent
+   nothing of Noon's to the model. Then the project is mapped, a shell task
+   changes README.md, and a second Claude task's requests carry Noon's brief
+   from its first request (another task runs) and Noon's note in the
+   request after its Read of README.md (another task changed that file).
 
 What print mode leaves out, and only the real-agent tier (`verify.sh agents`,
 AG-R1, on the user's account) covers: the interactive terminal the app runs,
@@ -64,6 +69,8 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
     asks (a title, a summary)."""
     requests = 0
     workspace = None
+    # AC2: every Messages request body, in order.
+    bodies = []
 
     def log_message(self, *args):
         pass
@@ -85,6 +92,8 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
             request = json.loads(raw or b'{}')
         except ValueError:
             request = {}
+        if self.path.startswith('/v1/messages') and 'count_tokens' not in self.path:
+            StandInModel.bodies.append(request)
         if not self.path.startswith('/v1/messages') or 'count_tokens' in self.path:
             return self.reply(json.dumps({'input_tokens': 1}).encode(), 'application/json')
         text = json.dumps(request)
@@ -130,6 +139,70 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
         ]
         body = ''.join(f'event: {name}\ndata: {json.dumps(data)}\n\n' for name, data in events).encode()
         self.reply(body, 'text/event-stream')
+
+
+HOOK_CONTEXT = 'hook additional context: '
+
+
+def noon_texts(body):
+    """What Noon's hooks told Claude in a request: Claude Code 2.1 sends a
+    hook's `additionalContext` as a system-role message (`SessionStart hook
+    additional context: …`, `PostToolUse:Read hook additional context: …`),
+    each to the next blank line; those naming "Noon:"."""
+    found = []
+    for message in body.get('messages') or []:
+        content = message.get('content')
+        blocks = [content] if isinstance(content, str) else [
+            c.get('text', '') for c in content or [] if isinstance(c, dict)]
+        for text in blocks:
+            for part in text.split(HOOK_CONTEXT)[1:]:
+                segment = part.split('\n\n', 1)[0]
+                if segment.startswith('Noon:'):
+                    found.append(segment)
+    return found
+
+
+def told_with_another(tests, wrapper, check):
+    """AC2: a second Claude task, with a shell task that changed README.md
+    running beside it, gets the brief and, after reading README.md, a note."""
+    target = tests.client.call('project.architecture.refresh', {'id': tests.project})['generation']
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        job = tests.client.call('project.architecture.read', {'id': tests.project})['job']
+        base = tests.client.call('activity.read', {'limit': 1}).get('codegraph', {}).get(tests.project) or {}
+        if job['state'] == 'idle' and job['generation'] >= target and base.get('state') == 'complete':
+            break
+        time.sleep(.2)
+    other = tests.client.call('session.start', {
+        'id': str(uuid.uuid4()), 'project_id': tests.project, 'title': 'Edit the readme', 'provider': 'Shell',
+        'program': '/bin/sh', 'args': ['-c', 'printf "edited\\n" >> README.md; exec sleep 120']}, timeout=60)
+    deadline, changed = time.monotonic() + 30, False
+    while time.monotonic() < deadline and not changed:
+        live = tests.client.call('project.map.live', {'id': tests.project})['sessions']
+        changed = any(s['session'] == other['id'] and any(f[0] == 'README.md' for f in s['files']) for s in live)
+        time.sleep(.2)
+    check(changed, "the shell task's change to README.md is in its overlay")
+    StandInModel.bodies = []
+    session = tests.client.call('session.start', {
+        'id': str(uuid.uuid4()), 'project_id': tests.project, 'title': PROMPT, 'provider': 'Claude Code',
+        'program': str(wrapper), 'args': [], 'integration': 'claude_hooks'}, timeout=60)
+    StandInModel.workspace = str(Path(tests.state(session['id'])['workspace']).resolve())
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline and tests.state(session['id'])['state'] not in ('exited', 'stopped', 'failed'):
+        time.sleep(.2)
+    turn = [b for b in StandInModel.bodies if PROMPT in json.dumps(b) and b.get('tools')]
+    first = noon_texts(turn[0]) if turn else []
+    check(any('Noon: 1 other task runs on this project.' in t for t in first),
+          "the task's first request carries Noon's brief", json.dumps(first)[:400])
+    def has_read(body):
+        return any(c.get('type') == 'tool_result' for m in body.get('messages') or [] if isinstance(m.get('content'), list)
+                   for c in m['content'] if isinstance(c, dict))
+    after = [b for b in turn if has_read(b)]
+    notes = [t for t in noon_texts(after[0]) if 'this file' in t] if after else []
+    check(any('Noon: ' in t and 'modified this file' in t for t in notes),
+          'the request after its Read of README.md carries the note', json.dumps(notes)[:400])
+    print('  told:', json.dumps(first + notes)[:600])
+    tests.client.call('session.stop', {'id': other['id']})
 
 
 def main():
@@ -228,6 +301,9 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read "$@"
             check(not (workspace / 'noon-approval-check.txt').exists(), 'print mode denied the command')
             check('review' in agent, 'the finished turn reads review', json.dumps(agent))
             check(StandInModel.requests >= 3, "the turn's requests reached the stand-in", str(StandInModel.requests))
+            told_alone = [t for b in StandInModel.bodies for t in noon_texts(b)]
+            check(not told_alone, 'a task alone in its project is told nothing by Noon', json.dumps(told_alone)[:300])
+            told_with_another(tests, wrapper, check)
         finally:
             tests.tearDown()
     server.shutdown()

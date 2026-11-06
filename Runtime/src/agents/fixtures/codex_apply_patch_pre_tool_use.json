@@ -1,0 +1,14 @@
+{
+ "session_id": "01a1b24b-a0c6-79e1-90fd-0c14d4ff3cef",
+ "turn_id": "01a1b24b-a0ec-77e3-9a10-61738c34b340",
+ "transcript_path": "/fixture/home/sessions/2026/11/06/rollout-2026-11-06T11-17-43-01a1b24b-a0c6-79e1-90fd-0c14d4ff3cef.jsonl",
+ "cwd": "/fixture/repo",
+ "hook_event_name": "PreToolUse",
+ "model": "x",
+ "permission_mode": "bypassPermissions",
+ "tool_name": "Bash",
+ "tool_input": {
+  "command": "apply_patch <<'PATCH'\n*** Begin Patch\n*** Update File: README.md\n@@\n-stand-in readme\n+patched readme\n*** Add File: docs/new.md\n+new\n*** End Patch\nPATCH"
+ },
+ "tool_use_id": "atlas-check-call"
+}

@@ -449,6 +449,14 @@ and what it says when a map is partial.
   instructions in the task's workspace. Those agents may send prompts, code
   and other information to their providers, under each provider's settings
   and policies. Review their approval requests before granting access.
+- **What Noon tells your agents:** when several tasks work on one project,
+  Noon tells each agent about the others, from what it observes: when the
+  agent starts, which other tasks run (their agent's name, the first line of
+  your instruction to them, where they changed files); at a prompt, what
+  changed since; and when it reads or is about to edit a file another task
+  changed, a one-line note saying who and when, and whether a merge is
+  predicted to conflict there. Noon never reads prompts or transcripts, and
+  agents never message each other. Each note shows in the task's activity.
 - **Activity observation:** Claude Code's activity reaches Noon over a
   temporary local connection, without transcripts, prompt or tool contents,
   or credentials. Terminal output is kept separately and can contain

@@ -50,9 +50,11 @@ From the bodies it writes `<out>/<agent>/summary.json` and `<out>/summary.json`:
   listed) and `noon_standing_chars` (both: what every request carries);
 - `noon_instructions_chars`: Claude's `## noon` paragraph, or Codex's
   `mcp__noon` namespace description (also inside `noon_tools_chars`);
-- `noon_reminders`: each distinct conversation text naming "Noon:" (for
-  Claude Code, inside a `<system-reminder>`) at the first request it
-  appears in (later requests repeat the conversation);
+- `noon_reminders`: each distinct text Noon's hooks told the agent, at the
+  first request it appears in (later requests repeat the conversation):
+  for Claude Code 2.1, a hook's context is a system-role message (`<Event>
+  hook additional context: Noon: …`, to the next blank line); for Codex, a
+  conversation text naming "Noon:";
 - `system_chars`, `messages_chars`: the turn's first request, for scale
   (Claude's environment message is counted in both);
 - `estimated_tokens`: Noon's parts at 4 characters a token.
@@ -94,6 +96,8 @@ CALL_ID = 'toolu_call_'
 SEARCH_ID = 'toolu_search_'
 STUB = ROOT / 'scripts' / 'mcp_stub_server.py'
 STUB_INSTRUCTIONS = "Noon: a stand-in server's one-line instructions, to see where an agent puts them."
+# Claude Code 2.1's prefix of a hook's context (a system-role message).
+HOOK_CONTEXT = 'hook additional context: '
 # Claude Code's line before its deferred tools' names.
 DEFERRED_MARK = 'ToolSearch'
 
@@ -235,9 +239,15 @@ def summarize(bodies, call=None, wrapped=True):
     reminders, seen = [], set()
     for index, body in enumerate(bodies):
         for text in text_blocks(body):
-            if 'Noon:' in text and ('<system-reminder>' in text or not wrapped) and text not in seen:
-                seen.add(text)
-                reminders.append({'request': index, 'chars': len(text), 'text_prefix': text[:80]})
+            if wrapped:
+                told = [p.split('\n\n', 1)[0] for p in text.split(HOOK_CONTEXT)[1:]]
+                told = [t for t in told if t.startswith('Noon:')]
+            else:
+                told = [text] if 'Noon:' in text else []
+            for segment in told:
+                if segment not in seen:
+                    seen.add(segment)
+                    reminders.append({'request': index, 'chars': len(segment), 'text_prefix': segment[:80]})
     summary = {
         'requests': len(bodies),
         'turn_requests': len(turn),

@@ -1,0 +1,446 @@
+//! AC2: what both agents' hook commands print to their model, at four
+//! moments and otherwise nothing: a brief at session start (and resume,
+//! compaction), a delta at a prompt when something changed, a note when the
+//! agent reads or is about to edit a file another live task changed, last
+//! touched or is predicted to conflict on.
+//!
+//! The hook commands (`provider::forward_hook`, `codex::forward_hook`) send
+//! their packets first, then call `reply`, which runs under `catch_unwind`
+//! and a 500 ms self-deadline: any error, panic or overrun prints nothing,
+//! and the hook still exits 0. What was told is kept in `told.json` beside
+//! the task's events socket.
+
+use super::facts::{Facts, Known};
+use super::text::{self, Touch};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The runtime's data folder, set by the supervisor for the agent.
+pub const DATA_ENV: &str = "ATLAS_DATA_DIR";
+/// The task's project.
+pub const PROJECT_ENV: &str = "ATLAS_PROJECT_ID";
+/// "0" when the task was started with notes off (AC4's switch).
+pub const NOTES_ENV: &str = "ATLAS_AGENT_NOTES";
+/// "1" when Noon's MCP server is declared to the agent (AC4).
+pub const TOOLS_ENV: &str = "ATLAS_AGENT_TOOLS";
+/// A reply not ready by then prints nothing (hooks have a 2 s timeout).
+pub const DEADLINE: Duration = Duration::from_millis(500);
+pub const TOLD: &str = "told.json";
+const TOLD_BYTES: u64 = 256 * 1024;
+/// A note on one path repeats only after this, unless its fact changed.
+pub const REPEAT_MS: i64 = 10 * 60 * 1000;
+/// Notes older than this are forgotten when `told.json` is written.
+pub const FORGET_MS: i64 = 60 * 60 * 1000;
+/// A touch counts while it is this recent (the map's live window).
+pub const LIVE_MS: i64 = 5_000;
+/// Notes a call gives at most, and paths it looks at.
+pub const MAX_NOTES: usize = 2;
+const MAX_PATHS: usize = 8;
+
+/// When a hook speaks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Moment {
+    Start,
+    Prompt,
+    /// Repository-relative paths the agent read or searched.
+    Read(Vec<String>),
+    /// Repository-relative paths the agent is about to edit.
+    Edit(Vec<String>),
+}
+
+/// One thing told, for the activity journal (`advice`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Advice {
+    /// `brief`, `delta` or `note`.
+    pub kind: &'static str,
+    pub path: Option<String>,
+    pub text: String,
+}
+
+/// What a hook prints (one JSON line) and records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reply {
+    pub output: String,
+    pub advice: Vec<Advice>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Noted {
+    pub at: i64,
+    pub fact: String,
+}
+
+/// `told.json`: when the brief was given, what the agent knows, and the
+/// notes given per path.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Told {
+    #[serde(default)]
+    pub brief_at: Option<i64>,
+    #[serde(default)]
+    pub known: Known,
+    #[serde(default)]
+    pub notes: BTreeMap<String, Noted>,
+}
+
+/// Where a task's hook reads its facts and keeps what it told.
+#[derive(Clone, Debug)]
+pub struct Context {
+    pub data: PathBuf,
+    pub project: String,
+    pub session: String,
+    /// The folder of the task's events socket.
+    pub folder: PathBuf,
+    pub tools: bool,
+}
+
+impl Context {
+    /// From the agent's environment; `None` when notes are off or the
+    /// runtime didn't set it (an older runtime's task).
+    pub fn from_env(session: &str, folder: &Path) -> Option<Context> {
+        Self::from_vars(session, folder, |name| std::env::var(name).ok())
+    }
+
+    /// `from_env` with the variables read through `var`.
+    pub fn from_vars(
+        session: &str,
+        folder: &Path,
+        var: impl Fn(&str) -> Option<String>,
+    ) -> Option<Context> {
+        let read = |name| var(name).filter(|v: &String| !v.is_empty());
+        if read(NOTES_ENV).as_deref() != Some("1") {
+            return None;
+        }
+        Some(Context {
+            data: PathBuf::from(read(DATA_ENV)?),
+            project: read(PROJECT_ENV)?,
+            session: session.to_owned(),
+            folder: folder.to_path_buf(),
+            tools: read(TOOLS_ENV).as_deref() == Some("1"),
+        })
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// The hook's answer for `event` at `moment`, or `None`: never an error,
+/// never past the deadline.
+pub fn reply(event: &str, moment: Moment, context: &Context) -> Option<Reply> {
+    let started = Instant::now();
+    let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        answer(event, moment, context, started, now_ms())
+    }));
+    match answered {
+        Ok(Ok(Some(reply))) if started.elapsed() < DEADLINE => Some(reply),
+        _ => None,
+    }
+}
+
+fn late(started: Instant) -> anyhow::Result<()> {
+    if started.elapsed() >= DEADLINE {
+        anyhow::bail!("past the hook's deadline");
+    }
+    Ok(())
+}
+
+/// `reply`'s work, at `now` (tests pass their own).
+pub fn answer(
+    event: &str,
+    moment: Moment,
+    context: &Context,
+    started: Instant,
+    now: i64,
+) -> anyhow::Result<Option<Reply>> {
+    let facts = Facts::open(&context.data, &context.project, &context.session)?;
+    late(started)?;
+    let mut told = read_told(&context.folder);
+    let mut advice = Vec::new();
+    match moment {
+        Moment::Start => {
+            let others = facts.others()?;
+            late(started)?;
+            let (known, shared) = facts.known()?;
+            told.known = known;
+            told.brief_at = Some(now);
+            if let Some(text) = text::brief(&others, &shared, context.tools, now) {
+                advice.push(Advice {
+                    kind: "brief",
+                    path: None,
+                    text,
+                });
+            }
+        }
+        Moment::Prompt => {
+            let delta = facts.since(&told.known)?;
+            told.known = delta.known.clone();
+            if let Some(text) = text::delta(&delta) {
+                advice.push(Advice {
+                    kind: "delta",
+                    path: None,
+                    text,
+                });
+            }
+        }
+        Moment::Read(paths) | Moment::Edit(paths) => {
+            for path in paths.iter().take(MAX_PATHS) {
+                if advice.len() >= MAX_NOTES {
+                    break;
+                }
+                late(started)?;
+                let file = facts.file(path)?;
+                let mut touches: Vec<Touch> = file
+                    .changed_by
+                    .iter()
+                    .map(|c| Touch {
+                        task: c.task.clone(),
+                        verb: c.status.clone(),
+                        at: c.observed_at,
+                    })
+                    .collect();
+                for touched in file.touched_by.iter().filter(|t| now - t.at <= LIVE_MS) {
+                    if !touches
+                        .iter()
+                        .any(|t| t.task.session == touched.task.session)
+                    {
+                        touches.push(Touch {
+                            task: touched.task.clone(),
+                            verb: "last touched".into(),
+                            at: touched.at,
+                        });
+                    }
+                }
+                let conflict = !file.conflicts.is_empty();
+                if touches.is_empty() && !conflict {
+                    continue;
+                }
+                if touches.is_empty() {
+                    // Predicted to conflict, though nobody's change is listed now.
+                    touches = file
+                        .conflicts
+                        .iter()
+                        .map(|c| Touch {
+                            task: c.with.clone(),
+                            verb: "changed".into(),
+                            at: file.as_of,
+                        })
+                        .collect();
+                }
+                let mut sessions: Vec<String> = touches
+                    .iter()
+                    .map(|t| format!("{}:{}", t.task.session, t.verb))
+                    .collect();
+                sessions.sort();
+                let fact = format!(
+                    "{}|{}",
+                    sessions.join(","),
+                    if conflict { "conflict" } else { "" }
+                );
+                if told
+                    .notes
+                    .get(path)
+                    .is_some_and(|n| n.fact == fact && now - n.at < REPEAT_MS)
+                {
+                    continue;
+                }
+                if let Some(text) = text::note(
+                    &touches,
+                    conflict,
+                    context.tools,
+                    now,
+                    file.behind.as_deref(),
+                ) {
+                    told.notes.insert(path.clone(), Noted { at: now, fact });
+                    advice.push(Advice {
+                        kind: "note",
+                        path: Some(path.clone()),
+                        text,
+                    });
+                }
+            }
+        }
+    }
+    write_told(&context.folder, &mut told, now);
+    late(started)?;
+    if advice.is_empty() {
+        return Ok(None);
+    }
+    let context_text = advice
+        .iter()
+        .map(|a| a.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let output =
+        json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context_text}});
+    Ok(Some(Reply {
+        output: serde_json::to_string(&output)?,
+        advice,
+    }))
+}
+
+/// `told.json`, or nothing told yet (missing, too large or corrupt).
+pub fn read_told(folder: &Path) -> Told {
+    let path = folder.join(TOLD);
+    let readable =
+        std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= TOLD_BYTES);
+    readable
+        .then(|| std::fs::read(&path).ok())
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Writes `told.json` (a temporary file renamed over it), forgetting notes
+/// older than an hour. A failure is silent: the next hook tells again.
+pub fn write_told(folder: &Path, told: &mut Told, now: i64) {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    told.notes.retain(|_, n| now - n.at < FORGET_MS);
+    let Ok(bytes) = serde_json::to_vec(told) else {
+        return;
+    };
+    let temporary = folder.join(format!("{TOLD}.{}.tmp", std::process::id()));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&temporary)
+        .and_then(|mut file| file.write_all(&bytes));
+    if written.is_err() || std::fs::rename(&temporary, folder.join(TOLD)).is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+}
+
+/// A payload's path as a repository-relative path inside `workspace`, or
+/// `None` (outside it, or not a plain path). A relative path is taken
+/// against `cwd`. The file itself need not exist (a file about to be written).
+pub fn relative(workspace: &Path, cwd: Option<&Path>, path: &str) -> Option<String> {
+    if path.is_empty() || path.contains('\0') {
+        return None;
+    }
+    let path = Path::new(path);
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd?.join(path)
+    };
+    let mut clean = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::RootDir => clean.push("/"),
+            Component::Normal(part) => clean.push(part),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !clean.pop() {
+                    return None;
+                }
+            }
+            Component::Prefix(_) => return None,
+        }
+    }
+    let root = workspace.canonicalize().ok()?;
+    // The deepest existing folder is resolved (macOS's /var and /tmp are links).
+    let mut existing = clean.clone();
+    let mut rest = Vec::new();
+    let resolved = loop {
+        if let Ok(found) = existing.canonicalize() {
+            break found;
+        }
+        rest.push(existing.file_name()?.to_owned());
+        if !existing.pop() {
+            return None;
+        }
+    };
+    let mut full = resolved;
+    for part in rest.into_iter().rev() {
+        full.push(part);
+    }
+    let inside = full.strip_prefix(&root).ok()?;
+    let text = inside.to_str()?;
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// The files a patch (Codex's `apply_patch` format) touches, from any string
+/// of a tool's input: `*** Update File:`, `*** Add File:`, `*** Delete File:`
+/// and `*** Move to:` lines, in order, each once.
+pub fn patch_paths(tool_input: &Value) -> Vec<String> {
+    const MARKS: [&str; 4] = [
+        "*** Update File: ",
+        "*** Add File: ",
+        "*** Delete File: ",
+        "*** Move to: ",
+    ];
+    fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+        match value {
+            Value::String(s) => out.push(s),
+            Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
+            Value::Object(map) => map.values().for_each(|v| strings(v, out)),
+            _ => {}
+        }
+    }
+    let mut texts = Vec::new();
+    strings(tool_input, &mut texts);
+    let mut paths: Vec<String> = Vec::new();
+    for text in texts.into_iter().filter(|t| t.contains("*** Begin Patch")) {
+        for line in text.lines() {
+            if let Some(path) = MARKS.iter().find_map(|m| line.strip_prefix(m)) {
+                let path = path.trim().to_owned();
+                if !path.is_empty() && !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+        }
+    }
+    paths
+}
+
+/// Claude Code's moment for a hook payload, the paths made relative to the
+/// task's `workspace`.
+pub fn claude_moment(value: &Value, workspace: &Path) -> Option<Moment> {
+    let cwd = value["cwd"].as_str().map(Path::new);
+    let tool = value["tool_name"].as_str().unwrap_or("");
+    let input = &value["tool_input"];
+    let paths = |keys: &[&str]| -> Vec<String> {
+        keys.iter()
+            .filter_map(|k| input[*k].as_str())
+            .filter_map(|p| relative(workspace, cwd, p))
+            .collect()
+    };
+    match value["hook_event_name"].as_str()? {
+        "SessionStart" => Some(Moment::Start),
+        "UserPromptSubmit" => Some(Moment::Prompt),
+        "PostToolUse" if matches!(tool, "Read" | "Grep" | "Glob") => {
+            Some(Moment::Read(paths(&["file_path", "path"])))
+        }
+        "PreToolUse" if matches!(tool, "Edit" | "Write" | "MultiEdit") => {
+            Some(Moment::Edit(paths(&["file_path"])))
+        }
+        _ => None,
+    }
+}
+
+/// Codex's moment for a raw hook payload (read before its command's 16 KiB
+/// rule): a patch, through its `apply_patch` tool or a shell command running
+/// `apply_patch`, is an edit of the files it names.
+pub fn codex_moment(value: &Value, workspace: &Path) -> Option<Moment> {
+    let cwd = value["cwd"].as_str().map(Path::new);
+    match value["hook_event_name"].as_str()? {
+        "SessionStart" => Some(Moment::Start),
+        "UserPromptSubmit" => Some(Moment::Prompt),
+        "PreToolUse" => {
+            let paths: Vec<String> = patch_paths(&value["tool_input"])
+                .iter()
+                .filter_map(|p| relative(workspace, cwd, p))
+                .collect();
+            (!paths.is_empty()).then_some(Moment::Edit(paths))
+        }
+        _ => None,
+    }
+}

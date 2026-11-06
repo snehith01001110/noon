@@ -8,11 +8,19 @@ coordination read's pairs and its forecasts, `file` matches
 files and systems, `forecast.json` matches the read's forecasts and
 `owners.json` names the map's owners. The timings are Rust's
 (`agents::tests::bench_facts_on_ten_tasks_of_five_thousand_files`).
-Real runtime, real PTY sessions, real files."""
+
+AC2: a Claude Code task (a stand-in program, so Noon starts it with its hook
+plugin and the agents' environment) gets its brief from `claude-event`'s
+SessionStart and a note when it reads a file other tasks changed, printed
+as the hook's one JSON line, and `activity.read` records each as `advice`
+with its text. Real runtime, real PTY sessions, real files."""
+import base64
 import json
+import os
 import sqlite3
 import subprocess
 import time
+import uuid
 import unittest
 from pathlib import Path
 
@@ -201,6 +209,77 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
                                 self.project, '--session', a['id'], 'since'],
                                input=json.dumps(delta['known']), capture_output=True, text=True, timeout=30)
         self.assertEqual([t['session'] for t in json.loads(ended.stdout)['ended']], [c['id']])
+
+    def stand_in_claude(self):
+        """A program Noon starts as Claude Code: it answers the version probe,
+        then records its arguments and environment and waits."""
+        folder = self.root / 'stand-in'
+        folder.mkdir(exist_ok=True)
+        program = folder / 'claude'
+        program.write_text('#!/bin/sh\n'
+                           'if [ "$1" = "--version" ]; then echo "2.1.319 (Claude Code)"; exit 0; fi\n'
+                           f'printf "%s\\n" "$@" > "{folder}/args"\n'
+                           f'env > "{folder}/env"\n'
+                           'exec sleep 600\n')
+        program.chmod(0o755)
+        record = self.client.call('session.start', {
+            'id': str(uuid.uuid4()), 'project_id': self.project, 'title': 'Read the shared files',
+            'provider': 'Claude Code', 'program': str(program), 'args': [], 'integration': 'claude_hooks'}, timeout=60)
+        self.until(lambda: (folder / 'env').exists() and (folder / 'args').exists(), 'the stand-in started', 20)
+        args = (folder / 'args').read_text().splitlines()
+        env = dict(line.split('=', 1) for line in (folder / 'env').read_text().splitlines() if '=' in line)
+        plugin = Path(args[args.index('--plugin-dir') + 1])
+        return record, plugin / 'events.sock', env
+
+    def hook(self, record, endpoint, env, payload):
+        variables = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}
+        variables.update({k: env[k] for k in ('ATLAS_DATA_DIR', 'ATLAS_PROJECT_ID', 'ATLAS_AGENT_NOTES')})
+        out = subprocess.run([str(runtime.BINARY), 'claude-event', str(endpoint), record['id'], record['workspace']],
+                             input=json.dumps(dict(payload, session_id=record['id'])), capture_output=True,
+                             text=True, timeout=10, env=variables)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout
+
+    def test_hooks_tell_the_agent_and_the_journal_records_it(self):
+        a, b, c = self.three_tasks()
+        record, endpoint, env = self.stand_in_claude()
+        self.assertEqual((env['ATLAS_DATA_DIR'], env['ATLAS_PROJECT_ID'], env['ATLAS_AGENT_NOTES']),
+                         (str(self.directory), self.project, '1'))
+        workspace = Path(record['workspace']).resolve()
+        brief = self.hook(record, endpoint, env, {'hook_event_name': 'SessionStart', 'source': 'startup',
+                                                  'cwd': str(workspace)})
+        self.assertEqual(brief.count('\n'), 1, brief)
+        told = json.loads(brief)['hookSpecificOutput']
+        self.assertEqual(told['hookEventName'], 'SessionStart')
+        self.assertTrue(told['additionalContext'].startswith('Noon: 3 other tasks run on this project.'), told)
+        # Reading b.js, which A and B changed: a note naming both; reading it
+        # again at once: nothing.
+        read = {'hook_event_name': 'PostToolUse', 'tool_name': 'Read', 'tool_use_id': 'toolu_1',
+                'tool_input': {'file_path': str(workspace / 'src/b.js')}, 'tool_response': {'type': 'text'},
+                'cwd': str(workspace)}
+        note = json.loads(self.hook(record, endpoint, env, read))['hookSpecificOutput']['additionalContext']
+        self.assertTrue(note.startswith('Noon: the Shell task started at '), note)
+        self.assertIn(' changed this file', note)
+        self.assertEqual(self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_2')), '')
+        # A file no one else changed, or outside the workspace: nothing.
+        self.assertEqual(self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_3',
+                                                               tool_input={'file_path': str(workspace / 'README.md')})), '')
+        self.assertEqual(self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_4',
+                                                               tool_input={'file_path': '/etc/hosts'})), '')
+        # The journal records what was told, with its text.
+        def advice():
+            return [e for e in self.client.call('activity.read', {'limit': 128})['events']
+                    if e.get('session_id') == record['id'] and e['kind'] == 'advice']
+        self.until(lambda: len(advice()) == 2, 'the advice records', 10)
+        brief_record, note_record = advice()
+        self.assertEqual((brief_record['source'], brief_record['value'], brief_record['text']),
+                         ('claude_hooks', 'brief', told['additionalContext']))
+        self.assertEqual((note_record['value'], note_record['text'], base64.b64decode(note_record['file_id']).decode()),
+                         ('note', note, 'src/b.js'))
+        # Notes off: nothing printed, nothing recorded.
+        self.assertEqual(self.hook(record, endpoint, dict(env, ATLAS_AGENT_NOTES='0'),
+                                   {'hook_event_name': 'SessionStart', 'source': 'startup', 'cwd': str(workspace)}), '')
+        self.client.call('session.stop', {'id': record['id']})
 
     def test_a_task_of_another_project_is_refused(self):
         a = self.start_shell()

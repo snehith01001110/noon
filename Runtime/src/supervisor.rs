@@ -479,6 +479,15 @@ fn run_owned() -> Result<()> {
             command.env(name, value);
         }
     }
+    // AC2: what both agents' hook commands read to tell the agent about the
+    // project's other tasks (environment never changes a hook's trust hash).
+    if observer.is_some() {
+        if let Some(data) = spec["data_dir"].as_str() {
+            command.env(crate::agents::hooks::DATA_ENV, data);
+        }
+        command.env(crate::agents::hooks::PROJECT_ENV, &session.project_id);
+        command.env(crate::agents::hooks::NOTES_ENV, "1");
+    }
     command.cwd(&session.workspace);
     command.env("TERM", "xterm-256color");
     command.env("ATLAS_SESSION_ID", &session.id);
