@@ -429,6 +429,25 @@ below pass. No readiness percentage or date.
      the week; this list stays under 20 items.
   Small: MT1 a file-size ratchet in `verify.sh fast`; P1.13a one capability
   table, with the first ticket that adds a capability.
+- **Decisions (Fable 5.1, November 5, 2026, evening; the user asked for
+  them before switching to a weaker model for execution):**
+  - **Order:** SK1, SK2a (both committed, below), then SK2b, SK2c, **GO1**,
+    CG5, RS1, then JV1 and KT1. The Go gap goes ahead of Java because it
+    fails the map's core promise on the most common large-repo language
+    (kubernetes: 2,415 systems, zero connections). The user may veto.
+  - **The release gate is the realistic soak** (`verify.sh soak`: 20,000
+    files, 3 agents, 15 minutes, what the first users run). The stress
+    profile (`--profile stress`: 100,000 × 8 × 30 min) is reported in State,
+    never required for v1.
+  - **Model tags** (AGENTS.md's model check): the tickets marked
+    **[Opus 5.5 or Fable 5.1, high+]** below need that model, and their
+    fresh review runs on an opus-or-stronger subagent (`Agent` with
+    `model: opus`). A weaker session warns before taking them and does the
+    untagged work meanwhile. Untagged: the SK1 baseline rerun and its text,
+    SK2b, the Claude hooks check twin, checklist and docs.
+  - **The user's hands-on run** (one real Claude task and one real Codex
+    task in Play, the checklist's new rows) is the highest-value unblocked
+    step: nothing from November 5 has been seen by a human.
 - **Paused (November 5, 2026, evening).** Two branches are committed and
   unmerged, both written by this chat; each needs a fresh review or its
   confirmation. Nothing is uncommitted.
@@ -436,7 +455,7 @@ below pass. No readiness percentage or date.
      - `8a51326` is the tier (`scripts/soak.py`, `verify.sh soak`,
        `measure_load.Client`'s `stderr`, DEVELOPMENT, the worktable).
      - `06aa759` repairs its review's three majors (the WIP message is to be
-       reworded):
+       reworded), and `dcf2574` adds the two profiles (realistic, stress):
        - overlay latency per task, with open-loop markers and timeouts
          counted apart;
        - the indexer's memory and restarts gated;
@@ -446,14 +465,15 @@ below pass. No readiness percentage or date.
        still misstates the old baseline (the review's major 3). Correct it
        with the new baseline's numbers.
      - Passed: a 1.5-minute soak (`build/Soak/dev6/`).
-     - Stopped (not run): the honest baseline,
-       `cd ~/Developer/atlas-sk1 && ATLAS_TEST_TMPDIR=$PWD/build/test-fixtures bash scripts/verify.sh soak --out ~/Documents/atlas/build/Soak/sk1-baseline`
-       (30 minutes, `main`'s release runtime). `build/Soak/sk1-baseline/` is
-       partial: discard it and rerun first.
+     - Stopped (not run): the baselines, `main`'s release runtime, one
+       after the other, nothing else heavy running:
+       `cd ~/Developer/atlas-sk1 && ATLAS_TEST_TMPDIR=$PWD/build/test-fixtures bash scripts/verify.sh soak --out ~/Documents/atlas/build/Soak/sk1-realistic`
+       then the same with `--profile stress --out …/sk1-stress`.
+       `build/Soak/sk1-baseline/` is partial: discard it.
      - Then: send the repair and the corrected text to a reviewer for
        confirmation, merge, push.
-  2. **SK2a, overlays under load: `sk2a-delta-latency` in
-     `~/Developer/atlas-sk2a`, `35691a0`.**
+  2. **SK2a, overlays under load [Opus 5.5 or Fable 5.1, high+]:
+     `sk2a-delta-latency` in `~/Developer/atlas-sk2a`, `35691a0`.**
      - The change: small deltas ahead of relists, the Git status sampler
        paced by its cost (`Pace`), blind relists backed off, no relist for a
        commit, a slow-delta log.
@@ -461,24 +481,50 @@ below pass. No readiness percentage or date.
        `test_coordination_triggers`, `test_codegraph_overlay`,
        `test_workspace_watch`, `test_codegraph_job`, `test_runtime`
        (`build/SK2a/`).
-     - Stopped: its review. Not run: a Debug build, and the soak comparison
-       with SK1's baseline (run SK1's tier with `ATLAS_RUNTIME` set to this
-       worktree's release runtime).
+     - Stopped: its review. Not run: a Debug build, and both soak profiles
+       with `ATLAS_RUNTIME` set to this worktree's release runtime, compared
+       with SK1's baselines in State.
   3. **Findings to ticket after them:**
      - **SK2b:** 3 of 8 tasks started at once on a 100,000-file project failed
        at the project's lock after 40 s (`PREPARATION_LOCK_WAIT`). The log
        wasn't kept: reproduce it first.
-     - **SK2c:** the workspace watcher drops deletions (`workspace_watch.rs`,
-       "never reads, metadata or deletions"). So a file created and deleted
-       between two Git status samples stays "added" in its task's overlay
-       until a relist. `build/Soak/dev6/report.json` shows 2 markers left
-       after the writers stopped. Removals should reach the code graph's
-       delta tracker (`LiveSet`) without going into the activity journal.
+     - **SK2c [Opus 5.5 or Fable 5.1, high+]:** the workspace watcher drops
+       deletions (`workspace_watch.rs`, "never reads, metadata or
+       deletions"). So a file created and deleted between two Git status
+       samples stays "added" in its task's overlay until a relist.
+       `build/Soak/dev6/report.json` shows 2 markers left after the writers
+       stopped. Removals should reach the code graph's delta tracker
+       (`LiveSet`) without going into the activity journal (the map's
+       touches stay writes).
+     - **GO1, the Go analyzer on real large repositories [Opus 5.5 or
+       Fable 5.1, high+].** Mapping kubernetes (31,435 files, 17,904 Go;
+       `build/SM17/repos/kubernetes`) on November 5 gave 2,415 systems and
+       no connections, and a code graph of 25 import edges, none resolved.
+       Read in `syntax/src/go_index.rs`:
+       - its `go.mod` has `godebug default=go1.27`, an unknown directive:
+         the module's configuration is withheld
+         (`go_configuration_unsupported`), so every import fails;
+       - it has 34 `replace k8s.io/x => ./staging/src/k8s.io/x`, all local
+         paths: replacements are withheld too, though these are exactly the
+         in-repository modules;
+       - its 61 MB `vendor/` counts against the 32 MiB scan budget
+         (`go_scan_budget`, 2,880 files withheld) though vendored inputs are
+         withheld anyway.
 
-  After them: AG-R4's remaining ticket (a Claude twin of the Codex hooks
-  check) and RS1. A note for SK1: 190 live pairs at 0.5 s each pass the
-  forecaster's 60 s deadline, so late pairs read `merge_failed` until a later
-  round. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
+       The ticket: ignore directives that don't affect resolution (`godebug`,
+       `toolchain`, `retract`, `tool`); resolve local-path `replace`s within
+       the repository; leave `vendor/` out of the scan budget; then measure
+       kubernetes (edges resolved, time, memory) and scale the budget with
+       the repository if it still cuts. The map's publications must stay
+       byte-identical (`run_architecture_oracles.py` parity: the Go analyzer
+       also serves the structure tier's notes; a version bump if its output
+       changes). Then CG5 draws these edges on the systems map.
+
+  After them: CG5 and RS1 (both approved) **[Opus 5.5 or Fable 5.1,
+  high+]**, AG-R4's remaining ticket (a Claude twin of the Codex hooks
+  check), then JV1 and KT1. A note for SK1: 190 live pairs at 0.5 s each
+  pass the forecaster's 60 s deadline, so late pairs read `merge_failed`
+  until a later round. The review follow-ups below drain under item 3's rule. Phase 3 (AG1
   onward) and ND2–ND3 wait for the user's MCP trust spike (AG0).
   - P1.14b–c: the legacy graph (`project.graph`) still has three readers in
     the app, which move to the map's systems before it can go:
@@ -730,8 +776,8 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 
 ## Waiting on the user
 
-- **Your review of the November 5 kubernetes map check** (with a stronger
-  model, your request): no ticket is written until you decide.
+- **Veto, if you want it:** Fable 5.1 reviewed the November 5 kubernetes map
+  check and wrote GO1 (Next), placed ahead of Java and Kotlin.
 - **In this order (the roadmap's list):**
   1. **Move `noon-sparkle-key.txt` out of the repository root** to offline
      storage and back it up. It is excluded only by `.git/info/exclude`,
