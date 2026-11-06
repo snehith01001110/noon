@@ -810,8 +810,11 @@ struct ArchitectureInspector: View {
             if details.ownedPaths.isEmpty { Text("Owns no files directly.").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
         // MS9: its connections on the whole map, from the edge summary.
-        if map.navigation[projectID]?.level == .whole, let summary = map.currentSummary(projectID) {
-            let c = summary.connections(of: details.entity.id)
+        if map.navigation[projectID]?.level == .whole, let summary = map.currentSummary(projectID),
+           let scene = map.laidOut[projectID]?.scene {
+            // MS9 review: every owner the selected frame holds, as the bundles fold them.
+            let owners = scene.wholeOwners(forEntity: details.entity.id)
+            let c = summary.connections(of: owners.isEmpty ? [details.entity.id] : owners, systemOf: scene.wholeSystemByOwner)
             section("Connections") {
                 if c.isEmpty {
                     Text("No imports to or from other systems found.").font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -1075,9 +1078,17 @@ struct FileInspector: View {
     private func loadEdges() async {
         edges = nil; edgesError = nil
         guard !edgesKey.isEmpty, let revision = store.architectureMap.wholeRevision(projectID) else { return }
-        do { edges = try await store.inspections.fileEdges(projectID: projectID, revision: revision, path: display) }
-        catch is CancellationError { }
-        catch { edgesError = "Couldn’t read its connections. \(AtlasIssue(error.localizedDescription).message)" }
+        do {
+            let read = try await store.inspections.fileEdges(projectID: projectID, revision: revision, path: display)
+            // MS9 review: a reply for an older file set never replaces a newer one.
+            guard !Task.isCancelled, revision == store.architectureMap.wholeRevision(projectID) else { return }
+            edges = read
+        } catch is CancellationError {
+        } catch {
+            // A moved base: the next file set reads again.
+            guard !Task.isCancelled, (error as? RuntimeFailure)?.code != "invalid_cursor" else { return }
+            edgesError = "Couldn’t read its connections. \(AtlasIssue(error.localizedDescription).message)"
+        }
     }
 
     @ViewBuilder private var connections: some View {

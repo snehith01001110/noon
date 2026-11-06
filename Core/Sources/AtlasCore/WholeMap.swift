@@ -200,12 +200,24 @@ extension WholeMapEdgeSummary {
         public var likely = 0
         public var isEmpty: Bool { imports == 0 && importedBy == 0 }
     }
-    public func connections(of owner: String) -> Connections {
+    /// MS9 review: the connections of a set of owners (all those a frame
+    /// holds) with owners outside it; the other side's systems counted once each
+    /// (`systemOf`: an owner's group on the whole map; an owner absent from it
+    /// counts as itself). Pairs within the set are inside, not connections.
+    public func connections(of owners: Set<String>, systemOf: [String: String] = [:]) -> Connections {
         var c = Connections()
+        var into = Set<String>(), from = Set<String>()
         for pair in pairs where pair.source != pair.target {
-            if pair.source == owner { c.imports += pair.total; c.importsSystems += 1; c.likely += pair.likely }
-            if pair.target == owner { c.importedBy += pair.total; c.importedBySystems += 1; c.likely += pair.likely }
+            let a = owners.contains(pair.source), b = owners.contains(pair.target)
+            guard a != b else { continue }
+            if a {
+                c.imports += pair.total; into.insert(systemOf[pair.target] ?? pair.target)
+            } else {
+                c.importedBy += pair.total; from.insert(systemOf[pair.source] ?? pair.source)
+            }
+            c.likely += pair.likely
         }
+        c.importsSystems = into.count; c.importedBySystems = from.count
         return c
     }
 

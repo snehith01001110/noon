@@ -599,10 +599,16 @@ private final class TestClock: @unchecked Sendable {
      "totals": {"exact": 135, "likely": 26}, "unresolved": {}, "truncated": false, "hubs": [["b/core.ts", 9]]}
     """#.utf8)))
     #expect(summary.hubs == [.init(path: "b/core.ts", importers: 9)])
-    let a = summary.connections(of: "a")
+    let a = summary.connections(of: ["a"])
     #expect(a.imports == 125 && a.importsSystems == 2 && a.importedBy == 36 && a.importedBySystems == 1 && a.likely == 26)
-    #expect(summary.connections(of: "b").importedBy == 120 && summary.connections(of: "b").imports == 0)
-    #expect(summary.connections(of: "none").isEmpty)
+    #expect(summary.connections(of: ["b"]).importedBy == 120 && summary.connections(of: ["b"]).imports == 0)
+    #expect(summary.connections(of: ["none"]).isEmpty)
+    // MS9 review: a frame holding a and c: their pairs are inside it; b and c
+    // in one system count once.
+    let ac = summary.connections(of: ["a", "c"])
+    #expect(ac.imports == 120 && ac.importsSystems == 1 && ac.importedBy == 0 && ac.likely == 20)
+    let grouped = summary.connections(of: ["a"], systemOf: ["b": "g", "c": "g"])
+    #expect(grouped.importsSystems == 1 && grouped.importedBySystems == 1)
     // An older runtime's summary has no hubs.
     let old = try WholeMapEdgeSummary(try JSONDecoder().decode(JSONValue.self, from: Data(#"""
     {"revision": 3, "owners": [], "pairs": [], "totals": {"exact": 0, "likely": 0}, "unresolved": {}, "truncated": false}

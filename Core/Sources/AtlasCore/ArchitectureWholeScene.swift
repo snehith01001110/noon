@@ -233,3 +233,23 @@ extension ArchitectureProjection {
         return scene
     }
 }
+
+extension ArchitectureScene {
+    /// MS9 review: the owners whose files a selected entity's frames hold on the
+    /// whole map: a group's, every frame in it; another entity's, its frames'.
+    public func wholeOwners(forEntity entityID: String) -> Set<String> {
+        let matching = frames.filter { $0.entityID == entityID || $0.members.contains(entityID) }
+        var nodes = Set(matching.map(\.nodeID))
+        for group in matching where group.role == .group {
+            for frame in frames where frame.groupNodeID == group.nodeID { nodes.insert(frame.nodeID) }
+        }
+        return Set(frameByOwner.compactMap { nodes.contains($0.value) ? $0.key : nil })
+    }
+
+    /// MS9 review: each placed owner's system on the whole map (its frame's
+    /// group, or the frame itself when it is a root).
+    public var wholeSystemByOwner: [String: String] {
+        let group = Dictionary(frames.map { ($0.nodeID, $0.groupNodeID ?? $0.nodeID) }, uniquingKeysWith: { a, _ in a })
+        return frameByOwner.mapValues { group[$0] ?? $0 }
+    }
+}

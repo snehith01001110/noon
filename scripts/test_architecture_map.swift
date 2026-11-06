@@ -625,6 +625,16 @@ struct ArchitectureMapFixtures {
             try check(frame.grid.content.x >= rect.x && frame.grid.content.maxX <= rect.maxX + 1e-9
                       && Double(frame.grid.rows) * frame.grid.side <= rect.height - SceneBinTable.frameTitleBand, "tiles inside their frame")
         }
+        // MS9 review: a selected frame's connections count every owner it holds.
+        for owner in owners {
+            let node = try unwrap(laidOut.scene.frameByOwner[owner], "placed")
+            let frame = try unwrap(laidOut.scene.frames.first { $0.nodeID == node }, "its frame")
+            try check(laidOut.scene.wholeOwners(forEntity: frame.entityID).contains(owner), "the frame's entity holds \(owner)")
+            if let group = frame.groupNodeID, let groupFrame = laidOut.scene.frames.first(where: { $0.nodeID == group }) {
+                try check(laidOut.scene.wholeOwners(forEntity: groupFrame.entityID).contains(owner), "its group holds it too")
+                try check(laidOut.scene.wholeSystemByOwner[owner] == group, "its system is its group")
+            }
+        }
         // A tile's centre, big enough on screen, picks its file; too small, nothing.
         let node = laidOut.scene.frameByOwner[owners[1]]!
         let frame = tiles.frames[node]!
