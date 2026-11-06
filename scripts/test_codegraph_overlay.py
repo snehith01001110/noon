@@ -138,6 +138,33 @@ class CodegraphOverlayTests(unittest.TestCase):
         prefix = f"oedge {session['id']} "
         return sorted((line.split()[2], line.split()[4]) for line in dump.splitlines() if line.startswith(prefix))
 
+    def test_a_changed_file_under_a_workspace_configuration_keeps_its_edges(self):
+        # MS4 review: a task's changed file under a `tsconfig` that extends a
+        # workspace package by name resolves as a base built from the
+        # worktree would (the extended file is part of the delta's context).
+        import json
+        files = {
+            'package.json': {'private': True, 'workspaces': ['apps/*', 'packages/*']},
+            'packages/tsconfig/package.json': {'name': '@acme/tsconfig'},
+            'packages/tsconfig/base.json': {'compilerOptions': {'moduleResolution': 'bundler'}},
+            'packages/lib/package.json': {'name': '@acme/lib'},
+            'apps/web/package.json': {'name': 'web'},
+            'apps/web/tsconfig.json': {'extends': '@acme/tsconfig/base.json'},
+        }
+        for path, value in files.items():
+            (self.repo/path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo/path).write_text(json.dumps(value) + '\n')
+        (self.repo/'packages/lib/util.ts').write_text('export const x = 1;\n')
+        (self.repo/'apps/web/a.ts').write_text("import { x } from '@acme/lib/util';\n")
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'workspace')
+        self.mapped()
+        task = self.start_shell()
+        workspace = Path(task['workspace'])
+        (workspace/'apps/web/a.ts').write_text("import { x } from '@acme/lib/util';\nexport const y = x;\n")
+        self.until(lambda: ('/apps/web/a.ts', '/packages/lib/util.ts') in self.oedges(task),
+                   "the changed file's workspace edge", 20)
+
     def stale(self, session):
         return self.live().get(session['id'], {}).get('stale')
 

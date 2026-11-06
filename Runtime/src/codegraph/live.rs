@@ -117,6 +117,37 @@ fn python_context(path: &[u8]) -> bool {
     matches!(name(path), b"pyproject.toml" | b"setup.py" | b"__init__.py")
 }
 
+/// MS4 review: the file a configuration's bare `extends` names inside its
+/// package (`@acme/tsconfig/base.json` → `base.json`; no subpath →
+/// `tsconfig.json`; `.json` appended as the resolver does).
+fn bare_extends(config: &serde_json::Value) -> Option<String> {
+    let extends = config.get("extends")?.as_str()?;
+    if extends.starts_with('.') || extends.starts_with('/') {
+        return None;
+    }
+    let mut parts = extends.split('/');
+    let first = parts.next()?;
+    if first.starts_with('@') {
+        parts.next()?;
+    }
+    let rest: Vec<&str> = parts.collect();
+    let mut file = if rest.is_empty() {
+        "tsconfig.json".to_owned()
+    } else {
+        rest.join("/")
+    };
+    if file
+        .split('/')
+        .any(|s| s.is_empty() || s == "." || s == "..")
+    {
+        return None;
+    }
+    if !file.ends_with(".json") && !file.ends_with(".jsonc") {
+        file.push_str(".json");
+    }
+    Some(file)
+}
+
 /// The files a configuration's `extends` and `references` name, as the
 /// resolver reads them (`web_resolve::profile`): relative only, `.json`
 /// appended to an extension-less `extends`, a reference's folder meaning its
@@ -603,12 +634,27 @@ fn web(
                         .flatten();
             }
         }
-        let targets = parse
-            .parsed
-            .as_ref()
-            .and_then(|p| p.config.as_ref())
+        let config = parse.parsed.as_ref().and_then(|p| p.config.as_ref());
+        let mut targets = config
             .map(|config| followed(&path, config))
             .unwrap_or_default();
+        // MS4 review: `"extends": "@acme/tsconfig/base.json"` names a workspace
+        // package's file; the resolver picks it by the package's name, so each
+        // file of that name beside a `package.json` (a few at most) is context.
+        if let Some(file) = config.and_then(bare_extends) {
+            let suffix = [b"/".as_slice(), file.as_bytes()].concat();
+            targets.extend(
+                rows.keys()
+                    .filter(|p| p.ends_with(&suffix))
+                    .filter(|p| {
+                        let manifest =
+                            [&p[..p.len() - file.len()], b"package.json".as_slice()].concat();
+                        rows.contains_key(manifest.as_slice())
+                    })
+                    .take(8)
+                    .map(|p| p.to_vec()),
+            );
+        }
         parses.insert(path, parse);
         for target in targets {
             if followed_count < MAX_FOLLOWED

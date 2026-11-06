@@ -1189,7 +1189,8 @@ mod tests {
                 .observe(
                     path.as_bytes(),
                     "regular",
-                    path.as_bytes(),
+                    // The fingerprint keys a parse cache every test shares: the content.
+                    &[path.as_bytes(), b"\0", text.as_bytes()].concat(),
                     Some(text.as_bytes()),
                 )
                 .unwrap();
@@ -1252,6 +1253,35 @@ mod tests {
             );
         }
         assert_eq!(found.len(), 3, "react is no workspace member: {found:?}");
+    }
+
+    #[test]
+    fn a_loose_configuration_that_doesn_t_apply_still_makes_edges_likely() {
+        // MS4 review: its inherited `include` decides; the strict rules
+        // refuse the file.
+        let sources = [
+            (
+                "package.json",
+                r#"{"workspaces": ["apps/*", "packages/*"]}"#,
+            ),
+            (
+                "packages/tsconfig/package.json",
+                r#"{"name": "@acme/tsconfig"}"#,
+            ),
+            (
+                "packages/tsconfig/base.json",
+                r#"{"compilerOptions": {"moduleResolution": "bundler"}, "include": ["src"]}"#,
+            ),
+            ("apps/web/package.json", r#"{"name": "web"}"#),
+            (
+                "apps/web/tsconfig.json",
+                r#"{"extends": "@acme/tsconfig/base.json"}"#,
+            ),
+            ("apps/web/a.ts", "import './b.ts';\n"),
+            ("apps/web/b.ts", "export const b = 1;\n"),
+        ];
+        let found = workspace_edges(true, &sources);
+        assert!(found.iter().all(|e| e.2 == "likely"), "{found:?}");
     }
 
     #[test]

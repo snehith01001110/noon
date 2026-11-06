@@ -645,17 +645,22 @@ impl<'a> Resolver<'a> {
                     return Err(e);
                 }
             };
+            // MS4 review: a loose configuration decides even when it doesn't
+            // apply (its inherited `include`), so what follows is likely.
+            self.last_loose = p.loose;
             if self.applicable(&p, source)? {
                 Some(p)
             } else if !p.references.is_empty() {
-                self.referenced(&p, source)?
+                let referenced = self.referenced(&p, source)?;
+                self.last_loose |= referenced.as_ref().is_some_and(|r| r.loose);
+                referenced
             } else {
                 None
             }
         } else {
             None
         };
-        self.last_loose = profile.as_ref().is_some_and(|p| p.loose);
+        self.last_loose |= profile.as_ref().is_some_and(|p| p.loose);
         let ts = typescript(source) || profile.is_some();
         let mode = profile.as_ref().map(|p| p.mode.as_str()).unwrap_or("");
         if request.starts_with("./") || request.starts_with("../") {
@@ -766,10 +771,6 @@ impl<'a> Resolver<'a> {
         }
         Ok(resolved)
     }
-    /// MS4: a bare import of a workspace member found by its `name` (exactly
-    /// one manifest has it): through `exports` (a string, the first string of
-    /// its conditions, a `*` pattern), `main`/`module`/`types`, then the
-    /// subpath, or `index`, under the package or its `src/`. Likely.
     /// The workspace members of `root` named `name` (the systems map's way:
     /// every manifest under the root, each workspace pattern, each search).
     fn workspace_matches(
@@ -887,6 +888,10 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// MS4: a bare import of a workspace member found by its `name` (exactly
+    /// one manifest has it): through `exports` (a string, the first string of
+    /// its conditions, a `*` pattern), `main`/`module`/`types`, then the
+    /// subpath, or `index`, under the package or its `src/`. Likely.
     fn loose_package(&mut self, request: &str, ts: bool) -> Option<Resolved> {
         let (name, subpath) = package_name(request)?;
         let manifest = self.member(name)?;
