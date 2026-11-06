@@ -33,6 +33,10 @@ const MAX_RESPAWNS: usize = 3;
 const CRASH_WINDOW: Duration = Duration::from_secs(600);
 /// The longest reason kept from the child.
 const MAX_REASON: usize = 300;
+/// SK2a: a delta this long after its first change is logged as slow...
+const SLOW: Duration = Duration::from_secs(5);
+/// ...at most once a project in this long.
+const SLOW_EVERY: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
@@ -109,6 +113,10 @@ pub struct Indexer {
     /// lost since the server last looked, projects whose base finished, and
     /// deltas done per project.
     in_flight: BTreeMap<String, String>,
+    /// SK2a: when each in-flight delta was sent, and per project the slow
+    /// ones not logged yet and when one last was.
+    sent: BTreeMap<String, Instant>,
+    slow: BTreeMap<String, (usize, Option<Instant>)>,
     /// Drops not yet confirmed (session to project).
     drops: BTreeMap<String, String>,
     finished: Vec<(String, bool)>,
@@ -133,6 +141,8 @@ impl Indexer {
             crashes: VecDeque::new(),
             stopped: false,
             in_flight: BTreeMap::new(),
+            sent: BTreeMap::new(),
+            slow: BTreeMap::new(),
             drops: BTreeMap::new(),
             finished: Vec::new(),
             rebased: Vec::new(),
@@ -235,6 +245,7 @@ impl Indexer {
         let Some(line) = event.line else {
             // The child is gone: reaped here, its work sent to the next one.
             // Its deltas in flight are lost: their tasks are listed again.
+            self.sent.clear();
             for (session, _) in std::mem::take(&mut self.in_flight) {
                 self.finished.push((session, false));
             }
@@ -324,6 +335,7 @@ impl Indexer {
                     self.finished.push((session.to_owned(), true));
                     *self.deltas.entry(project.to_owned()).or_default() += 1;
                 }
+                self.log_slow(project, session, &line);
                 // LM5a: an overlay that changed moves its project's `overlays`.
                 if line["changed"].as_bool() == Some(true) {
                     *self.overlays.entry(project.to_owned()).or_default() += 1;
@@ -411,12 +423,14 @@ impl Indexer {
         );
         self.in_flight
             .insert(delta.session.clone(), delta.project.clone());
+        self.sent.insert(delta.session.clone(), Instant::now());
     }
 
     /// LM4: a task is gone; the child drops what it holds of it. Kept until
     /// the child says `dropped`, and sent again to each new child (LM4 review).
     pub fn drop_session(&mut self, project: &str, session: &str) {
         self.in_flight.remove(session);
+        self.sent.remove(session);
         self.drops.insert(session.to_owned(), project.to_owned());
         self.send(json!({"op": "drop", "project": project, "session": session}));
     }
@@ -587,6 +601,49 @@ impl Indexer {
             self.send(json!({"op": "drop", "project": project, "session": session}));
         }
         Ok(())
+    }
+
+    /// SK2a: a delta that reached its overlay more than `SLOW` after its first
+    /// change is logged with where the time went: waiting in the indexer
+    /// (behind other deltas or a build) and each phase of applying it. At
+    /// most one line a project every `SLOW_EVERY`, counting the others.
+    fn log_slow(&mut self, project: &str, session: &str, line: &Value) {
+        let in_indexer = self
+            .sent
+            .remove(session)
+            .map(|t| t.elapsed().as_millis() as u64);
+        let age = line["observed_at"]
+            .as_i64()
+            .map(|at| crate::protocol::now().saturating_sub(at).max(0) as u64);
+        let Some(age) = age.filter(|ms| *ms >= SLOW.as_millis() as u64) else {
+            return;
+        };
+        let (count, last) = self.slow.entry(project.to_owned()).or_default();
+        *count += 1;
+        if last.is_some_and(|t| t.elapsed() < SLOW_EVERY) {
+            return;
+        }
+        let ms = &line["ms"];
+        let applying: u64 = ms
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, v)| v.as_u64())
+            .sum();
+        let relist = if line["relist"] == true {
+            ", a relist"
+        } else {
+            ""
+        };
+        diag!(
+            "codegraph: {project}: task {session}'s delta reached its overlay {age} ms after its first change ({} paths{relist}): {} ms in the indexer, {applying} ms applying it {}; {} slow since the last line",
+            line["paths"].as_u64().unwrap_or(0),
+            in_indexer.map_or("?".into(), |ms| ms.to_string()),
+            serde_json::to_string(ms).unwrap_or_default(),
+            *count - 1,
+        );
+        *count = 0;
+        *last = Some(Instant::now());
     }
 
     fn send(&mut self, value: Value) {

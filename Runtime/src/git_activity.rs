@@ -188,12 +188,9 @@ impl Binding {
         }
         Ok(())
     }
-    fn sample(&self) -> Result<BTreeMap<String, String>> {
+    fn sample(&self, deadline: Duration) -> Result<BTreeMap<String, String>> {
         self.check()?;
-        let git = crate::review::GitReader::for_observation(
-            &self.root,
-            Instant::now() + Duration::from_secs(2),
-        )?;
+        let git = crate::review::GitReader::for_observation(&self.root, Instant::now() + deadline)?;
         let top = PathBuf::from(git.text(&["rev-parse", "--show-toplevel"])?).canonicalize()?;
         let common = PathBuf::from(git.text(&[
             "rev-parse",
@@ -586,8 +583,17 @@ impl Observer {
             let mut old = BTreeMap::new();
             let mut available = None;
             let mut at_limit = false;
+            let mut pace = Pace::default();
             while !status_stop.load(Ordering::Relaxed) {
-                let sample = binding.sample();
+                let began = Instant::now();
+                let sample = binding.sample(pace.deadline);
+                let interval = pace.after(
+                    began.elapsed(),
+                    sample
+                        .as_ref()
+                        .err()
+                        .is_some_and(|e| e.to_string().contains("timed out")),
+                );
                 let now_available = sample.is_ok();
                 let now_at_limit = sample
                     .as_ref()
@@ -629,7 +635,7 @@ impl Observer {
                         worker_pressure.store(true, Ordering::Relaxed);
                     }
                 }
-                let until = Instant::now() + Duration::from_secs(2);
+                let until = began + interval;
                 while !status_stop.load(Ordering::Relaxed) && Instant::now() < until {
                     std::thread::sleep(Duration::from_millis(20));
                 }
@@ -697,9 +703,75 @@ impl Drop for Observer {
     }
 }
 
+/// SK2a: how a task's Git status sampler keeps pace with what `git status`
+/// costs: each sample at least `MIN_INTERVAL` after the last began, and at
+/// least `COST_TIMES` its own time (a 100,000-file worktree takes seconds on a
+/// busy Mac), so samplers take at most a quarter of a core each. The deadline
+/// grows with the samples' time, so a slow but working `git status` isn't
+/// cut off (and its task called blind) on every sample.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pace {
+    deadline: Duration,
+}
+
+impl Pace {
+    const MIN_INTERVAL: Duration = Duration::from_secs(2);
+    const COST_TIMES: u32 = 4;
+    const MIN_DEADLINE: Duration = Duration::from_secs(2);
+    const MAX_DEADLINE: Duration = Duration::from_secs(10);
+
+    /// After a sample that took `took` (and timed out, or not): how long from
+    /// its start to the next, and the next one's deadline.
+    fn after(&mut self, took: Duration, timed_out: bool) -> Duration {
+        self.deadline = if timed_out {
+            (self.deadline * 2).min(Self::MAX_DEADLINE)
+        } else {
+            (took * Self::COST_TIMES).clamp(Self::MIN_DEADLINE, Self::MAX_DEADLINE)
+        };
+        Self::MIN_INTERVAL.max(took * Self::COST_TIMES)
+    }
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            deadline: Self::MIN_DEADLINE,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sampler_keeps_pace_with_what_git_status_costs() {
+        // SK2a: a fast sample every 2 s; a 1.5 s one every 6 s, with a 6 s
+        // deadline; a timed-out one doubles its deadline, up to 10 s.
+        let mut pace = Pace::default();
+        assert_eq!(
+            pace.after(Duration::from_millis(100), false),
+            Duration::from_secs(2)
+        );
+        assert_eq!(pace.deadline, Duration::from_secs(2));
+        assert_eq!(
+            pace.after(Duration::from_millis(1_500), false),
+            Duration::from_secs(6)
+        );
+        assert_eq!(pace.deadline, Duration::from_secs(6));
+        assert_eq!(
+            pace.after(Duration::from_secs(6), true),
+            Duration::from_secs(24)
+        );
+        assert_eq!(pace.deadline, Duration::from_secs(10));
+        pace.after(Duration::from_secs(10), true);
+        assert_eq!(pace.deadline, Duration::from_secs(10), "at most 10 s");
+        assert_eq!(
+            pace.after(Duration::from_millis(200), false),
+            Duration::from_secs(2)
+        );
+        assert_eq!(pace.deadline, Duration::from_secs(2), "back as it recovers");
+    }
     use serde_json::json;
     use std::process::Command;
     // macOS reports ENOBUFS rather than blocking a Git datagram writer when the
@@ -839,10 +911,10 @@ mod tests {
     #[test]
     fn binding_detects_pointer_redirection_and_worktree_replacement() {
         let (_dir, binding) = fixture();
-        assert!(binding.sample().unwrap().is_empty());
+        assert!(binding.sample(Pace::MIN_DEADLINE).unwrap().is_empty());
         fs::write(binding.root.join(".git"), "gitdir: /foreign\n").unwrap();
         assert!(binding.check().is_err());
-        assert!(binding.sample().is_err());
+        assert!(binding.sample(Pace::MIN_DEADLINE).is_err());
         fs::write(binding.root.join(".git"), &binding.git_pointer).unwrap();
         assert!(binding.check().is_ok());
         let moved = binding.root.with_extension("old");

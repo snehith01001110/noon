@@ -4,9 +4,11 @@
 //! - the workspace watcher's edits, and the Git status sampler's file states
 //!   (a changed, added or deleted path, or one that left the status);
 //! - Claude's edits with a file, and the user's own saves in a task;
-//! - a gap in either observer, and a Git operation (commit, merge, rebase,
-//!   checkout, reset, stash) finishing: these ask the indexer to list the
-//!   worktree's changes itself (`relist`), the paths seen being incomplete.
+//! - a gap in either observer, and a Git operation that rewrites files (merge,
+//!   rebase, checkout, reset, stash) finishing: these ask the indexer to list
+//!   the worktree's changes itself (`relist`), the paths seen being
+//!   incomplete. A commit rewrites none (SK2a: what differs from the base is
+//!   the same; a hook's writes are seen as writes), so it lists nothing.
 //!
 //! A session's delta is due 1 s after its last change, or 3 s after its first
 //! under a steady stream; one is in flight per session at a time, the oldest
@@ -31,6 +33,10 @@ pub const MAX_PATHS: usize = 64;
 /// unavailable, or past its path limit), deletes go unseen: its worktree is
 /// listed again this often.
 pub const BLIND: Duration = Duration::from_secs(10);
+/// SK2a: ...or, when its listings are slow (a large worktree, a busy Mac, an
+/// indexer behind), this many times as long as the last took from its order
+/// to its end, so blind tasks can't keep the indexer listing.
+pub const BLIND_COST_TIMES: u32 = 4;
 
 /// One order for the indexer: these paths of a task's worktree (or all its
 /// changes, `relist`) changed.
@@ -67,6 +73,10 @@ struct Live {
     blind: bool,
     /// When it was last listed whole.
     listed: Option<Instant>,
+    /// SK2a: when its relist in flight was ordered, and how long the last
+    /// took from its order to its end.
+    relist_sent: Option<Instant>,
+    relist_cost: Duration,
     /// LM5a: whether it runs is to be told (it ended, or was found at startup).
     announce: bool,
 }
@@ -98,11 +108,10 @@ fn meaning(source: &str, kind: &str, value: &str, file_id: Option<&str>) -> Mean
         }
         // Paths may have gone unseen.
         (_, "observer_gap") => Meaning::Relist,
-        // A commit, merge, rebase, checkout, reset or stash moved many paths.
+        // A merge, rebase, checkout, reset or stash moved many paths.
         ("git_trace2", "git_operation") => {
             let finished = value.ends_with(":finished");
             let moves = [
-                "commit",
                 "merge",
                 "rebase",
                 "checkout",
@@ -152,6 +161,8 @@ impl LiveSet {
                 running: true,
                 blind: false,
                 listed: None,
+                relist_sent: None,
+                relist_cost: Duration::ZERO,
                 announce: false,
             });
         live.project = project.to_owned();
@@ -185,6 +196,8 @@ impl LiveSet {
                 running: false,
                 blind: false,
                 listed: None,
+                relist_sent: None,
+                relist_cost: Duration::ZERO,
                 announce: true,
             });
     }
@@ -303,7 +316,9 @@ impl LiveSet {
                 && live.blind
                 && !live.in_flight
                 && !live.relist
-                && live.listed.is_none_or(|t| now >= t + BLIND)
+                && live
+                    .listed
+                    .is_none_or(|t| now >= t + BLIND.max(live.relist_cost * BLIND_COST_TIMES))
             {
                 live.relist = true;
                 live.first
@@ -344,6 +359,7 @@ impl LiveSet {
                 };
                 if live.relist {
                     live.listed = Some(now);
+                    live.relist_sent = Some(now);
                 }
                 live.announce = false;
                 live.relist = false;
@@ -366,6 +382,9 @@ impl LiveSet {
             return;
         };
         live.in_flight = false;
+        if let Some(sent) = live.relist_sent.take() {
+            live.relist_cost = now.saturating_duration_since(sent);
+        }
         if !delivered {
             live.relist = true;
             if live.first.is_none() {
@@ -489,7 +508,7 @@ mod tests {
             "s",
             "git_trace2",
             "git_operation",
-            "commit:started",
+            "checkout:started",
             None,
             t,
             1,
@@ -498,6 +517,7 @@ mod tests {
             live.due(t + Duration::from_secs(5)).is_empty(),
             "a started operation is nothing yet"
         );
+        // SK2a: a commit rewrites no file: nothing to list.
         live.observe(
             "s",
             "git_trace2",
@@ -507,10 +527,50 @@ mod tests {
             t,
             1,
         );
+        assert!(live.due(t + QUIET).is_empty(), "a commit lists nothing");
+        live.observe(
+            "s",
+            "git_trace2",
+            "git_operation",
+            "checkout:finished",
+            None,
+            t,
+            1,
+        );
         assert!(live.due(t + QUIET)[0].relist);
         // The child ended with it: listed again.
         live.done("s", false, t + QUIET, 1);
         assert!(live.due(t + QUIET + QUIET)[0].relist);
+    }
+
+    #[test]
+    fn a_blind_tasks_relists_back_off_with_their_cost() {
+        // SK2a: a relist that took 20 s from its order to its end (a large
+        // worktree, an indexer behind) waits 4 × 20 s before the next.
+        let t = Instant::now();
+        let mut live = started(t);
+        live.due(t + SETTLE);
+        live.done("s", true, t + SETTLE, 2);
+        live.observe(
+            "s",
+            "git_status",
+            "observer_state",
+            "unavailable",
+            None,
+            t + SETTLE,
+            2,
+        );
+        let t = t + SETTLE + BLIND;
+        let [first] = <[Delta; 1]>::try_from(live.due(t)).unwrap();
+        assert!(first.relist);
+        live.done("s", true, t + Duration::from_secs(20), 3);
+        let t = t + Duration::from_secs(20);
+        assert!(live.due(t + BLIND).is_empty(), "not after 10 s");
+        assert!(
+            live.due(t + Duration::from_secs(59)).is_empty(),
+            "nor before 4 × 20 s from its order"
+        );
+        assert!(live.due(t + Duration::from_secs(61))[0].relist);
     }
 
     #[test]

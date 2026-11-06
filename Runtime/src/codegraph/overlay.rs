@@ -67,6 +67,42 @@ pub struct Applied {
     /// LM5b: what limited the changed files' edges (a budget, an analyzer that
     /// panicked), if anything.
     pub edge_notes: Vec<Note>,
+    /// SK2a: how long each phase took, for a slow delta's log line.
+    pub timings: Timings,
+}
+
+/// SK2a: one delta's phases, in milliseconds: listing the worktree (a relist),
+/// reading the paths, asking Git which added ones are ignored, writing the
+/// rows, making the changed files' symbols, resolving their edges, and
+/// committing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timings {
+    pub list: u64,
+    pub read: u64,
+    pub ignore: u64,
+    pub write: u64,
+    pub symbols: u64,
+    pub edges: u64,
+    pub commit: u64,
+}
+
+impl Timings {
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({"list": self.list, "read": self.read, "ignore": self.ignore, "write": self.write,
+                           "symbols": self.symbols, "edges": self.edges, "commit": self.commit})
+    }
+}
+
+/// Milliseconds since the last lap.
+struct Laps(Instant);
+
+impl Laps {
+    fn lap(&mut self) -> u64 {
+        let now = Instant::now();
+        let ms = now.duration_since(self.0).as_millis() as u64;
+        self.0 = now;
+        ms
+    }
 }
 
 /// Whether `path` is in a nested repository (a submodule or an untracked
@@ -260,6 +296,8 @@ fn ignored(worktree: &Path, paths: &[Vec<u8>]) -> Result<BTreeSet<Vec<u8>>> {
 
 /// Applies a delta to its session's overlay in `store`.
 pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
+    let mut laps = Laps(Instant::now());
+    let mut timings = Timings::default();
     let root = File::options()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
@@ -278,6 +316,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             unread: 0,
             unread_reason: None,
             edge_notes: Vec::new(),
+            timings,
         });
     }
     let flipped = previous.as_ref().is_some_and(|s| s.row.live != delta.live);
@@ -321,6 +360,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             }
         }
     }
+    timings.list = laps.lap();
     // Read each path as the base reads it, before writing anything. One path
     // that can't be used costs only itself (LM5a review): a file in a nested
     // repository is no part of the map, and one that can't be read keeps the
@@ -354,6 +394,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             .collect()
     };
     let candidates: Vec<Vec<u8>> = added.iter().cloned().collect();
+    timings.read = laps.lap();
     let ignored = match ignored(&delta.worktree, &candidates) {
         Ok(ignored) => ignored,
         // Whether they're ignored is unknown, so none of them is written.
@@ -365,6 +406,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         }
     };
     row.tracking_limited |= unread > 0;
+    timings.ignore = laps.lap();
 
     // The session's row is written with its overlay, in one transaction.
     let mut batch = store.overlay_batch_for(&row)?;
@@ -474,6 +516,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             }
         }
     }
+    timings.write = laps.lap();
     // LM10: their definitions in the worktree (none for a deleted file).
     for (path, digest, size) in symbolize {
         let found = match &digest {
@@ -486,6 +529,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
             batch.set_symbols(&path, digest.as_deref(), &found)?;
         }
     }
+    timings.symbols = laps.lap();
     // LM5b: the edges of the session's changed files, in its view as now
     // written, whenever the view changed or the worktree was listed again.
     let mut edge_notes = Vec::new();
@@ -512,7 +556,9 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
     }
     // Its rows, or whether it runs: either is news for `project.map.live`.
     let changed = batch.changed() || flipped;
+    timings.edges = laps.lap();
     let (revision, overlay_digest) = batch.commit()?;
+    timings.commit = laps.lap();
     Ok(Applied {
         revision,
         changed,
@@ -523,6 +569,7 @@ pub fn apply(store: &mut Store, delta: &Delta, now: i64) -> Result<Applied> {
         unread,
         unread_reason,
         edge_notes,
+        timings,
     })
 }
 

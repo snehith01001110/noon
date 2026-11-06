@@ -441,6 +441,9 @@ thread_local! {
 /// runtimes panic on purpose for `ATLAS_ARCHITECTURE_WORKER_HOOK=panic:<id>`
 /// when `id` is one of `ids`.
 fn caught<T>(ids: &[&str], run: impl FnOnce() -> T) -> Option<T> {
+    // A release runtime has no hooks (the build's only warning otherwise).
+    #[cfg(not(any(test, debug_assertions)))]
+    let _ = ids;
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         #[cfg(test)]
         if TEST_PANIC.with(|hook| hook.borrow().as_deref().is_some_and(|id| ids.contains(&id))) {

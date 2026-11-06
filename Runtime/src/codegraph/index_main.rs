@@ -341,7 +341,7 @@ impl Child {
                         base64::Engine::decode(&base64::engine::general_purpose::STANDARD, p).ok()
                     })
                     .collect();
-                self.work.push_back(Work::Delta(
+                let work = Work::Delta(
                     project,
                     overlay::Delta {
                         session,
@@ -351,7 +351,20 @@ impl Child {
                         live,
                         observed_at,
                     },
-                ));
+                );
+                // SK2a: a task's few paths go ahead of other tasks' relists
+                // (each lists a whole worktree, seconds on a large one), so one
+                // slow listing doesn't hold every task's edits. A session has
+                // one delta in flight at a time, so its own order holds.
+                let at = if relist {
+                    self.work.len()
+                } else {
+                    self.work
+                        .iter()
+                        .position(|w| matches!(w, Work::Delta(_, d) if d.relist))
+                        .unwrap_or(self.work.len())
+                };
+                self.work.insert(at, work);
                 Effect::None
             }
             Input::Op(Op::Drop { project, session }) => {
@@ -408,11 +421,15 @@ impl Child {
                         // CO1: what the live tasks now share, when an overlay moved.
                         // Best-effort (CO1 review): an error here mustn't hide the
                         // overlay `apply` committed.
+                        let counting = Instant::now();
                         let coordination = if applied.changed {
                             counts_json(store)
                         } else {
                             Value::Null
                         };
+                        // SK2a: the delta's phases, for the runtime's log of slow ones.
+                        let mut ms = applied.timings.json();
+                        ms["counts"] = json!(counting.elapsed().as_millis() as u64);
                         Ok(
                             json!({"event": "delta_done", "project": project, "session": delta.session,
                                   "paths": delta.paths.len(), "relist": delta.relist,
@@ -426,7 +443,8 @@ impl Child {
                                   "coordination": coordination,
                                   "edge_notes": applied.edge_notes.iter()
                                       .map(|n| json!({"code": n.code, "message": n.message}))
-                                      .collect::<Vec<_>>()}),
+                                      .collect::<Vec<_>>(),
+                                  "ms": ms}),
                         )
                     }
                     Work::Drop(_, session) => {
@@ -757,5 +775,85 @@ impl Child {
             return false;
         }
         !end
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn child() -> Child {
+        let (_tx, rx) = mpsc::channel();
+        Child {
+            data: PathBuf::from("/unused"),
+            rx,
+            work: VecDeque::new(),
+            stores: BTreeMap::new(),
+            queue: VecDeque::new(),
+            pending: BTreeMap::new(),
+            symbols: VecDeque::new(),
+            paused: false,
+            forget_current: false,
+            rss_limit: 0,
+            batch_delay: None,
+        }
+    }
+
+    fn delta(session: &str, relist: bool) -> Input {
+        Input::Op(Op::Delta {
+            project: "p".into(),
+            session: session.into(),
+            worktree: PathBuf::from(format!("/w/{session}")),
+            paths: Vec::new(),
+            relist,
+            live: true,
+            observed_at: 1,
+        })
+    }
+
+    fn order(child: &Child) -> Vec<(String, bool)> {
+        child
+            .work
+            .iter()
+            .map(|w| match w {
+                Work::Delta(_, d) => (d.session.clone(), d.relist),
+                Work::Drop(_, s) => (format!("drop {s}"), false),
+                Work::Retain(..) => ("retain".into(), false),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_tasks_few_paths_go_ahead_of_other_tasks_relists() {
+        // SK2a: a relist lists a whole worktree; edits shouldn't wait for it.
+        let mut child = child();
+        for (session, relist) in [
+            ("a", true),
+            ("b", true),
+            ("c", false),
+            ("d", false),
+            ("e", true),
+        ] {
+            child.take(delta(session, relist), None);
+        }
+        child.take(
+            Input::Op(Op::Drop {
+                project: "p".into(),
+                session: "x".into(),
+            }),
+            None,
+        );
+        let expected: Vec<(String, bool)> = [
+            ("c", false),
+            ("d", false),
+            ("a", true),
+            ("b", true),
+            ("e", true),
+        ]
+        .iter()
+        .map(|(s, r)| (s.to_string(), *r))
+        .chain([("drop x".to_string(), false)])
+        .collect();
+        assert_eq!(order(&child), expected);
     }
 }
