@@ -77,34 +77,6 @@ updated).
 **Size.** S–M (mostly machine time; run the soak in the background while
 N2 is implemented). **Docs:** the worktable's State (the numbers).
 
-## N3: what the user will see first (the sprint's visible follow-ups), time-boxed
-
-**Why.** The reviews left small things a person will notice in the hands-on
-before anything else. Fixing them now saves a round of findings. One day at
-most; what isn't done by then stays in FOLLOW_UPS.
-
-**Result.** In this order, each confirmed by the existing harness or a new
-check:
-1. LM9b: an agent's token on a tile rises over the tile above its own and
-   takes its clicks. The token must not steal the neighbouring tile's click
-   (hit-test the tile first when the pointer is inside the tile's rect, or
-   shrink the token's hit area to its disc).
-2. LM9b: a file in a frame that isn't a system's own reads "… in +3 more"
-   or "… in Files in App"; say the system and the folder ("App › Files").
-3. MS10: the legend names a community after its first owner with a frame
-   title; name it after its largest system by files, and keep the bundle
-   legend's totals visible while communities are shown.
-4. MS9: a frame's imports of a sibling in its own group count that group as
-   "1 system"; leave the selection's own group out of the system counts.
-5. CO4b: under about 6 pt the selection's square covers a shared tile's
-   ring; draw the ring outside the square at small sizes.
-6. P1.13f: `overlaySessions` and `liveTiles` rebuilt every canvas pass
-   (about 0.35 ms); memoize on their inputs' revisions.
-
-**Checks.** The map harness and `test_inspection_coordinator.swift` where
-they apply; the render probe (`verify.sh app`) for 6; the Debug build.
-**Size.** S each.
-
 ## N4: the MCP trust spike (AG0), through the real-agents tier
 
 **Why.** Phase 3 (agents asking the map who is working where) waits on one

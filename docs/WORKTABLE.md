@@ -43,7 +43,10 @@ below pass. No readiness percentage or date.
   roadmap's real agents and truthful presence (AG-R1–AG-R4) and truthful
   under load (SK1, SK2b, TR1); the map sprint (MS0–MS11, its measurements
   in HISTORY.md, "The map sprint"); and N2 (the whole map says what it
-  waits for); and the map's controls: Follow and Fit (the Outline
+  waits for); N3 (the sprint's visible follow-ups: a token on a tile takes
+  clicks on its dot, agents' places, the legend, sibling counts, rings,
+  drawing passes; two majors repaired and confirmed); and the map's
+  controls: Follow and Fit (the Outline
   and zoom buttons removed; Follow keeps every agent in view, zoomed onto
   where it works; November 6, visual acceptance pending).
 - **The release gate, the realistic soak** (20,000 files, 3 agents,
@@ -63,29 +66,14 @@ standing override, November 6). Each item goes as AGENTS.md says: a
 worktree from `main`, checks, one fresh Opus review (`Agent` with
 `model: opus`), merge, push, Play.
 
-1. **N3's two majors** (branch `n3-visible-follow-ups`, worktree
-   `~/Developer/atlas-n3`, pushed). Its review found two, not yet repaired:
-   - a token on a tile takes clicks only on its own tile, but its visible
-     dot sits mostly above the tile (y tileTop−6…+2), and a second or third
-     agent on one file gets a sliver or nothing: use each token's dot as
-     its hit area instead, and only while the frame's tiles are pickable
-     (`tileHit`'s 6 pt);
-   - `WholeMapEdgeSummary.connections` counts a sibling per owner, so a
-     sibling frame holding many owners counts as many systems: count a
-     sibling owner as its frame (`frameByOwner`), and test two owners in
-     one sibling frame.
-
-   Passed so far: the map harness (`build/N3/test_architecture_map.log`),
-   the Core connections test, the Debug build. Not run: `verify.sh app`.
-   After the repair, a reviewer confirms; then merge.
-2. **N4's review and merge** (branch `n4-mcp-trust`, worktree
+1. **N4's review and merge** (branch `n4-mcp-trust`, worktree
    `~/Developer/atlas-n4`, `339ea80`, pushed): the MCP trust spike, done
    and documented (the provider contract's "An MCP server Noon declares";
    records in `build/Agents/ag0/`). Its fresh review was stopped before it
    reported: rerun it (reviewers read the records; never rerun the paid
-   agents), then merge after N3. Its `WORKTABLE.md` and `TICKETS.md` edits
+   agents), then merge. Its `WORKTABLE.md` and `TICKETS.md` edits
    conflict with `main`: keep `main`'s text and add N4's result to State.
-3. **N1's remainder:** `verify.sh full` passed through
+2. **N1's remainder:** `verify.sh full` passed through
    `test_workspace_incomplete.py` (`build/N1/full.log`,
    `build/N1/full-rest.log`; the ownership test's fix `aeddd05` passes 3 of
    3). Edit `build/N1/runtime-rest.sh` to start at
@@ -94,10 +82,10 @@ worktree from `main`, checks, one fresh Opus review (`Agent` with
    scripts/check_claude_hooks_installed.py` and `python3
    scripts/check_codex_hooks_installed.py`, and the soak's quiet rerun.
    Record the results in State; fix or record any failure.
-4. **The agents' coordination sprint, [AC_SPRINT.md](AC_SPRINT.md),
+3. **The agents' coordination sprint, [AC_SPRINT.md](AC_SPRINT.md),
    AC0 → AC6**, in that order; read its "For the executor" section first.
    P1.13a (one capability table) goes with its first new capability.
-5. **N6–N9** in [TICKETS.md](TICKETS.md): cal.com's TypeScript
+4. **N6–N9** in [TICKETS.md](TICKETS.md): cal.com's TypeScript
    configurations, Java, Kotlin, the file-size ratchet.
 
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same

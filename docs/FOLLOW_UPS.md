@@ -9,6 +9,10 @@ map tickets.
 
 ## Open follow-ups
 
+- From N3's repair review: `AgentTokenView.dotFrame` has no automated test
+  (it is in the app target). Zoomed in, moving from a token's dot to its
+  card crosses 30–40 pt of capsule that isn't the token; the 250 ms grace
+  should cover it (a checklist row asks).
 - From N2's review: zoomed out (the header's one line), a partial map whose
   code graph failed shows only the partial note; the failure is said once
   zoomed in.

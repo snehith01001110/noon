@@ -809,6 +809,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     glow then stops without flickering, also with Reduce Motion on. A file
     the whole map doesn't show (an added one) leaves the token on its
     system's frame.
+  - Zoomed in on a token on a tile (N3): only its dot takes clicks and
+    shows its card; the tiles under the rest of its capsule keep their
+    clicks and hovers. Two or three agents on one file each have their own
+    dot. Moving from the dot onto the agent's card keeps the card open.
+    The token's line reads where the file is ("Edited a.swift in App ›
+    Views" in a frame that isn't one system's own).
 - [ ] **Map progress and Cancel (P0.8):** while a large repository maps, the
   status line shows its step and elapsed time ("Reading files: 12,345 of
   250,000 · 0:42", then "Grouping folders and packages", "Mapping
