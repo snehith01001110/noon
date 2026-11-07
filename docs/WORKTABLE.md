@@ -200,6 +200,14 @@ below pass. No readiness percentage or date.
   freeing collapsed projects' whole-map state, decoding replies
   concurrently; not measured: the 20-session bar. Hands-on pending
   (checklist UI10 row).
+- **UI11a (November 6, the user's request):** room between the systems:
+  gaps scale with the whole map (about 4 px between frames and 6 between
+  groups at fit; +15 % area at 40 groups, +40 % at 300, over the ticket's
+  ~25 %) and connected groups are placed together in two dimensions
+  (15–19 % less weighted distance). Checks in `build/UI11/` (Core with
+  WholeSceneSpacingTests, fast, map harness, probe, Debug build: exit 0).
+  One fresh Opus review: no blockers or majors (three minors fixed).
+  Hands-on pending (checklist UI11a row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -227,11 +235,11 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11 and UI1–UI10 landed; Opus 5.5 at medium
+   in this order (N11, UI1–UI10 and UI11a landed; Opus 5.5 at medium
    effort, the user's override for this sprint, recorded in each commit):
-   - Then **UI11** (the user's request, November 6: connections run between
-   the frames, not across them: scaled gaps, 2-D placement, routed and
-   merged bundles; earlier if the user asks).
+   - Then **UI11b** (the user's request, November 6: the bundles routed in
+   the gaps UI11a opened, merged where they share a channel; file lines
+   following their frames' routes; TICKETS.md UI11 items 3–5).
    Each: its checks, one fresh Opus review, merge, push, Play, and its
    checklist rows; visual acceptance stays the user's. App files sit at
    their size limits (N9): split before adding (new Swift files need
