@@ -208,6 +208,14 @@ below pass. No readiness percentage or date.
   WholeSceneSpacingTests, fast, map harness, probe, Debug build: exit 0).
   One fresh Opus review: no blockers or majors (three minors fixed).
   Hands-on pending (checklist UI11a row).
+- **UI11b (November 6, the user's request):** the whole map's bundles
+  are routed between the frames (a grid A*, heaviest first, sharing
+  channels; off the main actor once per layout): on 100 bundles of 40–300
+  groups, length over other frames to under 0.05 %, crossings 77–85 %
+  fewer, none unrouted; the probe's fit frame 3–4 ms. Checks in
+  `build/UI11b/` (Core, fast, map harness, probe, Debug build: exit 0).
+  One fresh Opus review: no blockers or majors. Hands-on pending
+  (checklist UI11b row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -235,11 +243,11 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11, UI1–UI10 and UI11a landed; Opus 5.5 at medium
+   in this order (N11, UI1–UI10, UI11a and UI11b landed; Opus 5.5 at medium
    effort, the user's override for this sprint, recorded in each commit):
-   - Then **UI11b** (the user's request, November 6: the bundles routed in
-   the gaps UI11a opened, merged where they share a channel; file lines
-   following their frames' routes; TICKETS.md UI11 items 3–5).
+   - Then **UI11c** (TICKETS.md UI11 item 4): file lines between two
+   frames follow their bundle's route; lines inside one frame only on
+   hover or selection is a visible change, so ask the user first.
    Each: its checks, one fresh Opus review, merge, push, Play, and its
    checklist rows; visual acceptance stays the user's. App files sit at
    their size limits (N9): split before adding (new Swift files need

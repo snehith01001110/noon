@@ -305,7 +305,9 @@ UI11a covers items 1 and 2 (room and placement, measurable alone), and
 UI11b covers items 3 to 5 (routing). **UI11a landed November 6** (gaps
 about 4 and 6 px at fit; its area grows past 25 % on the largest maps,
 +40 % at 300 groups; placement 15–19 % less weighted distance): UI11b is
-what remains.
+what remains. **UI11b landed November 6** (items 3 and 5: routed,
+merged bundles, lit along their routes): **UI11c** is item 4, the file
+lines; its "lines inside one frame only on hover" waits on the user.
 
 ---
 

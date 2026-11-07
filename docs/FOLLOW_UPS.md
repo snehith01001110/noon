@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI11b and its review: a shared channel takes its widest bundle's
+  stroke, not their sum; an edge summary arriving just before a relayout
+  routes the old layout once (2–3 s of background work wasted); frames
+  smaller than a routing cell aren't obstacles; routing is stopped only
+  between routes.
+
 - From UI10 (not done) and its review: Changes polls of tasks not on
   screen backing off; dropping tiles, locators, bundles and edges of
   collapsed or out-of-scope projects (about 200 MB for ten large ones);
