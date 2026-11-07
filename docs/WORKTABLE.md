@@ -100,7 +100,10 @@ below pass. No readiness percentage or date.
   Kotlin but not read (`build/Density/N8/`). Publications change only in
   the 4 of 23 corpus repositories with `.kt` files (source counts;
   `build/N8/compare.log`); oracles 29 pass. Runtime +3.5 MB (32.2 MB, the
-  Kotlin grammar). Review below.
+  Kotlin grammar). One fresh Opus review: a blocker (the Kotlin scanner
+  looped forever on a file ending inside an annotation) and a major (a
+  Kotlin function named like a package segment matched as exact),
+  repaired and confirmed (9,300 fuzzed truncations, no hang).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -128,11 +131,9 @@ release:
 
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
-2. **N8**: Kotlin on the map (Opus 5.5 at high effort, the user's choice,
-   November 6): N7's code-graph and Gradle work for `.kt`. Not
-   release-blocking; land it before the release only while the user's
-   hands-on finds nothing bigger. `scripts/compare_publications.py`
-   checks that only repositories with Kotlin change.
+The queue is otherwise empty (TICKETS.md's "When the queue is empty"):
+the next language or platform work waits on the user's hands-on in Play,
+whose findings become the next tickets.
 
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
