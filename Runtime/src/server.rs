@@ -2673,7 +2673,7 @@ impl Server {
             if patch {
                 review.patch(p.file_id.as_deref().unwrap())
             } else {
-                review.summary()
+                crate::review_retry::retrying(|| review.summary())
             }
         })
     }

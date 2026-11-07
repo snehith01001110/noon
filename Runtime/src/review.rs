@@ -259,7 +259,7 @@ impl GitReader {
         if !status.success() {
             bail!(
                 "Git inspection failed: {}",
-                String::from_utf8_lossy(&diagnostic.0)
+                crate::review_retry::describe(&diagnostic.0, &status)
             );
         }
         if !pending.is_empty() {
@@ -877,7 +877,7 @@ impl GitReader {
         if !(status.success() || allow_one && status.code() == Some(1)) {
             bail!(
                 "Git inspection failed: {}",
-                String::from_utf8_lossy(&diagnostic.0)
+                crate::review_retry::describe(&diagnostic.0, &status)
             );
         }
         input_result?;

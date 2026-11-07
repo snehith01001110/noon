@@ -51,6 +51,7 @@ mod protocol;
 mod provider;
 mod repository_identity;
 mod review;
+mod review_retry;
 mod server;
 mod shell_reads;
 mod shell_writes;
