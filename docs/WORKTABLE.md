@@ -245,10 +245,13 @@ below pass. No readiness percentage or date.
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
   0.166.0, and the Codex check passes on 0.167.0 (November 6, exit 0,
-  `build/N1/codex-hooks-0.167.0.log`). The realistic soak passed on `29c794a`
-  (`build/Soak/n1-realistic/`: a task's change on the map p95 4.50 s,
-  runtime 24.2 MiB, indexer 97.5 MiB, no restarts), with one 10 s delay
-  while builds ran beside it, so its quiet rerun is still due.
+  `build/N1/codex-hooks-0.167.0.log`). **The realistic soak (the release
+  gate) passed on a quiet Mac on `560df75`** (November 7,
+  `build/Soak/n1-realistic-main/`: no failures or errors, a task's change
+  on the map p95 4.60 s, runtime 24.6 MiB, indexer 99.7 MiB, no restarts;
+  "load inconclusive" only because the soak's own start passes the 18
+  cores, as every run does), after FB3 fixed the race its first two quiet
+  runs found (`build/Soak/n1-realistic-quiet*/`).
 - **CI:** the hosted fast gate runs on pull requests and by hand only (the
   user's decision); GitHub refuses hosted runs until billing is fixed
   (Waiting on the user). The local gate runs before every merge.
