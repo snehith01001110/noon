@@ -276,7 +276,7 @@ struct MapEdgeHoverCard: View {
             Text("\(summary.kind). \(summary.meaning)").font(.caption).foregroundStyle(AtlasTheme.muted)
             if !summary.members.isEmpty {
                 Divider()
-                Text("\(summary.memberCount) connections").font(.caption.weight(.semibold))
+                Text(Plural.count(summary.memberCount, "connection")).font(.caption.weight(.semibold))
                 ForEach(Array(summary.members.enumerated()), id: \.offset) { _, member in
                     Text(member).font(.caption).lineLimit(1).truncationMode(.middle)
                 }
@@ -368,7 +368,7 @@ struct ArchitectureMapHeader: View {
                                 Text(map.communityName(projectID: projectID, community))
                                     .font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                             }
-                            .help("\(community.owners.count) systems, \(community.files.formatted()) files"
+                            .help("\(Plural.count(community.owners.count, "system")), \(Plural.count(community.files, "file"))"
                                   + (community.hubs.isEmpty ? "" : ". Most imported: " + community.hubs.prefix(3).map { "\($0.path) (\($0.imports))" }.joined(separator: ", ")))
                         }
                         if found.communities.count > 6 {
@@ -608,7 +608,7 @@ struct ArchitectureCoverageView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(publication.coverage, id: \.id) { coverage in
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("\(ArchitectureCoverageText.analyzer(coverage.adapter)) · \(ArchitectureCoverageText.status(coverage.status)) · \(coverage.declarations) found, \(coverage.relations) connections")
+                                Text("\(ArchitectureCoverageText.analyzer(coverage.adapter)) · \(ArchitectureCoverageText.status(coverage.status)) · \(coverage.declarations) found, \(Plural.count(Int(clamping: coverage.relations), "connection"))")
                                     .font(.system(size: 12, weight: .semibold))
                                 ForEach(Array(coverage.notes.enumerated()), id: \.offset) { _, note in
                                     Text("• \(note.message)").font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
@@ -654,7 +654,7 @@ struct ArchitectureInspector: View {
     @State private var evidenceError: String?
     @State private var loadingEvidence = false
     /// UI6: the lists showing every item (a hub's hundreds of connections build only on asking).
-    @State private var shownAll: Set<String> = []
+    @State private var shownAll: Set<String> = []; @State private var shownFor: String? // FB1: kept across republishes of one selection
     static let listCap = 50
     @State private var content: Content?
     /// "Open in <editor>" in a file row's menu: the remembered editor, read once on appear.
@@ -712,7 +712,7 @@ struct ArchitectureInspector: View {
             .onAppear { editorName = FileActions.primaryEditor.name }
             .onExitCommand { store.workspace.hideDetails() }
             .task(id: key) {
-                shownAll = []
+                if shownFor != key.selection { shownAll = []; shownFor = key.selection }
                 let computed = await compute()
                 if !Task.isCancelled { content = computed }
             }

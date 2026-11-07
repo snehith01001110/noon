@@ -77,7 +77,7 @@ struct ProjectInspector: View {
                                 Spacer(minLength: 4)
                                 Text(hub.importers.formatted()).font(.caption2).foregroundStyle(AtlasTheme.muted)
                             }
-                        }.buttonStyle(.atlasLink).help("Imported by \(hub.importers.formatted()) files. Open it beside the map.")
+                        }.buttonStyle(.atlasLink).help("Imported by \(Plural.count(hub.importers, "file")). Open it beside the map.")
                     }
                 }.padding(.leading, 4)
             }.font(.callout).padding(.top, 4)

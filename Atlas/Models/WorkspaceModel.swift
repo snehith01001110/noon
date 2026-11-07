@@ -115,9 +115,9 @@ final class WorkspaceModel: ObservableObject {
     /// Map commands from the menu bar (Back, Fit, Open Selected System) and navigation
     /// done outside the canvas (the inspector's "Open …", the outline's Show on Map),
     /// carried out by the canvas; each counts its requests.
-    enum MapRequest { case back, fit, open, navigated }
+    enum MapRequest { case back, fit, open, navigated, coverage }
     struct MapRequests: Equatable {
-        var back = 0, fit = 0, open = 0
+        var back = 0, fit = 0, open = 0, coverage = 0
         /// The canvas fits the next scene once it is laid out, as its own navigation does.
         var navigated = 0
     }
@@ -131,6 +131,7 @@ final class WorkspaceModel: ObservableObject {
         case .fit: mapRequests.fit &+= 1
         case .open: mapRequests.open &+= 1
         case .navigated: mapRequests.navigated &+= 1
+        case .coverage: mapRequests.coverage &+= 1 // FB1: Map Coverage from the menu (the ⓘ shows on hover only)
         }
     }
 

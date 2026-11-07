@@ -396,7 +396,7 @@ struct RepositoryPathsPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("\(paths.count) files").font(.headline)
+                Text(Plural.count(paths.count, "file")).font(.headline)
                 Spacer()
                 Button("Copy All") {
                     NSPasteboard.general.clearContents()

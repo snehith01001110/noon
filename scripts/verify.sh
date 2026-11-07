@@ -37,6 +37,7 @@ if runs fast; then
   # N9: the hot files stop growing (split, then --lower; never raise).
   python3 scripts/check_file_sizes.py
   python3 scripts/check_failure_colours.py
+  python3 scripts/check_plurals.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo test --locked --manifest-path Runtime/Cargo.toml --workspace

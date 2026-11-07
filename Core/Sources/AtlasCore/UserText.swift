@@ -107,7 +107,7 @@ extension ArchitectureCoverageText {
     /// The active reading limits, reported by the runtime rather than hard-coded.
     public static func readingDetail(_ settings: ArchitectureSettings) -> String? {
         guard let limits = settings.readEverything ? settings.everythingLimits : settings.defaultLimits else { return nil }
-        return "Automatically reads repository files, up to \(ArchitectureMapStatus.grouped(limits.maxFiles)) files and \(size(limits.maxBytes)) of text, with up to \(size(limits.maxFileBytes)) per file. Ignored files stay excluded."
+        return "Automatically reads repository files, up to \(ArchitectureMapStatus.grouped(limits.maxFiles)) files and \(size(limits.maxBytes)) of text, with up to \(size(limits.maxFileBytes)) per file. Ignored files stay excluded." // plural-ok: limits
     }
 
     /// The last full map's cost (SM27): "Last map: 4.2 s, 80 MB of memory".
@@ -379,11 +379,11 @@ public enum EntityFilesText {
     public static let includesSystems = "Files in this folder, including those a system inside it owns."
     public static let unavailable = "This copy of Noon’s task service can’t list a system’s files. Reinstall Noon from the download."
     public static func limit(_ count: Int) -> String {
-        "Showing the first \(count) files. Use the Explorer or Go to File (⌘P) for the rest."
+        "Showing the first \(count) files. Use the Explorer or Go to File (⌘P) for the rest." // plural-ok: a page
     }
     public static func shown(_ count: Int, of total: Int?) -> String {
         guard let total, total > count else { return "\(count) \(count == 1 ? "file" : "files")" }
-        return "\(count) of \(total) files"
+        return "\(count) of \(Plural.count(total, "file"))"
     }
     public static func failed(_ detail: String) -> String { "Couldn’t list this system’s files. \(AtlasIssue(detail).message)" }
     /// A refused or failed page in plain words.
@@ -414,7 +414,7 @@ public enum GoToFileText {
     public static func summary(shown: Int, matched: Int?, truncated: Bool, scanned: Int) -> String {
         var text = matched.map { $0 > shown ? "\(shown) of \($0) matches" : "\($0) \($0 == 1 ? "match" : "matches")" }
             ?? "\(shown) \(shown == 1 ? "match" : "matches")"
-        if truncated { text += " · searched the first \(scanned) files" }
+        if truncated { text += " · searched the first \(scanned) files" } // plural-ok: a limit
         return text
     }
 }
@@ -564,10 +564,6 @@ public enum GitWriteText {
     }
 }
 
-/// The Repository pane's sentences (GP4): each refusal and failure reason the runtime
-/// reports (GP3), what a finished operation did, and the header's summaries. A reason
-/// or state this app doesn't know shows the runtime's own detail, or a general sentence;
-/// it never reads as success.
 /// UI5: a count with its noun, singular for one ("1 file", "3 files", "0 files").
 public enum Plural {
     public static func count(_ value: Int, _ noun: String, plural: String? = nil) -> String {
@@ -575,6 +571,10 @@ public enum Plural {
     }
 }
 
+/// The Repository pane's sentences (GP4): each refusal and failure reason the runtime
+/// reports (GP3), what a finished operation did, and the header's summaries. A reason
+/// or state this app doesn't know shows the runtime's own detail, or a general sentence;
+/// it never reads as success.
 public enum RepositoryText {
     public static let unavailable = "This copy of Noon’s task service can’t show the repository. Reinstall Noon from the download."
     public static let operationsUnavailable = "This copy of Noon’s task service can’t fetch, pull or push. Reinstall Noon from the download."

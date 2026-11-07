@@ -643,10 +643,6 @@ struct AgentTaskRow: View {
             // Trailing: the hover actions, and the new-attention dot beside them, never
             // in Remove's place (UI4: aiming at the dot landed on Remove).
             HStack(alignment: .top, spacing: 0) {
-                if hovering, session.attention {
-                    Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).padding(.top, 11).padding(.trailing, 4)
-                        .accessibilityHidden(true)
-                }
                 if hovering {
                     VStack(spacing: 2) {
                         if onMap {
@@ -654,6 +650,13 @@ struct AgentTaskRow: View {
                         }
                         rowButton("xmark", help: session.state.isActive ? "Stop and Remove Task…" : "Remove Task…") { store.removeSession(session) }
                             .disabled(store.busy || !store.runtimeReady)
+                    }
+                    // FB1: the dot beside the actions without widening the column (it took 12 pt on hover).
+                    .overlay(alignment: .topLeading) {
+                        if session.attention {
+                            Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).offset(x: -12, y: 11)
+                                .help("New since you last opened this task").accessibilityHidden(true)
+                        }
                     }
                 } else if session.attention {
                     Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).padding(.top, 11).padding(.trailing, 9)
@@ -692,7 +695,7 @@ struct AgentTaskRow: View {
         // AC5: how often Noon told this task's agent about the other tasks.
         let told = ActivityObservation.noonToldCount(store.inspections.activity.observations, of: session)
         return ((showsProject ? [store.projectName(for: session)] : []) + [session.provider]
-            + (changed.map { $0 == 0 ? [] : ["\($0) \($0 == 1 ? "file" : "files") changed"] } ?? [])
+            + (changed.map { $0 == 0 ? [] : [Plural.count($0, "file") + " changed"] } ?? [])
             // AC5 review: the app keeps the newest 512 records of every task,
             // so this is a recent count, and says so.
             + (told > 0 ? ["Noon told it \(told)× recently"] : [])

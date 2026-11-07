@@ -81,7 +81,7 @@ enum WholeMapLoad: Equatable, Sendable {
         switch self {
         case .waiting: return "Waiting to index this project’s files…"
         case .indexing(let done, let total, let paused):
-            let count = "\(done.formatted()) of \(total.formatted()) files"
+            let count = "\(done.formatted()) of \(Plural.count(total, "file"))"
             if paused { return "Indexing paused while a map is made" + (total > 0 ? ": \(count)" : "") }
             return total > 0 ? "Indexing \(count)…" : "Indexing files…"
         case .reading(let total): return total > 0 ? "Reading \(total.formatted()) files…" : "Reading files…"

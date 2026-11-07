@@ -79,7 +79,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
             case nil: "Mapping was cancelled."
             }
         case .tooManyFiles(let previous, let limit, _):
-            "This repository is too large to map: it has more than \(Self.grouped(limit ?? 250_000)) files."
+            "This repository is too large to map: it has more than \(Self.grouped(limit ?? 250_000)) files." // plural-ok: a limit
                 + (previous ? " Showing the last map." : "")
         }
     }

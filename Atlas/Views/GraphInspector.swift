@@ -128,7 +128,7 @@ struct GraphInspector: View {
                 // The agents sharing this area's files, not the whole project's.
                 let agents = areaFiles.compactMap { WorkspaceFileIdentity.graphFileID(projectID: projectID, reviewFileID: $0) }
                     .flatMap { overlaps[$0].map(Array.init) ?? [] }.filter { id in owners.contains { $0.id == id } }
-                Text("Potential overlap: \(affected) files edited by \(store.agentNames(agents)). Shared edits do not establish a merge conflict.")
+                Text("Potential overlap: \(Plural.count(affected, "file")) edited by \(store.agentNames(agents)). Shared edits do not establish a merge conflict.")
                     .foregroundStyle(AtlasTheme.amber)
             }
         }
@@ -264,7 +264,7 @@ struct GraphCoverageContent: View {
                 Text("File types and configuration locations describe the observed scope. Static analysis covers selected forms; no connections does not mean no dependencies.")
                     .foregroundStyle(AtlasTheme.muted)
                 if report.truncated {
-                    Label("Coverage details are limited; \(report.omittedFileCount) files remain in the map inventory.", systemImage: "exclamationmark.triangle")
+                    Label("Coverage details are limited; \(Plural.count(report.omittedFileCount, "file")) \(report.omittedFileCount == 1 ? "remains" : "remain") in the map inventory.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(AtlasTheme.amber)
                 }
                 if report.diagnosticAttributionIncomplete {
@@ -297,7 +297,7 @@ struct GraphCoverageContent: View {
                                     Text("\(language.fileCount) \(language.fileCount == 1 ? "file" : "files") · \(language.statusLabel)\(language.verifiedReferenceCount > 0 ? " · \(language.verifiedReferenceCount) located \(language.verifiedReferenceCount == 1 ? "reference" : "references")" : "")")
                                         .font(.caption).foregroundStyle(AtlasTheme.muted)
                                 }.accessibilityElement(children: .combine)
-                                    .accessibilityLabel("\(scope.path), \(language.name), \(language.fileCount) files, \(language.statusLabel), \(language.verifiedReferenceCount) located references")
+                                    .accessibilityLabel("\(scope.path), \(language.name), \(Plural.count(language.fileCount, "file")), \(language.statusLabel), \(language.verifiedReferenceCount) located references")
                             }
                         }
                     }.padding(10).atlasPanel()

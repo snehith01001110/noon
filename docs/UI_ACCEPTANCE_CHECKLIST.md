@@ -106,6 +106,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Zoomed in until file lines show (UI11c), a line between two systems'
   files runs from its tile to the system's edge, along the same route,
   then to the other tile; lines inside one system are as before.
+- [ ] **Review leftovers (FB1):** hovering an unseen finished task's row
+  shows its amber dot beside Locate and Remove without the row's right
+  column growing, and the dot has its tooltip; the toolbar's Attention
+  button keeps its width as the count goes from 9 to 10; View → Map
+  Coverage opens the coverage popover from the keyboard; a hub system's
+  "Show all" stays open while the map republishes; counts of one read
+  "1 file", "1 connection", "1 item".
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

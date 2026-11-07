@@ -11,7 +11,8 @@ map tickets.
 
 - From UI11c's review: a file line's first leg runs from its tile to the
   route's start on the frame's border, not the nearest border point, so it
-  can cross its own frame's tiles.
+  can cross its own frame's tiles (FB1 kept it: a leg to the nearest
+  border would then run along the border to the route).
 
 - From UI11b and its review: a shared channel takes its widest bundle's
   stroke, not their sum; an edge summary arriving just before a relayout
@@ -50,30 +51,20 @@ map tickets.
   `@State var memo = CanvasMemo()` allocates a throwaway object per view
   init.
 
-- From UI6's review: the map inspector's "Show all" collapses again on
-  each live republish of the map (`shownAll` resets with its key); the
-  narrow-terminal hint changing the host's height inside `settleDelay`
+- From UI6's review: the narrow-terminal hint changing the host's height inside `settleDelay`
   can flash the "N × M" badge; a column report queued by the previous
   task's host can land after a task switch.
 
-- From UI5's review: `Plural` sits between `RepositoryText`'s doc comment
-  and its declaration (`UserText.swift`), so the comment documents the
-  wrong type; the hover card's `TimelineView` stays in its VStack when no
-  outside line shows (a possible extra gap, not measured); the row's
-  `meta` still writes "file"/"files" by hand. Not done from the ticket: a
-  test that the outside line expires, and the grep gate for unpluralised
-  counts in `verify.sh fast`.
+- From UI5's review: the hover card's `TimelineView` stays in its VStack
+  when no outside line shows (a possible extra gap, not measured). Not
+  done from the ticket: a test that the outside line expires (the line is
+  in an app view).
 
-- From UI4's review: the task row's trailing column widens about 12 pt on
-  hover when the unseen dot shows; that dot lost its "New since you last
-  opened this task" tooltip; the toolbar's overflow at narrow window widths
-  is unchecked; "Attention (N)" changes width as N changes. From its
-  repair: Map coverage (ⓘ) is reachable only by hover when the status
-  doesn't point to it, so a keyboard or VoiceOver user has no route to it
-  (a menu command or a header accessibility action would give one).
+- From UI4's review: the toolbar's overflow at narrow window widths is
+  unchecked.
 
-- From UI3's review: "Map stale: …" (GraphInspector) is red as an error
-  though it reads as a stale note; community tints 0.58 and 0.75 sit on
+- From UI3's review (FB1: "Map stale: …" stays red: it shows the failed
+  refresh's error): community tints 0.58 and 0.75 sit on
   the blue and violet agents (aqua and green already did), so under the
   palette lens a token can blend into its frame; the selected row's
   neutral fill under the agent's wash is faint (about 1.25:1), for the

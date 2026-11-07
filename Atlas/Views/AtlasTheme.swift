@@ -163,6 +163,9 @@ struct AtlasToolbarLabel: View {
     let title: String
     var systemImage: String? = nil
     var showsMenuIndicator = false
+    /// FB1: text the label is at least as wide as ("Attention (99)"), so a changing
+    /// count doesn't move the toolbar.
+    var reserving: String? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 6) {
@@ -170,7 +173,10 @@ struct AtlasToolbarLabel: View {
                 Image(systemName: systemImage)
                     .frame(width: 16, height: 16).accessibilityHidden(true)
             }
-            Text(title).lineLimit(1).truncationMode(.middle)
+            ZStack(alignment: .leading) {
+                if let reserving { Text(reserving).lineLimit(1).hidden().accessibilityHidden(true) }
+                Text(title).lineLimit(1).truncationMode(.middle).monospacedDigit()
+            }
             if showsMenuIndicator {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))

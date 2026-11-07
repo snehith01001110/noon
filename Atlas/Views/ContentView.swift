@@ -100,7 +100,7 @@ struct ContentView: View {
             resetLayout: store.workspace.resetLayout,
             canGoBack: mapProjectForBack.flatMap { store.architectureMap.navigation[$0]?.canGoBack } == true,
             mapVisible: paneState.mapVisible(hasSelection: hasDetail) && store.workspace.workbench.active == .map,
-            mapBack: { store.workspace.requestMap(.back) }, fitMap: { store.workspace.requestMap(.fit) },
+            mapBack: { store.workspace.requestMap(.back) }, fitMap: { store.workspace.requestMap(.fit) }, showCoverage: { store.workspace.requestMap(.coverage) },
             canOpenSystem: canOpenSelectedSystem, openSystem: { store.workspace.requestMap(.open) },
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize },
             hasTasks: !taskSessions.isEmpty, selectAdjacentTask: selectAdjacentTask,
@@ -217,7 +217,7 @@ struct ContentView: View {
                 }.disabled(store.reconnecting || store.connecting).help("Noon lost its task service. Reconnect starts it again; your tasks and files are kept.")
             }
             Button { store.showAttention.toggle() } label: {
-                AtlasToolbarLabel(title: store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge")
+                AtlasToolbarLabel(title: store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge", reserving: "Attention (99)")
                     .foregroundStyle(store.attentionSessions.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)
             }.popover(isPresented: $store.showAttention) { attentionInbox }.help("Questions, approvals and failures across projects")
             Menu {
@@ -975,7 +975,7 @@ struct WorkspaceSearchView: View {
             }
             .onChange(of: selectedID) { _, value in if let value { proxy.scrollTo(value) } }
             }
-            Text(entries.count > 200 ? "Showing 200 of \(entries.count). Refine search to find any item." : "\(entries.count) items")
+            Text(entries.count > 200 ? "Showing 200 of \(entries.count). Refine search to find any item." : Plural.count(entries.count, "item"))
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
         }.padding(20).frame(width: 580, height: 520).background(AtlasTheme.background)
             .onAppear { focused = true; searchMap(); selectedID = entries.first?.id }
