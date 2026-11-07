@@ -126,6 +126,8 @@ private struct DocumentTabView: View {
             .buttonStyle(.plain)
             .foregroundStyle(tab.dirty && !hovered ? AtlasTheme.text : AtlasTheme.muted)
             .opacity(active || hovered || tab.dirty ? 1 : 0)
+            // UI4: hidden, it takes no click and no focus.
+            .allowsHitTesting(active || hovered || tab.dirty).accessibilityHidden(!(active || hovered || tab.dirty))
             .help(tab.dirty ? "Unsaved changes · Close (⌘W)" : "Close (⌘W)")
             .accessibilityLabel(tab.dirty ? "Close \(tab.title.name), unsaved changes" : "Close \(tab.title.name)")
         }

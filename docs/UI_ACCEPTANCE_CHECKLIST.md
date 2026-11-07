@@ -48,6 +48,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Grey text from Claude Code and Codex is readable in the terminal.
   - Alerts: if the default button uses Noon's darker amber, its white label
     is readable.
+- [ ] **Controls where they are drawn (UI4):** the toolbar reads "Attention
+  (2)" with two tasks waiting, and "Reconnect" (then "Reconnecting…") when
+  the task service is lost. Clicking where an inactive tab's × would be
+  selects the tab only once the pointer shows the ×; Tab never lands on a
+  hidden × or the map header's hidden ⓘ. Click a system on the map, press
+  Escape: the details hide (no beep); Escape in the Tasks search field
+  never hides them. Follow and Fit take clicks across their whole box. On
+  an unseen finished task, hovering its row shows its amber dot beside
+  Locate and Remove, not under Remove. The ⋯ menu and the Tasks list's +
+  have tooltips.
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

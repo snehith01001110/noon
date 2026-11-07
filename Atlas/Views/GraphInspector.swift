@@ -39,7 +39,7 @@ struct GraphInspector: View {
                     .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus graph details (⌘⇧Return)")
                 Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
                     .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide graph details")
-                    .keyboardShortcut(.cancelAction).help("Close details (Escape)")
+                    .help("Hide details (⌘⇧W)") // UI4: never Escape window-wide (it hid details from a search field)
             }.padding(16)
             if let area {
                 Button("New Task in This Area…") { store.beginTask(projectID: projectID, areaID: area.id) }

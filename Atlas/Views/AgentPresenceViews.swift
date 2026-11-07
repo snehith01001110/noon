@@ -629,8 +629,13 @@ struct AgentTaskRow: View {
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(named: Text("Locate on Map")) { store.locateAgent(session) }
             .accessibilityAction(named: Text(session.state.isActive ? "Stop and Remove" : "Remove")) { store.removeSession(session) }
-            // Trailing: the hover actions, or the new-attention dot.
-            ZStack(alignment: .topTrailing) {
+            // Trailing: the hover actions, and the new-attention dot beside them, never
+            // in Remove's place (UI4: aiming at the dot landed on Remove).
+            HStack(alignment: .top, spacing: 0) {
+                if hovering, session.attention {
+                    Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).padding(.top, 11).padding(.trailing, 4)
+                        .accessibilityHidden(true)
+                }
                 if hovering {
                     VStack(spacing: 2) {
                         if onMap {
@@ -644,7 +649,7 @@ struct AgentTaskRow: View {
                         .help("New since you last opened this task").accessibilityHidden(true)
                 }
             }
-            .frame(width: 30, alignment: .topTrailing).padding(.top, 4).padding(.trailing, 2)
+            .frame(minWidth: 30, alignment: .topTrailing).padding(.top, 4).padding(.trailing, 2)
         }
         // The agent's color: a wash from the left edge and a bar (dashed for hollow colors),
         // in front of the selected and hover fill (an earlier `.background` draws in front).

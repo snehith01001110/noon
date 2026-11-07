@@ -212,12 +212,12 @@ struct ContentView: View {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if !store.runtimeReady {
-                Button { store.reconnect() } label: {
-                    Label(store.reconnecting ? "Reconnecting…" : "Reconnect", systemImage: "arrow.clockwise")
+                Button { store.reconnect() } label: { // UI4: titled (a Label shows only its icon here)
+                    AtlasToolbarLabel(title: store.reconnecting ? "Reconnecting…" : "Reconnect", systemImage: "arrow.clockwise")
                 }.disabled(store.reconnecting || store.connecting).help("Noon lost its task service. Reconnect starts it again; your tasks and files are kept.")
             }
             Button { store.showAttention.toggle() } label: {
-                Label(store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge")
+                AtlasToolbarLabel(title: store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge")
                     .foregroundStyle(store.attentionSessions.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)
             }.popover(isPresented: $store.showAttention) { attentionInbox }.help("Questions, approvals and failures across projects")
             Menu {
@@ -240,7 +240,7 @@ struct ContentView: View {
                     }
                 }
                 Button("Noon Help") { store.openDocumentation() }
-            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions")
+            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions").help("Add a project, refresh the maps, Noon Help")
         }
         // On its own, without the toolbar's shared glass behind the amber.
         if #available(macOS 26.0, *) {
@@ -368,7 +368,7 @@ struct ContentView: View {
                 Text("Tasks").font(.headline)
                 Spacer()
                 Button { store.beginTask(projectID: agentProjectID) } label: { Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(AtlasIconButtonStyle()).help("New Task").accessibilityLabel("New task")
+                    .buttonStyle(AtlasIconButtonStyle()).help("New Task (⌘N)").accessibilityLabel("New task")
                     .disabled(!store.runtimeReady || realProjects.isEmpty)
             }.padding(.horizontal, 14)
             TextField("Search tasks", text: $agentQuery)

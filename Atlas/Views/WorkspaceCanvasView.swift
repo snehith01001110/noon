@@ -497,6 +497,7 @@ struct WorkspaceCanvasView: View {
                                    onBack: { back() },
                                    onFit: { fit() },
                                    onHover: { point, frontmost in hovered(point, frontmost: frontmost, blocks: blocks) },
+                                   onEscape: { store.workspace.hideDetails() },
                                    focusRequest: store.mapKeyFocusRequest)
                     .frame(width: geometry.size.width, height: geometry.size.height)
                 }
@@ -1664,16 +1665,18 @@ struct WorkspaceCanvasView: View {
     /// Follow and Fit: pinch, scroll and the keyboard (+, -, F) zoom.
     private var canvasControls: some View {
         HStack(spacing: 6) {
+            // UI4: the 30 pt target inside the label, where a plain button takes clicks.
             Button { toggleFollow() } label: {
                 Label("Follow", systemImage: following ? "location.fill" : "location").labelStyle(.titleAndIcon)
-                    .foregroundStyle(following ? AtlasTheme.accent : AtlasTheme.text)
-            }.frame(minHeight: 30)
+                    .foregroundStyle(following ? AtlasTheme.accent : AtlasTheme.text).frame(minHeight: 30).contentShape(Rectangle())
+            }
                 .help(following ? "Stop following the agents (moving the map stops it too)"
                                 : "Follow the agents: keep every agent in view, zoomed onto where they work")
                 .accessibilityLabel("Follow agents").accessibilityValue(following ? "On" : "Off")
                 .accessibilityAddTraits(following ? .isSelected : [])
             Divider().frame(height: 16)
-            Button("Fit") { fit() }.frame(minWidth: 32, minHeight: 30).help("Fit the map (F with canvas focus)")
+            Button { fit() } label: { Text("Fit").frame(minWidth: 32, minHeight: 30).contentShape(Rectangle()) }
+                .help("Fit the map (F with canvas focus)")
         }.fixedSize().font(.system(size: 12, weight: .medium)).buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 4)
             .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9)).padding(size.width <= 340 ? 10 : 16)
     }
@@ -1817,13 +1820,15 @@ private struct CanvasInputSurface: NSViewRepresentable {
     var onBack: () -> Void
     var onFit: () -> Void
     var onHover: (GraphPoint?, Bool) -> Void
+    /// UI4: Escape with the map focused hides the details, as in the inspector.
+    var onEscape: () -> Void
     var focusRequest: Int
     func makeNSView(context: Context) -> CanvasGestureView {
         let view = CanvasGestureView(); view.focusRequest = focusRequest; updateNSView(view, context: context); return view
     }
     func updateNSView(_ view: CanvasGestureView, context: Context) {
         view.onPan = onPan; view.onZoom = onZoom; view.onClick = onClick; view.onDoubleClick = onDoubleClick
-        view.onActivate = onActivate; view.onBack = onBack; view.onFit = onFit; view.onHover = onHover
+        view.onActivate = onActivate; view.onBack = onBack; view.onFit = onFit; view.onHover = onHover; view.onEscape = onEscape
         if view.focusRequest != focusRequest {
             view.focusRequest = focusRequest
             DispatchQueue.main.async { [weak view] in if let view { view.window?.makeFirstResponder(view) } }
@@ -1840,6 +1845,7 @@ private final class CanvasGestureView: NSView {
     var onActivate: (() -> Void)?
     var onBack: (() -> Void)?
     var onFit: (() -> Void)?
+    var onEscape: (() -> Void)?
     /// The pointer over the canvas (nil once it leaves), and whether this surface is
     /// frontmost there: false over a card, token or other view drawn above it.
     var onHover: ((GraphPoint?, Bool) -> Void)?
@@ -1852,7 +1858,7 @@ private final class CanvasGestureView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Systems map")
-        setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ or the mouse's back button goes back. The Files tab lists every file.")
+        setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ or the mouse's back button goes back. Escape hides the details. The Explorer lists every file.")
         // Pointer moves are generated over the whole canvas; the monitor reads them.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
                                        owner: self, userInfo: nil))
@@ -1930,6 +1936,7 @@ private final class CanvasGestureView: NSView {
         case 125: onPan?(GraphPoint(x: 0, y: -60))
         case 126: onPan?(GraphPoint(x: 0, y: 60))
         case 36, 76: onActivate?()
+        case 53: onEscape?()
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "+", "=": onZoom?(1.25, GraphPoint(x: bounds.midX, y: bounds.midY))
@@ -1966,79 +1973,4 @@ struct RelationshipFilterMenu: View {
 /// Native symbols describe source grouping, never inferred architecture.
 extension GraphArea {
     var mapSymbol: String { kind == .logical ? "square.stack.3d.up" : "folder" }
-}
-
-/// The first screen, before any project is added (UI10): what Atlas needs, and
-/// how to start.
-struct FirstRunView: View {
-    @EnvironmentObject private var store: AtlasStore
-    private var toolsReady: Bool { store.runtimeReady && store.git?.available != false && store.agentChoices.contains(where: \.available) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Welcome to Noon").font(.system(size: 24, weight: .semibold))
-                Text("Noon runs the coding agents you install on your projects, each task in its own workspace, and keeps a live map of every project’s systems.")
-                    .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            step(1, "Check your tools", done: toolsReady) { tools }
-            step(2, "Add a Git project", done: false) {
-                Text("Choose a folder that is a Git repository with at least one commit. Your working files aren’t touched until you merge a task’s changes.")
-                    .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-                Button("Add Project…") { store.addProject() }.buttonStyle(.atlasProminent).disabled(!store.runtimeReady)
-            }
-            step(3, "Start a task", done: false) {
-                Text("Click New Task (⌘N), write your instructions and press Return. Answer the agent’s questions in its terminal, review its changes, and merge when you’re happy.")
-                    .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(28).frame(maxWidth: 540, alignment: .leading)
-        .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AtlasTheme.line))
-        .frame(maxWidth: .infinity)
-    }
-
-    // Shown only while connected (see `showingWelcome`).
-    @ViewBuilder private var tools: some View {
-        do {
-            toolRow("Git", ready: store.git?.available != false,
-                    detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Not checked by this version of Noon")
-            ForEach(store.agentChoices) { choice in
-                toolRow(choice.name, ready: choice.available, detail: choice.available ? "Ready" : (choice.problem ?? ""))
-            }
-            Text("You need Git and at least one agent. Install and sign in to agents with their makers’ instructions.")
-                .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                if AgentLaunch.needsCommandLineTools(store.git) {
-                    Button("Install Command Line Tools") { store.installCommandLineTools() }
-                }
-                Button(store.rescanning ? "Rescanning…" : "Rescan") { store.rescanTools() }.disabled(store.rescanning)
-            }.controlSize(.small)
-        }
-    }
-
-    private func toolRow(_ name: String, ready: Bool, detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(ready ? AtlasTheme.success : AtlasTheme.amber)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).fontWeight(.medium)
-                Text(detail).font(.caption).foregroundStyle(ready ? AtlasTheme.muted : AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
-            }
-        }.accessibilityElement(children: .combine)
-    }
-
-    private func step<Content: View>(_ number: Int, _ title: String, done: Bool, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                Circle().fill(done ? AtlasTheme.success.opacity(0.2) : AtlasTheme.raised).frame(width: 26, height: 26)
-                if done { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(AtlasTheme.success) }
-                else { Text("\(number)").font(.system(size: 13, weight: .semibold)) }
-            }.accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline)
-                content()
-            }
-        }.accessibilityElement(children: .contain).accessibilityLabel("Step \(number): \(title)\(done ? ", done" : "")")
-    }
 }
