@@ -333,8 +333,10 @@ struct AgentHoverCard: View {
                 }
             } icon: { Image(systemName: touch?.kind.symbol ?? "mappin") }
             // N10: work the map can't place, in another checkout of the repository.
-            if let line = outsideLine(store.agentBoard.outside[session.id]) {
-                Label(line, systemImage: "arrow.up.right.square").foregroundStyle(AtlasTheme.amber)
+            TimelineView(.periodic(from: .now, by: 30)) { context in // UI5: "1 min ago" ticks, and the line ends
+                if let line = outsideLine(store.agentBoard.outside[session.id], now: context.date) {
+                    Label(line, systemImage: "arrow.up.right.square").foregroundStyle(AtlasTheme.amber)
+                }
             }
             if changed > 0 {
                 Label("\(changed) \(changed == 1 ? "file" : "files") changed", systemImage: "pencil.line")
@@ -604,7 +606,10 @@ struct AgentTaskRow: View {
                         Text(activity ?? status.text)
                             .font(.system(size: 11)).foregroundStyle(activity == nil ? status.color : AtlasTheme.muted)
                             .lineLimit(1).truncationMode(.middle)
-                        Text(meta(changed: changed)).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                        // UI5: redrawn each 30 s, so "working outside its workspace" ends on time.
+                        TimelineView(.periodic(from: .now, by: 30)) { _ in
+                            Text(meta(changed: changed)).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                        }
                         // CO4: where its changes meet another task's, the most serious first.
                         if let first = coordination.first {
                             Label(first + (coordination.count > 1 ? " · +\(coordination.count - 1)" : ""),
@@ -692,7 +697,7 @@ struct AgentTaskRow: View {
     private func accessibility(status: String, activity: String?, changed: Int?) -> String {
         let told = ActivityObservation.noonToldCount(store.inspections.activity.observations, of: session)
         return [name, session.attention ? "new" : nil, session.headline, activity ?? status, store.projectName(for: session), session.provider,
-         changed.map { "\($0) files changed" }, told > 0 ? "Noon told it \(told) \(told == 1 ? "time" : "times") recently" : nil]
+         changed.map { Plural.count($0, "file") + " changed" }, told > 0 ? "Noon told it \(told) \(told == 1 ? "time" : "times") recently" : nil]
             .compactMap { $0 }.joined(separator: ", ")
     }
 

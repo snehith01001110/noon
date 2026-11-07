@@ -581,7 +581,7 @@ struct ContentView: View {
                 }.font(.system(size: 13)).padding(.horizontal, 12)
             }
             Label(store.runtimeReady ? "Connected" : "Unavailable", systemImage: "circle.fill")
-                .font(.system(size: 11)).foregroundStyle(store.runtimeReady ? AtlasTheme.muted : AtlasTheme.failure).padding(14)
+                .font(.system(size: 11)).foregroundStyle(store.runtimeReady || store.connecting ? AtlasTheme.muted : AtlasTheme.failure).padding(14)
         }.background(AtlasTheme.sidebar)
     }
     @ViewBuilder private func projectContextMenu(_ project: AtlasProject) -> some View {
@@ -789,7 +789,7 @@ private struct QuickTaskComposer: View {
             }.frame(width: 28, height: 28).contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Start agent").help("Start the task (Return). Shift-Return adds a line.")
+        .accessibilityLabel("Start the task").help("Start the task (Return). Shift-Return adds a line.")
         .disabled(!canSendQuickTask)
     }
 }

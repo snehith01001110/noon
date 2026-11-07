@@ -483,3 +483,10 @@ private func member(_ path: Data) throws -> GraphFile {
     let odd = try record(9, "asked", "noon_file", file: "src/a\u{202E}b\u{07}.ts")
     #expect(ActivityObservation.noonExchanges([odd], of: task, agent: "Agent 1").first?.text == "Asked Noon about a b .ts")
 }
+
+@Test func countsSayTheirNounOnceForOne() {
+    // UI5: "1 files" and "1 items" were said.
+    #expect(Plural.count(1, "file") == "1 file" && Plural.count(0, "file") == "0 files" && Plural.count(2, "workspace") == "2 workspaces")
+    #expect(Plural.count(1_200, "file") == "1,200 files" && Plural.count(3, "match", plural: "matches") == "3 matches")
+    #expect(RepositoryText.count(1, "commit") == "1 commit")
+}

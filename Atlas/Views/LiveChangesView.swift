@@ -234,7 +234,7 @@ struct SessionChangesContent: View {
         VStack(alignment: .leading, spacing: 10) {
             if let file {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(file.path).font(.system(.caption, design: .monospaced)).lineLimit(2).textSelection(.enabled)
+                    Text(file.path).font(.system(.caption, design: .monospaced)).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(file.path)
                     Spacer(minLength: 4)
                     if showsFile {
                         Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }

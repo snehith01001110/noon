@@ -600,7 +600,7 @@ struct ArchitectureCoverageView: View {
             Text("Map coverage").font(.headline)
             if store.architectureMap.navigation[projectID]?.level == .whole { WholeMapColourLegend() }
             if let publication = store.inspections.architecture[projectID]?.publication {
-                Text("\(publication.tier == .full ? "Full map" : "Folders and packages only") · \(publication.entities.count) items, \(publication.relations.count) connections")
+                Text("\(publication.tier == .full ? "Full map" : "Folders and packages only") · \(Plural.count(publication.entities.count, "item")), \(Plural.count(publication.relations.count, "connection"))")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
                 readingSummary
                 ScrollView {

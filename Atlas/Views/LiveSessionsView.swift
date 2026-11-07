@@ -75,7 +75,7 @@ struct LaunchSessionView: View {
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if usesCodexObservation {
-                Text("Noon sends this task to Codex. The first time, Codex says “Hooks need review”: trust Noon’s hooks (they run Noon’s atlas-runtime codex-event, named by ATLAS_CODEX_HOOK), and later tasks won’t ask again. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
+                Text("Noon sends this task to Codex. The first time, Codex says “Hooks need review”: trust Noon’s hooks (they only tell Noon what Codex is doing), and later tasks won’t ask again. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal),
@@ -691,7 +691,7 @@ struct RemoveAtlasDataView: View {
             Text("Claude Code and Codex keep their own conversation history (in ~/.claude and ~/.codex); Noon doesn’t remove it.")
                 .font(.callout).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             if checking {
-                ProgressView("Checking \(model.items.count) workspaces…").controlSize(.small)
+                ProgressView(model.items.isEmpty ? "Checking workspaces…" : "Checking \(Plural.count(model.items.count, "workspace"))…").controlSize(.small)
             } else if !blocking.isEmpty {
                 Text("\(blocking.count) task\(blocking.count == 1 ? " keeps" : "s keep") Noon’s data from being removed:").font(.headline)
                 ScrollView {

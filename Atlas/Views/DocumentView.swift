@@ -142,6 +142,7 @@ struct FileViewerPane: View {
             if let fileID {
                 Text(content?.path ?? entryPath ?? FilesNavigation.rawPath(fileID: fileID).map { String(decoding: $0, as: UTF8.self) } ?? "")
                     .font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    .help(content?.path ?? entryPath ?? "") // UI5: the whole path
                 // Icons only when the titles don't fit (a narrow center).
                 ViewThatFits(in: .horizontal) {
                     toolbar.labelStyle(.titleAndIcon)

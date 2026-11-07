@@ -551,8 +551,10 @@ struct RepositorySections: View, Equatable {
                     Text(copied == commit.sha ? "Copied" : commit.short)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(copied == commit.sha ? AtlasTheme.success : AtlasTheme.muted).lineLimit(1).fixedSize()
-                    Text("\(commit.author) · \(RepositoryText.relative(seconds: commit.time))")
-                        .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
+                    TimelineView(.periodic(from: .now, by: 60)) { context in // UI5: "2 min ago" ticks
+                        Text("\(commit.author) · \(RepositoryText.relative(seconds: commit.time, now: context.date))")
+                            .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
+                    }
                     let pills = RepositoryText.commitPills(commit.refs, remotes: status.remotes.map(\.name))
                     ForEach(Array(pills.prefix(3).enumerated()), id: \.offset) { _, ref in
                         Text(ref).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.middle)

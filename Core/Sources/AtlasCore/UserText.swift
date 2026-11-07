@@ -568,6 +568,13 @@ public enum GitWriteText {
 /// reports (GP3), what a finished operation did, and the header's summaries. A reason
 /// or state this app doesn't know shows the runtime's own detail, or a general sentence;
 /// it never reads as success.
+/// UI5: a count with its noun, singular for one ("1 file", "3 files", "0 files").
+public enum Plural {
+    public static func count(_ value: Int, _ noun: String, plural: String? = nil) -> String {
+        "\(value.formatted()) \(value == 1 ? noun : plural ?? noun + "s")"
+    }
+}
+
 public enum RepositoryText {
     public static let unavailable = "This copy of Noon’s task service can’t show the repository. Reinstall Noon from the download."
     public static let operationsUnavailable = "This copy of Noon’s task service can’t fetch, pull or push. Reinstall Noon from the download."
@@ -581,7 +588,7 @@ public enum RepositoryText {
     public static let mergeNeverPushes = "Merge never pushes; only Push does, and only when you click it."
 
     /// "1 commit", "3 commits".
-    public static func count(_ value: Int, _ noun: String) -> String { "\(value) \(noun)\(value == 1 ? "" : "s")" }
+    public static func count(_ value: Int, _ noun: String) -> String { Plural.count(value, noun) }
 
     /// The sentence for a refusal or failure.
     public static func reasonText(reason: String?, detail: String?) -> String {

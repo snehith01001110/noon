@@ -116,7 +116,7 @@ struct SessionInspector: View {
         }
         .buttonStyle(.plain)
         .help("\(title) (\(shortcut))")
-        .accessibilityLabel(count.map { "\(title), \($0) files" } ?? title)
+        .accessibilityLabel(count.map { "\(title), \(Plural.count($0, "file"))" } ?? title)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
