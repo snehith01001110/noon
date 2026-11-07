@@ -555,11 +555,15 @@ private struct SectionHost: View {
     // No longer wanted before it starts: dropped.
     await loader.clear(); replies.removeAll()
     await loader.hold("diff")
+    await loader.hold("live")
     let limit = coordinator.queue.maximumPending - InspectionCoordinator.queueHeadroom
     var index = 0
     while coordinator.queue.pendingCount < limit - 1 {
         coordinator.queue.enqueue(.diff(sessionID: "s0", fileID: "w\(index)"), projectID: "p", priority: .background); index += 1
     }
+    // UI10: map reads have a slot of their own; one held there, once the shared
+    // slots are full, makes the page wait.
+    coordinator.queue.enqueue(.wholeMapLive(WholeMapLiveRequest(projectID: "q", attempt: 9)), projectID: "q", priority: .selected)
     let gone = WholeMapFilesRequest(projectID: "p", cursor: nil, attempt: 2)
     wanted = [gone]
     coordinator.scheduleLookups()
@@ -567,7 +571,7 @@ private struct SectionHost: View {
     wanted = []
     coordinator.scheduleLookups()
     try check(!coordinator.queue.contains(.wholeMapFiles(gone)), "a page no longer wanted is dropped before it starts")
-    await loader.release("diff"); try await idle(coordinator.queue)
+    await loader.release("diff"); await loader.release("live"); try await idle(coordinator.queue)
     keys = await loader.stats().filter(isWhole)
     try check(keys.isEmpty, "a dropped page was read: \(keys)")
     coordinator.wholeMapFileRequests = { [] }; coordinator.onWholeMapFiles = nil
