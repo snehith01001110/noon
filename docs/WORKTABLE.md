@@ -129,12 +129,21 @@ The release waits on its gate (the soak) and on the user's hands-on, both
 under Waiting on the user. The agent's work, in the order that serves the
 release:
 
-1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
+1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
+   November 6 from the user's first hands-on in Play and a code review),
+   in this order: **N11** (a task follows its agent through `/clear`: the
+   user's token stopped moving; every hook since is dropped), **UI1**
+   (connections never vanish while zooming the whole map), **UI2** (what a
+   coloured tile means: the amber squares), **UI3** (one meaning per
+   colour), **UI4** (controls that work where they are drawn), **UI5**
+   (text that is right), **UI6** (the layout at the minimum window),
+   **UI7** (a pan redraws the canvas, not the window), **UI8** (a glide
+   frame's cost follows what is on screen), **UI9** (many agents cost what
+   they draw), **UI10** (the map's reads arrive, and say when they can't).
+   Each: its checks, one fresh Opus review, merge, push, Play, and its
+   checklist rows; visual acceptance stays the user's.
+2. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
-
-The queue is otherwise empty (TICKETS.md's "When the queue is empty"):
-the next language or platform work waits on the user's hands-on in Play,
-whose findings become the next tickets.
 
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -264,6 +273,18 @@ In the order that unblocks the most:
   edits).
 
 ## Known limits
+
+- **`/clear` in a Claude Code task (found by the user November 6; N11):**
+  Noon's hooks drop every event whose session id isn't the one the task
+  was launched with (`provider.rs` 836, 304), and `/clear` gives Claude
+  Code a new id in the same process. From then on the token doesn't move,
+  the row's state freezes, approvals aren't shown and Resume reopens the
+  old conversation. Until N11 lands, start a new task instead of `/clear`.
+- **The whole map's connections while zooming (found by the user
+  November 6; UI1):**
+  bundles between frames go the moment any file lines are held, while
+  file lines cover at most four frames in view; the 2,000-edge cap and the
+  100-bundle cap are silent on the map.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

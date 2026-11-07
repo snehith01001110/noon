@@ -284,9 +284,9 @@ map tickets.
     `git status` once LM5 lists for real;
   - a `queue_pressure` gap marks a task blind until its next sampler
     batch.
-- From LM8b's review: edges need a fast lookup from a file index to its
-frame (runs plus `frameByOwner`), not `tile(ofFile:)`'s scan of every
-frame. Edge hits go ahead of `tileHit`.
+- From LM8b's review: edge hits go ahead of `tileHit`. (Its other point,
+  a fast lookup from a file index to its frame, landed: `tile(ofFile:)` is
+  a binary search over the owner runs, found November 6.)
 - **Flaky tests:**
 - `test_codegraph_job.py`'s changed-files test is skipped under a release
   runtime (no knob to hold the watcher off), so a release regression no
