@@ -271,12 +271,14 @@ without that evidence.
   frames in view at 10 pt or more, and bundles between frames at fit (the
   100 heaviest). Java connects on the whole map (N7a) and its Gradle and
   Maven modules are systems (N7b); a type Java's own package
-  shadows reads as a same-package edge (likely); every Flutter sample's
+  shadows reads as a same-package edge (likely); Kotlin (N8) shares Java's
+  index and rules, so a Kotlin extension or member call by a bare name
+  isn't a name, and Gradle's `.kts` scripts aren't read; every Flutter sample's
   Android shell is a Gradle `app` system (flutter-samples has 23); an import is still exact
   when another module's copy of its type sits in a file not named after it
   (a non-public type, a multi-class Kotlin file), and types generated at
-  build time (annotation processors, protobuf) aren't seen at all. Kotlin, C#, C++, Ruby,
-  PHP and Dart get folders and a name only (N8 in TICKETS.md for Kotlin).
+  build time (annotation processors, protobuf) aren't seen at all. C#, C++, Ruby, PHP and
+  Dart get folders and a name only.
 - **Swift's likely references (MS1):** a single file past 50,000 records or
   200,000 syntax nodes in the code graph's permissive mode (but not in the
   strict one: generated sources) has its declarations dropped and its module
