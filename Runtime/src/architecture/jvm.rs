@@ -230,16 +230,23 @@ fn applied_plugins(clean: &str) -> Vec<String> {
         }
         let start = i + 1;
         let mut depth = 1usize;
-        let mut end = start;
-        while end < bytes.len() && depth > 0 {
-            match bytes[end] {
+        // The closing brace's own index (ASCII, so a char boundary), else
+        // the end (N7b review: `end - 1` could fall inside a character).
+        let mut close = clean.len();
+        for (offset, byte) in bytes[start..].iter().enumerate() {
+            match byte {
                 b'{' => depth += 1,
-                b'}' => depth -= 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = start + offset;
+                        break;
+                    }
+                }
                 _ => {}
             }
-            end += 1;
         }
-        let block = &clean[start..end.saturating_sub(1).max(start)];
+        let block = &clean[start..close];
         for statement in block.split(['\n', ';']) {
             let statement = statement.trim();
             let words: Vec<&str> = statement.split_whitespace().collect();
@@ -1112,6 +1119,9 @@ mod tests {
         assert!(!app(
             "plugins {\n  // id 'com.android.application'\n  id 'java'\n}"
         ));
+        // N7b review: an unclosed block ending in a multi-byte character.
+        assert!(!app("plugins { id 'x' é"));
+        assert!(app("plugins { application\n// é"));
         assert!(!app("dependencyManagement { imports { mavenBom(\"org.springframework.boot:spring-boot-dependencies:3.3.0\") } }"));
     }
 
