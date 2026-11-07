@@ -131,6 +131,7 @@ release:
 
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
+
 The queue is otherwise empty (TICKETS.md's "When the queue is empty"):
 the next language or platform work waits on the user's hands-on in Play,
 whose findings become the next tickets.
