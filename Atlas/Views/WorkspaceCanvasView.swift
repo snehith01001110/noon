@@ -1177,7 +1177,7 @@ struct WorkspaceCanvasView: View {
         return selected
     }
 
-    /// MS6: the bundles between the laid-out frames' centres (`WholeMapTileDrawing`).
+    /// MS6: the bundles between the laid-out frames' centres (`WholeMapTileDrawing`); UI11b: along their routes.
     private func drawFrameBundles(_ set: WholeMapBundleSet, laidOut: ArchitectureLaidOutScene, block: ArchitectureMapBlock,
                                   viewport: WorkspaceViewport, selected: Set<String>, replaced: (String, String) -> Bool,
                                   context: inout GraphicsContext) {
@@ -1185,13 +1185,13 @@ struct WorkspaceCanvasView: View {
         for bundle in set.bundles {
             for node in [bundle.a, bundle.b] where centers[node] == nil {
                 guard let rect = laidOut.frames[node] else { continue }
-                let world = block.world(rect)
-                let point = viewport.viewPoint(from: GraphPoint(x: world.origin.x + world.size.width / 2,
-                                                                y: world.origin.y + world.size.height / 2))
+                let point = viewport.viewPoint(from: block.world(rect).center)
                 centers[node] = CGPoint(x: point.x, y: point.y)
             }
         }
-        WholeMapTileDrawing.drawBundles(set, centers: centers, selected: selected, color: AtlasTheme.accent, replaced: replaced, context: &context)
+        WholeMapTileDrawing.drawBundles(set, centers: centers, selected: selected, color: AtlasTheme.accent, replaced: replaced,
+                                        routes: map.bundleRoutes[block.projectID]?.routes,
+                                        point: { let p = viewport.viewPoint(from: block.world($0)); return CGPoint(x: p.x, y: p.y) }, context: &context)
     }
 
     /// LM8c: a name a tile or folder band could show: its text and where.

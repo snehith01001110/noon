@@ -16,8 +16,12 @@ enum WholeMapTileDrawing {
     /// Shared with the render probe, which holds it to the 8 ms budget at fit
     /// (dashes, curves and one merged path each cost several times more).
     /// UI1: a bundle `replaced` by the file lines drawn between its frames is left out.
+    /// UI11b: a bundle with a route in `routes` (scene points, from `a`'s border to
+    /// `b`'s; `point` maps them to the view) is drawn along it, between the frames;
+    /// routes sharing a channel merge into one line.
     static func drawBundles(_ set: WholeMapBundleSet, centers: [String: CGPoint], selected: Set<String>, color: Color,
-                            replaced: (String, String) -> Bool = { _, _ in false }, context: inout GraphicsContext) {
+                            replaced: (String, String) -> Bool = { _, _ in false }, routes: [WholeMapRoutes.Key: [GraphPoint]]? = nil,
+                            point: (GraphPoint) -> CGPoint = { CGPoint(x: $0.x, y: $0.y) }, context: inout GraphicsContext) {
         // A few strokes, one a (width step, likely, lit) bucket: straight lines
         // merge cheaply (MS6's probe).
         struct Bucket: Hashable { let step: Int; let likely: Bool; let lit: Bool }
@@ -26,8 +30,13 @@ enum WholeMapTileDrawing {
             guard let a = centers[bundle.a], let b = centers[bundle.b] else { continue }
             let step = min(3, Int(log2(Double(max(bundle.total, 1))) / 3))
             let key = Bucket(step: step, likely: bundle.dashed, lit: selected.contains(bundle.a) || selected.contains(bundle.b))
-            paths[key, default: Path()].move(to: a)
-            paths[key, default: Path()].addLine(to: b)
+            if let points = routes?[WholeMapRoutes.Key(bundle.a, bundle.b)], let first = points.first, points.count >= 2 {
+                paths[key, default: Path()].move(to: point(first))
+                for next in points.dropFirst() { paths[key, default: Path()].addLine(to: point(next)) }
+            } else {
+                paths[key, default: Path()].move(to: a)
+                paths[key, default: Path()].addLine(to: b)
+            }
         }
         for (key, path) in paths.sorted(by: { ($0.key.lit ? 1 : 0, $0.key.step) < ($1.key.lit ? 1 : 0, $1.key.step) }) {
             let width = 0.75 + 0.75 * Double(key.step) + (key.lit ? 0.5 : 0)

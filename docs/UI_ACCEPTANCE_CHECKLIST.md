@@ -97,6 +97,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   between them rather than reading as one block, and systems joined by a
   thick bundle sit near each other (above or below as well as beside).
   Refresh Map keeps them where they were.
+- [ ] **Routed connections (UI11b):** on a large whole map at fit, the
+  lines between systems run in the gaps between them, turning at right
+  angles, never over another system's tiles; lines that go the same way
+  merge into one; a selected system's lines light along their whole
+  route. Right after a project's map is made, its lines may show
+  straight for a moment, then take their routes.
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

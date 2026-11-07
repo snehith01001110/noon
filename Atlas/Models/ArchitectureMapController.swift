@@ -138,6 +138,8 @@ final class ArchitectureMapController: ObservableObject {
     /// it is about as good, so nothing jumps.
     private var wholeOrders: [String: WholeSceneLayout.Order] = [:]
     @Published private(set) var bundles: [String: WholeMapBundleSet] = [:]
+    /// UI11b: each whole map's bundles routed between its frames (`rerouteBundles`, ArchitectureMapRoutes.swift).
+    @Published var bundleRoutes: [String: WholeMapRoutes] = [:]; var routing: [String: BundleRouting] = [:]
     var onEdgeSummaryWant: (() -> Void)?
     /// MS10: the projects whose whole map is coloured by community (the user's
     /// choice, stored like the level), and each one's communities.
@@ -258,7 +260,7 @@ final class ArchitectureMapController: ObservableObject {
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
             wholeRetries[id]?.cancel(); wholeRetries[id] = nil; edgeRetries[id]?.cancel(); edgeRetries[id] = nil
-            summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil
+            summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil; routing.removeValue(forKey: id)?.stop.set(); bundleRoutes[id] = nil
             communityLens.remove(id); communities[id] = nil; communityAsked[id] = nil; communityAttempts[id] = nil; communityFailed.remove(id)
             communityFailures[id] = nil; communityRetries[id]?.cancel(); communityRetries[id] = nil; wholeOrders[id] = nil
             connectionCounts[id] = nil
@@ -1127,17 +1129,14 @@ final class ArchitectureMapController: ObservableObject {
     private func rebuildBundles(_ projectID: String) {
         guard let summary = edgeSummaries[projectID]?.summary, summary.revision == tileFiles[projectID]?.revision,
               let scene = laidOut[projectID]?.scene, !scene.frames.isEmpty else {
-            if bundles[projectID] != nil { bundles[projectID] = nil }
+            if bundles[projectID] != nil { bundles[projectID] = nil; rerouteBundles(projectID) }
             return
         }
         let next = WholeMapBundleSet(summary, frameByOwner: scene.frameByOwner)
         if bundles[projectID] != next { bundles[projectID] = next }
+        rerouteBundles(projectID)
     }
 
-    /// LM8c: what a tile's hover label says (`WholeMapFileSet.details`).
-    func tileDetails(projectID: String, file: Int) -> (name: String, folder: String, detail: String)? {
-        tileFiles[projectID]?.details(of: file)
-    }
 
     /// The tile of the selected file, if the project's whole map draws it. The
     /// canvas asks every redraw: the answer is kept until the file or tiles change.

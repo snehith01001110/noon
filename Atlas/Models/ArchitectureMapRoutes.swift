@@ -1,0 +1,52 @@
+import AtlasCore
+import Foundation
+
+/// UI11b: a whole map's bundle routing in flight, for the bundles and the layout it
+/// was asked for (another ask for both is the same work), and how to stop it.
+struct BundleRouting {
+    let bundles: [WholeMapBundle]
+    let geometry: SceneGeometry
+    let stop: StopFlag
+}
+
+/// A flag the routing reads between routes; set when a newer layout or bundle set comes.
+final class StopFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.lock(); value = true; lock.unlock() }
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+}
+
+extension ArchitectureMapController {
+    /// UI11b: routes the project's bundles between its laid-out frames off the main
+    /// actor (about a second for 100 bundles in a Debug build), once per bundle set
+    /// and layout; until then, and when it finds no way, a bundle is drawn straight.
+    func rerouteBundles(_ projectID: String) {
+        guard let set = bundles[projectID], !set.bundles.isEmpty, let laidOut = laidOut[projectID] else {
+            routing.removeValue(forKey: projectID)?.stop.set()
+            if bundleRoutes[projectID] != nil { bundleRoutes[projectID] = nil }
+            return
+        }
+        if let current = routing[projectID], current.bundles == set.bundles, current.geometry == laidOut.geometry { return }
+        routing[projectID]?.stop.set()
+        // Routes of another layout would run through its old places.
+        if bundleRoutes[projectID] != nil { bundleRoutes[projectID] = nil }
+        let obstacles = Dictionary(laidOut.scene.frames.filter { $0.role != .group }.compactMap { frame in
+            laidOut.frames[frame.nodeID].map { (frame.nodeID, $0) } }, uniquingKeysWith: { a, _ in a })
+        let cell = WholeMapRouting.cell(width: laidOut.geometry.width, height: laidOut.geometry.height)
+        let stop = StopFlag(), bundles = set.bundles
+        routing[projectID] = BundleRouting(bundles: bundles, geometry: laidOut.geometry, stop: stop)
+        Task { [weak self] in
+            let routes = await Task.detached(priority: .utility) {
+                WholeMapRouting.route(bundles, obstacles: obstacles, cell: cell, stop: { stop.isSet })
+            }.value
+            guard let self, !stop.isSet, self.routing[projectID]?.stop === stop else { return }
+            self.bundleRoutes[projectID] = routes
+        }
+    }
+
+    /// LM8c: what a tile's hover label says (`WholeMapFileSet.details`). (Moved here by UI11b, the size ratchet.)
+    func tileDetails(projectID: String, file: Int) -> (name: String, folder: String, detail: String)? {
+        tileFiles[projectID]?.details(of: file)
+    }
+}

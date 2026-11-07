@@ -144,6 +144,11 @@ private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, 
     // LM11 review: the renderer draws in the context's user space, so the 2×
     // is the context's transform (without it the canvas filled a quarter).
     bitmap.scaleBy(x: displayScale, y: displayScale)
+    // UI11b: the bundles along their routes, made once (as the app does, off the frame).
+    let routes = bundles.map { set in
+        WholeMapRouting.route(set.bundles, obstacles: Dictionary(uniqueKeysWithValues: frames.map { ($0.nodeID, $0.grid.content) }),
+                              cell: WholeMapRouting.cell(width: frames.map(\.grid.content.maxX).max() ?? 1, height: frames.map(\.grid.content.maxY).max() ?? 1)).routes
+    }
     var times: [Double] = [], closures: [Double] = []
     var oncePerRun = true
     var last = Counts()
@@ -176,7 +181,8 @@ private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, 
                     centers[frame.nodeID] = CGPoint(x: (c.x + c.width / 2 - v.x) * v.scale, y: (c.y + c.height / 2 - v.y) * v.scale)
                 }
                 WholeMapTileDrawing.drawBundles(bundles, centers: centers, selected: [], color: muted,
-                                                replaced: { a, b in a == lines?.frame || b == lines?.frame }, context: &context)
+                                                replaced: { a, b in a == lines?.frame || b == lines?.frame }, routes: routes,
+                                                point: { CGPoint(x: ($0.x - v.x) * v.scale, y: ($0.y - v.y) * v.scale) }, context: &context)
             }
             if let lines {
                 WholeMapTileDrawing.drawFileEdges(lines.edges, tiles: tiles, highlighted: nil,

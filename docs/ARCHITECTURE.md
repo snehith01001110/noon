@@ -463,6 +463,18 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
   Manhattan distance between connected groups (`spread`), two passes, up
   to 400 groups (15–19 % less on random weighted maps); an anchored order
   is kept while its spread is at most about a tenth more.
+- UI11b: the whole map's bundles are routed between the frames
+  (`WholeMapRouting`): frames that hold files are obstacles on a grid
+  whose cell is 0.6 of the layout's frame gap (at most 160,000 cells); each
+  bundle, heaviest first, takes a weighted A* way (heuristic weight 0.7,
+  again at 1 past 150,000 cells) from its frame's border to the other's, a
+  cell an earlier route took costing 0.4 and a turn 3, so routes share
+  channels and run straight. The controller routes off the main actor once
+  per bundle set and layout (`rerouteBundles`; a newer one stops it);
+  until then, and for a bundle with no way, the line is straight. Measured
+  on 100 bundles of 40–300 groups (`WholeMapRoutingTests`): length over
+  other frames 0.6–2.1 M pt → under 0.05 % of it, crossings 77–85 % fewer,
+  about a second to route in a Debug build; the probe's fit frame 3–4 ms.
 - MS8: a project opens on the whole map once the runtime has one (a map
   that opened before it knew switches once), unless the user chose the
   structure for it: the grid button's choice is stored per project
