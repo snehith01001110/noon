@@ -567,7 +567,7 @@ private struct SectionHost: View {
     let gone = WholeMapFilesRequest(projectID: "p", cursor: nil, attempt: 2)
     wanted = [gone]
     coordinator.scheduleLookups()
-    try check(coordinator.queue.contains(.wholeMapFiles(gone)), "the page waits in the queue")
+    try check(coordinator.queue.isPending(.wholeMapFiles(gone)), "the page waits in the queue")
     wanted = []
     coordinator.scheduleLookups()
     try check(!coordinator.queue.contains(.wholeMapFiles(gone)), "a page no longer wanted is dropped before it starts")

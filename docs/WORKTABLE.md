@@ -266,10 +266,18 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 merge, push, Play.
 
 **Release 0.2.0 (the user's November 7 "get it ready for a new release
-but don't release yet"):** RC12 from `main` at the version bump, built and
-checked by `candidate.sh`, `check-minimum-os.sh` and `verify-run.sh` in
-`build/RC12/`; it stops before notarization. Its release notes are drafted
-in `build/RC12/notes.md`. The release itself waits on the user's "go". The agent's work, in the order that serves the
+but don't release yet"): RC12 is ready**, from `7e682b8` in the temporary
+worktree `~/Developer/atlas-rc`, in `build/RC12/`:
+`Noon-0.2.0-arm64-signed-7e682b8.zip` (signed, not notarized; SHA-256
+`69773fd8…b04b8a`); `candidate.sh` exit 0 (the bundle inspected and
+packaged, the upgrade probe keeping every older runtime's tasks, 0.1.0's
+included, and the embedded checks); `check-minimum-os.sh` PASS (macOS
+14.0); `verify-run.sh` (the full regression, 3,658 s) exit 1 on one check
+only, an outdated harness assumption about UI10's map slot (FB4 fixed
+the test; `test_entity_files.sh` passes, `build/RC12/fb4-entity-files.log`;
+the candidate's app is unchanged). Release notes drafted in
+`build/RC12/release-notes.md` (its macOS line waits on OS1). The release
+itself waits on the user's "go". The agent's work, in the order that serves the
 release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
