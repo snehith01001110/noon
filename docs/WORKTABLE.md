@@ -89,7 +89,10 @@ below pass. No readiness percentage or date.
   `app-nia-catalog` applications), spring-petclinic one application (its
   new oracle case; 29 cases pass through N7). Publications change in the 6
   of 23 corpus repositories with Gradle or Maven files
-  (`build/N7/b-compare.log`). Review below.
+  (`build/N7/b-compare.log`). One fresh Opus review: three majors
+  (hostile manifests quadratic, references across independent builds,
+  kinds from substrings) and a groupId point, repaired; its repair's
+  mid-character slice, repaired; confirmed.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
