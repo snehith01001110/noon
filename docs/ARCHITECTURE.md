@@ -536,11 +536,19 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
   - LM8d:
     - 250 ms after the camera rests, each whole map asks for the import
       edges among the owners of its frames in view whose tiles are at least
-      10 pt: up to four, the most visible first, with at most 64 owners
-      (`project.map.edges` with owner lists, one request).
-    - Each edge is a line between its files' tiles while both are at least
-      6 pt. Likely edges are dashed. The hovered tile's edges are brighter,
-      or the selected file's.
+      10 pt, kept down to 7 pt for frames it already has (UI1's hysteresis):
+      the most visible first, every frame whose owners fit in 64
+      (`project.map.edges` with owner lists, one request, at most
+      `WholeMapEdges.limit`, 2,000, the strongest kept). Frames past the
+      64 owners keep their bundles.
+    - Each edge is a line between its files' tiles while both frames' tiles
+      are at least 6 pt (`WholeMapTileDrawing.drawFileEdges`, also in the
+      render probe's handover case). Likely edges are lighter and thinner
+      (UI1: dashes cost up to 3.9 s a frame for 2,000 lines). Each line is
+      cut to the view. A line between two frames is always drawn (it stands
+      for their bundle); one inside a frame needs an end on screen, drawn
+      strongest first up to 100,000 pt of lines. The hovered tile's edges
+      are brighter, or the selected file's.
     - A file's tile is a binary search of the owner runs
       (`WholeMapTiles.tile(ofFile:)`).
     - Edges are context, not clickable. A new file set drops them, and no
@@ -550,12 +558,18 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
     files' backoff; a moved base waits for the files). Its owner pairs fold
     into frame pairs (`WholeMapBundleSet`: both directions together, pairs
     within one frame left out), the 100 heaviest drawn as straight lines
-    between frame centres while file-to-file lines aren't shown: width by
+    between frame centres. UI1: a bundle gives way only to the file lines
+    drawn between its two frames (`WholeMapEdgeCoverage`: both frames'
+    owners asked, both drawing lines, and the reply complete or holding one
+    of the pair's edges), so zooming never leaves two connected frames with
+    neither. Width by
     connections (log scale, 0.75–3 pt), lighter when mostly likely, bright
     when touching the selected frame, a few strokes in all
     (`WholeMapTileDrawing.drawBundles`, also in the render probe's fit
     cases). The header's legend says the totals, the likely ones, the
-    unresolved imports by language and the bundles not drawn.
+    unresolved imports by language; notes beside it, which outlast it when
+    the header is narrow, say the bundles not drawn and a cut file-edge
+    reply ("Strongest 2,000 file connections in view").
   - MS9, connections in the inspector: on the whole map, a system's
     inspector counts its imports each way from the edge summary ("at least"
     when the summary was cut), a file's reads `project.map.file_edges` at

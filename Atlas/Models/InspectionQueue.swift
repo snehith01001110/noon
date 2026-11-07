@@ -164,7 +164,7 @@ struct RuntimeInspectionLoader: InspectionLoading {
             method = "project.map.edges"
             let owners = JSONValue.array(request.owners.map(JSONValue.string))
             params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision)),
-                              "from": owners, "to": owners, "limit": .number(2_000)])
+                              "from": owners, "to": owners, "limit": .number(Double(WholeMapEdges.limit))])
         case .fileFind(let request):
             guard await client.supportsFilesFind() else { throw RuntimeFailure(GoToFileText.unavailable) }
             method = "files.find"

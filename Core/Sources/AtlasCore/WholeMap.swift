@@ -308,7 +308,7 @@ public struct WholeMapBundleSet: Equatable, Sendable {
     public func notDrawn(fileEdgesCut: Bool) -> [String] {
         var notes: [String] = []
         if hidden > 0 { notes.append("+\(hidden.formatted()) weaker connection\(hidden == 1 ? "" : "s") not drawn") }
-        if fileEdgesCut { notes.append("Strongest \(2_000.formatted()) file connections in view") }
+        if fileEdgesCut { notes.append("Strongest \(WholeMapEdges.limit.formatted()) file connections in view") }
         return notes
     }
 
@@ -566,6 +566,9 @@ public struct WholeMapEdges: Sendable, Equatable {
         public let confidence: String
     }
 
+    /// The most edges the app asks for (`project.map.edges`'s `limit`, the
+    /// runtime's `MAX_EDGES`), the strongest kept.
+    public static let limit = 2_000
     public let revision: Int
     public let edges: [Edge]
     /// More edges than the limit matched.

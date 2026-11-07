@@ -9,6 +9,16 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI1's review: a hidden bundle's file lines can all be cut away by
+  the view while the line between the frames' centres would have crossed
+  it (large frames whose connected tiles are off screen); the render
+  probe's handover case measures lines inside one frame (the budgeted
+  path), not 2,000 lines across many frames; asking for every frame in
+  view supersedes requests more often (their replies are dropped; not
+  measured on cal.com); `wantEdges` without tiles resets `attempt` to 0;
+  batching past the 64 owners (the ticket's) isn't done: frames past it
+  keep their bundles.
+
 - From N11's review: after `/clear` Claude's background command counts reset
   to 0, so a shell that survives it makes the next reply read Running in
   background (settle to the current count instead); a lost move packet (a
