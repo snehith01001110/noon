@@ -57,7 +57,7 @@ enum WholeMapTileDrawing {
     static let lengthBudget = 100_000.0
     static func drawFileEdges(_ found: WholeMapEdges, tiles: WholeMapTiles, highlighted: (frame: String, tile: Int)?,
                               drawn: (String) -> Bool, point: (GraphPoint) -> CGPoint, view: CGRect, color: Color,
-                              stale: Bool = false, context: inout GraphicsContext) {
+                              stale: Bool = false, routes: [WholeMapRoutes.Key: [GraphPoint]]? = nil, context: inout GraphicsContext) {
         let bounds = view.insetBy(dx: -8, dy: -8)
         var exact = Path(), likely = Path(), bright = Path()
         var budget = lengthBudget
@@ -72,11 +72,20 @@ enum WholeMapTileDrawing {
             let lit = highlighted.map { ($0.frame == from.frame && $0.tile == from.tile) || ($0.frame == to.frame && $0.tile == to.tile) } ?? false
             let within = from.frame == to.frame && !lit
             if within, budget <= 0 || !(bounds.contains(a) || bounds.contains(b)) { continue }
-            guard let (a, b) = clip(a, b, to: bounds) else { continue }
-            if within { budget -= hypot(b.x - a.x, b.y - a.y) }
-            if lit { bright.move(to: a); bright.addLine(to: b) }
-            else if edge.confidence == "exact" { exact.move(to: a); exact.addLine(to: b) }
-            else { likely.move(to: a); likely.addLine(to: b) }
+            // UI11c: a line between two frames follows their bundle's route (tile, its
+            // frame's border, the channels, the other border, tile), each leg cut to the view.
+            var legs = [a, b]
+            if from.frame != to.frame, let route = routes?[WholeMapRoutes.Key(from.frame, to.frame)], route.count >= 2 {
+                let ordered = WholeMapRoutes.Key(from.frame, to.frame).a == from.frame ? route : route.reversed()
+                legs = [a] + ordered.map(point) + [b]
+            }
+            for (p, q) in zip(legs, legs.dropFirst()) {
+                guard let (p, q) = clip(p, q, to: bounds) else { continue }
+                if within { budget -= hypot(q.x - p.x, q.y - p.y) }
+                if lit { bright.move(to: p); bright.addLine(to: q) }
+                else if edge.confidence == "exact" { exact.move(to: p); exact.addLine(to: q) }
+                else { likely.move(to: p); likely.addLine(to: q) }
+            }
         }
         // UI10: lines answering an older request (the view moved, a new one is in flight) are dimmed.
         let fade = stale ? 0.45 : 1

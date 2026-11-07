@@ -103,6 +103,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   merge into one; a selected system's lines light along their whole
   route. Right after a project's map is made, its lines may show
   straight for a moment, then take their routes.
+  Zoomed in until file lines show (UI11c), a line between two systems'
+  files runs from its tile to the system's edge, along the same route,
+  then to the other tile; lines inside one system are as before.
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

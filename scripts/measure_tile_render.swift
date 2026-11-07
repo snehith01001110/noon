@@ -188,7 +188,7 @@ private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, 
                 WholeMapTileDrawing.drawFileEdges(lines.edges, tiles: tiles, highlighted: nil,
                                                   drawn: { (tiles.frames[$0]?.grid.side ?? 0) * v.scale >= WholeMapEdgeCoverage.drawAt },
                                                   point: { CGPoint(x: ($0.x - v.x) * v.scale, y: ($0.y - v.y) * v.scale) },
-                                                  view: view, color: muted, context: &context)
+                                                  view: view, color: muted, routes: routes, context: &context)
             }
             counts.closure = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
         }.frame(width: view.width, height: view.height)

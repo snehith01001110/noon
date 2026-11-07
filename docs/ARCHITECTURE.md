@@ -475,6 +475,9 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
   on 100 bundles of 40–300 groups (`WholeMapRoutingTests`): length over
   other frames 0.6–2.1 M pt → under 0.05 % of it, crossings 77–85 % fewer,
   about a second to route in a Debug build; the probe's fit frame 3–4 ms.
+  UI11c: zoomed in, a file line between two frames follows their
+  bundle's route (tile, border, channels, border, tile), each leg cut to
+  the view.
 - MS8: a project opens on the whole map once the runtime has one (a map
   that opened before it knew switches once), unless the user chose the
   structure for it: the grid button's choice is stored per project
