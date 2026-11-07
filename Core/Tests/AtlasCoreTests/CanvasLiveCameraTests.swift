@@ -57,3 +57,13 @@ import Testing
     camera.move(to: WorkspaceViewport(x: .nan, y: 0, scale: .infinity), scope: one, stored: nil)
     #expect(camera.viewport == WorkspaceViewport(x: .nan, y: 0, scale: .infinity).normalized)
 }
+
+/// UI7 review: a first pan in a scope with no saved camera, then Reset Layout within
+/// the commit's delay: dropped, nothing is written back.
+@Test func canvasLiveCameraDropsAPendingFirstMove() {
+    var camera = CanvasLiveCamera()
+    camera.move(to: WorkspaceViewport(x: 4, y: 0, scale: 1), scope: .allProjects, stored: nil)
+    #expect(camera.pending)
+    camera.drop()
+    #expect(!camera.pending && camera.commit(stored: nil) == nil && camera.current(scope: .allProjects, stored: nil) == nil)
+}

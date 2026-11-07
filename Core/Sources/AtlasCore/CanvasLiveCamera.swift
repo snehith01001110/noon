@@ -36,6 +36,10 @@ public struct CanvasLiveCamera: Equatable, Sendable {
         viewport = target.normalized
     }
 
+    /// Forgets the live camera without writing it (Reset Layout, a forgotten scope:
+    /// a first pan's commit would otherwise find the store empty as it started).
+    public mutating func drop() { scope = nil; viewport = nil; committed = nil }
+
     /// The viewport to write to the store (holding `stored` for this camera's scope), if
     /// the live one moved since the last write; afterwards the store is expected to hold
     /// it. A store changed elsewhere meanwhile (Reset Layout) wins: the move is dropped.

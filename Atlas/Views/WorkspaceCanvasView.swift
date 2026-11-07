@@ -323,7 +323,10 @@ struct WorkspaceCanvasView: View {
         let agents: AgentTokens
     }
     private func derived(_ blocks: [ArchitectureMapBlock]) -> Derived {
-        memo.value(CanvasMemo.Key(generation: memo.generation, liveTick: liveTick, collapsed: collapsed, scope: scope)) {
+        // UI7 review: the runtime's last touches are observed, not published, so they are
+        // read here (outside the cache, so Observation keeps watching) and keyed.
+        memo.value(CanvasMemo.Key(generation: memo.generation, liveTick: liveTick, collapsed: collapsed, scope: scope,
+                                  lastTouches: store.agentLastTouches.touches)) {
             // N3 (P1.13f): each project's overlay sessions once, for its overlay and its glowing tiles.
             let sessions = MainThreadActivity.run("map overlay sessions") {
                 Dictionary(blocks.map { ($0.projectID, self.overlaySessions($0.projectID)) }, uniquingKeysWith: { a, _ in a })
@@ -800,12 +803,14 @@ struct WorkspaceCanvasView: View {
                 pendingFit?.cancel(); autoFitScopes.insert(scope); applyFit(); fitInitially()
             }
             .onChange(of: store.workspace.layoutResetRevision) { _, _ in
+                cameraCommit?.cancel(); liveCamera.drop() // UI7 review: a pending pan never lands on the reset
                 fittedScopes.removeAll(); autoFitScopes.removeAll(); fitInitially()
             }
             // MS8 review: a project now opening on the whole map: its scopes fit again
             // when the new scene arrives.
             .onChange(of: store.workspace.forgottenViewports.revision) { _, _ in
                 let scopes = store.workspace.forgottenViewports.scopes
+                if liveCamera.scope.map(scopes.contains) == true { cameraCommit?.cancel(); liveCamera.drop() }
                 fittedScopes.subtract(scopes)
                 autoFitScopes.formUnion(scopes)
                 fitInitially()

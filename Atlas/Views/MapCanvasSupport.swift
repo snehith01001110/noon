@@ -48,7 +48,8 @@ struct MapHoverPlacement: ViewModifier {
 /// UI7: the canvas's per-update cache. Its body runs on every camera tick (the live
 /// camera is canvas state), so what it derives from the store is made once per store
 /// publication (`generation`, counted from `objectWillChange` before the change lands,
-/// so the next body pass makes it again) and reused by the ticks between. A reference,
+/// so the next body pass makes it again) or change of an input the store doesn't
+/// publish (the key's other fields), and reused by the ticks between. A reference,
 /// so counting and caching never invalidate the view themselves.
 final class CanvasMemo {
     struct Key: Equatable {
@@ -56,6 +57,8 @@ final class CanvasMemo {
         let liveTick: Int
         let collapsed: Set<String>
         let scope: CanvasScope
+        /// AG-R2's runtime touches: an `@Observable` the store doesn't republish.
+        let lastTouches: [String: ArchitectureTouch]
     }
     var generation = 0
     private var key: Key?
