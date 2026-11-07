@@ -188,6 +188,18 @@ below pass. No readiness percentage or date.
   Not done: the overlay off the main actor, one shared pulse; not
   measured: 20 agents' rebuild time and idle CPU (the running app).
   Hands-on pending (checklist UI9 row).
+- **UI10 (November 6):** a failed read of the file lines in view is
+  retried with the files' backoff while the whole map shows, and the
+  header says "File connections unavailable, retrying"; lines answering
+  an older request are dimmed; the whole map's reads have a lane (16)
+  and a third slot of their own beside the Changes polls. Checks in
+  `build/UI10/` (fast, Debug build, Core, map, inspection coordinator with
+  the runtime, graph shell, file viewer: exit 0). One fresh Opus review: a
+  major (map reads took the coordinator's headroom), repaired and
+  confirmed. Not done: Changes polls of off-screen tasks backing off,
+  freeing collapsed projects' whole-map state, decoding replies
+  concurrently; not measured: the 20-session bar. Hands-on pending
+  (checklist UI10 row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -215,10 +227,9 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11 and UI1–UI9 landed; Opus 5.5 at medium
+   in this order (N11 and UI1–UI10 landed; Opus 5.5 at medium
    effort, the user's override for this sprint, recorded in each commit):
-   - Then **UI10** (the map's reads arrive, and say when they can't),
-   then **UI11** (the user's request, November 6: connections run between
+   - Then **UI11** (the user's request, November 6: connections run between
    the frames, not across them: scaled gaps, 2-D placement, routed and
    merged bundles; earlier if the user asks).
    Each: its checks, one fresh Opus review, merge, push, Play, and its

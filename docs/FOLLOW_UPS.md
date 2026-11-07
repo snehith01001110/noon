@@ -9,6 +9,15 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI10 (not done) and its review: Changes polls of tasks not on
+  screen backing off; dropping tiles, locators, bundles and edges of
+  collapsed or out-of-scope projects (about 200 MB for ten large ones);
+  decoding runtime replies concurrently (typing lag under many sessions);
+  a project left on its whole map behind another pane still retries a
+  failing edge read once a minute; a map-slot read moves its project's
+  background Changes polls back (`lastProjectStart`); after a failure for
+  new owners the old lines aren't dimmed.
+
 - From UI9 (not done) and its review: the overlay built off the main
   actor; one shared pulse layer for busy tokens and rows (each still runs
   its own keyframe animator); a live move in the same pass as another

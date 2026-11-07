@@ -200,58 +200,6 @@ N11, UI1, UI2 and UI3 landed on November 6 (their lines are in the
 worktable's State). UI4 and UI5 are committed on a task branch (see the
 worktable's Next).
 
-## UI10: the map's reads arrive, and say when they can't
-
-**Why.** The load review's findings 7, 10, 11, 17 and 21:
-
-- A failed `project.map.edges` request (a 25 s timeout, a busy runtime)
-  sets `failed` and nothing asks again (`failWholeEdges`, 1189–1194): the
-  only triggers are the camera, the size and the tiles (792–794). Files,
-  live, summaries and communities all retry with backoff; edges don't.
-  Zoomed in and still, frames stay bare indefinitely.
-- While a new edge request is in flight the old frames' lines stay wherever
-  both tiles are over 6 pt (1169–1173, 1154): panning to neighbouring
-  frames shows the old frames' lines and nothing on the new ones until the
-  reply (seconds under load). UI1 keeps the bundles meanwhile; this ticket
-  dims or drops lines whose `shownFor.owners` differ from the pending
-  request.
-- One 2-slot inspection queue (`InspectionQueue.swift` 385) carries the
-  map's reads behind every session's 3 s Changes poll
-  (`InspectionCoordinator.swift` 898–900): 20 sessions on large workspaces
-  (a `git status` of 5,000 files about 0.5 s) saturate it, `pendingCount`
-  reaches `maximumPending`, and `scheduleLookups` refuses whole-map edges,
-  live, summaries and communities (950–986) until it drains. Tokens and
-  marks lag the agents by seconds.
-- Whole-map memory is kept for every project ever shown: `wholeFiles`,
-  `tileFiles`, `tiles`, `tileLocators`, `laidOut`, `wholeEdges`, `bundles`,
-  `communities` and the overlay cache are freed only on project removal
-  (`retain`, 472–491); a 100,000-file set is about 10 MB plus a comparable
-  locator, doubled during a re-read (903–909). Ten large projects, nine
-  collapsed, hold about 200 MB that nothing draws.
-- Every runtime reply is JSON-decoded on the client's one serial queue
-  (`RuntimeClient.swift` 197–225): `project.map.live` (50,000 paths),
-  every session's `session.changes` (5,000 files × N every 3 s) and 2 MiB
-  `files.read` replies decode ahead of terminal output frames and the 1 s
-  snapshot (FOLLOW_UPS knows the whole-map pages; the rest is the same
-  queue). With many sessions this is what makes typing in a terminal lag.
-
-**Result.** Edges retry with the same backoff as files (`retryLater`,
-948–962) and the header says "Connections unavailable, retrying" while
-they fail; stale lines are dimmed until the reply; map reads get a slot
-of their own (or cheap reads a higher concurrency) and Changes polls of
-sessions not on screen back off; tiles, locators, bundles and edges of
-collapsed or out-of-scope projects are dropped and rebuilt on show;
-replies decode concurrently and resume their continuations on the client's
-queue. **Bar.** With 20 fixture sessions polling, a whole-map edges
-request lands within 2 s of the camera resting (p95, 20 rests); a
-terminal's echo stays under 100 ms while `session.changes` of 20 sessions
-decode (the soak's `typing` marker, or a new one); nine collapsed
-cal.com-sized projects hold under 30 MB of whole-map state (the Debug
-memory counter). Numbers in `build/UI/ui10-*`. **Checks.** The app
-harness's edge cases (a failure retried; stale lines dimmed), Core tests
-for the queue's slots and the decode path, the soak not worse than
-`build/Soak/n1-realistic/`, Debug build. **Size.** M–L.
-
 ## UI11: connections run between the frames, not across them
 
 The user's request (November 6): "fix up spacing on the map. a lot of the
