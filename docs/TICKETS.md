@@ -507,6 +507,110 @@ harness's edge cases (a failure retried; stale lines dimmed), Core tests
 for the queue's slots and the decode path, the soak not worse than
 `build/Soak/n1-realistic/`, Debug build. **Size.** M–L.
 
+## UI11: connections run between the frames, not across them
+
+The user's request (November 6): "fix up spacing on the map. a lot of the
+connections are super cluttered. find out the best method to fix this."
+This ticket is about the whole map. The systems map's ELK routing is
+not part of it.
+
+**Why (from the code).**
+
+- **No room between frames.** `WholeSceneLayout` packs frames 16 pt
+  apart and groups 48 pt apart (`frameGap`, `groupGap`). Those are fixed
+  world points while frames grow with their files, so at fit a gap is a
+  pixel or two. The systems read as one block, and no line has anywhere
+  to run except over the frames.
+- **Bundles are straight lines from centre to centre**
+  (`WholeMapTileDrawing.drawBundles`, called from `drawFrameBundles` in
+  `WorkspaceCanvasView.swift`). Up to 100 bundles cross every frame in
+  their path. A hub's lines all meet in its middle, on top of its tiles.
+  Two bundles that run side by side for most of their length are drawn
+  as two lines anyway, and nearly parallel lines read as noise.
+- **File lines are straight lines from tile to tile**
+  (`drawFileEdges`). There are up to 2,000 of them, and each crosses
+  every tile and frame between its two ends. Lines inside one frame lie
+  directly over its tiles, which is the densest part once zoomed in.
+- **Placement is one-dimensional.** MS7's `connected` order keeps
+  connected frames next to each other in a list, but `pack` breaks that
+  list into rows. Two frames that are adjacent in the list can land at
+  opposite ends of two rows, and any line between them crosses the whole
+  map.
+
+**Methods considered.**
+
+| Method | Verdict |
+| --- | --- |
+| Fewer lines (a lower `limit`) | Rejected. It hides connections, and UI1 just promised that none vanish. |
+| Only more space | Necessary but not enough. Straight lines still cross the frames between their ends. |
+| Curved links over the treemap (Fekete et al., 2003) | Rejected. Curves still cross frames, and MS6's probe measured them several times costlier than straight lines. |
+| Force-directed or density-based bundling (FDEB, Holten & van Wijk 2009; KDEEB, Hurter 2012) | Rejected. FDEB is O(E²) per iteration and KDEEB is a GPU method. Their wavy bundles change shape with every relayout and still cross frames, and their ends are hard to read. |
+| **Routing around obstacles with ordered bundles** (Pupyrev, Nachmanson et al., "Edge routing with ordered bundles", 2011, the method in MSAGL), plus **hierarchical edge bundling** (Holten 2006) for the file lines | **Chosen.** The frames are rectangular obstacles on a grid of gaps, and the gaps become channels. Lines that share a channel merge into one stroke whose width is their sum. Routes are polylines, which keeps the strokes straight and cheap (MS6). They are computed once per layout off the main thread, so a frame's cost doesn't change. File lines follow their frames' route, so a zoom never redraws a tangle. |
+
+**Result.**
+
+1. **Room to route.** A gap scales with what it separates: a fraction of
+   the smaller neighbour's side, with today's values as the minimum. Gaps
+   that carry more bundles get wider, so channels stay visible at fit.
+   The executor tunes the fraction to the smallest value whose channels
+   are at least about 6 px at fit on this repository and on cal.com.
+   The map's total area grows by at most about 25 %.
+2. **Placement in two dimensions.** After `pack`, run a deterministic
+   local improvement that swaps frames of the same row height (or
+   neighbours in the order) while weighted Manhattan distance between
+   connected frames falls. It stays within a fixed number of passes and
+   still sits under MS7's anchor rule, so a remap doesn't jump.
+3. **Routed bundles.** Build a channel graph from the packed layout
+   (gap midlines, nodes where they cross, ports on each frame's border).
+   Each bundle takes the shortest path with a bend penalty (Dijkstra,
+   heaviest first). Edges that share a channel segment become one stroke
+   per segment, ordered so they don't cross inside the channel (Pupyrev's
+   ordering). A bundle ends at the port on its frame's border, never at
+   the centre. Store the routes in world coordinates with the layout
+   (`ArchitectureLaidOutScene`), and only transform them at draw time.
+4. **File lines follow the hierarchy.** A line between two frames runs
+   from its tile to its frame's port, along the bundle's route, then to
+   the other tile. Its last leg inside a frame is the only part over
+   tiles. Lines inside one frame are drawn only for the highlighted or
+   selected tile. Otherwise a count shows on the frame. Showing only that
+   count is a visible behaviour change, so put it under Waiting on the
+   user as accepted pending, and keep it behind a constant that's easy to
+   revert.
+5. **Selection and hover** light a route along its whole channel path.
+   The existing hover card and the "Connections" lists are unchanged.
+
+**Bar.** Build a measuring tool in the spirit of
+`scripts/measure_tile_render.swift`, or extend it, and run it on this
+repository, excalidraw (`build/SM17/repos/excalidraw`) and cal.com at
+fit. Measure before and after, and put the numbers in `build/UI11/`:
+
+- Bundle length drawn over frames that aren't the bundle's ends: from
+  today's figure to 0.
+- Crossings between bundles: down by half or more.
+- The fit frame's draw time stays inside MS6's 8 ms budget.
+- With file lines at 10 pt and a frame zoomed, UI1's 6.5–9.9 ms still
+  holds.
+- Layout plus routing on cal.com takes under 250 ms off the main thread.
+- Remapping with an unchanged summary gives identical geometry and
+  routes.
+
+**Checks.**
+
+- Core tests for the channel graph: a route never enters a frame that
+  isn't one of its ends, merged strokes keep their counts, results are
+  deterministic, and the anchor still holds. Include hostile cases: a
+  single frame, frames that can't be reached through any channel (fall
+  back to a straight line and count them), and 1,000 frames.
+- `WholeMapTests` and the render probe.
+- A Debug build.
+- New checklist rows: at fit, the systems have visible gaps and the
+  lines run in them. The user does the visual acceptance.
+- Update MAP_GUIDE.md's "Connections on the whole map" and SCENE.md.
+
+**Size.** L. The executor may land it in two branches, each reviewed:
+UI11a covers items 1 and 2 (room and placement, measurable alone), and
+UI11b covers items 3 to 5 (routing).
+
 ---
 
 ## When the queue is empty

@@ -188,7 +188,10 @@ release:
    - Then **UI6** (the layout at the minimum window),
    **UI7** (a pan redraws the canvas, not the window), **UI8** (a glide
    frame's cost follows what is on screen), **UI9** (many agents cost what
-   they draw), **UI10** (the map's reads arrive, and say when they can't).
+   they draw), **UI10** (the map's reads arrive, and say when they can't),
+   then **UI11** (the user's request, November 6: connections run between
+   the frames, not across them: scaled gaps, 2-D placement, routed and
+   merged bundles; earlier if the user asks).
    Each: its checks, one fresh Opus review, merge, push, Play, and its
    checklist rows; visual acceptance stays the user's. App files sit at
    their size limits (N9): split before adding (new Swift files need
