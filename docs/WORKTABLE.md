@@ -220,6 +220,13 @@ below pass. No readiness percentage or date.
   follows its bundle's route. Checks in `build/UI11c/` (Debug build,
   fast, map harness, probe: exit 0). One fresh Opus review: no blockers
   or majors. Hands-on pending (checklist UI11b row).
+- **FB1 (November 6, follow-ups while the user was away):** review
+  leftovers from UI3–UI11: the task row's dot, the Attention label's
+  width, View → Map Coverage, "Show all" across republishes, and a fast
+  gate (`check_plurals.py`) that found and fixed counts reading "1 files",
+  "1 connections", "1 items". Checks in `build/FB1/`; one fresh Opus
+  review: three majors, repaired and confirmed. Hands-on pending
+  (checklist FB1 row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
