@@ -178,6 +178,16 @@ below pass. No readiness percentage or date.
   9.8 ms (9.7 before). Checks in `build/UI8/` (Core, fast, map harness,
   Debug build: exit 0). One fresh Opus review: no blockers or majors.
   Hands-on pending (checklist UI8 row).
+- **UI9 (November 6):** a project's agent overlay keeps each path's
+  node across rebuilds and is cleared only for the project that changed;
+  a token keeps its identity when another project's block moves (its card
+  stays open, its trail stays); a busy token's glow is a ring, not a
+  blurred shadow. Checks in `build/UI9/` (Core with a kept-homes test,
+  fast, map harness, Debug build: exit 0). One fresh Opus review: no
+  blockers or majors (one minor fixed: a copy of the homes per rebuild).
+  Not done: the overlay off the main actor, one shared pulse; not
+  measured: 20 agents' rebuild time and idle CPU (the running app).
+  Hands-on pending (checklist UI9 row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -205,10 +215,9 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11 and UI1–UI8 landed; Opus 5.5 at medium
+   in this order (N11 and UI1–UI9 landed; Opus 5.5 at medium
    effort, the user's override for this sprint, recorded in each commit):
-   - Then **UI9** (many agents cost what
-   they draw), **UI10** (the map's reads arrive, and say when they can't),
+   - Then **UI10** (the map's reads arrive, and say when they can't),
    then **UI11** (the user's request, November 6: connections run between
    the frames, not across them: scaled gaps, 2-D placement, routed and
    merged bundles; earlier if the user asks).

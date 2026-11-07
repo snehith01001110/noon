@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI9 (not done) and its review: the overlay built off the main
+  actor; one shared pulse layer for busy tokens and rows (each still runs
+  its own keyframe animator); a live move in the same pass as another
+  block's move starts its trail at the old block position; a hovered
+  token that moves under a still pointer may not report the pointer
+  leaving.
+
 - From UI8 (not done) and its review: marks under 3 pt as per-row
   strips; `isFrontmost` only when the hover's hit changes; the file sets
   compared by revision first; the probe's 100,000-file 12 pt case with

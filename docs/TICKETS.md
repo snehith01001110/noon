@@ -200,48 +200,6 @@ N11, UI1, UI2 and UI3 landed on November 6 (their lines are in the
 worktable's State). UI4 and UI5 are committed on a task branch (see the
 worktable's Next).
 
-## UI9: many agents cost what they draw
-
-**Why.** The load review's findings 3, 12 and 13:
-
-- The agents' overlay is rebuilt on the main thread whenever any session's
-  inputs change (`ArchitectureMapController.overlay`, 1455–1467, misses
-  its cache whenever `sessions` differ: every activity page with a new
-  read or edit, every Changes poll that moved, about once a second per
-  active agent). `ArchitectureOverlay.build` resolves every changed, read
-  and edited path of every session through the ownership index, allocating
-  and hashing a `[UInt8]` per path segment (`ArchitectureProjection.swift`
-  1109–1120): 8 agents × 5,000 changed files × depth 6 is about 240,000
-  allocations, 20–40 ms on the main actor per rebuild. And `laidOut`'s
-  `didSet` clears the whole cache (277), so one project's relayout (every
-  fresh edge summary, MS7; every complete file-set read) makes every
-  project rebuild on the next pass.
-- Each busy agent runs two repeating keyframe animators and a shadow
-  (`AgentPresenceViews.swift` 75–108 `WorkingCapsulePulse`, 254–256
-  `.shadow(radius: 5)`, the pulsing `AgentDot`), and the Tasks rows animate
-  the same agents again: 20 busy agents are 40+ animators and offscreen
-  passes at display rate while the user does nothing.
-- A token's identity includes its block's origin (`sceneKey`, 196–199;
-  `AgentToken.id`, 162), and blocks pack side by side, so when one
-  project's block grows every later block's tokens get new IDs: no spring,
-  `onDisappear` fires `hover(false)` for each, the open card closes
-  (657–660) and trails drop (394).
-
-**Result.** The overlay is built off the main actor with a token as
-`rebuildLiveMarks` is, with a per-session path → node cache kept across
-rebuilds (only the touches change each second), and a relayout clears only
-its project's entry. One shared pulse layer (a `TimelineView` or the
-canvas) animates every busy token and row dot, with the shadow
-pre-rendered or dropped. Tokens are keyed on session and the project's
-scene `viewKey`, their offset animated apart. **Bar.** 20 fixture agents
-on cal.com, each writing: main-actor time per overlay rebuild under 2 ms
-(measured with `MainThreadActivity`), idle CPU of the app under 5 % with
-no pointer movement (Activity Monitor, 30 s), a relayout of one project
-closing no card and dropping no trail in All projects. Numbers in
-`build/UI/ui9-*`. **Checks.** Core tests for the path cache and the token
-key; the app harness's overlay cases; Debug build; visual acceptance of
-the pulse with Reduce Motion on and off. **Size.** M.
-
 ## UI10: the map's reads arrive, and say when they can't
 
 **Why.** The load review's findings 7, 10, 11, 17 and 21:
