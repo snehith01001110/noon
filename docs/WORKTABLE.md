@@ -232,6 +232,15 @@ below pass. No readiness percentage or date.
   turn in the shared slots; old file lines dim after a failed read for new
   frames. Checks in `build/FB2/`; one fresh Opus review: no blockers or
   majors.
+- **FB3 (November 6–7):** the realistic soak, run twice on a quiet Mac,
+  failed both times on one `session.changes`: Git hashing a file an agent
+  was writing ("short read while indexing … cannot hash"). The read now
+  goes again once after 150 ms on Git's own failure, and an empty Git
+  diagnostic says its exit status. Checks in `build/FB3/`: unit tests,
+  fast, the 55 runtime suites, and the soak on the fix: no failures, no
+  errors (a task's change on the map p95 4.64 s, runtime 24.3 MiB, indexer
+  100 MiB, no restarts; marked load-inconclusive, started right after the
+  runtime suites). One fresh Opus review: no blockers or majors.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
