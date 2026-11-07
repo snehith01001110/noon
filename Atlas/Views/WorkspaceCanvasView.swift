@@ -982,7 +982,7 @@ struct WorkspaceCanvasView: View {
         if let tiles, let found = listing?.edges {
             WholeMapTileDrawing.drawFileEdges(found, tiles: tiles, highlighted: highlightedTile(block.projectID, selected: selectedTile),
                                               drawn: drawn, point: { let p = viewport.viewPoint(from: block.world($0)); return CGPoint(x: p.x, y: p.y) },
-                                              view: view, color: AtlasTheme.accent, stale: listing?.requested.map { $0.owners != listing?.shownFor?.owners } ?? false,
+                                              view: view, color: AtlasTheme.accent, stale: listing.map { l in (l.requested?.owners ?? (l.failed ? l.failedOwners : nil)).map { $0 != l.shownFor?.owners } ?? false } ?? false,
                                               routes: map.bundleRoutes[block.projectID]?.routes, context: &context)
         }
         let edges = laidOut.edgeByID

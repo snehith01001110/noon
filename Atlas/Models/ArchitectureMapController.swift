@@ -1099,9 +1099,10 @@ final class ArchitectureMapController: ObservableObject {
         let fresh = listing.summary != summary
         if summary.revision == tileFiles[request.projectID]?.revision { listing.summary = summary }
         edgeSummaries[request.projectID] = listing
-        rebuildBundles(request.projectID)
-        // MS7: the whole map laid out again with its connections.
-        if fresh, navigation[request.projectID]?.level == .whole { relayout(request.projectID) }
+        // MS7: the whole map laid out again with its connections (FB2: routed after that layout, not before it).
+        let relaying = fresh && navigation[request.projectID]?.level == .whole
+        rebuildBundles(request.projectID, route: !relaying)
+        if relaying { relayout(request.projectID) }
         wantEdgeSummary(request.projectID)
     }
 
@@ -1126,7 +1127,7 @@ final class ArchitectureMapController: ObservableObject {
     }
 
     /// The summary folded into the laid-out scene's frame pairs (only when either changes).
-    private func rebuildBundles(_ projectID: String) {
+    private func rebuildBundles(_ projectID: String, route: Bool = true) {
         guard let summary = edgeSummaries[projectID]?.summary, summary.revision == tileFiles[projectID]?.revision,
               let scene = laidOut[projectID]?.scene, !scene.frames.isEmpty else {
             if bundles[projectID] != nil { bundles[projectID] = nil; rerouteBundles(projectID) }
@@ -1134,7 +1135,7 @@ final class ArchitectureMapController: ObservableObject {
         }
         let next = WholeMapBundleSet(summary, frameByOwner: scene.frameByOwner)
         if bundles[projectID] != next { bundles[projectID] = next }
-        rerouteBundles(projectID)
+        if route { rerouteBundles(projectID) }
     }
 
 

@@ -15,8 +15,7 @@ map tickets.
   border would then run along the border to the route).
 
 - From UI11b and its review: a shared channel takes its widest bundle's
-  stroke, not their sum; an edge summary arriving just before a relayout
-  routes the old layout once (2–3 s of background work wasted); frames
+  stroke, not their sum; frames
   smaller than a routing cell aren't obstacles; routing is stopped only
   between routes.
 
@@ -25,9 +24,7 @@ map tickets.
   collapsed or out-of-scope projects (about 200 MB for ten large ones);
   decoding runtime replies concurrently (typing lag under many sessions);
   a project left on its whole map behind another pane still retries a
-  failing edge read once a minute; a map-slot read moves its project's
-  background Changes polls back (`lastProjectStart`); after a failure for
-  new owners the old lines aren't dimmed.
+  failing edge read once a minute.
 
 - From UI9 (not done) and its review: the overlay built off the main
   actor; one shared pulse layer for busy tokens and rows (each still runs

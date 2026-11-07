@@ -435,7 +435,8 @@ final class InspectionQueue {
 
     private func start(_ job: Job, loader: any InspectionLoading) {
         pending[job.key] = nil; running[job.key] = job
-        sequence += 1; lastProjectStart[job.projectID] = sequence
+        // FB2: a read in the map's own slot doesn't move its project back in the shared slots' turn.
+        sequence += 1; if !job.mapSlot { lastProjectStart[job.projectID] = sequence }
         maximumObservedInFlight = max(maximumObservedInFlight, running.count)
         Task { [weak self] in
             let result: Result<InspectionReply, any Error>
