@@ -305,7 +305,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                     }
                     if let outcome = snapshot.outcome { Text(outcome).font(.caption).foregroundStyle(AtlasTheme.muted) }
                     if let error = snapshot.error {
-                        Text(error).font(.caption).foregroundStyle(AtlasTheme.amber)
+                        Text(error).font(.caption).foregroundStyle(AtlasTheme.failure)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     }
                     Text("Current evidence only. Files and task history are kept.")

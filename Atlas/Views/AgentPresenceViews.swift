@@ -649,7 +649,7 @@ struct AgentTaskRow: View {
         // The agent's color: a wash from the left edge and a bar (dashed for hollow colors),
         // in front of the selected and hover fill (an earlier `.background` draws in front).
         .background(AgentRowMark(slot: store.agent(session.id)?.slot, working: busy))
-        .background(selected ? AtlasTheme.accent.opacity(0.16) : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
+        .background(selected ? AtlasTheme.selection : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
                     in: RoundedRectangle(cornerRadius: 7))
         .onHover { hovering = $0 }
         .contextMenu {

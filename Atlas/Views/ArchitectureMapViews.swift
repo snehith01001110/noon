@@ -99,7 +99,7 @@ struct ArchitectureCardView: View {
             }
             if !card.hidden.isEmpty {
                 Button(action: enter) {
-                    Text("+\(card.hidden.count) more").font(.system(size: 11 * scale)).foregroundStyle(AtlasTheme.accent)
+                    Text("+\(card.hidden.count) more").font(.system(size: 11 * scale)).foregroundStyle(AtlasTheme.link)
                 }.buttonStyle(.plain).help("Open \(card.title) to see all of its parts").accessibilityLabel("\(card.hidden.count) more in \(card.title)")
             }
             if card.previews.isEmpty { Spacer(minLength: 0) }
@@ -107,7 +107,7 @@ struct ArchitectureCardView: View {
         .labelStyle(ArchitectureMapLabelStyle(scale: scale))
         .padding(.horizontal, 12 * scale).padding(.vertical, 10 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(selected ? AtlasTheme.accent.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale))
+        .background(selected ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale))
         .overlay(RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale)
             .stroke(selected ? AtlasTheme.accent : related ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,
                     style: StrokeStyle(lineWidth: (selected ? 2 : related ? 1.5 : 1) * min(scale, 1), dash: card.kind == .externalEndpoint ? [5 * scale, 3 * scale] : [])))
@@ -240,7 +240,7 @@ struct ArchitecturePortView: View {
                 .labelStyle(ArchitectureMapLabelStyle(scale: scale))
                 .font(.system(size: 12 * scale)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 8 * scale)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(selected ? AtlasTheme.accent.opacity(0.16) : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8 * scale))
+                .background(selected ? AtlasTheme.selection : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8 * scale))
                 .overlay(RoundedRectangle(cornerRadius: 8 * scale).stroke(selected ? AtlasTheme.accent : related ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,
                                                                           style: StrokeStyle(lineWidth: (related && !selected ? 1.5 : 1) * scale, dash: [4 * scale, 3 * scale])))
         }.buttonStyle(.plain).accessibilityLabel("Outside system \(port.title)").help("\(port.title), outside this view. Select for details.")
@@ -872,9 +872,9 @@ struct ArchitectureInspector: View {
                         // The whole file in a document tab (WB1), or its place in the Explorer (WB2).
                         if let raw = item.rawPath, store.inspections.filesAvailable {
                             Button("Open File") { store.workspace.showFile(projectID: projectID, path: raw) }
-                                .buttonStyle(.link).font(.caption).help("Open \(item.path)")
+                                .buttonStyle(.atlasLink).font(.caption).help("Open \(item.path)")
                             Button("Reveal") { store.workspace.revealInExplorer(root: .project(projectID), path: raw) }
-                                .buttonStyle(.link).font(.caption).help("Reveal \(item.path) in the Explorer")
+                                .buttonStyle(.atlasLink).font(.caption).help("Reveal \(item.path) in the Explorer")
                         }
                     }
                     if let claim = item.claim { Text(claim).font(.caption).foregroundStyle(AtlasTheme.muted) }
@@ -896,7 +896,7 @@ struct ArchitectureInspector: View {
                 Button(loadingEvidence ? "Loading source…" : "Show source") { loadEvidence(entityID: entityID, relationID: relationID) }
                     .disabled(loadingEvidence)
             }
-            if let evidenceError { Text(evidenceError).font(.caption).foregroundStyle(AtlasTheme.amber) }
+            if let evidenceError { Text(evidenceError).font(.caption).foregroundStyle(AtlasTheme.failure) }
         }
     }
 
@@ -970,7 +970,7 @@ struct FileInspector: View {
                         if let folderName {
                             Button { store.workspace.select(.entity(projectID: projectID, entityID: entityID)) } label: {
                                 Label("In \(folderName)", systemImage: "folder").lineLimit(1).truncationMode(.middle)
-                            }.buttonStyle(.link).help("Show the folder’s details")
+                            }.buttonStyle(.atlasLink).help("Show the folder’s details")
                         }
                         if file?.source == false {
                             Text(ArchitectureFileText.notSource).font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -1049,7 +1049,7 @@ struct FileInspector: View {
                 edgeRows("Imported by", edges.importedBy, total: edges.importedByCount)
             }
         } else if let edgesError {
-            Text(edgesError).font(.caption).foregroundStyle(AtlasTheme.amber)
+            Text(edgesError).font(.caption).foregroundStyle(AtlasTheme.failure)
         }
     }
 
@@ -1063,7 +1063,7 @@ struct FileInspector: View {
                                 Text(edge.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                 if edge.likely { Text("likely").font(.caption2).foregroundStyle(AtlasTheme.muted) }
                             }
-                        }.buttonStyle(.link).help(edge.likely ? "A likely connection: not proved by the strict rules" : "Show this file")
+                        }.buttonStyle(.atlasLink).help(edge.likely ? "A likely connection: not proved by the strict rules" : "Show this file")
                     }
                     if total > list.count {
                         Text("\((total - list.count).formatted()) more").font(.caption2).foregroundStyle(AtlasTheme.muted)

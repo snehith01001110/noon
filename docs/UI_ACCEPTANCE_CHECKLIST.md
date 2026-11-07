@@ -33,6 +33,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     sidebar. With VoiceOver on, each tab is read by its own name. A deleted
     file's Diff | File tooltip still says why File is off.
   - A working agent reads aqua and one waiting for you reads amber, side by side.
+  - UI3: a selected task, system or file in a list is a neutral fill, never
+    amber, beside a waiting one's amber dot or hand; on the map the selected
+    card, frame or tile keeps its amber outline. Errors (a refused push, a
+    failed merge, a file that can't be read) are red; warnings stay amber.
+    Every link (Show git output, Open, Reveal, "+N more", most imported
+    files) is aqua. Agents 4 and 5 are blue and violet. Empty views ("No file
+    open") show a grey icon.
   - A terminal, an editor tab and a diff use the theme's colours; the caret is
     amber, the letter under a block caret is readable, and selected text is
     readable in both.

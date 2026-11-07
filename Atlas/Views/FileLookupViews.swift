@@ -55,7 +55,7 @@ struct FileLookupRow: View {
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? AtlasTheme.accent.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .background(selected ? AtlasTheme.selection : .clear, in: RoundedRectangle(cornerRadius: 4))
         .contentShape(Rectangle())
     }
 }
@@ -126,7 +126,7 @@ struct EntityFilesSection: View {
 
     @ViewBuilder private func footer(_ listing: EntityFilesListing, total: Int?) -> some View {
         if let error = listing.error {
-            Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber)
+            Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.failure)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Try Again") { model.retry() }.controlSize(.small)
         } else if listing.isLoading {
@@ -238,7 +238,7 @@ struct GoToFilePanel: View {
         let query = model.query.trimmingCharacters(in: .whitespaces)
         Group {
             if let error = model.error, !query.isEmpty, !model.isSearching {
-                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.failure)
             } else if query.isEmpty {
                 Text(rows.isEmpty ? GoToFileText.noRecents : GoToFileText.recent).foregroundStyle(AtlasTheme.muted)
             } else if model.pendingChoice != nil {

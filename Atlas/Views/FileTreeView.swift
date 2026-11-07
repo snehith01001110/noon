@@ -92,7 +92,7 @@ struct FileTreeView<RowMenu: View>: View {
     @ViewBuilder private func notes(rowCount: Int) -> some View {
         let listings = files.listings
         if let error = files.listingErrors[""], listings[""] == nil {
-            FileTreeNote(text: FilesText.error(error), color: AtlasTheme.amber, symbol: "exclamationmark.triangle")
+            FileTreeNote(text: FilesText.error(error), color: AtlasTheme.failure, symbol: "exclamationmark.triangle")
         } else if listings[""] == nil {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
         } else if rowCount == 0 {

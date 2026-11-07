@@ -3,6 +3,12 @@ import AtlasCore
 import SwiftUI
 
 /// The noonlight theme (docs/BRAND.md). The comment on each token names its theme key.
+///
+/// One meaning per colour (UI3): amber is what waits on the user (a question, an
+/// approval, attention, a warning, a modified file) and the primary action; red
+/// (`failure`) is what failed; a list's selection is a neutral fill
+/// (`selection`), and only the map outlines its selected frame or tile in amber;
+/// aqua is an agent at work and a link; agents are never amber or red.
 enum AtlasTheme {
     private static func hex(_ value: UInt32) -> Color {
         Color(.sRGB, red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
@@ -17,6 +23,10 @@ enum AtlasTheme {
     static let line = text.opacity(0.16)
     static let success = hex(0xa9b665)      // created
     static let danger = hex(0xea6962)       // error
+    /// What failed: an error, a refused operation, a failed merge (UI3: never amber).
+    static let failure = danger
+    /// A selected row in a list: neutral, so it never reads as waiting (UI3).
+    static let selection = text.opacity(0.11)
     /// Questions, approvals, warnings and modified files.
     static let amber = hex(0xd8a657)        // warning, text.accent
     /// What's selected, focused or primary. Amber is the brand's colour, and the theme's.
@@ -42,17 +52,11 @@ enum AtlasTheme {
     }
 
     /// Agent colors, from the Noonlight theme's terminal palette: aqua, pink and green
-    /// first, as on the website, then orange, cream and teal. Red is left to errors and
-    /// amber to selection and waiting, so no agent looks selected or stuck.
+    /// first, as on the website, then blue, violet and teal. Red is left to errors and
+    /// amber to selection and waiting, so no agent looks selected or stuck. UI3: slots 4
+    /// and 5 were orange (`ember`, amber under the pointer) and cream (`text`).
     /// An agent's color only marks it (token, dot, highlight ring), never fills a card.
-    static let agentPalette = [
-        hex(0x7daea3),
-        hex(0xd3869b),
-        hex(0xa9b665),
-        hex(0xe78a4e),
-        hex(0xfbf1c7),
-        hex(0x89b482),
-    ]
+    static let agentPalette = AgentPalette.colors.map(hex)
     static func agentColor(slot: Int) -> Color { agentPalette[(max(1, slot) - 1) % agentPalette.count] }
     /// Slots 7–12 repeat the colors with a hollow dot, so Agent 1 and Agent 7 still
     /// differ; the cycle then repeats.
@@ -131,7 +135,7 @@ struct EmptyState: View {
     var action: (() -> Void)? = nil
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: icon).font(.system(size: 34, weight: .light)).foregroundStyle(AtlasTheme.accent)
+            Image(systemName: icon).font(.system(size: 34, weight: .light)).foregroundStyle(AtlasTheme.muted)
             Text(title).font(.system(size: 21, weight: .semibold))
             Text(detail).font(.system(size: 13)).foregroundStyle(AtlasTheme.muted)
                 .multilineTextAlignment(.center).frame(maxWidth: 390)
@@ -217,6 +221,20 @@ struct AtlasProminentButtonStyle: ButtonStyle {
         if pressed { return AtlasTheme.amber.opacity(0.8) }
         return hovering ? AtlasTheme.ember : AtlasTheme.accent
     }
+}
+
+/// UI3: a link, in the one link colour (the system's link style takes the app's
+/// amber tint), underlined under the pointer.
+struct AtlasLinkButtonStyle: ButtonStyle {
+    @State private var hovering = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.foregroundStyle(AtlasTheme.link.opacity(configuration.isPressed ? 0.7 : 1))
+            .underline(hovering).contentShape(Rectangle()).onHover { hovering = $0 }
+    }
+}
+
+extension ButtonStyle where Self == AtlasLinkButtonStyle {
+    static var atlasLink: AtlasLinkButtonStyle { AtlasLinkButtonStyle() }
 }
 
 extension ButtonStyle where Self == AtlasProminentButtonStyle {
@@ -309,9 +327,9 @@ struct AtlasIssueView: View {
             if issue.message != detail {
                 DisclosureGroup("Technical details") { Text(detail).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
             }
-        }.font(.system(size: 12)).foregroundStyle(AtlasTheme.amber)
+        }.font(.system(size: 12)).foregroundStyle(AtlasTheme.failure)
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(AtlasTheme.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            .background(AtlasTheme.failure.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

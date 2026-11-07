@@ -190,7 +190,7 @@ struct ExplorerView: View {
                         Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).frame(width: 12)
                     }
                     Text(section.title).font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(section.color ?? AtlasTheme.text)
+                        .foregroundStyle(AtlasTheme.text) // UI3: the dot carries the agent's colour
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }

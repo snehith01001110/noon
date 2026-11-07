@@ -14,6 +14,21 @@ public struct AgentIdentity: Codable, Equatable, Sendable {
     public var displayName: String { name ?? "Agent \(slot)" }
 }
 
+/// Agents' colours, in slot order (the app's `AtlasTheme.agentPalette`): aqua,
+/// pink, green, blue, violet, teal. UI3: none near amber (selection and
+/// waiting), ember (amber under the pointer) or red (errors).
+public enum AgentPalette {
+    public static let colors: [UInt32] = [0x7daea3, 0xd3869b, 0xa9b665, 0x7c9fd4, 0xb497d6, 0x89b482]
+    /// A colour's hue, 0–1.
+    public static func hue(_ value: UInt32) -> Double {
+        let r = Double(value >> 16 & 255) / 255, g = Double(value >> 8 & 255) / 255, b = Double(value & 255) / 255
+        let high = max(r, g, b), low = min(r, g, b), d = high - low
+        guard d > 0 else { return 0 }
+        let h = high == r ? ((g - b) / d).truncatingRemainder(dividingBy: 6) : high == g ? (b - r) / d + 2 : (r - g) / d + 4
+        return (h / 6 + 1).truncatingRemainder(dividingBy: 1)
+    }
+}
+
 /// Every listed task's identity. A task keeps its slot until it is removed; a new task
 /// takes the lowest free slot, so numbers stay small and an agent's color never changes
 /// while it exists. Slots are shared by all projects, so two listed agents never share

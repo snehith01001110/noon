@@ -50,10 +50,13 @@ public enum WholeMapMarkText {
     public static func lines(changedBy: [String], deletedBy: [String], selected: Bool) -> [String] {
         var lines: [String] = []
         if !changedBy.isEmpty {
-            lines.append("Changed by " + ListFormatter.localizedString(byJoining: changedBy) + (changedBy.count > 1 ? " (both changed it)" : ""))
+            lines.append("Changed by " + ListFormatter.localizedString(byJoining: changedBy)
+                         + (changedBy.count == 2 ? " (both changed it)" : changedBy.count > 2 ? " (each changed it)" : ""))
         }
         if !deletedBy.isEmpty { lines.append("Deleted by " + ListFormatter.localizedString(byJoining: deletedBy)) }
-        if changedBy.count + deletedBy.count > 1, changedBy.count < 2 { lines.append("Two tasks changed this file") }
+        if changedBy.count + deletedBy.count > 1, changedBy.count < 2 {
+            lines.append(changedBy.count + deletedBy.count == 2 ? "Two tasks changed this file" : "Several tasks changed this file")
+        }
         if selected { lines.append("Selected") }
         return lines
     }
@@ -73,6 +76,7 @@ public enum WholeMapMarkText {
 
     /// MS10's community tints, by rank (12, then again). UI2: none near amber
     /// (selection and waiting), ember (amber under the pointer) or red (errors),
-    /// whose meanings a tinted frame would borrow.
-    public static let communityHues: [Double] = [0.58, 0.18, 0.33, 0.92, 0.70, 0.48, 0.80, 0.25, 0.40, 0.65, 0.53, 0.86]
+    /// whose meanings a tinted frame would borrow, nor yellow-green near them
+    /// (UI2's review: 0.18 still read as yellow at a frame's 35 %).
+    public static let communityHues: [Double] = [0.58, 0.75, 0.33, 0.92, 0.70, 0.48, 0.80, 0.25, 0.40, 0.65, 0.53, 0.86]
 }

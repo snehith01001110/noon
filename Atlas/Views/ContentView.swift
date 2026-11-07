@@ -384,7 +384,7 @@ struct ContentView: View {
             }
             if let error = store.agentIdentityError {
                 HStack(alignment: .top, spacing: 6) {
-                    Text(error).font(.system(size: 11)).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+                    Text(error).font(.system(size: 11)).foregroundStyle(AtlasTheme.failure).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button("OK") { store.dismissAgentIdentityError() }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(AtlasTheme.link)
                 }.padding(.horizontal, 14)
@@ -571,7 +571,7 @@ struct ContentView: View {
                                             Spacer(minLength: 2)
                                         }.padding(.vertical, 6).padding(.leading, 26).padding(.trailing, 8)
                                             .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(selected ? AtlasTheme.accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
+                                            .background(selected ? AtlasTheme.selection : .clear, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
                                     }.buttonStyle(.plain).accessibilityLabel("\(card.title), \(project.name)")
                                         .accessibilityAddTraits(selected ? .isSelected : []).help(card.basis.isEmpty ? card.title : card.basis)
                                 }
@@ -890,7 +890,7 @@ private struct AttentionInboxView: View {
                                     Text(session.headline)
                                     Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)").foregroundStyle(session.awaitsUser ? AtlasTheme.amber : AtlasTheme.muted)
                                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(selectedID == session.id ? AtlasTheme.accent.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+                                    .background(selectedID == session.id ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
                             }.buttonStyle(.plain).id(session.id)
                                 .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.attention ? "new, " : "")\(session.headline), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
                                 .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
@@ -969,7 +969,7 @@ struct WorkspaceSearchView: View {
                                 Text(entry.title).lineLimit(2)
                                 Text(entry.subtitle).font(.caption).foregroundStyle(AtlasTheme.muted)
                             }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(selectedID == entry.id ? AtlasTheme.accent.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+                                .background(selectedID == entry.id ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
                         }.buttonStyle(.plain).id(entry.id).accessibilityLabel("\(entry.title), \(entry.subtitle)")
                             .accessibilityAddTraits(selectedID == entry.id ? .isSelected : [])
                     }

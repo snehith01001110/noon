@@ -113,7 +113,7 @@ struct SessionChangesContent: View {
                 }
             }
             if let error = snapshot.changesError {
-                Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
+                Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.failure).textSelection(.enabled)
             }
         }
         .font(.system(size: 12))
@@ -276,7 +276,7 @@ struct SessionChangesContent: View {
     @ViewBuilder private var diffPreview: some View {
         let viewFile: (() -> Void)? = file.map(canShowFile) == true ? { store.setChangesPreviewMode(.file) } : nil
         if let error = snapshot.diffError, snapshot.requestedFileID == file?.id {
-            Text(AtlasIssue(error).message).font(.caption).foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
+            Text(AtlasIssue(error).message).font(.caption).foregroundStyle(AtlasTheme.failure).textSelection(.enabled)
         }
         if let diff = displayedDiff {
             if diff.truncated {
@@ -351,7 +351,7 @@ private struct MergeLine: View {
                             Label(check.reasonText, systemImage: "info.circle").foregroundStyle(AtlasTheme.muted)
                         }
                     } else if let error = snapshot.integrationError {
-                        Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).lineLimit(2)
+                        Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.failure).lineLimit(2)
                     }
                     Spacer(minLength: 0)
                     if let mergeable = mergeableCheck {
@@ -391,7 +391,7 @@ private struct MergeLine: View {
             }
             if let attempt { MergeAttemptView(attempt: attempt) }
             if let error = store.mergeErrors[sessionID] {
-                Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
+                Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.failure).textSelection(.enabled)
             }
         }
         .sheet(item: $confirming) { check in
@@ -453,7 +453,7 @@ private struct MergeAttemptView: View {
                     if attempt.outputTruncated { Text("Output shortened; the beginning and end are kept.").foregroundStyle(AtlasTheme.muted) }
                 } label: { Text("git output").foregroundStyle(AtlasTheme.muted) }
             } else if !attempt.state.isPending, attempt.detail == nil, attempt.state != .completed || attempt.reason != nil {
-                Button("Show git output") { store.loadMergeDetails(sessionID: attempt.sessionID) }.buttonStyle(.link)
+                Button("Show git output") { store.loadMergeDetails(sessionID: attempt.sessionID) }.buttonStyle(.atlasLink)
             }
         }
         // A completed merge moved the project's branch: read its repository, for Push.
@@ -480,7 +480,8 @@ private struct MergeAttemptView: View {
     private var color: Color {
         switch attempt.state {
         case .completed: AtlasTheme.success
-        case .needsAttention, .unknown, .failed: AtlasTheme.amber
+        case .failed: AtlasTheme.failure
+        case .needsAttention, .unknown: AtlasTheme.amber
         case .requested, .merging, .rejected, .abandoned: AtlasTheme.muted
         }
     }

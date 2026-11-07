@@ -51,14 +51,21 @@ a warm near-black, cream text, and amber light. Names below are the theme's.
 | Error, deleted files | `#ea6962` | `error` |
 
 **What each colour means:**
-- **Amber** is what's selected or primary, and what's waiting for you. Waiting
-  always carries a symbol or a word, so the two don't blur.
-- **Aqua** is an agent at work. It's never amber, which would read as waiting.
-- **Agents** are aqua, pink, green, orange, cream, teal, in that order. The
-  website's demos use the first three. None is amber or red, so no agent looks
-  selected, stuck or failed. An agent's colour only marks it; it never fills a card.
-- **Red** in the interface is left to errors and deletions. In code it's the
-  theme's keyword colour.
+- **Amber** is what's waiting for you (a question, an approval, attention, a
+  warning, a modified file) and the primary action. On the map it also outlines
+  the selected system, frame or file, where nothing else is amber; a selected
+  row in a list is a neutral fill, so a selected task never looks like a
+  waiting one (UI3, November 6).
+- **Aqua** is an agent at work, and a link (one link colour everywhere). It's
+  never amber, which would read as waiting.
+- **Agents** are aqua, pink, green, blue (`#7c9fd4`), violet (`#b497d6`), teal,
+  in that order. The website's demos use the first three. None is amber, amber
+  under the pointer or red, so no agent looks selected, stuck or failed (UI3
+  replaced orange, which was the accent's hover colour, and cream, which was
+  the text's). An agent's colour only marks it; it never fills a card.
+- **Red** in the interface is what failed (errors, refused operations, a
+  failed merge) and deletions; never amber. In code it's the theme's keyword
+  colour.
 
 **Text on amber is dark, never white.** White on amber has a contrast of 2.2:1;
 dark has 8.7:1. Use `AtlasProminentButtonStyle` and `AtlasSegmentedControl`, not

@@ -667,7 +667,7 @@ struct WorkspaceCanvasView: View {
                         if store.connecting {
                             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting Noon’s task service…").foregroundStyle(AtlasTheme.muted) }
                         } else {
-                            Text("Noon isn’t connected to its task service.").foregroundStyle(AtlasTheme.amber)
+                            Text("Noon isn’t connected to its task service.").foregroundStyle(AtlasTheme.failure)
                             Button("Reconnect") { store.reconnect() }
                         }
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -483,6 +483,11 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
     #expect(WholeMapMarkText.lines(changedBy: ["Agent 1"], deletedBy: ["Agent 2"], selected: false)
             == ["Changed by Agent 1", "Deleted by Agent 2", "Two tasks changed this file"])
     #expect(WholeMapMarkText.lines(changedBy: [], deletedBy: [], selected: false).isEmpty)
+    #expect(WholeMapMarkText.lines(changedBy: ["Agent 1", "Agent 2", "Agent 3"], deletedBy: [], selected: false)
+            == ["Changed by Agent 1, Agent 2, and Agent 3 (each changed it)"])
+    #expect(WholeMapMarkText.lines(changedBy: ["Agent 1"], deletedBy: ["Agent 2", "Agent 3"], selected: false).last
+            == "Several tasks changed this file")
+    #expect(WholeMapMarkText.communityHues.allSatisfy { $0 < 0.06 || $0 > 0.22 }, "no tint reads as yellow")
     // Community tints stay apart from amber, ember and red (hue distance on the circle).
     for (meaning, hue) in [("amber", 0.10), ("ember", 0.065), ("red", 0.0)] {
         for tint in WholeMapMarkText.communityHues {

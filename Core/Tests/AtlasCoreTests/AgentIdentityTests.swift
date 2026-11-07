@@ -91,3 +91,18 @@ private func identityDirectory() throws -> URL {
     try storage.setAside()
     #expect(try Data(contentsOf: storage.setAsideURL) == Data("{".utf8))
 }
+
+/// UI3: no agent's colour reads as selected or waiting (amber), amber under the
+/// pointer (ember) or failed (red), and the six stay apart from each other.
+@Test func agentColoursKeepAwayFromTheThemesMeanings() {
+    func distance(_ a: Double, _ b: Double) -> Double { min(abs(a - b), 1 - abs(a - b)) }
+    let meanings: [(String, UInt32)] = [("amber", 0xd8a657), ("ember", 0xe78a4e), ("red", 0xea6962)]
+    let hues = AgentPalette.colors.map(AgentPalette.hue)
+    for (slot, hue) in hues.enumerated() {
+        for (name, colour) in meanings {
+            #expect(distance(hue, AgentPalette.hue(colour)) >= 0.04, "Agent \(slot + 1) is too near \(name)")
+        }
+    }
+    #expect(Set(AgentPalette.colors).count == 6)
+    #expect(abs(AgentPalette.hue(0xff0000)) < 0.001 && abs(AgentPalette.hue(0x00ff00) - 1.0 / 3) < 0.001)
+}

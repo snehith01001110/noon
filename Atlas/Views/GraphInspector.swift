@@ -52,10 +52,10 @@ struct GraphInspector: View {
                     if store.inspections.staleAttributionProjects.contains(projectID) {
                         Label("Changes attribution is stale while source membership refreshes.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
                     }
-                    if let error = store.inspections.graphs[projectID]?.error { Text("Map stale: \(error)").foregroundStyle(AtlasTheme.amber) }
+                    if let error = store.inspections.graphs[projectID]?.error { Text("Map stale: \(error)").foregroundStyle(AtlasTheme.failure) }
                     if let edge { evidenceContent(edge) }
                     else if let error = recoveryError {
-                        Text(error).foregroundStyle(AtlasTheme.amber)
+                        Text(error).foregroundStyle(AtlasTheme.failure)
                         Button("Retry evidence") { store.inspections.retryEvidence() }
                     }
                     else if area != nil || workspaceOnly { areaContent }
@@ -234,7 +234,7 @@ struct GraphInspector: View {
                 }
             }.padding(12).frame(maxWidth: .infinity, alignment: .leading).atlasPanel()
         }
-        if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.amber); Button("Retry evidence") { store.inspections.retryEvidence() } }
+        if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.failure); Button("Retry evidence") { store.inspections.retryEvidence() } }
         else if matches, value?.nextCursor != nil { Button("Load more references") { store.inspections.loadMoreEvidence() } }
         else if matches, value?.loaded == false { ProgressView("Loading evidence…") }
     }
@@ -306,7 +306,7 @@ struct GraphCoverageContent: View {
                 Text("Detailed coverage isn’t available in this copy of Noon.").foregroundStyle(AtlasTheme.muted)
                 Text(graph.supportedScope).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
             }
-            if let cacheError = graph.indexState?.cacheError { Text(cacheError).foregroundStyle(AtlasTheme.amber).textSelection(.enabled) }
+            if let cacheError = graph.indexState?.cacheError { Text(cacheError).foregroundStyle(AtlasTheme.failure).textSelection(.enabled) }
             if !graph.diagnostics.isEmpty {
                 DisclosureGroup("Project-wide diagnostics") {
                     Text("These are aggregate observations. Source-specific issues are attributed above where available.").foregroundStyle(AtlasTheme.muted)

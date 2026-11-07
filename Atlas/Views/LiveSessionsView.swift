@@ -548,7 +548,7 @@ struct WorkspaceCleanupView: View {
             }.font(.caption).lineLimit(1)
         }
         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-        .background(shownID == item.id ? AtlasTheme.accent.opacity(0.18) : Color.clear)
+        .background(shownID == item.id ? AtlasTheme.selection : Color.clear)
         .contentShape(Rectangle())
         .help(session?.headline ?? "")
         .accessibilityElement(children: .combine)

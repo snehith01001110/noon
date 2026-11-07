@@ -161,7 +161,7 @@ struct FileViewerPane: View {
                         .id(key)
                 } else if let error {
                     Label(FilesText.error(error), systemImage: "exclamationmark.triangle").font(.caption)
-                        .foregroundStyle(AtlasTheme.amber).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(AtlasTheme.failure).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                 } else {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -269,7 +269,7 @@ struct DocumentEditorBody: View {
                 }
             } else if let error {
                 Label(FilesText.error(error), systemImage: "exclamationmark.triangle").font(.caption)
-                    .foregroundStyle(AtlasTheme.amber).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(AtlasTheme.failure).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 Spacer()
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)

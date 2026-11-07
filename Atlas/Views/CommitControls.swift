@@ -197,7 +197,7 @@ struct CommitBannerView: View, Equatable {
             }
             if let output = banner.output, !output.isEmpty {
                 Button("Show \(banner.outputTitle)…") { showsOutput = true }
-                    .buttonStyle(.link)
+                    .buttonStyle(.atlasLink)
                     .popover(isPresented: $showsOutput, arrowEdge: .bottom) {
                         GitOutputPopover(title: banner.outputTitle, output: output, truncated: banner.outputTruncated)
                     }
@@ -216,7 +216,7 @@ struct CommitBannerView: View, Equatable {
         switch banner.tone {
         case .success: AtlasTheme.success
         case .notice: AtlasTheme.text
-        case .failure: AtlasTheme.amber
+        case .failure: AtlasTheme.failure
         }
     }
 }

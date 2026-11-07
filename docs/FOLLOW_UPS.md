@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI2's review: the colour legend doesn't list the amber connections
+  and bundles, the selected frame's outline or the community tints;
+  `project.coordination.read` also counts archived tasks, so CO4b's amber
+  links outside the tiles may involve one; the tile hover reads the store
+  on every change while shown.
+
 - From UI1's review: a hidden bundle's file lines can all be cut away by
   the view while the line between the frames' centres would have crossed
   it (large frames whose connected tiles are off screen); the render

@@ -59,7 +59,7 @@ struct RepositoryPane: View {
                     .frame(minHeight: RepositorySections.minimumHeight)
             } else if let error = snapshot.error {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Couldn’t read the repository", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
+                    Label("Couldn’t read the repository", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.failure)
                     Text(AtlasIssue(error).message).foregroundStyle(AtlasTheme.muted).lineLimit(6).textSelection(.enabled)
                     Button("Try Again", action: refresh).controlSize(.small)
                 }
@@ -162,7 +162,7 @@ struct RepositoryHeader: View {
             }
             .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
             if let error {
-                Text("Couldn’t refresh: \(AtlasIssue(error).message)").font(.system(size: 11)).foregroundStyle(AtlasTheme.amber)
+                Text("Couldn’t refresh: \(AtlasIssue(error).message)").font(.system(size: 11)).foregroundStyle(AtlasTheme.failure)
                     .lineLimit(2).help(error)
             }
             if operationsAvailable {
@@ -385,7 +385,7 @@ struct RepositoryBannerView: View, Equatable {
         switch banner.tone {
         case .success: AtlasTheme.success
         case .notice: AtlasTheme.text
-        case .failure: AtlasTheme.amber
+        case .failure: AtlasTheme.failure
         }
     }
 }
@@ -815,7 +815,7 @@ struct MergePushOffer: View {
                              : RepositoryText.banner(operation, status: status).headline)
                             .foregroundStyle(operation.state == .succeeded ? AtlasTheme.success : operation.state.isRunning ? AtlasTheme.muted : AtlasTheme.amber)
                             .lineLimit(2)
-                        Button("Show Repository", action: showRepository).buttonStyle(.link).fixedSize()
+                        Button("Show Repository", action: showRepository).buttonStyle(.atlasLink).fixedSize()
                     }
                 } else if status.upstream != nil, action.enabled {
                     Button("Push \(targetName)…", systemImage: "arrow.up.to.line") { confirming = .push }
