@@ -92,6 +92,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   seconds, the old ones dim meanwhile; if the task service is busy enough
   to fail a read, the header says "File connections unavailable,
   retrying" and the lines come back without moving the camera.
+- [ ] **Room between systems (UI11a):** on a large repository's whole
+  map at fit (cal.com, excalidraw), systems and groups have visible gaps
+  between them rather than reading as one block, and systems joined by a
+  thick bundle sit near each other (above or below as well as beside).
+  Refresh Map keeps them where they were.
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

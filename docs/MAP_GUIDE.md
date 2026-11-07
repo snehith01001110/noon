@@ -55,8 +55,10 @@ values (for `.env` files it reads the names only).
   the header names the largest, and their most imported files show on
   hover.
 - **Placement on the whole map:** systems that import each other most sit
-  next to each other, and keep their places when the map is made again
-  unless the connections changed a lot.
+  next to each other, across rows as well as along them, and keep their
+  places when the map is made again unless the connections changed a lot.
+  The space between systems grows with the map, so they stay apart (about
+  4 points between systems, 6 between groups) when it fits the window.
 - **Connections on the whole map:** lines join the systems whose files import
   each other, thicker for more imports; the heaviest 100 are drawn, and the
   line beside the Whole map button counts them all, how many are likely, and

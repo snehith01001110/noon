@@ -454,6 +454,15 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
     is at least 90 % of the new order's, so a new map doesn't move things
     for a small change. Without a summary the packing is tallest first, as
     before. 1,990 nodes take about 30 ms (release).
+- UI11a (`atlas.whole-pack` version 2): after a first pack, gaps scale to
+  the map's extent (`gapShare`, 4.5/1,400 of it for frames, 1.5 times that
+  for groups, whole points; never under 16 and 48), about 4 and 6 pt at
+  fit on a 1,400 pt canvas; the area it costs grows with the map (+15 % at
+  40 groups, +40 % at 300). The groups' connected order is then improved
+  in two dimensions: swaps of places up to 4 apart that lower the weighted
+  Manhattan distance between connected groups (`spread`), two passes, up
+  to 400 groups (15–19 % less on random weighted maps); an anchored order
+  is kept while its spread is at most about a tenth more.
 - MS8: a project opens on the whole map once the runtime has one (a map
   that opened before it knew switches once), unless the user chose the
   structure for it: the grid button's choice is stored per project
