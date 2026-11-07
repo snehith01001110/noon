@@ -100,14 +100,20 @@ fn uncommented(source: &str, xml: bool) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-/// The string literals from `at`, as a statement's arguments run: within its
-/// parentheses, else to the end of the line (a line ending in `,` goes on).
-/// Each literal with its byte span; `computed` when an argument isn't one.
 /// A string literal's text and byte span.
 type Literal = (String, (usize, usize));
 
-fn literals(text: &str, at: usize) -> (Vec<Literal>, bool) {
+/// How far one statement's arguments are read (N7b review: hostile files
+/// stay linear: a caller skips the matches inside what was read).
+const WINDOW: usize = 64 * 1024;
+
+/// The string literals from `at`, as a statement's arguments run: within its
+/// parentheses, else to the end of the line (a line ending in `,` goes on),
+/// at most `WINDOW` bytes. Each literal with its byte span; `computed` when
+/// an argument isn't one (or the window ran out); and where reading stopped.
+fn literals(text: &str, at: usize) -> (Vec<Literal>, bool, usize) {
     let bytes = text.as_bytes();
+    let limit = (at + WINDOW).min(bytes.len());
     let mut i = at;
     while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
         i += 1;
@@ -120,12 +126,16 @@ fn literals(text: &str, at: usize) -> (Vec<Literal>, bool) {
     let mut computed = false;
     let mut depth = 0usize;
     let mut last = b',';
-    while i < bytes.len() {
+    while i < limit {
         let c = bytes[i];
         match c {
             b'"' | b'\'' => {
                 let start = i;
-                let close = text[i + 1..].find(c as char).map(|e| i + 1 + e);
+                let close = bytes[i + 1..limit]
+                    .iter()
+                    .position(|b| *b == c || *b == b'\n')
+                    .map(|e| i + 1 + e)
+                    .filter(|e| bytes[*e] == c);
                 let Some(close) = close else { break };
                 found.push((text[i + 1..close].to_owned(), (start, close + 1)));
                 i = close + 1;
@@ -146,7 +156,154 @@ fn literals(text: &str, at: usize) -> (Vec<Literal>, bool) {
         last = c;
         i += 1;
     }
-    (found, computed)
+    if i >= limit && limit < bytes.len() {
+        computed = true;
+    }
+    (found, computed, i)
+}
+
+/// `text`'s newline positions, for line spans in logarithmic time.
+struct Lines(Vec<usize>);
+
+impl Lines {
+    fn new(text: &str) -> Lines {
+        Lines(
+            text.bytes()
+                .enumerate()
+                .filter(|(_, b)| *b == b'\n')
+                .map(|(i, _)| i)
+                .collect(),
+        )
+    }
+    /// The span of the line holding byte `at` (without its newline).
+    fn span(&self, text: &str, at: usize) -> (usize, usize) {
+        let i = self.0.partition_point(|n| *n < at);
+        let start = if i == 0 { 0 } else { self.0[i - 1] + 1 };
+        let end = self.0.get(i).copied().unwrap_or(text.len());
+        (start, end.max(start + 1).min(text.len()))
+    }
+}
+
+/// `at` moved back to a character boundary of `text`.
+fn boundary(text: &str, mut at: usize) -> usize {
+    at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+/// Sorted, merged byte spans; whether one covers a position, by bisection.
+struct Spans(Vec<(usize, usize)>);
+
+impl Spans {
+    fn new(mut spans: Vec<(usize, usize)>) -> Spans {
+        spans.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+        for (start, end) in spans {
+            match merged.last_mut() {
+                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                _ => merged.push((start, end)),
+            }
+        }
+        Spans(merged)
+    }
+    fn covers(&self, at: usize) -> bool {
+        let i = self.0.partition_point(|(start, _)| *start <= at);
+        i > 0 && at < self.0[i - 1].1
+    }
+}
+
+/// The plugins a Gradle build file applies (N7b review): ids and catalog
+/// aliases in `plugins { }`, a bare `application` there, and `apply plugin:`.
+/// A statement with `apply false` applies nothing.
+fn applied_plugins(clean: &str) -> Vec<String> {
+    let bytes = clean.as_bytes();
+    let mut applied = Vec::new();
+    for at in words(clean, "plugins") {
+        let mut i = at + "plugins".len();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if bytes.get(i) != Some(&b'{') {
+            continue;
+        }
+        let start = i + 1;
+        let mut depth = 1usize;
+        let mut end = start;
+        while end < bytes.len() && depth > 0 {
+            match bytes[end] {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+            end += 1;
+        }
+        let block = &clean[start..end.saturating_sub(1).max(start)];
+        for statement in block.split(['\n', ';']) {
+            let statement = statement.trim();
+            let words: Vec<&str> = statement.split_whitespace().collect();
+            if words.windows(2).any(|w| w == ["apply", "false"]) {
+                continue;
+            }
+            if matches!(statement, "application" | "`application`") {
+                applied.push("application".into());
+                continue;
+            }
+            if let Some(rest) = statement.strip_prefix("id") {
+                if let Some((id, _)) = literals(rest, 0).0.into_iter().next() {
+                    applied.push(id);
+                }
+            } else if let Some(rest) = statement.strip_prefix("alias") {
+                let alias: String = rest
+                    .trim_start_matches(|c: char| c == '(' || c.is_whitespace())
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+                    .collect();
+                if let Some(alias) = alias.strip_prefix("libs.plugins.") {
+                    applied.push(format!("alias:{alias}"));
+                }
+            }
+        }
+        break;
+    }
+    // `apply plugin: 'x'`, `apply(plugin = "x")`.
+    for at in words(clean, "apply") {
+        let rest = &clean[at + "apply".len()..boundary(clean, at + 256)];
+        if let Some(plugin) = rest.find("plugin") {
+            if rest[..plugin]
+                .trim_matches(|c: char| c == '(' || c.is_whitespace())
+                .is_empty()
+            {
+                let after = &rest[plugin + "plugin".len()..];
+                let after =
+                    after.trim_start_matches(|c: char| c == ':' || c == '=' || c.is_whitespace());
+                if let Some((id, _)) = literals(after, 0).0.into_iter().next() {
+                    applied.push(id);
+                }
+            }
+        }
+    }
+    applied
+}
+
+/// Whether a build file's plugins make its module an application: Gradle's
+/// `application`, Spring Boot's, Android's application plugin, by id or a
+/// catalog alias ending in `.application` or `.spring.boot`.
+fn gradle_application(clean: &str) -> bool {
+    applied_plugins(clean)
+        .iter()
+        .any(|plugin| match plugin.strip_prefix("alias:") {
+            Some(alias) => {
+                alias.ends_with(".application")
+                    || alias == "spring.boot"
+                    || alias.ends_with(".spring.boot")
+            }
+            None => matches!(
+                plugin.as_str(),
+                "application" | "org.springframework.boot" | "com.android.application"
+            ),
+        })
 }
 
 /// Each start of the word `word` in `text`, not part of a longer name.
@@ -158,13 +315,6 @@ fn words<'t>(text: &'t str, word: &'t str) -> impl Iterator<Item = usize> + 't {
         !before.is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
             && !after.is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
     })
-}
-
-/// The line's span around byte `at`.
-fn line_of(text: &str, at: usize) -> (usize, usize) {
-    let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
-    let end = text[at..].find('\n').map_or(text.len(), |e| at + e);
-    (start, end.max(start + 1).min(text.len()))
 }
 
 /// A Gradle module path (`:a:b`, `a:b`) as a folder under `root`.
@@ -193,6 +343,12 @@ struct Module {
     /// Where it was declared: the settings `include`, or its own build file.
     cite: (Vec<u8>, Option<(usize, usize)>),
     application: bool,
+    /// Gradle: the folder of the build it belongs to (its settings', or its
+    /// own for a build without settings); paths resolve inside it only.
+    root: Vec<u8>,
+    /// Maven: its `groupId` (or its parent's), and its dependencies.
+    group: Option<String>,
+    dependencies: Vec<Dependency>,
 }
 
 pub(super) struct Jvm {
@@ -235,30 +391,11 @@ impl Jvm {
             .find(|p| b.inventory.kept.contains_key(p))
     }
 
-    /// Whether a build file applies an application plugin: Gradle's own,
-    /// Spring Boot's or Android's, by id or through a version-catalog alias
-    /// (`alias(libs.plugins.spring.boot)`, `libs.plugins.x.android.application`).
-    fn gradle_application(source: &str) -> bool {
-        [
-            "'application'",
-            "\"application\"",
-            "`application`",
-            "org.springframework.boot",
-            "com.android.application",
-        ]
-        .iter()
-        .any(|marker| source.contains(marker))
-            || words(source, "libs").any(|at| {
-                let alias = &source[at..];
-                let end = alias
-                    .find(|c: char| {
-                        !(c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
-                    })
-                    .unwrap_or(alias.len());
-                let alias = &alias[..end];
-                alias.starts_with("libs.plugins.")
-                    && (alias.ends_with(".application") || alias.ends_with(".spring.boot"))
-            })
+    /// A build file's application plugin, read without its comments.
+    fn applies_application(b: &Builder, build: Option<&[u8]>) -> bool {
+        build
+            .and_then(|p| Self::kept(b, p))
+            .is_some_and(|source| gradle_application(&uncommented(source, false)))
     }
 
     pub(super) fn read(b: &mut Builder) -> Jvm {
@@ -278,18 +415,25 @@ impl Jvm {
                 continue;
             };
             let clean = uncommented(source, false);
+            let lines = Lines::new(&clean);
             // `project(':x').projectDir = file('dir')`.
             let mut moved: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+            let mut read_to = 0;
             for at in words(&clean, "project") {
-                let (args, _) = literals(&clean, at + "project".len());
+                if at < read_to {
+                    continue;
+                }
+                let (args, _, end) = literals(&clean, at + "project".len());
+                read_to = end;
                 let Some((module, _)) = args.first() else {
                     continue;
                 };
-                let rest = &clean[at..line_of(&clean, at).1];
+                let line_end = lines.span(&clean, at).1;
+                let rest = &clean[at..boundary(&clean, line_end.min(at + 512))];
                 if let Some(eq) = rest.find("projectDir") {
                     let after = &rest[eq..];
                     if let Some(file) = after.find("file") {
-                        let (dirs, _) = literals(rest, eq + file + 4);
+                        let (dirs, _, _) = literals(rest, eq + file + 4);
                         if let Some(dir) = dirs
                             .first()
                             .and_then(|(d, _)| normalize(&join(&root, d.as_bytes())))
@@ -301,8 +445,13 @@ impl Jvm {
             }
             let mut computed = false;
             let mut count = 0;
+            let mut read_to = 0;
             for at in words(&clean, "include") {
-                let (args, more) = literals(&clean, at + "include".len());
+                if at < read_to {
+                    continue;
+                }
+                let (args, more, end) = literals(&clean, at + "include".len());
+                read_to = end;
                 computed |= more || args.is_empty();
                 for (module, span) in args {
                     count += 1;
@@ -321,16 +470,16 @@ impl Jvm {
                         continue;
                     }
                     let build = Self::build_file(b, &dir);
-                    let application = build
-                        .as_deref()
-                        .and_then(|p| Self::kept(b, p))
-                        .is_some_and(Self::gradle_application);
+                    let application = Self::applies_application(b, build.as_deref());
                     gradle.entry(dir.clone()).or_insert(Module {
                         dir,
                         name: key,
                         build,
                         cite: (path.clone(), Some(span)),
                         application,
+                        root: root.clone(),
+                        group: None,
+                        dependencies: Vec::new(),
                     });
                 }
             }
@@ -363,10 +512,10 @@ impl Jvm {
             if under_settings || !Self::has_files_under(b, &join(&dir, b"src")) {
                 continue;
             }
-            let Some(source) = Self::kept(b, &path) else {
+            if Self::kept(b, &path).is_none() {
                 continue;
-            };
-            let application = Self::gradle_application(source);
+            }
+            let application = Self::applies_application(b, Some(&path));
             let settings_name = settings
                 .iter()
                 .find(|s| parent_dir(s) == dir)
@@ -374,8 +523,9 @@ impl Jvm {
                 .and_then(|s| {
                     let clean = uncommented(s, false);
                     let at = clean.find("rootProject.name")?;
-                    let equals = at + clean[at..].find('=')? + 1;
-                    let (names, _) = literals(&clean, equals);
+                    let line = &clean[at..boundary(&clean, at + 512)];
+                    let equals = at + line.find('=')? + 1;
+                    let (names, _, _) = literals(&clean, equals);
                     names.into_iter().next().map(|(n, _)| n)
                 });
             let fallback = String::from_utf8_lossy(name(&dir)).into_owned();
@@ -389,8 +539,11 @@ impl Jvm {
                     }),
                     cite: (path.clone(), None),
                     build: Some(path),
+                    root: dir.clone(),
                     dir,
                     application,
+                    group: None,
+                    dependencies: Vec::new(),
                 },
             );
         }
@@ -432,6 +585,9 @@ impl Jvm {
                     cite: (path.clone(), Some(span)),
                     build: Some(path),
                     application: pom.application,
+                    root: Vec::new(),
+                    group: pom.group,
+                    dependencies: pom.dependencies,
                 },
             );
         }
@@ -466,25 +622,32 @@ impl Jvm {
     }
 
     pub(super) fn references(&self, b: &mut Builder) {
-        // Gradle: `project(':x')` and `projects.x.y` in each module's build file.
-        let by_path: BTreeMap<String, &[u8]> = self
-            .gradle
-            .values()
-            .filter(|m| m.name.starts_with(':'))
-            .map(|m| (m.name.clone(), m.dir.as_slice()))
-            .collect();
-        let by_accessor: BTreeMap<String, Vec<&[u8]>> = {
-            let mut map: BTreeMap<String, Vec<&[u8]>> = BTreeMap::new();
-            for (path, dir) in &by_path {
-                let key = path
-                    .trim_start_matches(':')
-                    .split(':')
-                    .map(accessor)
-                    .collect::<Vec<_>>()
-                    .join(".");
-                map.entry(key).or_default().push(dir);
-            }
-            map
+        // Gradle: `project(':x')` and `projects.x.y` in each module's build
+        // file, resolved inside the module's own build only (N7b review: two
+        // builds of one repository may both have `:lib`); a path or accessor
+        // two modules of one build share is ambiguous, never a reference.
+        let mut by_path: BTreeMap<(&[u8], String), Vec<&[u8]>> = BTreeMap::new();
+        let mut by_accessor: BTreeMap<(&[u8], String), Vec<&[u8]>> = BTreeMap::new();
+        for m in self.gradle.values().filter(|m| m.name.starts_with(':')) {
+            by_path
+                .entry((m.root.as_slice(), m.name.clone()))
+                .or_default()
+                .push(&m.dir);
+            let key = m
+                .name
+                .trim_start_matches(':')
+                .split(':')
+                .map(accessor)
+                .collect::<Vec<_>>()
+                .join(".");
+            by_accessor
+                .entry((m.root.as_slice(), key))
+                .or_default()
+                .push(&m.dir);
+        }
+        let only = |found: Option<&Vec<&[u8]>>| match found.map(Vec::as_slice) {
+            Some([dir]) => Some(dir.to_vec()),
+            _ => None,
         };
         for module in self.gradle.values() {
             let Some(build) = &module.build else { continue };
@@ -492,18 +655,26 @@ impl Jvm {
                 continue;
             };
             let clean = uncommented(source, false);
+            let lines = Lines::new(&clean);
+            let root = module.root.as_slice();
             let mut targets: Vec<(Vec<u8>, usize)> = Vec::new();
+            let mut read_to = 0;
             for at in words(&clean, "project") {
-                let (args, _) = literals(&clean, at + "project".len());
+                if at < read_to {
+                    continue;
+                }
+                let (args, _, end) = literals(&clean, at + "project".len());
+                read_to = end;
                 // `project(path: ':x')` names it after `path:`.
                 if let Some((path, _)) = args.first() {
-                    if let Some(dir) = by_path.get(&format!(":{}", path.trim_start_matches(':'))) {
-                        targets.push((dir.to_vec(), at));
+                    let key = format!(":{}", path.trim_start_matches(':'));
+                    if let Some(dir) = only(by_path.get(&(root, key))) {
+                        targets.push((dir, at));
                     }
                 }
             }
             for at in words(&clean, "projects") {
-                let rest = &clean[at + "projects".len()..];
+                let rest = &clean[at + "projects".len()..boundary(&clean, at + 1024)];
                 let Some(chain) = rest.strip_prefix('.') else {
                     continue;
                 };
@@ -511,16 +682,17 @@ impl Jvm {
                     .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'))
                     .unwrap_or(chain.len());
                 let key = chain[..end].trim_end_matches('.').to_ascii_lowercase();
-                if let Some([dir]) = by_accessor.get(&key).map(Vec::as_slice) {
-                    targets.push((dir.to_vec(), at));
+                if let Some(dir) = only(by_accessor.get(&(root, key))) {
+                    targets.push((dir, at));
                 }
             }
             for (target, at) in targets {
                 if target == module.dir {
                     continue;
                 }
-                let line = line_of(&clean, at);
-                let configuration = clean[line.0..at]
+                let line = lines.span(&clean, at);
+                // The configuration just before the call (`testImplementation(`).
+                let configuration = clean[boundary(&clean, line.0.max(at.saturating_sub(256)))..at]
                     .trim()
                     .trim_end_matches('(')
                     .trim()
@@ -540,34 +712,43 @@ impl Jvm {
                 );
             }
         }
-        // Maven: dependencies on another module's artifactId.
-        let mut by_artifact: BTreeMap<&str, Vec<&[u8]>> = BTreeMap::new();
+        // Maven: dependencies on another module's artifactId, of the same
+        // groupId when both say one (N7b review: `com.google.zxing:core`
+        // isn't a local module named `core`).
+        let mut by_artifact: BTreeMap<&str, Vec<&Module>> = BTreeMap::new();
         for module in self.maven.values() {
             by_artifact
                 .entry(module.name.as_str())
                 .or_default()
-                .push(&module.dir);
+                .push(module);
         }
         for module in self.maven.values() {
             let Some(build) = &module.build else { continue };
-            let Some(source) = Self::kept(b, build) else {
-                continue;
-            };
-            for dependency in Pom::read(source).dependencies {
-                let Some([target]) = by_artifact
+            for dependency in &module.dependencies {
+                let group = match dependency.group.as_deref() {
+                    Some("${project.groupId}") | Some("${pom.groupId}") => module.group.clone(),
+                    other => other.map(str::to_owned),
+                };
+                let candidates: Vec<&&Module> = by_artifact
                     .get(dependency.artifact.as_str())
-                    .map(Vec::as_slice)
-                else {
+                    .into_iter()
+                    .flatten()
+                    .filter(|target| match (&group, &target.group) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => true,
+                    })
+                    .collect();
+                let [target] = candidates.as_slice() else {
                     continue;
                 };
-                if *target == module.dir.as_slice() {
+                if target.dir == module.dir {
                     continue;
                 }
                 b.relation(
                     MAVEN,
                     Family::References,
                     &maven_id(&module.dir),
-                    &maven_id(target),
+                    &maven_id(&target.dir),
                     Some((build.as_slice(), Some(dependency.span))),
                     if dependency.test {
                         vec![test_scope()]
@@ -591,6 +772,7 @@ fn test_scope() -> Condition {
 
 struct Dependency {
     artifact: String,
+    group: Option<String>,
     test: bool,
     span: (usize, usize),
 }
@@ -599,6 +781,8 @@ struct Dependency {
 #[derive(Default)]
 struct Pom {
     artifact: Option<(String, (usize, usize))>,
+    /// Its own `groupId`, else its parent's.
+    group: Option<String>,
     packaging: Option<String>,
     application: bool,
     dependencies: Vec<Dependency>,
@@ -662,7 +846,9 @@ impl Pom {
         ] {
             hidden.extend(blocks(&xml, 0, len, tag));
         }
-        let visible = |at: usize| !hidden.iter().any(|(s, e)| *s <= at && at < *e);
+        let parent = blocks(&xml, 0, len, "parent").into_iter().next();
+        let hidden = Spans::new(hidden);
+        let visible = |at: usize| !hidden.covers(at);
         let own = |tag: &str| -> Option<(String, (usize, usize))> {
             let mut from = 0;
             while let Some((value, span)) = element(&xml, from, len, tag) {
@@ -675,31 +861,40 @@ impl Pom {
         };
         let artifact = own("artifactId").filter(|(a, _)| !a.is_empty() && !a.contains("${"));
         let packaging = own("packaging").map(|(p, _)| p);
+        let group = own("groupId")
+            .or_else(|| parent.and_then(|(start, end)| element(&xml, start, end, "groupId")))
+            .map(|(g, _)| g)
+            .filter(|g| !g.is_empty() && !g.contains("${"));
         let application = xml.contains("<artifactId>spring-boot-maven-plugin</artifactId>")
             || packaging.as_deref() == Some("war");
         // Dependencies outside `dependencyManagement` and profiles.
-        let managed: Vec<(usize, usize)> = blocks(&xml, 0, len, "dependencyManagement")
-            .into_iter()
-            .chain(blocks(&xml, 0, len, "profiles"))
-            .chain(blocks(&xml, 0, len, "build"))
-            .collect();
+        let managed = Spans::new(
+            blocks(&xml, 0, len, "dependencyManagement")
+                .into_iter()
+                .chain(blocks(&xml, 0, len, "profiles"))
+                .chain(blocks(&xml, 0, len, "build"))
+                .collect(),
+        );
         let mut dependencies = Vec::new();
         for (start, end) in blocks(&xml, 0, len, "dependency") {
-            if managed.iter().any(|(s, e)| *s <= start && start < *e) {
+            if managed.covers(start) {
                 continue;
             }
             let Some((artifact, _)) = element(&xml, start, end, "artifactId") else {
                 continue;
             };
             let test = element(&xml, start, end, "scope").is_some_and(|(s, _)| s == "test");
+            let group = element(&xml, start, end, "groupId").map(|(g, _)| g);
             dependencies.push(Dependency {
                 artifact,
+                group,
                 test,
                 span: (start, end),
             });
         }
         Pom {
             artifact,
+            group,
             packaging,
             application,
             dependencies,
@@ -822,19 +1017,19 @@ mod tests {
 
     #[test]
     fn literals_follow_parentheses_lines_and_commas() {
-        let (found, computed) = literals(" ':a', \":b:c\"\nrest", 0);
+        let (found, computed, _) = literals(" ':a', \":b:c\"\nrest", 0);
         assert_eq!(
             found.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(),
             [":a", ":b:c"]
         );
         assert!(!computed);
-        let (found, computed) = literals("(\n  \"a\",\n  \"b\"\n)\nnext", 0);
+        let (found, computed, _) = literals("(\n  \"a\",\n  \"b\"\n)\nnext", 0);
         assert_eq!(found.len(), 2);
         assert!(!computed);
-        let (found, computed) = literals(" ':a',\n  ':b'\n':c'", 0);
+        let (found, computed, _) = literals(" ':a',\n  ':b'\n':c'", 0);
         assert_eq!(found.len(), 2);
         assert!(!computed);
-        let (_, computed) = literals("(*modules.toTypedArray())", 0);
+        let (_, computed, _) = literals("(*modules.toTypedArray())", 0);
         assert!(computed);
     }
 
@@ -888,14 +1083,123 @@ mod tests {
             words("include x; includeBuild y; myinclude z", "include").count(),
             1
         );
-        assert!(Jvm::gradle_application(
+        assert!(gradle_application(
             "plugins {\n  alias(libs.plugins.nowinandroid.android.application)\n}"
         ));
-        assert!(Jvm::gradle_application(
+        assert!(gradle_application(
             "plugins { alias(libs.plugins.spring.boot) }"
         ));
-        assert!(!Jvm::gradle_application(
+        assert!(!gradle_application(
             "plugins { alias(libs.plugins.nowinandroid.android.library) }"
         ));
+    }
+
+    /// N7b review: kinds come from applied plugins only.
+    #[test]
+    fn only_applied_plugins_make_an_application() {
+        let app = |source: &str| gradle_application(&uncommented(source, false));
+        assert!(app("plugins { application }"));
+        assert!(app("plugins {\n    `application`\n}"));
+        assert!(app(
+            "plugins { id 'org.springframework.boot' version '3.3.0' }"
+        ));
+        assert!(app("plugins { id(\"com.android.application\") }"));
+        assert!(app("apply plugin: 'application'"));
+        assert!(!app("plugins { id 'java-library' }\ndependencies { implementation 'org.springframework.boot:spring-boot-starter-data-jpa' }"));
+        assert!(!app(
+            "plugins { id 'org.springframework.boot' version '3.3.0' apply false }"
+        ));
+        assert!(!app(
+            "plugins {\n  // id 'com.android.application'\n  id 'java'\n}"
+        ));
+        assert!(!app("dependencyManagement { imports { mavenBom(\"org.springframework.boot:spring-boot-dependencies:3.3.0\") } }"));
+    }
+
+    /// N7b review: `project(':lib')` stays inside its own build, and a
+    /// Maven dependency matches a module's groupId when both say one.
+    #[test]
+    fn references_stay_inside_their_build_and_group() {
+        let out = declarations(&[
+            ("samples/a/settings.gradle", "include ':app', ':lib'"),
+            ("samples/a/app/build.gradle", "dependencies { implementation project(':lib') }"),
+            ("samples/a/app/src/A.java", ""),
+            ("samples/a/lib/build.gradle", ""),
+            ("samples/a/lib/src/L.java", ""),
+            ("samples/b/settings.gradle", "include ':app', ':lib'"),
+            ("samples/b/app/build.gradle", "dependencies { implementation project(':lib') }"),
+            ("samples/b/app/src/A.java", ""),
+            ("samples/b/lib/build.gradle", ""),
+            ("samples/b/lib/src/L.java", ""),
+            ("m/core/pom.xml", "<project><groupId>org.acme</groupId><artifactId>core</artifactId></project>"),
+            ("m/core/src/C.java", ""),
+            ("m/web/pom.xml", "<project><parent><groupId>org.acme</groupId></parent><artifactId>web</artifactId><dependencies><dependency><groupId>${project.groupId}</groupId><artifactId>core</artifactId></dependency><dependency><groupId>com.google.zxing</groupId><artifactId>core</artifactId></dependency></dependencies></project>"),
+            ("m/web/src/W.java", ""),
+        ]);
+        let dirs: BTreeMap<&str, String> = out
+            .entities
+            .iter()
+            .map(|e| {
+                (
+                    e.id.as_str(),
+                    e.owned_paths
+                        .first()
+                        .map(|p| {
+                            String::from_utf8(
+                                crate::architecture::text::decode_path(p, true).unwrap_or_default(),
+                            )
+                            .unwrap_or_default()
+                        })
+                        .unwrap_or_default(),
+                )
+            })
+            .collect();
+        let mut references: Vec<(String, String)> = out
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::References)
+            .map(|r| {
+                (
+                    dirs[r.source.as_str()].clone(),
+                    dirs[r.target.as_str()].clone(),
+                )
+            })
+            .collect();
+        references.sort();
+        assert_eq!(
+            references,
+            [
+                ("m/web".to_owned(), "m/core".to_owned()),
+                ("samples/a/app".to_owned(), "samples/a/lib".to_owned()),
+                ("samples/b/app".to_owned(), "samples/b/lib".to_owned()),
+            ]
+        );
+    }
+
+    /// N7b review: hostile manifests stay linear (a run must not pass its
+    /// deadline on one committed file).
+    #[test]
+    fn hostile_build_files_and_poms_stay_fast() {
+        let mib = 1024 * 1024;
+        let open_includes = "include(".repeat(mib / 8);
+        let projects = format!("dependencies {{ {} }}", "project(':a') ".repeat(mib / 14));
+        let pom = format!(
+            "<project><artifactId>x</artifactId>{}{}</project>",
+            "<build></build>".repeat(mib / 32),
+            "<dependency><artifactId>y</artifactId></dependency>".repeat(mib / 100)
+        );
+        let started = std::time::Instant::now();
+        let out = declarations(&[
+            ("settings.gradle", open_includes.as_str()),
+            ("a/build.gradle", projects.as_str()),
+            ("a/src/A.java", ""),
+            ("b/settings.gradle", "include ':c'"),
+            ("b/c/build.gradle", projects.as_str()),
+            ("b/c/src/C.java", ""),
+            ("p/pom.xml", pom.as_str()),
+            ("p/src/P.java", ""),
+        ]);
+        let elapsed = started.elapsed();
+        assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+        assert!(out.entities.iter().any(|e| e.adapter == MAVEN));
     }
 }
