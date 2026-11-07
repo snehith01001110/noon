@@ -60,6 +60,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   an unseen finished task, hovering its row shows its amber dot beside
   Locate and Remove, not under Remove. The ⋯ menu and the Tasks list's +
   have tooltips.
+- [ ] **The minimum window (UI6), at 1120 × 720:** a running task's
+  terminal under 80 columns shows "N columns: agents draw for 80. Focus
+  Details (⌘⇧Return) for a wider terminal." under it, gone in Focus
+  Details or once the pane is wide enough. New Task with Systems open
+  keeps its buttons on screen and scrolls its fields (short, it has no
+  scroll bar and no empty space). Tasks, Projects and Explorer have one
+  header style at one height, and Drafts shows a count like Running and
+  Recent. A focus group's activity badge with several agents sits inside
+  the group's top-right corner. A hub system's details list 50
+  connections, paths or evidence items, then "Show all N".
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

@@ -652,6 +652,9 @@ struct ArchitectureInspector: View {
     @State private var excerpts: [ArchitectureEvidenceItem] = []
     @State private var evidenceError: String?
     @State private var loadingEvidence = false
+    /// UI6: the lists showing every item (a hub's hundreds of connections build only on asking).
+    @State private var shownAll: Set<String> = []
+    static let listCap = 50
     @State private var content: Content?
     /// "Open in <editor>" in a file row's menu: the remembered editor, read once on appear.
     @State private var editorName = "Editor"
@@ -708,6 +711,7 @@ struct ArchitectureInspector: View {
             .onAppear { editorName = FileActions.primaryEditor.name }
             .onExitCommand { store.workspace.hideDetails() }
             .task(id: key) {
+                shownAll = []
                 let computed = await compute()
                 if !Task.isCancelled { content = computed }
             }
@@ -752,7 +756,7 @@ struct ArchitectureInspector: View {
         }
         section("What it is") {
             ForEach(details.identity, id: \.self) { line in Text(line).font(.callout).textSelection(.enabled) }
-            ForEach(details.ownedPaths, id: \.self) { path in Text(path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled) }
+            capped(details.ownedPaths, "paths") { path in Text(path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled) }
             if details.ownedPaths.isEmpty { Text("Owns no files directly.").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
         // MS9: its connections on the whole map, from the edge summary.
@@ -804,7 +808,7 @@ struct ArchitectureInspector: View {
         }
         if !details.relations.isEmpty {
             section("Connects (\(details.relations.count))") {
-                ForEach(details.relations, id: \.relationID) { relation in
+                capped(details.relations, "relations") { relation in
                     Button { store.workspace.select(.entity(projectID: projectID, entityID: relation.otherID)) } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("\(relation.outgoing ? "→" : "←") \(relation.otherName)").lineLimit(1)
@@ -842,7 +846,7 @@ struct ArchitectureInspector: View {
             Text(details.meaning).foregroundStyle(AtlasTheme.muted)
         }
         section("Connections (\(details.members.count))") {
-            ForEach(details.members, id: \.relationID) { member in
+            capped(details.members, "members") { member in
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(member.sourceName) → \(member.targetName)").lineLimit(1)
                     Text(([member.text] + member.conditions).joined(separator: " · ")).font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -863,7 +867,7 @@ struct ArchitectureInspector: View {
 
     @ViewBuilder private func evidence(_ proof: [ArchitectureProofItem], entityID: String?, relationID: String?) -> some View {
         section("Evidence (\(proof.count))") {
-            ForEach(Array(proof.enumerated()), id: \.offset) { _, item in
+            capped(proof, "evidence") { item in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("\(item.path):\(item.lines.lowerBound)\(item.lines.upperBound > item.lines.lowerBound ? "–\(item.lines.upperBound)" : "")")
@@ -912,174 +916,20 @@ struct ArchitectureInspector: View {
         }
     }
 
+    /// UI6: the first `listCap` items, then "Show all N" (the inspector's lists were plain
+    /// stacks, so a hub built every row at once).
+    @ViewBuilder private func capped<Item, Row: View>(_ items: [Item], _ list: String, @ViewBuilder row: @escaping (Item) -> Row) -> some View {
+        let shown = shownAll.contains(list) ? items.count : min(items.count, Self.listCap)
+        ForEach(0..<shown, id: \.self) { index in row(items[index]) }
+        if shown < items.count {
+            Button("Show all \(items.count)") { shownAll.insert(list) }.buttonStyle(.atlasLink).font(.caption)
+        }
+    }
+
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
             content()
-        }
-    }
-}
-
-/// A file card's details (FC1): its name and path, the folder it belongs to, and what
-/// can be done with it; and the agents whose newest read or edit is this file.
-struct FileInspector: View {
-    @EnvironmentObject private var store: AtlasStore
-    let projectID: String
-    let entityID: String
-    let path: [UInt8]
-    /// "Open in <editor>": the remembered editor, read once on appear.
-    @State private var editorName = "Editor"
-    /// MS9: its connections in the code graph, read when shown on the whole map.
-    @State private var edges: WholeMapFileEdges?
-    @State private var edgesError: String?
-
-    private var fileID: String { FilesNavigation.fileID(rawPath: path) }
-    private var display: String { String(decoding: path, as: UTF8.self) }
-    private var name: String { display.split(separator: "/").last.map(String.init) ?? display }
-    private var file: ArchitectureFileGrid.File? { store.architectureMap.fileGrids[projectID]?.cell(forPath: path)?.file }
-    private var url: URL? {
-        store.projects.first { $0.id.uuidString.lowercased() == projectID }.flatMap { FilesNavigation.url(rootPath: $0.path, fileID: fileID) }
-    }
-    private var folderName: String? { store.architectureMap.projection(projectID)?.entities[entityID]?.name }
-    /// This project's agents whose newest touch on the map is this file.
-    private var agents: [SessionRecord] {
-        let last = store.agentBoard.lastFiles
-        return store.liveSessions.filter { $0.projectID == projectID && last[$0.id] == path }
-            .sorted { (store.agent($0.id)?.slot ?? .max, $0.id) < (store.agent($1.id)?.slot ?? .max, $1.id) }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Spacer(minLength: 0)
-                Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
-                    Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }.buttonStyle(AtlasIconButtonStyle())
-                    .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
-                    .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus details (⌘⇧Return)")
-                Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide details").help("Hide details (⌘⇧W)")
-            }.padding(.horizontal, 12).padding(.top, 10)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(name, systemImage: FileIcon.cardSymbol(name: name, kind: file?.kind ?? .file))
-                            .font(.title3.weight(.semibold)).lineLimit(2).truncationMode(.middle)
-                        Text(display).font(.system(size: 11, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
-                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).lineLimit(4)
-                        if let folderName {
-                            Button { store.workspace.select(.entity(projectID: projectID, entityID: entityID)) } label: {
-                                Label("In \(folderName)", systemImage: "folder").lineLimit(1).truncationMode(.middle)
-                            }.buttonStyle(.atlasLink).help("Show the folder’s details")
-                        }
-                        if file?.source == false {
-                            Text(ArchitectureFileText.notSource).font(.caption).foregroundStyle(AtlasTheme.muted)
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Button("Open") { store.workspace.showFile(projectID: projectID, path: path) }
-                                .help("Open in a tab beside the map")
-                            Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .project(projectID), path: path) }
-                        }
-                        HStack(spacing: 6) {
-                            Button("Open in \(editorName)") { if let url { FileActions.open(url, with: FileActions.primaryEditor, store: store) } }
-                                .disabled(url == nil)
-                            Button("Copy Path") { if let url { FileActions.copyPath(url) } }.disabled(url == nil)
-                        }
-                    }.controlSize(.small)
-                    connections
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Agents here").font(.headline)
-                        if agents.isEmpty {
-                            Text(ArchitectureFileText.noAgents).font(.caption).foregroundStyle(AtlasTheme.muted)
-                        }
-                        ForEach(agents, id: \.id) { session in
-                            Button { store.selectLiveSession(session) } label: {
-                                HStack(spacing: 6) {
-                                    AgentDot(slot: store.agent(session.id)?.slot)
-                                    Text(store.agent(session.id)?.displayName ?? "Task").lineLimit(1)
-                                    if let activity = store.agentBoard.activity[session.id] {
-                                        Text(activity).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
-                                    }
-                                }
-                            }.buttonStyle(.plain).help("Open this agent’s task")
-                        }
-                    }
-                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .background(AtlasTheme.sidebar)
-        .onAppear { editorName = FileActions.primaryEditor.name }
-        .onExitCommand { store.workspace.hideDetails() }
-        .task(id: edgesKey) { await loadEdges() }
-    }
-
-    /// MS9: read again for another file or another file set.
-    private var edgesKey: String {
-        guard store.architectureMap.navigation[projectID]?.level == .whole,
-              let revision = store.architectureMap.wholeRevision(projectID) else { return "" }
-        return "\(revision)|\(display)"
-    }
-
-    private func loadEdges() async {
-        edges = nil; edgesError = nil
-        guard !edgesKey.isEmpty, let revision = store.architectureMap.wholeRevision(projectID) else { return }
-        do {
-            let read = try await store.inspections.fileEdges(projectID: projectID, revision: revision, path: display)
-            // MS9 review: a reply for an older file set never replaces a newer one.
-            guard !Task.isCancelled, revision == store.architectureMap.wholeRevision(projectID) else { return }
-            edges = read
-        } catch is CancellationError {
-        } catch {
-            // A moved base: the next file set reads again.
-            guard !Task.isCancelled, (error as? RuntimeFailure)?.code != "invalid_cursor" else { return }
-            edgesError = "Couldn’t read its connections. \(AtlasIssue(error.localizedDescription).message)"
-        }
-    }
-
-    @ViewBuilder private var connections: some View {
-        if let edges {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Connections").font(.headline)
-                if edges.importsCount == 0 && edges.importedByCount == 0 {
-                    Text("No resolved imports to or from this file.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                }
-                edgeRows("Imports", edges.imports, total: edges.importsCount)
-                edgeRows("Imported by", edges.importedBy, total: edges.importedByCount)
-            }
-        } else if let edgesError {
-            Text(edgesError).font(.caption).foregroundStyle(AtlasTheme.failure)
-        }
-    }
-
-    @ViewBuilder private func edgeRows(_ title: String, _ list: [WholeMapFileEdges.Edge], total: Int) -> some View {
-        if total > 0 {
-            DisclosureGroup("\(title) \(total.formatted())") {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(list, id: \.path) { edge in
-                        Button { open(edge) } label: {
-                            HStack(spacing: 4) {
-                                Text(edge.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                                if edge.likely { Text("likely").font(.caption2).foregroundStyle(AtlasTheme.muted) }
-                            }
-                        }.buttonStyle(.atlasLink).help(edge.likely ? "A likely connection: not proved by the strict rules" : "Show this file")
-                    }
-                    if total > list.count {
-                        Text("\((total - list.count).formatted()) more").font(.caption2).foregroundStyle(AtlasTheme.muted)
-                    }
-                }.padding(.leading, 4)
-            }.font(.callout)
-        }
-    }
-
-    /// The other file: selected under its owner on the map, or opened beside it.
-    private func open(_ edge: WholeMapFileEdges.Edge) {
-        let bytes = Array(edge.path.utf8)
-        if let owner = edge.owner, store.architectureMap.projection(projectID)?.entities[owner] != nil {
-            store.workspace.select(.file(projectID: projectID, entityID: owner, path: bytes))
-        } else {
-            store.workspace.showFile(projectID: projectID, path: bytes)
         }
     }
 }

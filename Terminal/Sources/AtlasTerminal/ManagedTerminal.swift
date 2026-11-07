@@ -14,23 +14,26 @@ public struct ManagedTerminal: NSViewRepresentable {
     public let startingText: String?
     /// The session's resume count (see `TerminalRegistry`).
     public let generation: Int
+    /// UI6: the columns the terminal took at its settled size, so the host can say when
+    /// it is narrower than the agents' 80.
+    public let onColumns: ((Int) -> Void)?
 
     public init(registry: TerminalRegistry, client: RuntimeClient, sessionID: String, state: SessionState, focusRequest: UInt64? = nil,
-                startingText: String? = nil, generation: Int = 0) {
+                startingText: String? = nil, generation: Int = 0, onColumns: ((Int) -> Void)? = nil) {
         self.registry = registry; self.client = client; self.sessionID = sessionID; self.state = state; self.focusRequest = focusRequest
-        self.startingText = startingText; self.generation = generation
+        self.startingText = startingText; self.generation = generation; self.onColumns = onColumns
     }
 
     public func makeNSView(context: Context) -> TerminalHostView {
         let host = TerminalHostView(frame: .zero)
-        host.startingText = startingText
+        host.startingText = startingText; host.onColumns = onColumns
         host.bind(registry.presentation(client: client, sessionID: sessionID, state: state, generation: generation))
         host.requestFocus(focusRequest)
         return host
     }
 
     public func updateNSView(_ host: TerminalHostView, context: Context) {
-        host.startingText = startingText
+        host.startingText = startingText; host.onColumns = onColumns
         host.bind(registry.presentation(client: client, sessionID: sessionID, state: state, generation: generation))
         host.requestFocus(focusRequest)
     }
@@ -61,6 +64,8 @@ public final class TerminalHostView: NSView {
     private var badgeGeneration = 0
     private let latestButton = NSButton()
     private let startingNotice = TerminalStartingNotice()
+    var onColumns: ((Int) -> Void)?
+    private var reportedColumns: Int?
 
     /// The text of the "starting" notice (see `ManagedTerminal.startingText`).
     var startingText: String? {
@@ -206,6 +211,12 @@ public final class TerminalHostView: NSView {
         if active && view.getTerminal().cols == columns {
             selection.setSelection(start: start, end: end)
             if selection.getSelectedText() != selectedText { selection.selectNone() }
+        }
+        // UI6: reported once per change, after this layout pass.
+        let settled = view.getTerminal().cols
+        if settled != reportedColumns, let onColumns {
+            reportedColumns = settled
+            DispatchQueue.main.async { onColumns(settled) }
         }
         if isHoldingSize {
             isHoldingSize = false

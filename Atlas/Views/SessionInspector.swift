@@ -16,6 +16,19 @@ struct SessionInspector: View {
     private var tab: SessionDetailTab { (store.workspace.state.detailTabBySessionID[sessionID] ?? .terminal).shownTab }
     private var changedCount: Int? { store.sessionReviews.snapshot(sessionID: sessionID).changes?.listedCount }
 
+    /// UI6: the width Claude Code's and Codex's screens are drawn for; narrower, their
+    /// boxes and status lines wrap.
+    static let agentColumns = 80
+    @State private var terminalColumns: Int?
+
+    /// UI6: under 80 columns, one muted line says how to get a wider terminal.
+    private func narrowTerminalHint(_ columns: Int) -> some View {
+        Text("\(columns) columns: agents draw for 80. Focus Details (⌘⇧Return) for a wider terminal.")
+            .font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
+            .padding(.horizontal, 12).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
+            .background(AtlasTheme.background)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let session {
@@ -29,9 +42,12 @@ struct SessionInspector: View {
                             focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil,
                             startingText: store.agentBoard.queued.contains(sessionID) ? SessionRecord.waitingForWorkspaceTurn
                                 : session.state == .preparing ? "Setting up the workspace…" : "Starting \(session.provider)…",
-                            generation: session.resumes ?? 0)
+                            generation: session.resumes ?? 0, onColumns: { terminalColumns = $0 })
                             .id(sessionID).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(8).background(AtlasTheme.background)
+                        if let columns = terminalColumns, columns < Self.agentColumns, !store.workspace.inspectorExpanded {
+                            narrowTerminalHint(columns)
+                        }
                     } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                 } else {
                     SessionChangesContent(sessionID: sessionID, review: store.sessionReviews, commits: store.workspaceCommits).id(sessionID)

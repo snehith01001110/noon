@@ -3,9 +3,8 @@
 1480 Atlas/Models/ArchitectureMapController.swift
 1511 Atlas/Models/AtlasStore.swift
 1760 Atlas/Models/InspectionCoordinator.swift
-1085 Atlas/Views/ArchitectureMapViews.swift
-1244 Atlas/Views/ContentView.swift
-1976 Atlas/Views/WorkspaceCanvasView.swift
+1057 Atlas/Views/ContentView.swift
+1840 Atlas/Views/WorkspaceCanvasView.swift
 1121 Core/Sources/AtlasCore/ArchitectureProjection.swift
 1018 Core/Sources/AtlasCore/ArchitectureProtocol.swift
 1128 Runtime/src/agents/facts.rs

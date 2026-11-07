@@ -124,13 +124,11 @@ struct ExplorerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text("Explorer").font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 4)
+            RailHeader(title: "Explorer") {
                 if showsIgnored {
                     Text("Ignored shown").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 }
-            }.padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 6)
+            }.padding(.bottom, 6)
             TextField("Filter loaded files", text: $filter)
                 .textFieldStyle(.roundedBorder).controlSize(.small).font(.system(size: 11))
                 .padding(.horizontal, 12).padding(.bottom, 6)
@@ -283,5 +281,19 @@ struct NavigatorTabPicker: View {
             .init(value: .explorer, title: "Explorer", symbol: "doc.on.doc"),
         ], selection: Binding(get: { tab }, set: select), label: "Sidebar", showsTitles: titles)
         .fixedSize()
+    }
+}
+
+/// UI6: the one header the three sidebar rails share (Tasks, Projects, Explorer): its
+/// title, then trailing controls, at the same size, inset and height under the tab picker.
+struct RailHeader<Trailing: View>: View {
+    let title: String
+    @ViewBuilder let trailing: () -> Trailing
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(.system(size: 12, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            trailing()
+        }.frame(minHeight: 28).padding(.horizontal, 14).padding(.top, 2)
     }
 }

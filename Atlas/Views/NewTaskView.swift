@@ -1,0 +1,222 @@
+import AtlasCore
+import SwiftUI
+
+/// The New Task sheet (moved out of ContentView.swift by UI6). Its fields scroll past
+/// `fieldsCap`, so Systems open in the minimum window still leaves the buttons on screen.
+struct NewTaskView: View {
+    @EnvironmentObject private var store: AtlasStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var projectID: UUID?
+    @State private var selectedAreas: Set<String> = []
+    @State private var areaQuery = ""
+    /// Systems selected on the map (SM12), by entity ID in selection order.
+    @State private var selectedSystems: [String] = []
+    @State private var systemQuery = ""
+    /// Preselected target areas that no system carries (shown, not sent).
+    @State private var unmatchedAreas = 0
+    /// UI6: the fields' measured height; they scroll past `fieldsCap`.
+    @State private var fieldsHeight: CGFloat = 0
+    /// UI6: a 720 pt window leaves a sheet about 650 pt; the title, the buttons and the
+    /// padding take about 170 of it.
+    static let fieldsCap: CGFloat = 470
+    private var projectKey: String? { projectID?.uuidString.lowercased() }
+    private var mapProjection: ArchitectureProjection? { projectKey.flatMap { store.architectureMap.projections[$0] } }
+    /// Systems replace target areas when the runtime takes them and the map is loaded.
+    private var usesSystems: Bool { store.taskContextAvailable && mapProjection != nil }
+    /// Entities of the current scene's outline (not its connections), at most 500.
+    private var systemRows: [ArchitectureOutlineRow] {
+        guard let key = projectKey else { return [] }
+        var out: [ArchitectureOutlineRow] = [], seen = Set<String>()
+        var stack = Array((store.architectureMap.outlineRows[key] ?? []).reversed())
+        while let row = stack.popLast(), out.count < 500 {
+            if row.id.contains("|e|"), seen.insert(row.entityID).inserted { out.append(row) }
+            stack.append(contentsOf: (row.children ?? []).reversed())
+        }
+        return out
+    }
+    private var requestedContext: ArchitectureTaskContext? {
+        guard usesSystems, let key = projectKey, let projection = mapProjection, !selectedSystems.isEmpty else { return nil }
+        return ArchitectureTaskContext.capture(projectID: key, publication: projection.publication, entityIDs: selectedSystems)
+    }
+    private var contextValid: Bool {
+        selectedSystems.isEmpty || !usesSystems || requestedContext.map { $0.systems.count == selectedSystems.count && (try? $0.validate(projectID: $0.projectID)) != nil } == true
+    }
+    private var graph: ProjectGraphSnapshot? { projectID.flatMap { store.inspections.graphs[$0.uuidString.lowercased()]?.snapshot } }
+    /// Target areas are sent only from the legacy picker; with Systems shown, a
+    /// preselected area becomes its system instead (`adoptAreas`).
+    private var requestedScope: TaskScope? {
+        guard !usesSystems, let id = projectID, let graph, !selectedAreas.isEmpty else { return nil }
+        let areas = graph.areas.filter { selectedAreas.contains($0.id) }.sorted { $0.id < $1.id }
+        guard areas.count == selectedAreas.count else { return nil }
+        return TaskScope(projectID: id.uuidString.lowercased(), areas: areas.map { TaskScope.Area(id: $0.id, name: $0.name) })
+    }
+    private var scopeValid: Bool { usesSystems || selectedAreas.isEmpty || requestedScope.map { (try? $0.validate(projectID: $0.projectID)) != nil } == true }
+    /// Moves selected target areas to the systems that carry their legacy area key
+    /// (SM06.0 source groups), so nothing hidden is sent when Systems replaces areas.
+    private func adoptAreas() {
+        guard usesSystems, let key = projectKey, let projection = mapProjection, !selectedAreas.isEmpty else { return }
+        let adopted = ArchitectureTaskContext.entityIDs(forAreaIDs: selectedAreas.sorted(), projectID: key, publication: projection.publication)
+        for id in adopted.ids where !selectedSystems.contains(id) {
+            if selectedSystems.count < ArchitectureTaskContext.maxSystems { selectedSystems.append(id) } else { unmatchedAreas += 1 }
+        }
+        unmatchedAreas += adopted.unmatched
+        selectedAreas.removeAll()
+    }
+    private var contextProblem: String? {
+        guard usesSystems, !selectedSystems.isEmpty else { return nil }
+        guard let context = requestedContext, context.systems.count == selectedSystems.count else {
+            return "Some selected systems are no longer in the map. Clear the selection or choose them again."
+        }
+        return (try? context.validate(projectID: context.projectID)) == nil ? "The selected systems are too large to save. Choose fewer." : nil
+    }
+    private var canSubmit: Bool {
+        canSave && store.taskAgent.available
+    }
+    private var canSave: Bool {
+        projectID != nil && scopeValid && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && TaskInstructions.problem(title) == nil && !store.busy && store.runtimeReady
+    }
+    private func submitTask() {
+        guard canSubmit else { return }
+        store.runTask(agent: store.taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext)
+    }
+    private var projects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("New Task").font(.system(size: 24, weight: .semibold))
+            // UI6: the fields scroll when they pass the cap; the title and buttons stay.
+            ScrollView {
+                fields.padding(.trailing, 6)
+                    .background(GeometryReader { proxy in Color.clear.preference(key: NewTaskFieldsHeight.self, value: proxy.size.height) })
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(max(fieldsHeight, 1), Self.fieldsCap))
+            .onPreferenceChange(NewTaskFieldsHeight.self) { fieldsHeight = $0 }
+            buttons
+        }.padding(28).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.controlTint).preferredColorScheme(.dark)
+            .onAppear {
+                store.runtimeError = nil
+                title = store.newTaskPrompt
+                if let id = store.newTaskContext.projectID { projectID = UUID(uuidString: id) }
+                else if projects.count == 1 { projectID = projects[0].id }
+                if let area = store.newTaskContext.areaID { selectedAreas = [area] }
+                if let entity = store.newTaskContext.entityID { selectedSystems = [entity] }
+                adoptAreas()
+            }
+            .onChange(of: usesSystems) { _, _ in adoptAreas() }
+            // The legacy area picker reads its project's area graph only while it shows.
+            .task(id: usesSystems ? nil : projectKey) {
+                guard !usesSystems, let key = projectKey else { return }
+                await store.inspections.holdGraph(projectID: key)
+            }
+            .onChange(of: projectID) { old, new in
+                if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = ""; unmatchedAreas = 0 }
+            }
+    }
+
+    private var fields: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Picker("Project", selection: $projectID) {
+                Text("Choose a project").tag(nil as UUID?)
+                ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
+            }
+            if let projectID, store.projectsNeedingConfirmation.contains(projectID) { ProjectFolderConfirmation(projectID: projectID) }
+            Picker("Agent", selection: $store.preferredAgent) {
+                ForEach(store.agentChoices) { choice in
+                    Text(choice.available ? choice.name : "\(choice.name) (not available)").tag(choice.name)
+                }
+            }
+            if usesSystems { systemsPicker } else { areasPicker }
+            PromptEditor(text: $title, canSubmit: canSubmit, focusOnAppear: true, onSubmit: submitTask)
+                .frame(height: 130).atlasPanel()
+            Text("Return to run · Shift-Return for a new line")
+                .font(.caption).foregroundStyle(AtlasTheme.muted)
+            if let problem = TaskInstructions.problem(title) {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+            }
+            if let error = store.runtimeError { AtlasIssueView(detail: error) }
+            if store.runtimeReady, let problem = store.taskAgent.problem {
+                ToolsProblemView(problem: problem)
+            } else if store.taskAgent.available {
+                Text(store.taskAgent.summary).font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
+            }
+            Text("To run another agent or your own command, save a draft and open it from Drafts.")
+                .font(.caption).foregroundStyle(AtlasTheme.muted)
+        }
+    }
+
+    private var systemsPicker: some View {
+        DisclosureGroup(selectedSystems.isEmpty ? "Systems (optional)" : "Systems (\(selectedSystems.count))") {
+            TextField("Find system", text: $systemQuery).textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Find system")
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(systemRows.filter { systemQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(systemQuery) }.prefix(200)) { row in
+                        Toggle(isOn: Binding(get: { selectedSystems.contains(row.entityID) }, set: { on in
+                            if on { if !selectedSystems.contains(row.entityID) { selectedSystems.append(row.entityID) } }
+                            else { selectedSystems.removeAll { $0 == row.entityID } }
+                        })) {
+                            HStack(spacing: 6) {
+                                Text(row.title).lineLimit(1)
+                                Text(row.detail).font(.caption).foregroundStyle(AtlasTheme.muted)
+                            }
+                        }
+                        .toggleStyle(.checkbox)
+                        .disabled(!selectedSystems.contains(row.entityID) && selectedSystems.count >= ArchitectureTaskContext.maxSystems)
+                        .accessibilityLabel("System \(row.title), \(row.detail)")
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxHeight: 140)
+            if let problem = contextProblem { Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
+            if unmatchedAreas > 0 {
+                Label(unmatchedAreas == 1 ? "The selected area has no matching system; choose systems instead." : "\(unmatchedAreas) selected areas have no matching system; choose systems instead.",
+                      systemImage: "info.circle").font(.caption).foregroundStyle(AtlasTheme.amber)
+            }
+            if !selectedSystems.isEmpty { Button("Clear systems") { selectedSystems.removeAll() }.font(.caption) }
+            Text("Optional context for the agent from the map. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
+        }.font(.system(size: 12))
+    }
+
+    private var areasPicker: some View {
+        DisclosureGroup(selectedAreas.isEmpty ? "Target areas (optional)" : "Target areas (\(selectedAreas.count))") {
+            TextField("Find target area", text: $areaQuery).textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Find target area")
+            if let graph {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(graph.areas.filter { areaQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(areaQuery) }.prefix(200)) { area in
+                            Toggle(area.name, isOn: Binding(get: { selectedAreas.contains(area.id) }, set: { on in
+                                if on { selectedAreas.insert(area.id) } else { selectedAreas.remove(area.id) }
+                            })).toggleStyle(.checkbox).disabled(!selectedAreas.contains(area.id) && selectedAreas.count >= 16)
+                                .accessibilityLabel("Target area \(area.name)")
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 120)
+            } else { Text("Target areas become available when this project’s map is loaded.").font(.caption) }
+            if !scopeValid { Label("Some selected areas are unavailable. Clear the selection or choose current areas.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
+            if !selectedAreas.isEmpty { Button("Clear target areas") { selectedAreas.removeAll() }.font(.caption) }
+            Text("Optional context for the agent. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
+        }.font(.system(size: 12))
+    }
+
+    private var buttons: some View {
+        HStack {
+            Spacer()
+            Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Save Draft") { store.saveDraft(title: title, provider: store.taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
+                .disabled(!canSave)
+            Button("Run with \(store.taskAgent.name)") { submitTask() }
+                .buttonStyle(.atlasProminent).controlSize(.large)
+                .disabled(!canSubmit)
+        }
+    }
+}
+
+/// UI6: the New Task fields' natural height, measured inside their scroll view.
+private struct NewTaskFieldsHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
