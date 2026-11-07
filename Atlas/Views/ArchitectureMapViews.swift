@@ -325,6 +325,7 @@ struct ArchitectureMapHeader: View {
     private var projectName: String { store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "Unavailable project" }
     private var state: ArchitectureProjectState? { store.inspections.architecture[projectID] }
     private var status: ArchitectureMapStatus { .from(read: state?.read, publication: state?.publication, error: state?.error) }
+    private var coverageShown: Bool { hovering || status.pointsToCoverage || status.offersRetry } // UI4: hidden, no click, focus or VoiceOver
 
     /// What sits behind text that can cross the panel's edge: tight to the text, not a bar.
     private static let chip = AtlasTheme.background.opacity(0.82)
@@ -349,8 +350,7 @@ struct ArchitectureMapHeader: View {
                     if state?.publication != nil || state?.read?.settings != nil {
                         Button(action: showCoverage) { Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
                             .buttonStyle(.plain).help("What Noon mapped, and what it couldn’t").accessibilityLabel("Map coverage for \(projectName)")
-                            .opacity(hovering || status.pointsToCoverage || status.offersRetry ? 1 : 0).allowsHitTesting(hovering || status.pointsToCoverage || status.offersRetry)
-                            .animation(.easeOut(duration: 0.12), value: hovering)
+                            .opacity(coverageShown ? 1 : 0).disabled(!coverageShown).accessibilityHidden(!coverageShown).animation(.easeOut(duration: 0.12), value: hovering)
                     }
                 }
                 .padding(.horizontal, 4)

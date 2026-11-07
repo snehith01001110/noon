@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI4's review: the task row's trailing column widens about 12 pt on
+  hover when the unseen dot shows; that dot lost its "New since you last
+  opened this task" tooltip; the toolbar's overflow at narrow window widths
+  is unchecked; "Attention (N)" changes width as N changes. From its
+  repair: Map coverage (ⓘ) is reachable only by hover when the status
+  doesn't point to it, so a keyboard or VoiceOver user has no route to it
+  (a menu command or a header accessibility action would give one).
+
 - From UI3's review: "Map stale: …" (GraphInspector) is red as an error
   though it reads as a stale note; community tints 0.58 and 0.75 sit on
   the blue and violet agents (aqua and green already did), so under the

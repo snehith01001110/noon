@@ -53,8 +53,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   the task service is lost. Clicking where an inactive tab's × would be
   selects the tab only once the pointer shows the ×; Tab never lands on a
   hidden × or the map header's hidden ⓘ. Click a system on the map, press
-  Escape: the details hide (no beep); Escape in the Tasks search field
-  never hides them. Follow and Fit take clicks across their whole box. On
+  Escape: the details hide (no beep); in Focus Map, Escape hides them and
+  leaves Focus Map, and with no details showing it neither leaves Focus Map
+  nor changes the panes; Escape in the Tasks search field never hides
+  them. VoiceOver doesn't read a hidden × or ⓘ. Follow and Fit take clicks across their whole box. On
   an unseen finished task, hovering its row shows its amber dot beside
   Locate and Remove, not under Remove. The ⋯ menu and the Tasks list's +
   have tooltips.

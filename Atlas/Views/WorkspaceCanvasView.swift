@@ -497,7 +497,7 @@ struct WorkspaceCanvasView: View {
                                    onBack: { back() },
                                    onFit: { fit() },
                                    onHover: { point, frontmost in hovered(point, frontmost: frontmost, blocks: blocks) },
-                                   onEscape: { store.workspace.hideDetails() },
+                                   onEscape: { guard store.workspace.detailsVisible else { return false }; store.workspace.hideDetails(); return true },
                                    focusRequest: store.mapKeyFocusRequest)
                     .frame(width: geometry.size.width, height: geometry.size.height)
                 }
@@ -1820,8 +1820,8 @@ private struct CanvasInputSurface: NSViewRepresentable {
     var onBack: () -> Void
     var onFit: () -> Void
     var onHover: (GraphPoint?, Bool) -> Void
-    /// UI4: Escape with the map focused hides the details, as in the inspector.
-    var onEscape: () -> Void
+    /// UI4: Escape with the map focused hides details that show (hiding also leaves Focus Map); false passes the key on.
+    var onEscape: () -> Bool
     var focusRequest: Int
     func makeNSView(context: Context) -> CanvasGestureView {
         let view = CanvasGestureView(); view.focusRequest = focusRequest; updateNSView(view, context: context); return view
@@ -1845,7 +1845,7 @@ private final class CanvasGestureView: NSView {
     var onActivate: (() -> Void)?
     var onBack: (() -> Void)?
     var onFit: (() -> Void)?
-    var onEscape: (() -> Void)?
+    var onEscape: (() -> Bool)?
     /// The pointer over the canvas (nil once it leaves), and whether this surface is
     /// frontmost there: false over a card, token or other view drawn above it.
     var onHover: ((GraphPoint?, Bool) -> Void)?
@@ -1936,7 +1936,7 @@ private final class CanvasGestureView: NSView {
         case 125: onPan?(GraphPoint(x: 0, y: -60))
         case 126: onPan?(GraphPoint(x: 0, y: 60))
         case 36, 76: onActivate?()
-        case 53: onEscape?()
+        case 53: if onEscape?() != true { super.keyDown(with: event) }
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "+", "=": onZoom?(1.25, GraphPoint(x: bounds.midX, y: bounds.midY))
