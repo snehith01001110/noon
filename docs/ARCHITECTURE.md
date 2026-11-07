@@ -470,6 +470,13 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
     pending.
   - A group's own and "+N more" frames claim no entity, so agents stand on
     the group.
+  - UI7: a pan or zoom moves the canvas's own camera
+    (`CanvasLiveCamera`); `WorkspaceState.viewportByScope` is written
+    200 ms after the last tick (a glide at once), so the store, and every
+    view that reads it, hears one change per move. A stored viewport
+    changed elsewhere (Reset Layout, a forgotten scope) wins over a live
+    one. The canvas makes its overlays, glowing tiles and agent tokens once
+    per store publication (`CanvasMemo`), not on each camera tick.
 - Counts (LM8a) are the code graph's, once its files are read.
   - While a whole map is shown, the controller reads `project.map.files`
     page by page into a `WholeMapFileSet` and sizes the scene by its

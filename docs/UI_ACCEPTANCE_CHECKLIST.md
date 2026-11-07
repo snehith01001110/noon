@@ -70,6 +70,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Recent. A focus group's activity badge with several agents sits inside
   the group's top-right corner. A hub system's details list 50
   connections, paths or evidence items, then "Show all N".
+- [ ] **A pan redraws the map only (UI7):** with several agents
+  working, a two-finger pan and a pinch on the whole map stay smooth, the
+  Tasks list and the inspector don't flicker or lag while you pan, and the
+  camera you leave is the one Noon reopens with. Reset Layout right after
+  a pan resets the map (the pan isn't written back).
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

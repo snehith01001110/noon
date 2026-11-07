@@ -38,6 +38,11 @@ struct WorkspaceCanvasView: View {
     /// The camera move being drawn (open, back, Fit): the stored viewport is already
     /// its end, and the canvas draws the way there.
     @State private var camera: CameraMove?
+    /// UI7: the camera while it moves, written to the store once it rests (`commitCamera`).
+    @State private var liveCamera = CanvasLiveCamera()
+    @State private var cameraCommit: Task<Void, Never>?
+    /// UI7: what the canvas derives from the store, made once per store publication.
+    @State private var memo = CanvasMemo()
     /// Opening a system or going back: the box acted on, handed to the next scene.
     @State private var handoff: SceneHandoff?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -87,7 +92,7 @@ struct WorkspaceCanvasView: View {
     /// What cards, tokens and headers are laid out for: the camera's end, so a move
     /// lays them out once and each frame only transforms them (`CameraTransform`).
     private var layoutViewport: WorkspaceViewport {
-        activeCamera?.to ?? store.workspace.state.viewportByScope[scope] ?? WorkspaceViewport()
+        activeCamera?.to ?? liveCamera.current(scope: scope, stored: store.workspace.state.viewportByScope[scope]) ?? WorkspaceViewport()
     }
     private var mapSessions: [SessionRecord] {
         store.liveSessions.filter { !$0.isArchived && ($0.state.isActive || $0.attention || $0.id == store.selectedLiveSessionID) }
@@ -306,7 +311,30 @@ struct WorkspaceCanvasView: View {
         return layout
     }
     private func worldBounds(_ blocks: [ArchitectureMapBlock]) -> GraphRect? {
-        (blocks.map(\.frame) + agentTokens(blocks, overlays(blocks)).rects).reduce(nil) { $0?.union($1) ?? $1 }
+        (blocks.map(\.frame) + derived(blocks).agents.rects).reduce(nil) { $0?.union($1) ?? $1 }
+    }
+    /// UI7: each project's overlay sessions, overlays, glowing tiles and the agents'
+    /// tokens, made once per store publication (or live tick, or collapse): a camera
+    /// tick redraws the canvas without decoding the activity again.
+    private struct Derived {
+        let sessions: [String: [ArchitectureOverlaySession]]
+        let overlays: [String: ArchitectureOverlay]
+        let glowing: [String: [String: [WholeMapTiles.LiveTile]]]
+        let agents: AgentTokens
+    }
+    private func derived(_ blocks: [ArchitectureMapBlock]) -> Derived {
+        memo.value(CanvasMemo.Key(generation: memo.generation, liveTick: liveTick, collapsed: collapsed, scope: scope)) {
+            // N3 (P1.13f): each project's overlay sessions once, for its overlay and its glowing tiles.
+            let sessions = MainThreadActivity.run("map overlay sessions") {
+                Dictionary(blocks.map { ($0.projectID, self.overlaySessions($0.projectID)) }, uniquingKeysWith: { a, _ in a })
+            }
+            let overlays = MainThreadActivity.run("map overlays") { self.overlays(blocks, sessions: sessions) }
+            let glowing = Dictionary(blocks.compactMap { block in
+                map.tiles[block.projectID] == nil ? nil : (block.projectID, self.liveTiles(block.projectID, sessions: sessions[block.projectID] ?? []))
+            }, uniquingKeysWith: { a, _ in a })
+            let agents = MainThreadActivity.run("map agent tokens") { self.agentTokens(blocks, overlays) }
+            return Derived(sessions: sessions, overlays: overlays, glowing: glowing, agents: agents)
+        }
     }
     struct CameraMove {
         let scope: CanvasScope
@@ -453,16 +481,8 @@ struct WorkspaceCanvasView: View {
         GeometryReader { geometry in
             let _ = liveTick
             let blocks = self.blocks
-            // N3 (P1.13f): each project's overlay sessions once per update, for its
-            // overlay and its glowing tiles; the drawing passes reuse them.
-            let sessions = MainThreadActivity.run("map overlay sessions") {
-                Dictionary(blocks.map { ($0.projectID, self.overlaySessions($0.projectID)) }, uniquingKeysWith: { a, _ in a })
-            }
-            let overlays = MainThreadActivity.run("map overlays") { self.overlays(blocks, sessions: sessions) }
-            let glowing = Dictionary(blocks.compactMap { block in
-                map.tiles[block.projectID] == nil ? nil : (block.projectID, self.liveTiles(block.projectID, sessions: sessions[block.projectID] ?? []))
-            }, uniquingKeysWith: { a, _ in a })
-            let agents = MainThreadActivity.run("map agent tokens") { self.agentTokens(blocks, overlays) }
+            let derived = self.derived(blocks)
+            let overlays = derived.overlays, glowing = derived.glowing, agents = derived.agents
             // A camera move is laid out once, for its end (`layout`); each frame only
             // transforms that layer and redraws the connections.
             let camera = self.activeCamera, layout = self.layoutViewport
@@ -738,7 +758,9 @@ struct WorkspaceCanvasView: View {
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             // Without the map (Focus Details) nothing would expire them: no agent stays busy
             // from touches this view no longer sees.
-            .onDisappear { store.agentBoard.live = [] }
+            .onDisappear { store.agentBoard.live = []; commitCamera() }
+            // UI7: a store publication (any of its models) makes the derived data again.
+            .onReceive(store.objectWillChange) { _ in memo.generation &+= 1 }
             .onChange(of: geometry.size) { old, value in
                 size = value
                 let focusMode = store.workspace.panes.focusMode
@@ -1714,7 +1736,7 @@ struct WorkspaceCanvasView: View {
         guard following, size.width > 0, size.height > 0 else { return }
         autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; frameAim = nil
         let view = GraphSize(width: size.width, height: size.height), blocks = self.blocks
-        let agents = agentTokens(blocks, overlays(blocks)).followed
+        let agents = derived(blocks).agents.followed
         let target = MapFollow.target(agents, in: view) ?? fitted.normalized
         guard MapFollow.shouldMove(from: layoutViewport, to: target, agents: agents, in: view) else { return }
         move(to: target, animated: animated, duration: 0.6)
@@ -1740,7 +1762,21 @@ struct WorkspaceCanvasView: View {
         } else {
             camera = nil
         }
-        store.workspace.setViewport(target, scope: scope)
+        // UI7: a pan or zoom tick moves the canvas's camera only; the store (and every
+        // view that reads it) hears once the camera rests, or at once for a glide.
+        if liveCamera.scope.map({ $0 != scope }) == true { commitCamera() }
+        liveCamera.move(to: target, scope: scope, stored: store.workspace.state.viewportByScope[scope])
+        if animated { commitCamera() } else {
+            cameraCommit?.cancel()
+            cameraCommit = Task { @MainActor in
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                commitCamera()
+            }
+        }
+    }
+    private func commitCamera() {
+        cameraCommit?.cancel(); cameraCommit = nil
+        if let (scope, viewport) = liveCamera.commit(stored: liveCamera.scope.flatMap { store.workspace.state.viewportByScope[$0] }) { store.workspace.setViewport(viewport, scope: scope) }
     }
     private func fit() {
         stopFollowing()
@@ -1768,47 +1804,6 @@ struct WorkspaceCanvasView: View {
             applyFit(animated: fitPending)
             fitPending = false
         }
-    }
-}
-
-/// Shows content laid out for the end of a camera move where the camera is now, each
-/// frame, without laying it out again: scaled and moved, or, with `place` (where content
-/// that keeps its size, like a project's header, sits for a viewport), only moved to
-/// where `place` puts it for the camera now, so its placement rules apply every frame.
-private struct CameraTransform: ViewModifier {
-    let camera: WorkspaceCanvasView.CameraMove?
-    let viewSize: GraphSize
-    var place: ((WorkspaceViewport) -> CGPoint)?
-    func body(content: Content) -> some View {
-        // Always the same view, so starting and ending a move keeps the content's state.
-        TimelineView(.animation(paused: camera == nil)) { timeline in
-            if let place {
-                let offset = camera.map { camera -> CGSize in
-                    let now = place(camera.viewport(at: timeline.date, viewSize: viewSize)), end = place(camera.to)
-                    return CGSize(width: now.x - end.x, height: now.y - end.y)
-                } ?? .zero
-                content.offset(offset)
-            } else {
-                content.transformEffect(camera?.transform(at: timeline.date, viewSize: viewSize) ?? .identity)
-            }
-        }
-    }
-}
-
-/// Places a hover card beside `anchor` (canvas points): below it, or above it when
-/// there is more room there, and inside the canvas horizontally.
-private struct MapHoverPlacement: ViewModifier {
-    let anchor: CGRect
-    let width: CGFloat
-    let canvas: CGSize
-    func body(content: Content) -> some View {
-        let below = canvas.height - anchor.maxY >= anchor.minY
-        let x = max(8, min(anchor.minX, canvas.width - width - 8))
-        content.fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, x)
-            .frame(width: max(canvas.width, x + width), height: max(0, below ? canvas.height - anchor.maxY - 6 : anchor.minY - 6),
-                   alignment: below ? .topLeading : .bottomLeading)
-            .offset(y: below ? anchor.maxY + 6 : 0)
     }
 }
 
