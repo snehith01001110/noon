@@ -227,6 +227,11 @@ below pass. No readiness percentage or date.
   "1 connections", "1 items". Checks in `build/FB1/`; one fresh Opus
   review: three majors, repaired and confirmed. Hands-on pending
   (checklist FB1 row).
+- **FB2 (November 6):** an edge summary that relays out the map routes
+  after the new layout, not before; a map-slot read leaves its project's
+  turn in the shared slots; old file lines dim after a failed read for new
+  frames. Checks in `build/FB2/`; one fresh Opus review: no blockers or
+  majors.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -259,6 +264,12 @@ release:
    - The sprint's tickets are done. Left of UI11, waiting on the user:
      whether lines inside one frame show only on hover or selection
      (TICKETS.md UI11 item 4; a visible change).
+   - Follow-ups left as trade-offs for the user (FOLLOW_UPS, UI10): free
+     collapsed projects' whole-map state (memory against a re-read of up
+     to 100,000 files on expanding), back off Changes polls of tasks off
+     screen (CPU against fresher row counts), decode runtime replies
+     concurrently (typing lag under many sessions; the runtime client's
+     core path). Each needs the running app to measure.
    Each: its checks, one fresh Opus review, merge, push, Play, and its
    checklist rows; visual acceptance stays the user's. App files sit at
    their size limits (N9): split before adding (new Swift files need

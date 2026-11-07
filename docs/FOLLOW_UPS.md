@@ -9,6 +9,10 @@ map tickets.
 
 ## Open follow-ups
 
+- From FB2's review: when the relayout after a fresh edge summary fails,
+  its new bundles stay straight until the next relayout; the old set's
+  routing run isn't stopped when routing is put off (wasted work).
+
 - From UI11c's review: a file line's first leg runs from its tile to the
   route's start on the frame's border, not the nearest border point, so it
   can cross its own frame's tiles (FB1 kept it: a leg to the nearest
