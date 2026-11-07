@@ -1362,7 +1362,10 @@ for count, line in enumerate(sys.stdin, 1):
         wait_for(lambda: any(e.get('call_id')=='after' for e in events('read')), 'the new conversation reads')
         time.sleep(.2)
         self.assertEqual(sorted(e['call_id'] for e in events('read')), ['after','before'])
+        # Kept for Resume only once its first prompt is sent (Claude saves it then).
         saved = self.directory/'conversations'/identity
+        self.assertFalse(saved.exists())
+        emit(hook_event_name='UserPromptSubmit',session_id='cleared-conversation')
         wait_for(lambda: saved.exists(), 'the conversation is saved')
         self.assertEqual(saved.read_text(),'cleared-conversation')
         # Noon restarted: Resume continues the conversation the user was in.

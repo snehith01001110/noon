@@ -9,6 +9,16 @@ map tickets.
 
 ## Open follow-ups
 
+- From N11's review: after `/clear` Claude's background command counts reset
+  to 0, so a shell that survives it makes the next reply read Running in
+  background (settle to the current count instead); a lost move packet (a
+  full socket buffer) leaves the forwarder on the new conversation but the
+  observer unreset and nothing kept for Resume; the activity line says
+  "(/clear)" for Codex too, whose command may be `/new`; a supervisor saving
+  a conversation after `session.delete` leaves an orphan file. Not checked
+  with a real interactive agent: `/clear` then Stop and Resume (the
+  checklist row asks).
+
 - From N8's review: the code graph's indexer has no stall watchdog, so a
   grammar's scanner that loops inside one lex call (Kotlin's did, at a
   file ending inside an annotation; fixed by a final newline) would stop

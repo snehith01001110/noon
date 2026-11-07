@@ -9,6 +9,12 @@ use std::path::Path;
 
 use crate::provider::safe_id;
 
+/// A conversation id Noon keeps and passes to `--resume`: the hook's safe
+/// characters, never a leading `-` that would read as an option (N11 review).
+pub fn valid_id(id: &str) -> bool {
+    safe_id(id, 128) && !id.starts_with('-')
+}
+
 /// N11: the record kind of a task's agent moving to another conversation, and
 /// the file beside a Claude task's hook socket that names the conversation the
 /// task is in (absent: the one it was launched with, its own id).
@@ -28,7 +34,7 @@ pub fn conversation_source(source: Option<&str>) -> Option<&'static str> {
 fn read_id(path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     let id = text.trim();
-    safe_id(id, 128).then(|| id.to_owned())
+    valid_id(id).then(|| id.to_owned())
 }
 
 /// N11: the conversation a Claude task's hooks follow, kept beside its socket.
@@ -55,7 +61,7 @@ pub fn saved_conversation(data: &Path, session: &str) -> Option<String> {
 
 pub fn save_conversation(data: &Path, session: &str, id: &str) -> Result<()> {
     let path = conversation_path(data, session).context("invalid session id")?;
-    if !safe_id(id, 128) {
+    if !valid_id(id) {
         bail!("invalid conversation id");
     }
     let folder = path.parent().context("no folder")?;
@@ -64,6 +70,31 @@ pub fn save_conversation(data: &Path, session: &str, id: &str) -> Result<()> {
     std::fs::write(&temporary, id)?;
     std::fs::rename(&temporary, &path)?;
     Ok(())
+}
+
+/// N11: the conversation a Claude task moved to, and when Resume can use it.
+#[derive(Default)]
+pub struct Followed {
+    /// The conversation the task is in; None while it is the launched one.
+    pub current: Option<String>,
+    /// One `/clear` started, kept at its first prompt.
+    unsaved: Option<String>,
+}
+
+impl Followed {
+    /// A move: what to keep for Resume now. A conversation `/resume` names
+    /// exists; one `/clear` started is saved by Claude Code only once its first
+    /// prompt is sent, so it is kept then (N11 review: Resume never names a
+    /// conversation that doesn't exist).
+    pub fn moved(&mut self, id: &str, source: &str) -> Option<String> {
+        self.current = Some(id.to_owned());
+        self.unsaved = (source == "clear").then(|| id.to_owned());
+        self.unsaved.is_none().then(|| id.to_owned())
+    }
+    /// A root prompt: the cleared conversation, now kept, if one waits.
+    pub fn prompted(&mut self) -> Option<String> {
+        self.unsaved.take()
+    }
 }
 
 /// Forgets a deleted task's conversation.
@@ -96,7 +127,7 @@ pub fn follow(
         .flatten();
     let root = matches!(value.get("agent_id"), None | Some(Value::Null));
     match source {
-        Some(source) if root && safe_id(id, 128) => {
+        Some(source) if root && valid_id(id) => {
             set_conversation(folder, id)?;
             Ok(Some(Some((source, id.to_owned()))))
         }
@@ -148,6 +179,10 @@ mod tests {
             ),
             (
                 payload("../x", "SessionStart", Some("clear"), None),
+                "SessionStart",
+            ),
+            (
+                payload("-x", "SessionStart", Some("clear"), None),
                 "SessionStart",
             ),
         ] {

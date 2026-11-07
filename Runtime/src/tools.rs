@@ -126,6 +126,33 @@ pub fn providers() -> Vec<Value> {
     }).collect()
 }
 
+/// Claude Code's PostToolBatch hook (moved from `provider.rs`, N11's split).
+/// Register the additional hook from the version whose contract we inspected,
+/// 2.1.289, onward, so a Claude Code update keeps it. Older or unreadable
+/// versions keep the existing observer; a probe failure never prevents the
+/// terminal from starting. No model request or settings mutation.
+pub fn batch_supported(program: &Path) -> bool {
+    crate::codex::probe(
+        program,
+        &["--version"],
+        Instant::now() + Duration::from_millis(450),
+    )
+    .and_then(|s| claude_version(&s))
+    .is_some_and(|version| version >= (2, 1, 289))
+}
+
+/// `X.Y.Z (Claude Code)` as numbers.
+fn claude_version(output: &str) -> Option<(u64, u64, u64)> {
+    let text = output.trim().strip_suffix(" (Claude Code)")?;
+    let mut parts = text.split('.').map(|part| {
+        (!part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<u64>().ok())
+            .flatten()
+    });
+    let version = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(version)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

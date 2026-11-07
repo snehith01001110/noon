@@ -17,32 +17,6 @@ const TRACKING_LIMIT: usize = 256;
 // when an unusually long file identity cannot fit in that envelope.
 const PACKET_BYTES: usize = 2048;
 
-/// Register the additional hook from the version whose contract we inspected,
-/// 2.1.289, onward, so a Claude Code update keeps it. Older or unreadable
-/// versions keep the existing observer; a probe failure never prevents the
-/// terminal from starting. No model request or settings mutation.
-pub fn batch_supported(program: &Path) -> bool {
-    crate::codex::probe(
-        program,
-        &["--version"],
-        Instant::now() + Duration::from_millis(450),
-    )
-    .and_then(|s| claude_version(&s))
-    .is_some_and(|version| version >= (2, 1, 289))
-}
-
-/// `X.Y.Z (Claude Code)` as numbers.
-fn claude_version(output: &str) -> Option<(u64, u64, u64)> {
-    let text = output.trim().strip_suffix(" (Claude Code)")?;
-    let mut parts = text.split('.').map(|part| {
-        (!part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| part.parse::<u64>().ok())
-            .flatten()
-    });
-    let version = (parts.next()??, parts.next()??, parts.next()??);
-    parts.next().is_none().then_some(version)
-}
-
 pub fn safe_id(value: &str, limit: usize) -> bool {
     !value.is_empty()
         && value.len() <= limit
@@ -168,9 +142,8 @@ pub struct ClaudeObserver {
     /// The baseline before a prompt that followed a held reply, restored if that
     /// prompt turns out to be Claude waking the agent because a command ended.
     unsettled: Option<u16>,
-    /// N11: the conversation the task moved to (`/clear`, `/resume`); None
-    /// while it is the one launched with the task's own id.
-    conversation: Option<String>,
+    /// N11: the conversation the task moved to (`/clear`, `/resume`).
+    conversation: crate::conversation::Followed,
 }
 impl ClaudeObserver {
     pub fn new(id: &str, workspace: &Path, observe_batches: bool) -> Result<Self> {
@@ -241,17 +214,17 @@ impl ClaudeObserver {
             commands: 0,
             settled_commands: 0,
             unsettled: None,
-            conversation: None,
+            conversation: Default::default(),
         })
     }
     /// N11: Resume continues `id`, the conversation the task last moved to,
     /// and the hooks follow it from the start.
     pub fn continue_conversation(&mut self, id: &str) -> Result<()> {
-        if !safe_id(id, 128) {
+        if !crate::conversation::valid_id(id) {
             bail!("invalid conversation id");
         }
         crate::conversation::set_conversation(self.directory.path(), id)?;
-        self.conversation = Some(id.to_owned());
+        self.conversation.current = Some(id.to_owned());
         Ok(())
     }
     /// AC4: declares Noon's read-only MCP server for this task (`mcp.json`
@@ -305,7 +278,10 @@ impl ClaudeObserver {
         args.extend(self.declared());
         args.extend([
             "--resume".into(),
-            self.conversation.clone().unwrap_or_else(|| self.id.clone()),
+            self.conversation
+                .current
+                .clone()
+                .unwrap_or_else(|| self.id.clone()),
         ]);
         args
     }
@@ -335,10 +311,16 @@ impl ClaudeObserver {
                         if let Some(activity) = activity_for(&event) {
                             updates.push(Update::Activity(activity));
                         }
-                        if let Some(id) = &event.conversation {
-                            self.conversation = Some(id.clone());
-                            updates.push(Update::Conversation(id.clone()));
-                        }
+                        // N11: the conversation the task moved to, kept for Resume
+                        // once Claude Code has it (`conversation::Followed`).
+                        let keep = match &event.conversation {
+                            Some(id) => self.conversation.moved(id, &event.tool),
+                            None if event.event == "UserPromptSubmit" && event.actor.is_empty() => {
+                                self.conversation.prompted()
+                            }
+                            None => None,
+                        };
+                        updates.extend(keep.map(Update::Conversation));
                         if record_only {
                             continue;
                         }
@@ -764,7 +746,7 @@ fn valid_packet(event: &HookEvent) -> bool {
         && (if event.event == "SessionStart" {
             match &event.conversation {
                 Some(id) => {
-                    safe_id(id, 128)
+                    crate::conversation::valid_id(id)
                         && event.actor.is_empty()
                         && event.call_id.is_none()
                         && crate::conversation::conversation_source(Some(&event.tool)).is_some()

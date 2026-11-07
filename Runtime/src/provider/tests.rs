@@ -122,20 +122,59 @@ fn a_new_conversation_resets_the_observer_and_resume_continues_it() {
     .unwrap();
     let mut seen = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while seen.len() < 3 && Instant::now() < deadline {
+    while seen.len() < 2 && Instant::now() < deadline {
         seen.extend(observer.poll());
         std::thread::sleep(Duration::from_millis(2));
     }
+    // N11 review: not kept for Resume until the cleared conversation's first
+    // prompt (Claude Code saves it then), which keeps it once.
     assert!(
-        matches!(&seen[..], [Update::Activity(a), Update::Conversation(id), Update::State(state)]
-        if a.kind == crate::conversation::KIND && id == "new-conversation" && state == "ready")
+        matches!(&seen[..], [Update::Activity(a), Update::State(state)]
+        if a.kind == crate::conversation::KIND && state == "ready")
     );
+    let prompt = |actor: &str| HookEvent {
+        call_id: None,
+        tool: String::new(),
+        successful: false,
+        actor: actor.into(),
+        ..event("UserPromptSubmit", "")
+    };
+    send_packets(&endpoint, vec![prompt("child"), prompt(""), prompt("")]).unwrap();
+    let mut saved = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && saved.len() < 3 {
+        saved.extend(observer.poll());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let kept: Vec<_> = saved
+        .iter()
+        .filter_map(|u| match u {
+            Update::Conversation(id) => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kept, ["new-conversation"]);
+    // A `/resume` names a conversation that exists: kept at once.
+    let resumed = HookEvent {
+        tool: "resume".into(),
+        conversation: Some("older-conversation".into()),
+        ..moved_copy(&moved)
+    };
+    send_packets(&endpoint, vec![resumed]).unwrap();
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && !seen.iter().any(|u| matches!(u, Update::Conversation(_))) {
+        seen.extend(observer.poll());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(seen
+        .iter()
+        .any(|u| matches!(u, Update::Conversation(id) if id == "older-conversation")));
+    assert!(!valid_packet(&HookEvent {
+        conversation: Some("--dangerously-skip-permissions".into()),
+        ..moved_copy(&moved)
+    }));
     assert!(observer.pending.is_empty() && observer.active_tools.is_empty());
-    assert_eq!(
-        observer.resume_args().last().map(String::as_str),
-        Some("new-conversation")
-    );
-
     // After a restart: the saved conversation is resumed and followed.
     let data = tempfile::tempdir().unwrap();
     assert_eq!(
@@ -887,7 +926,7 @@ fn batch_registration_starts_at_the_inspected_cli_contract() {
         )
         .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(batch_supported(&program), supported);
+        assert_eq!(crate::tools::batch_supported(&program), supported);
         let observer = ClaudeObserver::new("fixture", Path::new("/fixture"), supported).unwrap();
         let config: Value = serde_json::from_slice(
             &std::fs::read(observer.directory.path().join("hooks/hooks.json")).unwrap(),
@@ -897,7 +936,9 @@ fn batch_registration_starts_at_the_inspected_cli_contract() {
         assert!(config["hooks"]["PostToolBatch"][0].get("matcher").is_none());
         assert!(config["hooks"].get("PermissionRequest").is_some());
     }
-    assert!(!batch_supported(&directory.path().join("absent")));
+    assert!(!crate::tools::batch_supported(
+        &directory.path().join("absent")
+    ));
 }
 
 #[test]

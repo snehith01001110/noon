@@ -417,7 +417,7 @@ fn run_owned() -> Result<()> {
         Some(Observer::Claude(crate::provider::ClaudeObserver::new(
             &session.id,
             std::path::Path::new(&session.workspace),
-            crate::provider::batch_supported(std::path::Path::new(&session.program)),
+            crate::tools::batch_supported(std::path::Path::new(&session.program)),
         )?))
     } else if session.integration.as_deref() == Some("codex_hooks") {
         crate::codex::Observer::new(&session.id, std::path::Path::new(&session.workspace))
