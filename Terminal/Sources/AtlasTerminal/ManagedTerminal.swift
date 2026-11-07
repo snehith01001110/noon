@@ -172,7 +172,7 @@ public final class TerminalHostView: NSView {
             if view.frame.origin != .zero { view.setFrameOrigin(.zero) }
             if isHoldingSize { isHoldingSize = false; hideSizeBadgeSoon() }
         }
-        if !isHoldingSize { presentation.requestVisibleResize() }
+        if !isHoldingSize { presentation.requestVisibleResize(); reportColumns(presentation) }
         if let request = pendingFocus, window?.makeFirstResponder(presentation.terminalView) == true {
             consumedFocus = request; pendingFocus = nil
         }
@@ -197,6 +197,15 @@ public final class TerminalHostView: NSView {
         }
     }
 
+    /// UI6: the settled columns, once per change and on every visible layout (a retained
+    /// emulator shown again at its old size never reaches `apply`; UI6 review), after the pass.
+    private func reportColumns(_ presentation: TerminalPresentation) {
+        let settled = presentation.terminalView.getTerminal().cols
+        guard settled != reportedColumns, let onColumns else { return }
+        reportedColumns = settled
+        DispatchQueue.main.async { onColumns(settled) }
+    }
+
     /// Sizes the emulator to this host: one reflow, then one PTY resize.
     private func apply(_ presentation: TerminalPresentation) {
         settleTask?.cancel(); settleTask = nil
@@ -211,12 +220,6 @@ public final class TerminalHostView: NSView {
         if active && view.getTerminal().cols == columns {
             selection.setSelection(start: start, end: end)
             if selection.getSelectedText() != selectedText { selection.selectNone() }
-        }
-        // UI6: reported once per change, after this layout pass.
-        let settled = view.getTerminal().cols
-        if settled != reportedColumns, let onColumns {
-            reportedColumns = settled
-            DispatchQueue.main.async { onColumns(settled) }
         }
         if isHoldingSize {
             isHoldingSize = false

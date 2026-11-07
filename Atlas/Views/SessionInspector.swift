@@ -59,6 +59,7 @@ struct SessionInspector: View {
                 EmptyState(icon: "terminal", title: "Task unavailable", detail: "Choose a task from the Tasks list.")
             }
         }.background(AtlasTheme.sidebar)
+            .onChange(of: sessionID) { _, _ in terminalColumns = nil } // UI6: the new task's host reports its own
     }
 
     private func header(_ session: SessionRecord) -> some View {
