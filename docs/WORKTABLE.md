@@ -95,8 +95,8 @@ below pass. No readiness percentage or date.
   mid-character slice, repaired; confirmed.
 - **N8 (November 6):** Kotlin on the whole map, in Java's index (each
   imports the other's declarations; Kotlin's top-level functions and
-  properties count): nowinandroid 300 of 310 Kotlin sources with an edge
-  either way (240 making one), 1.3 s; `.gradle.kts` scripts counted as
+  properties count): nowinandroid 298 of 310 Kotlin sources with an edge
+  either way (240 making one), 1.8 s; `.gradle.kts` scripts counted as
   Kotlin but not read (`build/Density/N8/`). Publications change only in
   the 4 of 23 corpus repositories with `.kt` files (source counts;
   `build/N8/compare.log`); oracles 29 pass. Runtime +3.5 MB (32.2 MB, the

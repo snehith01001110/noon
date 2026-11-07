@@ -54,8 +54,14 @@ struct Import {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Parsed {
     package: Option<String>,
-    /// Top-level type names, in order.
+    /// Top-level classifiers (classes, interfaces, enums, records,
+    /// annotation types, Kotlin objects), in order.
     types: Vec<String>,
+    /// N8 review: Kotlin's top-level functions, properties and type
+    /// aliases. Importable by their full name only: never a prefix of a
+    /// longer import (a package segment) or a wildcard's package.
+    #[serde(default)]
+    members: Vec<String>,
     imports: Vec<Import>,
     /// Capitalized names the file uses, each with its first line, sorted.
     names: Vec<(String, usize)>,
@@ -116,6 +122,17 @@ fn dotted(node: Node<'_>, source: &[u8]) -> String {
 
 fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> Parsed {
     let kotlin = kotlin(raw);
+    // N8 review: tree-sitter-kotlin-ng's scanner loops forever when a file
+    // ends inside an annotation without a final whitespace (its loops stop
+    // only at whitespace or a newline), past any time limit: the grammar
+    // always reads a source that ends in a newline. Lines are unchanged.
+    let padded;
+    let source = if kotlin && !source.ends_with(b"\n") {
+        padded = [source, b"\n"].concat();
+        padded.as_slice()
+    } else {
+        source
+    };
     // Diagnostics name the file's language.
     let code = |name: &str| format!("{}_{name}", if kotlin { "kotlin" } else { "java" });
     let mut p = Parsed {
@@ -284,20 +301,27 @@ fn kotlin_header(root: Node<'_>, source: &[u8], p: &mut Parsed) {
                 }
                 None
             }
-            "class_declaration" | "object_declaration" | "function_declaration" => {
-                child.child_by_field_name("name")
+            "class_declaration" | "object_declaration" => {
+                child.child_by_field_name("name").map(|n| (n, true))
             }
+            "function_declaration" => child.child_by_field_name("name").map(|n| (n, false)),
             "type_alias" => child
                 .child_by_field_name("type")
-                .or_else(|| named(child, "identifier")),
+                .or_else(|| named(child, "identifier"))
+                .map(|n| (n, false)),
             "property_declaration" => named(child, "variable_declaration")
                 .and_then(|v| v.named_child(0))
-                .filter(|n| n.kind() == "identifier"),
+                .filter(|n| n.kind() == "identifier")
+                .map(|n| (n, false)),
             _ => None,
         };
-        if let Some(name) = declared {
-            p.types
-                .push(text(name, source).trim_matches('`').to_owned());
+        if let Some((name, classifier)) = declared {
+            let name = text(name, source).trim_matches('`').to_owned();
+            if classifier {
+                p.types.push(name);
+            } else {
+                p.members.push(name);
+            }
         }
     }
 }
@@ -432,19 +456,29 @@ impl Analyzer {
         }
         // Each declared type's files, by qualified name and by package.
         let mut types: BTreeMap<String, Vec<&[u8]>> = BTreeMap::new();
+        let mut members: BTreeMap<String, Vec<&[u8]>> = BTreeMap::new();
         let mut packages: BTreeMap<&str, BTreeMap<&str, Vec<&[u8]>>> = BTreeMap::new();
         for (raw, p) in &parsed {
             if files.get(raw) != Some(&"regular") {
                 continue;
             }
             let package = p.package.as_deref().unwrap_or("");
-            for name in &p.types {
+            let declared = p
+                .types
+                .iter()
+                .map(|n| (n, true))
+                .chain(p.members.iter().map(|n| (n, false)));
+            for (name, classifier) in declared {
                 let qualified = if package.is_empty() {
                     name.clone()
                 } else {
                     format!("{package}.{name}")
                 };
-                types.entry(qualified).or_default().push(raw);
+                if classifier {
+                    types.entry(qualified).or_default().push(raw);
+                } else {
+                    members.entry(qualified).or_default().push(raw);
+                }
                 packages
                     .entry(package)
                     .or_default()
@@ -523,9 +557,20 @@ impl Analyzer {
                 let segments: Vec<&str> = import.name.split('.').collect();
                 // At least two segments: a type of the unnamed package can't be
                 // imported (N7a review).
-                let declared = (2..=segments.len())
-                    .rev()
-                    .find_map(|n| types.get(&segments[..n].join(".")).map(|files| (n, files)));
+                // A member (a Kotlin function, property or alias) only as the
+                // whole name of a single import: never a prefix (a package
+                // segment named like it) or a wildcard's (N8 review).
+                let declared = (2..=segments.len()).rev().find_map(|n| {
+                    let name = segments[..n].join(".");
+                    types
+                        .get(&name)
+                        .or_else(|| {
+                            (n == segments.len() && !import.wildcard)
+                                .then(|| members.get(&name))
+                                .flatten()
+                        })
+                        .map(|files| (n, files))
+                });
                 match declared {
                     Some((n, candidates)) => match choose(source, segments[n - 1], candidates) {
                         Some((target, likely)) => add(
@@ -558,9 +603,16 @@ impl Analyzer {
                     None => outcomes.push("java_external_imports"),
                 }
             }
-            // Its own package's types it names.
+            // Its own package's declarations it names, except a name an
+            // explicit import already names (N8 review: it means that one).
+            let imported: BTreeSet<&str> = p
+                .imports
+                .iter()
+                .filter(|i| !i.wildcard)
+                .filter_map(|i| i.name.rsplit('.').next())
+                .collect();
             if let Some(declared) = packages.get(p.package.as_deref().unwrap_or("")) {
-                for (name, line) in &names {
+                for (name, line) in names.iter().filter(|(n, _)| !imported.contains(*n)) {
                     if let Some(candidates) = declared.get(name) {
                         if let Some((target, _)) = choose(source, name, candidates) {
                             add(target, true, "java_same_package", *line);

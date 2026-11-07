@@ -357,6 +357,15 @@ pub fn definitions(language: Language, source: &[u8]) -> Definitions {
 }
 
 fn extract(language: Language, source: &[u8], deadline: Instant) -> Definitions {
+    // N8 review: Kotlin's scanner loops forever on a file ending inside an
+    // annotation with no final whitespace; it always reads a final newline.
+    let padded;
+    let source = if language == Language::Kotlin && !source.ends_with(b"\n") {
+        padded = [source, b"\n"].concat();
+        padded.as_slice()
+    } else {
+        source
+    };
     let Some(query) = language.query() else {
         return Definitions::limited(Limit::Failed);
     };

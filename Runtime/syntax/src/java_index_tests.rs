@@ -242,7 +242,8 @@ fn a_kotlin_file_declares_its_types_functions_and_properties() {
             ("com.a.e.Bar", false)
         ]
     );
-    assert_eq!(p.types, ["Owner", "I", "O", "D", "E", "T", "top", "prop"]);
+    assert_eq!(p.types, ["Owner", "I", "O", "D", "E"]);
+    assert_eq!(p.members, ["T", "top", "prop"]);
     let names: Vec<&str> = p.names.iter().map(|(n, _)| n.as_str()).collect();
     for name in ["Pet", "Person", "Util", "helper"] {
         assert!(names.contains(&name), "{name} {names:?}");
@@ -338,4 +339,59 @@ fn odd_sources_parse_without_panics_and_context_drops_imports() {
     )
     .diagnostics
     .contains_key("java_invalid_utf8"));
+}
+
+/// N8 review: Kotlin files ending inside an annotation, with no final
+/// whitespace, hung the grammar's scanner past every time limit.
+#[test]
+fn kotlin_files_ending_inside_an_annotation_parse_and_finish() {
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for source in [
+            "class A {\n  val x: Int\n  @",
+            "class A {\n  val x: Int\n  @Ann",
+            "@Config(application = HiltTest",
+            "@OptIn(Experimenta",
+        ] {
+            let p = parse(
+                b"A.kt",
+                source.as_bytes(),
+                Instant::now() + Duration::from_secs(5),
+                Duration::from_secs(5),
+            );
+            let _ = p.context();
+            let _ =
+                crate::symbols::definitions(crate::symbols::Language::Kotlin, source.as_bytes());
+        }
+        done.send(()).unwrap();
+    });
+    assert!(
+        wait.recv_timeout(Duration::from_secs(20)).is_ok(),
+        "a Kotlin parse didn't finish"
+    );
+}
+
+/// N8 review: a Kotlin top-level function named like a package segment is
+/// never a prefix match; a bare name an explicit import names is that one.
+#[test]
+fn kotlin_members_match_only_whole_imports() {
+    let found = analyze(&[
+        ("com/app/Util.kt", "package com.app\nfun data() = 1\nfun stringResource() = 2"),
+        ("com/app/data/Dao.kt", "package com.app.data\nclass Dao"),
+        ("com/app/K.kt", "package com.app\nimport com.app.data.GeneratedDao\nimport androidx.ui.stringResource\nclass K { val s = stringResource() }"),
+        ("com/app/J.java", "package com.app;\nimport com.app.data.GeneratedDao;\nimport com.app.data.*;\nclass J { Dao d; }"),
+        ("com/app/F.kt", "package com.other\nimport com.app.data\nval x = data()"),
+    ]);
+    let expected: BTreeMap<_, _> = [
+        edge(
+            "com/app/J.java",
+            "com/app/data/Dao.kt",
+            "java_package_wildcard",
+            true,
+        ),
+        edge("com/app/F.kt", "com/app/Util.kt", "java_unique_type", false),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(found, expected);
 }

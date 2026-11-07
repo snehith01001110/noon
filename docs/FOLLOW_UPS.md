@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From N8's review: the code graph's indexer has no stall watchdog, so a
+  grammar's scanner that loops inside one lex call (Kotlin's did, at a
+  file ending inside an annotation; fixed by a final newline) would stop
+  every project's bases and deltas; a progress watchdog would bound any
+  grammar. Kotlin's `private` top-level declarations are indexed and can
+  attract likely same-package edges.
+
 - From N9's review: a limit raised by hand in `scripts/file_sizes.txt`
   passes the gate; comparing it with `main`'s copy would enforce "never
   raise".
