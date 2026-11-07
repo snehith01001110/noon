@@ -332,7 +332,7 @@ final class InspectionQueue {
         }
     }
     /// Whether a map read would be admitted now.
-    var admitsMapRead: Bool { pending.keys.reduce(0) { $0 + (Self.isMapRead($1) ? 1 : 0) } < Self.mapPendingLimit }
+    var admitsMapRead: Bool { mapPending < Self.mapPendingLimit }
     private var loader: (any InspectionLoading)?
     private var pending: [InspectionKey: Job] = [:]
     private var running: [InspectionKey: Job] = [:]
@@ -348,7 +348,11 @@ final class InspectionQueue {
         self.loader = loader; self.maximumPending = max(1, maximumPending)
     }
     var inFlightCount: Int { running.count }
-    var pendingCount: Int { pending.count }
+    /// The shared lane's waiting jobs: the coordinator's headroom checks read it, so
+    /// the map's own lane (UI10 review) never takes the room kept for Changes, diffs
+    /// and the active document.
+    var pendingCount: Int { pending.count - mapPending }
+    private var mapPending: Int { pending.keys.reduce(0) { $0 + (Self.isMapRead($1) ? 1 : 0) } }
     func pendingCount(where predicate: (InspectionKey) -> Bool) -> Int { pending.keys.reduce(0) { $0 + (predicate($1) ? 1 : 0) } }
     func contains(_ key: InspectionKey) -> Bool { running[key] != nil || pending[key] != nil }
     func isPending(_ key: InspectionKey) -> Bool { pending[key] != nil }
@@ -374,7 +378,7 @@ final class InspectionQueue {
             return false
         }
         if running[key] != nil, !force { return false }
-        guard Self.isMapRead(key) ? admitsMapRead : pending.count < maximumPending else { return false }
+        guard Self.isMapRead(key) ? admitsMapRead : pendingCount < maximumPending else { return false }
         sequence += 1
         let generation = UUID()
         generations[key] = generation

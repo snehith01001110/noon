@@ -2,9 +2,9 @@ import AtlasCore
 import Combine
 import Foundation
 
-private struct FixtureFailure: Error { let message: String }
-private func print(_ message: String) { FileHandle.standardOutput.write(Data((message + "\n").utf8)) }
-private func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
+struct FixtureFailure: Error { let message: String }
+func print(_ message: String) { FileHandle.standardOutput.write(Data((message + "\n").utf8)) }
+func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
     if try !value() { throw FixtureFailure(message: message) }
 }
 private let reviewID = Data("a.js".utf8).base64EncodedString()
@@ -45,7 +45,7 @@ private func session(_ id: String, project: String, state: String = "running", a
                           "state": .string(state), "created_at": .number(1), "attention": .bool(attention), "integration": integration.map(JSONValue.string) ?? .null]).decode(SessionRecord.self)
 }
 
-private actor FixtureLoader: InspectionLoading {
+actor FixtureLoader: InspectionLoading {
     var values: [InspectionKey: JSONValue] = [:]
     var failures: Set<InspectionKey> = []
     var held: Set<InspectionKey> = []
@@ -118,14 +118,14 @@ private actor FixtureActivityLoader: ActivityLoading {
     }
 }
 
-@MainActor private func idle(_ queue: InspectionQueue, seconds: Double = 4) async throws {
+@MainActor func idle(_ queue: InspectionQueue, seconds: Double = 4) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
-    while queue.inFlightCount > 0 || queue.pendingCount > 0 {
+    while queue.inFlightCount > 0 || queue.contains(where: { _ in true }) { // both lanes (UI10)
         if ContinuousClock.now > deadline { throw FixtureFailure(message: "queue did not drain") }
         try await Task.sleep(for: .milliseconds(5))
     }
 }
-@MainActor private func started(_ loader: FixtureLoader, _ key: InspectionKey) async throws {
+@MainActor func started(_ loader: FixtureLoader, _ key: InspectionKey) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(3))
     while !(await loader.stats().history.contains(key)) {
         if ContinuousClock.now > deadline { throw FixtureFailure(message: "request not started") }
@@ -193,7 +193,7 @@ private actor FixtureActivityLoader: ActivityLoading {
             throw error
         }
         try await editorDismissalMembership()
-        try await queueFixtures()
+        try await queueFixtures(); try await queueLaneFixtures()
         try await cacheFixtures()
         try await onDemandGraphFixtures()
         try await activityFixtures()
@@ -493,37 +493,6 @@ private actor FixtureActivityLoader: ActivityLoading {
         await lateLoader.release(.graph("removed")); try await idle(lateQueue)
         try check(lateResults == [.graph("kept")], "removed identity was revived by late response")
         print("PASS invalidation retains the executing slot and rejects late publication")
-
-        // UI10: with both shared slots held and the queue full of Changes polls, a
-        // whole-map read is still admitted and runs in the map's own slot.
-        let busyLoader = FixtureLoader(), busyQueue = InspectionQueue(loader: busyLoader, maximumPending: 8)
-        await busyLoader.hold(.changes("slow-1")); await busyLoader.hold(.changes("slow-2"))
-        var answered: [InspectionKey] = []
-        busyQueue.onResult = { key, _ in answered.append(key) }
-        busyQueue.enqueue(.changes("slow-1"), projectID: "p", priority: .background)
-        busyQueue.enqueue(.changes("slow-2"), projectID: "p", priority: .background)
-        try await started(busyLoader, .changes("slow-1")); try await started(busyLoader, .changes("slow-2"))
-        for index in 0..<20 { busyQueue.enqueue(.changes("poll-\(index)"), projectID: "p", priority: .background) }
-        try check(busyQueue.pendingCount == 8 && !busyQueue.enqueue(.changes("refused"), projectID: "p", priority: .background),
-                  "the shared lane wasn't full")
-        let edges = InspectionKey.wholeMapEdges(WholeMapEdgesRequest(projectID: "p", revision: 1, owners: ["a"], attempt: 1))
-        try check(busyQueue.admitsMapRead && busyQueue.enqueue(edges, projectID: "p", priority: .selected), "a map read was refused")
-        try await started(busyLoader, edges)
-        try check(busyQueue.inFlightCount == 3, "the map read didn't take its own slot")
-        for _ in 0..<200 where !answered.contains(edges) { await Task.yield() }
-        try check(answered.contains(edges), "the map read waited for the polls")
-        let second = InspectionKey.wholeMapLive(WholeMapLiveRequest(projectID: "p", attempt: 1))
-        await busyLoader.hold(second)
-        busyQueue.enqueue(second, projectID: "p", priority: .selected)
-        try await started(busyLoader, second)
-        let third = InspectionKey.communities(WholeMapCommunitiesRequest(projectID: "p", revision: 1, attempt: 1))
-        busyQueue.enqueue(third, projectID: "p", priority: .selected)
-        for _ in 0..<50 { await Task.yield() }
-        try check(busyQueue.inFlightCount == 3 && busyQueue.isPending(third), "more than one read in the map's slot")
-        await busyLoader.release(second); await busyLoader.release(.changes("slow-1")); await busyLoader.release(.changes("slow-2"))
-        try await idle(busyQueue)
-        try check(answered.contains(third) && busyQueue.maximumObservedInFlight == 3, "the queue didn't drain")
-        print("PASS UI10: whole-map reads have a lane and a slot of their own beside full Changes polls")
     }
 
     /// The app's mode: legacy area graphs are read only while a view asks for them,

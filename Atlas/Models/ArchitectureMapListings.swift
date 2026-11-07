@@ -195,6 +195,8 @@ struct WholeMapEdgeListing: Equatable {
     /// `wholeRetryDelay(failures)` asks for the same owners while nothing else did.
     var failed = false
     var failures = 0
+    /// The owners the failures were for: a want for others starts the backoff again.
+    var failedOwners: [String]?
 }
 
 /// LM9a: a project's task overlays for the whole map: what was asked, the last

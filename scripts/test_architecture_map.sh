@@ -9,5 +9,5 @@ swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-nam
     -o "$task_directory/libAtlasCore.dylib"
 swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore \
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/ArchitectureMapController.swift Atlas/Models/ArchitectureMapListings.swift \
-    scripts/test_architecture_map.swift -o "$task_directory/architecture-map-fixture"
+    scripts/test_architecture_map.swift scripts/test_architecture_map_log.swift -o "$task_directory/architecture-map-fixture"
 "$task_directory/architecture-map-fixture" Core/Tests/AtlasCoreTests/Fixtures/Architecture

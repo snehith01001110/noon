@@ -938,6 +938,7 @@ final class ArchitectureMapController: ObservableObject {
         if let shown = listing.shownFor, shown.owners == wanted, shown.revision == set.revision, !listing.failed { listing.requested = nil; return }
         if let asking = listing.requested, asking.owners == wanted, asking.revision == set.revision { return }
         listing.attempt += 1
+        if listing.failedOwners != wanted { listing.failures = 0 } // UI10 review: another view backs off afresh
         listing.failed = false
         listing.requested = WholeMapEdgesRequest(projectID: projectID, revision: set.revision, owners: wanted, attempt: listing.attempt)
     }
@@ -959,7 +960,7 @@ final class ArchitectureMapController: ObservableObject {
         guard var listing = wholeEdges[request.projectID], listing.requested == request else { return }
         listing.requested = nil
         listing.failed = code != "invalid_cursor"
-        if listing.failed { listing.failures += 1 }
+        if listing.failed { listing.failures += 1; listing.failedOwners = request.owners }
         wholeEdges[request.projectID] = listing
         // UI10: asked again after a backoff (the camera may never rest again).
         guard listing.failed else { return }
@@ -967,8 +968,9 @@ final class ArchitectureMapController: ObservableObject {
         edgeRetries[projectID]?.cancel()
         edgeRetries[projectID] = Task { [weak self] in
             try? await Task.sleep(for: delay)
+            // Only while its whole map is shown (UI10 review: not once a minute for a map off screen).
             guard !Task.isCancelled, let self, var listing = self.wholeEdges[projectID], listing.failed, listing.requested == nil,
-                  let set = self.tileFiles[projectID], set.revision == request.revision else { return }
+                  self.navigation[projectID]?.level == .whole, let set = self.tileFiles[projectID], set.revision == request.revision else { return }
             listing.attempt += 1
             listing.requested = WholeMapEdgesRequest(projectID: projectID, revision: set.revision, owners: request.owners, attempt: listing.attempt)
             self.wholeEdges[projectID] = listing

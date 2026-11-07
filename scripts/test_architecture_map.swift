@@ -195,25 +195,6 @@ struct ArchitectureMapFixtures {
         try fallbackLog()
     }
 
-    /// P0.16: a layout fallback is logged at once, then at most a line a minute with
-    /// the count between; nothing before the log is connected.
-    static func fallbackLog() throws {
-        final class Lines: @unchecked Sendable { var items: [String] = [] }
-        let lines = Lines(), log = LayoutFallbackLog()
-        struct Down: Error, CustomStringConvertible { var description: String { "the helper is down" } }
-        let start = Date(timeIntervalSince1970: 1_000_000)
-        log.report(Down(), now: start)
-        try check(lines.items.isEmpty, "a line before the log was connected")
-        log.connect { lines.items.append($0) }
-        log.report(Down(), now: start)
-        for second in 1...5 { log.report(Down(), now: start + Double(second)) }
-        log.report(Down(), now: start + 61)
-        try check(lines.items == ["Map layout used the basic engine: the helper is down",
-                                  "Map layout used the basic engine: the helper is down (5 more since the last line)"],
-                  "fallback lines: \(lines.items)")
-        print("PASS P0.16 layout fallbacks are logged, at most a line a minute")
-    }
-
     /// FC1: a folder with files and no systems inside opens onto file cards: the box grows
     /// for them, its first page is asked for once, the reply becomes cards that hit-test to
     /// `.file` selections, the overflow selects the folder, Back drops them and opening
@@ -891,12 +872,13 @@ struct ArchitectureMapFixtures {
         let failing = try unwrap(map.wholeEdgeRequests.first, "asked once more")
         let wantsBefore = edgeWants
         map.failWholeEdges(code: "busy", for: failing)
-        try check(map.wholeEdges[id]?.failed == true && map.wholeEdges[id]?.failures == 1, "the failure is counted")
+        try check(map.wholeEdges[id]?.failed == true && map.wholeEdges[id]?.failures == 2, "the same owners' second failure backs off further")
         for _ in 0..<100 where map.wholeEdgeRequests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-        let again = try unwrap(map.wholeEdgeRequests.first, "a failure is retried by itself")
-        try check(again.owners == failing.owners && again.attempt > failing.attempt && edgeWants == wantsBefore + 1, "the same owners, asked again")
+        let retriedEdges = try unwrap(map.wholeEdgeRequests.first, "a failure is retried by itself")
+        try check(retriedEdges.owners == failing.owners && retriedEdges.attempt > failing.attempt && edgeWants == wantsBefore + 1,
+                  "the same owners, asked again")
         map.wholeRetryDelay = retryDelay
-        map.failWholeEdges(code: "invalid_cursor", for: again)
+        map.failWholeEdges(code: "invalid_cursor", for: retriedEdges)
         map.wantEdges(projectID: id, frames: [])
         try check(map.wholeEdges[id]?.edges == nil && map.wholeEdgeRequests.isEmpty, "no frames, no edges")
         try check(map.wholeEdges[id]?.coverage == nil, "no frames, no coverage")
