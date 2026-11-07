@@ -887,19 +887,6 @@ public struct ArchitectureProjection: Sendable {
         }
     }
 
-    static func adapterLabel(_ adapter: String) -> String {
-        switch adapter {
-        case "structure": "source folders"
-        case "npm": "npm package"
-        case "python": "Python project"
-        case "cargo": "Cargo package"
-        case "swiftpm": "Swift package"
-        case "xcode": "Xcode target"
-        case "compose": "Compose service"
-        default: adapter
-        }
-    }
-
     /// Repeated titles get their context, parent or path; a residual tie gets an ID
     /// suffix. The repository's card is the one qualified ("· repository") when it
     /// shares a system's name, which keeps its own.

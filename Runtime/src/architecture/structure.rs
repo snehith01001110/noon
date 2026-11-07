@@ -529,7 +529,7 @@ impl Ownership {
 /// group on that owner's `contains` chain, so a folder counts its nested
 /// groups' files but not those of a package that claims a folder inside it.
 /// Source files are those `analyzable` accepts. Call it once packages hold
-/// their folders (`packages::reparent_groups`); `files` are the inventory's
+/// their folders (`regroup::reparent_groups`); `files` are the inventory's
 /// regular files, raw repository-relative paths.
 pub fn count_files(entities: &mut [Entity], relations: &[Relation], files: &[&[u8]]) {
     let counts = {

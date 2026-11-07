@@ -38,9 +38,10 @@ COLLECTIONS = ('entities', 'relations', 'evidence', 'contexts', 'coverage', 'occ
 
 
 def ticket_key(ticket):
-    """SM tickets in number order, then the AM sprint's (AM3 lands after SM27)."""
-    m = re.fullmatch(r'(SM|AM)(\d+)(?:\.(\d+))?', ticket)
-    return (int(m.group(1) == 'AM'), int(m.group(2)), int(m.group(3) or 0))
+    """SM tickets in number order, then the AM sprint's (AM3 lands after SM27),
+    then the N tickets (N7 after every AM)."""
+    m = re.fullmatch(r'(SM|AM|N)(\d+)(?:\.(\d+))?', ticket)
+    return ({'SM': 0, 'AM': 1, 'N': 2}[m.group(1)], int(m.group(2)), int(m.group(3) or 0))
 
 
 def unpad(text):

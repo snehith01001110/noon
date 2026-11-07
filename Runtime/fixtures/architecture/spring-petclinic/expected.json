@@ -1,0 +1,53 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "spring-petclinic",
+  "description": "spring-petclinic declarations: one Gradle project at the root (named in settings.gradle) that applies the Spring Boot plugin, so an application; the pom.xml beside it describes the same project for Maven and must not make a second one.",
+  "corpus": {
+    "name": "spring-petclinic",
+    "commit": "500158f732419217507c7656904b8e6aa1bcc0d6",
+    "license": "Apache-2.0"
+  },
+  "scope": "declarations",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "spring-petclinic",
+      "ticket": "SM06.0",
+      "note": "The repository entity; its source groups come from SM06.0 discovery and are not enumerated here."
+    },
+    {
+      "key": "app",
+      "kind": "application",
+      "name": "spring-petclinic",
+      "ticket": "N7",
+      "note": "The root project of the Gradle build: settings.gradle includes no modules, and build.gradle beside it applies org.springframework.boot. Gradle is read before Maven for one folder, so pom.xml's artifactId (the same name) adds no second entity.",
+      "cite": [
+        {"path": "settings.gradle", "lines": [1, 1], "text": "rootProject.name = 'spring-petclinic'"},
+        {"path": "build.gradle", "lines": [4, 4], "text": "  id 'org.springframework.boot' version '4.1.0'"},
+        {"path": "pom.xml", "lines": [12, 12], "text": "  <artifactId>spring-petclinic</artifactId>"}
+      ]
+    }
+  ],
+  "relations": [],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": ["application", "library"],
+    "families": ["references"]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "library",
+        "name": "spring-boot-starter-parent",
+        "reason": "The parent POM is inherited from a repository outside this one, not a module of it.",
+        "cite": [{"path": "pom.xml", "lines": [7, 7], "text": "    <artifactId>spring-boot-starter-parent</artifactId>"}]
+      }
+    ],
+    "relations": [],
+    "text": []
+  }
+}

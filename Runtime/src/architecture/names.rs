@@ -6,7 +6,7 @@
 
 // Read by the generator and the tests, not by the runtime itself.
 #[cfg_attr(not(test), allow(dead_code))]
-pub const ANALYZER_NAMES: [(&str, &str); 26] = [
+pub const ANALYZER_NAMES: [(&str, &str); 28] = [
     ("atlas", "Noon"),
     ("binding", "Python settings"),
     ("cargo", "Cargo packages"),
@@ -20,7 +20,9 @@ pub const ANALYZER_NAMES: [(&str, &str); 26] = [
     ("fastapi", "FastAPI"),
     ("fastify", "Fastify routes"),
     ("go_grpc", "Go gRPC calls"),
+    ("gradle", "Gradle modules"),
     ("kubernetes", "Kubernetes"),
+    ("maven", "Maven modules"),
     ("nextjs", "Next.js routes"),
     ("npm", "npm packages"),
     ("openapi_client", "API client calls"),

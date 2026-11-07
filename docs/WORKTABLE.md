@@ -83,6 +83,13 @@ below pass. No readiness percentage or date.
   +555 KiB (28.7 MB). One fresh Opus review: one major (an import was
   exact while an unread JVM file could declare the same type), repaired
   (`java_unique_read_type`, likely) and confirmed; the numbers above held.
+- **N7b (November 6):** Gradle and Maven modules are systems (packages
+  owning their folders, references between them, test-only ones marked):
+  mockito 25 modules and 27 references, nowinandroid 36 and 97 (`app`,
+  `app-nia-catalog` applications), spring-petclinic one application (its
+  new oracle case; 29 cases pass through N7). Publications change in the 6
+  of 23 corpus repositories with Gradle or Maven files
+  (`build/N7/b-compare.log`). Review below.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -110,12 +117,11 @@ release:
 
 1. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
-2. **N7b, N8**: Java's Gradle and Maven modules as systems (N7b, with the
-   spring-petclinic oracle case), then Kotlin on the map (N8) (Opus 5.5 at
-   high effort, the user's choice, November 6). Not release-blocking; land
-   them before the release only while the user's hands-on finds nothing
-   bigger. `scripts/compare_publications.py` checks that only repositories
-   with those files change.
+2. **N8**: Kotlin on the map (Opus 5.5 at high effort, the user's choice,
+   November 6): N7's code-graph and Gradle work for `.kt`. Not
+   release-blocking; land it before the release only while the user's
+   hands-on finds nothing bigger. `scripts/compare_publications.py`
+   checks that only repositories with Kotlin change.
 
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -260,9 +266,10 @@ without that evidence.
   is counted, not guessed. Python's imports of third-party and standard
   modules stay unresolved by design. The whole map draws connections among
   frames in view at 10 pt or more, and bundles between frames at fit (the
-  100 heaviest). Java connects on the whole map (N7a) but its Gradle and
-  Maven modules aren't systems yet (N7b); a type Java's own package
-  shadows reads as a same-package edge (likely); an import is still exact
+  100 heaviest). Java connects on the whole map (N7a) and its Gradle and
+  Maven modules are systems (N7b); a type Java's own package
+  shadows reads as a same-package edge (likely); every Flutter sample's
+  Android shell is a Gradle `app` system (flutter-samples has 23); an import is still exact
   when another module's copy of its type sits in a file not named after it
   (a non-public type, a multi-class Kotlin file), and types generated at
   build time (annotation processors, protobuf) aren't seen at all. Kotlin, C#, C++, Ruby,

@@ -162,6 +162,13 @@ Producers and oracles share these naming rules:
 - **Package:** the declared package name (`package.json` `name`, PEP 621
   `project.name`, Cargo `package.name`). A package without a name uses its
   directory path.
+- **Gradle and Maven module (N7b):** a Gradle module is named by its path
+  without the leading colon (`core`, `web:api`), the settings folder's own
+  project by `rootProject.name`; a Maven module by its own `artifactId`. An
+  application plugin (Gradle's `application`, Spring Boot, Android's) or
+  `spring-boot-maven-plugin`/`war` makes an `application`, otherwise a
+  `library`. A folder Gradle reads isn't read again for Maven; an
+  aggregator POM (`packaging` `pom`) is no entity. No contexts.
 - **Cargo binary:** the `[[bin]]` `name`, or the package name for the implicit
   binary. It is an `application` under its package, which is then an
   `application` too. A package with no binary is a `library`.
