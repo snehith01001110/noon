@@ -81,6 +81,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   the moment it ends; hovering systems and connections answers at once on
   a large systems map; selecting a file on the whole map outlines its
   tile at once.
+- [ ] **Many agents (UI9):** a working agent's token has a soft ring
+  in its colour (no blurred glow) and its pulse, with Reduce Motion on
+  and off; in All projects, with an agent's hover card open, a relayout of
+  another project (Refresh Map, or a project's whole map arriving) moves
+  the token without closing the card or dropping a trail.
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

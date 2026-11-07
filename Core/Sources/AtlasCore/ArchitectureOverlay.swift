@@ -179,6 +179,10 @@ public struct ArchitectureDrawnHomes {
     private let repository: (node: String, entity: String, members: Set<String>)?
     /// Answers by entity: walking ancestors once per owner (this runs every redraw).
     private var drawnFor = [String: String?]()
+    /// UI9: answers by path, kept across overlay rebuilds of one scene (the
+    /// ownership walk allocated per path segment), up to `pathLimit`.
+    private var drawnForPath = [[UInt8]: String?]()
+    static let pathLimit = 262_144
 
     public init(_ scene: ArchitectureScene, projection: ArchitectureProjection, ownership: ArchitectureOwnershipIndex) {
         // One scope for every answer: walking ancestors must not rebuild it per owner.
@@ -211,7 +215,11 @@ public struct ArchitectureDrawnHomes {
 
     /// The drawn node a file (raw repository-relative path bytes) stands on.
     public mutating func node(of path: [UInt8]) -> String? {
-        ownership.owner(of: path).flatMap { node(ofEntity: $0.id) }
+        if let known = drawnForPath[path] { return known }
+        let found = ownership.owner(of: path).flatMap { node(ofEntity: $0.id) }
+        if drawnForPath.count >= Self.pathLimit { drawnForPath.removeAll(keepingCapacity: true) }
+        drawnForPath[path] = found
+        return found
     }
 }
 
@@ -253,6 +261,13 @@ public struct ArchitectureOverlay: Equatable, Sendable {
     public static func build(_ laidOut: ArchitectureLaidOutScene, projection: ArchitectureProjection,
                              ownership: ArchitectureOwnershipIndex, sessions: [ArchitectureOverlaySession], now: Int64) -> ArchitectureOverlay {
         var homes = ArchitectureDrawnHomes(laidOut.scene, projection: projection, ownership: ownership)
+        return build(laidOut, projection: projection, homes: &homes, sessions: sessions, now: now)
+    }
+
+    /// UI9: the same with `homes` kept by the caller across rebuilds of one scene
+    /// (made for `laidOut.scene` with this projection and ownership).
+    public static func build(_ laidOut: ArchitectureLaidOutScene, projection: ArchitectureProjection, homes: inout ArchitectureDrawnHomes,
+                             sessions: [ArchitectureOverlaySession], now: Int64) -> ArchitectureOverlay {
         func drawn(_ entity: String) -> String? { homes.node(ofEntity: entity) }
         func node(_ path: [UInt8]) -> String? { homes.node(of: path) }
         // Per node, and for the project (key nil): distinct files of each kind.

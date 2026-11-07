@@ -252,9 +252,15 @@ struct AgentTokenView: View {
         .frame(maxWidth: .infinity, minHeight: ArchitectureTokenPlacement.height * scale, maxHeight: ArchitectureTokenPlacement.height * scale)
         .background(Capsule().fill(AtlasTheme.background.opacity(0.94)))
         .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
-        // Working: a steady glow and an outline that grows from the edge and fades.
-        .background { if busy { WorkingCapsulePulse(color: color) } }
-        .shadow(color: busy ? color.opacity(0.6) : .clear, radius: busy ? 5 : 0)
+        // Working: a steady glow and an outline that grows from the edge and fades. UI9:
+        // the glow is a soft ring, not a blurred shadow (an offscreen pass per busy token,
+        // every frame of its pulse).
+        .background {
+            if busy {
+                Capsule().strokeBorder(color.opacity(0.28), lineWidth: 4 * scale).padding(-3 * scale)
+                WorkingCapsulePulse(color: color)
+            }
+        }
         .contentShape(TokenHitShape(dot: dotOnly ? Self.dotFrame(width: width, scale: scale) : nil))
     }
 

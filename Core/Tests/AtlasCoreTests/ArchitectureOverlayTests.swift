@@ -384,3 +384,26 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
                                                                           ArchitectureTouch(path: file, seq: 4, at: .min, kind: .read)])]
     #expect(ArchitectureOverlay.validity(sessions: corrupt, now: now).contains(now))
 }
+
+/// UI9: drawn homes kept across rebuilds of one scene give the overlay a fresh build
+/// gives, as the sessions' files and touches change.
+@Test func keptHomesBuildTheSameOverlayAsFreshOnes() throws {
+    let p = try atlasPublication()
+    let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+    let overview = try laidOut(projection, ArchitectureSceneRequest())
+    var homes = ArchitectureDrawnHomes(overview.scene, projection: projection, ownership: ownership)
+    let files = p.entities.flatMap(\.ownedPaths).prefix(200).flatMap { [raw($0), raw($0 + "/File.swift")] }
+        + [raw("Core/Sources/AtlasCore/ArchitectureMap.swift"), raw("docs/WORKTABLE.md"), raw("not/in/the/repository.swift"), raw("")]
+    #expect(files.count > 50)
+    for round in 0..<6 {
+        let sessions = (0..<4).map { s in
+            ArchitectureOverlaySession(sessionID: "s\(s)",
+                                       changedFiles: Array(files.dropFirst((round * 37 + s * 11) % files.count).prefix(60)),
+                                       readFiles: Array(files.dropFirst((round * 13 + s * 5) % files.count).prefix(20)),
+                                       touches: [ArchitectureTouch(path: files[(round * 7 + s) % files.count], seq: Int64(s), at: Int64(round * 1000 + s), kind: .edit)])
+        }
+        let kept = ArchitectureOverlay.build(overview, projection: projection, homes: &homes, sessions: sessions, now: Int64(round * 1000 + 2))
+        let fresh = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions, now: Int64(round * 1000 + 2))
+        #expect(kept == fresh && !kept.badges.isEmpty, "round \(round)")
+    }
+}

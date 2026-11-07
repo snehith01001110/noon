@@ -483,6 +483,11 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
     view are drawn; a title clips only when it overflows its frame. A hit
     test reads the scene's node kinds and a 64-point grid of its routes
     (`ArchitectureLaidOutScene.edgeCells`), not every route.
+  - UI9: a project's agent overlay is rebuilt from its kept drawn homes
+    (each path's node, `ArchitectureDrawnHomes`, up to 262,144 paths) and
+    is cleared only when that project's scene, projection or ownership
+    changes. A token's identity is its session and its project's scene
+    layout, not where the project's block sits.
 - Counts (LM8a) are the code graph's, once its files are read.
   - While a whole map is shown, the controller reads `project.map.files`
     page by page into a `WholeMapFileSet` and sizes the scene by its

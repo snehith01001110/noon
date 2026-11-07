@@ -196,11 +196,12 @@ struct WorkspaceCanvasView: View {
         /// Whether a live touch put it there: only then is a move shown as one.
         let live: Bool
     }
-    /// Identifies what a project shows: its scene's layout and where the block sits.
-    /// Opening a system, Back, collapsing, a relayout or re-packing change it.
+    /// Identifies what a project shows: its scene's layout. Opening a system, Back or
+    /// a relayout change it. UI9: not where the block sits, so another project's block
+    /// growing moves this one's tokens (animated while live) instead of replacing them,
+    /// which closed their open cards and dropped their trails.
     private func sceneKey(_ block: ArchitectureMapBlock) -> String {
-        let key = block.laidOut?.geometry.viewKey
-        return "\(key.map { String(describing: $0) } ?? "none")|\(block.frame.minX),\(block.frame.minY)"
+        "\(block.projectID)|\(block.laidOut.map { String(describing: $0.geometry.viewKey) } ?? "none")"
     }
     /// Agents on the map (`ArchitectureTokenPlacement`): each stands on the drawn
     /// system owning the file it last touched; before any activity, on its task's

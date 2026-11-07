@@ -268,16 +268,16 @@ final class ArchitectureMapController: ObservableObject {
     @Published private(set) var navigation: [String: ArchitectureMapNavigation] = [:]
     /// The latest laid-out scene per project. A failed or pending layout keeps the
     /// previous one on screen.
-    @Published private(set) var laidOut: [String: ArchitectureLaidOutScene] = [:] { didSet { overlayCache.removeAll() } }
+    @Published private(set) var laidOut: [String: ArchitectureLaidOutScene] = [:]
     @Published private(set) var layoutErrors: [String: String] = [:]
     /// The current view's connections of each kind (SM20), whatever the lens shows.
     @Published private(set) var connectionCounts: [String: ArchitectureConnectionCounts] = [:]
     /// The current scene's outline per project (the new-task sheet's systems), built
     /// with its layout off the main actor.
     @Published private(set) var outlineRows: [String: [ArchitectureOutlineRow]] = [:]
-    private(set) var projections: [String: ArchitectureProjection] = [:] { didSet { overlayCache.removeAll() } }
+    private(set) var projections: [String: ArchitectureProjection] = [:]
     /// Path → owner per project, for the agent overlay (SM09).
-    private(set) var ownership: [String: ArchitectureOwnershipIndex] = [:] { didSet { overlayCache.removeAll() } }
+    private(set) var ownership: [String: ArchitectureOwnershipIndex] = [:]
     /// FC1: an opened folder's file cards per project, laid out in its (grown) box,
     /// once its first page of files is in; and that listing (loading, failed, read).
     @Published private(set) var fileGrids: [String: ArchitectureFileGrid] = [:]
@@ -428,7 +428,7 @@ final class ArchitectureMapController: ObservableObject {
             publicationIDs[id] = publication.publicationID
             let projection = ArchitectureProjection(publication)
             projections[id] = projection
-            ownership[id] = ArchitectureOwnershipIndex(publication)
+            ownership[id] = ArchitectureOwnershipIndex(publication); overlayCache[id] = nil
             let opened = navigation[id] == nil
             var path = navigation[id] ?? ArchitectureMapNavigation(overview: .initialOverview(publication))
             path.reconcile(with: projection)
@@ -467,7 +467,7 @@ final class ArchitectureMapController: ObservableObject {
         for id in Set(projections.keys).union(navigation.keys).subtracting(projectIDs) {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
-            projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
+            projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil; overlayCache[id] = nil
             awaitingWhole.remove(id)
             fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; wholeEdges[id] = nil
             wholeLoadModel.set(id, nil); wholeLoadKinds[id] = nil; lastCodeGraph[id] = nil
@@ -636,7 +636,7 @@ final class ArchitectureMapController: ObservableObject {
             switch result {
             case .success(let scene):
                 if let order { self.wholeOrders[projectID] = order }
-                self.laidOut[projectID] = scene; self.layoutErrors[projectID] = nil
+                self.laidOut[projectID] = scene; self.layoutErrors[projectID] = nil; self.overlayCache[projectID] = nil // UI9: this project's only
                 if !scene.scene.frames.isEmpty {
                     self.navigation[projectID]?.keepFrames(Set(scene.scene.frames.map(\.nodeID)))
                 }
@@ -1431,17 +1431,17 @@ final class ArchitectureMapController: ObservableObject {
     /// the drawn systems that own them, and each session's anchor (SM09).
     func overlay(projectID: String, sessions: [ArchitectureOverlaySession], now: Int64) -> ArchitectureOverlay? {
         guard let laidOut = laidOut[projectID], let projection = projections[projectID], let ownership = ownership[projectID] else { return nil }
-        // The canvas asks on every redraw, several times a second with busy agents;
-        // the overlay changes only with the sessions' files or a touch's liveness (PF4).
+        // The overlay changes only with the sessions' files or a touch's liveness (PF4); UI9: paths resolved once per scene.
         if let cached = overlayCache[projectID], cached.span.contains(now), cached.sessions == sessions { return cached.overlay }
-        let overlay = ArchitectureOverlay.build(laidOut, projection: projection, ownership: ownership, sessions: sessions, now: now)
-        overlayCache[projectID] = (sessions, ArchitectureOverlay.validity(sessions: sessions, now: now), overlay)
+        var homes = overlayCache[projectID]?.homes ?? ArchitectureDrawnHomes(laidOut.scene, projection: projection, ownership: ownership)
+        let overlay = ArchitectureOverlay.build(laidOut, projection: projection, homes: &homes, sessions: sessions, now: now)
+        overlayCache[projectID] = (sessions, ArchitectureOverlay.validity(sessions: sessions, now: now), overlay, homes)
         return overlay
     }
     /// The last overlay per project, its inputs and the span of `now` it holds for.
-    /// Not published: filling it during a redraw must not start another. Cleared
-    /// whenever a project's scene, projection or ownership changes.
-    private var overlayCache: [String: (sessions: [ArchitectureOverlaySession], span: Range<Int64>, overlay: ArchitectureOverlay)] = [:]
+    /// Not published (filling it in a redraw must not start another); a project's is cleared
+    /// when its scene, projection or ownership changes (UI9: no other's), keeping its homes till then.
+    private var overlayCache: [String: (sessions: [ArchitectureOverlaySession], span: Range<Int64>, overlay: ArchitectureOverlay, homes: ArchitectureDrawnHomes)] = [:]
 
     /// Find across projects, in project order.
     func find(_ query: String, order: [String], limit: Int = 200) -> [(projectID: String, result: ArchitectureFindResult)] {
