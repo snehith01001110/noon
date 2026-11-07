@@ -265,8 +265,11 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh Opus review (`Agent` with `model: opus`),
 merge, push, Play.
 
-The release waits on its gate (the soak) and on the user's hands-on, both
-under Waiting on the user. The agent's work, in the order that serves the
+**Release 0.2.0 (the user's November 7 "get it ready for a new release
+but don't release yet"):** RC12 from `main` at the version bump, built and
+checked by `candidate.sh`, `check-minimum-os.sh` and `verify-run.sh` in
+`build/RC12/`; it stops before notarization. Its release notes are drafted
+in `build/RC12/notes.md`. The release itself waits on the user's "go". The agent's work, in the order that serves the
 release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
@@ -288,11 +291,6 @@ release:
    entries in `atlas.xcodeproj/project.pbxproj`; the last ids used are
    `…063`), and stage `scripts/file_sizes.txt` lowerings only for the
    files being committed.
-   - The user's open question (November 6): ship the next release once
-     the visible fixes (UI4–UI6) land, or wait for the performance
-     tickets (UI7–UI10)? Unanswered.
-2. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
-   when the user says the Mac is quiet for 15 minutes). Record it in State.
 
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -347,9 +345,8 @@ or later.
 
 In the order that unblocks the most:
 
-- **A quiet Mac for 15 minutes** (nothing running, Noon from Play
-  included) for the soak rerun, the release gate; say when, and the agent
-  runs it.
+- **"Go" for 0.2.0 (RC12):** then notarization, the appcast, the GitHub
+  release, the site and the cask (Next release, below).
 - **The hands-on.** Nothing since November 5 has been seen by a person,
   and no authenticated Claude Code or Codex task has ever run through Noon
   (all provider evidence is from fixtures, a stand-in model and
