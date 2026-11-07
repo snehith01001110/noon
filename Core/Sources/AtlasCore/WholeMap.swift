@@ -305,8 +305,10 @@ public struct WholeMapBundleSet: Equatable, Sendable {
     /// UI1: what the map leaves out, each said apart from the counts (which give
     /// way first when the header runs out of room): the bundles past `limit`, and
     /// the file lines past a reply's limit (`fileEdgesCut`).
-    public func notDrawn(fileEdgesCut: Bool) -> [String] {
+    public func notDrawn(fileEdgesCut: Bool, fileEdgesFailing: Bool = false) -> [String] {
         var notes: [String] = []
+        // UI10: a failed read of the file lines in view is retried; the bundles stay.
+        if fileEdgesFailing { notes.append("File connections unavailable, retrying") }
         if hidden > 0 { notes.append("+\(hidden.formatted()) weaker connection\(hidden == 1 ? "" : "s") not drawn") }
         if fileEdgesCut { notes.append("Strongest \(WholeMapEdges.limit.formatted()) file connections in view") }
         return notes

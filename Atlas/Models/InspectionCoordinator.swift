@@ -948,14 +948,14 @@ final class InspectionCoordinator: ObservableObject {
         let wholePages = wholeMapFileRequests().filter { projectIDs.contains($0.projectID) }
         queue.cancelPending { if case .wholeMapFiles(let request) = $0 { return !wholePages.contains(request) }; return false }
         for request in wholePages where !queue.contains(.wholeMapFiles(request))
-            && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            && queue.admitsMapRead {
             queue.enqueue(.wholeMapFiles(request), projectID: request.projectID, priority: .selected)
         }
         // The tasks' overlays (LM9a), the same way.
         let wholeLive = wholeMapLiveRequests().filter { projectIDs.contains($0.projectID) }
         queue.cancelPending { if case .wholeMapLive(let request) = $0 { return !wholeLive.contains(request) }; return false }
         for request in wholeLive where !queue.contains(.wholeMapLive(request))
-            && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            && queue.admitsMapRead {
             queue.enqueue(.wholeMapLive(request), projectID: request.projectID, priority: .selected)
         }
         scheduleCoordination(now: now)
@@ -982,21 +982,21 @@ final class InspectionCoordinator: ObservableObject {
         let wholeEdges = wholeMapEdgeRequests().filter { projectIDs.contains($0.projectID) }
         queue.cancelPending { if case .wholeMapEdges(let request) = $0 { return !wholeEdges.contains(request) }; return false }
         for request in wholeEdges where !queue.contains(.wholeMapEdges(request))
-            && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            && queue.admitsMapRead {
             queue.enqueue(.wholeMapEdges(request), projectID: request.projectID, priority: .selected)
         }
         // MS6: the bundles, once per file set revision.
         let summaries = wholeMapEdgeSummaryRequests().filter { projectIDs.contains($0.projectID) }
         queue.cancelPending { if case .wholeMapEdgeSummary(let request) = $0 { return !summaries.contains(request) }; return false }
         for request in summaries where !queue.contains(.wholeMapEdgeSummary(request))
-            && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            && queue.admitsMapRead {
             queue.enqueue(.wholeMapEdgeSummary(request), projectID: request.projectID, priority: .selected)
         }
         // MS10: the communities, the same way.
         let communities = communitiesRequests().filter { projectIDs.contains($0.projectID) }
         queue.cancelPending { if case .communities(let request) = $0 { return !communities.contains(request) }; return false }
         for request in communities where !queue.contains(.communities(request))
-            && queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            && queue.admitsMapRead {
             queue.enqueue(.communities(request), projectID: request.projectID, priority: .selected)
         }
         let search = goToFile.isOpen ? goToFile.wanted : nil

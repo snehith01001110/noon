@@ -86,6 +86,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   and off; in All projects, with an agent's hover card open, a relayout of
   another project (Refresh Map, or a project's whole map arriving) moves
   the token without closing the card or dropping a trail.
+- [ ] **The map's reads under load (UI10):** with several tasks working
+  on large workspaces, zoom into a few frames of the whole map and pan to
+  neighbours: the new frames' file lines arrive within a couple of
+  seconds, the old ones dim meanwhile; if the task service is busy enough
+  to fail a read, the header says "File connections unavailable,
+  retrying" and the lines come back without moving the camera.
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

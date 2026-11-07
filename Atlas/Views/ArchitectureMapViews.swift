@@ -387,7 +387,8 @@ struct ArchitectureMapHeader: View {
                     // to the communities when space runs out; UI1: what isn't drawn outlasts them).
                     Text(set.legend).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
                         .layoutPriority(-1).help(set.help).accessibilityLabel("Connections: \(set.legend)")
-                    ForEach(set.notDrawn(fileEdgesCut: map.wholeEdges[projectID]?.edges?.truncated == true), id: \.self) { note in
+                    ForEach(set.notDrawn(fileEdgesCut: map.wholeEdges[projectID]?.edges?.truncated == true,
+                                        fileEdgesFailing: map.wholeEdges[projectID]?.failed == true), id: \.self) { note in
                         Text(note).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(set.help)
                     }
                 }

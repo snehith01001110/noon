@@ -316,8 +316,23 @@ final class InspectionQueue {
         let order: UInt64
         var priority: Priority
         var refresh: Bool
+        /// UI10: running in the map's own slot.
+        var mapSlot = false
     }
     let maximumPending: Int
+    /// UI10: the whole map's reads (files, edges, bundles, communities, the tasks'
+    /// overlays) wait in a lane of their own, up to this many, apart from
+    /// `maximumPending`, and run in a third slot when the two shared ones are busy
+    /// (twenty sessions' Changes polls filled the queue and held them back).
+    static let mapPendingLimit = 16
+    static func isMapRead(_ key: InspectionKey) -> Bool {
+        switch key {
+        case .wholeMapFiles, .wholeMapEdges, .wholeMapEdgeSummary, .communities, .wholeMapLive: true
+        default: false
+        }
+    }
+    /// Whether a map read would be admitted now.
+    var admitsMapRead: Bool { pending.keys.reduce(0) { $0 + (Self.isMapRead($1) ? 1 : 0) } < Self.mapPendingLimit }
     private var loader: (any InspectionLoading)?
     private var pending: [InspectionKey: Job] = [:]
     private var running: [InspectionKey: Job] = [:]
@@ -359,7 +374,7 @@ final class InspectionQueue {
             return false
         }
         if running[key] != nil, !force { return false }
-        guard pending.count < maximumPending else { return false }
+        guard Self.isMapRead(key) ? admitsMapRead : pending.count < maximumPending else { return false }
         sequence += 1
         let generation = UUID()
         generations[key] = generation
@@ -382,8 +397,17 @@ final class InspectionQueue {
 
     private func pump() {
         guard !stopped, let loader else { return }
-        while running.count < 2 {
+        while true {
             let available = pending.values.filter { running[$0.key] == nil }
+            // UI10: the shared slots full, the map's own slot takes its oldest waiting read.
+            let shared = running.values.filter { !$0.mapSlot }.count
+            if shared >= 2 {
+                guard !running.values.contains(where: \.mapSlot),
+                      var job = available.filter({ Self.isMapRead($0.key) }).min(by: { $0.order < $1.order }) else { return }
+                job.mapSlot = true
+                start(job, loader: loader)
+                continue
+            }
             let background = available.filter { $0.priority == .background }
             let selected = available.filter { $0.priority == .selected }
             let job: Job?
@@ -401,15 +425,19 @@ final class InspectionQueue {
                 selectedStreak = 0
             }
             guard let job else { return }
-            pending[job.key] = nil; running[job.key] = job
-            sequence += 1; lastProjectStart[job.projectID] = sequence
-            maximumObservedInFlight = max(maximumObservedInFlight, running.count)
-            Task { [weak self] in
-                let result: Result<InspectionReply, any Error>
-                do { result = .success(try await InspectionReply.prepare(job.key, loader.inspect(job.key, refresh: job.refresh))) }
-                catch { result = .failure(error) }
-                self?.finish(job, result: result)
-            }
+            start(job, loader: loader)
+        }
+    }
+
+    private func start(_ job: Job, loader: any InspectionLoading) {
+        pending[job.key] = nil; running[job.key] = job
+        sequence += 1; lastProjectStart[job.projectID] = sequence
+        maximumObservedInFlight = max(maximumObservedInFlight, running.count)
+        Task { [weak self] in
+            let result: Result<InspectionReply, any Error>
+            do { result = .success(try await InspectionReply.prepare(job.key, loader.inspect(job.key, refresh: job.refresh))) }
+            catch { result = .failure(error) }
+            self?.finish(job, result: result)
         }
     }
 

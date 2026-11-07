@@ -48,7 +48,7 @@ enum WholeMapTileDrawing {
     static let lengthBudget = 100_000.0
     static func drawFileEdges(_ found: WholeMapEdges, tiles: WholeMapTiles, highlighted: (frame: String, tile: Int)?,
                               drawn: (String) -> Bool, point: (GraphPoint) -> CGPoint, view: CGRect, color: Color,
-                              context: inout GraphicsContext) {
+                              stale: Bool = false, context: inout GraphicsContext) {
         let bounds = view.insetBy(dx: -8, dy: -8)
         var exact = Path(), likely = Path(), bright = Path()
         var budget = lengthBudget
@@ -69,8 +69,10 @@ enum WholeMapTileDrawing {
             else if edge.confidence == "exact" { exact.move(to: a); exact.addLine(to: b) }
             else { likely.move(to: a); likely.addLine(to: b) }
         }
-        context.stroke(exact, with: .color(color.opacity(0.28)), lineWidth: 1)
-        context.stroke(likely, with: .color(color.opacity(0.16)), lineWidth: 0.75)
+        // UI10: lines answering an older request (the view moved, a new one is in flight) are dimmed.
+        let fade = stale ? 0.45 : 1
+        context.stroke(exact, with: .color(color.opacity(0.28 * fade)), lineWidth: 1)
+        context.stroke(likely, with: .color(color.opacity(0.16 * fade)), lineWidth: 0.75)
         context.stroke(bright, with: .color(color.opacity(0.95)), lineWidth: 1.5)
     }
 

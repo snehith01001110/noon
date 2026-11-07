@@ -884,6 +884,19 @@ struct ArchitectureMapFixtures {
         let retried = try unwrap(map.wholeEdgeRequests.first, "a failure asks again")
         map.failWholeEdges(code: "invalid_cursor", for: retried)
         try check(map.wholeEdges[id]?.failed == false, "a moved base waits for the files")
+        // UI10: a failure is asked again after a backoff, with no want (the camera still).
+        let retryDelay = map.wholeRetryDelay
+        map.wholeRetryDelay = { _ in .milliseconds(20) }
+        map.wantEdges(projectID: id, frames: [node, other])
+        let failing = try unwrap(map.wholeEdgeRequests.first, "asked once more")
+        let wantsBefore = edgeWants
+        map.failWholeEdges(code: "busy", for: failing)
+        try check(map.wholeEdges[id]?.failed == true && map.wholeEdges[id]?.failures == 1, "the failure is counted")
+        for _ in 0..<100 where map.wholeEdgeRequests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        let again = try unwrap(map.wholeEdgeRequests.first, "a failure is retried by itself")
+        try check(again.owners == failing.owners && again.attempt > failing.attempt && edgeWants == wantsBefore + 1, "the same owners, asked again")
+        map.wholeRetryDelay = retryDelay
+        map.failWholeEdges(code: "invalid_cursor", for: again)
         map.wantEdges(projectID: id, frames: [])
         try check(map.wholeEdges[id]?.edges == nil && map.wholeEdgeRequests.isEmpty, "no frames, no edges")
         try check(map.wholeEdges[id]?.coverage == nil, "no frames, no coverage")
