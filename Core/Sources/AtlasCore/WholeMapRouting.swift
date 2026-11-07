@@ -44,7 +44,8 @@ public enum WholeMapRouting {
     /// be among them). `stop` is asked between routes (a newer layout came).
     public static func route(_ bundles: [WholeMapBundle], obstacles: [String: SceneRect], cell requested: Double,
                              stop: () -> Bool = { false }) -> WholeMapRoutes {
-        let rects = obstacles.filter { $0.value.width > 0 && $0.value.height > 0 && $0.value.x.isFinite && $0.value.y.isFinite }
+        let rects = obstacles.filter { $0.value.width > 0 && $0.value.height > 0 && $0.value.width.isFinite && $0.value.height.isFinite
+            && $0.value.x.isFinite && $0.value.y.isFinite }
         guard !bundles.isEmpty, !rects.isEmpty, requested.isFinite, requested > 0 else { return WholeMapRoutes(routes: [:], unrouted: bundles.count) }
         let minX = rects.values.map(\.x).min()!, minY = rects.values.map(\.y).min()!
         let maxX = rects.values.map { $0.x + $0.width }.max()!, maxY = rects.values.map { $0.y + $0.height }.max()!
