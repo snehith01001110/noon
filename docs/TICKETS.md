@@ -200,48 +200,6 @@ N11, UI1, UI2 and UI3 landed on November 6 (their lines are in the
 worktable's State). UI4 and UI5 are committed on a task branch (see the
 worktable's Next).
 
-## UI6: the layout at the minimum window and under many items
-
-**Why.** Findings 9–11, 17, 18:
-
-- The agent's terminal is about 54 columns at the default details width
-  (440 pt, minimum 340: `WorkspacePresentation.swift` 85–86, less the 8 pt
-  padding at 13 pt mono), about 41 at the minimum; Claude Code's and
-  Codex's TUIs assume 80 and wrap their boxes and status lines; the
-  `cols × rows` badge shows only while dragging.
-- The New Task sheet is `frame(width: 520)` with no height cap
-  (`ContentView.swift` 1094–1183): with Systems expanded (140 pt) plus the
-  130 pt prompt, hints, agent summary and buttons it is about 700 pt, more
-  than a 720 pt window leaves a sheet.
-- The three sidebar rails' headers differ (Tasks: `.headline`, no top
-  padding, field inset 12, list inset 10, `ContentView.swift` 368–375,
-  440; Projects: 12 pt semibold, top 14, inset 12, 506–509, 581; Explorer:
-  12 pt semibold, top 2, `ExplorerView.swift` 128–136); "Drafts" has no
-  count while "Running · N" and "Recent · N" do (421, 465).
-- The focus group's activity badge is `fixedSize()` then offset to
-  `point.x - 120` in a 120 pt frame (`WorkspaceCanvasView.swift` 550–551);
-  with four dots, an overlap count, read and edit counts and the scope
-  glyph it is about 150 pt and pokes past the group's right edge.
-- The map inspector's lists are plain `VStack`s in a `ScrollView`: identity
-  lines and every owned path (`ArchitectureMapViews.swift` 771–772),
-  "Connects (N)" with one Button per relation (823–831), every proof item
-  (882–911): a hub system with hundreds of relations builds them all at
-  once (`GraphInspector` uses `LazyVStack`; `details.children` caps at
-  817).
-
-**Result.** A hint under the terminal when it has fewer than 80 columns
-("Focus Details (⌘⇧Return) for a wider terminal"), or a wider default and
-minimum for the details pane while the Terminal tab is active (the
-executor measures which keeps the map's 300 pt and the sidebar's 200 pt
-at 1120 pt); the New Task sheet in a `ScrollView` with a height cap and a
-shrinking systems list; one header style, inset and count for the three
-rails; the badge trailing-aligned from the group's right edge by its
-measured width; `LazyVStack` or a "Show all N" cap for the three lists.
-**Checks.** The app harness for the badge's placement and the lists' caps
-where it reaches them; Debug build at `minimumTestWindow` (1120 × 720);
-visual acceptance at the minimum window with the inspector open and a
-task's terminal running. **Size.** M.
-
 ## UI7: a pan or zoom redraws the canvas, not the window
 
 **Why.** Each trackpad tick of a pan or zoom goes `setViewport`

@@ -147,6 +147,17 @@ below pass. No readiness percentage or date.
   majors. Not done: UI5's Core test of the outside line's expiry (the
   line is in an app view) and its grep gate for unpluralised counts.
   Visual acceptance pending (checklist UI4 row).
+- **UI6 (November 6):** the minimum window: a terminal under 80 columns
+  says so with the way to a wider one (Focus Details); New Task scrolls
+  its fields and keeps its buttons; one header for Tasks, Projects and
+  Explorer, Drafts counted; a focus group's badge inside its corner; the
+  map inspector's long lists show 50, then "Show all N". Splits:
+  NewTaskView, CanvasInputSurface, FileInspector. Checks in `build/UI6/`
+  (Debug build, fast, workbench, file cards, map harness, Terminal 38:
+  exit 0). One fresh Opus review: a major (the hint missing when a task
+  is shown again), repaired and confirmed. Not done: a wider details pane
+  for the Terminal tab (the hint instead). Visual acceptance pending
+  (checklist UI6 row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -174,10 +185,8 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11 and UI1–UI5 landed; Opus 5.5 at medium
+   in this order (N11 and UI1–UI6 landed; Opus 5.5 at medium
    effort, the user's override for this sprint, recorded in each commit):
-   - **UI6** (the layout at the minimum window) is in progress in the
-     worktree `~/Developer/atlas-ui6` (branch `ui/ui6`).
    - Then **UI7** (a pan redraws the canvas, not the window), **UI8** (a glide
    frame's cost follows what is on screen), **UI9** (many agents cost what
    they draw), **UI10** (the map's reads arrive, and say when they can't),

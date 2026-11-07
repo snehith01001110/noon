@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI6's review: the map inspector's "Show all" collapses again on
+  each live republish of the map (`shownAll` resets with its key); the
+  narrow-terminal hint changing the host's height inside `settleDelay`
+  can flash the "N × M" badge; a column report queued by the previous
+  task's host can land after a task switch.
+
 - From UI5's review: `Plural` sits between `RepositoryText`'s doc comment
   and its declaration (`UserText.swift`), so the comment documents the
   wrong type; the hover card's `TimelineView` stays in its VStack when no
