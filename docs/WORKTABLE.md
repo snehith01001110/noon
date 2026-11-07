@@ -122,6 +122,19 @@ below pass. No readiness percentage or date.
   budget inside a frame (now 6.5–9.9 ms). Checks in `build/UI1/`; one
   fresh Opus review: a docs major, repaired and confirmed. Visual
   acceptance pending (checklist UI1 row).
+- **UI2 (November 6, the user's question "what does the yellow mean?"):**
+  the amber squares were files changed by archived tasks (the runtime
+  reports every task's overlay; marks without an agent fell back to the
+  accent). Only listed tasks mark tiles now; the tile hover says "Changed
+  by Agent 2" etc.; Map coverage (ⓘ) lists what the colours mean;
+  community tints avoid amber, ember and red. Checks in `build/UI2/`; one
+  fresh Opus review: no blockers or majors. Visual acceptance pending.
+- **UI3 (November 6):** one meaning per colour (BRAND.md's rule): amber
+  waits on the user, red (`AtlasTheme.failure`) failed, list selection a
+  neutral fill, aqua working and every link; agents 4 and 5 blue and
+  violet (were ember and cream). `check_failure_colours.py` in the fast
+  gate. One fresh Opus review: a major (failures still amber in places),
+  repaired and confirmed. Visual acceptance pending.
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -149,16 +162,42 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11 and UI1 landed; Opus 5.5 at medium effort, the
-   user's override for this sprint): **UI2** (what a
-   coloured tile means: the amber squares), **UI3** (one meaning per
-   colour), **UI4** (controls that work where they are drawn), **UI5**
-   (text that is right), **UI6** (the layout at the minimum window),
+   in this order (N11, UI1, UI2 and UI3 landed; Opus 5.5 at medium
+   effort, the user's override for this sprint, recorded in each commit):
+   - **UI4** (controls that work where they are drawn) is committed on
+     the task branch `atlas/8eb0ff31-9de8-4dcc-a4e2-d9f206e38782`
+     ("UI4: controls that work where they are drawn"), reviewed: **two
+     majors to repair** before merging. (1) Escape on the canvas calls
+     `hideDetails()`, whose `restore()` also leaves Focus Map: act only
+     when `store.workspace.detailsVisible`, else pass the key on
+     (`super.keyDown`; have `onEscape` return a Bool). (2) The map
+     header's hidden ⓘ (`ArchitectureMapViews.swift`, the coverage
+     button) still takes keyboard focus and is read by VoiceOver: add
+     `.accessibilityHidden(!visible)` and `.focusable(visible)` (and
+     `.focusable` on the hidden tab ×). Minors to FOLLOW_UPS: the row's
+     trailing column widens about 12 pt on hover when the dot shows; that
+     dot lost its "New since you last opened this task" tooltip; toolbar
+     overflow at narrow widths unchecked; "Attention (N)" changes width.
+     Repair, have the same kind of reviewer confirm, then merge.
+   - **UI5** (text that is right) is committed after it on the same
+     branch ("UI5: text that is right"), checks passed, **not yet
+     reviewed**: one fresh Opus review, then merge after UI4.
+   - The branch was based on `b05d924`; `main` has this worktable commit
+     on top, so start with `git rebase main` in the task workspace (or
+     cherry-pick the two commits onto `main` in a new workspace).
+   - Then **UI6** (the layout at the minimum window),
    **UI7** (a pan redraws the canvas, not the window), **UI8** (a glide
    frame's cost follows what is on screen), **UI9** (many agents cost what
    they draw), **UI10** (the map's reads arrive, and say when they can't).
    Each: its checks, one fresh Opus review, merge, push, Play, and its
-   checklist rows; visual acceptance stays the user's.
+   checklist rows; visual acceptance stays the user's. App files sit at
+   their size limits (N9): split before adding (new Swift files need
+   entries in `atlas.xcodeproj/project.pbxproj`; the last ids used are
+   `…063`), and stage `scripts/file_sizes.txt` lowerings only for the
+   files being committed.
+   - The user's open question (November 6): ship the next release once
+     the visible fixes (UI4–UI6) land, or wait for the performance
+     tickets (UI7–UI10)? Unanswered.
 2. **N1's last step:** the realistic soak's quiet rerun (`verify.sh soak`,
    when the user says the Mac is quiet for 15 minutes). Record it in State.
 
