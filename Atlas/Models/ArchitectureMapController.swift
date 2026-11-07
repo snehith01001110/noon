@@ -1433,7 +1433,7 @@ final class ArchitectureMapController: ObservableObject {
         guard let laidOut = laidOut[projectID], let projection = projections[projectID], let ownership = ownership[projectID] else { return nil }
         // The overlay changes only with the sessions' files or a touch's liveness (PF4); UI9: paths resolved once per scene.
         if let cached = overlayCache[projectID], cached.span.contains(now), cached.sessions == sessions { return cached.overlay }
-        var homes = overlayCache[projectID]?.homes ?? ArchitectureDrawnHomes(laidOut.scene, projection: projection, ownership: ownership)
+        var homes = overlayCache.removeValue(forKey: projectID)?.homes ?? ArchitectureDrawnHomes(laidOut.scene, projection: projection, ownership: ownership)
         let overlay = ArchitectureOverlay.build(laidOut, projection: projection, homes: &homes, sessions: sessions, now: now)
         overlayCache[projectID] = (sessions, ArchitectureOverlay.validity(sessions: sessions, now: now), overlay, homes)
         return overlay
