@@ -176,8 +176,8 @@ than one place is never guessed.
 | Swift | A type declared once, used from a Swift package target Noon read in full | The same in an Xcode app's folders, or where Noon matched a type's name (a call, an extension) | Names declared in several places; very large generated files |
 | Rust | `mod` declarations with one file | `use` paths, including other crates of the repository by their library name; conditional and `#[path]` modules | Crates from outside the repository |
 | Go | (none yet: Go's module rules aren't proven) | A file importing a package of its own module, to that package's files | Modules outside the repository |
-| Java | An import of a class, interface, enum or record that exactly one file declares (also a nested type, or the class of a static import) | A wildcard import (`a.b.*`), to the files of `a.b` declaring a type the file names; a type of the file's own package it names; a type several modules declare, to the one nearest the file | The JDK and libraries; a type several files declare with none nearest |
-| Kotlin, C#, C++, Ruby, PHP, Dart | — | — | Their files are tiles, without connections |
+| Java, Kotlin | An import of a declaration exactly one file declares: a Java class, interface, enum or record (also a nested type, or the class of a static import), a Kotlin class, object, alias, or top-level function or property; Java and Kotlin import each other's | A wildcard import (`a.b.*`), to the files of `a.b` declaring a name the file uses; a declaration of the file's own package it names (in Kotlin also a top-level function it calls); a name several modules declare, to the one nearest the file; a Java type a file Noon couldn't read may also declare | The JDK, the Kotlin standard library and other libraries; a name several files declare with none nearest; Gradle's `.kts` scripts |
+| C#, C++, Ruby, PHP, Dart | — | — | Their files are tiles, without connections |
 
 TypeScript and JavaScript configuration is read as data, never executed.
 Relative JSON/JSONC `extends` chains preserve each config's path origins;

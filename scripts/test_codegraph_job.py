@@ -369,6 +369,32 @@ class CodegraphJobTests(unittest.TestCase):
         self.assertIn('confidence=likely', edge(f'{root}/owner/Owner.java', f'/{root}/owner/Pet.java'), edges)
         self.assertFalse([l for l in edges if l.startswith(f'edge /{root}/model/Person.java ')], edges)
 
+    def test_kotlin_and_java_import_each_other(self):
+        # N8: a Kotlin file's import of a Java class and of a Kotlin top-level
+        # function are exact; a bare call of its own package's function is
+        # likely; a Gradle Kotlin script makes none.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
+        root = self.repo / 'src'
+        for folder in ('org/x', 'org/y', 'org/z'):
+            (root / folder).mkdir(parents=True)
+        (root / 'org/x/Person.java').write_text('package org.x;\npublic class Person {}\n')
+        (root / 'org/y/Owner.kt').write_text(
+            'package org.y\nimport org.x.Person\nimport org.z.slugify\nclass Owner : Person() { val s = slugify("a"); val n = local() }\n')
+        (root / 'org/y/Local.kt').write_text('package org.y\nfun local() = 1\n')
+        (root / 'org/z/Text.kt').write_text('package org.z\nfun slugify(s: String) = s\n')
+        (self.repo / 'build.gradle.kts').write_text('plugins { java }\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'kotlin')
+        time.sleep(3.1)
+        self.complete(self.map()['generation'])
+        edges = self.edges()
+        def edge(source, target):
+            return next((l for l in edges if l.startswith(f'edge /{source} imports {target} ')), '')
+        self.assertIn('confidence=exact', edge('src/org/y/Owner.kt', '/src/org/x/Person.java'), edges)
+        self.assertIn('confidence=exact', edge('src/org/y/Owner.kt', '/src/org/z/Text.kt'), edges)
+        self.assertIn('confidence=likely', edge('src/org/y/Owner.kt', '/src/org/y/Local.kt'), edges)
+        self.assertFalse([l for l in edges if l.startswith('edge /build.gradle.kts ')], edges)
+
     @unittest.skipUnless(DEBUG, 'holding the change watcher off needs a debug runtime')
     def test_a_new_map_reads_only_the_files_that_changed(self):
         # Only this test's maps build bases (the change watcher's own runs would

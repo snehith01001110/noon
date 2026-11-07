@@ -76,8 +76,14 @@ impl Parsed {
     }
 }
 
+/// N8: Kotlin is read here too, so imports between Java and Kotlin
+/// resolve: one index of the repository's JVM declarations.
 pub fn supported(raw: &[u8]) -> bool {
-    raw.ends_with(b".java")
+    raw.ends_with(b".java") || raw.ends_with(b".kt")
+}
+
+fn kotlin(raw: &[u8]) -> bool {
+    raw.ends_with(b".kt")
 }
 
 pub fn parse_any(
@@ -86,38 +92,49 @@ pub fn parse_any(
     deadline: Instant,
     file_time: Duration,
 ) -> Option<Parsed> {
-    supported(raw).then(|| parse(source, deadline, file_time))
+    supported(raw).then(|| parse(raw, source, deadline, file_time))
 }
 
 fn text<'a>(node: Node<'_>, source: &'a [u8]) -> &'a str {
     node.utf8_text(source).unwrap_or_default()
 }
 
-/// A dotted name without whitespace or comments between its parts.
+/// A dotted name without whitespace, comments or Kotlin's backquotes
+/// between its parts.
 fn dotted(node: Node<'_>, source: &[u8]) -> String {
     text(node, source)
         .split('.')
-        .map(|part| part.split_whitespace().collect::<String>())
+        .map(|part| {
+            part.split_whitespace()
+                .collect::<String>()
+                .trim_matches('`')
+                .to_owned()
+        })
         .collect::<Vec<_>>()
         .join(".")
 }
 
-fn parse(source: &[u8], deadline: Instant, file_time: Duration) -> Parsed {
+fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> Parsed {
+    let kotlin = kotlin(raw);
+    // Diagnostics name the file's language.
+    let code = |name: &str| format!("{}_{name}", if kotlin { "kotlin" } else { "java" });
     let mut p = Parsed {
         cacheable: true,
         ..Default::default()
     };
     if std::str::from_utf8(source).is_err() {
-        p.diagnostic("java_invalid_utf8");
+        p.diagnostic(&code("invalid_utf8"));
         return p;
     }
     let mut parser = Parser::new();
-    if parser
-        .set_language(&tree_sitter_java::LANGUAGE.into())
-        .is_err()
-    {
+    let grammar: tree_sitter::Language = if kotlin {
+        tree_sitter_kotlin_ng::LANGUAGE.into()
+    } else {
+        tree_sitter_java::LANGUAGE.into()
+    };
+    if parser.set_language(&grammar).is_err() {
         p.cacheable = false;
-        p.diagnostic("java_analysis_unavailable");
+        p.diagnostic(&code("analysis_unavailable"));
         return p;
     }
     let parse_deadline = deadline.min(Instant::now() + file_time);
@@ -134,17 +151,23 @@ fn parse(source: &[u8], deadline: Instant, file_time: Duration) -> Parsed {
         Some(ParseOptions::new().progress_callback(&mut progress)),
     ) else {
         p.cacheable = false;
-        p.diagnostic("java_time_budget");
+        p.diagnostic(&code("time_budget"));
         return p;
     };
     let root = tree.root_node();
     // Newer syntax than the grammar knows still leaves the file's header and
     // most names readable: what parsed is kept, and the errors are counted.
     if root.has_error() {
-        p.diagnostic("java_parse_errors");
+        p.diagnostic(&code("parse_errors"));
+    }
+    if kotlin {
+        kotlin_header(root, source, &mut p);
     }
     let mut cursor = root.walk();
     for child in root.named_children(&mut cursor) {
+        if kotlin {
+            break;
+        }
         match child.kind() {
             "package_declaration" => {
                 let mut inner = child.walk();
@@ -185,7 +208,8 @@ fn parse(source: &[u8], deadline: Instant, file_time: Duration) -> Parsed {
             _ => {}
         }
     }
-    // The capitalized names it uses: types, and static calls' classes.
+    // The capitalized names it uses: types, and static calls' classes; in
+    // Kotlin also what it calls by a bare name (a top-level function).
     let mut names: BTreeMap<String, usize> = BTreeMap::new();
     let mut stack = vec![root];
     let mut nodes = 0;
@@ -193,15 +217,24 @@ fn parse(source: &[u8], deadline: Instant, file_time: Duration) -> Parsed {
         nodes += 1;
         if nodes > NODES || Instant::now() >= parse_deadline {
             p.cacheable = false;
-            p.diagnostic("java_syntax_budget");
+            p.diagnostic(&code("syntax_budget"));
             break;
         }
-        if matches!(node.kind(), "package_declaration" | "import_declaration") {
+        if matches!(
+            node.kind(),
+            "package_declaration" | "import_declaration" | "package_header" | "import"
+        ) {
             continue;
         }
         if matches!(node.kind(), "type_identifier" | "identifier") {
-            let name = text(node, source);
-            if name.starts_with(|c: char| c.is_ascii_uppercase()) && names.len() < NAMES {
+            let name = text(node, source).trim_matches('`');
+            let called = kotlin
+                && node.parent().is_some_and(|parent| {
+                    parent.kind() == "call_expression"
+                        && parent.named_child(0).is_some_and(|f| f.id() == node.id())
+                });
+            if (called || name.starts_with(|c: char| c.is_ascii_uppercase())) && names.len() < NAMES
+            {
                 let line = node.start_position().row + 1;
                 names
                     .entry(name.to_owned())
@@ -215,6 +248,58 @@ fn parse(source: &[u8], deadline: Instant, file_time: Duration) -> Parsed {
     }
     p.names = names.into_iter().collect();
     p
+}
+
+/// N8: a Kotlin file's package, imports and top-level declarations:
+/// classes, interfaces, objects, type aliases, functions and properties
+/// (all importable by their package-qualified name).
+fn named<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
+    let mut walk = node.walk();
+    let found = node.named_children(&mut walk).find(|n| n.kind() == kind);
+    found
+}
+
+fn kotlin_header(root: Node<'_>, source: &[u8], p: &mut Parsed) {
+    let mut cursor = root.walk();
+    for child in root.named_children(&mut cursor) {
+        let declared = match child.kind() {
+            "package_header" => {
+                p.package = named(child, "qualified_identifier")
+                    .or_else(|| named(child, "identifier"))
+                    .map(|n| dotted(n, source));
+                None
+            }
+            "import" => {
+                let name = named(child, "qualified_identifier")
+                    .or_else(|| named(child, "identifier"))
+                    .map(|n| dotted(n, source));
+                if let Some(name) = name.filter(|n| !n.is_empty()) {
+                    let written = text(child, source).trim_end().trim_end_matches(';');
+                    p.imports.push(Import {
+                        name,
+                        is_static: false,
+                        wildcard: written.ends_with('*'),
+                        line: child.start_position().row + 1,
+                    });
+                }
+                None
+            }
+            "class_declaration" | "object_declaration" | "function_declaration" => {
+                child.child_by_field_name("name")
+            }
+            "type_alias" => child
+                .child_by_field_name("type")
+                .or_else(|| named(child, "identifier")),
+            "property_declaration" => named(child, "variable_declaration")
+                .and_then(|v| v.named_child(0))
+                .filter(|n| n.kind() == "identifier"),
+            _ => None,
+        };
+        if let Some(name) = declared {
+            p.types
+                .push(text(name, source).trim_matches('`').to_owned());
+        }
+    }
 }
 
 fn parent(raw: &[u8]) -> &[u8] {
@@ -300,7 +385,7 @@ impl Analyzer {
         let p = if let Some(p) = retained {
             p
         } else if let Some(source) = source {
-            parse(source, self.deadline, self.file_time)
+            parse(raw, source, self.deadline, self.file_time)
         } else {
             self.diagnostic_at(raw, "java_analysis_unavailable");
             return Ok(None);
@@ -332,13 +417,12 @@ impl Analyzer {
                 .iter()
                 .any(|e| raw.ends_with(e.as_bytes()));
             let unusable = parsed.get(raw).is_some_and(|p| {
-                [
-                    "java_invalid_utf8",
-                    "java_time_budget",
-                    "java_analysis_unavailable",
-                ]
-                .iter()
-                .any(|code| p.diagnostics.contains_key(*code))
+                ["invalid_utf8", "time_budget", "analysis_unavailable"]
+                    .iter()
+                    .any(|code| {
+                        p.diagnostics.contains_key(&format!("java_{code}"))
+                            || p.diagnostics.contains_key(&format!("kotlin_{code}"))
+                    })
             });
             if jvm && (!parsed.contains_key(raw) || unusable) {
                 let name = raw.rsplit(|b| *b == b'/').next().unwrap_or(raw);
@@ -581,265 +665,15 @@ pub fn diagnostic_message(code: &str) -> &'static str {
             "Imports of a type several files declare, none nearest, make no connection."
         }
         "java_record_budget" => "Java connections exceed 250,000 file pairs; the rest are omitted.",
+        "kotlin_invalid_utf8" => "Kotlin source that isn't UTF-8 is inventory only.",
+        "kotlin_parse_errors" => "Kotlin syntax the grammar doesn't know; what parsed is kept.",
+        "kotlin_time_budget" => "Kotlin parsing exhausted its time budget.",
+        "kotlin_syntax_budget" => "Kotlin syntax traversal exceeds 400,000 nodes per file.",
+        "kotlin_analysis_unavailable" => "A Kotlin file couldn't be read for analysis.",
         _ => "Java analysis observation.",
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn analyze(files: &[(&str, &str)]) -> BTreeMap<(String, String), (String, bool)> {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let mut analyzer = Analyzer::for_codegraph(deadline, Duration::from_secs(5));
-        let mut listed = BTreeMap::new();
-        let mut membership = BTreeMap::new();
-        for (path, source) in files {
-            analyzer
-                .observe(
-                    path.as_bytes(),
-                    "regular",
-                    Some(source.as_bytes()),
-                    None,
-                    Some(source.len()),
-                )
-                .unwrap();
-            listed.insert(path.as_bytes().to_vec(), "regular");
-            membership.insert(path.as_bytes().to_vec(), format!("area:{path}"));
-        }
-        let analysis = analyzer.finish("p", &listed, &membership);
-        let path = |id: &str| {
-            String::from_utf8(
-                base64::Engine::decode(
-                    &base64::engine::general_purpose::URL_SAFE_NO_PAD,
-                    id.rsplit(':').next().unwrap(),
-                )
-                .unwrap(),
-            )
-            .unwrap()
-        };
-        let mut out = BTreeMap::new();
-        for items in analysis.evidence.values() {
-            for e in items {
-                out.insert(
-                    (path(&e.source_file_id), path(&e.target_file_id)),
-                    (e.resolver_kind.clone(), e.confidence.is_some()),
-                );
-            }
-        }
-        out
-    }
-
-    fn edge(a: &str, b: &str, resolver: &str, likely: bool) -> ((String, String), (String, bool)) {
-        ((a.into(), b.into()), (resolver.into(), likely))
-    }
-
-    #[test]
-    fn imports_resolve_to_the_files_declaring_their_types() {
-        let found = analyze(&[
-            (
-                "src/main/java/org/x/owner/Owner.java",
-                "package org.x.owner;\nimport org.x.model.Person;\nimport java.util.List;\npublic class Owner extends Person { Pet pet; }",
-            ),
-            (
-                "src/main/java/org/x/owner/Pet.java",
-                "package org.x.owner;\nimport static org.x.util.Text.trim;\nimport org.x.model.*;\npublic class Pet extends NamedEntity { }",
-            ),
-            ("src/main/java/org/x/model/Person.java", "package org.x.model;\npublic class Person { public static class Inner {} }"),
-            ("src/main/java/org/x/model/NamedEntity.java", "package org.x.model;\npublic class NamedEntity {}"),
-            ("src/main/java/org/x/model/Unused.java", "package org.x.model;\npublic class Unused {}"),
-            ("src/main/java/org/x/util/Text.java", "package org.x.util;\npublic final class Text { static String trim(String s) { return s; } }"),
-            (
-                "src/test/java/org/x/owner/OwnerTests.java",
-                "package org.x.owner;\nimport org.x.model.Person.Inner;\nclass OwnerTests { Owner owner; Inner inner; }",
-            ),
-        ]);
-        let expected: BTreeMap<_, _> = [
-            edge(
-                "src/main/java/org/x/owner/Owner.java",
-                "src/main/java/org/x/model/Person.java",
-                "java_unique_type",
-                false,
-            ),
-            edge(
-                "src/main/java/org/x/owner/Owner.java",
-                "src/main/java/org/x/owner/Pet.java",
-                "java_same_package",
-                true,
-            ),
-            edge(
-                "src/main/java/org/x/owner/Pet.java",
-                "src/main/java/org/x/util/Text.java",
-                "java_unique_type",
-                false,
-            ),
-            edge(
-                "src/main/java/org/x/owner/Pet.java",
-                "src/main/java/org/x/model/NamedEntity.java",
-                "java_package_wildcard",
-                true,
-            ),
-            edge(
-                "src/test/java/org/x/owner/OwnerTests.java",
-                "src/main/java/org/x/model/Person.java",
-                "java_unique_type",
-                false,
-            ),
-            edge(
-                "src/test/java/org/x/owner/OwnerTests.java",
-                "src/main/java/org/x/owner/Owner.java",
-                "java_same_package",
-                true,
-            ),
-        ]
-        .into_iter()
-        .collect();
-        assert_eq!(found, expected);
-    }
-
-    #[test]
-    fn a_type_several_modules_declare_resolves_to_the_nearest_only() {
-        let found = analyze(&[
-            (
-                "a/src/org/x/Config.java",
-                "package org.x;\npublic class Config {}",
-            ),
-            (
-                "b/src/org/x/Config.java",
-                "package org.x;\npublic class Config {}",
-            ),
-            (
-                "a/src/org/y/Use.java",
-                "package org.y;\nimport org.x.Config;\nclass Use {}",
-            ),
-            (
-                "c/Use.java",
-                "package org.z;\nimport org.x.Config;\nclass Use2 {}",
-            ),
-        ]);
-        assert_eq!(
-            found,
-            [edge(
-                "a/src/org/y/Use.java",
-                "a/src/org/x/Config.java",
-                "java_nearest_type",
-                true
-            )]
-            .into_iter()
-            .collect()
-        );
-    }
-
-    /// N7a review: a type an unread file may also declare (Latin-1 source,
-    /// a Kotlin file) is only likely; a default-package type is never an
-    /// import's target.
-    #[test]
-    fn an_unread_namesake_or_the_unnamed_package_is_never_exact() {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let mut analyzer = Analyzer::for_codegraph(deadline, Duration::from_secs(5));
-        let files: Vec<(&str, &[u8])> = vec![
-            (
-                "a/src/org/x/Config.java",
-                b"package org.x;\npublic class Config {}",
-            ),
-            (
-                "b/src/org/x/Config.java",
-                b"package org.x;\n// caf\xe9\npublic class Config {}",
-            ),
-            (
-                "b/src/org/y/Use.java",
-                b"package org.y;\nimport org.x.Config;\nclass Use {}",
-            ),
-            ("c/org/k/Tool.java", b"package org.k;\npublic class Tool {}"),
-            ("d/org/k/Tool.kt", b"package org.k\nclass Tool"),
-            (
-                "c/org/k/UseTool.java",
-                b"package org.m;\nimport org.k.Tool;\nclass UseTool {}",
-            ),
-            ("org.java", b"class org {}"),
-            (
-                "e/B.java",
-                b"package e;\nimport org.unknown.Thing;\nclass B {}",
-            ),
-        ];
-        let mut listed = BTreeMap::new();
-        let mut membership = BTreeMap::new();
-        for (path, source) in &files {
-            analyzer
-                .observe(
-                    path.as_bytes(),
-                    "regular",
-                    Some(source),
-                    None,
-                    Some(source.len()),
-                )
-                .unwrap();
-            listed.insert(path.as_bytes().to_vec(), "regular");
-            membership.insert(path.as_bytes().to_vec(), format!("area:{path}"));
-        }
-        let analysis = analyzer.finish("p", &listed, &membership);
-        let mut found: Vec<(String, String, bool)> = analysis
-            .evidence
-            .values()
-            .flatten()
-            .map(|e| {
-                let source = e.source_file_id.rsplit(':').next().unwrap().to_owned();
-                (source, e.resolver_kind.clone(), e.confidence.is_some())
-            })
-            .collect();
-        found.sort();
-        let id =
-            |p: &str| base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, p);
-        assert_eq!(
-            found,
-            [
-                (
-                    id("b/src/org/y/Use.java"),
-                    "java_unique_read_type".to_owned(),
-                    true
-                ),
-                (
-                    id("c/org/k/UseTool.java"),
-                    "java_unique_read_type".to_owned(),
-                    true
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn odd_sources_parse_without_panics_and_context_drops_imports() {
-        for source in [
-            "",
-            "package",
-            "import ;",
-            "class {",
-            "\u{0}\u{1}",
-            "package a.b; import a.b.*; @interface A {} record R(int x) {} enum E { X }",
-        ] {
-            let p = parse(
-                source.as_bytes(),
-                Instant::now() + Duration::from_secs(5),
-                Duration::from_secs(5),
-            );
-            let _ = p.clone().context();
-        }
-        let p = parse(
-            b"package a . b;\nimport a.b.C;\nrecord R(int x) {}\nenum E { X }\n@interface Note {}\ninterface I {}",
-            Instant::now() + Duration::from_secs(5),
-            Duration::from_secs(5),
-        );
-        assert_eq!(p.package.as_deref(), Some("a.b"));
-        assert_eq!(p.types, ["R", "E", "Note", "I"]);
-        let context = p.context();
-        assert!(context.imports.is_empty() && context.names.is_empty());
-        assert_eq!(context.types.len(), 4);
-        assert!(parse(
-            b"\xff\xfe",
-            Instant::now() + Duration::from_secs(5),
-            Duration::from_secs(5)
-        )
-        .diagnostics
-        .contains_key("java_invalid_utf8"));
-    }
-}
+#[path = "java_index_tests.rs"]
+mod tests;

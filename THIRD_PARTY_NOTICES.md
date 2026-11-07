@@ -106,6 +106,7 @@ texts are printed once, with every component that uses them.
 | tree-sitter-html | 0.23.2 | MIT |
 | tree-sitter-java | 0.23.5 | MIT |
 | tree-sitter-javascript | 0.25.0 | MIT |
+| tree-sitter-kotlin-ng | 1.1.0 | MIT |
 | tree-sitter-language | 0.1.8 | MIT |
 | tree-sitter-python | 0.25.0 | MIT |
 | tree-sitter-rust | 0.24.2 | MIT |
@@ -210,6 +211,32 @@ SOFTWARE.
 MIT License
 
 Copyright (c) Ayman Nadeem <aymannadeem@github.com>, Max Brunsfeld <maxbrunsfeld@gmail.com>, Amaan Qureshi <amaanq12@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### tree-sitter-kotlin-ng 1.1.0 (MIT)
+
+```text
+MIT License
+
+Copyright (c) Amaan Qureshi <amaanq12@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

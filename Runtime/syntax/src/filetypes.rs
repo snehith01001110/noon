@@ -31,6 +31,9 @@ pub enum FileType {
     Rust,
     Java,
     Kotlin,
+    /// `.kts`: Kotlin scripts (Gradle's build files), counted as Kotlin but
+    /// not indexed (N8: they declare builds, not the project's code).
+    KotlinScript,
     CSharp,
     /// `.c`. A `.h` header may be C, C++ or Objective-C (a Swift framework's
     /// umbrella header too), so headers follow their sources and have none.
@@ -60,7 +63,8 @@ impl FileType {
             b"go" => FileType::Go,
             b"rs" => FileType::Rust,
             b"java" => FileType::Java,
-            b"kt" | b"kts" => FileType::Kotlin,
+            b"kt" => FileType::Kotlin,
+            b"kts" => FileType::KotlinScript,
             b"cs" => FileType::CSharp,
             b"c" => FileType::C,
             b"cc" | b"cpp" | b"cxx" | b"hh" | b"hpp" | b"hxx" => FileType::Cpp,
@@ -87,7 +91,7 @@ impl FileType {
             FileType::Go => "Go",
             FileType::Rust => "Rust",
             FileType::Java => "Java",
-            FileType::Kotlin => "Kotlin",
+            FileType::Kotlin | FileType::KotlinScript => "Kotlin",
             FileType::CSharp => "C#",
             FileType::C => "C",
             FileType::Cpp => "C++",
@@ -134,6 +138,7 @@ impl FileType {
                 | FileType::Go
                 | FileType::Rust
                 | FileType::Java
+                | FileType::Kotlin
         )
     }
 }
@@ -155,7 +160,7 @@ mod tests {
         assert!(FileType::Go.indexed() && !FileType::Go.connected());
         assert!(!FileType::PythonStub.indexed() && !FileType::PythonStub.counted());
         assert!(FileType::Java.indexed() && !FileType::Java.connected());
-        assert!(!FileType::Kotlin.indexed() && FileType::Kotlin.counted());
+        assert!(FileType::Kotlin.indexed() && !FileType::Kotlin.connected());
     }
 
     /// EN3b review: the whole table, as the map's language note says it.
@@ -169,7 +174,7 @@ mod tests {
             ("go", "Go", false, true),
             ("rs", "Rust", false, true),
             ("java", "Java", false, true),
-            ("kt kts", "Kotlin", false, false),
+            ("kt", "Kotlin", false, true),
             ("cs", "C#", false, false),
             ("c", "C", false, false),
             ("cc cpp cxx hh hpp hxx", "C++", false, false),
@@ -193,6 +198,16 @@ mod tests {
                 );
             }
         }
+        let script = FileType::of(b"build.gradle.kts").unwrap();
+        assert_eq!(
+            (
+                script.language(),
+                script.connected(),
+                script.indexed(),
+                script.counted()
+            ),
+            ("Kotlin", false, false, true)
+        );
         let stub = FileType::of(b"a.pyi").unwrap();
         assert_eq!(
             (

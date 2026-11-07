@@ -185,6 +185,20 @@ class CodegraphOverlayTests(unittest.TestCase):
                             ('/src/org/x/Owner.java', '/src/org/x/Pet.java')} <= set(self.oedges(task)),
                    "the changed Java file's edges", 30)
 
+    def test_a_task_s_changed_kotlin_file_resolves_against_java(self):
+        # N8: a task's changed Kotlin file gets edges to the base's Java file.
+        (self.repo/'src/org/x').mkdir(parents=True)
+        (self.repo/'src/org/x/Person.java').write_text('package org.x;\npublic class Person {}\n')
+        (self.repo/'src/org/x/Owner.kt').write_text('package org.x\nclass Owner\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'kotlin')
+        self.mapped()
+        task = self.start_shell()
+        workspace = Path(task['workspace'])
+        (workspace/'src/org/x/Owner.kt').write_text('package org.x\nclass Owner : Person()\n')
+        self.until(lambda: ('/src/org/x/Owner.kt', '/src/org/x/Person.java') in self.oedges(task),
+                   "the changed Kotlin file's edge", 30)
+
     def stale(self, session):
         return self.live().get(session['id'], {}).get('stale')
 

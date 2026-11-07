@@ -3,7 +3,7 @@ name = "atlas-syntax"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
-description = "EN1: Atlas's source parsers and import resolvers (JavaScript/TypeScript, Python, Go, Rust, Swift, Java), shared by the map's analysis and the code graph."
+description = "EN1: Atlas's source parsers and import resolvers (JavaScript/TypeScript, Python, Go, Rust, Swift, Java, Kotlin), shared by the map's analysis and the code graph."
 publish = false
 
 [dependencies]
@@ -19,6 +19,7 @@ tree-sitter-css = "=0.25.0"
 tree-sitter-go = "=0.25.0"
 tree-sitter-html = "=0.23.2"
 tree-sitter-java = "=0.23.5"
+tree-sitter-kotlin-ng = "=1.1.0"
 tree-sitter-javascript = "=0.25.0"
 tree-sitter-python = "=0.25.0"
 tree-sitter-rust = "=0.24.2"

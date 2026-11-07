@@ -41,7 +41,20 @@ pub enum Language {
     Rust,
     Swift,
     Java,
+    Kotlin,
 }
+
+/// N8: Kotlin's definitions (the grammar ships no tags query): classes,
+/// interfaces and enums (`class_declaration`), objects, functions,
+/// properties, type aliases and enum entries.
+const KOTLIN_TAGS: &str = r#"
+(class_declaration name: (identifier) @name) @definition.class
+(object_declaration name: (identifier) @name) @definition.class
+(function_declaration name: (identifier) @name) @definition.function
+(property_declaration (variable_declaration (identifier) @name)) @definition.field
+(type_alias type: (identifier) @name) @definition.type
+(enum_entry (identifier) @name) @definition.constant
+"#;
 
 /// N7: Java's definitions. The grammar's own tags query names classes,
 /// interfaces and methods only; this adds enums, records, annotation types,
@@ -71,6 +84,7 @@ impl Language {
             FileType::Rust => Language::Rust,
             FileType::Swift => Language::Swift,
             FileType::Java => Language::Java,
+            FileType::Kotlin => Language::Kotlin,
             _ => return None,
         })
     }
@@ -85,6 +99,7 @@ impl Language {
             Language::Rust => tree_sitter_rust::LANGUAGE.into(),
             Language::Swift => tree_sitter_swift::LANGUAGE.into(),
             Language::Java => tree_sitter_java::LANGUAGE.into(),
+            Language::Kotlin => tree_sitter_kotlin_ng::LANGUAGE.into(),
         }
     }
 
@@ -105,6 +120,7 @@ impl Language {
             Language::Rust => tree_sitter_rust::TAGS_QUERY.into(),
             Language::Swift => tree_sitter_swift::TAGS_QUERY.into(),
             Language::Java => JAVA_TAGS.into(),
+            Language::Kotlin => KOTLIN_TAGS.into(),
         };
         without_docs(&source)
     }
@@ -112,7 +128,8 @@ impl Language {
     /// The compiled query, once a process, with only its definition patterns
     /// enabled; None when it doesn't compile.
     fn query(self) -> Option<&'static Query> {
-        static QUERIES: [OnceLock<Option<Query>>; 8] = [
+        static QUERIES: [OnceLock<Option<Query>>; 9] = [
+            OnceLock::new(),
             OnceLock::new(),
             OnceLock::new(),
             OnceLock::new(),
@@ -566,6 +583,30 @@ mod tests {
             java.iter().any(|s| s.0 == "run" && s.2 == 5 && s.3 == 6),
             "{java:?}"
         );
+        // N8: Kotlin's classes, objects, functions, properties, aliases.
+        let kotlin = names(
+            Language::Kotlin,
+            "package a\nclass C {\n    val count = 1\n    fun run() {\n    }\n}\nobject O\nenum class E { X }\ntypealias T = String\nfun top() = 1\n",
+        );
+        for (name, kind) in [
+            ("C", "class"),
+            ("count", "field"),
+            ("run", "function"),
+            ("O", "class"),
+            ("E", "class"),
+            ("X", "constant"),
+            ("T", "type"),
+            ("top", "function"),
+        ] {
+            assert!(
+                kotlin.iter().any(|s| s.0 == name && s.1 == kind),
+                "{name} {kotlin:?}"
+            );
+        }
+        assert!(
+            kotlin.iter().any(|s| s.0 == "run" && s.2 == 4 && s.3 == 5),
+            "{kotlin:?}"
+        );
         let contained = definitions(Language::Java, b"class C { void run() {} }").symbols;
         assert_eq!(
             contained
@@ -661,6 +702,7 @@ mod tests {
             Language::Rust,
             Language::Swift,
             Language::Java,
+            Language::Kotlin,
         ] {
             assert!(!language.tags().contains("@doc"), "{language:?}");
             assert!(language.query().is_some(), "{language:?}");

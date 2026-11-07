@@ -73,7 +73,15 @@ def measure(repo: Path, keep_log: Path | None = None) -> dict:
         touched = dict(q('SELECT f.language, count(DISTINCT f.id) FROM files f JOIN file_edges e '
                          'ON e.source = f.id OR e.target = f.path '
                          'WHERE e.target IS NOT NULL AND f.language IS NOT NULL GROUP BY 1'))
+        # N8: which files make no edge, a sample per language (to read why).
+        quiet = {}
+        for language, path in q('SELECT f.language, f.path FROM files f WHERE f.language IS NOT NULL AND NOT EXISTS '
+                                '(SELECT 1 FROM file_edges e WHERE e.source = f.id AND e.target IS NOT NULL) ORDER BY f.path'):
+            sample = quiet.setdefault(language, [])
+            if len(sample) < 60:
+                sample.append(bytes(path).decode('utf-8', 'replace'))
         result.update({
+            'files_without_an_edge_sample': quiet,
             'files_touched_by_a_resolved_edge_by_language': touched,
             'files': q('SELECT count(*) FROM files')[0][0],
             'files_by_language': dict(languages),
