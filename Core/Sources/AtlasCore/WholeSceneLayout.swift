@@ -203,7 +203,7 @@ public struct WholeSceneLayout: SceneLayoutEngine {
             nodes[r].kind == .group ? scene.children[r].map { nodes[$0].id } : [nodes[r].id]
         }
         // UI11a: packed once with the base gaps, then again with gaps scaled to the extent.
-        func pass(frameGap: Double, groupGap: Double) -> (order: Order, inner: [Int: (origins: [GraphPoint], width: Double, height: Double)],
+        func pass(frameGap: Double, groupGap: Double, ordering: Bool = true) -> (order: Order, inner: [Int: (origins: [GraphPoint], width: Double, height: Double)],
                                                            sizes: [GraphSize], placed: (origins: [GraphPoint], width: Double, height: Double)) {
             var order = Order()
             // Each root's size: a card its bin, a group its packed children plus padding.
@@ -218,7 +218,7 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                     let ids = children.map { nodes[$0].id }
                     // MS7 review: an anchor applies with no weights too (a new file
                     // set laid out before its summary keeps the order: no jump).
-                    let childOrder = weights.isEmpty && anchor == nil ? nil
+                    let childOrder = !ordering || weights.isEmpty && anchor == nil ? nil
                         : ordered(childSizes, ids: ids, anchor: anchor?.children[node.id],
                                   neighbours: neighbours(count: ids.count, weights: weights,
                                                          owner: Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })))
@@ -239,7 +239,7 @@ public struct WholeSceneLayout: SceneLayoutEngine {
             let near = neighbours(count: roots.count, weights: weights, owner: rootOf)
             // UI11a: the connected order improved in two dimensions; an anchor is kept
             // while it spreads connections at most a tenth more (`keep`), as MS7 kept it.
-            let rootOrder: [Int]? = weights.isEmpty && anchor == nil ? nil : {
+            let rootOrder: [Int]? = !ordering || weights.isEmpty && anchor == nil ? nil : {
                 let fresh = improved(connected(sizes, neighbours: near), sizes: sizes, gap: groupGap, neighbours: near)
                 guard let anchor = anchor?.roots, anchor.count == rootIDs.count, Set(anchor) == Set(rootIDs) else { return fresh }
                 let index = Dictionary(uniqueKeysWithValues: rootIDs.enumerated().map { ($1, $0) })
@@ -251,10 +251,13 @@ public struct WholeSceneLayout: SceneLayoutEngine {
             let placed = pack(sizes, gap: groupGap, order: rootOrder)
             return (order, inner, sizes, placed)
         }
-        var packed = pass(frameGap: Self.frameGap, groupGap: Self.groupGap)
+        // UI11a review: the extent from tallest-first packing, whatever the order (so a
+        // relayout of the same input keeps its gap), and without the placement work.
+        let first = pass(frameGap: Self.frameGap, groupGap: Self.groupGap, ordering: false)
         // Whole points: the geometry is quantized to 0.5 pt, and fractions put frames past its edge.
-        let gap = (max(packed.placed.width, packed.placed.height * aspect) * Self.gapShare).rounded(.up)
-        if scaledGaps, gap > Self.frameGap { packed = pass(frameGap: gap, groupGap: max(Self.groupGap, (1.5 * gap).rounded(.up))) }
+        let gap = (max(first.placed.width, first.placed.height * aspect) * Self.gapShare).rounded(.up)
+        let packed = scaledGaps && gap > Self.frameGap ? pass(frameGap: gap, groupGap: max(Self.groupGap, (1.5 * gap).rounded(.up)))
+            : weights.isEmpty && anchor == nil ? first : pass(frameGap: Self.frameGap, groupGap: Self.groupGap)
         let (order, inner, sizes, placed) = packed
         // Everything sits the scene's boundary margin inside its bounds.
         let margin = SceneLayoutLimits.boundaryMargin

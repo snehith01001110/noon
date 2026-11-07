@@ -388,7 +388,7 @@ final class ArchitectureMapController: ObservableObject {
                 () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], ArchitectureConnectionCounts,
                        WholeMapTiles?, WholeMapPathLocator?, WholeSceneLayout.Order?) in
                 let scene = request.level == .whole ? projection.scene(request, fileCounts: fileCounts) : projection.scene(request)
-                // LM7b: the whole map packs in under a millisecond: no helper, no cache.
+                // LM7b: the whole map packs itself (UI11a: up to a few hundred ms with its placement): no helper, no cache.
                 if request.level == .whole {
                     let counts = projection.connectionCounts(request, scene: scene)
                     let rows = Self.wholeOutline(scene, projectID: projectID)
