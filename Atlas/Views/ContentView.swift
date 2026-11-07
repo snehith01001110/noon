@@ -46,7 +46,7 @@ struct ContentView: View {
                     if let error = store.workspace.presentationError { Text(error) }
                     if let error = store.workspace.workbench.storageError { Text(error) }
                     Button("Reset Layout") { store.workspace.resetLayout() }
-                }.font(.caption).foregroundStyle(AtlasTheme.amber).padding(10)
+                }.font(.caption).foregroundStyle(AtlasTheme.failure).padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading).background(AtlasTheme.sidebar)
             }
             GeometryReader { geometry in
@@ -555,7 +555,7 @@ struct ContentView: View {
                                 Text(ArchitectureMapStatus.folderMissingMessage(path: project.path)).font(.caption).foregroundStyle(AtlasTheme.amber)
                                     .lineLimit(3).padding(.leading, 24).help(project.path)
                             } else if store.inspections.architectureAvailable, mapState?.publication == nil, let message = mapStatus.message {
-                                Text(message).font(.caption).foregroundStyle(mapStatus.offersRetry ? AtlasTheme.amber : AtlasTheme.muted)
+                                Text(message).font(.caption).foregroundStyle(mapStatus.failed ? AtlasTheme.failure : mapStatus.offersRetry ? AtlasTheme.amber : AtlasTheme.muted)
                                     .lineLimit(3).padding(.leading, 24)
                             }
                             if expandedNavigator.contains(id) {
@@ -581,7 +581,7 @@ struct ContentView: View {
                 }.font(.system(size: 13)).padding(.horizontal, 12)
             }
             Label(store.runtimeReady ? "Connected" : "Unavailable", systemImage: "circle.fill")
-                .font(.system(size: 11)).foregroundStyle(store.runtimeReady ? AtlasTheme.muted : AtlasTheme.amber).padding(14)
+                .font(.system(size: 11)).foregroundStyle(store.runtimeReady ? AtlasTheme.muted : AtlasTheme.failure).padding(14)
         }.background(AtlasTheme.sidebar)
     }
     @ViewBuilder private func projectContextMenu(_ project: AtlasProject) -> some View {

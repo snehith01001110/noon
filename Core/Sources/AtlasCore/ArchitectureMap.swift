@@ -95,6 +95,15 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         return formatter.string(from: NSNumber(value: count)) ?? String(count)
     }
 
+    /// UI3: the map's read or its connections failed (red), not a state to act
+    /// on such as not mapped yet or cancelled (amber).
+    public var failed: Bool {
+        switch self {
+        case .connectionsFailed, .readFailed: true
+        default: false
+        }
+    }
+
     public var offersRetry: Bool {
         switch self {
         case .notMapped, .unavailable, .interrupted, .connectionsFailed, .readFailed, .cancelled: true

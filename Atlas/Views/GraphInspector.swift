@@ -170,7 +170,7 @@ struct GraphInspector: View {
                 Label(file.path, systemImage: file.kind == .symlink ? "link" : "doc")
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let error = membership?.errors[area.id] ?? membership?.limitError { Text(error).foregroundStyle(AtlasTheme.amber) }
+            if let error = membership?.errors[area.id] ?? membership?.limitError { Text(error).foregroundStyle(AtlasTheme.failure) }
             else if membership?.completeAreas.contains(area.id) != true { ProgressView("Loading source membership…") }
             HStack { Text("Relationships").font(.headline); Spacer(); RelationshipFilterMenu() }
             Text("Source → referenced area").foregroundStyle(AtlasTheme.muted)

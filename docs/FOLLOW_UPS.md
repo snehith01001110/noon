@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI3's review: "Map stale: …" (GraphInspector) is red as an error
+  though it reads as a stale note; community tints 0.58 and 0.75 sit on
+  the blue and violet agents (aqua and green already did), so under the
+  palette lens a token can blend into its frame; the selected row's
+  neutral fill under the agent's wash is faint (about 1.25:1), for the
+  user's visual check.
+
 - From UI2's review: the colour legend doesn't list the amber connections
   and bundles, the selected frame's outline or the community tints;
   `project.coordination.read` also counts archived tasks, so CO4b's amber

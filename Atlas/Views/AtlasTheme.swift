@@ -226,9 +226,10 @@ struct AtlasProminentButtonStyle: ButtonStyle {
 /// UI3: a link, in the one link colour (the system's link style takes the app's
 /// amber tint), underlined under the pointer.
 struct AtlasLinkButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(AtlasTheme.link.opacity(configuration.isPressed ? 0.7 : 1))
+        configuration.label.foregroundStyle(AtlasTheme.link.opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.7 : 1))
             .underline(hovering).contentShape(Rectangle()).onHover { hovering = $0 }
     }
 }

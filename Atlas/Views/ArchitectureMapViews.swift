@@ -435,7 +435,7 @@ struct ArchitectureMapHeader: View {
             } else if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
                 HStack(spacing: 6) {
                     if status.isBusy { ProgressView().controlSize(.mini) }
-                    Text(message).font(.caption).foregroundStyle(status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(compact ? 1 : 2)
+                    Text(message).font(.caption).foregroundStyle(status.failed ? AtlasTheme.failure : status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(compact ? 1 : 2)
                     if status.isBusy {
                         // P0.8: what the run is doing, how long it has run, and Cancel.
                         ArchitectureRunProgressView(projectID: projectID, model: store.inspections.architectureProgress)

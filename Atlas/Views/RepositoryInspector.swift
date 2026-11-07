@@ -813,7 +813,8 @@ struct MergePushOffer: View {
                         if operation.state.isRunning { ProgressView().controlSize(.mini) }
                         Text(operation.state.isRunning ? RepositoryText.running(.push)
                              : RepositoryText.banner(operation, status: status).headline)
-                            .foregroundStyle(operation.state == .succeeded ? AtlasTheme.success : operation.state.isRunning ? AtlasTheme.muted : AtlasTheme.amber)
+                            .foregroundStyle(operation.state == .succeeded ? AtlasTheme.success : operation.state.isRunning ? AtlasTheme.muted
+                                             : RepositoryText.banner(operation, status: status).tone == .failure ? AtlasTheme.failure : AtlasTheme.amber)
                             .lineLimit(2)
                         Button("Show Repository", action: showRepository).buttonStyle(.atlasLink).fixedSize()
                     }

@@ -38,8 +38,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     card, frame or tile keeps its amber outline. Errors (a refused push, a
     failed merge, a file that can't be read) are red; warnings stay amber.
     Every link (Show git output, Open, Reveal, "+N more", most imported
-    files) is aqua. Agents 4 and 5 are blue and violet. Empty views ("No file
-    open") show a grey icon.
+    files) is aqua, and with Full Keyboard Access each takes a focus ring. A
+    failed push reads red both in the merge offer and in Repository; a
+    failed map read is red, "Not mapped yet" amber. Agents 4 and 5 are blue
+    and violet. Empty views ("No file open") show a grey icon.
   - A terminal, an editor tab and a diff use the theme's colours; the caret is
     amber, the letter under a block caret is readable, and selected text is
     readable in both.

@@ -423,7 +423,7 @@ private struct MergeAttemptView: View {
             }
             .accessibilityElement(children: .combine).accessibilityLabel("Merge: \(attempt.summary)")
             if let detail = attempt.detail {
-                Text(detail).foregroundStyle(attempt.state == .completed ? AtlasTheme.muted : AtlasTheme.amber)
+                Text(detail).foregroundStyle(attempt.state == .completed ? AtlasTheme.muted : attempt.state == .failed ? AtlasTheme.failure : AtlasTheme.amber)
                     .textSelection(.enabled).id(attempt.requestID + attempt.state.rawValue)
             }
             if attempt.state == .completed, attempt.treeMatchesPreflight == false {

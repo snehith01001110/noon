@@ -36,6 +36,7 @@ if runs fast; then
   python3 scripts/check_architecture_oracles.py
   # N9: the hot files stop growing (split, then --lower; never raise).
   python3 scripts/check_file_sizes.py
+  python3 scripts/check_failure_colours.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
