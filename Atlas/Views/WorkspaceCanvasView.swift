@@ -503,9 +503,10 @@ struct WorkspaceCanvasView: View {
                     var labels: [TileLabel] = []
                     for block in blocks {
                         drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil,
-                                  glowing: glowing[block.projectID] ?? [:], labels: &labels, in: &context)
+                                  glowing: glowing[block.projectID] ?? [:], moving: camera != nil, labels: &labels, in: &context)
                     }
-                    drawTileLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), context: &context)
+                    // UI8: names are laid out at rest only (a glide frame has no time for them).
+                    if camera == nil { drawTileLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), context: &context) }
                 }
                 // The welcome scrolls; the map's gesture surface would take its scroll events.
                 // Hidden behind a file, its event monitor would take the file's.
@@ -868,11 +869,15 @@ struct WorkspaceCanvasView: View {
     // MARK: Drawing
 
     private func drawBlock(_ block: ArchitectureMapBlock, viewport: WorkspaceViewport, highlight: ArchitectureHoverHighlight?,
-                           glowing: [String: [WholeMapTiles.LiveTile]],
+                           glowing: [String: [WholeMapTiles.LiveTile]], moving: Bool,
                            labels: inout [TileLabel], in context: inout GraphicsContext) {
         let frame = block.frame
         let topLeft = viewport.viewPoint(from: GraphPoint(x: frame.minX - 16, y: frame.minY - 8))
         let rect = CGRect(x: topLeft.x, y: topLeft.y, width: (frame.size.width + 32) * viewport.scale, height: (frame.size.height + 24) * viewport.scale)
+        // UI8: a project wholly off screen draws nothing (its groups, frames, bundles,
+        // file lines and routes all sit inside its block).
+        let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+        guard rect.intersects(view.insetBy(dx: -8, dy: -8)) else { return }
         context.fill(Path(roundedRect: rect, cornerRadius: 16), with: .color(AtlasTheme.panel.opacity(0.22)))
         context.stroke(Path(roundedRect: rect, cornerRadius: 16), with: .color(AtlasTheme.line), lineWidth: 1)
         guard let laidOut = block.laidOut else { return }
@@ -881,7 +886,6 @@ struct WorkspaceCanvasView: View {
         let selectedTile: (frame: String, tile: Int)? = if case .file(let project, _, let path) = store.workspace.state.selection,
             project == block.projectID, !laidOut.scene.frames.isEmpty { map.selectedTile(projectID: project, path: path) } else { nil }
         // Focus groups under everything else.
-        let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         for index in laidOut.groupNodes {
             let node = laidOut.geometry.nodes[index]
             let world = block.world(node.frame)
@@ -894,14 +898,14 @@ struct WorkspaceCanvasView: View {
             let selected = selectedEntity.map { $0.project == block.projectID && $0.entity == groupEntity } ?? false
             context.fill(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(AtlasTheme.panel.opacity(0.45)))
             context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
-            if let group = laidOut.scene.group, viewport.scale >= 0.3 {
+            if let group = laidOut.scene.group, viewport.scale >= 0.3, !moving {
                 context.draw(Text(group.title).font(.system(size: 13 * viewport.scale, weight: .semibold)),
                              at: CGPoint(x: groupRect.minX + 12 * viewport.scale, y: groupRect.minY + 16 * viewport.scale), anchor: .leading)
             }
             // LM7b: a whole-map group's title, at a readable size while its header fits.
-            if laidOut.scene.group == nil, let frame = frameByNode[node.id] {
-                drawFrameTitle(frame, in: groupRect, header: SceneBinTable.groupHeader * viewport.scale, size: 12, weight: .semibold,
-                               context: &context)
+            if laidOut.scene.group == nil, !moving, let frame = frameByNode[node.id] {
+                WholeMapTileDrawing.drawFrameTitle(frame.title, files: frame.files, in: groupRect, header: SceneBinTable.groupHeader * viewport.scale, size: 12, weight: .semibold,
+                                                   text: AtlasTheme.text, muted: AtlasTheme.muted, context: &context)
             }
             for port in node.ports {
                 let p = block.world(port.frame)
@@ -916,7 +920,7 @@ struct WorkspaceCanvasView: View {
         let communityRanks = map.communityLens.contains(block.projectID) ? map.communities[block.projectID]?.rankByOwner : nil
         // N2: inside frames still waiting for their tiles, what the map is doing
         // (resolved once a pass, drawn where it fits below the title band).
-        let waiting = (map.tileFiles[block.projectID]?.files.isEmpty ?? true ? map.wholeLoadKinds[block.projectID]?.placeholder : nil).map {
+        let waiting = moving ? nil : (map.tileFiles[block.projectID]?.files.isEmpty ?? true ? map.wholeLoadKinds[block.projectID]?.placeholder : nil).map {
             context.resolve(Text($0).font(.system(size: 11)).foregroundColor(AtlasTheme.muted))
         }
         let waitingSize = waiting?.measure(in: CGSize(width: 400, height: 40)) ?? .zero
@@ -945,8 +949,10 @@ struct WorkspaceCanvasView: View {
                 context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(AtlasTheme.amber),
                                style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
             }
-            drawFrameTitle(frame, in: frameRect, header: SceneBinTable.frameTitleBand * viewport.scale, size: 11, weight: .medium,
-                           context: &context)
+            if !moving {
+                WholeMapTileDrawing.drawFrameTitle(frame.title, files: frame.files, in: frameRect, header: SceneBinTable.frameTitleBand * viewport.scale, size: 11,
+                                                   weight: .medium, text: AtlasTheme.text, muted: AtlasTheme.muted, context: &context)
+            }
             // LM8b: its files as tiles.
             if let tiles = map.tiles[block.projectID]?.frames[frame.nodeID] {
                 drawTiles(tiles, block: block, viewport: viewport, view: view, selected: selectedTile?.frame == frame.nodeID ? selectedTile?.tile : nil,
@@ -1013,7 +1019,7 @@ struct WorkspaceCanvasView: View {
                 arrow.closeSubpath()
                 context.fill(arrow, with: .color(color))
             }
-            if let label = edge.label, let frame = route.label, viewport.scale >= 0.45 {
+            if let label = edge.label, let frame = route.label, viewport.scale >= 0.45, !moving {
                 let world = block.world(frame)
                 let origin = viewport.viewPoint(from: world.origin)
                 let rect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
@@ -1056,7 +1062,13 @@ struct WorkspaceCanvasView: View {
         // order, so a file two tasks changed keeps one colour on top.
         if let marks, !marks.isEmpty {
             var paths: [String: (filled: Path, outlined: Path)] = [:]
-            for mark in marks where mark.tile < grid.count {
+            // UI8: only the marks on the rows in view (they are sorted by tile), not
+            // every changed file of the frame on every glide frame.
+            let reach = 2 + Int((4 / max(pixels, 0.01)).rounded(.up))
+            let firstRow = max(0, Int(((view.minY - top) / max(pixels, 0.01)).rounded(.down)) - reach)
+            let lastRow = min(grid.rows, max(0, Int(((view.maxY - top) / max(pixels, 0.01)).rounded(.up)) + reach))
+            let visible = WholeMapLive.marks(marks, tiles: (firstRow * grid.columns)..<max(firstRow * grid.columns, lastRow * grid.columns))
+            for mark in visible where mark.tile < grid.count {
                 let cell = block.world(grid.rect(mark.tile))
                 let at = viewport.viewPoint(from: cell.origin)
                 let width = cell.size.width * viewport.scale
@@ -1237,23 +1249,6 @@ struct WorkspaceCanvasView: View {
             clipped.clip(to: Path(label.rect))
             clipped.draw(Text(label.text).font(.system(size: 10, weight: label.weight)).foregroundColor(AtlasTheme.text),
                          at: CGPoint(x: label.rect.minX, y: label.rect.midY), anchor: .leading)
-        }
-    }
-
-    /// A whole-map frame's title and file count at a fixed, readable size, kept
-    /// inside its band; nothing when the frame is too small on screen to hold it.
-    private func drawFrameTitle(_ frame: ArchitectureFrame, in rect: CGRect, header: Double, size: Double, weight: Font.Weight,
-                                context: inout GraphicsContext) {
-        guard rect.width >= 48, rect.height >= size + 6 else { return }
-        var clipped = context
-        clipped.clip(to: Path(rect.insetBy(dx: 4, dy: 0)))
-        let y = rect.minY + min(max(header, size + 6), rect.height) / 2
-        let count = frame.files == 1 ? "1 file" : "\(frame.files.formatted()) files"
-        clipped.draw(Text(frame.title).font(.system(size: size, weight: weight)).foregroundColor(AtlasTheme.text),
-                     at: CGPoint(x: rect.minX + 8, y: y), anchor: .leading)
-        if rect.width >= 160 {
-            clipped.draw(Text(count).font(.system(size: size - 1)).foregroundColor(AtlasTheme.muted),
-                         at: CGPoint(x: rect.maxX - 8, y: y), anchor: .trailing)
         }
     }
 

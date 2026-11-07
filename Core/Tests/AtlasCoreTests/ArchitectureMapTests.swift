@@ -637,3 +637,46 @@ private final class TestClock: @unchecked Sendable {
         try WholeMapFileEdges(try JSONDecoder().decode(JSONValue.self, from: Data(#"{"revision": 3, "path": "x", "imports": [["a", null, "maybe"]], "imported_by": [], "imports_count": 1, "imported_by_count": 0, "truncated": false}"#.utf8)))
     }
 }
+
+/// UI8: the hit test on a 500-node, 1,000-edge scene answers as measuring every
+/// route would, and under 1 ms a move (it ran on every mouse move at 120 Hz).
+@Test func hitTestingIndexesRoutesAndAnswersAsBefore() throws {
+    let p = try fixture("fastapi-default.full")
+    let scene = ArchitectureProjection(p).scene(.initialOverview(p))
+    let base = try NativeSceneLayout.layout(scene.input)
+    var seed: UInt64 = 42
+    func next(_ range: Double) -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 11) / Double(1 << 53) * range }
+    let nodes = (0..<500).map { i in SceneNodeFrame(id: "n\(i)", frame: SceneRect(x: next(6000), y: next(4000), width: 120, height: 60)) }
+    var edges = (0..<1000).map { i in
+        SceneEdgeRoute(id: "e\(i)", sections: [[GraphPoint(x: next(6000), y: next(4000)), GraphPoint(x: next(6000), y: next(4000)),
+                                                 GraphPoint(x: next(6000), y: next(4000))]])
+    }
+    edges.append(SceneEdgeRoute(id: "long", sections: [[GraphPoint(x: -400_000, y: 2000), GraphPoint(x: 400_000, y: 2001)]]))
+    let geometry = SceneGeometry(viewKey: base.viewKey, width: 6000, height: 4000, nodes: nodes, edges: edges)
+    let laidOut = ArchitectureLaidOutScene(scene: scene, geometry: geometry)
+    func everyRoute(_ point: GraphPoint, tolerance: Double = 6) -> ArchitectureSceneHit? {
+        for node in geometry.nodes where node.frame.contains(point) { return .card(node.id) }
+        var best: (distance: Double, id: String)?
+        for edge in geometry.edges { for section in edge.sections { for (a, b) in zip(section, section.dropFirst()) {
+            let d = ArchitectureSceneHitTesting.distance(point, a, b)
+            if d <= tolerance, d < best?.distance ?? .infinity { best = (d, edge.id) }
+        } } }
+        return best.map { .edge($0.id) }
+    }
+    var points = (0..<2000).map { _ in GraphPoint(x: next(6000), y: next(4000)) }
+    // Points on routes, so edges are hit too.
+    for edge in edges.prefix(300) { let s = edge.sections[0]; points.append(GraphPoint(x: (s[0].x + s[1].x) / 2, y: (s[0].y + s[1].y) / 2)) }
+    points.append(GraphPoint(x: 123_456, y: 2000.5))
+    var edgeHits = 0
+    for point in points {
+        let hit = ArchitectureSceneHitTesting.hit(laidOut, at: point)
+        #expect(hit == everyRoute(point), "at \(point)")
+        if case .edge = hit { edgeHits += 1 }
+    }
+    #expect(edgeHits >= 300, "the long route and the midpoints are found")
+    #expect(ArchitectureSceneHitTesting.hit(laidOut, at: GraphPoint(x: .nan, y: 0)) == nil)
+    let start = Date()
+    for point in points { _ = ArchitectureSceneHitTesting.hit(laidOut, at: point) }
+    let perHit = Date().timeIntervalSince(start) / Double(points.count)
+    #expect(perHit < 0.001, "\(perHit * 1000) ms a hit")
+}

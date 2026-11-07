@@ -75,6 +75,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Tasks list and the inspector don't flicker or lag while you pan, and the
   camera you leave is the one Noon reopens with. Reset Layout right after
   a pan resets the map (the pan isn't written back).
+- [ ] **A glide costs what is on screen (UI8):** Fit, a drill and Back
+  glide smoothly on a large repository (cal.com); frame and group titles,
+  file names and connection labels step out during the glide and are back
+  the moment it ends; hovering systems and connections answers at once on
+  a large systems map; selecting a file on the whole map outlines its
+  tile at once.
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
   - Rescan works;

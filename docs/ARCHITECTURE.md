@@ -477,6 +477,12 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
     changed elsewhere (Reset Layout, a forgotten scope) wins over a live
     one. The canvas makes its overlays, glowing tiles and agent tokens once
     per store publication (`CanvasMemo`), not on each camera tick.
+  - UI8: a glide frame draws no text (frame and group titles, tile names,
+    connection labels: they return at rest); a project wholly off screen
+    draws nothing; a frame's marks are sorted by tile and only the rows in
+    view are drawn; a title clips only when it overflows its frame. A hit
+    test reads the scene's node kinds and a 64-point grid of its routes
+    (`ArchitectureLaidOutScene.edgeCells`), not every route.
 - Counts (LM8a) are the code graph's, once its files are read.
   - While a whole map is shown, the controller reads `project.map.files`
     page by page into a `WholeMapFileSet` and sizes the scene by its

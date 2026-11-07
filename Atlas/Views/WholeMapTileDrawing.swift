@@ -90,6 +90,26 @@ enum WholeMapTileDrawing {
         return (CGPoint(x: a.x + t0 * dx, y: a.y + t0 * dy), CGPoint(x: a.x + t1 * dx, y: a.y + t1 * dy))
     }
 
+    /// A whole-map frame's title and file count at a fixed, readable size, kept
+    /// inside its band; nothing when the frame is too small on screen to hold it.
+    /// UI8: here, so the render probe can draw what the map draws.
+    static func drawFrameTitle(_ title: String, files: Int, in rect: CGRect, header: Double, size: Double, weight: Font.Weight,
+                               text: Color, muted: Color, context: inout GraphicsContext) {
+        guard rect.width >= 48, rect.height >= size + 6 else { return }
+        let y = rect.minY + min(max(header, size + 6), rect.height) / 2
+        let count = files == 1 ? "1 file" : "\(files.formatted()) files"
+        let name = context.resolve(Text(title).font(.system(size: size, weight: weight)).foregroundColor(text))
+        let files = rect.width >= 160 ? context.resolve(Text(count).font(.system(size: size - 1)).foregroundColor(muted)) : nil
+        // UI8: a clip only when the text passes the frame's inset (a clip per title was
+        // most of a frame's cost in the render probe: 21 ms against 9.7 at a 12 pt pitch).
+        let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: size * 3)
+        let width = 8 + name.measure(in: unbounded).width + (files.map { 16 + $0.measure(in: unbounded).width } ?? 0) + 8
+        var clipped = context
+        if width > rect.width - 8 { clipped.clip(to: Path(rect.insetBy(dx: 4, dy: 0))) }
+        clipped.draw(name, at: CGPoint(x: rect.minX + 8, y: y), anchor: .leading)
+        if let files { clipped.draw(files, at: CGPoint(x: rect.maxX - 8, y: y), anchor: .trailing) }
+    }
+
     enum Drawn: Equatable {
         /// Nothing of the frame is on screen: the caller draws nothing over it.
         case offscreen

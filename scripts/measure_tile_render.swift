@@ -22,7 +22,7 @@ import SwiftUI
 //
 // Usage: measure-tile-render <fixtures/Architecture dir> [budget ms] [--strict]
 //
-// Frames' rectangles, titles, labels, marks and tokens aren't drawn: this is
+// Frames' titles are drawn (UI8); rectangles, labels, marks and tokens aren't: this is
 // the tile layer, the part that grows with the files.
 
 
@@ -158,10 +158,16 @@ private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, 
                 let left = (grid.content.x - v.x) * v.scale, top = (grid.content.y - v.y) * v.scale
                 switch WholeMapTileDrawing.draw(frame, left: left, top: top, pixels: grid.side * v.scale, gap: grid.gap * v.scale,
                                                 view: view, displayScale: displayScale, muted: muted, context: &context) {
-                case .offscreen: break
+                case .offscreen: continue
                 case .filled: counts.drawn += 1; counts.tiles += grid.count
                 case .tiles(let rows, let columns): counts.drawn += 1; counts.tiles += rows.count * columns.count
                 }
+                // UI8: each frame's title and count, as the map draws them at rest.
+                let band = 18 * v.scale
+                WholeMapTileDrawing.drawFrameTitle(frame.nodeID, files: grid.count,
+                                                   in: CGRect(x: left, y: top - band, width: grid.content.width * v.scale,
+                                                              height: grid.content.height * v.scale + band),
+                                                   header: band, size: 11, weight: .medium, text: muted, muted: muted, context: &context)
             }
             if let bundles {
                 var centers: [String: CGPoint] = [:]

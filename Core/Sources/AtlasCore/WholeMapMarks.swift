@@ -26,6 +26,8 @@ extension WholeMapLive {
                 marks[place.frame, default: []].append(LiveMark(tile: place.tile, session: session.session, change: change))
             }
         }
+        // UI8: by tile, so a frame's drawing takes the rows in view (`marks(_:tiles:)`).
+        for frame in marks.keys { marks[frame]?.sort { $0.tile < $1.tile } }
         // CO4b: a tile two tasks marked is a file both changed.
         var shared: [String: Set<Int>] = [:]
         for (frame, list) in marks {
@@ -39,6 +41,20 @@ extension WholeMapLive {
             }
         }
         return (marks, shared)
+    }
+}
+
+extension WholeMapLive {
+    /// UI8: the marks (sorted by tile, as `marks(tiles:set:locator:listed:)` makes them)
+    /// whose tiles fall in `tiles`, by binary search.
+    public static func marks(_ sorted: [LiveMark], tiles: Range<Int>) -> ArraySlice<LiveMark> {
+        func first(atLeast tile: Int) -> Int {
+            var low = 0, high = sorted.count
+            while low < high { let mid = (low + high) / 2; if sorted[mid].tile < tile { low = mid + 1 } else { high = mid } }
+            return low
+        }
+        let lower = first(atLeast: tiles.lowerBound), upper = max(lower, first(atLeast: tiles.upperBound))
+        return sorted[lower..<upper]
     }
 }
 

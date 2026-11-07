@@ -1345,7 +1345,7 @@ final class ArchitectureMapController: ObservableObject {
         guard let set = tileFiles[projectID], let tiles = tiles[projectID] else { return nil }
         let key = TileLookup.Key(projectID: projectID, path: path, serial: tilesSerial)
         if let lookup = tileLookup, lookup.key == key { return lookup.tile }
-        let tile = set.index(ofPath: String(decoding: path, as: UTF8.self)).flatMap { tiles.tile(ofFile: $0) }
+        let tile = tileLocators[projectID]?.index(of: String(decoding: path, as: UTF8.self), in: set).flatMap { tiles.tile(ofFile: $0) } // UI8: O(1)
         tileLookup = TileLookup(key: key, tile: tile)
         return tile
     }

@@ -357,6 +357,14 @@ public struct ArchitectureLaidOutScene: Equatable, Sendable {
     public let frameByNode: [String: ArchitectureFrame]
     public let edgeByID: [String: ArchitectureSceneEdge]
     public let groupNodes: [Int]
+    /// UI8: the edges whose route segments cross each `edgeCell`-point cell (keys
+    /// from `edgeCellKey`, edge indexes into `geometry.edges`, ascending), so a hit
+    /// test measures the routes near the pointer, not every route of the scene.
+    public let edgeCells: [Int64: [Int32]]
+    /// UI8: edges with a segment spanning more than 4,096 cells, measured on every hit.
+    public let wideEdges: [Int32]
+    public static let edgeCell = 64.0
+    public static func edgeCellKey(_ x: Int, _ y: Int) -> Int64 { Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) }
     public var fallback: Bool { geometry.viewKey.engineID == NativeSceneLayout.engineIdentity.id }
 
     public init(scene: ArchitectureScene, geometry: SceneGeometry) {
@@ -369,6 +377,25 @@ public struct ArchitectureLaidOutScene: Equatable, Sendable {
         frameByNode = Dictionary(scene.frames.map { ($0.nodeID, $0) }, uniquingKeysWith: { a, _ in a })
         edgeByID = Dictionary(scene.edges.map { ($0.edgeID, $0) }, uniquingKeysWith: { a, _ in a })
         groupNodes = geometry.nodes.indices.filter { kinds[geometry.nodes[$0].id] == .group }
+        var cells: [Int64: [Int32]] = [:], wide: [Int32] = []
+        for (index, edge) in geometry.edges.enumerated() {
+            var seen = Set<Int64>()
+            for section in edge.sections {
+                for (a, b) in zip(section, section.dropFirst()) {
+                    let cell = Self.edgeCell
+                    // Finite routes only (the validator rejects others); clamp anyway.
+                    guard a.x.isFinite, a.y.isFinite, b.x.isFinite, b.y.isFinite,
+                          max(abs(a.x), abs(a.y), abs(b.x), abs(b.y)) < 1e12 else { if wide.last != Int32(index) { wide.append(Int32(index)) }; continue }
+                    let x0 = Int((min(a.x, b.x) / cell).rounded(.down)), x1 = Int((max(a.x, b.x) / cell).rounded(.down))
+                    let y0 = Int((min(a.y, b.y) / cell).rounded(.down)), y1 = Int((max(a.y, b.y) / cell).rounded(.down))
+                    guard (x1 - x0 + 1) * (y1 - y0 + 1) <= 4_096 else { if wide.last != Int32(index) { wide.append(Int32(index)) }; continue }
+                    for x in x0...x1 { for y in y0...y1 where seen.insert(Self.edgeCellKey(x, y)).inserted {
+                        cells[Self.edgeCellKey(x, y), default: []].append(Int32(index))
+                    } }
+                }
+            }
+        }
+        edgeCells = cells; wideEdges = wide
     }
 }
 
@@ -650,13 +677,25 @@ public enum ArchitectureSceneHitTesting {
     /// What a scene point (scene coordinates) falls on: a card or port first, then an
     /// edge label or route within `tolerance`, then a focus group.
     public static func hit(_ laidOut: ArchitectureLaidOutScene, at point: GraphPoint, tolerance: Double = 6) -> ArchitectureSceneHit? {
-        let kinds = Dictionary(laidOut.scene.input.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        // UI8: the kinds built once with the scene (this rebuilt them on every mouse move).
+        let kinds = laidOut.kindByNode
         for node in laidOut.geometry.nodes where kinds[node.id] != .group && node.frame.contains(point) {
             return kinds[node.id] == .port ? .port(node.id) : .card(node.id)
         }
+        // A label anywhere comes before any route (as when both were checked in one pass).
+        for edge in laidOut.geometry.edges { if let label = edge.label, label.contains(point) { return .edge(edge.id) } }
+        // UI8: only the routes crossing the cells within `tolerance`, in scene order.
+        let cell = ArchitectureLaidOutScene.edgeCell
+        var near = Set(laidOut.wideEdges)
+        guard point.x.isFinite, point.y.isFinite, tolerance.isFinite, abs(point.x) < 1e12, abs(point.y) < 1e12 else { return nil }
+        for x in Int(((point.x - tolerance) / cell).rounded(.down))...Int(((point.x + tolerance) / cell).rounded(.down)) {
+            for y in Int(((point.y - tolerance) / cell).rounded(.down))...Int(((point.y + tolerance) / cell).rounded(.down)) {
+                near.formUnion(laidOut.edgeCells[ArchitectureLaidOutScene.edgeCellKey(x, y)] ?? [])
+            }
+        }
         var best: (distance: Double, id: String)?
-        for edge in laidOut.geometry.edges {
-            if let label = edge.label, label.contains(point) { return .edge(edge.id) }
+        for index in near.sorted() {
+            let edge = laidOut.geometry.edges[Int(index)]
             for section in edge.sections {
                 for (a, b) in zip(section, section.dropFirst()) {
                     let d = distance(point, a, b)
