@@ -9,6 +9,10 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI11c's review: a file line's first leg runs from its tile to the
+  route's start on the frame's border, not the nearest border point, so it
+  can cross its own frame's tiles.
+
 - From UI11b and its review: a shared channel takes its widest bundle's
   stroke, not their sum; an edge summary arriving just before a relayout
   routes the old layout once (2–3 s of background work wasted); frames

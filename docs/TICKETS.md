@@ -306,8 +306,9 @@ UI11b covers items 3 to 5 (routing). **UI11a landed November 6** (gaps
 about 4 and 6 px at fit; its area grows past 25 % on the largest maps,
 +40 % at 300 groups; placement 15–19 % less weighted distance): UI11b is
 what remains. **UI11b landed November 6** (items 3 and 5: routed,
-merged bundles, lit along their routes): **UI11c** is item 4, the file
-lines; its "lines inside one frame only on hover" waits on the user.
+merged bundles, lit along their routes), and **UI11c** (item 4's file
+lines along the routes). Left: item 4's "lines inside one frame only on
+hover or selection", waiting on the user's decision.
 
 ---
 
