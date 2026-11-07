@@ -200,59 +200,6 @@ N11, UI1, UI2 and UI3 landed on November 6 (their lines are in the
 worktable's State). UI4 and UI5 are committed on a task branch (see the
 worktable's Next).
 
-## UI8: what a frame of the glide costs follows what is on screen
-
-**Why.** While a camera glide runs (Fit, drill, Back), `MapDrawingLayer`
-draws every frame, and several passes do work the view doesn't need (the
-load review's findings 2, 5, 6, 14, 16, 18):
-
-- Frame titles and counts are `Text` layouts on every pass: one or two per
-  visible group and frame (`drawFrameTitle`, 1234–1247, from 873–875 and
-  919–920). At fit on cal.com (hundreds of frames) that is 300–600 text
-  layouts a frame, 11–22 ms at the 36 µs the code itself measured for
-  labels (1215): the 8 ms budget is blown on every glide, and the render
-  probe (`scripts/measure_tile_render.swift` 25–26) says it doesn't draw
-  titles, labels or marks, so the gate can't see it. Tile labels add up to
-  120 × 36 µs; systems-map edge labels the same per route at 0.45×.
-- A project block entirely off screen (All projects, zoomed into one) still
-  walks every group and frame, resolves its "Indexing files…" text, strokes
-  all 100 bundles, binary-searches and strokes up to 2,000 file edges
-  (`drawFileEdges` culls by tile size, never by view, 1153–1166) and builds
-  every systems-map route's path, arrowhead and label (946–990): there is
-  no block-level visibility guard in `drawBlock` (841–991).
-- Live marks and shared rings loop every mark of the frame before the
-  `intersects(view)` check (1023–1062); `project.map.live` carries up to
-  50,000 paths, so a big refactor task zoomed into its frame costs tens of
-  thousands of rect computations and one huge path fill per glide frame.
-- Every `mouseMoved` calls `map.hit`, which rebuilds a node-kind dictionary
-  from all `scene.input.nodes` and measures the distance to every edge
-  section (`ArchitectureMap.swift` 643–658), plus `tileHit` over every
-  frame of every block under the point and an AppKit `hitTest` per move
-  (`isFrontmost`, 1915–1918): at 120 Hz on a 500-node, 1,000-edge scene
-  about a million distance checks a second.
-- `selectedTile` (`ArchitectureMapController.swift` 1367–1374) uses
-  `WholeMapFileSet.index(ofPath:)`, an O(files) string scan on the main
-  actor at every selection or `tilesSerial` change, while the O(1)
-  `tileLocators[projectID]` sits beside it; `applyWholeFiles` compares two
-  100,000-file sets by value on the main actor (916, 878).
-
-**Result.** Titles, tile labels and edge labels are skipped while `camera
-!= nil` (as hover already is, 1400–1407) and drawn once at rest, or move
-to a SwiftUI layer under `CameraTransform`; `drawBlock` computes its view
-rect once and returns when it misses the view, and routes are culled by
-bounding box; marks iterate the visible rows through `grid.span` (or are
-bucketed by row at build time), and under 3 pt draw as per-row strips;
-`ArchitectureLaidOutScene` precomputes `kindByNode`, edges are indexed by
-a coarse grid, and `isFrontmost` runs only when the hit changes;
-`selectedTile` uses the locator and the set comparisons check
-`revision`/count first. The render probe gets cases with titles and labels
-at fit and at the handover zoom, and with 50,000 marks. **Bar.** The probe
-under 8 ms at every zoom on the cal.com fixture with titles drawn; a
-mouse move's hit test under 1 ms on a 500-node scene (a Core test times
-it). **Checks.** `measure_tile_render` (its new cases), Core tests for
-`kindByNode` and the edge index, the app harness's hover and selection
-cases, Debug build. **Size.** M.
-
 ## UI9: many agents cost what they draw
 
 **Why.** The load review's findings 3, 12 and 13:

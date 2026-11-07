@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI8 (not done) and its review: marks under 3 pt as per-row
+  strips; `isFrontmost` only when the hover's hit changes; the file sets
+  compared by revision first; the probe's 100,000-file 12 pt case with
+  lines is 9.8 ms (budget 8); below 0.01 pt a tile, a tall frame's lower
+  marks can be culled.
+
 - From UI7 (not done) and its review: the ticket's measurement (body
   passes outside the canvas during a pan, canvas passes a second under the
   soak's 8 agents) needs a Debug counter read from the running app; agent

@@ -168,6 +168,16 @@ below pass. No readiness percentage or date.
   measured: the ticket's body-pass counts and 8-agent pan (they need the
   running app); not done: trails on one TimelineView, the tile hover's
   single hit test. Hands-on pending (checklist UI7 row).
+- **UI8 (November 6):** a glide frame draws no text (back at rest); a
+  project off screen draws nothing; marks only on the rows in view; a
+  title clips only when it overflows (the per-title clip was most of a
+  frame: 21.3 → 9.8 ms at 100,000 files, 12 pt); the hit test reads a
+  grid of route segments (Core test: equal to measuring every route,
+  under 1 ms on 500 nodes and 1,000 edges). The render probe now draws
+  titles: every case under 8 ms but 100,000 files at 12 pt with lines,
+  9.8 ms (9.7 before). Checks in `build/UI8/` (Core, fast, map harness,
+  Debug build: exit 0). One fresh Opus review: no blockers or majors.
+  Hands-on pending (checklist UI8 row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -195,10 +205,9 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11 and UI1–UI7 landed; Opus 5.5 at medium
+   in this order (N11 and UI1–UI8 landed; Opus 5.5 at medium
    effort, the user's override for this sprint, recorded in each commit):
-   - Then **UI8** (a glide
-   frame's cost follows what is on screen), **UI9** (many agents cost what
+   - Then **UI9** (many agents cost what
    they draw), **UI10** (the map's reads arrive, and say when they can't),
    then **UI11** (the user's request, November 6: connections run between
    the frames, not across them: scaled gaps, 2-D placement, routed and
