@@ -84,7 +84,7 @@ enum WholeMapLoad: Equatable, Sendable {
             let count = "\(done.formatted()) of \(Plural.count(total, "file"))"
             if paused { return "Indexing paused while a map is made" + (total > 0 ? ": \(count)" : "") }
             return total > 0 ? "Indexing \(count)…" : "Indexing files…"
-        case .reading(let total): return total > 0 ? "Reading \(total.formatted()) files…" : "Reading files…"
+        case .reading(let total): return total > 0 ? "Reading \(Plural.count(total, "file"))…" : "Reading files…"
         case .failed(let reason, let tilesShown):
             return "Couldn’t index this project’s files: \(Self.describe(reason))."
                 + (tilesShown ? " Showing the files last indexed." : "")

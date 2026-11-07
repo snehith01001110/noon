@@ -5,7 +5,7 @@ limit, a page size) with `plural-ok`. Exit 1 listing the lines that do neither."
 import pathlib, re, subprocess, sys
 
 NOUNS = "files|workspaces|items|tasks|changes|commits|connections|systems|agents|folders|projects"
-PATTERN = re.compile(r"\\\([^()]*\) (" + NOUNS + r")\b")
+PATTERN = re.compile(r"\\\((?:[^()]|\([^()]*\))*\) (" + NOUNS + r")\b")  # one level of nested calls, as in \(n.formatted())
 root = pathlib.Path(__file__).resolve().parent.parent
 paths = subprocess.run(["git", "ls-files", "Atlas/*.swift", "Core/Sources/*.swift"], cwd=root,
                        capture_output=True, text=True, check=True).stdout.split()

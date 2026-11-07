@@ -629,7 +629,7 @@ struct AgentTaskRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8).padding(.leading, 16).contentShape(Rectangle())
+                .padding(.vertical, 8).padding(.leading, 16).padding(.trailing, hovering && session.attention ? 14 : 0).contentShape(Rectangle()) // FB1 review: room for the dot
             }
             .buttonStyle(.plain)
             .help(([session.headline, "\(store.projectName(for: session)) · \(session.provider) · \(status.text)"]

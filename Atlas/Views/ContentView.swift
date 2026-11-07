@@ -523,7 +523,7 @@ struct ContentView: View {
                                     Image(systemName: expandedNavigator.contains(id) ? "chevron.down" : "chevron.right")
                                         .font(.system(size: 10, weight: .semibold)).frame(width: 24, height: 30)
                                         .padding(.leading, 7).padding(.vertical, 4).contentShape(Rectangle())
-                                }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") systems in \(project.name)")
+                                }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") systems in \(project.name)") // plural-ok: not a count
                                 // Focuses the map on the project, as before, and selects it, so the
                                 // details show the project (its Files, FV3).
                                 Button { selectProject(id) } label: {

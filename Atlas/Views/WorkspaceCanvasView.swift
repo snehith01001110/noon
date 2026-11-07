@@ -721,7 +721,7 @@ struct WorkspaceCanvasView: View {
             }
             .onChange(of: store.workspace.mapRequests.back) { _, _ in back() }
             .onChange(of: store.workspace.mapRequests.open) { _, _ in enterSelected() }
-            .onChange(of: store.workspace.mapRequests.fit) { _, _ in fit() }.onChange(of: store.workspace.mapRequests.coverage) { _, _ in coverageProjectID = blocks.first { map.laidOut[$0.projectID] != nil || store.inspections.architecture[$0.projectID]?.read?.settings != nil }?.projectID }
+            .onChange(of: store.workspace.mapRequests.fit) { _, _ in fit() }.onChange(of: store.workspace.mapRequests.coverage) { _, _ in coverageProjectID = blocks.first { headerPlacement($0, layoutViewport, in: size).onCanvas && (store.inspections.architecture[$0.projectID]?.publication != nil || store.inspections.architecture[$0.projectID]?.read?.settings != nil) }?.projectID } // FB1 review: a header on the canvas
             .onChange(of: store.workspace.mapRequests.navigated) { _, _ in navigated() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in if following { followNow(animated: true) } else { fit() } }
             .onChange(of: agents.followed) { _, _ in followSoon() }
