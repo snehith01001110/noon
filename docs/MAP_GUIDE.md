@@ -54,11 +54,15 @@ values (for `.env` files it reads the names only).
   each other, thicker for more imports; the heaviest 100 are drawn, and the
   line beside the Whole map button counts them all, how many are likely, and
   the imports Noon couldn't resolve, by language. Select a system to brighten
-  its lines; zoom in and the lines between its files take over.
-- **Likely connections (whole map):** a dashed line between files means Noon
+  its lines. Zoom in and, between two systems whose files are both shown,
+  the lines between their files take the place of theirs; every other line
+  stays, so no connection goes dark while you zoom. What isn't drawn is said
+  beside the counts: the lighter connections past the heaviest 100, and, when
+  a view holds more, that its file lines are the 2,000 strongest.
+- **Likely connections (whole map):** a lighter, thinner line between files means Noon
   matched a name to the one place it is declared (a Swift type called or
   used inside an extension, a file behind conditional compilation) without
-  proving it as a compiler would. A solid one is proven. Names declared in
+  proving it as a compiler would. A stronger one is proven. Names declared in
   more than one place are never guessed: they are counted under Map
   coverage (ⓘ).
 - **Whole repository:** every project shows all mapped connections across its
@@ -156,7 +160,7 @@ coverage with a reason.
 | Supabase | Edge functions, the Postgres database the migrations declare and its tables, which functions read or write which tables | Queries whose table is computed or whose database connection isn't the project's own; GitHub Actions and Cloud Run |
 | Python, FastAPI | Routers and their prefixes, how the app is served, settings used by each service, imports between folders | Outgoing HTTP calls (`requests`, `httpx`); imports inside functions or conditions; projects packaged with Poetry, `setup.py` or another backend than Hatch or setuptools |
 | TypeScript, JavaScript | Workspaces, Next.js routes, Express and Fastify routes, generated API-client calls, imports (lazy `import("./file.js")` too), web pages, Cloudflare Workers | Dynamic imports with a computed target, most CommonJS, imports of other projects' packages |
-| Swift, Rust | Swift packages, Xcode targets (with the folders they compile, in older projects too) and Cargo packages with their dependencies, the outside Swift packages an app uses, how a Swift app's folders use each other's types, an app launching a bundled program. On the whole map, which Swift files use which (dashed where Noon matched a type's name rather than proving it), and which Rust files declare or use which modules (dashed for `use` paths and conditional modules) | On the systems map, links between files of different packages; a type name declared in several places; a folder two targets compile from stays a folder of its own |
+| Swift, Rust | Swift packages, Xcode targets (with the folders they compile, in older projects too) and Cargo packages with their dependencies, the outside Swift packages an app uses, how a Swift app's folders use each other's types, an app launching a bundled program. On the whole map, which Swift files use which (lighter where Noon matched a type's name rather than proving it), and which Rust files declare or use which modules (lighter for `use` paths and conditional modules) | On the systems map, links between files of different packages; a type name declared in several places; a folder two targets compile from stays a folder of its own |
 | Go, Kubernetes | Skaffold, Kustomize resources, Kubernetes manifests, workloads, ingress, addresses through Services, gRPC calls between Go services | Helm templates, Kustomize patches and overlays, Skaffold profiles, gRPC servers written in other languages |
 | Anything else | Folders and files | — |
 
@@ -165,7 +169,7 @@ coverage with a reason.
 The whole map's lines come from Noon's index of each project's files, which
 reads every file's imports. A proven connection is one the language's own
 tools would make the same way; a likely one is Noon's best reading where it
-can't prove it. Likely connections are drawn lighter (dashed between files)
+can't prove it. Likely connections are drawn lighter (and thinner between files)
 and counted apart in the header and the details. A name declared in more
 than one place is never guessed.
 

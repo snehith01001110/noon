@@ -121,7 +121,20 @@ private func bundles(_ tiles: WholeMapTiles) throws -> WholeMapBundleSet {
     return WholeMapBundleSet(summary, frameByOwner: Dictionary(uniqueKeysWithValues: ids.map { ($0, $0) }))
 }
 
-@MainActor private func measure(_ tiles: WholeMapTiles, _ zoom: Zoom, bundles: WholeMapBundleSet? = nil) -> Measured {
+/// UI1: the handover, where the bundles and the file lines are drawn together:
+/// a reply's 2,000 lines among the largest frame's files, whose bundles they replace.
+private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, frame: String) {
+    let largest = tiles.frames.values.max { $0.grid.count < $1.grid.count }!
+    let files = largest.files
+    let edges: [JSONValue] = (0..<2_000).map { k in
+        .array([.number(Double(files[k % files.count])), .number(Double(files[(k * 7 + 3) % files.count])), .number(1),
+                .string(k % 2 == 0 ? "exact" : "likely")])
+    }
+    return (try WholeMapEdges(.object(["revision": .number(1), "truncated": .bool(true), "edges": .array(edges)])), largest.nodeID)
+}
+
+@MainActor private func measure(_ tiles: WholeMapTiles, _ zoom: Zoom, bundles: WholeMapBundleSet? = nil,
+                                lines: (edges: WholeMapEdges, frame: String)? = nil) -> Measured {
     let frames = tiles.frames.values.sorted { $0.nodeID < $1.nodeID }
     let v = zoom.viewport
     let width = Int(view.width * displayScale), height = Int(view.height * displayScale)
@@ -156,7 +169,14 @@ private func bundles(_ tiles: WholeMapTiles) throws -> WholeMapBundleSet {
                     let c = frame.grid.content
                     centers[frame.nodeID] = CGPoint(x: (c.x + c.width / 2 - v.x) * v.scale, y: (c.y + c.height / 2 - v.y) * v.scale)
                 }
-                WholeMapTileDrawing.drawBundles(bundles, centers: centers, selected: [], color: muted, context: &context)
+                WholeMapTileDrawing.drawBundles(bundles, centers: centers, selected: [], color: muted,
+                                                replaced: { a, b in a == lines?.frame || b == lines?.frame }, context: &context)
+            }
+            if let lines {
+                WholeMapTileDrawing.drawFileEdges(lines.edges, tiles: tiles, highlighted: nil,
+                                                  drawn: { (tiles.frames[$0]?.grid.side ?? 0) * v.scale >= WholeMapEdgeCoverage.drawAt },
+                                                  point: { CGPoint(x: ($0.x - v.x) * v.scale, y: ($0.y - v.y) * v.scale) },
+                                                  view: view, color: muted, context: &context)
             }
             counts.closure = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
         }.frame(width: view.width, height: view.height)
@@ -199,13 +219,15 @@ private func bundles(_ tiles: WholeMapTiles) throws -> WholeMapBundleSet {
         for total in [10_000, 100_000] {
             let tiles = try map(total: total, publication: publication)
             let placed = tiles.frames.values.reduce(0) { $0 + $1.grid.count }
-            for zoom in zooms(tiles) {
+            for (index, zoom) in zooms(tiles).enumerated() {
                 // Over budget: measured again, up to three times, the best kept.
                 // MS6: fit with the canvas's 400 bundles over the tiles.
-                let lines = zoom.name == "fit" ? try bundles(tiles) : nil
-                var result = measure(tiles, zoom, bundles: lines), attempts = 1
+                // UI1: the 12 pt pitch with the bundles and a reply's file lines together.
+                let lines = zoom.name == "fit" || index == 2 ? try bundles(tiles) : nil
+                let edges = index == 2 ? try fileEdges(tiles) : nil
+                var result = measure(tiles, zoom, bundles: lines, lines: edges), attempts = 1
                 while result.p95 > budget, attempts < 3 {
-                    let again = measure(tiles, zoom, bundles: lines)
+                    let again = measure(tiles, zoom, bundles: lines, lines: edges)
                     if again.p95 < result.p95 { result = again }
                     attempts += 1
                 }
@@ -215,7 +237,7 @@ private func bundles(_ tiles: WholeMapTiles) throws -> WholeMapBundleSet {
                 if empty { named.append("\(total) files at \(zoom.name): drew nothing") }
                 else if result.p95 > budget { named.append("\(total) files at \(zoom.name): p95 \((result.p95 * 100).rounded() / 100) ms") }
                 rows.append(["files": total, "placed": placed, "frames": tiles.frames.count, "zoom": zoom.name,
-                             "bundles": lines?.bundles.count ?? 0,
+                             "bundles": lines?.bundles.count ?? 0, "file_lines": edges?.edges.edges.count ?? 0,
                              "frames_drawn": result.drawn, "tile_cells_in_view": result.tiles, "lit_pixels": result.litPixels,
                              "drew_once_a_run": result.oncePerRun, "attempts": attempts,
                              "p50_ms": (result.p50 * 100).rounded() / 100, "p95_ms": (result.p95 * 100).rounded() / 100,

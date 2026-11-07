@@ -931,17 +931,22 @@ struct WorkspaceCanvasView: View {
                 }
             }
         }
-        // MS6: the bundles between frames, while file-to-file lines aren't shown.
-        if map.wholeEdges[block.projectID]?.edges?.edges.isEmpty ?? true, let set = map.bundles[block.projectID] {
+        // MS6: the bundles between frames; UI1: each gives way only to the file
+        // lines drawn between its two frames, so no connection goes dark.
+        let tiles = map.tiles[block.projectID], listing = map.wholeEdges[block.projectID]
+        let drawn = { (frame: String) in (tiles?.frames[frame]?.grid.side ?? 0) * viewport.scale >= WholeMapEdgeCoverage.drawAt }
+        if let set = map.bundles[block.projectID] {
             let selectedFrames = Set(laidOut.scene.frames.filter { frame in
                 frame.role != .group && (selectedEntity.map { $0.project == block.projectID && $0.entity == frame.entityID } ?? false)
             }.map(\.nodeID))
-            drawFrameBundles(set, laidOut: laidOut, block: block, viewport: viewport, selected: selectedFrames, context: &context)
+            drawFrameBundles(set, laidOut: laidOut, block: block, viewport: viewport, selected: selectedFrames,
+                             replaced: { listing?.coverage?.replaces($0, $1, drawn: drawn) ?? false }, context: &context)
         }
         // LM8d: file-to-file edges among the frames in view, over the tiles.
-        if let tiles = map.tiles[block.projectID], let found = map.wholeEdges[block.projectID]?.edges {
-            drawFileEdges(found, tiles: tiles, block: block, viewport: viewport,
-                          highlighted: highlightedTile(block.projectID, selected: selectedTile), context: &context)
+        if let tiles, let found = listing?.edges {
+            WholeMapTileDrawing.drawFileEdges(found, tiles: tiles, highlighted: highlightedTile(block.projectID, selected: selectedTile),
+                                              drawn: drawn, point: { let p = viewport.viewPoint(from: block.world($0)); return CGPoint(x: p.x, y: p.y) },
+                                              view: view, color: AtlasTheme.accent, context: &context)
         }
         let edges = laidOut.edgeByID
         for route in laidOut.geometry.edges {
@@ -1084,12 +1089,9 @@ struct WorkspaceCanvasView: View {
         }
     }
 
-    /// LM8d: tiles at least this big on screen show the edges among their frames.
-    static let edgeTile = 10.0
-
     /// Asks, a moment after the camera last moved, for the edges among each whole
-    /// map's frames in view whose tiles are big enough (most visible first, at most
-    /// four); a map with none drops its edges.
+    /// map's frames in view whose tiles are big enough (most visible first); a map
+    /// with none drops its edges.
     private func wantEdgesSoon() {
         edgeWant?.cancel()
         edgeWant = Task { @MainActor in
@@ -1109,13 +1111,17 @@ struct WorkspaceCanvasView: View {
                 let visible = SceneRect(x: topLeft.x - block.sceneOrigin.x, y: topLeft.y - block.sceneOrigin.y,
                                         width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
                 var shown: [(area: Double, node: String)] = []
-                for frame in tiles.frames.values where frame.grid.side * viewport.scale >= Self.edgeTile {
+                let covered = map.wholeEdges[block.projectID]?.coverage?.frames ?? []
+                // UI1: every frame in view asked at 10 pt and kept down to 7 pt (the 64 owners
+                // a request takes bound them); the rest keep their bundles.
+                for frame in tiles.frames.values
+                where WholeMapEdgeCoverage.wants(pitch: frame.grid.side * viewport.scale, covered: covered.contains(frame.nodeID)) {
                     let c = frame.grid.content
                     let w = min(c.maxX, visible.maxX) - max(c.x, visible.x), h = min(c.maxY, visible.maxY) - max(c.y, visible.y)
                     if w > 0, h > 0 { shown.append((w * h, frame.nodeID)) }
                 }
                 shown.sort { $0.area != $1.area ? $0.area > $1.area : $0.node < $1.node }
-                map.wantEdges(projectID: block.projectID, frames: shown.prefix(4).map(\.node))
+                map.wantEdges(projectID: block.projectID, frames: shown.map(\.node))
             }
         }
     }
@@ -1128,12 +1134,10 @@ struct WorkspaceCanvasView: View {
         return selected
     }
 
-    /// LM8d: each edge a line between its files' tiles while both are big enough on
-    /// screen; likely ones dashed; those of the highlighted tile brighter. At most
-    /// 2,000 (the request's limit), so one path of each kind.
     /// MS6: the bundles between the laid-out frames' centres (`WholeMapTileDrawing`).
     private func drawFrameBundles(_ set: WholeMapBundleSet, laidOut: ArchitectureLaidOutScene, block: ArchitectureMapBlock,
-                                  viewport: WorkspaceViewport, selected: Set<String>, context: inout GraphicsContext) {
+                                  viewport: WorkspaceViewport, selected: Set<String>, replaced: (String, String) -> Bool,
+                                  context: inout GraphicsContext) {
         var centers: [String: CGPoint] = [:]
         for bundle in set.bundles {
             for node in [bundle.a, bundle.b] where centers[node] == nil {
@@ -1144,29 +1148,7 @@ struct WorkspaceCanvasView: View {
                 centers[node] = CGPoint(x: point.x, y: point.y)
             }
         }
-        WholeMapTileDrawing.drawBundles(set, centers: centers, selected: selected, color: AtlasTheme.accent, context: &context)
-    }
-
-    private func drawFileEdges(_ found: WholeMapEdges, tiles: WholeMapTiles, block: ArchitectureMapBlock, viewport: WorkspaceViewport,
-                               highlighted: (frame: String, tile: Int)?, context: inout GraphicsContext) {
-        var exact = Path(), likely = Path(), bright = Path()
-        func center(_ place: (frame: String, tile: Int)) -> CGPoint? {
-            guard let frame = tiles.frames[place.frame], frame.grid.side * viewport.scale >= 6 else { return nil }
-            let cell = frame.grid.cell(place.tile)
-            let point = viewport.viewPoint(from: block.world(GraphPoint(x: cell.x + cell.width * 0.44, y: cell.y + cell.height * 0.44)))
-            return CGPoint(x: point.x, y: point.y)
-        }
-        for edge in found.edges {
-            guard let from = tiles.tile(ofFile: edge.source), let to = tiles.tile(ofFile: edge.target),
-                  let a = center(from), let b = center(to) else { continue }
-            let lit = highlighted.map { ($0.frame == from.frame && $0.tile == from.tile) || ($0.frame == to.frame && $0.tile == to.tile) } ?? false
-            if lit { bright.move(to: a); bright.addLine(to: b) }
-            else if edge.confidence == "exact" { exact.move(to: a); exact.addLine(to: b) }
-            else { likely.move(to: a); likely.addLine(to: b) }
-        }
-        context.stroke(exact, with: .color(AtlasTheme.accent.opacity(0.28)), lineWidth: 1)
-        context.stroke(likely, with: .color(AtlasTheme.accent.opacity(0.28)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-        context.stroke(bright, with: .color(AtlasTheme.accent.opacity(0.95)), lineWidth: 1.5)
+        WholeMapTileDrawing.drawBundles(set, centers: centers, selected: selected, color: AtlasTheme.accent, replaced: replaced, context: &context)
     }
 
     /// LM8c: a name a tile or folder band could show: its text and where.

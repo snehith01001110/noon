@@ -867,6 +867,9 @@ struct ArchitectureMapFixtures {
         let second = try unwrap(map.wholeEdgeRequests.first, "asked again")
         map.applyWholeEdges(try WholeMapEdges(edgesJSON), for: second)
         try check(map.wholeEdges[id]?.edges?.edges.count == 1 && map.wholeEdgeRequests.isEmpty, "the edges are kept")
+        // UI1: the reply stands for its frame only; a frame not asked keeps its bundles.
+        let coverage = try unwrap(map.wholeEdges[id]?.coverage, "what the lines stand for")
+        try check(coverage.frames == [node] && !coverage.replaces(node, laidOut.scene.frameByOwner[owners[0]]!, drawn: { _ in true }), "a bundle to a frame not asked stays")
         let ends = try unwrap(map.wholeEdges[id]?.edges?.edges.first, "an edge")
         try check(tiles.tile(ofFile: ends.source)! == (node, 0) && tiles.tile(ofFile: ends.target)! == (node, 1), "its ends are tiles")
         map.wantEdges(projectID: id, frames: [node])
@@ -883,6 +886,7 @@ struct ArchitectureMapFixtures {
         try check(map.wholeEdges[id]?.failed == false, "a moved base waits for the files")
         map.wantEdges(projectID: id, frames: [])
         try check(map.wholeEdges[id]?.edges == nil && map.wholeEdgeRequests.isEmpty, "no frames, no edges")
+        try check(map.wholeEdges[id]?.coverage == nil, "no frames, no coverage")
         // LM9a: the tasks' overlays mark their changed tiles; read once, then on each change.
         var liveWants = 0
         map.onWholeLiveWant = { liveWants += 1 }

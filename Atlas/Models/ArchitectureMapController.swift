@@ -202,8 +202,9 @@ struct WholeMapSummaryListing: Equatable {
 struct WholeMapEdgeListing: Equatable {
     var requested: WholeMapEdgesRequest?
     var edges: WholeMapEdges?
-    /// The request `edges` answer.
+    /// The request `edges` answer, and the frame pairs they stand for (UI1).
     var shownFor: WholeMapEdgesRequest?
+    var coverage: WholeMapEdgeCoverage?
     var attempt = 0
     /// The last request failed: the next want asks again.
     var failed = false
@@ -657,6 +658,8 @@ final class ArchitectureMapController: ObservableObject {
                 // Edges are file indexes of one revision: another set (or none) drops them.
                 if let listing = self.wholeEdges[projectID], tiles == nil || listing.shownFor.map({ $0.revision != fileSet?.revision }) == true {
                     self.wholeEdges[projectID] = nil
+                } else if let tiles, let edges = self.wholeEdges[projectID]?.edges, let asked = self.wholeEdges[projectID]?.shownFor {
+                    self.wholeEdges[projectID]?.coverage = WholeMapEdgeCoverage(tiles: tiles, owners: asked.owners, edges: edges)
                 }
                 // MS6: the bundles follow the layout and the file set.
                 self.rebuildBundles(projectID)
@@ -1163,7 +1166,7 @@ final class ArchitectureMapController: ObservableObject {
         }
         let wanted = owners.sorted()
         guard !wanted.isEmpty else {
-            listing.requested = nil; listing.edges = nil; listing.shownFor = nil
+            listing = WholeMapEdgeListing(attempt: listing.attempt)
             return
         }
         if let shown = listing.shownFor, shown.owners == wanted, shown.revision == set.revision, !listing.failed { listing.requested = nil; return }
@@ -1177,9 +1180,9 @@ final class ArchitectureMapController: ObservableObject {
     func applyWholeEdges(_ edges: WholeMapEdges, for request: WholeMapEdgesRequest) {
         guard var listing = wholeEdges[request.projectID], listing.requested == request else { return }
         listing.requested = nil
-        if edges.revision == request.revision, edges.revision == tileFiles[request.projectID]?.revision {
-            listing.edges = edges
-            listing.shownFor = request
+        if edges.revision == request.revision, edges.revision == tileFiles[request.projectID]?.revision, let tiles = tiles[request.projectID] {
+            (listing.edges, listing.shownFor) = (edges, request)
+            listing.coverage = WholeMapEdgeCoverage(tiles: tiles, owners: request.owners, edges: edges)
         }
         wholeEdges[request.projectID] = listing
     }
@@ -1349,17 +1352,9 @@ final class ArchitectureMapController: ObservableObject {
         if bundles[projectID] != next { bundles[projectID] = next }
     }
 
-    /// LM8c: what a tile's hover label says: its name, its folder, and its
-    /// language, lines and size when known.
+    /// LM8c: what a tile's hover label says (`WholeMapFileSet.details`).
     func tileDetails(projectID: String, file: Int) -> (name: String, folder: String, detail: String)? {
-        guard let set = tileFiles[projectID], file >= 0, file < set.files.count else { return nil }
-        let entry = set.files[file]
-        var parts: [String] = []
-        if let language = entry.language { parts.append(set.languages[language]) }
-        if let lines = entry.lines { parts.append(lines == 1 ? "1 line" : "\(lines.formatted()) lines") }
-        parts.append(ByteCountFormatter.string(fromByteCount: Int64(entry.size), countStyle: .file))
-        let folder = set.folders[entry.folder]
-        return (entry.name, folder.isEmpty ? "The repository’s top folder" : folder, parts.joined(separator: " · "))
+        tileFiles[projectID]?.details(of: file)
     }
 
     /// The tile of the selected file, if the project's whole map draws it. The

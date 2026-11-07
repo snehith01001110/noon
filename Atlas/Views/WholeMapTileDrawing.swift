@@ -15,13 +15,14 @@ enum WholeMapTileDrawing {
     /// lighter when mostly likely, bright when it touches a selected frame.
     /// Shared with the render probe, which holds it to the 8 ms budget at fit
     /// (dashes, curves and one merged path each cost several times more).
+    /// UI1: a bundle `replaced` by the file lines drawn between its frames is left out.
     static func drawBundles(_ set: WholeMapBundleSet, centers: [String: CGPoint], selected: Set<String>, color: Color,
-                            context: inout GraphicsContext) {
+                            replaced: (String, String) -> Bool = { _, _ in false }, context: inout GraphicsContext) {
         // A few strokes, one a (width step, likely, lit) bucket: straight lines
         // merge cheaply (MS6's probe).
         struct Bucket: Hashable { let step: Int; let likely: Bool; let lit: Bool }
         var paths: [Bucket: Path] = [:]
-        for bundle in set.bundles {
+        for bundle in set.bundles where !replaced(bundle.a, bundle.b) {
             guard let a = centers[bundle.a], let b = centers[bundle.b] else { continue }
             let step = min(3, Int(log2(Double(max(bundle.total, 1))) / 3))
             let key = Bucket(step: step, likely: bundle.dashed, lit: selected.contains(bundle.a) || selected.contains(bundle.b))
@@ -33,6 +34,60 @@ enum WholeMapTileDrawing {
             let opacity = key.lit ? 0.9 : (key.likely ? 0.18 : 0.32) + 0.06 * Double(key.step)
             context.stroke(path, with: .color(color.opacity(opacity)), lineWidth: width)
         }
+    }
+
+    /// LM8d: each edge a line between its files' tiles while both frames' tiles
+    /// are big enough on screen (`drawn`); likely ones lighter and thinner; those
+    /// of the highlighted tile brighter. At most 2,000 (the request's limit), one
+    /// path of each kind. `point` maps a scene point to the view.
+    /// UI1: the cost follows the view (the render probe: dashes took 1.4 s a frame
+    /// for 2,000 lines, so likely lines are no longer dashed). Each line is cut to
+    /// `view`. A line between two frames is always drawn: it stands for their
+    /// bundle. One inside a frame needs an end on screen, and they are drawn
+    /// strongest first (the reply's order) until `lengthBudget` points of them.
+    static let lengthBudget = 100_000.0
+    static func drawFileEdges(_ found: WholeMapEdges, tiles: WholeMapTiles, highlighted: (frame: String, tile: Int)?,
+                              drawn: (String) -> Bool, point: (GraphPoint) -> CGPoint, view: CGRect, color: Color,
+                              context: inout GraphicsContext) {
+        let bounds = view.insetBy(dx: -8, dy: -8)
+        var exact = Path(), likely = Path(), bright = Path()
+        var budget = lengthBudget
+        func center(_ place: (frame: String, tile: Int)) -> CGPoint? {
+            guard drawn(place.frame), let frame = tiles.frames[place.frame] else { return nil }
+            let cell = frame.grid.cell(place.tile)
+            return point(GraphPoint(x: cell.x + cell.width * 0.44, y: cell.y + cell.height * 0.44))
+        }
+        for edge in found.edges {
+            guard let from = tiles.tile(ofFile: edge.source), let to = tiles.tile(ofFile: edge.target),
+                  let a = center(from), let b = center(to) else { continue }
+            let lit = highlighted.map { ($0.frame == from.frame && $0.tile == from.tile) || ($0.frame == to.frame && $0.tile == to.tile) } ?? false
+            let within = from.frame == to.frame && !lit
+            if within, budget <= 0 || !(bounds.contains(a) || bounds.contains(b)) { continue }
+            guard let (a, b) = clip(a, b, to: bounds) else { continue }
+            if within { budget -= hypot(b.x - a.x, b.y - a.y) }
+            if lit { bright.move(to: a); bright.addLine(to: b) }
+            else if edge.confidence == "exact" { exact.move(to: a); exact.addLine(to: b) }
+            else { likely.move(to: a); likely.addLine(to: b) }
+        }
+        context.stroke(exact, with: .color(color.opacity(0.28)), lineWidth: 1)
+        context.stroke(likely, with: .color(color.opacity(0.16)), lineWidth: 0.75)
+        context.stroke(bright, with: .color(color.opacity(0.95)), lineWidth: 1.5)
+    }
+
+    /// The part of the line a–b inside `rect` (Liang–Barsky), or nil. Its start
+    /// stays on a whole 6 pt step from `a` (a dash period, should lines be dashed again).
+    static func clip(_ a: CGPoint, _ b: CGPoint, to rect: CGRect) -> (CGPoint, CGPoint)? {
+        let dx = b.x - a.x, dy = b.y - a.y
+        var t0 = 0.0, t1 = 1.0
+        for (p, q) in [(-dx, a.x - rect.minX), (dx, rect.maxX - a.x), (-dy, a.y - rect.minY), (dy, rect.maxY - a.y)] {
+            if p == 0 { if q < 0 { return nil }; continue }
+            let t = q / p
+            if p < 0 { t0 = max(t0, t) } else { t1 = min(t1, t) }
+            if t0 > t1 { return nil }
+        }
+        let length = (dx * dx + dy * dy).squareRoot()
+        if length > 0, t0 > 0 { t0 = (t0 * length / 6).rounded(.down) * 6 / length }
+        return (CGPoint(x: a.x + t0 * dx, y: a.y + t0 * dy), CGPoint(x: a.x + t1 * dx, y: a.y + t1 * dy))
     }
 
     enum Drawn: Equatable {

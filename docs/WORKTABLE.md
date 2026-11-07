@@ -274,12 +274,6 @@ In the order that unblocks the most:
 
 ## Known limits
 
-- **The whole map's connections while zooming (found by the user
-  November 6; UI1):**
-  bundles between frames go the moment any file lines are held, while
-  file lines cover at most four frames in view; the 2,000-edge cap and the
-  100-bundle cap are silent on the map.
-
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed

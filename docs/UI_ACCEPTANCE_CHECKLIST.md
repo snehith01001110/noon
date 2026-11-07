@@ -760,7 +760,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     as you pan or zoom in.
   - Zoomed in on a few frames, thin lines join files that import each
     other, a moment after the camera stops (LM8d). Likely imports are
-    dashed.
+    lighter and thinner (UI1: no longer dashed, which cost seconds a frame).
+  - UI1: zooming slowly from fit into two connected systems (excalidraw:
+    `packages/excalidraw` and `packages/common`) and back, the line between
+    them gives way to the lines between their files only once both show
+    them, and returns when either stops: at no zoom are the two systems
+    left with neither. Systems at the edge of the view keep their line to
+    the ones zoomed into. The header's notes "+N weaker connections not
+    drawn" and, in a dense view, "Strongest 2,000 file connections in view"
+    stay readable when the counts are cut short. Panning and zooming among
+    many file lines stays smooth.
   - MS9: on the whole map, a selected system's details show "Connections"
     (imports of and from other systems, likely ones counted); a selected
     file's show its imports and importers, each opening that file; the
@@ -784,19 +793,19 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     (excalidraw: dozens; this repository: Atlas, Core, the runtime), thicker
     for more, lighter when mostly likely, brighter for a selected frame; the
     header's line counts connections, likely ones and unresolved imports;
-    zooming in, the file lines replace them.
+    zooming in, the file lines replace them pair by pair (UI1 below).
   - MS1: on this repository, zoomed into the `Atlas` and `Core` frames, most
     Swift files have lines (a view using a model of AtlasCore, a view
-    calling another's type), nearly all dashed; Find a type's file and its
+    calling another's type), nearly all lighter; Find a type's file and its
     users join it.
   - MS5: on `build/SM17/repos/kubernetes`, frames of `pkg/` and the staging
-    modules (`k8s.io/api`, `k8s.io/apimachinery`) join, dashed.
+    modules (`k8s.io/api`, `k8s.io/apimachinery`) join, lighter.
   - MS4: on `build/SM17/repos/calcom`, the apps' frames join the packages
-    they use (`@calcom/lib`, `@calcom/ui`), dashed.
+    they use (`@calcom/lib`, `@calcom/ui`), lighter.
   - MS3: zoomed into the `scripts` frame, the test scripts join the
-    helpers they import (`test_runtime.py`, `measure_load.py`), dashed.
-  - MS2: zoomed into the `atlas-runtime` frame, Rust files have lines: solid
-    from `main.rs` to the modules it declares, dashed for `use crate::…`.
+    helpers they import (`test_runtime.py`, `measure_load.py`), lighter.
+  - MS2: zoomed into the `atlas-runtime` frame, Rust files have lines: stronger
+    from `main.rs` to the modules it declares, lighter for `use crate::…`.
   - Resting on a file, or selecting it, brightens its own lines. Zooming
     out removes them.
   - While agents work, the files each one changed light up in its colour

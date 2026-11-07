@@ -288,7 +288,8 @@ public struct WholeMapBundleSet: Equatable, Sendable {
         self.summary = summary
     }
 
-    /// The legend's line: "3,414 connections · 294 likely · 1,075 imports unresolved (TypeScript 1,040, …)".
+    /// The legend's line: "3,414 connections · 294 likely · 1,075 imports unresolved (TypeScript 1,040, …)";
+    /// what isn't drawn is `notDrawn`.
     public var legend: String {
         let total = summary.exact + summary.likely
         var parts = ["\(total.formatted()) connection\(total == 1 ? "" : "s")"]
@@ -298,8 +299,24 @@ public struct WholeMapBundleSet: Equatable, Sendable {
             let top = summary.unresolved.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(3)
             parts.append("\(unresolved.formatted()) imports unresolved (" + top.map { "\($0.key) \($0.value.formatted())" }.joined(separator: ", ") + ")")
         }
-        if hidden > 0 { parts.append("+\(hidden.formatted()) weaker connections not drawn") }
         return parts.joined(separator: " · ")
+    }
+
+    /// UI1: what the map leaves out, each said apart from the counts (which give
+    /// way first when the header runs out of room): the bundles past `limit`, and
+    /// the file lines past a reply's limit (`fileEdgesCut`).
+    public func notDrawn(fileEdgesCut: Bool) -> [String] {
+        var notes: [String] = []
+        if hidden > 0 { notes.append("+\(hidden.formatted()) weaker connection\(hidden == 1 ? "" : "s") not drawn") }
+        if fileEdgesCut { notes.append("Strongest \(2_000.formatted()) file connections in view") }
+        return notes
+    }
+
+    /// The legend's tooltip.
+    public var help: String {
+        legend + ". Lines join systems whose files import each other; lighter ones are mostly likely: "
+            + "Noon matched a name to the one place it is declared, without a compiler’s proof. Zoomed in, the lines "
+            + "between two systems' files take the place of the line between the systems."
     }
 }
 

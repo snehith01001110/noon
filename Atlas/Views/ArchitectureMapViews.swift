@@ -401,13 +401,13 @@ struct ArchitectureMapHeader: View {
                     Text("Too many systems to group into communities").font(.caption2).foregroundStyle(AtlasTheme.muted)
                 }
                 if map.navigation[projectID]?.level == .whole, let set = map.bundles[projectID] {
-                    // MS6: the whole map's connections, as its bundles show them (N3: with
-                    // the communities too, giving way to them when space runs out).
+                    // MS6: the whole map's connections, as its bundles show them (N3: giving way
+                    // to the communities when space runs out; UI1: what isn't drawn outlasts them).
                     Text(set.legend).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
-                        .layoutPriority(-1)
-                        .help(set.legend + ". Lines join systems whose files import each other; lighter ones are mostly likely: "
-                              + "Noon matched a name to the one place it is declared, without a compiler’s proof.")
-                        .accessibilityLabel("Connections: \(set.legend)")
+                        .layoutPriority(-1).help(set.help).accessibilityLabel("Connections: \(set.legend)")
+                    ForEach(set.notDrawn(fileEdgesCut: map.wholeEdges[projectID]?.edges?.truncated == true), id: \.self) { note in
+                        Text(note).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).fixedSize().help(set.help)
+                    }
                 }
                 Spacer(minLength: 4)
                 if map.laidOut[projectID]?.fallback == true {
