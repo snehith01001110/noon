@@ -200,52 +200,6 @@ N11, UI1, UI2 and UI3 landed on November 6 (their lines are in the
 worktable's State). UI4 and UI5 are committed on a task branch (see the
 worktable's Next).
 
-## UI7: a pan or zoom redraws the canvas, not the window
-
-**Why.** Each trackpad tick of a pan or zoom goes `setViewport`
-(`WorkspaceCanvasView.swift` 1738) → `move` → `WorkspaceModel.setViewport`,
-which writes the `@Published state` (`WorkspaceModel.swift` 402), which
-`AtlasStore` forwards as its own `objectWillChange` (`AtlasStore.swift`
-266). So at 60–120 Hz every view holding `@EnvironmentObject store` (the
-Tasks rows, the inspector, the Explorer, the header, every card, badge and
-token on the map) re-evaluates, and the canvas body repacks its blocks,
-rebuilds every project's overlay sessions (base64-decoding up to 512
-observations each, `WorkspaceCanvasView.swift` 120–135), places tokens
-(`tilePlace` with an O(runs) reverse scan per agent,
-`ArchitectureMapController.swift` 994) and diffs hundreds of `ForEach`
-children (452–631). The same body runs on every store publication under
-load: each 1 s activity poll with events, each session's 3 s Changes poll
-that moved, each 5 s repository status, each whole-map page, every
-`liveMarks`/`sharedTiles`/`footprints`/`coordination` change. Related
-waste: `worldBounds` (308–310) rebuilds overlays and tokens from scratch,
-and a resize tick calls it up to three times (766, 772 → 1769, 1764);
-`trace` (391–406) spawns a `Task` with two sleeps and three `trails`
-writes per moved agent, each a body pass; the tile hover label's guard
-re-hit-tests tiles on every body pass (641–644); the badge's help text
-runs `ListFormatter` twice per badge per pass (`ArchitectureMapViews.swift`
-215). Symptom: pan stutter that grows with the number of agents and
-projects, not with what is drawn (the load review's findings 1, 4, 15,
-19, 20, 22).
-
-**Result.** The live camera lives in the canvas (`@State`, or a small
-`ObservableObject` of its own) and `workspace.state.viewportByScope` is
-written once at the gesture's end (and on the 250 ms save), so a pan
-redraws the canvas layer alone. The canvas reads a narrow model (sessions,
-observations, touches, map state) or memoizes `overlaySessions`,
-`agentTokens` and `worldBounds` on their inputs so a store publication
-that changes none of them costs one equality check. Trails fade from one
-`TimelineView` with start times, not per-trail tasks. The hover's hit is
-resolved once in `restOnTile`. **Bar.** On this repository with 8 fixture
-agents writing (the soak's realistic profile), a 5 s pan at 120 Hz:
-body passes of views outside the canvas 0; canvas body passes ≤ 2 per
-second from publications (count them with a Debug counter as
-`MapDrawingLayer.drawPasses`); PF2's freeze detector logs no stall.
-Measure before and after and put both in `build/UI/ui7-*`. **Checks.**
-The app harness's camera cases unchanged; a new harness case counting
-body passes for a scripted pan; the soak's map p95 not worse than
-`build/Soak/n1-realistic/` (4.50 s); Debug build; the user's hands-on pan.
-**Size.** M–L.
-
 ## UI8: what a frame of the glide costs follows what is on screen
 
 **Why.** While a camera glide runs (Fit, drill, Back), `MapDrawingLayer`

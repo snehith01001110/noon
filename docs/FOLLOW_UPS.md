@@ -9,6 +9,15 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI7 (not done) and its review: the ticket's measurement (body
+  passes outside the canvas during a pan, canvas passes a second under the
+  soak's 8 agents) needs a Debug counter read from the running app; agent
+  trails still spawn a Task with two sleeps per moved agent (one
+  `TimelineView` would do); the tile hover re-hit-tests on each body pass;
+  quitting within about 450 ms of a pan loses that pan's camera;
+  `@State var memo = CanvasMemo()` allocates a throwaway object per view
+  init.
+
 - From UI6's review: the map inspector's "Show all" collapses again on
   each live republish of the map (`shownAll` resets with its key); the
   narrow-terminal hint changing the host's height inside `settleDelay`

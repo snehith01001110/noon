@@ -158,6 +158,16 @@ below pass. No readiness percentage or date.
   is shown again), repaired and confirmed. Not done: a wider details pane
   for the Terminal tab (the hint instead). Visual acceptance pending
   (checklist UI6 row).
+- **UI7 (November 6):** a pan or zoom moves the canvas's own camera
+  (`CanvasLiveCamera`); the store hears once, 200 ms after the move
+  rests, so the window no longer re-evaluates at 60–120 Hz; the canvas's
+  overlays, glowing tiles and tokens are made once per store publication
+  (`CanvasMemo`). Checks in `build/UI7/` (Core 518, fast, map harness,
+  Debug build: exit 0). One fresh Opus review: a major (the cache missed
+  the runtime's last touches, AG-R2), repaired and confirmed. Not
+  measured: the ticket's body-pass counts and 8-agent pan (they need the
+  running app); not done: trails on one TimelineView, the tile hover's
+  single hit test. Hands-on pending (checklist UI7 row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -185,9 +195,9 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11 and UI1–UI6 landed; Opus 5.5 at medium
+   in this order (N11 and UI1–UI7 landed; Opus 5.5 at medium
    effort, the user's override for this sprint, recorded in each commit):
-   - Then **UI7** (a pan redraws the canvas, not the window), **UI8** (a glide
+   - Then **UI8** (a glide
    frame's cost follows what is on screen), **UI9** (many agents cost what
    they draw), **UI10** (the map's reads arrive, and say when they can't),
    then **UI11** (the user's request, November 6: connections run between
