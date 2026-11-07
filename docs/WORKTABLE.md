@@ -135,6 +135,18 @@ below pass. No readiness percentage or date.
   violet (were ember and cream). `check_failure_colours.py` in the fast
   gate. One fresh Opus review: a major (failures still amber in places),
   repaired and confirmed. Visual acceptance pending.
+- **UI4 and UI5 (November 6):** controls work where they are drawn
+  (toolbar labels show their text; hidden × and ⓘ take no click, focus or
+  VoiceOver; Escape on the map hides details that show and otherwise
+  passes on, so Focus Map stays; Follow and Fit hit across their box) and
+  text is right (one plural helper, no internal names, relative times
+  that redraw, full-path tooltips, "Unavailable" red only once lost).
+  Checks in `build/UI4/` (fast, map harness, Core 514, Debug build: exit
+  0). Fresh Opus reviews: UI4 two majors (Escape left Focus Map; hidden
+  controls kept focus), repaired and confirmed; UI5 no blockers or
+  majors. Not done: UI5's Core test of the outside line's expiry (the
+  line is in an app view) and its grep gate for unpluralised counts.
+  Visual acceptance pending (checklist UI4 row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -162,31 +174,11 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11, UI1, UI2 and UI3 landed; Opus 5.5 at medium
+   in this order (N11 and UI1–UI5 landed; Opus 5.5 at medium
    effort, the user's override for this sprint, recorded in each commit):
-   - **UI4** (controls that work where they are drawn) is committed on
-     the task branch `atlas/8eb0ff31-9de8-4dcc-a4e2-d9f206e38782`
-     ("UI4: controls that work where they are drawn"), reviewed: **two
-     majors to repair** before merging. (1) Escape on the canvas calls
-     `hideDetails()`, whose `restore()` also leaves Focus Map: act only
-     when `store.workspace.detailsVisible`, else pass the key on
-     (`super.keyDown`; have `onEscape` return a Bool). (2) The map
-     header's hidden ⓘ (`ArchitectureMapViews.swift`, the coverage
-     button) still takes keyboard focus and is read by VoiceOver: add
-     `.accessibilityHidden(!visible)` and `.focusable(visible)` (and
-     `.focusable` on the hidden tab ×). Minors to FOLLOW_UPS: the row's
-     trailing column widens about 12 pt on hover when the dot shows; that
-     dot lost its "New since you last opened this task" tooltip; toolbar
-     overflow at narrow widths unchecked; "Attention (N)" changes width.
-     Repair, have the same kind of reviewer confirm, then merge.
-   - **UI5** (text that is right) is committed after it on the same
-     branch ("UI5: text that is right"), checks passed, **not yet
-     reviewed**: one fresh Opus review, then merge after UI4.
-   - The branch was based on `b05d924`; `main` has this worktable commit
-     on top, so start with `git rebase main` in the task workspace (or
-     cherry-pick the two commits onto `main` in a new workspace).
-   - Then **UI6** (the layout at the minimum window),
-   **UI7** (a pan redraws the canvas, not the window), **UI8** (a glide
+   - **UI6** (the layout at the minimum window) is in progress in the
+     worktree `~/Developer/atlas-ui6` (branch `ui/ui6`).
+   - Then **UI7** (a pan redraws the canvas, not the window), **UI8** (a glide
    frame's cost follows what is on screen), **UI9** (many agents cost what
    they draw), **UI10** (the map's reads arrive, and say when they can't),
    then **UI11** (the user's request, November 6: connections run between

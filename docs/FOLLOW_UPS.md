@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From UI5's review: `Plural` sits between `RepositoryText`'s doc comment
+  and its declaration (`UserText.swift`), so the comment documents the
+  wrong type; the hover card's `TimelineView` stays in its VStack when no
+  outside line shows (a possible extra gap, not measured); the row's
+  `meta` still writes "file"/"files" by hand. Not done from the ticket: a
+  test that the outside line expires, and the grep gate for unpluralised
+  counts in `verify.sh fast`.
+
 - From UI4's review: the task row's trailing column widens about 12 pt on
   hover when the unseen dot shows; that dot lost its "New since you last
   opened this task" tooltip; the toolbar's overflow at narrow window widths
