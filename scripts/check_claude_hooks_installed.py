@@ -25,7 +25,10 @@ It refuses to run where managed settings could override that: the
    its return as the read of README.md, the command's approval request (the
    `approval` state), and review.
 3. The turn's requests reached the stand-in.
-4. AC2, what Noon tells Claude: the task above, alone in its project, sent
+4. N11: Claude's SessionStart payload names its `source` (`startup` here),
+   by which Noon follows the task into a conversation `/clear` or `/resume`
+   starts (print mode can't run either; the runtime suite fakes them).
+5. AC2, what Noon tells Claude: the task above, alone in its project, sent
    nothing of Noon's to the model. Then the project is mapped, a shell task
    changes README.md, and a second Claude task's requests carry Noon's brief
    from its first request (another task runs) and Noon's note in the
@@ -238,6 +241,15 @@ def main():
         root = Path(temp).resolve()
         config = root / 'claude-config'
         config.mkdir()
+        # N11: a second plugin that only keeps each SessionStart payload, to
+        # see the `source` Noon follows `/clear` and `/resume` by.
+        probe = root / 'session-start-probe'
+        (probe / '.claude-plugin').mkdir(parents=True)
+        (probe / 'hooks').mkdir()
+        (probe / '.claude-plugin' / 'plugin.json').write_text(json.dumps({'name': 'noon-check-probe', 'version': '0.1.0'}))
+        starts = root / 'session-starts.jsonl'
+        (probe / 'hooks' / 'hooks.json').write_text(json.dumps({'hooks': {'SessionStart': [{'hooks': [
+            {'type': 'command', 'command': f'cat >> {shlex.quote(str(starts))}; echo >> {shlex.quote(str(starts))}', 'timeout': 2}]}]}}))
         # Print mode, the stand-in model, a dummy key and a private config, set
         # after the task's environment so nothing of the user's is used.
         wrapper = root / 'claude'
@@ -251,7 +263,7 @@ export ANTHROPIC_API_KEY=stand-in
 export CLAUDE_CONFIG_DIR={shlex.quote(str(config))}
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 export DISABLE_TELEMETRY=1 DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-exec {shlex.quote(options.claude)} -p --allowedTools Read "$@"
+exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.quote(str(probe))} "$@"
 """)
         wrapper.chmod(0o755)
         tests = runtime.RuntimeTests()
@@ -300,6 +312,11 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read "$@"
             workspace = Path(StandInModel.workspace)
             check(not (workspace / 'noon-approval-check.txt').exists(), 'print mode denied the command')
             check('review' in agent, 'the finished turn reads review', json.dumps(agent))
+            payloads = [json.loads(line) for line in (starts.read_text().splitlines() if starts.exists() else []) if line.strip()]
+            first = next((p for p in payloads if p.get('session_id') == session['id']), {})
+            check(first.get('source') == 'startup',
+                  "SessionStart names its source (N11: Noon follows `/clear` and `/resume` by it)",
+                  json.dumps(sorted(first))[:300])
             check(StandInModel.requests >= 3, "the turn's requests reached the stand-in", str(StandInModel.requests))
             told_alone = [t for b in StandInModel.bodies for t in noon_texts(b)]
             check(not told_alone, 'a task alone in its project is told nothing by Noon', json.dumps(told_alone)[:300])

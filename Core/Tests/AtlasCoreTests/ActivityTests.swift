@@ -394,6 +394,25 @@ private func member(_ path: Data) throws -> GraphFile {
     }
 }
 
+@Test func aNewConversationDecodesWithoutStoppingTheFeed() throws {
+    // N11: `/clear` or `/resume` in the task's terminal, from either agent.
+    func record(_ seq: Int, _ source: String, _ value: String, file: String? = nil) -> JSONValue {
+        var fields: [String: JSONValue] = ["seq": .number(Double(seq)), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string(source), "kind": .string("conversation"), "value": .string(value)]
+        if let file { fields["file_id"] = .string(Data(file.utf8).base64EncodedString()) }
+        return .object(fields)
+    }
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage([record(1, "claude_hooks", "clear"), record(2, "codex_hooks", "resume")], position: 2),
+                       requestedCursor: nil)
+    #expect(timeline.observations.map(\.value) == ["clear", "resume"])
+    for bad in [record(1, "claude_hooks", "startup"), record(1, "claude_hooks", "clear", file: "src/a.ts"),
+                record(1, "git_status", "clear")] {
+        var refused = ActivityTimeline()
+        #expect(throws: RuntimeFailure.self) { try refused.apply(activityPage([bad], position: 1), requestedCursor: nil) }
+    }
+}
+
 @Test func whatNoonToldAndWhatAgentsAskedDecodeWithoutStoppingTheFeed() throws {
     // AC2–AC3: `advice` and `asked` records are read, not refused (one refused
     // record stops the whole feed).

@@ -163,6 +163,22 @@ but changes what an event means can't be detected this way, which is what the
 two checks above are for. [Official OpenAI hooks documentation](https://learn.chatgpt.com/docs/hooks)
 requires review/trust of non-managed hooks; Atlas does not bypass that policy.
 
+**A new conversation in the task's terminal (N11).** Claude Code runs
+with `--session-id <task id>`, and Noon's hooks follow one conversation at
+a time: the launched one until a root `SessionStart` whose `source` is
+`clear` or `resume` names another (`/clear`, `/resume`); from then on only
+that one's events count. The conversation is kept beside the task's hook
+socket and in the runtime's data folder (`conversations/<task id>`, removed
+with the task), and Resume continues it (`--resume <it>`). Any other
+conversation's events, a nested agent's (which starts as `startup`) or one
+of a subagent's starts, are dropped as before. Codex follows its thread the
+same way (`/clear` sends `clear` from 0.167.0's `SessionStart`; Resume
+still takes the folder's newest, `resume --last`). Both record a
+`conversation` activity (`clear` or `resume`), and the task reads Ready.
+`check_claude_hooks_installed.py` checks that Claude's `SessionStart`
+names its `source`; print mode can't run `/clear`, so the switch itself is
+checked by the runtime suite's fixture.
+
 **When Claude Code ships a release,** run
 `scripts/check_claude_hooks_installed.py` (AG-R4c). It starts the installed
 Claude Code through Noon's runtime with Noon's session-only hook plugin, in

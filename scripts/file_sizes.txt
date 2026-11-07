@@ -32,7 +32,7 @@
 1438 Runtime/src/codegraph/query.rs
 2005 Runtime/src/codegraph/store.rs
 1277 Runtime/src/codegraph/tests.rs
-2071 Runtime/src/codex.rs
+1423 Runtime/src/codex.rs
 1231 Runtime/src/coordination/forecast.rs
 1025 Runtime/src/coordination/triggers.rs
 1161 Runtime/src/database.rs
@@ -43,9 +43,9 @@
 1183 Runtime/src/graph.rs
 1063 Runtime/src/graph_index.rs
 2469 Runtime/src/merge.rs
-1972 Runtime/src/provider.rs
+1207 Runtime/src/provider.rs
 1638 Runtime/src/review.rs
-3872 Runtime/src/server.rs
+3718 Runtime/src/server.rs
 1356 Runtime/src/shell_reads.rs
 1433 Runtime/src/workspace_cleanup_files.rs
 3364 Runtime/src/workspace_cleanup_journal.rs

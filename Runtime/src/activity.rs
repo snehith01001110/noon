@@ -149,6 +149,11 @@ fn validate(event: &Observation) -> Result<()> {
         ("claude_hooks", crate::outside::KIND) => {
             crate::outside::valid(&event.value) && event.file_id.is_none()
         }
+        // N11: the agent's terminal started another conversation.
+        ("claude_hooks" | "codex_hooks", crate::conversation::KIND) => {
+            crate::conversation::conversation_source(Some(&event.value)).is_some()
+                && event.file_id.is_none()
+        }
         (source @ ("git_status" | "git_trace2"), kind) => {
             crate::git_activity::valid(source, kind, &event.value)
         }

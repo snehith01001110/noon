@@ -821,6 +821,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   its workspace (1 edit, 1 read, now)" in amber and its row adds "working
   outside its workspace"; both go 10 minutes after the last such touch.
   Reading a file in an unrelated folder (`/etc/hosts`) shows nothing.
+- [ ] **A new conversation (N11):** in a running Claude Code task, type
+  `/clear`, then ask it to read README.md: the token moves to README.md's
+  tile, the row reads Ready then Working, and the task's activity says
+  "Claude started a new conversation (/clear)". Quit Noon, reopen it and
+  Resume the task: the cleared conversation continues (not the one before
+  `/clear`), and its next read moves the token. The same in a Codex task
+  with `/clear`.
 - [ ] **What agents are told and can ask (AC2–AC4):** two tasks change
   one file in Play: in the second agent's terminal, Noon's brief at its
   start and a note when it reads the file the first changed ("Noon: Agent 2

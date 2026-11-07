@@ -1304,6 +1304,80 @@ for line in sys.stdin:
         self.wait_state(identity,{'stopped','exited'})
         self.assertEqual(self.client.call('session.resume',{'id':identity})['resumes'],2)
         self.wait_state(identity,{'running'})
+    def test_claude_task_follows_its_agent_through_clear_and_resumes_there(self):
+        # N11: `/clear` gives Claude Code a new session id in the same terminal.
+        fake = self.root/'fake-claude-clear'
+        fake.write_text('''#!/usr/bin/env python3
+import json, pathlib, subprocess, sys, tty
+tty.setcbreak(sys.stdin.fileno())
+plugin = pathlib.Path(sys.argv[sys.argv.index('--plugin-dir')+1])
+resumed = '--resume' in sys.argv
+identity = sys.argv[sys.argv.index('--resume' if resumed else '--session-id')+1]
+hooks = json.loads((plugin/'hooks/hooks.json').read_text())['hooks']
+print('ARGS:'+json.dumps(sys.argv[1:]), flush=True)
+def emit(event):
+    event.setdefault('session_id', identity)
+    command = hooks[event['hook_event_name']][0]['hooks'][0]['command']
+    subprocess.run(command, shell=True, input=json.dumps(event).encode(), capture_output=True, check=True)
+emit({'hook_event_name':'SessionStart','source':'resume' if resumed else 'startup'})
+for count, line in enumerate(sys.stdin, 1):
+    emit(json.loads(line))
+    print(f'ACK:{count}', flush=True)
+''')
+        fake.chmod(0o700)
+        session = self.client.call('session.start',dict(id=str(uuid.uuid4()),project_id=self.project,title='clear me',
+            provider='Claude Code',program=str(fake),args=[],integration='claude_hooks'))
+        identity = session['id']; workspace = Path(session['workspace'])
+        self.wait_state(identity,{'running'})
+        self.wait_output(identity,b'ARGS:')
+        count = 0
+        def emit(**event):
+            nonlocal count
+            count += 1
+            packet = json.dumps(event).encode()+b'\n'
+            self.client.call('session.input',{'id':identity,'data':base64.b64encode(packet).decode()})
+            self.wait_output(identity,f'ACK:{count}'.encode())
+        def events(kind):
+            return [e for e in self.client.call('activity.read')['events'] if e['session_id']==identity and e['kind']==kind]
+        def wait_for(check, label):
+            deadline = time.monotonic()+5
+            while time.monotonic()<deadline:
+                if check(): return
+                time.sleep(.03)
+            self.fail(label)
+        read = dict(hook_event_name='PostToolUse',tool_name='Read',tool_input={'file_path':str(workspace/'README.md')},tool_response={})
+        emit(session_id=identity,tool_use_id='before',**read)
+        wait_for(lambda: any(e.get('call_id')=='before' for e in events('read')), 'the launched conversation reads')
+        # A nested agent's start in another conversation changes nothing.
+        emit(hook_event_name='SessionStart',session_id='nested-conversation',source='startup')
+        emit(session_id='nested-conversation',tool_use_id='nested',**read)
+        emit(hook_event_name='UserPromptSubmit',session_id=identity)
+        wait_for(lambda: self.state(identity).get('agent_state')=='working', 'the prompt is seen')
+        # `/clear`: the hooks follow the new conversation, and only it.
+        emit(hook_event_name='SessionStart',session_id='cleared-conversation',source='clear')
+        wait_for(lambda: [e['value'] for e in events('conversation')]==['clear'], 'the new conversation is recorded')
+        wait_for(lambda: self.state(identity).get('agent_state')=='ready', 'Claude waits at its prompt')
+        emit(session_id='cleared-conversation',tool_use_id='after',**read)
+        emit(session_id=identity,tool_use_id='stale',**read)
+        wait_for(lambda: any(e.get('call_id')=='after' for e in events('read')), 'the new conversation reads')
+        time.sleep(.2)
+        self.assertEqual(sorted(e['call_id'] for e in events('read')), ['after','before'])
+        saved = self.directory/'conversations'/identity
+        wait_for(lambda: saved.exists(), 'the conversation is saved')
+        self.assertEqual(saved.read_text(),'cleared-conversation')
+        # Noon restarted: Resume continues the conversation the user was in.
+        self.client.process.kill();self.client.process.wait(timeout=5)
+        self.client.close();self.client=Client(self.directory)
+        self.assertEqual(self.client.call('session.resume',{'id':identity})['state'],'running')
+        output = self.wait_output(identity,b'"--resume"')
+        args = json.loads(output.rsplit(b'ARGS:',1)[1].split(b'\n',1)[0])
+        self.assertEqual(args[-2:],['--resume','cleared-conversation'])
+        wait_for(lambda: self.state(identity).get('agent_state')=='ready', 'the resumed conversation is followed')
+        count = 0
+        emit(session_id='cleared-conversation',tool_use_id='resumed',**read)
+        wait_for(lambda: any(e.get('call_id')=='resumed' for e in events('read')), 'the resumed conversation reads')
+        self.client.call('session.stop',{'id':identity})
+        self.wait_state(identity,{'stopped','exited'})
     def wait_output(self, identity, needle):
         deadline=time.monotonic()+10
         while time.monotonic()<deadline:

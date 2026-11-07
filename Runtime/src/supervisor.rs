@@ -465,6 +465,18 @@ fn run_owned() -> Result<()> {
         session.integration.as_deref(),
         Some("codex_hooks" | "codex_terminal")
     );
+    // N11: a Claude task that moved to another conversation (`/clear`,
+    // `/resume`) resumes that one, its hooks following it from the start.
+    if resume {
+        if let (Some(Observer::Claude(o)), Some(data)) = (&mut observer, spec["data_dir"].as_str())
+        {
+            if let Some(id) =
+                crate::conversation::saved_conversation(std::path::Path::new(data), &session.id)
+            {
+                let _ = o.continue_conversation(&id);
+            }
+        }
+    }
     if resume {
         // The task's conversation continues without its prompt being sent again:
         // Claude Code by the session id Atlas gave it, Codex by its latest
@@ -671,6 +683,16 @@ fn run_owned() -> Result<()> {
                     }
                     crate::provider::Update::Activity(observation) => {
                         emit(Event::Activity { observation })?
+                    }
+                    // N11: Resume continues the conversation the task moved to.
+                    crate::provider::Update::Conversation(id) => {
+                        if let Some(data) = spec["data_dir"].as_str() {
+                            let _ = crate::conversation::save_conversation(
+                                std::path::Path::new(data),
+                                &session.id,
+                                &id,
+                            );
+                        }
                     }
                 }
             }

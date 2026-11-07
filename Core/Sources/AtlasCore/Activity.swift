@@ -71,6 +71,8 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
             valid = Self.noonTools.contains(value) && (value == "noon_file" || fileID == nil)
         // N10: a read, search or edit in another checkout of the repository, no file.
         case ("claude_hooks", "outside"): valid = ["read", "search", "edit"].contains(value) && fileID == nil
+        // N11: the agent's terminal started another conversation (`/clear`, `/resume`).
+        case ("claude_hooks", "conversation"), ("codex_hooks", "conversation"): valid = ["clear", "resume"].contains(value) && fileID == nil
         default: valid = false
         }
         guard text == nil || kind == "advice" else { throw RuntimeFailure("Activity text belongs to advice only") }

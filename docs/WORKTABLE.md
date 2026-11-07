@@ -274,12 +274,6 @@ In the order that unblocks the most:
 
 ## Known limits
 
-- **`/clear` in a Claude Code task (found by the user November 6; N11):**
-  Noon's hooks drop every event whose session id isn't the one the task
-  was launched with (`provider.rs` 836, 304), and `/clear` gives Claude
-  Code a new id in the same process. From then on the token doesn't move,
-  the row's state freezes, approvals aren't shown and Resume reopens the
-  old conversation. Until N11 lands, start a new task instead of `/clear`.
 - **The whole map's connections while zooming (found by the user
   November 6; UI1):**
   bundles between frames go the moment any file lines are held, while
