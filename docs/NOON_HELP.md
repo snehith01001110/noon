@@ -404,7 +404,11 @@ other.
   The project's details list its most imported files.
 - **Agents:** each task's token stands on the tile of the file it last
   touched, glowing in the agent's colour while it works there; the files a
-  task changed are lit in its colour.
+  task changed are lit in its colour (a deleted one dashed), a file two
+  tasks changed has a dashed amber ring, and the selected file an amber
+  outline. Rest on a tile to see who changed it; Map coverage (ⓘ) lists
+  what each colour means. Only tasks listed in Tasks mark files: an
+  archived task's changes aren't drawn.
 - **While it loads:** Noon indexes a project's files after its map is made
   (for every project the first time a new version of Noon reads files
   differently). The header says what it is doing ("Indexing 12,400 of

@@ -42,6 +42,13 @@ values (for `.env` files it reads the names only).
   imports of other systems and theirs of it, with how many are likely; a
   selected file lists the files it imports and the files importing it, each
   opening that file; the project's details list its most imported files.
+- **Colours on the whole map's tiles:** a file a task changed is filled in
+  its agent's colour (a deleted one dashed in it); a file two tasks changed
+  has a dashed amber ring, a possible conflict; the selected file has an
+  amber outline; the file an agent is on now glows in its colour; folders
+  are bands a shade apart. Rest on a tile to see who changed it ("Changed
+  by Agent 1 and Agent 3"). Map coverage (ⓘ) lists the colours too. Only
+  tasks listed in Tasks mark files; an archived task's changes aren't drawn.
 - **Communities (the palette button):** colours the whole map's systems by
   community: systems whose files import each other more than they import the
   rest. A community isn't a system or a team, just where the imports cluster;

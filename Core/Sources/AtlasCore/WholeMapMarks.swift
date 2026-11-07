@@ -1,0 +1,78 @@
+import Foundation
+
+/// LM9a: a tile a task changed: its file's change and the task.
+public struct LiveMark: Equatable, Sendable {
+    public let tile: Int
+    public let session: String
+    public let change: WholeMapLive.Change
+    public init(tile: Int, session: String, change: WholeMapLive.Change) {
+        self.tile = tile; self.session = session; self.change = change
+    }
+}
+
+extension WholeMapLive {
+    /// LM9a: the tiles the tasks changed, by frame (a changed or deleted file of
+    /// the set the tiles index; an added file has no tile yet), and CO4b's tiles
+    /// two tasks changed. UI2: only the tasks in `listed` (the tasks the app
+    /// lists, each with its agent and colour): the runtime also keeps the
+    /// overlays of archived tasks, whose marks had no colour of their own and
+    /// were drawn in amber, with no token or row to explain them.
+    public func marks(tiles: WholeMapTiles, set: WholeMapFileSet, locator: WholeMapPathLocator,
+                      listed: Set<String>) -> (marks: [String: [LiveMark]], shared: [String: Set<Int>]) {
+        var marks: [String: [LiveMark]] = [:]
+        for session in sessions where listed.contains(session.session) {
+            for (path, change) in session.files where change != .added {
+                guard let file = locator.index(of: path, in: set), let place = tiles.tile(ofFile: file) else { continue }
+                marks[place.frame, default: []].append(LiveMark(tile: place.tile, session: session.session, change: change))
+            }
+        }
+        // CO4b: a tile two tasks marked is a file both changed.
+        var shared: [String: Set<Int>] = [:]
+        for (frame, list) in marks {
+            var first: [Int: String] = [:]
+            for mark in list {
+                if let other = first[mark.tile] {
+                    if other != mark.session { shared[frame, default: []].insert(mark.tile) }
+                } else {
+                    first[mark.tile] = mark.session
+                }
+            }
+        }
+        return (marks, shared)
+    }
+}
+
+/// UI2: what a whole-map tile's colours mean, said where the user looks: its
+/// hover, and the legend in Map coverage.
+public enum WholeMapMarkText {
+    /// A tile's hover lines: who changed or deleted its file (agents' names in
+    /// slot order), and whether it is selected.
+    public static func lines(changedBy: [String], deletedBy: [String], selected: Bool) -> [String] {
+        var lines: [String] = []
+        if !changedBy.isEmpty {
+            lines.append("Changed by " + ListFormatter.localizedString(byJoining: changedBy) + (changedBy.count > 1 ? " (both changed it)" : ""))
+        }
+        if !deletedBy.isEmpty { lines.append("Deleted by " + ListFormatter.localizedString(byJoining: deletedBy)) }
+        if changedBy.count + deletedBy.count > 1, changedBy.count < 2 { lines.append("Two tasks changed this file") }
+        if selected { lines.append("Selected") }
+        return lines
+    }
+
+    /// The legend's rows, in drawing order.
+    public enum Swatch: Sendable, CaseIterable { case changed, deleted, shared, selected, live, folders }
+    public static func legend(_ swatch: Swatch) -> String {
+        switch swatch {
+        case .changed: "A file a task changed, in its agent’s colour"
+        case .deleted: "A file a task deleted (dashed, in its agent’s colour)"
+        case .shared: "A file two tasks changed (a dashed amber ring): a possible conflict"
+        case .selected: "The selected file (an amber outline)"
+        case .live: "The file an agent is working on now (a glow in its colour)"
+        case .folders: "Folders, each a shade apart from the next"
+        }
+    }
+
+    /// MS10's community tints, by rank (12, then again). UI2: none near amber
+    /// (selection and waiting), ember (amber under the pointer) or red (errors),
+    /// whose meanings a tinted frame would borrow.
+    public static let communityHues: [Double] = [0.58, 0.18, 0.33, 0.92, 0.70, 0.48, 0.80, 0.25, 0.40, 0.65, 0.53, 0.86]
+}

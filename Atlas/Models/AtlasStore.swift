@@ -116,7 +116,7 @@ final class AtlasStore: ObservableObject {
     let architectureMap = ArchitectureMapController()
     /// Each listed task's agent number, color and name (presentation only; saved in
     /// the data folder).
-    @Published private(set) var agents = AgentRoster()
+    @Published private(set) var agents = AgentRoster() { didSet { architectureMap.setListedSessions(Set(agents.identities.keys)) } }
     /// The task whose agent the Rename Agent dialog is renaming.
     @Published var agentRenameRequest: String?
     let agentBoard = AgentActivityBoard()

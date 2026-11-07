@@ -104,6 +104,24 @@ below pass. No readiness percentage or date.
   looped forever on a file ending inside an annotation) and a major (a
   Kotlin function named like a package segment matched as exact),
   repaired and confirmed (9,300 fuzzed truncations, no hang).
+- **N11 (November 6, the user's report from Play):** a task follows its
+  agent through `/clear` and `/resume`: the hooks follow the conversation
+  the task is in (a root SessionStart with source clear or resume moves
+  them; nested agents stay dropped), Resume continues it (a cleared one
+  once its first prompt is sent), Codex the same by thread. Checks in
+  `build/N11/` (cargo, the whole runtime suite with a /clear fixture,
+  Core, the installed Claude Code 2.1.319 check); one fresh Opus review:
+  a major (Resume could name a conversation Claude never saved), repaired
+  and confirmed. Not checked: a real interactive /clear (checklist row).
+- **UI1 (November 6, the user's report):** connections never vanish while
+  zooming the whole map: a bundle gives way only to the file lines drawn
+  between its two frames; lines asked for every frame in view (10 pt,
+  kept to 7); the caps said in the header. The render probe's new
+  handover case found file lines costing up to 3.9 s a frame (dashes):
+  likely lines are lighter, not dashed, cut to the view, with a length
+  budget inside a frame (now 6.5–9.9 ms). Checks in `build/UI1/`; one
+  fresh Opus review: a docs major, repaired and confirmed. Visual
+  acceptance pending (checklist UI1 row).
 - **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
   and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
   `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
@@ -131,9 +149,8 @@ release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
-   in this order: **N11** (a task follows its agent through `/clear`: the
-   user's token stopped moving; every hook since is dropped), **UI1**
-   (connections never vanish while zooming the whole map), **UI2** (what a
+   in this order (N11 and UI1 landed; Opus 5.5 at medium effort, the
+   user's override for this sprint): **UI2** (what a
    coloured tile means: the amber squares), **UI3** (one meaning per
    colour), **UI4** (controls that work where they are drawn), **UI5**
    (text that is right), **UI6** (the layout at the minimum window),

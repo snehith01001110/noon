@@ -808,6 +808,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     from `main.rs` to the modules it declares, lighter for `use crate::…`.
   - Resting on a file, or selecting it, brightens its own lines. Zooming
     out removes them.
+  - UI2: resting on a tile a task changed says "Changed by Agent 2" (and
+    "Deleted by…", "Selected", or both agents' names for a shared file);
+    Map coverage (ⓘ) on the whole map lists "What the colours mean" with a
+    swatch each. Archive a task that changed files: its marks go, and no
+    tile is left amber that its hover doesn't explain. With the palette
+    on, no community tint reads as amber or red.
   - While agents work, the files each one changed light up in its colour
     a few seconds after it writes, even when the whole project is in view
     (LM9a). A deleted file shows a dashed outline. A file reverted to its

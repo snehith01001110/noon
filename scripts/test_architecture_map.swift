@@ -890,6 +890,7 @@ struct ArchitectureMapFixtures {
         // LM9a: the tasks' overlays mark their changed tiles; read once, then on each change.
         var liveWants = 0
         map.onWholeLiveWant = { liveWants += 1 }
+        map.setListedSessions(["task-a", "task-b"]) // UI2: only listed tasks are marked (Core tests the rest).
         map.setWholeLiveAvailable(true)
         let firstLive = try unwrap(map.wholeLiveRequests.first, "the overlays are read")
         try check(liveWants == 1, "one read")

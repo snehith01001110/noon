@@ -226,13 +226,6 @@ struct WholeMapLiveListing: Equatable {
     var failures = 0
 }
 
-/// LM9a: a tile a task changed: its file's change and the task.
-struct LiveMark: Equatable, Sendable {
-    let tile: Int
-    let session: String
-    let change: WholeMapLive.Change
-}
-
 /// One outline row: an entity (with its children and connections), or a connection.
 struct ArchitectureOutlineRow: Identifiable, Hashable, Sendable {
     let id: String
@@ -1088,6 +1081,13 @@ final class ArchitectureMapController: ObservableObject {
     /// set the tiles index (an added file has no tile yet). Built off the main
     /// actor (up to 50,000 paths, LM9a review); a newer build wins.
     private var markTokens: [String: Int] = [:]
+    /// UI2: the tasks the app lists (each with its agent): only theirs are marked.
+    private(set) var listedSessions: Set<String> = []
+    func setListedSessions(_ ids: Set<String>) {
+        guard ids != listedSessions else { return }
+        listedSessions = ids
+        for id in wholeLive.keys.sorted() { rebuildLiveMarks(id) }
+    }
     /// Mark builds still running.
     private var marksPending = 0
     private func rebuildLiveMarks(_ projectID: String) {
@@ -1102,27 +1102,9 @@ final class ArchitectureMapController: ObservableObject {
         marksPending += 1
         Task { [weak self] in
             defer { self?.marksPending -= 1 }
-            let (marks, shared) = await Task.detached(priority: .userInitiated) { () -> ([String: [LiveMark]], [String: Set<Int>]) in
-                var marks: [String: [LiveMark]] = [:]
-                for session in live.sessions {
-                    for (path, change) in session.files where change != .added {
-                        guard let file = locator.index(of: path, in: set), let place = tiles.tile(ofFile: file) else { continue }
-                        marks[place.frame, default: []].append(LiveMark(tile: place.tile, session: session.session, change: change))
-                    }
-                }
-                // CO4b: a tile two tasks marked is a file both changed.
-                var shared: [String: Set<Int>] = [:]
-                for (frame, list) in marks {
-                    var first: [Int: String] = [:]
-                    for mark in list {
-                        if let other = first[mark.tile] {
-                            if other != mark.session { shared[frame, default: []].insert(mark.tile) }
-                        } else {
-                            first[mark.tile] = mark.session
-                        }
-                    }
-                }
-                return (marks, shared)
+            let listed = self?.listedSessions ?? []
+            let (marks, shared) = await Task.detached(priority: .userInitiated) {
+                live.marks(tiles: tiles, set: set, locator: locator, listed: listed)
             }.value
             guard let self, self.markTokens[projectID] == token else { return }
             let next: [String: [LiveMark]]? = marks.isEmpty ? nil : marks
@@ -1286,7 +1268,7 @@ final class ArchitectureMapController: ObservableObject {
 
     /// MS10: a community's colour, by rank (12 hues, then again).
     static func communityColor(_ rank: Int) -> Color {
-        let hues: [Double] = [0.58, 0.08, 0.33, 0.92, 0.15, 0.48, 0.75, 0.0, 0.25, 0.65, 0.4, 0.83]
+        let hues = WholeMapMarkText.communityHues
         return Color(hue: hues[rank % hues.count], saturation: 0.55, brightness: 0.85)
     }
 

@@ -445,3 +445,50 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
     // LM8c's hover details, now in Core.
     #expect(set.details(of: 3)?.name == "f3" && set.details(of: 6) == nil)
 }
+
+/// UI2: a tile is marked only for a listed task, and its hover says who changed it.
+@Test func onlyListedTasksMarkTilesAndTheHoverSaysWho() throws {
+    let p = try publication("atlas.structure")
+    let projection = ArchitectureProjection(p)
+    let owner = try #require(projection.scene(whole()).frames.first { $0.role == .entity }?.entityID)
+    let page = try WholeMapFiles(.object(["status": .string("complete"), "generation": .number(1), "revision": .number(1),
+        "files_total": .number(3), "first": .number(0), "owners": .array([.string(owner)]),
+        "folders": .array([.string("a")]), "languages": .array([]),
+        "runs": .array([.array([.number(0), .number(0), .number(3)])]),
+        "files": .array((0..<3).map { .array([.number(0), .string("f\($0)"), .number(-1), .number(1), .number(-1)]) }),
+        "next_cursor": .null]))
+    let set = try #require(WholeMapFileSet(page))
+    let scene = projection.scene(whole(), fileCounts: [owner: 3])
+    let tiles = WholeMapTiles(scene: scene, geometry: try WholeSceneLayout.layout(scene.input), files: set)
+    let node = try #require(scene.frameByOwner[owner])
+    func session(_ id: String, _ files: [(String, String)]) -> JSONValue {
+        .object(["session": .string(id), "live": .bool(true), "revision": .number(1), "truncated": .bool(false),
+                 "files": .array(files.map { .array([.string($0.0), .string($0.1)]) })])
+    }
+    let live = try WholeMapLive(.object(["status": .string("complete"), "revision": .number(1), "sessions": .array([
+        session("listed", [("a/f0", "modified"), ("a/f1", "deleted")]),
+        session("archived", [("a/f0", "modified"), ("a/f2", "modified")]),
+    ])]))
+    let locator = WholeMapPathLocator(set)
+    let shown = live.marks(tiles: tiles, set: set, locator: locator, listed: ["listed"])
+    #expect(shown.marks[node]?.map(\.session) == ["listed", "listed"], "an archived task marks nothing")
+    #expect(shown.shared.isEmpty, "nor shares a tile")
+    let both = live.marks(tiles: tiles, set: set, locator: locator, listed: ["listed", "archived"])
+    #expect(both.shared == [node: [0]])
+    #expect(live.marks(tiles: tiles, set: set, locator: locator, listed: []).marks.isEmpty)
+    // The hover's lines.
+    #expect(WholeMapMarkText.lines(changedBy: ["Agent 1"], deletedBy: [], selected: false) == ["Changed by Agent 1"])
+    #expect(WholeMapMarkText.lines(changedBy: ["Agent 1", "Agent 3"], deletedBy: [], selected: true)
+            == ["Changed by Agent 1 and Agent 3 (both changed it)", "Selected"])
+    #expect(WholeMapMarkText.lines(changedBy: ["Agent 1"], deletedBy: ["Agent 2"], selected: false)
+            == ["Changed by Agent 1", "Deleted by Agent 2", "Two tasks changed this file"])
+    #expect(WholeMapMarkText.lines(changedBy: [], deletedBy: [], selected: false).isEmpty)
+    // Community tints stay apart from amber, ember and red (hue distance on the circle).
+    for (meaning, hue) in [("amber", 0.10), ("ember", 0.065), ("red", 0.0)] {
+        for tint in WholeMapMarkText.communityHues {
+            let distance = min(abs(tint - hue), 1 - abs(tint - hue))
+            #expect(distance >= 0.04, "\(tint) is too near \(meaning)")
+        }
+    }
+    #expect(Set(WholeMapMarkText.communityHues).count == 12)
+}

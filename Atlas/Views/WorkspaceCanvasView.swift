@@ -642,7 +642,7 @@ struct WorkspaceCanvasView: View {
                    // The same file still under its point (a block above can move this one).
                    map.tileHit(viewport.worldPoint(from: tile.point), in: blocks, scale: viewport.scale)?.file == tile.file,
                    let details = map.tileDetails(projectID: tile.projectID, file: tile.file) {
-                    MapTileHoverLabel(name: details.name, folder: details.folder, detail: details.detail)
+                    MapTileHoverLabel(name: details.name, folder: details.folder, detail: details.detail, projectID: tile.projectID, file: tile.file)
                         .modifier(MapHoverPlacement(anchor: CGRect(x: tile.point.x - 4, y: tile.point.y - 14, width: 8, height: 28),
                                                     width: MapTileHoverLabel.width, canvas: geometry.size))
                         .allowsHitTesting(false)
@@ -1042,7 +1042,7 @@ struct WorkspaceCanvasView: View {
             }
             for session in paths.keys.sorted() {
                 guard let pair = paths[session] else { continue }
-                let color = store.agent(session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent
+                let color = store.agent(session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted
                 context.fill(pair.filled, with: .color(color.opacity(0.9)))
                 context.stroke(pair.outlined, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
             }
@@ -1075,7 +1075,7 @@ struct WorkspaceCanvasView: View {
             let side = max(8, width)
             let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
             guard rect.insetBy(dx: -6, dy: -6).intersects(view) else { continue }
-            let color = store.agent(item.session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent
+            let color = store.agent(item.session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted
             context.stroke(Path(roundedRect: rect.insetBy(dx: -3, dy: -3), cornerRadius: 3), with: .color(color.opacity(0.35)), lineWidth: 5)
             context.stroke(Path(roundedRect: rect, cornerRadius: 2), with: .color(color), lineWidth: 2)
         }
