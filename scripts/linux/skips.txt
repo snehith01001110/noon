@@ -1,6 +1,7 @@
 # SH0: runtime suites that don't pass on Linux yet, each with why (measured
 # November 9 on Ubuntu 24.04, Git 2.43, as root; logs in build/Linux/). None
-# is a runtime defect found so far; each is a test written for macOS.
+# is a runtime defect found so far; each is a test written for macOS or for
+# a user who isn't root. Running them as a normal user is a follow-up.
 test_runtime.py            assumes the Mac's PATH and no agent installed (a Linux machine's own PATH and claude are found first)
 test_codex_activity.py     starts /bin/zsh, which a Linux machine may not have
 test_integration.py        unwritable-lock cases run as root, who can write anything
@@ -8,4 +9,9 @@ test_files_write.py        expects case_conflict, which only a case-insensitive 
 test_workspace_commit.py   case-insensitive names, root writes, and the Mac's login environment
 test_repository.py         its fake ssh isn't run (Linux's git finds ssh elsewhere) and a case-insensitive .ENV case
 test_workspace_cleanup_preview.py  a Git LFS fixture collides on an object folder (to investigate) and takes 12 minutes
-test_repository_renumbering.py     an interruption made by permissions doesn't stop root
+test_repository_renumbering.py     interrupts a cleanup with a read-only folder, which root removes anyway
+test_workspace_cleanup_full.py     interrupts a cleanup with a read-only folder, which root removes anyway
+test_workspace_cleanup_finish.py   interrupts a cleanup with a read-only folder, which root removes anyway
+test_architecture_worker.py        a timeout case paced for the Mac's speed (no structure tier yet when it fires)
+test_architecture_determinism.py   needs swiftc (Swift's compiler, macOS here)
+test_codegraph_job.py      calls /usr/sbin/lsof, macOS's path

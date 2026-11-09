@@ -14,14 +14,25 @@ and each step names its file.
 
 ## Status (November 9, Opus 5.5 at medium effort)
 
-- **SH0, SH1 and SH2 (runtime side): implemented** on branch
-  `claude/amazing-maxwell-1flcw4`, in a Linux cloud session (no Xcode).
-  Their Swift and Xcode parts (the "Build Noon's host runtimes" phase) are
-  written but not built here: the first Mac session runs the private Debug
-  build before merging.
-- **SH3–SH8: not started.** They are Swift and AppKit work (SH7's and
-  SH8's runtime parts excepted) and need a Mac with Xcode for the Debug
-  build AGENTS.md requires.
+- **SH0, SH1 and SH2 (runtime side): implemented, reviewed, repaired and
+  confirmed** on branch `claude/amazing-maxwell-1flcw4`, in a Linux cloud
+  session (no Xcode). Their Xcode part (the "Build Noon's host runtimes"
+  phase) is written but not built here: the first Mac session runs the
+  private Debug build, the macOS runtime tier (now with `test_listen.py`
+  and `test_output_wait.py`) and the app tier before merging into `main`.
+- **SH7's runtime half: implemented, reviewed, repaired and confirmed**
+  (`session.output wait_ms`, capability `output_wait_v1`: echo 12–24 ms
+  after the keystroke, a streaming task keeps its 40 ms batch). Left of
+  SH7: the app's terminal polling with `wait_ms` (Swift, with SH4), the
+  compression measurement and `measure_remote_latency.py` (netem, the app's
+  load harness: with SH3–SH5).
+- **Linux suites (SH0):** 44 of the runtime tier's suites pass on Linux
+  (`scripts/linux/suites.txt`); 13 are listed in `skips.txt`, each with its
+  reason (tests written for macOS or for a user who isn't root). Running
+  the tier as a normal user is a follow-up (FOLLOW_UPS.md).
+- **SH3–SH6, SH8 and the rest of SH7: not started.** They are Swift and
+  AppKit work and need a Mac with Xcode for the Debug build AGENTS.md
+  requires. Start with SH3 in a Noon task on the Mac.
 - **What the implementation changed from the plan below** (the tickets'
   text is corrected where it matters):
   1. `fast`'s Linux check is `cargo zigbuild check --target
@@ -50,7 +61,13 @@ and each step names its file.
      `openssh-server`); on a Mac, `test_remote_host.py` runs inside the
      Linux tier's container. A throwaway user `noon` is the login.
   7. A Debug build uses the quicker `remote-dev` profile for the host
-     runtimes, and a failure there only warns, so Play keeps building.
+     runtimes, and any failure there only warns, so Play keeps building.
+  8. A listening runtime's control-socket path is refused, with its
+     length, past `sun_path` (103 bytes on macOS, 107 on Linux): tests put
+     their data folders under `/tmp`, and SH3 must say so to the user when
+     a host's `$HOME` is that deep.
+  9. Found by the Linux run: `ru_maxrss` is KiB on Linux;
+     `platform::peak_memory` converts.
 
 ## For the executor: how to work these tickets
 

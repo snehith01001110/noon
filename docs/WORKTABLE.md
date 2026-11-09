@@ -26,22 +26,24 @@ below pass. No readiness percentage or date.
 
 ## State (November 9, 2026)
 
-- **The SSH hosts sprint is planned (November 9, the user's request):**
-  [SSH_SPRINT.md](SSH_SPRINT.md), SH0–SH8, nothing implemented. A project
-  can live on a Linux computer: Noon connects with the user's own `ssh`
-  (one `ControlMaster` per host, ssh's own prompts in a Noon terminal,
-  never agent forwarding or `StrictHostKeyChecking no`), uploads its
-  bundled static runtime to `~/.noon` there, and the runtime serves a Unix
-  socket (`serve --listen`/`attach`) so tasks outlive the connection and
-  Noon quitting; the app holds one connection per host; a Linux `sshd`
-  container is the test host. Research: VS Code Remote-SSH, Zed, JetBrains
-  Gateway, OpenSSH, Rust musl cross-builds, inotify, Claude Code and Codex
-  on Linux (sources in the file). Measured here: the runtime type-checks on
-  Linux but for 7 Darwin-only libc calls in `background.rs` and
-  `codegraph/index_main.rs` (plus one link-time symbol); every dependency
-  compiles. Written by Fable 5.1 (the user's model choice for the
-  planning); documentation only, links and `git diff --check` checked, no
-  build or review.
+- **SSH hosts sprint, runtime side (November 9, the user's "execute this
+  sprint"):** SH0 (the runtime builds, passes its Rust tests and serves on
+  Linux; `platform.rs`), SH1 (`serve --listen`/`attach`: a runtime that
+  outlives its client, newest client wins, idle exit), SH2 (static musl
+  host runtimes in the bundle, 8.9/8.1 MB gzipped; installer; a real-sshd
+  fixture; install and attach through OpenSSH with a task surviving a
+  dropped connection) and SH7's runtime half (`session.output wait_ms`:
+  echo 12–24 ms). On branch `claude/amazing-maxwell-1flcw4`, not yet in
+  `main`: done in a Linux cloud session without Xcode. Checks: clippy on
+  Linux and (cross, through zig) aarch64-apple-darwin, cargo test 640 + 76,
+  test_listen 9, test_output_wait 4, test_remote_host 7, 44 runtime suites
+  on Linux (13 listed in `scripts/linux/skips.txt` with reasons): exit 0.
+  Two fresh Opus reviews: SH0–SH2 two majors (a stalled client froze the
+  control loop; socket paths past macOS's 104 bytes in a task workspace),
+  SH7 one major (a polled streaming task lost its output batch): repaired
+  and confirmed. Not run: the macOS runtime and app tiers and the Debug
+  build (the new Xcode phase included). Opus 5.5 at **medium** effort (the
+  sprint is tagged high+; warned, proceeding on the user's instruction).
 - **0.2.0 published publicly (November 8):** the user said "release",
   explicitly overrode the publication model gate, then said "piblicize it".
   `noon-releases` is PUBLIC; `v0.2.0` is published as latest, holding exactly
@@ -356,18 +358,18 @@ State. No release work remains. Hands-on findings become bounded fixes;
 acceptance below remains the user's and is not inferred from publication.
 Existing polish decisions remain the user's:
 
-1. **The SSH hosts sprint** ([SSH_SPRINT.md](SSH_SPRINT.md), written
-   November 9 at the user's request; **[Opus 5.5 or Fable 5.1, high+]**,
-   covered by the standing override): SH0 (the runtime runs on Linux) →
-   SH1 (`serve --listen`/`attach`: a helper that outlives its connection)
-   and SH2 (the bundle's Linux runtimes, the installer, the `sshd`
-   fixture) in parallel → SH3 (the host connection in Core) → SH4 (one
-   connection per host in the app) → SH5 (Add Project over SSH) → SH6
-   (staying connected) → SH7 (latency and scale) → SH8 (updates and
-   release packaging). Each ticket in the file names its result, steps,
-   checks, size, docs and what the reviewer probes. Seven product
-   decisions taken for the user are listed there (Waiting on the user
-   below); SH0–SH2 touch no app code and can start now.
+1. **The SSH hosts sprint** ([SSH_SPRINT.md](SSH_SPRINT.md), its Status
+   first; **[Opus 5.5 or Fable 5.1, high+]**, covered by the standing
+   override). **On the Mac first:** bring branch
+   `claude/amazing-maxwell-1flcw4` into a Noon task's workspace, run
+   `verify.sh fast`, `runtime` and `app` and a private Debug build (the new
+   "Build Noon's host runtimes" phase: with zig and cargo-zigbuild
+   installed it builds both host runtimes; without them it warns), then
+   fast-forward `main`, push, Play. Then SH3 (the host connection in
+   Core) → SH4 (one connection per host; the terminal's `wait_ms`) → SH5
+   (Add Project over SSH) → SH6 → the rest of SH7 → SH8. Each ticket names
+   its result, steps, checks, docs and reviewer probes. Seven product
+   decisions taken for the user are under Waiting on the user.
 2. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
    in this order (N11, UI1–UI10 and UI11a–c landed; Opus 5.5 at medium

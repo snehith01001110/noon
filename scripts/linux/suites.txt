@@ -1,7 +1,9 @@
-# SH0: the runtime suites that pass on Linux (the Linux tier runs them; see
-# skips.txt for those that can't, and why). Add a suite once it passes there.
+# SH0: the runtime suites that pass on Linux (measured November 9 on Ubuntu
+# 24.04, Git 2.43, as root; the Linux tier runs them). skips.txt names those
+# that can't yet, and why. Add a suite once it passes there.
 test_listen.py
 test_output_wait.py
+test_architecture_protocol.py
 test_terminal_shutdown.py
 test_git_activity.py
 test_workspace_watch.py
@@ -16,3 +18,30 @@ test_workspace_reconciliation.py
 test_workspace_adoption.py
 test_workspace_incomplete.py
 test_inspection_shutdown.py
+test_architecture_refresh.py
+test_whole_map_protocol.py
+test_coordination_triggers.py
+test_codegraph_overlay.py
+test_coordination.py
+test_coordination_forecast.py
+test_agent_facts.py
+test_mcp.py
+test_preflight_responsiveness.py
+test_task_scope.py
+test_task_instructions.py
+test_runtime_log.py
+test_task_context.py
+test_workspace_cleanup_commit.py
+test_private_tmp.py
+test_graph.py
+test_js_graph.py
+test_web_graph.py
+test_commonjs_graph.py
+test_go_graph.py
+test_rust_graph.py
+test_python_graph.py
+test_swift_graph.py
+test_graph_index.py
+test_graph_groups.py
+test_repository_coverage.py
+test_scope_coverage.py

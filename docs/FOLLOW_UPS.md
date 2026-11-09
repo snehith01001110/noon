@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From SH7's review (November 9): a `session.output` with `wait_ms` is
+  validated (version, id) only when answered, so a bad one's error comes
+  up to 5 s late; an error storing output while a reply waits is hidden
+  (`unwrap_or(false)`), not logged.
+- From SH0's Linux run (November 9): the suites in scripts/linux/skips.txt
+  ran as root; run the Linux tier as a normal user so the cleanup and
+  lock suites that interrupt with read-only folders prove Linux too, and
+  look at test_workspace_cleanup_preview's Git LFS fixture collision.
 - From SH0–SH2's review (November 9): a listening runtime's idle exit can
   drop a `session.start` from a client admitted in the same moment, and its
   accept thread keeps admitting during shutdown (close the listener first);
