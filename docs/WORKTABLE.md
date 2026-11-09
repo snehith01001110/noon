@@ -38,6 +38,19 @@ below pass. No readiness percentage or date.
   and effort unavailable in session metadata. Hands-on/visual and macOS 14/15
   acceptance pending (checklist NT1 row).
 
+- **Workspace cleanup audit (November 8):** no new defect reproduced in
+  manual v2 cleanup. Confirmed removal of workspaces, ignored build output,
+  Git registrations, ISO entries and eligible merged branches; history and
+  outside files stay. Checks in `build/CleanupAudit/`: 38 Rust tests, 60
+  cleanup integration tests, 3 temporary-folder/shared-lock tests, 17 Core
+  tests, the workbench harness (unsaved-file refusal), two extra disposable
+  probes (12 cleanup/delete cycles across restarts; cleanup beside another
+  runtime's live agent), and a private unsigned Debug build: all exit 0.
+  Existing limits below still apply: cleanup is manual, externally deleted
+  folders block cleanup/erasure, and large tracked contents can exceed the
+  2 GiB/30 s admission budget. Hands-on UI acceptance remains pending. No
+  product code changed; audit build caches removed, logs retained. Codex,
+  untagged audit; current model/effort unavailable.
 - **Published:** Noon 0.1.0 (RC10, from `d054465`, October 29), notarized,
   with the Homebrew tap and the site.
 - **Built, waiting for "go":** 0.1.1 (RC11, from `31f01a9`; the temporary
@@ -449,6 +462,20 @@ The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
 without that evidence.
+
+**The November 8 hang (Play, the user's report):** Noon froze for good at
+21:23:51 right after a click; its main thread waited forever inside
+CoreAnimation, freeing a layer's accelerated drawing buffer
+(`CABackingStoreDeleteBuffer` → `CA::CG::AccelDrawable::detach` →
+`dispatch_sync`), with no other thread busy, and Xcode's GPU frame-capture
+library (`GPUToolsCapture`) injected, hooking Metal and even `read`. No
+Noon frame was on the blocked stack; earlier stall samples didn't show
+it. Evidence in `build/Hang-20261108/` (the sample and the system log).
+The shared scheme now turns GPU frame capture and Metal API validation off
+(`enableGPUFrameCaptureMode="3"`, `enableGPUValidationMode="1"`); a
+Release build never had them. If it freezes again under Play, the
+detector's line won't come (it writes when the main thread returns):
+sample the process (`sample <pid> 2`) before quitting it.
 
 - **Connections on the map (measured November 6, after the map sprint):**
   most connections outside TypeScript are likely, not proved: here 114 of
