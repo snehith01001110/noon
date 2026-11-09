@@ -26,6 +26,19 @@ below pass. No readiness percentage or date.
 
 ## State (November 6, 2026)
 
+- **Workspace cleanup audit (November 8):** no new defect reproduced in
+  manual v2 cleanup. Confirmed removal of workspaces, ignored build output,
+  Git registrations, ISO entries and eligible merged branches; history and
+  outside files stay. Checks in `build/CleanupAudit/`: 38 Rust tests, 60
+  cleanup integration tests, 3 temporary-folder/shared-lock tests, 17 Core
+  tests, the workbench harness (unsaved-file refusal), two extra disposable
+  probes (12 cleanup/delete cycles across restarts; cleanup beside another
+  runtime's live agent), and a private unsigned Debug build: all exit 0.
+  Existing limits below still apply: cleanup is manual, externally deleted
+  folders block cleanup/erasure, and large tracked contents can exceed the
+  2 GiB/30 s admission budget. Hands-on UI acceptance remains pending. No
+  product code changed; audit build caches removed, logs retained. Codex,
+  untagged audit; current model/effort unavailable.
 - **Published:** Noon 0.1.0 (RC10, from `d054465`, October 29), notarized,
   with the Homebrew tap and the site.
 - **Built, waiting for "go":** 0.1.1 (RC11, from `31f01a9`; the temporary
