@@ -123,7 +123,7 @@ pub(crate) fn user_variable(name: &str) -> Option<String> {
 /// the repository. Waits for the login environment (at most its deadline);
 /// only workers call this.
 pub fn user_git(dir: &Path) -> Command {
-    let mut command = crate::merge::user_command("/usr/bin/git");
+    let mut command = crate::merge::user_command(crate::platform::git());
     for (name, value) in crate::login_env::environment().into_iter().flatten() {
         if !REDIRECTING.contains(&name.as_str()) {
             command.env(name, value);

@@ -166,14 +166,7 @@ impl Drop for DirectoryStream {
         }
     }
 }
-#[cfg(target_os = "macos")]
-fn errno() -> *mut libc::c_int {
-    unsafe { libc::__error() }
-}
-#[cfg(not(target_os = "macos"))]
-fn errno() -> *mut libc::c_int {
-    unsafe { libc::__errno_location() }
-}
+use crate::platform::errno;
 fn children(file: &File, deadline: Instant) -> Result<Vec<OsString>> {
     children_up_to(file, deadline, ENTRY_LIMIT)
 }
@@ -965,21 +958,8 @@ pub(crate) fn absent_files(
     Ok(absent)
 }
 
-#[cfg(target_os = "macos")]
 fn rename_new(folder: &File, from: &CStr, to: &CStr) -> std::io::Result<()> {
-    let fd = folder.as_raw_fd();
-    if unsafe { libc::renameatx_np(fd, from.as_ptr(), fd, to.as_ptr(), libc::RENAME_EXCL) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
-}
-#[cfg(target_os = "linux")]
-fn rename_new(folder: &File, from: &CStr, to: &CStr) -> std::io::Result<()> {
-    let fd = folder.as_raw_fd();
-    if unsafe { libc::renameat2(fd, from.as_ptr(), fd, to.as_ptr(), libc::RENAME_NOREPLACE) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
+    crate::platform::rename_new(folder, from, to)
 }
 
 /// CL8: "folder (3 items: a, b, c)" for a refusal, naming up to five.

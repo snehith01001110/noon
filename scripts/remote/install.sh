@@ -1,0 +1,88 @@
+#!/bin/sh
+# SH2: puts Noon's helper (atlas-runtime) on a host. The app sends it over
+# its ssh connection in two commands, both plain in any login shell (sh, bash,
+# zsh, fish, csh): `mkdir -p .noon && cat > .noon/install.sh` with this file on
+# stdin, then `sh .noon/install.sh BUILD SHA256 SIZE` with only the gzipped
+# binary on stdin (a script read from stdin could read past itself into the
+# binary). POSIX sh; every path quoted; no eval. Exit codes (the app maps each
+# to one sentence):
+#   2 usage, 3 unsupported computer, 4 not enough space in the home folder,
+#   5 the upload doesn't match its checksum or size, 6 the binary doesn't run
+#   (a wrong build, or a home folder mounted noexec), 7 couldn't place it.
+# Prints `installed BUILD` last on success.
+set -eu
+umask 077
+
+if [ "$#" -ne 3 ]; then echo "usage: install.sh BUILD SHA256 SIZE" >&2; exit 2; fi
+build=$1; sum=$2; size=$3
+case "$build" in ''|*/*|.*|*[!A-Za-z0-9._+-]*) echo "bad build id" >&2; exit 2 ;; esac
+case "$sum" in *[!0-9a-f]*|'') echo "bad checksum" >&2; exit 2 ;; esac
+case "$size" in *[!0-9]*|'') echo "bad size" >&2; exit 2 ;; esac
+
+system=$(uname -s); machine=$(uname -m)
+bits=$(getconf LONG_BIT 2>/dev/null || echo 64)
+case "$system $machine $bits" in
+  "Linux x86_64 64") arch=x86_64 ;;
+  "Linux aarch64 64"|"Linux arm64 64") arch=aarch64 ;;
+  *) echo "unsupported: $system $machine ($bits-bit)" >&2; exit 3 ;;
+esac
+
+home=${HOME:?}
+noon="$home/.noon"
+runtime="$noon/runtime"
+mkdir -p "$runtime"
+chmod 700 "$noon"
+# About 200 MiB: the binary, its unpacked copy and room for its data.
+free_kib=$(df -Pk "$noon" | awk 'NR == 2 { print $4 }')
+if [ -n "$free_kib" ] && [ "$free_kib" -lt 204800 ]; then
+  echo "only $free_kib KiB free in $noon" >&2; exit 4
+fi
+
+staging="$runtime/$build.tmp"
+rm -rf "$staging"
+mkdir -p "$staging"
+# What's left on stdin is the gzipped binary.
+cat > "$staging/atlas-runtime.gz"
+
+got_size=$(wc -c < "$staging/atlas-runtime.gz" | tr -d ' ')
+if command -v sha256sum >/dev/null 2>&1; then
+  got_sum=$(sha256sum "$staging/atlas-runtime.gz" | awk '{ print $1 }')
+else
+  got_sum=$(shasum -a 256 "$staging/atlas-runtime.gz" | awk '{ print $1 }')
+fi
+if [ "$got_size" != "$size" ] || [ "$got_sum" != "$sum" ]; then
+  rm -rf "$staging"
+  echo "the upload doesn't match (size $got_size, expected $size)" >&2; exit 5
+fi
+
+gunzip -f "$staging/atlas-runtime.gz"
+chmod 755 "$staging/atlas-runtime"
+said=$("$staging/atlas-runtime" version 2>/dev/null || true)
+if [ "$said" != "$build" ]; then
+  rm -rf "$staging"
+  echo "the helper doesn't run here (it said '$said')" >&2; exit 6
+fi
+
+if [ -d "$runtime/$build" ]; then
+  # Already there (another Noon installed it meanwhile): keep that one.
+  rm -rf "$staging"
+else
+  mv "$staging" "$runtime/$build" || { rm -rf "$staging"; exit 7; }
+fi
+mkdir -p "$noon/data"
+chmod 700 "$noon/data"
+
+# Keep this build and the newest other one; remove older builds that no
+# runtime is using (a running one keeps its folder: its tasks' hooks name it).
+running=$(ps -eo args= 2>/dev/null | awk '/atlas-runtime (serve|supervise|mcp|attach)/ { print $1 }' || true)
+kept=0
+for folder in $(ls -1t "$runtime" 2>/dev/null); do
+  case "$folder" in *.tmp) [ "$folder" = "$build.tmp" ] || rm -rf "${runtime:?}/$folder"; continue ;; esac
+  [ "$folder" = "$build" ] && continue
+  kept=$((kept + 1))
+  [ "$kept" -le 1 ] && continue
+  if printf '%s\n' "$running" | grep -qF "$runtime/$folder/"; then continue; fi
+  rm -rf "${runtime:?}/$folder"
+done
+
+echo "installed $build"

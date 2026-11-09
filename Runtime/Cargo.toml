@@ -31,6 +31,11 @@ tree-sitter-rust = "=0.24.2"
 semver = "=1.0.28"
 yaml-rust2 = { version = "=0.13.0", default-features = false }
 
+# SH0: musl's allocator is slow under threads; a host runtime uses mimalloc.
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
+libmimalloc-sys = { version = "0.1", features = ["extended"] }
+
 [workspace]
 members = [".", "syntax"]
 default-members = [".", "syntax"]
@@ -42,3 +47,18 @@ strip = "none"
 
 [profile.release.build-override]
 strip = "none"
+
+# SH2: the host runtime carried in the app (static musl, through zig): small
+# and stripped. Release's `strip = "none"` is for Xcode 27's proc-macro dylibs
+# on the Mac, which a cross target doesn't load.
+[profile.remote]
+inherits = "release"
+strip = true
+lto = "fat"
+codegen-units = 1
+
+# SH2: Play's Debug builds of the host runtime: optimized, but no LTO, so an
+# incremental build stays quick.
+[profile.remote-dev]
+inherits = "release"
+strip = true

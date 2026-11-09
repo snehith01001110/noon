@@ -2419,7 +2419,7 @@ garbage\n",
     }
 
     fn git(dir: &Path, args: &[&str]) -> String {
-        let output = std::process::Command::new("/usr/bin/git")
+        let output = std::process::Command::new(crate::platform::git())
             .args([
                 "-c",
                 "core.hooksPath=/dev/null",

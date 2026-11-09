@@ -13,6 +13,13 @@
 #            (20,000 files, 3 agents, 15 min) is the release gate; `--profile
 #            stress` (100,000 files, 8 agents, 30 min) is reported. Report in
 #            build/Soak/<run>/.
+#   linux    SH0: the runtime as a host runs it (Linux; in a container on a
+#            Mac): Rust checks, the suites in scripts/linux/suites.txt, the
+#            static host runtime (scripts/linux/run.sh);
+#   remote   SH1–SH2: a runtime that outlives its client, and Noon's helper
+#            installed and attached through real OpenSSH and a disposable sshd
+#            (needs scripts/build-remote-runtime.sh's output; the sshd fixture
+#            needs Linux as root, so on a Mac it runs inside the linux tier).
 # The runtime and app tiers need Git 2.54 and Xcode 27, which hosted runners
 # don't have; run them here before merging.
 set -euo pipefail
@@ -22,8 +29,8 @@ export ATLAS_TEST_TMPDIR="${ATLAS_TEST_TMPDIR:-${PWD}/build/test-fixtures}"
 mkdir -p "${ATLAS_TEST_TMPDIR}"
 tier="${1:-full}"
 case "${tier}" in
-  fast | runtime | app | full | agents | soak) ;;
-  *) echo "usage: scripts/verify.sh [fast|runtime|app|full|agents|soak]" >&2; exit 2 ;;
+  fast | runtime | app | full | agents | soak | linux | remote) ;;
+  *) echo "usage: scripts/verify.sh [fast|runtime|app|full|agents|soak|linux|remote]" >&2; exit 2 ;;
 esac
 runs() { [ "${tier}" = full ] || [ "${tier}" = "$1" ]; }
 
@@ -42,6 +49,14 @@ if runs fast; then
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
   cargo build --locked --manifest-path Runtime/Cargo.toml
+  # SH0: the host runtime still builds for Linux (its C parts compile through
+  # zig; without cargo-zigbuild the check is skipped with a line).
+  if command -v cargo-zigbuild >/dev/null 2>&1; then
+    cargo zigbuild check --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets \
+      --target x86_64-unknown-linux-musl
+  else
+    echo "verify fast: cargo-zigbuild isn't installed; the Linux check was skipped (SH0)."
+  fi
 fi
 
 if runs runtime; then
@@ -113,6 +128,8 @@ if runs runtime; then
   python3 scripts/test_graph_groups.py
   python3 scripts/test_repository_coverage.py
   python3 scripts/test_scope_coverage.py
+  # SH1: a runtime that outlives its client.
+  python3 scripts/test_listen.py
 fi
 
 if runs app; then
@@ -158,4 +175,14 @@ fi
 if [ "${tier}" = soak ]; then
   cargo build --locked --release --manifest-path Runtime/Cargo.toml
   ATLAS_RUNTIME="${PWD}/Runtime/target/release/atlas-runtime" python3 scripts/soak.py "${@:2}"
+fi
+
+if [ "${tier}" = linux ]; then
+  scripts/linux/run.sh
+fi
+
+if [ "${tier}" = remote ]; then
+  cargo build --locked --manifest-path Runtime/Cargo.toml
+  python3 scripts/test_listen.py
+  python3 scripts/test_remote_host.py
 fi

@@ -9,3 +9,5 @@ xcuserdata/
 .build/
 target/
 __pycache__/
+# cargo-zigbuild leaves an empty object file where it runs (SH0).
+.intentionally-empty-file.o

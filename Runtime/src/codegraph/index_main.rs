@@ -103,26 +103,12 @@ fn emit(value: Value) {
     }
 }
 
-/// Background priority: lower CPU and throttled I/O (`PRIO_DARWIN_BG`).
 fn background() {
-    unsafe {
-        libc::setpriority(libc::PRIO_DARWIN_PROCESS, 0, libc::PRIO_DARWIN_BG);
-    }
+    crate::platform::background();
 }
 
-/// The process's physical footprint (what Activity Monitor calls Memory): live
-/// memory, not freed pages malloc still holds, which resident size counts
-/// (LM3a review: parsing a large map left that much resident after it went).
 fn resident() -> Option<u64> {
-    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
-    let found = unsafe {
-        libc::proc_pid_rusage(
-            libc::getpid(),
-            libc::RUSAGE_INFO_V2,
-            (&mut info as *mut libc::rusage_info_v2).cast(),
-        )
-    };
-    (found == 0).then_some(info.ri_phys_footprint)
+    crate::platform::resident()
 }
 
 /// Debug builds only: test knobs.

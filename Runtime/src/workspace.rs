@@ -33,7 +33,7 @@ pub fn clean_git(command: &mut Command) {
         .env("GIT_CONFIG_VALUE_1", "false");
 }
 pub fn git(path: &Path, args: &[&str]) -> Result<String> {
-    let mut command = Command::new("/usr/bin/git");
+    let mut command = Command::new(crate::platform::git());
     command
         .arg("-C")
         .arg(path)

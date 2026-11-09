@@ -344,12 +344,7 @@ pub fn is_live(session: &Session) -> bool {
 
 /// "HH:MM", local time, of a Unix ms instant.
 fn clock(ms: i64) -> String {
-    let seconds = (ms / 1000) as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::localtime_r(&seconds, &mut tm) }.is_null() {
-        return "--:--".into();
-    }
-    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    crate::platform::local_time(ms / 1000).map_or("--:--".into(), |(h, m)| format!("{h:02}:{m:02}"))
 }
 
 /// The app's agent names (`agent-identities-v1.json`): a name the user chose,

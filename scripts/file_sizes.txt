@@ -7,7 +7,7 @@
 1837 Atlas/Views/WorkspaceCanvasView.swift
 1121 Core/Sources/AtlasCore/ArchitectureProjection.swift
 1018 Core/Sources/AtlasCore/ArchitectureProtocol.swift
-1128 Runtime/src/agents/facts.rs
+1123 Runtime/src/agents/facts.rs
 1940 Runtime/src/agents/tests.rs
 2404 Runtime/src/architecture/compose.rs
 1156 Runtime/src/architecture/dockerimage.rs
@@ -27,7 +27,7 @@
 5009 Runtime/src/architecture/worker.rs
 1290 Runtime/src/codegraph/coordination.rs
 1454 Runtime/src/codegraph/extract.rs
-2185 Runtime/src/codegraph/overlay.rs
+1603 Runtime/src/codegraph/overlay/tests.rs
 1438 Runtime/src/codegraph/query.rs
 2005 Runtime/src/codegraph/store.rs
 1277 Runtime/src/codegraph/tests.rs
@@ -41,12 +41,12 @@
 2579 Runtime/src/git_panel.rs
 1183 Runtime/src/graph.rs
 1063 Runtime/src/graph_index.rs
-2469 Runtime/src/merge.rs
+2432 Runtime/src/merge.rs
 1189 Runtime/src/provider.rs
 1638 Runtime/src/review.rs
-3718 Runtime/src/server.rs
+3717 Runtime/src/server.rs
 1356 Runtime/src/shell_reads.rs
-1433 Runtime/src/workspace_cleanup_files.rs
+1413 Runtime/src/workspace_cleanup_files.rs
 3364 Runtime/src/workspace_cleanup_journal.rs
 1292 Runtime/src/workspace_cleanup_preview.rs
 1141 Runtime/src/workspace_watch.rs

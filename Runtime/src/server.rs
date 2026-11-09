@@ -70,6 +70,9 @@ enum Message {
     Repository(String, Option<Response>),
 }
 /// A project's running or last repository operation (GP3).
+// SH1: a host runtime's idle and shutdown decisions.
+mod hosting;
+
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
     cancel: Arc<AtomicBool>,
@@ -247,8 +250,10 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":crate::capabilities::ALL,"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":crate::capabilities::ALL,"max_sessions":MAX_RUNNING,"build":crate::listen::BUILD,"host":crate::listen::host()}),
             ),
+            // SH1: the runtime's own log, for Save Diagnostics of a host.
+            "logs.tail" => Ok(crate::listen::logs_tail(&self.dir, &request.params)),
             "snapshot" => {
                 let mut snapshot = self.db.snapshot()?;
                 // AG-R3: the terminal tasks that look busy, as of this reply.
@@ -2897,6 +2902,7 @@ impl Server {
                 if session.state != "running" {
                     return Ok(());
                 }
+                crate::platform::note_watch_state(id, &observation);
                 let removal = observation.source == crate::workspace_watch::SOURCE
                     && observation.kind == "edit"
                     && observation.value == crate::workspace_watch::REMOVE;
@@ -3314,8 +3320,9 @@ pub(crate) fn executable(path: &Path) -> bool {
 }
 pub fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
-    if args.len() != 4 || args[2] != "--data-dir" {
-        bail!("serve requires --data-dir PATH");
+    let listening = args.len() == 5 && args[4] == "--listen";
+    if !(args.len() == 4 || listening) || args[2] != "--data-dir" {
+        bail!("serve requires --data-dir PATH [--listen]");
     }
     let dir = PathBuf::from(&args[3]);
     if !dir.is_absolute() {
@@ -3356,40 +3363,25 @@ pub fn run() -> Result<()> {
         libc::signal(libc::SIGINT, terminate as *const () as usize);
     }
     let disconnected = Arc::new(AtomicBool::new(false));
-    let closed = Arc::clone(&disconnected);
     let (tx, rx) = mpsc::sync_channel(256);
-    let input_tx = tx.clone();
-    std::thread::spawn(move || {
-        let mut reader = BufReader::new(std::io::stdin());
-        // The app's requests: up to 4 MiB (`frames_v2`); a larger frame ends
-        // the connection before anything in it is acted on.
-        while let Ok(Some(frame)) =
-            protocol::read_frame_limited(&mut reader, protocol::REQUEST_FRAME)
-        {
+    let (deliver, invalid) = (tx.clone(), tx.clone());
+    // SH1: stdin and stdout are the one client (the app); with `--listen`,
+    // clients come and go on the control socket (listen.rs).
+    let clients = crate::listen::clients(
+        &dir,
+        listening,
+        Arc::clone(&disconnected),
+        move |frame| {
             let message = match serde_json::from_slice::<Request>(&frame) {
                 Ok(request) => Message::Request(request),
                 Err(error) => Message::Invalid(error.to_string()),
             };
-            if input_tx.send(message).is_err() {
-                break;
-            }
-        }
-        closed.store(true, Ordering::SeqCst);
-    });
-    let (responses, output) = mpsc::sync_channel::<Response>(16);
-    let broken = Arc::clone(&disconnected);
-    let writer_thread = std::thread::spawn(move || {
-        let mut writer = std::io::stdout().lock();
-        while let Ok(response) = output.recv() {
-            if serde_json::to_writer(&mut writer, &response).is_err()
-                || writeln!(writer).is_err()
-                || writer.flush().is_err()
-            {
-                broken.store(true, Ordering::SeqCst);
-                break;
-            }
-        }
-    });
+            deliver.send(message).is_ok()
+        },
+        move |error| invalid.send(Message::Invalid(error)).is_ok(),
+    )?;
+    let (responses, output) = mpsc::sync_channel::<Response>(if listening { 1024 } else { 16 });
+    let writer_thread = crate::listen::writer(clients.clone(), output, Arc::clone(&disconnected));
     let dir_for_architecture = dir.clone();
     let tx_for_architecture = tx.clone();
     let tx_for_codegraph = tx.clone();
@@ -3539,6 +3531,8 @@ pub fn run() -> Result<()> {
                             result.map(|reply| reply.unwrap_or_default()),
                         ))?,
                     }
+                } else if let Some(refusal) = server.refused_shutdown(&request) {
+                    responses.try_send(Response::new(request.id, Ok(refusal)))?;
                 } else if request.method == "shutdown" && request.version == 1 {
                     server.shutdown(&rx)?;
                     responses.try_send(Response::new(request.id, Ok(json!({"stopped":true}))))?;
@@ -3673,6 +3667,11 @@ pub fn run() -> Result<()> {
             .map_or(Duration::from_millis(50), |due| {
                 due.clamp(Duration::from_millis(1), Duration::from_millis(50))
             });
+        // SH1: a listening runtime with no client and nothing to do exits.
+        if server.idle_exit_due(clients.as_deref()) {
+            diag!("no client and nothing running; exiting");
+            break;
+        }
         server.architecture.tick();
         // LM2: the code graph follows each project's newest full map, and its
         // base work pauses while a map is being made.

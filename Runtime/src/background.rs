@@ -68,21 +68,7 @@ pub fn commands(agent: i32, settled: Duration) -> BTreeSet<Command> {
 }
 
 fn children(parent: i32) -> Vec<i32> {
-    let mut pids = vec![0i32; 64];
-    loop {
-        let bytes = (pids.len() * std::mem::size_of::<i32>()) as libc::c_int;
-        // The number of PIDs written, or less than one on failure.
-        let count = unsafe { libc::proc_listchildpids(parent, pids.as_mut_ptr().cast(), bytes) };
-        let Ok(count) = usize::try_from(count) else {
-            return Vec::new();
-        };
-        if count < pids.len() || pids.len() >= PROCESS_LIMIT {
-            pids.truncate(count.min(pids.len()));
-            pids.retain(|pid| *pid > 0);
-            return pids;
-        }
-        pids.resize(pids.len() * 2, 0);
-    }
+    crate::platform::children(parent, PROCESS_LIMIT)
 }
 
 #[cfg(test)]
@@ -135,10 +121,14 @@ mod tests {
         }
         assert_eq!(children(shell.id() as i32).len(), 3);
         // libproc returns how many PIDs it wrote, not bytes.
-        let mut pids = [0i32; 8];
-        let written =
-            unsafe { libc::proc_listchildpids(shell.id() as i32, pids.as_mut_ptr().cast(), 32) };
-        assert_eq!(written, 3);
+        #[cfg(target_os = "macos")]
+        {
+            let mut pids = [0i32; 8];
+            let written = unsafe {
+                libc::proc_listchildpids(shell.id() as i32, pids.as_mut_ptr().cast(), 32)
+            };
+            assert_eq!(written, 3);
+        }
         assert!(children(-1).is_empty());
         stop(shell);
     }

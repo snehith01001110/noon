@@ -784,7 +784,7 @@ mod tests {
             vec!["config", "user.email", "fixture@example.invalid"],
             vec!["config", "user.name", "Fixture"],
         ] {
-            assert!(std::process::Command::new("/usr/bin/git")
+            assert!(std::process::Command::new(crate::platform::git())
                 .arg("-C")
                 .arg(directory.path())
                 .args(args)
@@ -795,7 +795,7 @@ mod tests {
         std::fs::write(directory.path().join("main.js"), "import './target.js';").unwrap();
         std::fs::write(directory.path().join("target.js"), "export default 1;").unwrap();
         for args in [vec!["add", "."], vec!["commit", "-qm", "fixture"]] {
-            assert!(std::process::Command::new("/usr/bin/git")
+            assert!(std::process::Command::new(crate::platform::git())
                 .arg("-C")
                 .arg(directory.path())
                 .args(args)

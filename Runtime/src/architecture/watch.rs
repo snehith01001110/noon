@@ -600,7 +600,7 @@ mod tests {
     use std::process::Command;
 
     fn git(root: &Path, args: &[&str]) {
-        let status = Command::new("/usr/bin/git")
+        let status = Command::new(crate::platform::git())
             .current_dir(root)
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")

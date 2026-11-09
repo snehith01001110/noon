@@ -846,7 +846,7 @@ mod tests {
         let root = dir.path().canonicalize().unwrap();
         let repo = root.join("source");
         let run = |args: &[&str]| {
-            assert!(Command::new("/usr/bin/git")
+            assert!(Command::new(crate::platform::git())
                 .args(args)
                 .current_dir(&root)
                 .output()
@@ -946,7 +946,7 @@ mod tests {
     /// A Git alias in the fixture's repository that sleeps `seconds` (a unique
     /// argument, so `pgrep` finds only it).
     fn slow_alias(binding: &Binding, seconds: &str) {
-        assert!(Command::new("/usr/bin/git")
+        assert!(Command::new(crate::platform::git())
             .arg("-C")
             .arg(&binding.root)
             .args(["config", "alias.slow", &format!("!sleep {seconds}")])

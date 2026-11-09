@@ -36,11 +36,6 @@ pub const EXTRACTOR: &str = "noon.codegraph.base.v4";
 pub const BATCH: usize = 256;
 /// Larger regular files are digested by size, as the map's capture does.
 const MAX_HASHED: u64 = 16 * 1024 * 1024;
-extern "C" {
-    /// libSystem: returns free memory of `zone` (every zone for null) to the
-    /// system, up to `goal` bytes (0: all it can).
-    fn malloc_zone_pressure_relief(zone: *mut libc::c_void, goal: usize) -> usize;
-}
 
 /// Files changed this close to a build's start keep no stamp.
 const RACY: std::time::Duration = std::time::Duration::from_secs(2);
@@ -287,9 +282,7 @@ pub fn build(
     };
     // The map's freed memory goes back to the system now, not at some later
     // allocation (`malloc_zone_pressure_relief`, every zone).
-    unsafe {
-        malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
-    }
+    crate::platform::release_memory();
     let owner = |path: &[u8]| ownership.owner_of(path).map(|i| ids[i].clone());
     let git = inventory::reader(
         &request.root,

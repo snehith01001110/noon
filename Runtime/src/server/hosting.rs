@@ -1,0 +1,44 @@
+//! SH1: what a listening runtime (a host's) decides about itself: whether it
+//! is idle, when it exits, and what a `shutdown {if_idle}` refuses.
+
+use super::{Request, Server};
+use serde_json::{json, Value};
+
+impl Server {
+    /// What still runs: tasks being prepared, running or stopping, merges,
+    /// writes, repository operations, inspections and cleanups.
+    pub(super) fn busy_work(&self) -> usize {
+        let operations = self.repository_operations.values();
+        self.runners.len()
+            + self.reaping.iter().filter(|r| !r.is_finished()).count()
+            + usize::from(self.merging)
+            + self.git_writes.len()
+            + self.file_writes.len()
+            + operations
+                .filter(|o| o.thread.as_ref().is_some_and(|t| !t.is_finished()))
+                .count()
+            + self.inspections.len()
+            + self.reconciling.len()
+    }
+
+    /// `shutdown {"if_idle": true}` while something runs: the reply that
+    /// stops nothing.
+    pub(super) fn refused_shutdown(&self, request: &Request) -> Option<Value> {
+        let asked =
+            request.method == "shutdown" && request.params["if_idle"].as_bool() == Some(true);
+        let busy = self.busy_work();
+        (asked && busy > 0)
+            .then(|| json!({"stopped": false, "reason": "tasks_running", "count": busy}))
+    }
+
+    /// A listening runtime with no client for its idle time and nothing
+    /// running exits.
+    pub(super) fn idle_exit_due(&self, clients: Option<&crate::listen::Clients>) -> bool {
+        clients.is_some_and(|clients| {
+            clients
+                .absent_for()
+                .is_some_and(|gone| gone >= crate::listen::idle_exit())
+                && self.busy_work() == 0
+        })
+    }
+}

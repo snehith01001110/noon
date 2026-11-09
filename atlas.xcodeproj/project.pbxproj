@@ -141,7 +141,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = A00000000000000000000021;
 			packageProductDependencies = (E00000000000000000000001, E00000000000000000000002, E00000000000000000000003);
-            buildPhases = (A00000000000000000000006, A00000000000000000000007, A00000000000000000000003, A00000000000000000000004, A00000000000000000000005, A00000000000000000000008);
+            buildPhases = (A00000000000000000000006, A00000000000000000000007, A00000000000000000000009, A00000000000000000000003, A00000000000000000000004, A00000000000000000000005, A00000000000000000000008);
 			buildRules = ();
 			dependencies = ();
 			name = atlas;
@@ -180,6 +180,7 @@
 /* Begin PBXShellScriptBuildPhase section */
         A00000000000000000000006 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-runtime"); name = "Build and embed Atlas runtime"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "\"${SRCROOT}/scripts/build-runtime.sh\""; };
         A00000000000000000000007 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-layout"); name = "Build and embed layout helper"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "\"${SRCROOT}/scripts/build-layout-helper.sh\""; };
+        A00000000000000000000009 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/remote/manifest.json"); name = "Build Noon's host runtimes"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "\"${SRCROOT}/scripts/build-remote-runtime.sh\""; };
         A00000000000000000000008 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (); name = "Sign Sparkle's nested code"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "\"${SRCROOT}/scripts/sign-sparkle.sh\""; };
 /* End PBXShellScriptBuildPhase section */
 /* Begin XCLocalSwiftPackageReference section */

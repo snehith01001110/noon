@@ -61,4 +61,9 @@ pub const ALL: &[&str] = &[
     crate::task_context::CAPABILITY,
     // AC3: Noon's MCP server for agents (`atlas-runtime mcp`).
     "mcp_v1",
+    // SH1: a runtime that outlives its connection (`serve --listen`, `attach`).
+    crate::listen::CAPABILITY,
+    // SH1: `shutdown` with `if_idle`; `logs.tail`.
+    "shutdown_if_idle_v1",
+    "logs_tail_v1",
 ];

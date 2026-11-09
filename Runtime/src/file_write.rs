@@ -215,38 +215,12 @@ fn current(dir: &File, name: &CStr) -> Option<(String, FileStamp)> {
 }
 
 /// Exchanges two names in one folder atomically: neither is ever missing.
-#[cfg(target_os = "macos")]
 fn swap(dir: &File, a: &CStr, b: &CStr) -> io::Result<()> {
-    let fd = dir.as_raw_fd();
-    if unsafe { libc::renameatx_np(fd, a.as_ptr(), fd, b.as_ptr(), libc::RENAME_SWAP) } != 0 {
-        return Err(last_error());
-    }
-    Ok(())
-}
-#[cfg(target_os = "linux")]
-fn swap(dir: &File, a: &CStr, b: &CStr) -> io::Result<()> {
-    let fd = dir.as_raw_fd();
-    if unsafe { libc::renameat2(fd, a.as_ptr(), fd, b.as_ptr(), libc::RENAME_EXCHANGE) } != 0 {
-        return Err(last_error());
-    }
-    Ok(())
+    crate::platform::swap(dir, a, b)
 }
 /// Renames `from` to `to` only while `to` doesn't exist.
-#[cfg(target_os = "macos")]
 fn rename_new(dir: &File, from: &CStr, to: &CStr) -> io::Result<()> {
-    let fd = dir.as_raw_fd();
-    if unsafe { libc::renameatx_np(fd, from.as_ptr(), fd, to.as_ptr(), libc::RENAME_EXCL) } != 0 {
-        return Err(last_error());
-    }
-    Ok(())
-}
-#[cfg(target_os = "linux")]
-fn rename_new(dir: &File, from: &CStr, to: &CStr) -> io::Result<()> {
-    let fd = dir.as_raw_fd();
-    if unsafe { libc::renameat2(fd, from.as_ptr(), fd, to.as_ptr(), libc::RENAME_NOREPLACE) } != 0 {
-        return Err(last_error());
-    }
-    Ok(())
+    crate::platform::rename_new(dir, from, to)
 }
 
 /// The temporary file while it holds only Noon's new bytes: removed when
@@ -819,12 +793,23 @@ mod tests {
             ("fifo", "read_only"),
             ("plain/x", "in_the_way"),
             ("missing/x", "in_the_way"),
-            ("SRC/a.txt", "case_conflict"),
-            ("src/A.txt", "case_conflict"),
         ] {
             let reply = write(&root, path, "x", Some(&any));
             assert_eq!(reply["reason"], reason, "{path}: {reply}");
         }
+        // Another case of an existing name is a conflict where the file
+        // system folds case (macOS); on a case-sensitive one (a Linux host,
+        // SH0) `SRC` is a missing folder and `src/A.txt` a missing file.
+        let folds = root.join("SRC").exists();
+        for (path, folded, sensitive) in [
+            ("SRC/a.txt", "case_conflict", "in_the_way"),
+            ("src/A.txt", "case_conflict", "changed_on_disk"),
+        ] {
+            let reply = write(&root, path, "x", Some(&any));
+            let reason = if folds { folded } else { sensitive };
+            assert_eq!(reply["reason"], reason, "{path}: {reply}");
+        }
+        assert!(!root.join("src/A.txt").exists() || folds);
         assert_eq!(std::fs::read(outside.join("secret")).unwrap(), b"secret");
         assert_eq!(std::fs::read(root.join("src/a.txt")).unwrap(), b"one\n");
         assert!(!root.join("missing").exists());

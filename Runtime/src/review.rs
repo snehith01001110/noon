@@ -749,7 +749,7 @@ impl GitReader {
     }
     /// Git with this reader's sanitized environment and overrides, for `args`.
     fn git_command<S: AsRef<OsStr>>(&self, args: &[S], preserve_config: bool) -> Command {
-        let mut command = Command::new("/usr/bin/git");
+        let mut command = Command::new(crate::platform::git());
         // Inherited Git variables can redirect a read into another repository.
         for (key, _) in std::env::vars_os() {
             let config_key = [
@@ -895,7 +895,7 @@ fn check_attr_has_source() -> bool {
     }
     static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *HAS.get_or_init(|| {
-        let mut command = Command::new("/usr/bin/git");
+        let mut command = Command::new(crate::platform::git());
         for (key, _) in std::env::vars_os() {
             if key.as_bytes().starts_with(b"GIT_") {
                 command.env_remove(key);
@@ -1523,7 +1523,7 @@ mod tests {
     use super::*;
 
     fn git(root: &Path, args: &[&str]) -> String {
-        let out = Command::new("/usr/bin/git")
+        let out = Command::new(crate::platform::git())
             .current_dir(root)
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")

@@ -34,13 +34,28 @@ is vendored under `Terminal/vendor/SwiftTerm` with its license, upstream
 hashes and a reversible macOS conceal-rendering patch.
 `scripts/check_swiftterm_vendor.py` verifies it.
 
+### Linux and SSH hosts (SH0–SH2)
+
+The runtime also builds for Linux, the runtime Noon puts on an SSH host.
+Install zig (`brew install zig`, or `pip install ziglang`) and
+`cargo install --locked cargo-zigbuild`, then `rustup target add
+x86_64-unknown-linux-musl aarch64-unknown-linux-musl` (and, to lint for the
+Mac from Linux, `aarch64-apple-darwin`). `scripts/build-remote-runtime.sh`
+builds both static runtimes, gzipped, with `manifest.json` (build id,
+SHA-256, size) and `install.sh` into `build/remote` (or, run by Xcode's
+"Build Noon's host runtimes" phase, the app's `Resources/remote`). Release
+requires the tools; a Debug build without them, or whose host build fails,
+warns and writes an empty manifest, so Play still builds. The build id is
+`<version>-<build number>+<commit>[-dirty.<hash>]`, so a changed runtime
+always installs a new helper on a host.
+
 ## Automated checks
 
 `scripts/verify.sh` is the full regression. It runs formatting and Clippy,
 the Atlas Rust tests, every Python runtime suite, the architecture
 oracles, the layout helper tests, the Core and Terminal Swift tests and the
 Swift harness scripts. The Terminal tests create AppKit windows. It runs in
-tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
+tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full|linux|remote]`:
 
 - `fast`: the static checks (vendored SwiftTerm, notices, architecture
   vectors and oracle shapes) and the Rust crate (fmt, Clippy, tests, the
@@ -50,6 +65,18 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full]`:
   after `cargo fetch --locked` (the notices check reads the crates'
   sources offline).
 - `runtime`: every Python runtime suite against the debug runtime.
+- `linux` (SH0): the runtime as a host runs it, on Linux (in a container on
+  a Mac, from `scripts/linux/Dockerfile`, with Docker, Podman or Apple's
+  `container`): fmt, Clippy, tests and build, the suites listed in
+  `scripts/linux/suites.txt` (those in `scripts/linux/skips.txt` can't pass
+  there, each with its reason), and the static host runtime. Logs in
+  `build/Linux/`. `fast` also checks the Linux target when cargo-zigbuild
+  is installed.
+- `remote` (SH1–SH2): `test_listen.py` (a runtime that outlives its
+  client) and `test_remote_host.py` (the helper installed and attached
+  through real OpenSSH and a disposable sshd, `scripts/ssh_fixture.py`;
+  needs `build/remote` and Linux as root with `openssh-server`, so on a Mac
+  run it inside the Linux tier's container).
 - `app`: the layout helper, the Core and Terminal Swift tests and the
   harness scripts.
 - `full` (the default): all three in that order, exactly the steps before

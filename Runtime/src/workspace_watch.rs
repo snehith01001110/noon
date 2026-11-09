@@ -640,7 +640,7 @@ mod tests {
     use std::process::Command;
 
     fn git(dir: &Path, args: &[&str]) {
-        let status = Command::new("/usr/bin/git")
+        let status = Command::new(crate::platform::git())
             .args(args)
             .current_dir(dir)
             .env_remove("GIT_DIR")
@@ -856,7 +856,7 @@ mod tests {
     #[test]
     fn a_path_git_refuses_alone_never_drops_the_rest_of_its_batch() {
         let (_dir, root) = repository();
-        let head = Command::new("/usr/bin/git")
+        let head = Command::new(crate::platform::git())
             .args(["rev-parse", "HEAD"])
             .current_dir(&root)
             .output()

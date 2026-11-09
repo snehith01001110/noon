@@ -14,16 +14,31 @@ pub fn check() -> Value {
     json!({"git": git_check(), "providers": providers()})
 }
 
+/// The Shell provider's program: zsh on the Mac; on a host without zsh, bash.
+#[cfg(target_os = "macos")]
+const SHELL: &str = "zsh";
+#[cfg(not(target_os = "macos"))]
+const SHELL: &str = "bash";
+
 fn git_check() -> Value {
     let deadline = || Instant::now() + Duration::from_secs(2);
     // Without the Command Line Tools, `/usr/bin/git` is a shim that offers to
     // install them; `xcode-select -p` reports the developer folder and never prompts.
     // A developer folder left behind (for example by a macOS upgrade) has no Git.
-    let developer = crate::codex::probe(Path::new("/usr/bin/xcode-select"), &["-p"], deadline());
-    if !developer.is_some_and(|d| Path::new(d.trim()).join("usr/bin/git").is_file()) {
-        return json!({"available": false, "reason": "command_line_tools_missing"});
+    #[cfg(target_os = "macos")]
+    {
+        let developer =
+            crate::codex::probe(Path::new("/usr/bin/xcode-select"), &["-p"], deadline());
+        if !developer.is_some_and(|d| Path::new(d.trim()).join("usr/bin/git").is_file()) {
+            return json!({"available": false, "reason": "command_line_tools_missing"});
+        }
     }
-    match crate::codex::probe(Path::new("/usr/bin/git"), &["--version"], deadline()) {
+    // A host (SH0): Git is whatever the system has, if anything.
+    #[cfg(not(target_os = "macos"))]
+    if !crate::platform::git().is_file() {
+        return json!({"available": false, "reason": "git_missing"});
+    }
+    match crate::codex::probe(crate::platform::git(), &["--version"], deadline()) {
         Some(version) => json!({"available": true, "version": version.trim()}),
         // For example, an Xcode whose license was never accepted.
         None => json!({"available": false, "reason": "git_unusable"}),
@@ -108,7 +123,7 @@ fn interpreter_problem(name: &str, program: &Path) -> Option<String> {
 
 pub fn providers() -> Vec<Value> {
     let paths = search_paths();
-    [("Claude Code","claude"),("Codex","codex"),("Gemini CLI","gemini"),("OpenCode","opencode"),("Shell","zsh")].iter().map(|(name,bin)|{
+    [("Claude Code","claude"),("Codex","codex"),("Gemini CLI","gemini"),("OpenCode","opencode"),("Shell",SHELL)].iter().map(|(name,bin)|{
         let path=paths.iter().map(|p|p.join(bin)).find(|p|crate::server::executable(p));
         let mut problem = path.as_deref().and_then(|p| interpreter_problem(name, p));
         let codex = *name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::supported(p));

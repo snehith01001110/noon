@@ -654,7 +654,7 @@ fn git_path(reader: &GitReader, name: &str) -> Result<PathBuf> {
 /// variables are removed so nothing redirects the command to another repository, and
 /// nothing can wait for a terminal or editor.
 fn user_git(dir: &Path) -> Command {
-    let mut command = user_command("/usr/bin/git");
+    let mut command = user_command(crate::platform::git());
     command.arg("-C").arg(dir);
     command
 }
@@ -783,46 +783,7 @@ impl Process {
     }
 }
 
-/// Start time of a live process in microseconds since the epoch; `None` when no such
-/// process is running. A PID with a different start time is a different process.
-#[cfg(target_os = "macos")]
-pub(crate) fn process_started(pid: u32) -> Option<u64> {
-    const SZOMB: u32 = 5;
-    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
-    let read = unsafe {
-        libc::proc_pidinfo(
-            pid as i32,
-            libc::PROC_PIDTBSDINFO,
-            0,
-            &mut info as *mut _ as *mut libc::c_void,
-            size,
-        )
-    };
-    (read == size && info.pbi_status != SZOMB)
-        .then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
-}
-/// Linux (development and CI only; releases are macOS): boot time plus the
-/// `starttime` clock ticks from `/proc/<pid>/stat`, at the kernel's resolution.
-#[cfg(target_os = "linux")]
-pub(crate) fn process_started(pid: u32) -> Option<u64> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // The command name may hold spaces and parentheses; fields resume after the last ')'.
-    let mut fields = stat.get(stat.rfind(')')? + 1..)?.split_whitespace();
-    if fields.next()? == "Z" {
-        return None;
-    }
-    // `starttime` is field 22; `state` (field 3) was just consumed.
-    let ticks: u64 = fields.nth(18)?.parse().ok()?;
-    let boot: u64 = fs::read_to_string("/proc/stat")
-        .ok()?
-        .lines()
-        .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
-    let hertz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
-        .ok()
-        .filter(|&h| h > 0)?;
-    Some(boot * 1_000_000 + ticks * 1_000_000 / hertz)
-}
+pub(crate) use crate::platform::process_started;
 
 pub(crate) fn now_micros() -> u64 {
     SystemTime::now()
@@ -988,7 +949,9 @@ fn spawn_merge(plan: &Plan) -> Result<(Child, Child, std::io::PipeWriter)> {
     let (go_reader, go_writer) = std::io::pipe()?;
     let mut command = user_command("/bin/sh");
     command
-        .args(["-c", HANDSHAKE, "atlas-merge", "/usr/bin/git", "-C"])
+        .args(["-c", HANDSHAKE, "atlas-merge"])
+        .arg(crate::platform::git())
+        .arg("-C")
         .arg(&plan.target.worktree)
         .args(["merge", "--no-ff", "--no-edit", "-m", &plan.message]);
     if plan.skip_hooks {
@@ -1778,7 +1741,7 @@ mod tests {
     }
 
     fn git(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("/usr/bin/git")
+        let out = Command::new(crate::platform::git())
             .arg("-C")
             .arg(dir)
             .args(args)
@@ -2299,7 +2262,7 @@ mod tests {
         );
         // Merge state present, nothing committed: needs attention, left as is.
         hook(&plan, "commit-msg", "exit 1");
-        let _ = Command::new("/usr/bin/git")
+        let _ = Command::new(crate::platform::git())
             .arg("-C")
             .arg(root)
             .args([

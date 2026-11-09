@@ -1,3 +1,9 @@
+// `stat` field types differ by OS (macOS `st_dev` is i32, `mode_t` u16):
+// conversions needed there are no-ops on Linux (SH0).
+#![cfg_attr(
+    not(target_os = "macos"),
+    allow(clippy::unnecessary_cast, clippy::useless_conversion)
+)]
 /// One diagnostic line on standard error, which the app keeps as its log
 /// (RG3). Unlike `eprintln!` it never panics: when the app is gone, stderr is a
 /// closed pipe, and the runtime must still stop its tasks and exit cleanly.
@@ -7,6 +13,10 @@ macro_rules! diag {
         let _ = writeln!(std::io::stderr(), $($arg)*);
     }};
 }
+
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod activity;
 // AC1: what Noon tells an agent about the other tasks.
@@ -45,6 +55,10 @@ mod lfs;
 mod login_env;
 mod merge;
 mod outside;
+// SH0: what differs between macOS and Linux.
+mod platform;
+// SH1: `serve --listen` and `attach`.
+mod listen;
 mod presence;
 mod private_tmp;
 mod protocol;
@@ -77,6 +91,13 @@ fn main() {
     }
     let result = match std::env::args().nth(1).as_deref() {
         Some("serve") => server::run(),
+        // SH1: what ssh runs on a host: relay to (and start) a listening runtime.
+        Some("attach") => listen::attach(),
+        // SH2: the build this binary is, for a host's installer and probe.
+        Some("version") => {
+            println!("{}", listen::BUILD);
+            Ok(())
+        }
         Some("supervise") => supervisor::run(),
         Some("workspace-create") => workspace::create(),
         Some("analyze") => architecture::worker::run(),
@@ -94,7 +115,7 @@ fn main() {
             Ok(())
         }
         _ => Err(anyhow::anyhow!(
-            "usage: atlas-runtime serve --data-dir PATH"
+            "usage: atlas-runtime serve --data-dir PATH [--listen] | attach --data-dir PATH [--start|--no-start] | version"
         )),
     };
     if let Err(error) = result {

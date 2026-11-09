@@ -1453,7 +1453,7 @@ mod tests {
     use std::process::Command;
 
     fn git(root: &Path, args: &[&str]) -> String {
-        let output = Command::new("/usr/bin/git")
+        let output = Command::new(crate::platform::git())
             .arg("-C")
             .arg(root)
             .args(args)
@@ -1720,7 +1720,7 @@ mod tests {
         let inventory =
             capture_with(&root, DEFAULT_LIMITS, &mut || {}).expect("a sparse checkout maps");
         let outside = String::from_utf8(
-            Command::new("/usr/bin/git")
+            Command::new(crate::platform::git())
                 .current_dir(&root)
                 .args(["ls-files", "-t"])
                 .output()
@@ -1736,7 +1736,7 @@ mod tests {
         assert!(!paths(&inventory).iter().any(|p| p.starts_with("docs/")));
         // The index digest is still that of `ls-files --stage -z`, as the
         // runtime's own check computes it.
-        let out = Command::new("/usr/bin/git")
+        let out = Command::new(crate::platform::git())
             .current_dir(&root)
             .args([
                 "-c",
@@ -1879,11 +1879,11 @@ mod tests {
 
     #[test]
     fn the_analysis_key_names_this_build() {
-        // P0.13 review: the linker's LC_UUID of the running executable (here the
-        // test binary), so any rebuilt code makes a new key.
+        // P0.13: the test binary's LC_UUID, so rebuilt code makes a new key (Linux: its hash).
         let bytes = fs::read(std::env::current_exe().unwrap()).unwrap();
-        assert!(macho_uuid(&bytes).is_some());
-        assert!(build_id().starts_with("uuid:"));
+        assert_eq!(macho_uuid(&bytes).is_some(), cfg!(target_os = "macos"));
+        let kind = ["sha256:", "uuid:"][usize::from(cfg!(target_os = "macos"))];
+        assert!(build_id().starts_with(kind));
         assert!(analysis_key().starts_with("sha256:"));
         assert_eq!(macho_uuid(b"not a Mach-O file at all, just text"), None);
         let temp = tempfile::tempdir().unwrap();

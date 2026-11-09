@@ -12,6 +12,46 @@ tickets are written for a session that starts with no memory of this
 research: every judgment call is made here, the names and shapes are given,
 and each step names its file.
 
+## Status (November 9, Opus 5.5 at medium effort)
+
+- **SH0, SH1 and SH2 (runtime side): implemented** on branch
+  `claude/amazing-maxwell-1flcw4`, in a Linux cloud session (no Xcode).
+  Their Swift and Xcode parts (the "Build Noon's host runtimes" phase) are
+  written but not built here: the first Mac session runs the private Debug
+  build before merging.
+- **SH3–SH8: not started.** They are Swift and AppKit work (SH7's and
+  SH8's runtime parts excepted) and need a Mac with Xcode for the Debug
+  build AGENTS.md requires.
+- **What the implementation changed from the plan below** (the tickets'
+  text is corrected where it matters):
+  1. `fast`'s Linux check is `cargo zigbuild check --target
+     x86_64-unknown-linux-musl`: the tree-sitter grammars and SQLite are C,
+     so even a check needs a C compiler for the target (zig).
+  2. The installer isn't fed through `sh -s` (a shell can read past the
+     script into the binary on the same stdin): `mkdir -p .noon && cat >
+     .noon/install.sh` with the script, then `sh .noon/install.sh BUILD
+     SHA256 SIZE` with only the gzip on stdin; both lines read the same in
+     sh, bash, zsh, fish and csh login shells.
+  3. The build a host must have is `manifest.json`'s `build` in the
+     bundle (`<version>-<build>+<commit>[-dirty.<hash>]`), not the local
+     runtime's `hello.build`: a plain `cargo build` (the Mac's own runtime)
+     says `<version>-dev`.
+  4. The platform module is one file, `Runtime/src/platform.rs`, and also
+     holds what was already per-OS (`process_started`, `errno`, the atomic
+     renames); musl lacks a `renameat2` wrapper, so Linux calls the system
+     call. `serve --listen`, `attach` and the client I/O are in
+     `listen.rs`; the host's idle and `if_idle` decisions in
+     `server/hosting.rs`.
+  5. An inotify limit isn't a new `observer_state` value (the app's
+     validator would reject a whole activity page): the runtime's log
+     names the limits and the `sysctl` fix when a host's watcher is
+     unavailable.
+  6. The SSH fixture runs `sshd` itself where it can (Linux as root with
+     `openssh-server`); on a Mac, `test_remote_host.py` runs inside the
+     Linux tier's container. A throwaway user `noon` is the login.
+  7. A Debug build uses the quicker `remote-dev` profile for the host
+     runtimes, and a failure there only warns, so Play keeps building.
+
 ## For the executor: how to work these tickets
 
 The working rules and the check commands are AC_SPRINT.md's "For the

@@ -59,4 +59,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case repositoryOperationsV2 = "repository_operations_v2"
     case architectureTaskContextV1 = "architecture_task_context_v1"
     case mcpV1 = "mcp_v1"
+    case serveListenV1 = "serve_listen_v1"
+    case shutdownIfIdleV1 = "shutdown_if_idle_v1"
+    case logsTailV1 = "logs_tail_v1"
 }

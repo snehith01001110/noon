@@ -1087,7 +1087,7 @@ mod tests {
         for mutation in [0, 1, 2] {
             let root = tempfile::tempdir().unwrap();
             let git = |args: &[&str]| {
-                let output = std::process::Command::new("/usr/bin/git")
+                let output = std::process::Command::new(crate::platform::git())
                     .arg("-C")
                     .arg(root.path())
                     .args(args)

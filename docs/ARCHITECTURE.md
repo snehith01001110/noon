@@ -38,10 +38,17 @@ Atlas.app (SwiftUI)
   detached, holds its grid during a live resize and settles once into the
   grid and the PTY.
 - **atlas-runtime** (`Runtime/`) is private to the app that launched it: no
-  TCP port and no shared daemon. Its subcommands are `serve` (the control
+  TCP port and no shared daemon. It also builds for Linux (x86_64 and
+  aarch64, static musl with mimalloc, through zig), the runtime a host over
+  SSH runs (SSH_SPRINT.md); what differs between the two systems is in
+  `platform.rs` (child processes, priority, memory footprint and release,
+  which Git runs, atomic renames). On a host it runs `serve --listen`
+  (`listen.rs`): it serves a Unix socket in its data folder, outlives its
+  client and exits after 15 idle minutes; `attach` is what ssh runs to reach
+  it (PROTOCOL.md, "Connections"). Its subcommands are `serve` (the control
   loop), `supervise`, `workspace-create`, `analyze`, `index` (the code
   graph's indexer, below), `codegraph` (its export), `merge-output`,
-  `claude-event` and `codex-event`. `workspace-create` checks a task's
+  `claude-event`, `codex-event`, `attach` and `version`. `workspace-create` checks a task's
   worktree out with the runtime's environment and the repository's filters,
   its hooks and fsmonitor disabled (`workspace::clean_git`); only the merge
   runs the user's hooks.

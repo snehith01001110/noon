@@ -150,7 +150,15 @@ fn login_shell() -> PathBuf {
         .into_iter()
         .flatten()
         .find(|shell| shell.is_absolute() && shell.is_file())
-        .unwrap_or_else(|| PathBuf::from("/bin/zsh"))
+        .unwrap_or_else(|| {
+            // macOS always has zsh; a Linux host may not (SH0).
+            let zsh = PathBuf::from("/bin/zsh");
+            if zsh.is_file() {
+                zsh
+            } else {
+                PathBuf::from("/bin/sh")
+            }
+        })
 }
 
 /// The shell's environment, between two marks so that whatever the profile
