@@ -26,14 +26,26 @@ below pass. No readiness percentage or date.
 
 ## State (November 8, 2026)
 
-- **0.2.0 publication authorized (November 8):** the user said "release"
-  after RC13's passing refresh. Preflight confirms only 0.1.0 is currently
-  published. Notarization/upload/publication have not started: current
-  model/effort cannot be verified, and the previous model override covered
-  the candidate refresh. Asked to extend the override to publication or
-  switch to GPT-6.1 Sol / High, as AGENTS.md requires. Pending hands-on
-  acceptance remains unverified; keep public requirements at tested macOS
-  27 rather than claiming 14/15 acceptance. No acceptance pass inferred.
+- **0.2.0 publication prepared (November 8):** the user said "release"
+  and explicitly overrode the model gate for publication. Apple Accepted
+  RC13 (`f94ea544-6370-4dcf-bc31-f8bd040999ab`); stapled app and extracted
+  ZIP pass strict signatures, ticket validation and Gatekeeper. Final ZIP
+  `build/RC13/final/Noon.zip` SHA-256
+  `55e2c5e59ae58254064ed9254b6b9f7b4a76d5aeee736348764e7ac0cabce803`.
+  Signed appcast and cleaned release notes prepared; draft GitHub `v0.2.0`
+  holds exactly `Noon.zip` and `appcast.xml`. Both downloaded back identical,
+  Ed25519 verified (exit 0). Fresh independent Codex review: no new blockers
+  or majors. Site/tap metadata prepared, checked and committed locally
+  (`699f3a6` in `build/RC13/distribution/noon-site`, `7b93087` in
+  `build/RC13/distribution/homebrew-noon`), not pushed. **Publication waits
+  only on distribution choice:** `noon-releases` is now PRIVATE and the site
+  was deliberately switched to private-beta contact (`b5eb521`); anonymous
+  downloads/feed return 404. Asked whether to restore public access or
+  publish privately; no visibility change inferred. Evidence beside the
+  candidate: `notarize.txt`, `final-validation.json`, `appcast.log`,
+  `draft-release.json`, `draft-upload-verification.txt`. Current model/effort
+  unverified, explicit release override honored. Hands-on acceptance remains
+  unrecorded; public requirements stay macOS 27. No app launched.
 
 - **RC13 refreshed (November 8, the user's instruction):** Noon 0.2.0,
   build 3, from `05436ed`, including NT1. Signed ZIP and evidence in
@@ -48,9 +60,9 @@ below pass. No readiness percentage or date.
   no failures/errors, prior load-inconclusive flag retained. No product
   code changed; prior implementation reviews stand; documentation diff
   and local links checked. Codex; exact model/effort unavailable, user's
-  explicit override accepted for this refresh. Not notarized or published;
-  no app launched. Hands-on, real-provider, install/update and macOS 14/15
-  acceptance remain pending below.
+  explicit override accepted for this refresh. Now notarized with a draft
+  release prepared (above); no app launched. Hands-on, real-provider,
+  install/update and macOS 14/15 acceptance remain pending below.
 
 - **NT1 (November 8, the user's request):** native macOS alerts for finished
   responses/processes, approval/input and provider/process errors. Silent launch
@@ -78,7 +90,9 @@ below pass. No readiness percentage or date.
   product code changed; audit build caches removed, logs retained. Codex,
   untagged audit; current model/effort unavailable.
 - **Published:** Noon 0.1.0 (RC10, from `d054465`, October 29), notarized,
-  with the Homebrew tap and the site.
+  with the Homebrew tap and the site. The downloads repository is now
+  private and the site offers beta contact; public access awaits the choice
+  above. 0.2.0 remains a draft.
 - **Built, superseded:** 0.1.1 (RC11, from `31f01a9`) and 0.2.0 (RC12,
   from `7e682b8`; `~/Developer/atlas-rc` still holds RC12's source).
   RC13 includes NT1 and has a passing final regression (above).
@@ -316,17 +330,14 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 merge, push, Play.
 
 **Release 0.2.0: RC13's automated preparation is complete.** The user's
-November 8 refresh instruction and model override are fulfilled. The user
-subsequently instructed publication; await the publication model choice
-above before uploading or publishing. Source `05436ed` matches product code.
-In this Noon task's `build/RC13/`:
-`Noon-0.2.0-arm64-signed-05436ed.zip` (signed, not notarized; SHA-256
-`a8debdc18fe49e93c492ab1e3044e0d05c82d6b472926ee37f2a8fa76c0f7620`).
-`candidate-result.txt`, `refresh-results.json`, `verify-result.txt`,
-`bundle-comparison.json` and logs hold the passing checks listed in State.
-`release-notes.md` includes notifications and the ZIP checksum; its macOS
-line still waits on OS1. Hands-on acceptance below comes next, then
-notarization and publication on the user's explicit instruction.
+November 8 refresh, release instruction and both model overrides are received.
+Source `05436ed` matches product code. In this Noon task's
+`build/RC13/final/`: notarized `Noon.zip`, signed `appcast.xml`, final
+`release-notes.md` and `SHA256.txt`. The earlier signed candidate remains
+preserved in `build/RC13/`; its checksum differs because the final ZIP
+includes Apple's ticket. Passing regression and publication checks are in
+State. Finish publication after the pending public/private distribution
+choice; no further release or model authorization is needed for this task.
 Existing polish decisions remain the user's:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
@@ -378,31 +389,30 @@ day.
   Fable 5.1, high+]** need that model, reviewed by an opus-or-stronger
   subagent; the standing override above covers TICKETS.md and AC_SPRINT.md.
 
-**Next release** (only on the user's explicit instruction, after acceptance):
-RC13 is already built and checked as 0.2.0, build 3 (0.1.0 is build 1;
-RC11 is 0.1.1, build 2). Notarize and staple it, repackage and update its
-checksum, then run `scripts/make-appcast.sh` (its appcast holds one item,
-the new one), create a new GitHub release with `Noon.zip` and `appcast.xml`
-as its only assets, and update the site's version/checksum and the cask
-(thenoonlight README). Installed
-copies find it through `releases/latest/download/appcast.xml`. Run
-`scripts/check-minimum-os.sh <app>` on the candidate (exit 0 at 14.0). The
-first release with macOS 14 (OS1) also changes, on the user's "publish":
-the site (`index.html`: the JSON-LD `operatingSystem`, the version line,
-the "Why macOS 27?" FAQ, the "macOS 27+" chip), the cask
-(`tools/homebrew-noon/Casks/noon.rb` `depends_on macos: ">= :sonoma"` and
-its README) and the `noon-releases` README; its release notes say macOS 14
-or later.
+**Finish this release:** RC13 is 0.2.0, build 3. Notarization, repackaging,
+signed appcast and draft asset upload are complete. If the user restores
+public distribution, change only `noon-releases` to public, publish draft
+`v0.2.0` as latest, verify anonymous ZIP/feed/signature, then enable the
+site's existing download switch and push its prepared metadata plus the
+matching Homebrew cask. Site is `snehith01001110/theNoonLight`, tap is
+`snehith01001110/homebrew-noon`; clones are under this task's
+`build/RC13/distribution/`. Confirm any final switch change with the fresh
+reviewer and verify Pages deployment/live content. If the user chooses a
+private release, publish the draft privately, retain beta contact, and
+avoid promoting an inaccessible download through the public tap/site.
+Pending manual acceptance stays recorded, never assumed passed. Do not
+expand public macOS claims to 14/15 before second-Mac acceptance.
 
 ## Waiting on the user
 
 In the order that unblocks the most:
 
-- **Model choice for 0.2.0 publication:** the release instruction is received;
-  candidate refresh and automated checks are complete. Extend the earlier
-  candidate-only model override to publication or switch to GPT-6.1 Sol /
-  High; current selection is unverified. No notarization or upload started.
-  Hands-on acceptance below remains unrecorded, never assumed passed.
+- **Public or private distribution for 0.2.0:** asked whether to restore
+  `noon-releases` to public (currently PRIVATE; anonymous ZIP/feed 404) or
+  publish privately. The website's latest commit also deliberately enables
+  private-beta contact. Notarization, signed feed, verified draft upload and
+  fresh release review are complete. Release and model overrides are already
+  authorized; only this privacy/product choice is pending.
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated
