@@ -446,6 +446,20 @@ app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
 without that evidence.
 
+**The November 8 hang (Play, the user's report):** Noon froze for good at
+21:23:51 right after a click; its main thread waited forever inside
+CoreAnimation, freeing a layer's accelerated drawing buffer
+(`CABackingStoreDeleteBuffer` → `CA::CG::AccelDrawable::detach` →
+`dispatch_sync`), with no other thread busy, and Xcode's GPU frame-capture
+library (`GPUToolsCapture`) injected, hooking Metal and even `read`. No
+Noon frame was on the blocked stack; earlier stall samples didn't show
+it. Evidence in `build/Hang-20261108/` (the sample and the system log).
+The shared scheme now turns GPU frame capture and Metal API validation off
+(`enableGPUFrameCaptureMode="3"`, `enableGPUValidationMode="1"`); a
+Release build never had them. If it freezes again under Play, the
+detector's line won't come (it writes when the main thread returns):
+sample the process (`sample <pid> 2`) before quitting it.
+
 - **Connections on the map (measured November 6, after the map sprint):**
   most connections outside TypeScript are likely, not proved: here 114 of
   1,912 are exact (Rust `mod` declarations and unique Swift type names);
