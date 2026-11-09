@@ -26,6 +26,15 @@ below pass. No readiness percentage or date.
 
 ## State (November 8, 2026)
 
+- **0.2.0 publication authorized (November 8):** the user said "release"
+  after RC13's passing refresh. Preflight confirms only 0.1.0 is currently
+  published. Notarization/upload/publication have not started: current
+  model/effort cannot be verified, and the previous model override covered
+  the candidate refresh. Asked to extend the override to publication or
+  switch to GPT-6.1 Sol / High, as AGENTS.md requires. Pending hands-on
+  acceptance remains unverified; keep public requirements at tested macOS
+  27 rather than claiming 14/15 acceptance. No acceptance pass inferred.
+
 - **RC13 refreshed (November 8, the user's instruction):** Noon 0.2.0,
   build 3, from `05436ed`, including NT1. Signed ZIP and evidence in
   `build/RC13/` in this Noon task's workspace (`atlas/55e5f9d2-291c-4363-9d7c-eb80b96be9f3`);
@@ -307,8 +316,9 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 merge, push, Play.
 
 **Release 0.2.0: RC13's automated preparation is complete.** The user's
-November 8 refresh instruction and model override are fulfilled; no
-publication was requested. Source `05436ed` matches current product code.
+November 8 refresh instruction and model override are fulfilled. The user
+subsequently instructed publication; await the publication model choice
+above before uploading or publishing. Source `05436ed` matches product code.
 In this Noon task's `build/RC13/`:
 `Noon-0.2.0-arm64-signed-05436ed.zip` (signed, not notarized; SHA-256
 `a8debdc18fe49e93c492ab1e3044e0d05c82d6b472926ee37f2a8fa76c0f7620`).
@@ -388,10 +398,11 @@ or later.
 
 In the order that unblocks the most:
 
-- **Acceptance and release instruction for 0.2.0 (RC13):** candidate refresh
-  and automated checks are complete; the model override was accepted.
-  Acceptance below and a separate explicit instruction remain necessary
-  for notarization and publication (appcast, GitHub release, site and cask).
+- **Model choice for 0.2.0 publication:** the release instruction is received;
+  candidate refresh and automated checks are complete. Extend the earlier
+  candidate-only model override to publication or switch to GPT-6.1 Sol /
+  High; current selection is unverified. No notarization or upload started.
+  Hands-on acceptance below remains unrecorded, never assumed passed.
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated
