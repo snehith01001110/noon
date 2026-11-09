@@ -26,23 +26,22 @@ below pass. No readiness percentage or date.
 
 ## State (November 8, 2026)
 
-- **Candidate refresh authorized (November 8):** the user asked to refresh
-  the candidate from current `main`, including final regression and upgrade
-  checks; no notarization or publication requested. Preflight read the
-  release scripts and confirmed the task workspace and Play are clean.
-  Build not started: AGENTS.md's model gate requires a verified suggested
-  model/effort or explicit override; current selection cannot be verified.
-  Asked for GPT-6.1 Sol / High or a task-specific override; awaiting choice.
-
-- **Release readiness audit (November 8): not ready to publish current main.**
-  Checked `main` and `origin/main` at `4beb1db`, RC12's source/result logs,
-  FB4's passing repair and the realistic-soak report (no failures/errors;
-  load-inconclusive flag remains recorded). RC12 predates NT1; a refreshed
-  candidate and its final regression are required. Recorded hands-on,
-  authenticated-provider, install/update and macOS 14/15 acceptance remain
-  open, followed by notarization and publication on explicit instruction.
-  Documentation-only audit; no build, candidate, launch or publication run.
-  Codex; current model/effort unavailable. Diff and local link checks exit 0.
+- **RC13 refreshed (November 8, the user's instruction):** Noon 0.2.0,
+  build 3, from `05436ed`, including NT1. Signed ZIP and evidence in
+  `build/RC13/` in this Noon task's workspace (`atlas/55e5f9d2-291c-4363-9d7c-eb80b96be9f3`);
+  preserve that folder. Candidate/embedded checks, 12 older-runtime upgrade
+  probes (including published 0.1.0 and RC12), strict signatures, ZIP
+  byte/mode/link comparison, minimum OS metadata (14.0), full regression
+  (4,186 s; Core 532 and Terminal 38), private Debug build, installed Codex
+  0.167.0 and Claude Code 2.1.319 hook checks: all exit 0. Full regression's
+  optional skips and test-code warnings remain in `verify.log`. Existing
+  realistic soak reused: runtime and soak source unchanged from `560df75`,
+  no failures/errors, prior load-inconclusive flag retained. No product
+  code changed; prior implementation reviews stand; documentation diff
+  and local links checked. Codex; exact model/effort unavailable, user's
+  explicit override accepted for this refresh. Not notarized or published;
+  no app launched. Hands-on, real-provider, install/update and macOS 14/15
+  acceptance remain pending below.
 
 - **NT1 (November 8, the user's request):** native macOS alerts for finished
   responses/processes, approval/input and provider/process errors. Silent launch
@@ -72,9 +71,8 @@ below pass. No readiness percentage or date.
 - **Published:** Noon 0.1.0 (RC10, from `d054465`, October 29), notarized,
   with the Homebrew tap and the site.
 - **Built, superseded:** 0.1.1 (RC11, from `31f01a9`) and 0.2.0 (RC12,
-  from `7e682b8`; `~/Developer/atlas-rc` holds RC12's source). Current
-  `main` includes NT1, absent from RC12; a release including it needs a
-  refreshed candidate and final regression. See Next for existing evidence.
+  from `7e682b8`; `~/Developer/atlas-rc` still holds RC12's source).
+  RC13 includes NT1 and has a passing final regression (above).
 - **On `main`** (each ticket's result, checks and review are in
   HISTORY.md): the systems map (SM00–SM27, AM, MR1–MR2, MD1); the workbench
   (WB0–3, ED0–1, HL0–1, FC1); Files and the Git panel (FV1–3, GP1–5);
@@ -285,11 +283,10 @@ below pass. No readiness percentage or date.
   errors (a task's change on the map p95 4.64 s, runtime 24.3 MiB, indexer
   100 MiB, no restarts; marked load-inconclusive, started right after the
   runtime suites). One fresh Opus review: no blockers or majors.
-- **The gates on `main`:** `verify.sh full` passed in parts on `29c794a`
-  and `ed33c90` (`build/N1/`); `check_claude_hooks_installed.py` and
-  `check_codex_hooks_installed.py` pass on Claude Code 2.1.319 and Codex
-  0.166.0, and the Codex check passes on 0.167.0 (November 6, exit 0,
-  `build/N1/codex-hooks-0.167.0.log`). **The realistic soak (the release
+- **The gates on `main`:** `verify.sh full` passed on frozen RC13 source
+  `05436ed` (November 8, exit 0; evidence above). Both installed-provider
+  hook checks also pass against the extracted candidate runtime on Claude
+  Code 2.1.319 and Codex 0.167.0. **The realistic soak (the release
   gate) passed on a quiet Mac on `560df75`** (November 7,
   `build/Soak/n1-realistic-main/`: no failures or errors, a task's change
   on the map p95 4.60 s, runtime 24.6 MiB, indexer 99.7 MiB, no restarts;
@@ -309,25 +306,18 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh Opus review (`Agent` with `model: opus`),
 merge, push, Play.
 
-**Release 0.2.0 (the user's November 7 "get it ready for a new release
-but don't release yet"): RC12 was prepared, but predates current main's
-notifications feature.** The user authorized a refreshed candidate on
-November 8; proceed after the pending model choice, keeping all work and
-new logs in this Noon task's workspace (`--source` here, explicit `--out`
-under its `build/RC13/`) and preserving RC12. RC12 is from `7e682b8` in the temporary
-worktree `~/Developer/atlas-rc`, in `build/RC12/`:
-`Noon-0.2.0-arm64-signed-7e682b8.zip` (signed, not notarized; SHA-256
-`69773fd8…b04b8a`); `candidate.sh` exit 0 (the bundle inspected and
-packaged, the upgrade probe keeping every older runtime's tasks, 0.1.0's
-included, and the embedded checks); `check-minimum-os.sh` PASS (macOS
-14.0); `verify-run.sh` (the full regression, 3,658 s) exit 1 on one check
-only, an outdated harness assumption about UI10's map slot (FB4 fixed
-the test; `test_entity_files.sh` passes, `build/RC12/fb4-entity-files.log`;
-the candidate's app is unchanged). Release notes drafted in
-`build/RC12/release-notes.md` (its macOS line waits on OS1). A release of
-current main needs a refreshed candidate and final regression, hands-on
-acceptance below, then notarization and publication on the user's explicit
-instruction. The agent's work, in the order that serves the release:
+**Release 0.2.0: RC13's automated preparation is complete.** The user's
+November 8 refresh instruction and model override are fulfilled; no
+publication was requested. Source `05436ed` matches current product code.
+In this Noon task's `build/RC13/`:
+`Noon-0.2.0-arm64-signed-05436ed.zip` (signed, not notarized; SHA-256
+`a8debdc18fe49e93c492ab1e3044e0d05c82d6b472926ee37f2a8fa76c0f7620`).
+`candidate-result.txt`, `refresh-results.json`, `verify-result.txt`,
+`bundle-comparison.json` and logs hold the passing checks listed in State.
+`release-notes.md` includes notifications and the ZIP checksum; its macOS
+line still waits on OS1. Hands-on acceptance below comes next, then
+notarization and publication on the user's explicit instruction.
+Existing polish decisions remain the user's:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
@@ -378,18 +368,13 @@ day.
   Fable 5.1, high+]** need that model, reviewed by an opus-or-stronger
   subagent; the standing override above covers TICKETS.md and AC_SPRINT.md.
 
-**Next release** (only on the user's explicit instruction): `main` is
-already 0.2.0, build 3 (0.1.0 is build 1; RC11 is 0.1.1, build 2).
-Choose the refreshed candidate's version/build; Sparkle compares
-`CURRENT_PROJECT_VERSION`. Freeze its source in a temporary worktree
-(RC12's `~/Developer/atlas-rc` is still present; preserve it or remove it
-deliberately before reusing that path), copy the previous candidate's
-`old-runtimes/` into `build/RC<n>/` and add the last release's runtime, and
-build with `scripts/release/candidate.sh --rc <n> --source
-~/Developer/atlas-rc` (P0.11). Then the regression, notarization,
-`scripts/make-appcast.sh` (its appcast holds one item, the new one), a new
-GitHub release with `Noon.zip` and `appcast.xml` as its only assets, the
-site's version and checksum, and the cask (thenoonlight README). Installed
+**Next release** (only on the user's explicit instruction, after acceptance):
+RC13 is already built and checked as 0.2.0, build 3 (0.1.0 is build 1;
+RC11 is 0.1.1, build 2). Notarize and staple it, repackage and update its
+checksum, then run `scripts/make-appcast.sh` (its appcast holds one item,
+the new one), create a new GitHub release with `Noon.zip` and `appcast.xml`
+as its only assets, and update the site's version/checksum and the cask
+(thenoonlight README). Installed
 copies find it through `releases/latest/download/appcast.xml`. Run
 `scripts/check-minimum-os.sh <app>` on the candidate (exit 0 at 14.0). The
 first release with macOS 14 (OS1) also changes, on the user's "publish":
@@ -403,11 +388,10 @@ or later.
 
 In the order that unblocks the most:
 
-- **Model choice for the authorized candidate refresh:** GPT-6.1 Sol / High
-  or an explicit override for this task; current selection is unverified.
-  Candidate/regression work is authorized, but paused on this model gate.
-  Acceptance below and a separate instruction remain necessary for
-  notarization and publication (appcast, GitHub release, site and cask).
+- **Acceptance and release instruction for 0.2.0 (RC13):** candidate refresh
+  and automated checks are complete; the model override was accepted.
+  Acceptance below and a separate explicit instruction remain necessary
+  for notarization and publication (appcast, GitHub release, site and cask).
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated
