@@ -26,16 +26,17 @@ below pass. No readiness percentage or date.
 
 ## State (November 8, 2026)
 
-- **NT1 (in progress, the user's request):** native macOS alerts for finished
+- **NT1 (November 8, the user's request):** native macOS alerts for finished
   responses/processes, approval/input and provider/process errors. Silent launch
-  baseline, one alert per task, click to terminal; saved category/sound settings,
-  permission and delivery errors in Settings, no prompts/output in alerts.
-  Core 532 tests, injected delivery harness and static gates exit 0; private
-  Debug rebuild pending. Fresh review found two majors (preparation Stop sent an
-  error; runtime errors without provider-state changes were silent), repaired
-  with actual runtime-record tests; confirmation and merge pending; model: Codex, exact selection
-  and effort not exposed in session metadata (this request has no model tag).
-  Logs in `build/Notifications/`. Hands-on/visual acceptance pending (NT1 row).
+  baseline and Stop (including preparation cancellation), one alert per task,
+  click to terminal; saved category/sound settings, permission/delivery feedback,
+  no prompts/output in alerts. Checks in `build/Notifications/`: Core 532 tests,
+  injected delivery harness, private Debug build (separate bundle identifier),
+  size/colour/plural gates, project/diff checks exit 0. One fresh Codex review:
+  two majors (preparation Stop alerted; runtime-only errors were silent), repaired
+  and confirmed; no remaining blockers or majors. Untagged request; exact model
+  and effort unavailable in session metadata. Hands-on/visual and macOS 14/15
+  acceptance pending (checklist NT1 row).
 
 - **Published:** Noon 0.1.0 (RC10, from `d054465`, October 29), notarized,
   with the Homebrew tap and the site.
@@ -366,6 +367,11 @@ In the order that unblocks the most:
 
 - **"Go" for 0.2.0 (RC12):** then notarization, the appcast, the GitHub
   release, the site and the cask (Next release, below).
+- **Notifications (NT1):** in the latest Play build, allow notifications in
+  Noon → Settings… (or on its first new event), then check completion, approval,
+  input, errors, click-to-terminal and the category/sound controls. Automated
+  delivery used a fake notification center; real banners/clicks and older macOS
+  remain the user's acceptance (checklist NT1 row).
 - **The hands-on.** Nothing since November 5 has been seen by a person,
   and no authenticated Claude Code or Codex task has ever run through Noon
   (all provider evidence is from fixtures, a stand-in model and
