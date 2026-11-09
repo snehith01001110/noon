@@ -26,6 +26,16 @@ below pass. No readiness percentage or date.
 
 ## State (November 8, 2026)
 
+- **Release readiness audit (November 8): not ready to publish current main.**
+  Checked `main` and `origin/main` at `4beb1db`, RC12's source/result logs,
+  FB4's passing repair and the realistic-soak report (no failures/errors;
+  load-inconclusive flag remains recorded). RC12 predates NT1; a refreshed
+  candidate and its final regression are required. Recorded hands-on,
+  authenticated-provider, install/update and macOS 14/15 acceptance remain
+  open, followed by notarization and publication on explicit instruction.
+  Documentation-only audit; no build, candidate, launch or publication run.
+  Codex; current model/effort unavailable. Diff and local link checks exit 0.
+
 - **NT1 (November 8, the user's request):** native macOS alerts for finished
   responses/processes, approval/input and provider/process errors. Silent launch
   baseline and Stop (including preparation cancellation), one alert per task,
@@ -53,9 +63,10 @@ below pass. No readiness percentage or date.
   untagged audit; current model/effort unavailable.
 - **Published:** Noon 0.1.0 (RC10, from `d054465`, October 29), notarized,
   with the Homebrew tap and the site.
-- **Built, waiting for "go":** 0.1.1 (RC11, from `31f01a9`; the temporary
-  worktree `~/Developer/atlas-rc` holds its source). `main` has moved well
-  past it, so a release now means a new candidate from `main`.
+- **Built, superseded:** 0.1.1 (RC11, from `31f01a9`) and 0.2.0 (RC12,
+  from `7e682b8`; `~/Developer/atlas-rc` holds RC12's source). Current
+  `main` includes NT1, absent from RC12; a release including it needs a
+  refreshed candidate and final regression. See Next for existing evidence.
 - **On `main`** (each ticket's result, checks and review are in
   HISTORY.md): the systems map (SM00–SM27, AM, MR1–MR2, MD1); the workbench
   (WB0–3, ED0–1, HL0–1, FC1); Files and the Git panel (FV1–3, GP1–5);
@@ -291,7 +302,8 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 merge, push, Play.
 
 **Release 0.2.0 (the user's November 7 "get it ready for a new release
-but don't release yet"): RC12 is ready**, from `7e682b8` in the temporary
+but don't release yet"): RC12 was prepared, but predates current main's
+notifications feature.** RC12 is from `7e682b8` in the temporary
 worktree `~/Developer/atlas-rc`, in `build/RC12/`:
 `Noon-0.2.0-arm64-signed-7e682b8.zip` (signed, not notarized; SHA-256
 `69773fd8…b04b8a`); `candidate.sh` exit 0 (the bundle inspected and
@@ -301,9 +313,10 @@ included, and the embedded checks); `check-minimum-os.sh` PASS (macOS
 only, an outdated harness assumption about UI10's map slot (FB4 fixed
 the test; `test_entity_files.sh` passes, `build/RC12/fb4-entity-files.log`;
 the candidate's app is unchanged). Release notes drafted in
-`build/RC12/release-notes.md` (its macOS line waits on OS1). The release
-itself waits on the user's "go". The agent's work, in the order that serves the
-release:
+`build/RC12/release-notes.md` (its macOS line waits on OS1). A release of
+current main needs a refreshed candidate and final regression, hands-on
+acceptance below, then notarization and publication on the user's explicit
+instruction. The agent's work, in the order that serves the release:
 
 1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
@@ -354,11 +367,12 @@ day.
   Fable 5.1, high+]** need that model, reviewed by an opus-or-stronger
   subagent; the standing override above covers TICKETS.md and AC_SPRINT.md.
 
-**Next release** (only on the user's "go"): raise `CURRENT_PROJECT_VERSION`
-(Sparkle compares it; 0.1.0 is build 1; a build of `main` is still 0.1.1
-(2), like RC11) and `MARKETING_VERSION`. Make the source a temporary
-worktree at the candidate commit (`git worktree add ~/Developer/atlas-rc
-<commit>`, removed afterwards; RC11's is there now), copy the previous candidate's
+**Next release** (only on the user's explicit instruction): `main` is
+already 0.2.0, build 3 (0.1.0 is build 1; RC11 is 0.1.1, build 2).
+Choose the refreshed candidate's version/build; Sparkle compares
+`CURRENT_PROJECT_VERSION`. Freeze its source in a temporary worktree
+(RC12's `~/Developer/atlas-rc` is still present; preserve it or remove it
+deliberately before reusing that path), copy the previous candidate's
 `old-runtimes/` into `build/RC<n>/` and add the last release's runtime, and
 build with `scripts/release/candidate.sh --rc <n> --source
 ~/Developer/atlas-rc` (P0.11). Then the regression, notarization,
@@ -378,8 +392,9 @@ or later.
 
 In the order that unblocks the most:
 
-- **"Go" for 0.2.0 (RC12):** then notarization, the appcast, the GitHub
-  release, the site and the cask (Next release, below).
+- **Release instruction for current 0.2.0:** RC12 predates NT1. A refreshed
+  candidate and final regression, plus the acceptance below, come before
+  notarization, the appcast, the GitHub release, the site and the cask.
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated
