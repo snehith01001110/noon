@@ -128,6 +128,20 @@ class OutputWaitTests(unittest.TestCase):
         self.assertLess(max(timings), .5, timings)
         self.runtime.call('session.stop', {'id': identity})
 
+    def test_a_streaming_task_keeps_its_output_batch_while_polled(self):
+        # Review of SH7: a tight wait_ms loop mustn't store every chunk.
+        identity = self.start('i=0; while [ $i -lt 2000 ]; do printf x; i=$((i+1)); sleep 0.002; done; sleep 30')
+        after, pages, started = 0, 0, time.monotonic()
+        while time.monotonic() - started < 3:
+            page = self.runtime.call('session.output', {'id': identity, 'after': after, 'wait_ms': 2000})
+            for chunk in page['chunks']:
+                after = chunk['seq']
+                pages += 1
+        rate = pages / (time.monotonic() - started)
+        print(f'stored chunks per second while polled: {rate:.0f}')
+        self.assertLess(rate, 35)
+        self.runtime.call('session.stop', {'id': identity})
+
     def test_a_quiet_task_gets_an_empty_page_when_the_wait_ends(self):
         identity = self.start('printf ready; sleep 30')
         time.sleep(.5)

@@ -219,6 +219,7 @@ struct Server {
     /// whose output was stored since they were last looked at.
     output_waiters: Vec<output::Waiter>,
     output_stored: std::collections::HashSet<String>,
+    output_last_stored: HashMap<String, Instant>,
 }
 /// How long terminal output may wait to be stored with what follows it. A
 /// busy agent's many small redraws become a few writes a second, so several
@@ -2816,7 +2817,8 @@ impl Server {
                 .entry(id.to_owned())
                 .or_insert_with(|| (Vec::new(), Instant::now()));
             pending.extend_from_slice(&bytes);
-            // SH7: a reply waits for this task's output: store it now.
+            // SH7: a reply waits for this task's output: store it now, unless
+            // it was stored within a batch (a streaming task keeps its batch).
             if pending.len() >= OUTPUT_BATCH_BYTES || self.awaited(id) {
                 self.flush_output(id)?;
             }
@@ -3115,6 +3117,7 @@ impl Server {
     /// so no supervisor outlives the runtime.
     fn reap(&mut self, id: &str) {
         self.busy.forget(id);
+        self.output_last_stored.remove(id);
         if let Some(runner) = self.runners.remove(id) {
             self.reaping.retain(|reaper| !reaper.is_finished());
             self.reaping.push(std::thread::spawn(move || drop(runner)));
@@ -3380,6 +3383,7 @@ pub fn run() -> Result<()> {
         pending_output: HashMap::new(),
         output_waiters: Vec::new(),
         output_stored: Default::default(),
+        output_last_stored: HashMap::new(),
         architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
             let tx = tx_for_architecture;
             move |completion| {

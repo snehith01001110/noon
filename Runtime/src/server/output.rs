@@ -24,6 +24,8 @@ impl Server {
     pub(super) fn flush_output(&mut self, id: &str) -> Result<()> {
         if let Some((bytes, _)) = self.pending_output.remove(id) {
             self.db.append_output(id, &bytes)?;
+            self.output_last_stored
+                .insert(id.to_string(), Instant::now());
             if !self.output_waiters.is_empty() {
                 self.output_stored.insert(id.to_string());
             }
@@ -58,9 +60,16 @@ impl Server {
             .min())
     }
 
-    /// Whether a reply waits for this task's output.
+    /// Whether a reply waits for this task's output and its last store was
+    /// a batch ago or more: then new output is stored at once (an echo after
+    /// a pause); a task streaming output keeps its 40 ms batch (review of SH7:
+    /// a tight poll would otherwise commit every chunk on the control loop).
     pub(super) fn awaited(&self, id: &str) -> bool {
         self.output_waiters.iter().any(|waiter| waiter.id == id)
+            && self
+                .output_last_stored
+                .get(id)
+                .is_none_or(|at| at.elapsed() >= OUTPUT_BATCH_DELAY)
     }
 
     /// `session.output` with `wait_ms` while the task runs and has nothing
@@ -79,7 +88,8 @@ impl Server {
         {
             return Ok(false);
         }
-        self.flush_output(id)?;
+        // Stored output only: pending bytes are stored by their batch (or at
+        // once by `awaited`), which then answers this reply.
         let after = request.params["after"].as_i64().unwrap_or(0).max(0);
         let page = self.db.output(id, after)?;
         if page["chunks"]
