@@ -24,8 +24,24 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (November 8, 2026)
+## State (November 9, 2026)
 
+- **The SSH hosts sprint is planned (November 9, the user's request):**
+  [SSH_SPRINT.md](SSH_SPRINT.md), SH0–SH8, nothing implemented. A project
+  can live on a Linux computer: Noon connects with the user's own `ssh`
+  (one `ControlMaster` per host, ssh's own prompts in a Noon terminal,
+  never agent forwarding or `StrictHostKeyChecking no`), uploads its
+  bundled static runtime to `~/.noon` there, and the runtime serves a Unix
+  socket (`serve --listen`/`attach`) so tasks outlive the connection and
+  Noon quitting; the app holds one connection per host; a Linux `sshd`
+  container is the test host. Research: VS Code Remote-SSH, Zed, JetBrains
+  Gateway, OpenSSH, Rust musl cross-builds, inotify, Claude Code and Codex
+  on Linux (sources in the file). Measured here: the runtime type-checks on
+  Linux but for 7 Darwin-only libc calls in `background.rs` and
+  `codegraph/index_main.rs` (plus one link-time symbol); every dependency
+  compiles. Written by Fable 5.1 (the user's model choice for the
+  planning); documentation only, links and `git diff --check` checked, no
+  build or review.
 - **0.2.0 published publicly (November 8):** the user said "release",
   explicitly overrode the publication model gate, then said "piblicize it".
   `noon-releases` is PUBLIC; `v0.2.0` is published as latest, holding exactly
@@ -340,7 +356,19 @@ State. No release work remains. Hands-on findings become bounded fixes;
 acceptance below remains the user's and is not inferred from publication.
 Existing polish decisions remain the user's:
 
-1. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
+1. **The SSH hosts sprint** ([SSH_SPRINT.md](SSH_SPRINT.md), written
+   November 9 at the user's request; **[Opus 5.5 or Fable 5.1, high+]**,
+   covered by the standing override): SH0 (the runtime runs on Linux) →
+   SH1 (`serve --listen`/`attach`: a helper that outlives its connection)
+   and SH2 (the bundle's Linux runtimes, the installer, the `sshd`
+   fixture) in parallel → SH3 (the host connection in Core) → SH4 (one
+   connection per host in the app) → SH5 (Add Project over SSH) → SH6
+   (staying connected) → SH7 (latency and scale) → SH8 (updates and
+   release packaging). Each ticket in the file names its result, steps,
+   checks, size, docs and what the reviewer probes. Seven product
+   decisions taken for the user are listed there (Waiting on the user
+   below); SH0–SH2 touch no app code and can start now.
+2. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
    November 6 from the user's first hands-on in Play and a code review),
    in this order (N11, UI1–UI10 and UI11a–c landed; Opus 5.5 at medium
    effort, the user's override for this sprint, recorded in each commit):
@@ -385,9 +413,16 @@ day.
 - **The release gate is the realistic soak** (`verify.sh soak`). The stress
   profile (`--profile stress`: 100,000 files × 8 agents × 30 minutes) is
   reported, never required for v1.
+- **Hosts over SSH** (SSH_SPRINT.md, November 9): the runtime runs on the
+  host unchanged (static musl builds in the bundle, uploaded over the
+  user's own `ssh`, in `~/.noon`); one `ControlMaster` per host, prompts
+  shown as ssh prints them, no agent forwarding, no stored secrets; the
+  helper serves a Unix socket and outlives the connection; the app holds
+  one connection per host; no bundled SSH library, no TCP port, no mounts.
 - **Model tags** (AGENTS.md's model check): tickets marked **[Opus 5.5 or
   Fable 5.1, high+]** need that model, reviewed by an opus-or-stronger
-  subagent; the standing override above covers TICKETS.md and AC_SPRINT.md.
+  subagent; the standing override above covers TICKETS.md, AC_SPRINT.md
+  and SSH_SPRINT.md.
 
 **Future releases** still need explicit instruction. RC13 is the published
 0.2.0, build 3; raise the build for the next candidate (Sparkle compares it).
@@ -403,6 +438,19 @@ passed. Do not expand macOS claims to 14/15 before second-Mac acceptance.
 
 In the order that unblocks the most:
 
+- **The SSH sprint's decisions** (SSH_SPRINT.md, "Decisions taken for the
+  user"): they stand unless you object before SH3 starts. Tasks on a host
+  keep running when Noon quits, the Mac sleeps or the network drops; hosts
+  are Linux x86_64 and aarch64 only (no macOS or Windows hosts yet);
+  Noon's files on a host live in `~/.noon`; the app grows by about 20 MB
+  (two gzipped Linux runtimes, so hosts need no internet); Noon never
+  forwards your SSH agent and never stores a password or passphrase; one
+  Noon per host at a time (the newest wins); the helper exits after 15
+  idle minutes. Also yours: a container runtime on this Mac (Docker
+  Desktop, OrbStack or Apple's `container`) so the Linux and `sshd`
+  fixture tiers can run here (otherwise SH0's and SH2's tiers are recorded
+  as not run), and, when SH2 lands, one notarization dry run of a build
+  holding the Linux binaries as resources (an upload: your instruction).
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated
@@ -749,7 +797,8 @@ sample the process (`sample <pid> 2`) before quitting it.
   titles.
 - A unified provider picker, a first-run checklist.
 - Automatic or background cleanup, recovery copies, deleting unmerged work.
-- Running agents after Atlas fully quits, remote execution, automatic task
+- Running local agents after Atlas fully quits (tasks on an SSH host keep
+  running: SSH_SPRINT.md), macOS and Windows hosts, automatic task
   decomposition, test-result ingestion.
 - Accounts, billing.
 - GUI automation frameworks and screenshot campaigns.
