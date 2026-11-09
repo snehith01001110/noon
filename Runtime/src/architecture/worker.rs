@@ -120,18 +120,10 @@ pub struct RunCost {
     pub peak_memory_bytes: u64,
 }
 
-/// Peak resident memory of this process and of its reaped children, in bytes
-/// (`ru_maxrss` is bytes on macOS).
+/// Peak resident memory of this process and of its reaped children, in bytes.
 fn peak_memory() -> u64 {
-    let peak = |who| unsafe {
-        let mut usage: libc::rusage = std::mem::zeroed();
-        if libc::getrusage(who, &mut usage) == 0 {
-            usage.ru_maxrss.max(0) as u64
-        } else {
-            0
-        }
-    };
-    peak(libc::RUSAGE_SELF).max(peak(libc::RUSAGE_CHILDREN))
+    crate::platform::peak_memory(libc::RUSAGE_SELF)
+        .max(crate::platform::peak_memory(libc::RUSAGE_CHILDREN))
 }
 
 /// Version 2 (SM27): 256 MiB of text in all (was 25 MiB).

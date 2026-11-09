@@ -20,7 +20,7 @@ pub const INSTRUCTIONS_LIMIT: usize = 32 * 1024;
 pub const SPECIFICATION_FRAME: usize = 1024 * 1024;
 pub const OUTPUT_LIMIT: i64 = 1024 * 1024;
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub version: u32,

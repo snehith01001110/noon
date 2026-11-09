@@ -66,4 +66,6 @@ pub const ALL: &[&str] = &[
     // SH1: `shutdown` with `if_idle`; `logs.tail`.
     "shutdown_if_idle_v1",
     "logs_tail_v1",
+    // SH7: `session.output` waits for output (`wait_ms`).
+    "output_wait_v1",
 ];

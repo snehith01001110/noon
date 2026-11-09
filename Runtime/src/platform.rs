@@ -266,6 +266,21 @@ pub fn process_started(pid: u32) -> Option<u64> {
     Some(boot * 1_000_000 + ticks * 1_000_000 / hertz)
 }
 
+/// Peak resident memory (`getrusage`'s `ru_maxrss`) in bytes: macOS reports
+/// bytes, Linux KiB.
+pub fn peak_memory(who: libc::c_int) -> u64 {
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    if unsafe { libc::getrusage(who, &mut usage) } != 0 {
+        return 0;
+    }
+    let peak = u64::try_from(usage.ru_maxrss).unwrap_or(0);
+    if cfg!(target_os = "macos") {
+        peak
+    } else {
+        peak * 1024
+    }
+}
+
 /// The local hour and minute of a Unix time, in seconds.
 pub fn local_time(seconds: i64) -> Option<(i32, i32)> {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };

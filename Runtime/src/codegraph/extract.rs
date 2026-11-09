@@ -1064,9 +1064,7 @@ mod tests {
     }
 
     fn peak() -> u64 {
-        let mut usage = unsafe { std::mem::zeroed::<libc::rusage>() };
-        unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
-        usage.ru_maxrss as u64
+        crate::platform::peak_memory(libc::RUSAGE_SELF)
     }
 
     #[test]

@@ -62,4 +62,5 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case serveListenV1 = "serve_listen_v1"
     case shutdownIfIdleV1 = "shutdown_if_idle_v1"
     case logsTailV1 = "logs_tail_v1"
+    case outputWaitV1 = "output_wait_v1"
 }

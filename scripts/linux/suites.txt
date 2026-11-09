@@ -1,6 +1,7 @@
 # SH0: the runtime suites that pass on Linux (the Linux tier runs them; see
 # skips.txt for those that can't, and why). Add a suite once it passes there.
 test_listen.py
+test_output_wait.py
 test_terminal_shutdown.py
 test_git_activity.py
 test_workspace_watch.py

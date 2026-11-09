@@ -128,8 +128,9 @@ if runs runtime; then
   python3 scripts/test_graph_groups.py
   python3 scripts/test_repository_coverage.py
   python3 scripts/test_scope_coverage.py
-  # SH1: a runtime that outlives its client.
+  # SH1: a runtime that outlives its client; SH7: replies that wait for output.
   python3 scripts/test_listen.py
+  python3 scripts/test_output_wait.py
 fi
 
 if runs app; then

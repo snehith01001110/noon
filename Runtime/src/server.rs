@@ -72,6 +72,8 @@ enum Message {
 /// A project's running or last repository operation (GP3).
 // SH1: a host runtime's idle and shutdown decisions.
 mod hosting;
+// Task output's batching, and (SH7) replies that wait for it.
+mod output;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -213,6 +215,10 @@ struct Server {
     /// Terminal output not yet stored, per session, with when it began
     /// (see `OUTPUT_BATCH_DELAY`).
     pending_output: HashMap<String, (Vec<u8>, Instant)>,
+    /// SH7: `session.output` replies waiting for output, and the tasks
+    /// whose output was stored since they were last looked at.
+    output_waiters: Vec<output::Waiter>,
+    output_stored: std::collections::HashSet<String>,
 }
 /// How long terminal output may wait to be stored with what follows it. A
 /// busy agent's many small redraws become a few writes a second, so several
@@ -2810,7 +2816,8 @@ impl Server {
                 .entry(id.to_owned())
                 .or_insert_with(|| (Vec::new(), Instant::now()));
             pending.extend_from_slice(&bytes);
-            if pending.len() >= OUTPUT_BATCH_BYTES {
+            // SH7: a reply waits for this task's output: store it now.
+            if pending.len() >= OUTPUT_BATCH_BYTES || self.awaited(id) {
                 self.flush_output(id)?;
             }
             return Ok(());
@@ -3093,37 +3100,6 @@ impl Server {
             }
         }
     }
-    fn flush_output(&mut self, id: &str) -> Result<()> {
-        if let Some((bytes, _)) = self.pending_output.remove(id) {
-            self.db.append_output(id, &bytes)?;
-        }
-        Ok(())
-    }
-    fn flush_all_output(&mut self) -> Result<()> {
-        let ids: Vec<_> = self.pending_output.keys().cloned().collect();
-        for id in ids {
-            self.flush_output(&id)?;
-        }
-        Ok(())
-    }
-    /// Stores output that has waited `OUTPUT_BATCH_DELAY`; returns how long
-    /// until the next batch is due.
-    fn flush_due_output(&mut self) -> Result<Option<Duration>> {
-        let due: Vec<_> = self
-            .pending_output
-            .iter()
-            .filter(|(_, (_, since))| since.elapsed() >= OUTPUT_BATCH_DELAY)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in due {
-            self.flush_output(&id)?;
-        }
-        Ok(self
-            .pending_output
-            .values()
-            .map(|(_, since)| OUTPUT_BATCH_DELAY.saturating_sub(since.elapsed()))
-            .min())
-    }
     /// Whether `generation` is the supervisor this task runs now. An ended
     /// one can still be exiting (see `reap`) after the task was resumed.
     fn current(&self, id: &str, generation: u64) -> bool {
@@ -3402,6 +3378,8 @@ pub fn run() -> Result<()> {
         repository_operations: HashMap::new(),
         stop_deadline: None,
         pending_output: HashMap::new(),
+        output_waiters: Vec::new(),
+        output_stored: Default::default(),
         architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
             let tx = tx_for_architecture;
             move |completion| {
@@ -3537,6 +3515,8 @@ pub fn run() -> Result<()> {
                     server.shutdown(&rx)?;
                     responses.try_send(Response::new(request.id, Ok(json!({"stopped":true}))))?;
                     break;
+                } else if server.wait_for_output(&request).unwrap_or(false) {
+                    // SH7: answered once output arrives or its wait ends.
                 } else {
                     let response = Response::new(request.id.clone(), server.handle(&request));
                     responses
@@ -3662,11 +3642,15 @@ pub fn run() -> Result<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-        wait = server
-            .flush_due_output()?
-            .map_or(Duration::from_millis(50), |due| {
-                due.clamp(Duration::from_millis(1), Duration::from_millis(50))
-            });
+        let due = server.flush_due_output()?;
+        for response in server.answer_output_waiters() {
+            responses
+                .try_send(response)
+                .context("client is not consuming responses")?;
+        }
+        wait = due.map_or(Duration::from_millis(50), |due| {
+            due.clamp(Duration::from_millis(1), Duration::from_millis(50))
+        });
         // SH1: a listening runtime with no client and nothing to do exits.
         if server.idle_exit_due(clients.as_deref()) {
             diag!("no client and nothing running; exiting");
