@@ -4,13 +4,14 @@ import Testing
 
 private func notificationSession(_ state: String = "running", agent: String? = nil,
                                  id: String = "a", exit: Int? = nil, archived: Bool = false,
-                                 resumes: Int = 0, attention: Bool = true) throws -> SessionRecord {
+                                 resumes: Int = 0, attention: Bool = true, error: String? = nil) throws -> SessionRecord {
     var json: [String: Any] = ["id": id, "project_id": "p", "title": "private instructions",
         "provider": "Codex", "program": "codex", "args": [], "workspace": "/fixture",
         "branch": "atlas/a", "state": state, "created_at": 0, "attention": attention,
         "archived": archived, "resumes": resumes]
     json["agent_state"] = agent
     json["exit_code"] = exit
+    json["error"] = error
     return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: json))
 }
 
@@ -64,4 +65,32 @@ private func notificationSession(_ state: String = "running", agent: String? = n
     _ = try ledger.observe([notificationSession("exited", exit: 0)])
     #expect(try ledger.observe([notificationSession("exited", exit: 0, resumes: 1)]).map(\.kind) == [.completed])
     #expect(try ledger.observe([notificationSession("exited", exit: 0, resumes: 1)]).isEmpty)
+}
+
+@Test func notificationPreparationStopUsesTheRuntimeCancellationRecord() throws {
+    var ledger = AgentNotificationLedger()
+    _ = try ledger.observe([notificationSession("preparing")])
+    let cancelled = try notificationSession("interrupted", error:
+        "Workspace preparation cancelled; any created checkout is retained.")
+    #expect(ledger.observe([cancelled]).isEmpty)
+    #expect(ledger.current.isEmpty)
+    #expect(ledger.observe([cancelled]).isEmpty)
+    _ = try ledger.observe([notificationSession("preparing", resumes: 1)])
+    #expect(try ledger.observe([notificationSession("interrupted", resumes: 1, error: "Supervisor lost")]).map(\.kind) == [.error])
+}
+
+@Test func notificationRuntimeErrorsOverrideUnchangedProviderStateWithoutMaskingLaterTurns() throws {
+    var ledger = AgentNotificationLedger()
+    _ = try ledger.observe([notificationSession(agent: "review")])
+    let error = "Terminal input queue is full; input was not delivered"
+    let failed = try notificationSession(agent: "review", error: error)
+    #expect(ledger.observe([failed]).map(\.kind) == [.error])
+    #expect(ledger.current["a"] == .error)
+    #expect(ledger.observe([failed]).isEmpty)
+    #expect(ledger.current["a"] == .error)
+    // The runtime keeps the old error across provider-state changes.
+    #expect(try ledger.observe([notificationSession(agent: "working", error: error)]).isEmpty)
+    #expect(ledger.current.isEmpty)
+    #expect(try ledger.observe([failed]).map(\.kind) == [.completed])
+    #expect(try ledger.observe([notificationSession(agent: "review", error: "PTY resize failed")]).map(\.kind) == [.error])
 }

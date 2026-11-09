@@ -29,21 +29,40 @@ public struct AgentNotificationLedger: Sendable {
     private struct Mark: Sendable {
         let kind: Kind?
         let resumes: Int
+        let state: SessionState
+        let agentState: String?
+        let error: String?
     }
     private var marks: [String: Mark] = [:]
     private var initialized = false
+    /// The alert still relevant to each listed task, including runtime errors
+    /// reported without a provider-state transition.
+    public private(set) var current: [String: Kind] = [:]
     public init() {}
 
     public mutating func observe(_ sessions: [SessionRecord]) -> [Event] {
         var next: [String: Mark] = [:]
         var events: [Event] = []
+        current.removeAll(keepingCapacity: true)
         for session in sessions {
-            let kind = Self.kind(session)
-            let mark = Mark(kind: kind, resumes: session.resumes ?? 0)
+            let previous = marks[session.id]
+            let resumes = session.resumes ?? 0
+            let phaseChanged = previous?.state != session.state || previous?.agentState != session.agentState
+                || previous?.resumes != resumes
+            let freshError = session.error != nil && previous?.error != session.error
+                && !Self.silentStop(session) && session.state != .stopped && session.state != .stopping
+            var kind = freshError ? Kind.error : Self.phaseKind(session)
+            // An unchanged snapshot must not replace a runtime-error alert with
+            // the provider status it had before the error. A later phase may.
+            if !phaseChanged, session.error != nil, previous?.kind == .error { kind = .error }
+            let mark = Mark(kind: kind, resumes: resumes, state: session.state,
+                            agentState: session.agentState, error: session.error)
             next[session.id] = mark
-            if initialized, !session.isArchived, let kind,
-               marks[session.id]?.kind != kind || marks[session.id]?.resumes != mark.resumes {
-                events.append(Event(sessionID: session.id, kind: kind))
+            if !session.isArchived, let kind {
+                current[session.id] = kind
+                if initialized, previous?.kind != kind || previous?.resumes != resumes || freshError {
+                    events.append(Event(sessionID: session.id, kind: kind))
+                }
             }
         }
         marks = next
@@ -51,7 +70,14 @@ public struct AgentNotificationLedger: Sendable {
         return events
     }
 
-    public static func kind(_ session: SessionRecord) -> Kind? {
+    private static func silentStop(_ session: SessionRecord) -> Bool {
+        // `session.stop` during preparation records this exact cancellation
+        // outcome as interrupted. Other interruptions still need attention.
+        session.state == .interrupted && session.error ==
+            "Workspace preparation cancelled; any created checkout is retained."
+    }
+    private static func phaseKind(_ session: SessionRecord) -> Kind? {
+        if silentStop(session) { return nil }
         switch session.state {
         case .failed, .interrupted: return .error
         case .exited: return session.exitCode == 0 ? .completed : .error

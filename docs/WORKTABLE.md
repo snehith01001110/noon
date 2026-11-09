@@ -30,8 +30,10 @@ below pass. No readiness percentage or date.
   responses/processes, approval/input and provider/process errors. Silent launch
   baseline, one alert per task, click to terminal; saved category/sound settings,
   permission and delivery errors in Settings, no prompts/output in alerts.
-  Core 530 tests, private Debug build, injected delivery harness, static gates
-  and project/diff checks exit 0. Fresh review and merge pending; model: Codex, exact selection
+  Core 532 tests, injected delivery harness and static gates exit 0; private
+  Debug rebuild pending. Fresh review found two majors (preparation Stop sent an
+  error; runtime errors without provider-state changes were silent), repaired
+  with actual runtime-record tests; confirmation and merge pending; model: Codex, exact selection
   and effort not exposed in session metadata (this request has no model tag).
   Logs in `build/Notifications/`. Hands-on/visual acceptance pending (NT1 row).
 

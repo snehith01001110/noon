@@ -60,7 +60,8 @@ a local timeout. A timeout fails that request without disconnecting. Only a
 
 `AgentNotificationLedger` derives completion, input, approval and error transitions
 from snapshots. The first snapshot is a silent baseline; acknowledgements do not
-rearm alerts. A new turn or Resume does. Stop and background work are silent.
+rearm alerts. Newly reported runtime errors alert independently of provider state;
+the explicit workspace-preparation cancellation outcome stays silent. A new turn or Resume does. Stop and background work are silent.
 `AgentNotificationService` owns local UserNotifications delivery while Noon runs,
 asks permission on the first eligible event (or from Settings), and respects the
 saved category and sound preferences. It serializes deliveries, discards events

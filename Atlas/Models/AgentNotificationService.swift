@@ -64,9 +64,7 @@ import UserNotifications
     /// old events. A task has at most one delivered notification.
     func observe(_ sessions: [SessionRecord], names: [String: String], projects: [String: String]) {
         let events = ledger.observe(sessions)
-        let current = Dictionary(uniqueKeysWithValues: sessions.filter { !$0.isArchived }.compactMap { session in
-            AgentNotificationLedger.kind(session).map { (session.id, $0) }
-        })
+        let current = ledger.current
         let cleared = latest.keys.filter { latest[$0] != current[$0] }
         delivery.remove(cleared.map(Self.identifier))
         for id in cleared { tokens[id] = nil }

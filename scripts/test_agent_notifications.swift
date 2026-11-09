@@ -13,11 +13,13 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
         await Task.yield()
     }
 }
-private func session(_ agent: String, id: String = "a") throws -> SessionRecord {
-    try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: [
+private func session(_ agent: String, id: String = "a", error: String? = nil) throws -> SessionRecord {
+    var json: [String: Any] = [
         "id": id, "project_id": "p", "title": "secret prompt", "provider": "Codex", "program": "codex",
         "args": [], "workspace": "/fixture", "branch": "atlas/a", "state": "running", "created_at": 0,
-        "attention": true, "agent_state": agent]))
+        "attention": true, "agent_state": agent]
+    json["error"] = error
+    return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: json))
 }
 @MainActor private final class FakeDelivery: AgentNotificationDelivering {
     var status = UNAuthorizationStatus.notDetermined
@@ -137,5 +139,19 @@ private func session(_ agent: String, id: String = "a") throws -> SessionRecord 
         try check(denied.requests.isEmpty && denied.permissionCalls == 0 && deniedService.permissionText.contains("blocked"),
                   "denied permission prompted again or scheduled an alert")
         print("PASS denied permission is quiet and explained in Settings")
+
+        delivery.failAdd = false
+        defaults.set(true, forKey: AgentNotificationService.errorKey)
+        let startCount = delivery.requests.count
+        service.observe(try [session("working")], names: [:], projects: [:])
+        service.observe(try [session("working", error: "Terminal input queue is full; input was not delivered")], names: [:], projects: [:])
+        try await eventually { delivery.requests.count == startCount + 1 }
+        try check(delivery.requests.last?.content.title == "Agent encountered an error", "runtime process error did not notify")
+        service.observe(try [session("working", error: "Terminal input queue is full; input was not delivered")], names: [:], projects: [:])
+        for _ in 0..<20 { await Task.yield() }
+        try check(delivery.requests.count == startCount + 1, "unchanged runtime error replayed")
+        service.observe(try [session("review", error: "Terminal input queue is full; input was not delivered")], names: [:], projects: [:])
+        try check(delivery.visible.isEmpty, "continued provider phase retained an obsolete runtime error alert")
+        print("PASS runtime error delivery without provider-state change and later recovery")
     }
 }
