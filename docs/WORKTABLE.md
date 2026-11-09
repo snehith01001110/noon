@@ -26,6 +26,14 @@ below pass. No readiness percentage or date.
 
 ## State (November 8, 2026)
 
+- **Candidate refresh authorized (November 8):** the user asked to refresh
+  the candidate from current `main`, including final regression and upgrade
+  checks; no notarization or publication requested. Preflight read the
+  release scripts and confirmed the task workspace and Play are clean.
+  Build not started: AGENTS.md's model gate requires a verified suggested
+  model/effort or explicit override; current selection cannot be verified.
+  Asked for GPT-6.1 Sol / High or a task-specific override; awaiting choice.
+
 - **Release readiness audit (November 8): not ready to publish current main.**
   Checked `main` and `origin/main` at `4beb1db`, RC12's source/result logs,
   FB4's passing repair and the realistic-soak report (no failures/errors;
@@ -303,7 +311,10 @@ merge, push, Play.
 
 **Release 0.2.0 (the user's November 7 "get it ready for a new release
 but don't release yet"): RC12 was prepared, but predates current main's
-notifications feature.** RC12 is from `7e682b8` in the temporary
+notifications feature.** The user authorized a refreshed candidate on
+November 8; proceed after the pending model choice, keeping all work and
+new logs in this Noon task's workspace (`--source` here, explicit `--out`
+under its `build/RC13/`) and preserving RC12. RC12 is from `7e682b8` in the temporary
 worktree `~/Developer/atlas-rc`, in `build/RC12/`:
 `Noon-0.2.0-arm64-signed-7e682b8.zip` (signed, not notarized; SHA-256
 `69773fd8…b04b8a`); `candidate.sh` exit 0 (the bundle inspected and
@@ -392,9 +403,11 @@ or later.
 
 In the order that unblocks the most:
 
-- **Release instruction for current 0.2.0:** RC12 predates NT1. A refreshed
-  candidate and final regression, plus the acceptance below, come before
-  notarization, the appcast, the GitHub release, the site and the cask.
+- **Model choice for the authorized candidate refresh:** GPT-6.1 Sol / High
+  or an explicit override for this task; current selection is unverified.
+  Candidate/regression work is authorized, but paused on this model gate.
+  Acceptance below and a separate instruction remain necessary for
+  notarization and publication (appcast, GitHub release, site and cask).
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated
