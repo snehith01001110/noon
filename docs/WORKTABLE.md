@@ -4,7 +4,7 @@ The resume point: release scope, current state, what's next, what waits on
 the user and the known limits. [AGENTS.md](../AGENTS.md) has the working
 rules. Keep this file short: finished work goes in a commit message and, in
 a line, under State; `git log` is the history. Everything this file held
-until November 6, 2026 (finished tickets with their checks and reviews) is
+until November 9, 2026 (finished tickets with their checks and reviews) is
 in [HISTORY.md](HISTORY.md).
 
 ## Release scope (settled with the user)
@@ -26,94 +26,26 @@ below pass. No readiness percentage or date.
 
 ## State (November 9, 2026)
 
-- **SSH hosts sprint, runtime side (November 9, the user's "execute this
-  sprint"):** SH0 (the runtime builds, passes its Rust tests and serves on
-  Linux; `platform.rs`), SH1 (`serve --listen`/`attach`: a runtime that
-  outlives its client, newest client wins, idle exit), SH2 (static musl
-  host runtimes in the bundle, 8.9/8.1 MB gzipped; installer; a real-sshd
-  fixture; install and attach through OpenSSH with a task surviving a
-  dropped connection) and SH7's runtime half (`session.output wait_ms`:
-  echo 12–24 ms). On branch `claude/amazing-maxwell-1flcw4`, not yet in
-  `main`: done in a Linux cloud session without Xcode. Checks: clippy on
-  Linux and (cross, through zig) aarch64-apple-darwin, cargo test 640 + 76,
-  test_listen 9, test_output_wait 4, test_remote_host 7, 44 runtime suites
-  on Linux (13 listed in `scripts/linux/skips.txt` with reasons): exit 0.
-  Two fresh Opus reviews: SH0–SH2 two majors (a stalled client froze the
-  control loop; socket paths past macOS's 104 bytes in a task workspace),
-  SH7 one major (a polled streaming task lost its output batch): repaired
-  and confirmed. Not run: the macOS runtime and app tiers and the Debug
-  build (the new Xcode phase included). Opus 5.5 at **medium** effort (the
-  sprint is tagged high+; warned, proceeding on the user's instruction).
-- **0.2.0 published publicly (November 8):** the user said "release",
-  explicitly overrode the publication model gate, then said "piblicize it".
-  `noon-releases` is PUBLIC; `v0.2.0` is published as latest, holding exactly
-  `Noon.zip` and `appcast.xml`. Apple Accepted
-  RC13 (`f94ea544-6370-4dcf-bc31-f8bd040999ab`); stapled app and extracted
-  ZIP pass strict signatures, ticket validation and Gatekeeper. Final ZIP
-  `build/RC13/final/Noon.zip` SHA-256
-  `55e2c5e59ae58254064ed9254b6b9f7b4a76d5aeee736348764e7ac0cabce803`.
-  Anonymous latest ZIP/feed download back identical; Ed25519, extracted
-  signature, ticket and Gatekeeper pass (exit 0). Website
-  `snehith01001110/theNoonLight` at `19481ea` restores public downloads,
-  version and checksum; Pages run `42578437620` succeeded and live
-  thenoonlight.com checked. Public Homebrew tap at `7b93087` matches the
-  site's embedded cask and final ZIP. Fresh independent Codex review: no
-  new blockers or majors; final public switch confirmed. Evidence beside
-  the candidate: `notarize.txt`, `final-validation.json`, `appcast.log`,
-  `published-release.json`, `public-download-verification.json`,
-  `public-distribution-verification.json`, `site-deployment.json` and
-  `publication.json`. Current model/effort unverified, explicit release
-  override honored. Hands-on acceptance remains unrecorded; public
-  requirements stay macOS 27. No app launched.
-
-- **RC13 refreshed (November 8, the user's instruction):** Noon 0.2.0,
-  build 3, from `05436ed`, including NT1. Signed ZIP and evidence in
-  `build/RC13/` in this Noon task's workspace (`atlas/55e5f9d2-291c-4363-9d7c-eb80b96be9f3`);
-  preserve that folder. Candidate/embedded checks, 12 older-runtime upgrade
-  probes (including published 0.1.0 and RC12), strict signatures, ZIP
-  byte/mode/link comparison, minimum OS metadata (14.0), full regression
-  (4,186 s; Core 532 and Terminal 38), private Debug build, installed Codex
-  0.167.0 and Claude Code 2.1.319 hook checks: all exit 0. Full regression's
-  optional skips and test-code warnings remain in `verify.log`. Existing
-  realistic soak reused: runtime and soak source unchanged from `560df75`,
-  no failures/errors, prior load-inconclusive flag retained. No product
-  code changed; prior implementation reviews stand; documentation diff
-  and local links checked. Codex; exact model/effort unavailable, user's
-  explicit override accepted for this refresh. Now notarized and published
-  publicly (above); no app launched. Hands-on, real-provider,
-  install/update and macOS 14/15 acceptance remain pending below.
-
-- **NT1 (November 8, the user's request):** native macOS alerts for finished
-  responses/processes, approval/input and provider/process errors. Silent launch
-  baseline and Stop (including preparation cancellation), one alert per task,
-  click to terminal; saved category/sound settings, permission/delivery feedback,
-  no prompts/output in alerts. Checks in `build/Notifications/`: Core 532 tests,
-  injected delivery harness, private Debug build (separate bundle identifier),
-  size/colour/plural gates, project/diff checks exit 0. One fresh Codex review:
-  two majors (preparation Stop alerted; runtime-only errors were silent), repaired
-  and confirmed; no remaining blockers or majors. Untagged request; exact model
-  and effort unavailable in session metadata. Hands-on/visual and macOS 14/15
-  acceptance pending (checklist NT1 row).
-
-- **Workspace cleanup audit (November 8):** no new defect reproduced in
-  manual v2 cleanup. Confirmed removal of workspaces, ignored build output,
-  Git registrations, ISO entries and eligible merged branches; history and
-  outside files stay. Checks in `build/CleanupAudit/`: 38 Rust tests, 60
-  cleanup integration tests, 3 temporary-folder/shared-lock tests, 17 Core
-  tests, the workbench harness (unsaved-file refusal), two extra disposable
-  probes (12 cleanup/delete cycles across restarts; cleanup beside another
-  runtime's live agent), and a private unsigned Debug build: all exit 0.
-  Existing limits below still apply: cleanup is manual, externally deleted
-  folders block cleanup/erasure, and large tracked contents can exceed the
-  2 GiB/30 s admission budget. Hands-on UI acceptance remains pending. No
-  product code changed; audit build caches removed, logs retained. Codex,
-  untagged audit; current model/effort unavailable.
+- **The SSH sprint's runtime side is on `main`, not yet checked on a Mac**
+  (the user's instruction, November 9: "push this to main"). Landed from a
+  Linux cloud session without Xcode, after its fresh reviews: SH0 (the
+  runtime builds, tests and serves on Linux; per-OS code in
+  `Runtime/src/platform.rs`), SH1 (`serve --listen`/`attach`: a runtime
+  that outlives its client), SH2 (static musl host runtimes in the bundle,
+  `scripts/remote/install.sh`, a real-sshd fixture) and SH7's runtime half
+  (`session.output wait_ms`: echo 12–24 ms). Checked on Linux: clippy on
+  Linux and, cross through zig, aarch64-apple-darwin; cargo test 640 + 76;
+  test_listen 9, test_output_wait 4, test_remote_host 7; 44 runtime suites
+  (13 in `scripts/linux/skips.txt` with reasons). Two fresh Opus reviews,
+  three majors repaired and confirmed (commits `806fe07`…`01d1db8`). **Not
+  run:** the macOS runtime and app tiers and a Debug build, including the
+  new Xcode phase "Build Noon's host runtimes" (Next, item 1). Opus 5.5 at
+  medium effort (the sprint is tagged high+; the user was warned).
 - **Published:** Noon 0.2.0 (RC13, from `05436ed`, November 8), notarized,
-  with the signed updater feed, Homebrew tap and public website. Previous
-  public release: 0.1.0 (RC10, from `d054465`, October 29).
-- **Built, superseded:** 0.1.1 (RC11, from `31f01a9`) and 0.2.0 (RC12,
-  from `7e682b8`; `~/Developer/atlas-rc` still holds RC12's source).
-  RC13 includes NT1 and has a passing final regression (above).
+  with the signed updater feed, Homebrew tap and public website; evidence in
+  `build/RC13/final/`, the record in HISTORY.md. Previous public release:
+  0.1.0 (RC10, from `d054465`, October 29). Superseded: 0.1.1 (RC11) and
+  RC12 (`~/Developer/atlas-rc` still holds RC12's source).
 - **On `main`** (each ticket's result, checks and review are in
   HISTORY.md): the systems map (SM00–SM27, AM, MR1–MR2, MD1); the workbench
   (WB0–3, ED0–1, HL0–1, FC1); Files and the Git panel (FV1–3, GP1–5);
@@ -128,212 +60,16 @@ below pass. No readiness percentage or date.
   N4 (the MCP trust spike); the agents' coordination sprint AC0–AC5 (Noon
   tells each agent what the others do through its hooks and answers three
   read-only tools; the card, the Coordination popover and the row show it)
-  and AC6 (researched; the user accepted its conclusion: no AC7, no ND2); N6 (cal.com's TypeScript
-  configurations: 17,659 → 6,204 unresolved imports, exact edges kept; the
-  user accepted the result over the <6,000 target).
-- **DB1 (November 6):** the runtime no longer exits with "database is
-  locked" when a merge writes beside it (its transactions take the write
-  lock first and wait; AC6's 1-in-31 exit). Checks in `build/DB1/`; one
-  fresh Opus review, no blockers or majors.
-- **AF1 (November 6):** what Noon tells agents is accurate: a shell
-  command that writes a file (redirection, here-document, `tee`, `sed -i`,
-  `perl -i`) is an edit for the notes; notes and `noon_file` read the
-  journal's edits of the last 60 s; "no changes" says the task still runs
-  and where; `told.json` merged under a lock. Checks in `build/DB1/af1-*`
-  (both installed-agent checks pass); one fresh Opus review, no blockers or
-  majors. Not measured: the brief without its "Ask noon_…" sentence (paid
-  runs).
-- **N10 (November 6):** an agent's work in another checkout of its
-  repository is counted (Claude's file tools) and said on its card and row.
-  Checks in `build/DB1/n10-*` (fast, test_agent_facts, test_runtime, Core
-  509, Debug build); one fresh Opus review: one blocker (the app refused the
-  new record kind, stopping its activity feed), repaired and confirmed.
-- **N9 (November 6):** the hot files stop growing: `verify.sh fast` (and
-  the hosted gate) fails when a tracked Rust or Swift file outside
-  `Terminal/vendor` passes its limit, 1,000 lines or its size on
-  November 6 in `scripts/file_sizes.txt` (60 files); after a split,
-  `scripts/check_file_sizes.py --lower` (after a move, `--rename OLD
-  NEW`), never raise. One fresh Opus review: one major (a rename blocked
-  the gate), repaired and confirmed.
-- **N7a (November 6):** Java on the whole map: imports, wildcard and
-  same-package references as the code graph's edges (exact when one file
-  declares the type), overlay edges, symbols. spring-petclinic: 41 of 50
-  Java files with an edge either way (82 %; 38 making one: the rest are
-  `package-info.java` and Spring components), code graph 0.5 s; mockito
-  (multi-module Gradle): 953 of 1,015 (94 %), 2.3 s (`build/Density/N7/`).
-  Publications change only in the 4 of 23 corpus repositories with Java
-  (their source counts; `build/N7/compare.log`); oracles 28 pass. Runtime
-  +555 KiB (28.7 MB). One fresh Opus review: one major (an import was
-  exact while an unread JVM file could declare the same type), repaired
-  (`java_unique_read_type`, likely) and confirmed; the numbers above held.
-- **N7b (November 6):** Gradle and Maven modules are systems (packages
-  owning their folders, references between them, test-only ones marked):
-  mockito 25 modules and 27 references, nowinandroid 36 and 97 (`app`,
-  `app-nia-catalog` applications), spring-petclinic one application (its
-  new oracle case; 29 cases pass through N7). Publications change in the 6
-  of 23 corpus repositories with Gradle or Maven files
-  (`build/N7/b-compare.log`). One fresh Opus review: three majors
-  (hostile manifests quadratic, references across independent builds,
-  kinds from substrings) and a groupId point, repaired; its repair's
-  mid-character slice, repaired; confirmed.
-- **N8 (November 6):** Kotlin on the whole map, in Java's index (each
-  imports the other's declarations; Kotlin's top-level functions and
-  properties count): nowinandroid 298 of 310 Kotlin sources with an edge
-  either way (240 making one), 1.8 s; `.gradle.kts` scripts counted as
-  Kotlin but not read (`build/Density/N8/`). Publications change only in
-  the 4 of 23 corpus repositories with `.kt` files (source counts;
-  `build/N8/compare.log`); oracles 29 pass. Runtime +3.5 MB (32.2 MB, the
-  Kotlin grammar). One fresh Opus review: a blocker (the Kotlin scanner
-  looped forever on a file ending inside an annotation) and a major (a
-  Kotlin function named like a package segment matched as exact),
-  repaired and confirmed (9,300 fuzzed truncations, no hang).
-- **N11 (November 6, the user's report from Play):** a task follows its
-  agent through `/clear` and `/resume`: the hooks follow the conversation
-  the task is in (a root SessionStart with source clear or resume moves
-  them; nested agents stay dropped), Resume continues it (a cleared one
-  once its first prompt is sent), Codex the same by thread. Checks in
-  `build/N11/` (cargo, the whole runtime suite with a /clear fixture,
-  Core, the installed Claude Code 2.1.319 check); one fresh Opus review:
-  a major (Resume could name a conversation Claude never saved), repaired
-  and confirmed. Not checked: a real interactive /clear (checklist row).
-- **UI1 (November 6, the user's report):** connections never vanish while
-  zooming the whole map: a bundle gives way only to the file lines drawn
-  between its two frames; lines asked for every frame in view (10 pt,
-  kept to 7); the caps said in the header. The render probe's new
-  handover case found file lines costing up to 3.9 s a frame (dashes):
-  likely lines are lighter, not dashed, cut to the view, with a length
-  budget inside a frame (now 6.5–9.9 ms). Checks in `build/UI1/`; one
-  fresh Opus review: a docs major, repaired and confirmed. Visual
-  acceptance pending (checklist UI1 row).
-- **UI2 (November 6, the user's question "what does the yellow mean?"):**
-  the amber squares were files changed by archived tasks (the runtime
-  reports every task's overlay; marks without an agent fell back to the
-  accent). Only listed tasks mark tiles now; the tile hover says "Changed
-  by Agent 2" etc.; Map coverage (ⓘ) lists what the colours mean;
-  community tints avoid amber, ember and red. Checks in `build/UI2/`; one
-  fresh Opus review: no blockers or majors. Visual acceptance pending.
-- **UI3 (November 6):** one meaning per colour (BRAND.md's rule): amber
-  waits on the user, red (`AtlasTheme.failure`) failed, list selection a
-  neutral fill, aqua working and every link; agents 4 and 5 blue and
-  violet (were ember and cream). `check_failure_colours.py` in the fast
-  gate. One fresh Opus review: a major (failures still amber in places),
-  repaired and confirmed. Visual acceptance pending.
-- **UI4 and UI5 (November 6):** controls work where they are drawn
-  (toolbar labels show their text; hidden × and ⓘ take no click, focus or
-  VoiceOver; Escape on the map hides details that show and otherwise
-  passes on, so Focus Map stays; Follow and Fit hit across their box) and
-  text is right (one plural helper, no internal names, relative times
-  that redraw, full-path tooltips, "Unavailable" red only once lost).
-  Checks in `build/UI4/` (fast, map harness, Core 514, Debug build: exit
-  0). Fresh Opus reviews: UI4 two majors (Escape left Focus Map; hidden
-  controls kept focus), repaired and confirmed; UI5 no blockers or
-  majors. Not done: UI5's Core test of the outside line's expiry (the
-  line is in an app view) and its grep gate for unpluralised counts.
-  Visual acceptance pending (checklist UI4 row).
-- **UI6 (November 6):** the minimum window: a terminal under 80 columns
-  says so with the way to a wider one (Focus Details); New Task scrolls
-  its fields and keeps its buttons; one header for Tasks, Projects and
-  Explorer, Drafts counted; a focus group's badge inside its corner; the
-  map inspector's long lists show 50, then "Show all N". Splits:
-  NewTaskView, CanvasInputSurface, FileInspector. Checks in `build/UI6/`
-  (Debug build, fast, workbench, file cards, map harness, Terminal 38:
-  exit 0). One fresh Opus review: a major (the hint missing when a task
-  is shown again), repaired and confirmed. Not done: a wider details pane
-  for the Terminal tab (the hint instead). Visual acceptance pending
-  (checklist UI6 row).
-- **UI7 (November 6):** a pan or zoom moves the canvas's own camera
-  (`CanvasLiveCamera`); the store hears once, 200 ms after the move
-  rests, so the window no longer re-evaluates at 60–120 Hz; the canvas's
-  overlays, glowing tiles and tokens are made once per store publication
-  (`CanvasMemo`). Checks in `build/UI7/` (Core 518, fast, map harness,
-  Debug build: exit 0). One fresh Opus review: a major (the cache missed
-  the runtime's last touches, AG-R2), repaired and confirmed. Not
-  measured: the ticket's body-pass counts and 8-agent pan (they need the
-  running app); not done: trails on one TimelineView, the tile hover's
-  single hit test. Hands-on pending (checklist UI7 row).
-- **UI8 (November 6):** a glide frame draws no text (back at rest); a
-  project off screen draws nothing; marks only on the rows in view; a
-  title clips only when it overflows (the per-title clip was most of a
-  frame: 21.3 → 9.8 ms at 100,000 files, 12 pt); the hit test reads a
-  grid of route segments (Core test: equal to measuring every route,
-  under 1 ms on 500 nodes and 1,000 edges). The render probe now draws
-  titles: every case under 8 ms but 100,000 files at 12 pt with lines,
-  9.8 ms (9.7 before). Checks in `build/UI8/` (Core, fast, map harness,
-  Debug build: exit 0). One fresh Opus review: no blockers or majors.
-  Hands-on pending (checklist UI8 row).
-- **UI9 (November 6):** a project's agent overlay keeps each path's
-  node across rebuilds and is cleared only for the project that changed;
-  a token keeps its identity when another project's block moves (its card
-  stays open, its trail stays); a busy token's glow is a ring, not a
-  blurred shadow. Checks in `build/UI9/` (Core with a kept-homes test,
-  fast, map harness, Debug build: exit 0). One fresh Opus review: no
-  blockers or majors (one minor fixed: a copy of the homes per rebuild).
-  Not done: the overlay off the main actor, one shared pulse; not
-  measured: 20 agents' rebuild time and idle CPU (the running app).
-  Hands-on pending (checklist UI9 row).
-- **UI10 (November 6):** a failed read of the file lines in view is
-  retried with the files' backoff while the whole map shows, and the
-  header says "File connections unavailable, retrying"; lines answering
-  an older request are dimmed; the whole map's reads have a lane (16)
-  and a third slot of their own beside the Changes polls. Checks in
-  `build/UI10/` (fast, Debug build, Core, map, inspection coordinator with
-  the runtime, graph shell, file viewer: exit 0). One fresh Opus review: a
-  major (map reads took the coordinator's headroom), repaired and
-  confirmed. Not done: Changes polls of off-screen tasks backing off,
-  freeing collapsed projects' whole-map state, decoding replies
-  concurrently; not measured: the 20-session bar. Hands-on pending
-  (checklist UI10 row).
-- **UI11a (November 6, the user's request):** room between the systems:
-  gaps scale with the whole map (about 4 px between frames and 6 between
-  groups at fit; +15 % area at 40 groups, +40 % at 300, over the ticket's
-  ~25 %) and connected groups are placed together in two dimensions
-  (15–19 % less weighted distance). Checks in `build/UI11/` (Core with
-  WholeSceneSpacingTests, fast, map harness, probe, Debug build: exit 0).
-  One fresh Opus review: no blockers or majors (three minors fixed).
-  Hands-on pending (checklist UI11a row).
-- **UI11b (November 6, the user's request):** the whole map's bundles
-  are routed between the frames (a grid A*, heaviest first, sharing
-  channels; off the main actor once per layout): on 100 bundles of 40–300
-  groups, length over other frames to under 0.05 %, crossings 77–85 %
-  fewer, none unrouted; the probe's fit frame 3–4 ms. Checks in
-  `build/UI11b/` (Core, fast, map harness, probe, Debug build: exit 0).
-  One fresh Opus review: no blockers or majors. Hands-on pending
-  (checklist UI11b row).
-- **UI11c (November 6):** zoomed in, a file line between two frames
-  follows its bundle's route. Checks in `build/UI11c/` (Debug build,
-  fast, map harness, probe: exit 0). One fresh Opus review: no blockers
-  or majors. Hands-on pending (checklist UI11b row).
-- **FB1 (November 6, follow-ups while the user was away):** review
-  leftovers from UI3–UI11: the task row's dot, the Attention label's
-  width, View → Map Coverage, "Show all" across republishes, and a fast
-  gate (`check_plurals.py`) that found and fixed counts reading "1 files",
-  "1 connections", "1 items". Checks in `build/FB1/`; one fresh Opus
-  review: three majors, repaired and confirmed. Hands-on pending
-  (checklist FB1 row).
-- **FB2 (November 6):** an edge summary that relays out the map routes
-  after the new layout, not before; a map-slot read leaves its project's
-  turn in the shared slots; old file lines dim after a failed read for new
-  frames. Checks in `build/FB2/`; one fresh Opus review: no blockers or
-  majors.
-- **FB3 (November 6–7):** the realistic soak, run twice on a quiet Mac,
-  failed both times on one `session.changes`: Git hashing a file an agent
-  was writing ("short read while indexing … cannot hash"). The read now
-  goes again once after 150 ms on Git's own failure, and an empty Git
-  diagnostic says its exit status. Checks in `build/FB3/`: unit tests,
-  fast, the 55 runtime suites, and the soak on the fix: no failures, no
-  errors (a task's change on the map p95 4.64 s, runtime 24.3 MiB, indexer
-  100 MiB, no restarts; marked load-inconclusive, started right after the
-  runtime suites). One fresh Opus review: no blockers or majors.
-- **The gates on `main`:** `verify.sh full` passed on frozen RC13 source
-  `05436ed` (November 8, exit 0; evidence above). Both installed-provider
-  hook checks also pass against the extracted candidate runtime on Claude
-  Code 2.1.319 and Codex 0.167.0. **The realistic soak (the release
-  gate) passed on a quiet Mac on `560df75`** (November 7,
-  `build/Soak/n1-realistic-main/`: no failures or errors, a task's change
-  on the map p95 4.60 s, runtime 24.6 MiB, indexer 99.7 MiB, no restarts;
-  "load inconclusive" only because the soak's own start passes the 18
-  cores, as every run does), after FB3 fixed the race its first two quiet
-  runs found (`build/Soak/n1-realistic-quiet*/`).
+  and AC6 (researched; the user accepted its conclusion: no AC7, no ND2);
+  N6 (cal.com's TypeScript configurations: 17,659 → 6,204 unresolved imports, exact edges kept; the
+  user accepted the result over the <6,000 target); DB1, AF1, N7–N11; the
+  map's polish sprint (UI1–UI11c, FB1–FB3; visual acceptance pending);
+  NT1 (notifications); the SSH sprint's runtime side (SH0–SH2 and SH7's
+  runtime half, above).
+- **The gates:** `verify.sh full` passed on RC13's source `05436ed`
+  (November 8) and the realistic soak (the release gate) on `560df75`
+  (November 7); details in HISTORY.md. `main` has changed since (the SSH
+  runtime side), so the next release candidate runs both again.
 - **CI:** the hosted fast gate runs on pull requests and by hand only (the
   user's decision); GitHub refuses hosted runs until billing is fixed
   (Waiting on the user). The local gate runs before every merge.
@@ -347,49 +83,35 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh Opus review (`Agent` with `model: opus`),
 merge, push, Play.
 
-**Release 0.2.0: published and externally verified.** The user's November 8
-refresh, release, public distribution and both model overrides are fulfilled.
-Source `05436ed` matches product code. In this Noon task's
-`build/RC13/final/`: notarized `Noon.zip`, signed `appcast.xml`, final
-`release-notes.md` and `SHA256.txt`. The earlier signed candidate remains
-preserved in `build/RC13/`; its checksum differs because the final ZIP
-includes Apple's ticket. Passing regression and publication checks are in
-State. No release work remains. Hands-on findings become bounded fixes;
-acceptance below remains the user's and is not inferred from publication.
-Existing polish decisions remain the user's:
+1. **Check the SSH runtime side on the Mac** (it reached `main` unchecked
+   there). In a Noon task from `main`: `scripts/verify.sh fast` (it also
+   checks the Linux target when cargo-zigbuild is installed), `runtime`
+   (now with `test_listen.py` and `test_output_wait.py`) and `app`, and a
+   private Debug build. The new Xcode phase builds the host runtimes when
+   zig and cargo-zigbuild are installed (`brew install zig`, `cargo install
+   --locked cargo-zigbuild`, `rustup target add x86_64-unknown-linux-musl
+   aarch64-unknown-linux-musl`) and otherwise warns; either way Play must
+   still build. Fix what fails (one review if code changes), then update
+   Play (CLAUDE.md). `scripts/verify.sh linux` runs on the Mac once a
+   container runtime is installed (Waiting on the user).
+2. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
+   Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
+   the standing override): SH3 (the host connection in Core) → SH4 (one
+   runtime connection per host; terminals poll with `wait_ms`) → SH5 (Add
+   Project over SSH) → SH6 (staying connected) → the rest of SH7
+   (compression and the latency measurement) → SH8 (updates and release
+   packaging). Seven product decisions taken for the user stand unless the
+   user objects before SH3 (Waiting on the user).
+3. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
+   whether lines inside one frame show only on hover or selection (UI11
+   item 4), and three trade-offs from UI10 in FOLLOW_UPS.md (free collapsed
+   projects' whole-map state, back off Changes polls off screen, decode
+   replies concurrently); each needs the running app to measure.
 
-1. **The SSH hosts sprint** ([SSH_SPRINT.md](SSH_SPRINT.md), its Status
-   first; **[Opus 5.5 or Fable 5.1, high+]**, covered by the standing
-   override). **On the Mac first:** bring branch
-   `claude/amazing-maxwell-1flcw4` into a Noon task's workspace, run
-   `verify.sh fast`, `runtime` and `app` and a private Debug build (the new
-   "Build Noon's host runtimes" phase: with zig and cargo-zigbuild
-   installed it builds both host runtimes; without them it warns), then
-   fast-forward `main`, push, Play. Then SH3 (the host connection in
-   Core) → SH4 (one connection per host; the terminal's `wait_ms`) → SH5
-   (Add Project over SSH) → SH6 → the rest of SH7 → SH8. Each ticket names
-   its result, steps, checks, docs and reviewer probes. Seven product
-   decisions taken for the user are under Waiting on the user.
-2. **The map's polish sprint** ([TICKETS.md](TICKETS.md), written
-   November 6 from the user's first hands-on in Play and a code review),
-   in this order (N11, UI1–UI10 and UI11a–c landed; Opus 5.5 at medium
-   effort, the user's override for this sprint, recorded in each commit):
-   - The sprint's tickets are done. Left of UI11, waiting on the user:
-     whether lines inside one frame show only on hover or selection
-     (TICKETS.md UI11 item 4; a visible change).
-   - Follow-ups left as trade-offs for the user (FOLLOW_UPS, UI10): free
-     collapsed projects' whole-map state (memory against a re-read of up
-     to 100,000 files on expanding), back off Changes polls of tasks off
-     screen (CPU against fresher row counts), decode runtime replies
-     concurrently (typing lag under many sessions; the runtime client's
-     core path). Each needs the running app to measure.
-   Each: its checks, one fresh Opus review, merge, push, Play, and its
-   checklist rows; visual acceptance stays the user's. App files sit at
-   their size limits (N9): split before adding (new Swift files need
-   entries in `atlas.xcodeproj/project.pbxproj`; the last ids used are
-   `…063`), and stage `scripts/file_sizes.txt` lowerings only for the
-   files being committed.
-
+App files sit at their size limits (N9): split before adding (new Swift
+files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
+are `…06B` for files and `A…09` for build phases), and stage
+`scripts/file_sizes.txt` lowerings only for the files being committed.
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
 
@@ -401,8 +123,8 @@ day.
 - **The roadmap** (approved November 5,
   `~/.claude/plans/abstract-sleeping-dragonfly.md`): real agents and
   truthful presence (landed; AG1–AG5 are the coordination sprint), one code
-  engine for every language (the map sprint and N6 landed; N7–N8 follow), truthful
-  under load (landed). CG5 stays out.
+  engine for every language (the map sprint, N6 and N7–N8 landed),
+  truthful under load (landed). CG5 stays out.
 - **How agents learn about each other** (AC_SPRINT.md): agents never
   message each other; Noon tells each agent what the others do, from
   observed facts, through the hooks it already has (a brief at session
@@ -411,7 +133,7 @@ day.
   first and only: the user accepted AC6's conclusion (November 6,
   `build/Agents/ac6-research/CONCLUSION.md`): no intents or claims (AC7), no
   holding or denying edits (ND2); the facts stay information, made
-  accurate (Next).
+  accurate (AF1).
 - **The release gate is the realistic soak** (`verify.sh soak`). The stress
   profile (`--profile stress`: 100,000 files × 8 agents × 30 minutes) is
   reported, never required for v1.
@@ -423,8 +145,8 @@ day.
   one connection per host; no bundled SSH library, no TCP port, no mounts.
 - **Model tags** (AGENTS.md's model check): tickets marked **[Opus 5.5 or
   Fable 5.1, high+]** need that model, reviewed by an opus-or-stronger
-  subagent; the standing override above covers TICKETS.md, AC_SPRINT.md
-  and SSH_SPRINT.md.
+  subagent; the standing override above covers TICKETS.md and
+  SSH_SPRINT.md.
 
 **Future releases** still need explicit instruction. RC13 is the published
 0.2.0, build 3; raise the build for the next candidate (Sparkle compares it).
@@ -435,6 +157,10 @@ Site is `snehith01001110/theNoonLight`, tap is
 `snehith01001110/homebrew-noon`. Verify anonymous download/signature and
 Pages/live content. Pending manual acceptance stays recorded, never assumed
 passed. Do not expand macOS claims to 14/15 before second-Mac acceptance.
+From the next release the app carries the Linux host runtimes: the release
+Mac needs zig and cargo-zigbuild (a Release build fails without them), and
+SH8 adds their checks to `scripts/release/` (until it lands, check
+`Contents/Resources/remote/manifest.json` by hand).
 
 ## Waiting on the user
 
@@ -449,10 +175,10 @@ In the order that unblocks the most:
   forwards your SSH agent and never stores a password or passphrase; one
   Noon per host at a time (the newest wins); the helper exits after 15
   idle minutes. Also yours: a container runtime on this Mac (Docker
-  Desktop, OrbStack or Apple's `container`) so the Linux and `sshd`
-  fixture tiers can run here (otherwise SH0's and SH2's tiers are recorded
-  as not run), and, when SH2 lands, one notarization dry run of a build
-  holding the Linux binaries as resources (an upload: your instruction).
+  Desktop, OrbStack or Apple's `container`) so `verify.sh linux` and the
+  sshd fixture can run on the Mac, and, before the next release, one
+  notarization dry run of a build holding the Linux binaries as resources
+  (an upload: your instruction).
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated
@@ -550,6 +276,12 @@ Release build never had them. If it freezes again under Play, the
 detector's line won't come (it writes when the main thread returns):
 sample the process (`sample <pid> 2`) before quitting it.
 
+- **Hosts over SSH (SH0–SH2, SH7's runtime half):** only the runtime side
+  exists, so the app can't connect to a host yet (SH3–SH5). On Linux, the
+  13 runtime suites in `scripts/linux/skips.txt` don't run (written for
+  macOS or for a user who isn't root), and the Linux tier ran as root;
+  review minors are in FOLLOW_UPS.md (a listening runtime's idle exit and
+  displaced clients, Linux's Git lookup, log rotation, `btime`).
 - **Connections on the map (measured November 6, after the map sprint):**
   most connections outside TypeScript are likely, not proved: here 114 of
   1,912 are exact (Rust `mod` declarations and unique Swift type names);
@@ -807,12 +539,13 @@ sample the process (`sample <pid> 2`) before quitting it.
 
 ## How to resume
 
-1. Read this file and AGENTS.md. Check the branch and `git status`; preserve
-   edits you didn't make.
-2. Take the first open item in **Next** (or the user's newer request).
-   Define the result and its checks, implement on a task branch, run the
-   affected checks and a Debug build, get one fresh review, and fast-forward
-   and push `main`.
-3. Update the Xcode Play folder (CLAUDE.md), then update **State**, **Next**,
-   **Waiting on the user** and **Known limits** here. Remove what is done;
-   don't append history.
+1. Read this file and AGENTS.md; check the branch and `git status`, and
+   preserve edits you didn't make.
+2. Do the user's newer request, else the first open item in **Next**.
+   Check the model (AGENTS.md's model check) against the item's tag. Define
+   the result and its checks, implement on a task branch, run the affected
+   checks and a private Debug build, get one fresh review, then
+   fast-forward and push `main`.
+3. Update the Xcode Play folder (CLAUDE.md), then **State**, **Next**,
+   **Waiting on the user** and **Known limits** here: replace what
+   changed, move finished detail to HISTORY.md, don't append history.

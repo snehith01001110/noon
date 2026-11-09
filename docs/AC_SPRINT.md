@@ -1,9 +1,15 @@
 # The agents' coordination sprint (AC0–AC6)
 
+**Completed November 6, 2026** (AC0–AC5 landed; AC6 researched, and the
+user accepted its conclusion: no AC7, no ND2). Kept as the design record of
+how agents learn about each other; the results are in HISTORY.md and the
+behavior in PROTOCOL.md, the provider contract and Help. Nothing here is
+open.
+
 Written by Fable 5.1 on November 6, 2026, at the user's request: a proper
 review of how Noon's agents should learn what the others are working on
 (token use, scalability, reliability, maintainability), and a sprint of
-tickets. Nothing here is implemented. It replaces N5 (TICKETS.md) and the
+tickets, written before any was implemented. It replaced N5 (TICKETS.md) and the
 map platform plan's AG1–AG5; AG0 was done as N4.
 
 **Executor and reviewer: Opus 5.5 at high effort** (the user's instruction,

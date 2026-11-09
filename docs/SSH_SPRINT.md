@@ -3,8 +3,9 @@
 Written by Fable 5.1 on November 9, 2026, at the user's request ("dedicate a
 sprint on the worktable to support ssh connections for noon; super simple to
 the user, reliable, maintainable, scalable; only the necessary tickets so
-another agent can take them over"). Nothing here is implemented. It takes
-"remote execution" off the worktable's deferred list.
+another agent can take them over"). What is implemented so far is in
+Status, below. It took "remote execution" off the worktable's deferred
+list.
 
 **Executor and reviewer: Opus 5.5 at high effort** (the user's standing
 override, November 6; Fable 5.1 at high+ is the listed alternative). The
@@ -15,11 +16,12 @@ and each step names its file.
 ## Status (November 9, Opus 5.5 at medium effort)
 
 - **SH0, SH1 and SH2 (runtime side): implemented, reviewed, repaired and
-  confirmed** on branch `claude/amazing-maxwell-1flcw4`, in a Linux cloud
-  session (no Xcode). Their Xcode part (the "Build Noon's host runtimes"
-  phase) is written but not built here: the first Mac session runs the
-  private Debug build, the macOS runtime tier (now with `test_listen.py`
-  and `test_output_wait.py`) and the app tier before merging into `main`.
+  confirmed**, in a Linux cloud session (no Xcode), and on `main` at the
+  user's instruction (November 9). Their Xcode part (the "Build Noon's
+  host runtimes" phase) is written but not built: the first Mac session
+  runs the private Debug build, the macOS runtime tier (now with
+  `test_listen.py` and `test_output_wait.py`) and the app tier (the
+  worktable's Next, item 1).
 - **SH7's runtime half: implemented, reviewed, repaired and confirmed**
   (`session.output wait_ms`, capability `output_wait_v1`: echo 12–24 ms
   after the keystroke, a streaming task keeps its 40 ms batch). Left of

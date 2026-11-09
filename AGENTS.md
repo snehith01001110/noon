@@ -52,7 +52,7 @@ and contact them only when needed.
   its files and forecasts its collisions only from files inside its
   workspace, so work in another worktree leaves the token parked on the
   file it last touched inside and the map reads as a quiet agent (found
-  November 6; N10 in TICKETS.md makes it visible). Worktrees in
+  November 6; since N10 the card and row say so). Worktrees in
   `~/Developer` are for sessions started outside Noon. To land the task's
   branch, fast-forward `main` in `~/Documents/atlas` (`git -C
   ~/Documents/atlas merge --ff-only <branch>`) while that checkout is clean
