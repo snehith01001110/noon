@@ -8,7 +8,8 @@
 # to one sentence):
 #   2 usage, 3 unsupported computer, 4 not enough space in the home folder,
 #   5 the upload doesn't match its checksum or size, 6 the binary doesn't run
-#   (a wrong build, or a home folder mounted noexec), 7 couldn't place it.
+#   (a wrong build, or a home folder mounted noexec), 7 couldn't place it,
+#   1 anything else (a folder or file that couldn't be made: its message says).
 # Prints `installed BUILD` last on success.
 set -eu
 umask 077
@@ -38,7 +39,10 @@ if [ -n "$free_kib" ] && [ "$free_kib" -lt 204800 ]; then
   echo "only $free_kib KiB free in $noon" >&2; exit 4
 fi
 
-staging="$runtime/$build.tmp"
+# Each install stages in its own folder, so two at once never meet; a
+# staging folder older than a day was left by an interrupted upload.
+staging="$runtime/$build.tmp.$$"
+find "$runtime" -maxdepth 1 -name '*.tmp.*' -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
 rm -rf "$staging"
 mkdir -p "$staging"
 # What's left on stdin is the gzipped binary.
@@ -77,7 +81,7 @@ chmod 700 "$noon/data"
 running=$(ps -eo args= 2>/dev/null | awk '/atlas-runtime (serve|supervise|mcp|attach)/ { print $1 }' || true)
 kept=0
 for folder in $(ls -1t "$runtime" 2>/dev/null); do
-  case "$folder" in *.tmp) [ "$folder" = "$build.tmp" ] || rm -rf "${runtime:?}/$folder"; continue ;; esac
+  case "$folder" in *.tmp.*) continue ;; esac
   [ "$folder" = "$build" ] && continue
   kept=$((kept + 1))
   [ "$kept" -le 1 ] && continue

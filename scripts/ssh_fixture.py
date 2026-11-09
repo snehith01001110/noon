@@ -46,7 +46,7 @@ def free_port():
 
 class Fixture:
     def __init__(self, folder=None, port=None, accept_new=True, user=USER):
-        self.dir = Path(folder or tempfile.mkdtemp(prefix='noon-ssh-', dir=os.environ.get('ATLAS_TEST_TMPDIR')))
+        self.dir = Path(folder or tempfile.mkdtemp(prefix='noon-ssh-', dir='/tmp'))
         self.dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.dir, 0o700)
         self.port = port or free_port()

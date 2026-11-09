@@ -9,6 +9,19 @@ map tickets.
 
 ## Open follow-ups
 
+- From SH0–SH2's review (November 9): a listening runtime's idle exit can
+  drop a `session.start` from a client admitted in the same moment, and its
+  accept thread keeps admitting during shutdown (close the listener first);
+  requests already read from a displaced client still run after the new one
+  takes over; `platform::git()` on Linux searches the runtime's PATH, not
+  the login PATH SH0 named (a Git only in `~/.local`, linuxbrew or nix reads
+  `git_missing`); a listening runtime's log rotates only at start; Linux
+  `process_started` rests on `btime`, which a clock step moves (a merge's
+  liveness check on a host); install.sh's "is it running" list is empty
+  where `ps -eo` fails (busybox), so it could remove an older running
+  build; with cargo-zigbuild installed every Play build also builds the two
+  host runtimes (`remote-dev`).
+
 - From FB2's review: when the relayout after a fresh edge summary fails,
   its new bundles stay straight until the next relayout; the old set's
   routing run isn't stopped when routing is put off (wasted work).

@@ -18,6 +18,11 @@ else
   out="${1:-${root}/build/remote}"
 fi
 mkdir -p "$out"
+# Debug (Play) never fails here: any error leaves an empty manifest and a
+# warning (review of SH2).
+if [[ -n "${CONFIGURATION:-}" && "${CONFIGURATION}" != Release ]]; then
+  trap 'echo "warning: Noon'"'"'s host runtimes didn'"'"'t build; this build can'"'"'t connect to SSH hosts." >&2; printf '"'"'{"build":null,"files":{}}\n'"'"' > "$out/manifest.json"; exit 0' ERR
+fi
 
 # zig from pip's ziglang when no `zig` is on PATH.
 if ! command -v zig >/dev/null 2>&1; then

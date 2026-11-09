@@ -14,7 +14,10 @@ use std::{
         process::CommandExt,
     },
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 
@@ -53,72 +56,115 @@ pub fn idle_exit() -> Duration {
 
 struct Client {
     generation: u64,
-    stream: UnixStream,
+    /// Writes take this stream's own lock, never the clients' lock: a slow
+    /// or stalled client holds only its own writes (review of SH1).
+    stream: Arc<Mutex<UnixStream>>,
+    /// Another handle on the socket, to close it while a write is blocked.
+    control: UnixStream,
 }
 
-/// The one connected client, if any, and when the last one left.
+/// The one connected client, if any. Whether one is present and since when
+/// none is are atomics, so the control loop's idle check never waits on a
+/// lock that I/O could hold.
 pub struct Clients {
-    current: Mutex<(Option<Client>, u64, Instant)>,
+    current: Mutex<(Option<Client>, u64)>,
+    base: Instant,
+    present: AtomicBool,
+    gone_at_ms: AtomicU64,
 }
 
 impl Clients {
     fn new() -> Arc<Clients> {
         Arc::new(Clients {
-            current: Mutex::new((None, 0, Instant::now())),
+            current: Mutex::new((None, 0)),
+            base: Instant::now(),
+            present: AtomicBool::new(false),
+            gone_at_ms: AtomicU64::new(0),
         })
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, (Option<Client>, u64, Instant)> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, (Option<Client>, u64)> {
         self.current.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.base.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     /// No client, and for how long.
     pub fn absent_for(&self) -> Option<Duration> {
-        let current = self.lock();
-        current.0.is_none().then(|| current.2.elapsed())
+        if self.present.load(Ordering::SeqCst) {
+            return None;
+        }
+        let gone = self.gone_at_ms.load(Ordering::SeqCst);
+        Some(Duration::from_millis(self.now_ms().saturating_sub(gone)))
     }
 
     /// Writes one response line to the client; a client that can't take it
     /// is dropped. With no client the line is dropped: a reply to a client
     /// that left has no reader (the next one reads state, not old replies).
     pub fn send(&self, line: &[u8]) {
-        let mut current = self.lock();
-        let Some(client) = current.0.as_mut() else {
-            return;
+        let (generation, stream) = {
+            let current = self.lock();
+            let Some(client) = current.0.as_ref() else {
+                return;
+            };
+            (client.generation, Arc::clone(&client.stream))
         };
-        if client.stream.write_all(line).is_err() || client.stream.flush().is_err() {
-            let _ = client.stream.shutdown(std::net::Shutdown::Both);
-            current.0 = None;
-            current.2 = Instant::now();
+        let written = {
+            let mut stream = stream.lock().unwrap_or_else(|p| p.into_inner());
+            stream.write_all(line).and_then(|()| stream.flush()).is_ok()
+        };
+        if !written {
+            self.left(generation);
         }
     }
 
     fn admit(&self, stream: UnixStream) -> Option<u64> {
-        let mut current = self.lock();
-        if let Some(mut old) = current.0.take() {
-            let _ = old.stream.write_all(REPLACED.as_bytes());
-            let _ = old.stream.write_all(b"\n");
-            let _ = old.stream.flush();
-            let _ = old.stream.shutdown(std::net::Shutdown::Both);
+        let control = stream.try_clone().ok()?;
+        let (generation, old) = {
+            let mut current = self.lock();
+            current.1 += 1;
+            let generation = current.1;
+            let client = Client {
+                generation,
+                stream: Arc::new(Mutex::new(stream)),
+                control,
+            };
+            self.present.store(true, Ordering::SeqCst);
+            (generation, current.0.replace(client))
+        };
+        if let Some(old) = old {
             diag!("another client connected; the previous one was replaced");
+            // Its last line, after any reply being written to it; never
+            // holding up the new client.
+            std::thread::spawn(move || {
+                if let Ok(mut stream) = old.stream.lock() {
+                    let _ = stream.write_all(format!("{REPLACED}\n").as_bytes());
+                    let _ = stream.flush();
+                }
+                let _ = old.control.shutdown(std::net::Shutdown::Both);
+            });
         }
-        current.1 += 1;
-        let generation = current.1;
-        current.0 = Some(Client { generation, stream });
         Some(generation)
     }
 
     fn left(&self, generation: u64) {
-        let mut current = self.lock();
-        if current
-            .0
-            .as_ref()
-            .is_some_and(|c| c.generation == generation)
-        {
-            if let Some(client) = current.0.take() {
-                let _ = client.stream.shutdown(std::net::Shutdown::Both);
+        let gone = {
+            let mut current = self.lock();
+            if current
+                .0
+                .as_ref()
+                .is_none_or(|c| c.generation != generation)
+            {
+                return;
             }
-            current.2 = Instant::now();
+            self.gone_at_ms.store(self.now_ms(), Ordering::SeqCst);
+            self.present.store(false, Ordering::SeqCst);
+            current.0.take()
+        };
+        if let Some(client) = gone {
+            let _ = client.control.shutdown(std::net::Shutdown::Both);
         }
     }
 }
@@ -154,6 +200,15 @@ fn peer_uid(stream: &UnixStream) -> Option<libc::uid_t> {
 /// data folder's lock, already held, says no other runtime serves here.
 fn bind(dir: &Path) -> Result<UnixListener> {
     let path = dir.join(SOCKET);
+    // `sun_path`: 104 bytes on macOS, 108 on Linux, with its NUL.
+    let limit = if cfg!(target_os = "macos") { 103 } else { 107 };
+    let length = path.as_os_str().len();
+    if length > limit {
+        bail!(
+            "the control socket's path is {length} bytes, over this system's {limit}: {}",
+            path.display()
+        );
+    }
     if path.exists() {
         if UnixStream::connect(&path).is_ok() {
             bail!("another Noon runtime answers on {}", path.display());
@@ -491,6 +546,35 @@ mod tests {
         let live = bind(dir.path()).unwrap();
         assert!(bind(dir.path()).is_err());
         drop(live);
+    }
+
+    #[test]
+    fn a_stalled_client_holds_only_its_own_writes() {
+        let clients = Clients::new();
+        let (stream, _peer) = UnixStream::pair().unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        clients.admit(stream).unwrap();
+        let writing = Arc::clone(&clients);
+        // More than the socket buffer, to a peer that never reads.
+        let writer = std::thread::spawn(move || writing.send(&vec![b'x'; 8 << 20]));
+        std::thread::sleep(Duration::from_millis(200));
+        let asked = Instant::now();
+        assert!(clients.absent_for().is_none());
+        let (other, _other_peer) = UnixStream::pair().unwrap();
+        clients.admit(other).unwrap();
+        assert!(asked.elapsed() < Duration::from_millis(100));
+        writer.join().unwrap();
+    }
+
+    #[test]
+    fn a_socket_path_over_the_limit_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = dir.path().join("d".repeat(120));
+        std::fs::create_dir(&deep).unwrap();
+        let error = bind(&deep).unwrap_err().to_string();
+        assert!(error.contains("bytes, over this system's"), "{error}");
     }
 
     #[test]

@@ -21,7 +21,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get('ATLAS_RUNTIME', ROOT / 'Runtime/target/debug/atlas-runtime'))
-TMP = os.environ.get('ATLAS_TEST_TMPDIR')
 
 
 class Attached:
@@ -79,7 +78,9 @@ def runtime_pids(data):
 
 class ListenTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='atlas-listen-', dir=TMP)
+        # /tmp, not ATLAS_TEST_TMPDIR: a socket path must stay under macOS's
+        # 104 bytes, and a Noon task's workspace is deep (review of SH1).
+        self.temp = tempfile.TemporaryDirectory(prefix='atlas-listen-', dir='/tmp')
         self.root = Path(self.temp.name).resolve()
         self.data = self.root / 'data'
         self.repo = self.root / 'repo'
