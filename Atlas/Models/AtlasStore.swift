@@ -91,6 +91,8 @@ final class AtlasStore: ObservableObject {
 
     let workspace = WorkspaceModel()
     let terminalRegistry = TerminalRegistry()
+    let notifications = AgentNotificationService()
+    var pendingNotificationSessionID: String?
     let sessionReviews = SessionReviewModel()
     /// The Explorer's listings (WB2), Changes' File mode's file and the documents' files.
     let workspaceFiles = FilesModel()
@@ -578,6 +580,9 @@ final class AtlasStore: ObservableObject {
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions,
                          projectOrder: records.map { $0.id.uuidString.lowercased() })
         reconcileAgents(sessions)
+        notifications.observe(sessions, names: agents.identities.mapValues(\.displayName),
+                              projects: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, projectName(for: $0)) }))
+        openPendingNotification()
         let lastTouches = SessionLastTouch.touches(snapshot.lastTouches, of: Set(sessions.map(\.id)))
         if lastTouches != agentLastTouches.touches { agentLastTouches.touches = lastTouches }
         let busy = snapshot.busy.map(Set.init)
@@ -615,6 +620,7 @@ final class AtlasStore: ObservableObject {
         guard runtimeReady, let client, let id = viewedSessionID,
               liveSessions.contains(where: { $0.id == id && $0.attention && !$0.isArchived }),
               !acknowledgements.isPending(id), acknowledgeRetryAt[id].map({ $0 <= Date() }) ?? true else { return }
+        notifications.clear(sessionID: id)
         acknowledgements.sent(id)
         workspace.acknowledgeLocally(id)
         updateDockBadge()
@@ -639,40 +645,6 @@ final class AtlasStore: ObservableObject {
     }
 
     // MARK: Agents
-
-    func agent(_ sessionID: String) -> AgentIdentity? { agents[sessionID] }
-    /// Whether a task's agent looks busy: working on a turn, or, for a terminal task,
-    /// writing files right now (the map's live touches, AM5).
-    func isBusy(_ session: SessionRecord) -> Bool {
-        session.isBusy(liveTouch: agentBoard.terminalBusy.map { $0.contains(session.id) } ?? agentBoard.live.contains(session.id))
-    }
-    func isBusy(sessionID: String) -> Bool { liveSessions.first { $0.id == sessionID }.map(isBusy) ?? false }
-
-    /// Agents by name in slot order, joined for a sentence ("Agent 2 and Agent 4"); a
-    /// task without an agent (removed) is "another task".
-    /// CO4: where this task's changes meet other tasks': the files both changed (the
-    /// app's own overlaps), and the runtime's delete/modify warnings and imports.
-    func coordinationNote(_ session: SessionRecord) -> CoordinationNote {
-        inspections.coordinationNotes[session.id] ?? CoordinationNote()
-    }
-
-    /// ND1: a project's suggested merge order (CO7), in lines; nil without one.
-    func mergeOrderLines(projectID: String) -> [String]? {
-        let coordination = inspections.coordination[projectID]
-        return CoordinationText.mergeOrder(coordination?.mergeOrder, branch: coordination?.targetBranch, names: agentNames)
-    }
-
-    func agentNames(_ sessionIDs: [String]) -> String {
-        let ordered = Set(sessionIDs).sorted { (agent($0)?.slot ?? .max, $0) < (agent($1)?.slot ?? .max, $1) }
-        // Agents are listed even when two share a name; tasks without one are said once.
-        let named = ordered.compactMap { agent($0)?.displayName }
-        let names = named + (named.count < ordered.count ? ["another task"] : [])
-        return ListFormatter.localizedString(byJoining: names)
-    }
-    /// The other tasks whose changes share files with this one's.
-    func overlapPartners(of sessionID: String) -> [String] {
-        Array(Set((inspections.overlapPartners[sessionID] ?? [:]).values.joined()))
-    }
 
     func dismissAgentIdentityError() { agentIdentityError = nil }
 

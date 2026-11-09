@@ -1,0 +1,67 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+private func notificationSession(_ state: String = "running", agent: String? = nil,
+                                 id: String = "a", exit: Int? = nil, archived: Bool = false,
+                                 resumes: Int = 0, attention: Bool = true) throws -> SessionRecord {
+    var json: [String: Any] = ["id": id, "project_id": "p", "title": "private instructions",
+        "provider": "Codex", "program": "codex", "args": [], "workspace": "/fixture",
+        "branch": "atlas/a", "state": state, "created_at": 0, "attention": attention,
+        "archived": archived, "resumes": resumes]
+    json["agent_state"] = agent
+    json["exit_code"] = exit
+    return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: json))
+}
+
+@Test func notificationBaselineIsSilentIncludingOldFailuresAndAttention() throws {
+    var ledger = AgentNotificationLedger()
+    let sessions = try [notificationSession(agent: "input"), notificationSession("failed", id: "b"),
+                        notificationSession("exited", id: "c", exit: 0)]
+    #expect(ledger.observe(sessions).isEmpty)
+    #expect(ledger.observe(sessions).isEmpty)
+    // A new failure that happens entirely between polls must still notify.
+    #expect(try ledger.observe(sessions + [notificationSession("failed", id: "d")]).map(\.kind) == [.error])
+}
+
+@Test func notificationsRearmAndDoNotDependOnAttentionAcknowledgement() throws {
+    var ledger = AgentNotificationLedger()
+    _ = try ledger.observe([notificationSession(agent: "working")])
+    for kind in ["approval", "input", "error", "review"] {
+        let session = try notificationSession(agent: kind, attention: false)
+        #expect(ledger.observe([session]).count == 1)
+        #expect(ledger.observe([session]).isEmpty)
+    }
+    _ = try ledger.observe([notificationSession(agent: "background")])
+    #expect(try ledger.observe([notificationSession(agent: "review")]).map(\.kind) == [.completed])
+    #expect(try ledger.observe([notificationSession("exited", exit: 0)]).isEmpty)
+}
+
+@Test func notificationStopAndBackgroundAreSilentAndNonzeroExitIsError() throws {
+    var ledger = AgentNotificationLedger()
+    _ = ledger.observe([])
+    for state in ["preparing", "running", "stopping", "stopped"] {
+        #expect(try ledger.observe([notificationSession(state, agent: "background")]).isEmpty)
+    }
+    #expect(try ledger.observe([notificationSession("exited", exit: 1)]).map(\.kind) == [.error])
+    _ = try ledger.observe([notificationSession("running")])
+    #expect(try ledger.observe([notificationSession("interrupted")]).map(\.kind) == [.error])
+}
+
+@Test func notificationsIgnoreArchivesAndTrackAgentsIndependently() throws {
+    var ledger = AgentNotificationLedger()
+    _ = ledger.observe([])
+    #expect(try ledger.observe([notificationSession(agent: "review", archived: true)]).isEmpty)
+    #expect(try ledger.observe([notificationSession(agent: "review")]).isEmpty)
+    let both = try [notificationSession(agent: "input"), notificationSession(agent: "review", id: "b")]
+    #expect(ledger.observe(both).map(\.kind) == [.input, .completed])
+    #expect(ledger.observe(both.reversed()).isEmpty)
+    #expect(ledger.observe([]).isEmpty)
+}
+
+@Test func notificationsDistinguishResumedAgentThatFinishesBetweenPolls() throws {
+    var ledger = AgentNotificationLedger()
+    _ = try ledger.observe([notificationSession("exited", exit: 0)])
+    #expect(try ledger.observe([notificationSession("exited", exit: 0, resumes: 1)]).map(\.kind) == [.completed])
+    #expect(try ledger.observe([notificationSession("exited", exit: 0, resumes: 1)]).isEmpty)
+}

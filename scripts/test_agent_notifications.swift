@@ -1,0 +1,141 @@
+import AtlasCore
+import Foundation
+import UserNotifications
+
+private struct FixtureFailure: Error { let message: String }
+private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
+    if !value() { throw FixtureFailure(message: message) }
+}
+@MainActor private func eventually(_ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while !condition() {
+        if ContinuousClock.now > deadline { throw FixtureFailure(message: "notification operation timed out") }
+        await Task.yield()
+    }
+}
+private func session(_ agent: String, id: String = "a") throws -> SessionRecord {
+    try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: [
+        "id": id, "project_id": "p", "title": "secret prompt", "provider": "Codex", "program": "codex",
+        "args": [], "workspace": "/fixture", "branch": "atlas/a", "state": "running", "created_at": 0,
+        "attention": true, "agent_state": agent]))
+}
+@MainActor private final class FakeDelivery: AgentNotificationDelivering {
+    var status = UNAuthorizationStatus.notDetermined
+    var permissionCalls = 0
+    var permission: CheckedContinuation<Bool, Never>?
+    var requests: [UNNotificationRequest] = []
+    var visible: Set<String> = []
+    var holdAdd = false
+    var addReply: CheckedContinuation<Void, Never>?
+    var failAdd = false
+    func authorization() async -> UNAuthorizationStatus { status }
+    func requestAuthorization() async throws -> Bool {
+        permissionCalls += 1
+        return await withCheckedContinuation { permission = $0 }
+    }
+    func allow() {
+        status = .authorized
+        permission?.resume(returning: true); permission = nil
+    }
+    func add(_ request: UNNotificationRequest) async throws {
+        if failAdd { throw NSError(domain: "NotificationFixture", code: 1, userInfo: [NSLocalizedDescriptionKey: "simulated delivery failure"]) }
+        requests.append(request)
+        visible.insert(request.identifier)
+        if holdAdd { await withCheckedContinuation { addReply = $0 } }
+    }
+    func remove(_ identifiers: [String]) { visible.subtract(identifiers) }
+}
+
+@main struct NotificationFixture {
+    @MainActor static func main() async throws {
+        let suite = "noon-notification-fixture.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let delivery = FakeDelivery()
+        let service = AgentNotificationService(delivery: delivery, defaults: defaults)
+        func observe(_ agents: [String]) throws {
+            service.observe(try agents.enumerated().map { try session($0.element, id: $0.offset == 0 ? "a" : "b") },
+                            names: ["a": "Agent 1", "b": "Agent 2"], projects: ["a": "fixture", "b": "fixture"])
+        }
+        try observe(["working"])
+        try check(delivery.requests.isEmpty && delivery.permissionCalls == 0, "baseline requested permission")
+        try observe(["input"])
+        try await eventually { delivery.permission != nil }
+        let concurrentPermission = Task { await service.authorize() }
+        try observe(["working"])
+        try observe(["input", "review"])
+        delivery.allow()
+        _ = await concurrentPermission.value
+        try await eventually { delivery.requests.count == 2 }
+        try check(delivery.permissionCalls == 1, "concurrent events requested permission twice")
+        try check(Set(delivery.requests.map(\.identifier)).count == 2, "permission wait replayed an old input request")
+        let input = delivery.requests.first { $0.identifier == "noon.agent.a" }!.content
+        try check(input.title == "Agent 1 needs input" && input.subtitle == "fixture", "missing task identity")
+        try check(!input.body.contains("secret") && input.userInfo["sessionID"] as? String == "a", "prompt exposed or routing lost")
+        try observe(["input", "review"])
+        for _ in 0..<20 { await Task.yield() }
+        try check(delivery.requests.count == 2, "poll repeated a notification")
+        service.clear(sessionID: "a")
+        try check(!delivery.visible.contains("noon.agent.a"), "viewed task alert remained")
+        try observe(["working", "working"])
+        try check(delivery.visible.isEmpty, "outdated completion remained after agent restarted")
+        print("PASS baseline, overlapping permission, latest event only, identities, deduplication and clearing")
+
+        defaults.set(false, forKey: AgentNotificationService.soundKey)
+        try observe(["review", "working"])
+        try await eventually { delivery.requests.count == 3 }
+        try check(delivery.requests.last?.content.sound == nil, "sound preference ignored")
+        defaults.set(false, forKey: AgentNotificationService.enabledKey)
+        service.settingsChanged()
+        try check(delivery.visible.isEmpty, "disabled notifications remained visible")
+        try observe(["error", "input"])
+        defaults.set(true, forKey: AgentNotificationService.enabledKey)
+        try observe(["error", "input"])
+        for _ in 0..<20 { await Task.yield() }
+        try check(delivery.requests.count == 3, "enabling replayed disabled events")
+        defaults.set(false, forKey: AgentNotificationService.completionKey)
+        try observe(["working", "working"])
+        try observe(["review", "input"])
+        try await eventually { delivery.requests.count == 4 }
+        try check(delivery.requests.last?.identifier == "noon.agent.b", "per-kind preference ignored")
+        print("PASS sound, global and per-kind settings, no replay after enabling")
+
+        delivery.holdAdd = true
+        try observe(["error", "working"])
+        try await eventually { delivery.addReply != nil }
+        defaults.set(false, forKey: AgentNotificationService.errorKey)
+        service.settingsChanged()
+        delivery.addReply?.resume(); delivery.addReply = nil
+        delivery.holdAdd = false
+        try await eventually { delivery.visible.isEmpty }
+        try observe(["working", "input"])
+        try await eventually { delivery.requests.count == 6 }
+        try check(delivery.visible == ["noon.agent.b"], "late add restored a disabled or stale alert")
+        print("PASS disabling during an in-flight delivery preserves the newer alert")
+
+        var opened: [String] = []
+        service.open(sessionID: "a")
+        service.onOpen = { opened.append($0) }
+        service.open(sessionID: "b")
+        try check(opened == ["a", "b"], "cold or warm click routing lost")
+        service.onOpen = nil
+        service.onOpen = { opened.append($0) }
+        try check(opened.count == 2, "click replayed")
+        delivery.failAdd = true
+        try observe(["working", "working"])
+        try observe(["working", "input"])
+        try await eventually { service.deliveryError != nil }
+        try check(service.deliveryError?.contains("simulated delivery failure") == true, "delivery failure hidden")
+        print("PASS cold/warm click routing and visible delivery failure")
+
+        let denied = FakeDelivery(); denied.status = .denied
+        let deniedService = AgentNotificationService(delivery: denied, defaults: defaults)
+        deniedService.observe([], names: [:], projects: [:])
+        deniedService.observe(try [session("input")], names: [:], projects: [:])
+        await deniedService.refreshPermission()
+        for _ in 0..<30 { await Task.yield() }
+        try check(denied.requests.isEmpty && denied.permissionCalls == 0 && deniedService.permissionText.contains("blocked"),
+                  "denied permission prompted again or scheduled an alert")
+        print("PASS denied permission is quiet and explained in Settings")
+    }
+}

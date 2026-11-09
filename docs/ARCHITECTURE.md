@@ -56,6 +56,21 @@ task's work never blocks another task's terminal. The app gives every request
 a local timeout. A timeout fails that request without disconnecting. Only a
 120 s watchdog or a real exit disconnects the runtime.
 
+## macOS notifications
+
+`AgentNotificationLedger` derives completion, input, approval and error transitions
+from snapshots. The first snapshot is a silent baseline; acknowledgements do not
+rearm alerts. A new turn or Resume does. Stop and background work are silent.
+`AgentNotificationService` owns local UserNotifications delivery while Noon runs,
+asks permission on the first eligible event (or from Settings), and respects the
+saved category and sound preferences. It serializes deliveries, discards events
+superseded while permission or scheduling waits, and replaces each task's alert.
+Continuing, archiving or viewing a task removes its alert. Clicking opens its
+terminal, including a click received before the first snapshot; navigation never
+changes process ownership. Alerts contain the agent name, project and generic
+status, with no prompt, transcript or terminal output. Delivery is injected in the
+CLI harness so automated checks never request permission or display real alerts.
+
 ## Persistence and identity
 
 State lives in `~/Library/Application Support/dev.thenoonlight.atlas/`

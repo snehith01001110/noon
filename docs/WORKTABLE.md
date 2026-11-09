@@ -24,7 +24,16 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (November 6, 2026)
+## State (November 8, 2026)
+
+- **NT1 (in progress, the user's request):** native macOS alerts for finished
+  responses/processes, approval/input and provider/process errors. Silent launch
+  baseline, one alert per task, click to terminal; saved category/sound settings,
+  permission and delivery errors in Settings, no prompts/output in alerts.
+  Core 530 tests, private Debug build, injected delivery harness, static gates
+  and project/diff checks exit 0. Fresh review and merge pending; model: Codex, exact selection
+  and effort not exposed in session metadata (this request has no model tag).
+  Logs in `build/Notifications/`. Hands-on/visual acceptance pending (NT1 row).
 
 - **Published:** Noon 0.1.0 (RC10, from `d054465`, October 29), notarized,
   with the Homebrew tap and the site.

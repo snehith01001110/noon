@@ -135,6 +135,7 @@ if runs app; then
   bash scripts/measure_tile_render.sh > /dev/null
   bash scripts/test_graph_shell.sh
   bash scripts/test_session_inspector.sh
+  bash scripts/test_agent_notifications.sh
   bash scripts/test_file_viewer.sh
   bash scripts/test_workbench.sh
   bash scripts/test_prompt_editor.sh

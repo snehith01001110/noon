@@ -104,6 +104,22 @@ Workspace Cleanup or when you remove a merged task.
     those finish as usual.
   - A finished response doesn't mean the tests passed.
 
+## Notifications
+
+Noon sends macOS notifications when an agent finishes a response, needs input or
+approval, or reports an error. A successful process exit also counts as finished;
+a failed exit or interruption is an error. Stopping a task yourself is silent.
+Click a notification to open that task's terminal. Alerts show the agent and
+project names, with no task instructions or terminal output.
+
+macOS asks permission before the first notification. You can also use **Noon →
+Settings… → Allow Notifications…**. Settings lets you turn notifications, each
+category and sounds on or off. If permission is denied, use **System Notification
+Settings…** to allow Noon. macOS Focus and notification settings govern banners
+and sounds. Noon must stay running; closing its window is fine. Old task states
+are not replayed when Noon opens or notifications are turned back on. Agents
+without hooks can report process exits, but not response completion or input.
+
 ## Browsing files
 
 - **Files open in tabs in the middle of the window,** beside the map: View

@@ -211,6 +211,18 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     background"), the first reply shows "Running in background"; after you
     send another prompt, its reply shows "Response finished" with a
     notification while the server keeps running.
+- [ ] **Native macOS notifications (NT1):**
+  - allow Noon notifications from Settings or the first new event; with Noon in
+    the background, an agent finishing, needing input/approval or reporting an
+    error produces one macOS alert with its agent and project names;
+  - a repeated poll produces no extra alert; starting another turn clears the
+    old alert and finishing that turn produces a new one; Stop is silent;
+  - clicking the alert opens the matching task's terminal even with Noon's
+    window closed or Focus Map selected, without stopping another task;
+  - deny permission: no repeated prompt, Settings explains how to allow it;
+    category switches and sounds work, and enabling never replays old events;
+  - reopen Noon: no old completion/error alerts are replayed. Test on macOS 14
+    or 15 as well as the development Mac. Visual/hands-on acceptance pending.
 - [ ] **Notifications clear when opened:**
   - when two agents finish, both show an amber dot in Tasks, the bell counts
     two and the Dock icon shows 2;

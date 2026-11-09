@@ -1,7 +1,14 @@
+import AppKit
 import SwiftUI
 
 /// Noon's settings (AC4).
 struct AtlasSettingsView: View {
+    @ObservedObject var notifications: AgentNotificationService
+    @AppStorage(AgentNotificationService.enabledKey) private var notificationsEnabled = true
+    @AppStorage(AgentNotificationService.completionKey) private var completion = true
+    @AppStorage(AgentNotificationService.attentionKey) private var attention = true
+    @AppStorage(AgentNotificationService.errorKey) private var errors = true
+    @AppStorage(AgentNotificationService.soundKey) private var sound = true
     /// Whether new tasks' agents may ask Noon about the project's other tasks
     /// (Noon's read-only MCP tools). Read when a task starts; a running task
     /// keeps what it started with.
@@ -15,14 +22,49 @@ struct AtlasSettingsView: View {
 
     var body: some View {
         Form {
-            Toggle("Agents may ask Noon about other tasks", isOn: $agentTools)
-            Text("Claude Code and Codex tasks get three read-only tools that say which other tasks work where, "
-                 + "what they share and whether a merge is predicted to conflict. Noon's notes about files "
-                 + "other tasks changed are given either way. New tasks use this setting.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Section("Notifications") {
+                Toggle("Notify when agents need attention", isOn: $notificationsEnabled)
+                Group {
+                    Toggle("Finished responses and processes", isOn: $completion)
+                    Toggle("Input and approval requests", isOn: $attention)
+                    Toggle("Agent and process errors", isOn: $errors)
+                    Toggle("Play notification sounds", isOn: $sound)
+                }
+                .disabled(!notificationsEnabled)
+                Text(notifications.permissionText)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let error = notifications.deliveryError {
+                    Text(error).font(.caption).foregroundStyle(AtlasTheme.failure)
+                }
+                HStack {
+                    Button("Allow Notifications…") { Task { await notifications.authorize() } }
+                        .disabled(!notificationsEnabled)
+                    Button("System Notification Settings…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+            }
+            Section("Agent coordination") {
+                Toggle("Agents may ask Noon about other tasks", isOn: $agentTools)
+                Text("Claude Code and Codex tasks get three read-only tools that say which other tasks work where, "
+                     + "what they share and whether a merge is predicted to conflict. Noon's notes about files "
+                     + "other tasks changed are given either way. New tasks use this setting.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .task { await notifications.refreshPermission() }
+        .onChange(of: notificationsEnabled) { _, enabled in
+            notifications.settingsChanged()
+            if enabled { Task { await notifications.authorize() } }
+        }
+        .onChange(of: completion) { notifications.settingsChanged() }
+        .onChange(of: attention) { notifications.settingsChanged() }
+        .onChange(of: errors) { notifications.settingsChanged() }
         .padding(20)
         .frame(width: 460)
     }

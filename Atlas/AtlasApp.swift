@@ -13,6 +13,7 @@ struct AtlasApp: App {
             ContentView()
                 .environmentObject(store)
                 .onAppear { delegate.store = store }
+                .modifier(AtlasNotificationNavigation(store: store))
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 1120, minHeight: 720)
         }
@@ -59,7 +60,7 @@ struct AtlasApp: App {
         }
         // AC4: Noon → Settings… (⌘,).
         Settings {
-            AtlasSettingsView()
+            AtlasSettingsView(notifications: store.notifications)
                 .preferredColorScheme(.dark)
         }
 
@@ -78,6 +79,22 @@ struct AtlasApp: App {
         return UserDefaults.standard.bool(forKey: "atlas.g04MinimumWindow")
     }
     #endif
+}
+
+/// The window action comes from its installed SwiftUI environment. The handler
+/// survives closing the window and does not keep the store alive.
+private struct AtlasNotificationNavigation: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+    let store: AtlasStore
+    func body(content: Content) -> some View {
+        content.onAppear {
+            store.notifications.onOpen = { [weak store, openWindow] id in
+                openWindow(id: "atlas")
+                NSApp.activate(ignoringOtherApps: true)
+                store?.openNotifiedTask(id)
+            }
+        }
+    }
 }
 
 struct AtlasWorkspaceActions {
