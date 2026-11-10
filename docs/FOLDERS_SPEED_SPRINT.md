@@ -1028,6 +1028,34 @@ live resize apply the right size to the new one; accessibility (PF5)
 still reads the new content. **Hands-on (the user):** the routine's ten
 switches; the switch row of the bars.
 
+**Status SP5 (November 10).** Implemented on `sp/switch` (stacked on
+`sp/store`), in review. One `TerminalHostView` for every task:
+SessionInspector's `ManagedTerminal` lost `.id(sessionID)`, and
+`ManagedTerminal` resolves the selected task's presentation on every
+update; `TerminalHostView.bind` removes the old presentation's view and
+installs the new one in the same call, which sizes it at once (also while
+the old one was held mid-resize), reports its columns afresh, moves the
+keyboard to it when the old terminal had it and posts an accessibility
+layout change. The presentation holds its host weakly; a switched-away,
+ended, evicted presentation and its view are freed (Terminal test). One
+SessionInspector across switches (ContentView already keyed it by kind);
+its only `@State`, `terminalColumns`, is kept (it describes the host; the
+reset cost a pass); the header's popovers and the name field stay keyed by
+the task; Changes stays rebuilt per task (deviation: its Discard… and
+Merge… confirmations name one task's files). Step 3 needed no change:
+`prepareDiff` keeps a cached diff for the same file and a refresh replaces
+it only on its answer (now checked in `test_session_inspector`). Step 4:
+`trimStopped` counts ended terminals and returns under the limit before
+sorting. Offline, off screen (`test_session_inspector.sh`, built `-O`: a
+stand-in window with the real `ManagedTerminal`, host and SP0 stamps):
+ten switches among three visited tasks → 0 hosts made, one
+`body.SessionInspector` each, `terminal.switch.blank_draws` 0,
+`terminal.switch.drawn` p50 3.5 ms, max 4.8 ms (a lower bound: the window
+holds only the inspector); control (`.id(sessionID)` back) → a host per
+switch. Not a bar: a first visit draws one blank frame before its replay
+arrives (its presentation is made on that visit). The user's Release
+report: not measured.
+
 ## SP6: launch
 
 **Goal.** Projects and tasks are on screen within a second of launch, and

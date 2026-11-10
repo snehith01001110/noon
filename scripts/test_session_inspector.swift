@@ -195,6 +195,26 @@ private actor DelayedLoader: SessionReviewLoading {
         try check(model.snapshot(sessionID: "b").diffHighlights.isEmpty, "a binary diff has tints")
         print("PASS a diff's File-mode tints are parsed once, kept with their file, and cleared with it")
 
+        // SP5: a switch back to a task shows its cached Changes and diff at once (the pane
+        // shows "Loading" only while the snapshot has none) and refreshes them behind.
+        guard let cachedChanges = model.snapshot(sessionID: "a").changes, let cachedDiff = model.snapshot(sessionID: "b").diff else {
+            throw FixtureFailure(message: "the switch check starts from cached reviews")
+        }
+        model.prepareDiff(sessionID: "a", fileID: "opaque-two")    // switched to A …
+        model.prepareDiff(sessionID: "b", fileID: "opaque-two")    // … and back to B, same file
+        let behindChanges = Task { await model.refreshChanges(sessionID: "a", loader: loader) }
+        let behindDiff = Task { await model.refreshDiff(sessionID: "b", fileID: "opaque-two", loader: loader) }
+        try await loader.waitFor("changes/a"); try await loader.waitFor("diff/b/opaque-two")
+        try check(model.snapshot(sessionID: "b").diff?.sameContent(as: cachedDiff) == true
+                  && model.snapshot(sessionID: "a").changes?.sameContent(as: cachedChanges) == true,
+                  "a switch or a refresh in flight cleared a cached review")
+        await loader.finish("diff/b/opaque-two", value: diff("b", file: "opaque-two", patch: "+refreshed"))
+        await loader.finish("changes/a", value: try changes("a", files: ["opaque-three"])); await behindDiff.value; await behindChanges.value
+        try check(model.snapshot(sessionID: "b").diff?.patch == "+refreshed"
+                  && model.snapshot(sessionID: "a").changes?.files.map(\.id) == ["opaque-three"],
+                  "the refresh behind didn't replace the cached review")
+        print("PASS a switch shows the cached Changes and diff at once and refreshes behind (SP5)")
+
         let removed = Task { await model.refreshChanges(sessionID: "a", loader: loader) }
         try await loader.waitFor("changes/a")
         model.reconcile(sessionIDs: ["b"])
@@ -202,6 +222,6 @@ private actor DelayedLoader: SessionReviewLoading {
         try check(model.snapshot(sessionID: "a").changes == nil && model.scrollPosition(for: keyA) == .zero,
                   "removed session was revived by a delayed response")
         print("PASS authoritative removal rejects in-flight responses and clears presentation data")
-        print("G04: 7 session inspector fixtures passed")
+        print("G04: 8 session inspector fixtures passed")
     }
 }

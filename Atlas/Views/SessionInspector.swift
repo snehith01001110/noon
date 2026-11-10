@@ -48,13 +48,15 @@ struct SessionInspector: View {
                             startingText: store.agentBoard.queued.contains(sessionID) ? SessionRecord.waitingForWorkspaceTurn
                                 : session.state == .preparing ? "Setting up the workspace…" : "Starting \(session.provider)…",
                             generation: session.resumes ?? 0, onColumns: { terminalColumns = $0 })
-                            .id(sessionID).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(8).background(AtlasTheme.background)
                         if let columns = terminalColumns, columns < Self.agentColumns, !store.workspace.inspectorExpanded {
                             narrowTerminalHint(columns)
                         }
                     } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                 } else {
+                    // Rebuilt per task (SP5's decision): its confirmations (Discard…, Merge…)
+                    // name one task's files and must never carry over to another task.
                     SessionChangesContent(sessionID: sessionID, review: store.sessionReviews, commits: store.workspaceCommits).id(sessionID)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
@@ -64,7 +66,13 @@ struct SessionInspector: View {
                 EmptyState(icon: "terminal", title: "Task unavailable", detail: "Choose a task from the Tasks list.")
             }
         }.background(AtlasTheme.sidebar)
-            .onChange(of: sessionID) { _, _ in terminalColumns = nil } // UI6: the new task's host reports its own
+            // SP5: one inspector for every task (ContentView keys it by kind, not by task)
+            // and one terminal host whose presentation follows `sessionID`; nothing here
+            // is rebuilt on a switch. Its per-task state: `terminalColumns` is kept, as it
+            // describes the host (the new terminal reports its own columns once installed,
+            // `TerminalHostView.install`; resetting it cost a pass and blinked the hint);
+            // the header's popovers and the name field are keyed by the task's id, so none
+            // stays open or edited across a switch; Changes is rebuilt per task (above).
     }
 
     private func header(_ session: SessionRecord) -> some View {

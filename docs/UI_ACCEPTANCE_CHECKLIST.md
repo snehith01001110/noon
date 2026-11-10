@@ -306,6 +306,18 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - in the performance report, the routine's idle minute with ten tasks:
     `body.ContentView` ≤ 2, `publish.AtlasStore.*` ≤ 70 (sub-models now count
     as `publish.<Model>`).
+- [ ] **Switching tasks shows the terminal at once (SP5, pending):**
+  - clicking between three working tasks shows each terminal's text with
+    no blank or flashing frame, at the pane's size (also right after a
+    divider drag or while resizing the window);
+  - typing in a terminal, then switching with the keyboard, keeps typing in
+    the newly shown terminal; the "N columns" hint follows the terminal;
+  - a popover (Activity, Coordination) or a pending Discard…/Merge…
+    confirmation never carries over to another task; Changes shows the
+    task's last list and diff at once, then refreshes;
+  - VoiceOver reads the shown task's terminal after a switch;
+  - in the performance report, the routine's ten switches:
+    `terminal.switch.drawn` ≤ 50 ms and `terminal.switch.blank_draws` 0.
 - [ ] **The terminal panel:**
   - the header reads agent, status pill, task; Terminal and Changes (with its
     count) switch with clicks and ⌘1/⌘2;

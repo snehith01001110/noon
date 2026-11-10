@@ -3,38 +3,46 @@ import SwiftUI
 import AtlasCore
 
 /// Hosts a retained emulator. The runtime remains the process owner.
+///
+/// SP5: one host for every task. The view isn't rebuilt per task (no `.id(sessionID)`):
+/// a new selection reaches `updateNSView`, which installs that task's retained
+/// presentation and removes the previous one in the same pass (`TerminalHostView.bind`).
 public struct ManagedTerminal: NSViewRepresentable {
-    public let registry: TerminalRegistry
-    public let client: RuntimeClient
     public let sessionID: String
-    public let state: SessionState
     public let focusRequest: UInt64?
     /// Shown over the terminal while its agent has printed nothing yet ("Starting Claude
     /// Code…"), so a new task doesn't look hung. Nil shows no notice.
     public let startingText: String?
-    /// The session's resume count (see `TerminalRegistry`).
-    public let generation: Int
     /// UI6: the columns the terminal took at its settled size, so the host can say when
     /// it is narrower than the agents' 80.
     public let onColumns: ((Int) -> Void)?
+    /// The session's presentation: the registry's, made on the task's first visit.
+    let resolve: @MainActor () -> TerminalPresentation
 
+    /// `generation` is the session's resume count (see `TerminalRegistry`).
     public init(registry: TerminalRegistry, client: RuntimeClient, sessionID: String, state: SessionState, focusRequest: UInt64? = nil,
                 startingText: String? = nil, generation: Int = 0, onColumns: ((Int) -> Void)? = nil) {
-        self.registry = registry; self.client = client; self.sessionID = sessionID; self.state = state; self.focusRequest = focusRequest
-        self.startingText = startingText; self.generation = generation; self.onColumns = onColumns
+        self.init(sessionID: sessionID, focusRequest: focusRequest, startingText: startingText, onColumns: onColumns) {
+            registry.presentation(client: client, sessionID: sessionID, state: state, generation: generation)
+        }
+    }
+
+    /// Harnesses resolve presentations made with a stand-in transport.
+    init(sessionID: String, focusRequest: UInt64? = nil, startingText: String? = nil, onColumns: ((Int) -> Void)? = nil,
+         resolve: @escaping @MainActor () -> TerminalPresentation) {
+        self.sessionID = sessionID; self.focusRequest = focusRequest
+        self.startingText = startingText; self.onColumns = onColumns; self.resolve = resolve
     }
 
     public func makeNSView(context: Context) -> TerminalHostView {
         let host = TerminalHostView(frame: .zero)
-        host.startingText = startingText; host.onColumns = onColumns
-        host.bind(registry.presentation(client: client, sessionID: sessionID, state: state, generation: generation))
-        host.requestFocus(focusRequest)
+        updateNSView(host, context: context)
         return host
     }
 
     public func updateNSView(_ host: TerminalHostView, context: Context) {
         host.startingText = startingText; host.onColumns = onColumns
-        host.bind(registry.presentation(client: client, sessionID: sessionID, state: state, generation: generation))
+        host.bind(resolve())
         host.requestFocus(focusRequest)
     }
 
@@ -108,10 +116,15 @@ public final class TerminalHostView: NSView {
         pendingFocus = request; needsLayout = true
     }
 
+    /// Shows `value` here. On a switch (SP5) the previous presentation's view leaves and
+    /// the new one's arrives in this one call, so no pass shows neither; typing goes on
+    /// in the new terminal when the old one had the keyboard.
     func bind(_ value: TerminalPresentation) {
         if presentation === value { return }
+        let hadKeyboard = presentation.map { window?.firstResponder === $0.terminalView } ?? false
         detach()
         value.attach(to: self)
+        if hadKeyboard, presentation === value { window?.makeFirstResponder(value.terminalView) }
     }
 
     func detach() { presentation?.detach(from: self) }
@@ -125,17 +138,23 @@ public final class TerminalHostView: NSView {
         addSubview(sizeBadge)
         (value.terminalView as? AccessibleTerminalView)?.onFocusChange = { [weak self] focused in self?.showFocus(focused) }
         showFocus(value.terminalView.hasFocus)
-        // A terminal shown here takes this host's size at once.
+        // A terminal shown here takes this host's size at once (no hold, also mid-resize),
+        // and reports its columns even when they equal the previous terminal's.
         lastSizeChange = 0
+        reportedColumns = nil
         needsLayout = true
         updateLatestButton()
         value.noteContent()
         updateStartingNotice()
+        // Assistive apps read the new terminal, not a cached element of the old one.
+        NSAccessibility.post(element: self, notification: .layoutChanged)
     }
 
     func remove(_ value: TerminalPresentation) {
         guard presentation === value else { return }
         settleTask?.cancel(); settleTask = nil; isHoldingSize = false
+        // A size badge from the old terminal's resize says nothing about the next one.
+        badgeHide?.cancel(); badgeHide = nil; badgeGeneration += 1; sizeBadge.isHidden = true
         (value.terminalView as? AccessibleTerminalView)?.onFocusChange = nil
         value.terminalView.removeFromSuperview()
         latestButton.removeFromSuperview(); sizeBadge.removeFromSuperview(); startingNotice.removeFromSuperview()

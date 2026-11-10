@@ -56,10 +56,15 @@ public final class TerminalRegistry {
         trimStopped()
     }
 
+    /// Called on every snapshot, new presentation and idle presentation (a task switch
+    /// makes one idle). SP5: under the limit, one count and nothing else; the candidates
+    /// are sorted only when ended terminals are past it.
     private func trimStopped(protecting key: Key? = nil) {
+        var endedCount = 0
+        for entry in entries.values where !entry.presentation.state.isActive { endedCount += 1 }
+        guard endedCount > stoppedCacheLimit else { return }
         let candidates = entries.filter { $0.key != key && $0.value.presentation.canEvict }
             .sorted { $0.value.lastVisit < $1.value.lastVisit }
-        let endedCount = entries.values.filter { !$0.presentation.state.isActive }.count
         for candidate in candidates.prefix(max(0, endedCount - stoppedCacheLimit)) {
             entries.removeValue(forKey: candidate.key)
             candidate.value.presentation.dispose()

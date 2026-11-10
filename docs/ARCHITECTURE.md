@@ -261,6 +261,22 @@ a late reply backs off 1 s. The runtime client keeps one poll per terminal
 s past the wait. On a disconnect every outstanding request fails and the
 loops end; a reconnection makes new presentations on the new client.
 
+**Terminal hosting: one host, many presentations (SP5).** The task
+inspector keeps one `TerminalHostView` while the selection moves between
+tasks (`ManagedTerminal` isn't keyed by the task). Each visited task's
+`TerminalPresentation` (`TerminalRegistry`) owns its emulator view, output
+loop and input queue and holds its host weakly; the host holds the one it
+shows. A switch (`TerminalHostView.bind`) removes the old view and installs
+the new one in the same call, so no pass shows neither; the new view takes
+the host's size at once (the 120 ms resize hold is for drags, and a switch
+mid-drag doesn't inherit it), reports its columns, takes the keyboard when
+the old view had it and posts an accessibility layout change. Hidden
+presentations keep reading output (PF3), so a retained terminal draws its
+content in the first frame after a switch; a first visit shows its replay
+when the first page arrives. The registry keeps every live task's
+presentation and the four most recently visited ended ones, trimming only
+when past that limit.
+
 The page and every chunk's base64 are decoded in a detached task; the main
 actor only parses (`feed`) each chunk, then once per page updates the
 scroller, the Latest button, the accessibility text's generation and the
