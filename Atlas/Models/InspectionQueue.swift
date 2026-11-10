@@ -67,12 +67,22 @@ enum InspectionKey: Hashable, Sendable {
     case footprint(FootprintRequest)
 }
 
+/// A reply for the inspection queue (SP2): undecoded from the runtime, or a value
+/// already decoded with its size on the wire, or (fixtures) a value alone.
+enum InspectionPayload: Sendable {
+    case reply(RuntimeReplyData)
+    case decoded(JSONValue, bytes: Int)
+    case json(JSONValue)
+}
+
 protocol InspectionLoading: Sendable {
     func inspect(_ key: InspectionKey) async throws -> JSONValue
     func inspect(_ key: InspectionKey, refresh: Bool) async throws -> JSONValue
+    func inspectPayload(_ key: InspectionKey, refresh: Bool) async throws -> InspectionPayload
 }
 extension InspectionLoading {
     func inspect(_ key: InspectionKey, refresh: Bool) async throws -> JSONValue { try await inspect(key) }
+    func inspectPayload(_ key: InspectionKey, refresh: Bool) async throws -> InspectionPayload { .json(try await inspect(key, refresh: refresh)) }
 }
 
 struct RuntimeInspectionLoader: InspectionLoading {
@@ -80,6 +90,13 @@ struct RuntimeInspectionLoader: InspectionLoading {
     var snapshots = ArchitectureSnapshots()
     func inspect(_ key: InspectionKey) async throws -> JSONValue { try await inspect(key, refresh: false) }
     func inspect(_ key: InspectionKey, refresh: Bool) async throws -> JSONValue {
+        switch try await inspectPayload(key, refresh: refresh) {
+        case .reply(let reply): try reply.json()
+        case .decoded(let json, _), .json(let json): json
+        }
+    }
+    /// SP2: the reply undecoded, for `InspectionReply.prepare` to decode off the main actor and size by its bytes.
+    func inspectPayload(_ key: InspectionKey, refresh: Bool) async throws -> InspectionPayload {
         if case .architecture(let projectID) = key { return try await architecture(projectID) }
         let version = await client.graphSchemaVersion()
         let method: String
@@ -186,7 +203,7 @@ struct RuntimeInspectionLoader: InspectionLoading {
             }
             effective = .object(fields)
         }
-        return try await client.request(method, params: effective, timeout: 25)
+        return .reply(try await client.requestReply(method, params: effective, timeout: 25))
     }
 
     /// The runtime's `root`: `{"session": id}` or `{"project": id}`.
@@ -209,9 +226,10 @@ struct RuntimeInspectionLoader: InspectionLoading {
     /// Reads the headers and, when the preferred publication changed, fetches and
     /// validates it off the main actor before the coordinator sees the reply. One
     /// that fails to decode or validate is fetched once (P0.6).
-    private func architecture(_ projectID: String) async throws -> JSONValue {
+    private func architecture(_ projectID: String) async throws -> InspectionPayload {
         guard await client.supportsArchitectureMap() else { throw RuntimeFailure("This copy of Noon can’t map projects. Reinstall Noon from the download.") }
-        let reply = try await client.request("project.architecture.read", params: .object(["id": .string(projectID)]), timeout: 15)
+        let raw = try await client.requestReply("project.architecture.read", params: .object(["id": .string(projectID)]), timeout: 15)
+        let reply = try raw.json()
         let read = try ArchitectureRead(reply)
         if let header = read.preferred {
             // A publication that can't be read is fetched once and reported by the
@@ -222,13 +240,14 @@ struct RuntimeInspectionLoader: InspectionLoading {
                                          client.noteDiagnostic("The map of project \(projectID) can’t be read (publication \(header.publicationID)): \(error.description)")
                                      })
         }
-        return reply
+        return .decoded(reply, bytes: raw.byteCount)
     }
 }
 
-/// A reply prepared off the main actor: its cache cost (three times its encoded size)
-/// and, for the reads polled every few seconds, its decoded value. Encoding and
-/// decoding a 2,000-file change list took about 11 ms on the main actor.
+/// A reply prepared off the main actor: its cache cost (three times its size on the
+/// wire, SP2: never re-encoded to measure it) and, for the reads polled every few
+/// seconds, its decoded value. Encoding and decoding a 2,000-file change list took
+/// about 11 ms on the main actor.
 struct InspectionReply: Sendable {
     let json: JSONValue
     let cost: Int
@@ -253,14 +272,26 @@ struct InspectionReply: Sendable {
     var footprint: Result<SessionFootprint?, any Error>? = nil
     /// `files.highlight`'s spans (HL1), unpacked here, off the main actor.
     var highlight: Result<HighlightResult, any Error>? = nil
+    /// SP2: the code graph, a merge check and the graph's pages, decoded here too.
+    var graph: Result<ProjectGraphSnapshot, any Error>? = nil
+    var integration: Result<IntegrationPreflight, any Error>? = nil
+    var evidence: Result<GraphEvidencePage, any Error>? = nil
+    var graphFiles: Result<GraphFilesPage, any Error>? = nil
 
-    static func prepare(_ key: InspectionKey, _ json: JSONValue) async throws -> InspectionReply {
+    static func prepare(_ key: InspectionKey, _ payload: InspectionPayload) async throws -> InspectionReply {
         try await Task.detached(priority: .userInitiated) {
-            // A whole-map page (up to 6 MiB) is charged to no cache: not encoded to size it.
+            let json: JSONValue, bytes: Int
+            switch payload {
+            case .reply(let reply): json = try reply.json(); bytes = reply.byteCount
+            case .decoded(let value, let size): json = value; bytes = size
+            // A fixture's value (never a runtime's reply) is sized by encoding it.
+            case .json(let value): json = value; bytes = try JSONEncoder().encode(value).count
+            }
+            // A whole-map page (up to 6 MiB) is charged to no cache.
             let cost: Int
             switch key {
             case .wholeMapFiles, .wholeMapEdges, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: cost = 0
-            default: cost = try JSONEncoder().encode(json).count * 3
+            default: cost = bytes * 3
             }
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
             var fileList: Result<FileListing, any Error>?, file: Result<FileContent, any Error>?
@@ -273,7 +304,13 @@ struct InspectionReply: Sendable {
             var wholeMapLive: Result<WholeMapLive, any Error>?
             var coordination: Result<Coordination?, any Error>?
             var footprint: Result<SessionFootprint?, any Error>?
+            var graph: Result<ProjectGraphSnapshot, any Error>?, integration: Result<IntegrationPreflight, any Error>?
+            var evidence: Result<GraphEvidencePage, any Error>?, graphFiles: Result<GraphFilesPage, any Error>?
             switch key {
+            case .graph: graph = Result { try json.decode(ProjectGraphSnapshot.self) }
+            case .integration: integration = Result { try json.decode(IntegrationPreflight.self) }
+            case .evidence: evidence = Result { try json.decode(GraphEvidencePage.self) }
+            case .files: graphFiles = Result { try json.decode(GraphFilesPage.self) }
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
             case .diff:
                 diff = Result { try json.decode(FileDiff.self) }
@@ -298,7 +335,8 @@ struct InspectionReply: Sendable {
             return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
                                    fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found,
                                    wholeMapFiles: wholeMapFiles, wholeMapEdges: wholeMapEdges, wholeMapLive: wholeMapLive,
-                                   coordination: coordination, footprint: footprint, highlight: highlight)
+                                   coordination: coordination, footprint: footprint, highlight: highlight,
+                                   graph: graph, integration: integration, evidence: evidence, graphFiles: graphFiles)
         }.value
     }
 }
@@ -440,7 +478,7 @@ final class InspectionQueue {
         maximumObservedInFlight = max(maximumObservedInFlight, running.count)
         Task { [weak self] in
             let result: Result<InspectionReply, any Error>
-            do { result = .success(try await InspectionReply.prepare(job.key, loader.inspect(job.key, refresh: job.refresh))) }
+            do { result = .success(try await InspectionReply.prepare(job.key, loader.inspectPayload(job.key, refresh: job.refresh))) }
             catch { result = .failure(error) }
             self?.finish(job, result: result)
         }

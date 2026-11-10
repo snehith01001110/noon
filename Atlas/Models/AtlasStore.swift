@@ -884,7 +884,7 @@ final class AtlasStore: ObservableObject {
         if let tools = try await client.checkTools() {
             providers = tools.providers; git = tools.git
         } else {
-            providers = try await client.request("providers").decode([ProviderDescriptor].self); git = nil
+            providers = try await client.request("providers", as: [ProviderDescriptor].self); git = nil
         }
     }
     /// A startup probe can time out and cache Codex as terminal-only. Recheck

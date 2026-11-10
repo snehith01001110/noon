@@ -40,7 +40,7 @@ pub const EXIT_NOT_RUNNING: i32 = 90;
 pub const EXIT_START_FAILED: i32 = 92;
 
 /// The displaced client's last line.
-pub const REPLACED: &str = r#"{"version":1,"id":"","error":{"code":"replaced","message":"Another Noon connected to this computer."}}"#;
+pub const REPLACED: &str = r#"{"id":"","version":1,"error":{"code":"replaced","message":"Another Noon connected to this computer."}}"#;
 
 /// The idle timer's length; debug builds take `ATLAS_IDLE_EXIT_SECS`.
 pub fn idle_exit() -> Duration {

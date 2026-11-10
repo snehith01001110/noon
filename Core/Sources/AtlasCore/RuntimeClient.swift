@@ -6,6 +6,11 @@ import Darwin
 public final class RuntimeClient: @unchecked Sendable {
     private let queue = DispatchQueue(label: "dev.atlas.runtime.state")
     private let writes = DispatchQueue(label: "dev.atlas.runtime.writes")
+    /// SP2: requests are JSON-encoded here, in submission order, never on the caller
+    /// (often the main actor); not on `writes`, whose blocked write would hold back admission and timeouts.
+    private let encoding = DispatchQueue(label: "dev.atlas.runtime.encode", qos: .userInitiated)
+    /// SP2: replies are decoded here, concurrently, never on `queue`, which only frames them.
+    static let decoding = DispatchQueue(label: "dev.atlas.runtime.decode", qos: .userInitiated, attributes: .concurrent)
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
@@ -202,6 +207,9 @@ public final class RuntimeClient: @unchecked Sendable {
             }
         }
     }
+    /// SP2: frames only. Each reply's `id` comes from its first bytes (a full envelope
+    /// decode for an older runtime); its lanes are released here and its frame handed,
+    /// undecoded, to whoever asked.
     private func received(_ data: Data, isDiagnostic: Bool) {
         if isDiagnostic {
             log.append(data); return
@@ -209,31 +217,41 @@ public final class RuntimeClient: @unchecked Sendable {
         guard !closed else { return }
         do {
             for frame in try framer.append(data) {
-                let decodeStart = ContinuousClock.now
-                let response = try JSONDecoder().decode(RPCResponse.self, from: frame)
-                PerformanceLog.shared.recordDecode(prefix: methodPrefixes.removeValue(forKey: response.id) ?? "other",
-                                                   milliseconds: PerformanceLog.milliseconds(decodeStart.duration(to: .now)))
-                guard response.version == 1 else { throw RuntimeFailure("Incompatible runtime protocol \(response.version)") }
-                if response.id == activityRequestID { activityRequestID = nil }
-                workspaceRequestSessions.removeValue(forKey: response.id)
-                inspectionRequests.removeValue(forKey: response.id)
-                architectureRequests.removeValue(forKey: response.id)
-                gitWriteRequests.removeValue(forKey: response.id)
-                fileWriteRequests.removeValue(forKey: response.id)
-                repositoryOperateRequests.removeValue(forKey: response.id)
-                let launch = launchRequests.removeValue(forKey: response.id) != nil
-                pollRequests.removeValue(forKey: response.id)
-                controlRequests.removeValue(forKey: response.id)
-                outputWaits.remove(response.id)
-                guard let continuation = pending.removeValue(forKey: response.id) else {
-                    if launch, let error = response.error { lateLaunchFailure?(error.message) }
+                let id: String, version: Int?
+                if let prefix = RuntimeReplyPrefix.scan(frame) { (id, version) = prefix }
+                else {
+                    let envelope = try JSONDecoder().decode(RPCReplyIdentity.self, from: frame)
+                    (id, version) = (envelope.id, envelope.version)
+                }
+                if let version, version != 1 { throw RuntimeFailure("Incompatible runtime protocol \(version)") }
+                if id == activityRequestID { activityRequestID = nil }
+                workspaceRequestSessions.removeValue(forKey: id)
+                inspectionRequests.removeValue(forKey: id)
+                architectureRequests.removeValue(forKey: id)
+                gitWriteRequests.removeValue(forKey: id)
+                fileWriteRequests.removeValue(forKey: id)
+                repositoryOperateRequests.removeValue(forKey: id)
+                let launch = launchRequests.removeValue(forKey: id) != nil
+                pollRequests.removeValue(forKey: id)
+                controlRequests.removeValue(forKey: id)
+                outputWaits.remove(id)
+                let reply = RuntimeReplyData(frame: frame, id: id, prefix: methodPrefixes.removeValue(forKey: id) ?? "other",
+                                             report: { [weak self] message, fatal in self?.protocolError(message, fatal: fatal) })
+                guard let continuation = pending.removeValue(forKey: id) else {
+                    if launch, let handler = lateLaunchFailure {
+                        Self.decoding.async { if let message = reply.failureMessage() { handler(message) } }
+                    }
                     continue
                 }
-                if let error = response.error { continuation.resume(throwing: RuntimeFailure(error.message, code: error.code)) }
-                else if let result = response.result { continuation.resume(returning: result) }
-                else { continuation.resume(throwing: RuntimeFailure("Runtime returned an empty response")) }
+                continuation.resume(returning: reply)
             }
         } catch { fail(error) }
+    }
+    /// A reply that wasn't what its prefix said (SP2): logged; another protocol version closes the connection.
+    private func protocolError(_ message: String, fatal: Bool) {
+        queue.async { [self] in
+            if fatal { fail(RuntimeFailure(message)) } else { log.note(String(message.prefix(400))) }
+        }
     }
     private func fail(_ error: any Error) {
         guard !closed else { return }
@@ -274,14 +292,9 @@ public final class RuntimeClient: @unchecked Sendable {
         queue.async { [self] in log.note(line) }
     }
 
-    public func request(_ method: String, params: JSONValue = .object([:]), timeout: TimeInterval = 15) async throws -> JSONValue {
-        try await withCheckedThrowingContinuation { continuation in
-            do { try submit(method, params: params, timeout: timeout, reply: RuntimeReplySink { continuation.resume(with: $0) }) }
-            catch { continuation.resume(throwing: error) }
-        }
-    }
-    /// Admits and enqueues a request before returning (SP1): calls made one after another
-    /// are admitted on `queue` and written by the one `writes` queue in that order.
+    /// Encodes, admits and writes a request in submission order (SP1, SP2): calls made one
+    /// after another are encoded on `encoding`, admitted on `queue` and written by the one
+    /// `writes` queue, each in that order. Only the timeout is checked on the caller.
     func submit(_ method: String, params: JSONValue, timeout: TimeInterval, reply continuation: RuntimeReplySink) throws {
         let workspaceOperation = WorkspaceRecoveryOperation(method: method)
         let cleanupPreview = method == "session.workspace.cleanup.preview"
@@ -311,23 +324,29 @@ public final class RuntimeClient: @unchecked Sendable {
             throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : launchKey != nil ? "Launch" : "Inspection") request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
-        var bytes = try JSONEncoder().encode(RPCRequest(id: id, method: method, params: params))
-        bytes.append(10)
-        // Over 64 KiB only for a large-request method, once the runtime offers
-        // `frames_v2`: an older runtime ends the connection on a larger frame.
-        guard bytes.count <= Self.largeRequestBytes else { throw RuntimeFailure("Request exceeds 4 MiB", code: RuntimeFailure.requestTooLarge) }
-        let large = bytes.count > 65536
-        if large, !Self.largeRequestMethods.contains(method) {
-            throw RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge)
-        }
-        let frame = bytes
         let waitedOutput = method == "session.output" && params["wait_ms"] != .null && params["wait_ms"] != .number(0)
-        let inspection: InspectionRequest?
-        if admittedInspection || admittedArchitecture {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .sortedKeys
-            inspection = InspectionRequest(method: method, params: try encoder.encode(params))
-        } else { inspection = nil }
+        // A terminal's input is bounded by the terminal (two in flight, SP1), not by the
+        // global bound below: a refused chunk would be lost, and the next one sent.
+        let isInput = method == "session.input"
+        encoding.async { [self] in
+            let frame: Data, large: Bool, inspection: InspectionRequest?
+            do {
+                var bytes = try JSONEncoder().encode(RPCRequest(id: id, method: method, params: params))
+                bytes.append(10)
+                // Over 64 KiB only for a large-request method, once the runtime offers
+                // `frames_v2`: an older runtime ends the connection on a larger frame.
+                guard bytes.count <= Self.largeRequestBytes else { throw RuntimeFailure("Request exceeds 4 MiB", code: RuntimeFailure.requestTooLarge) }
+                large = bytes.count > 65536
+                if large, !Self.largeRequestMethods.contains(method) {
+                    throw RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge)
+                }
+                frame = bytes
+                if admittedInspection || admittedArchitecture {
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = .sortedKeys
+                    inspection = InspectionRequest(method: method, params: try encoder.encode(params))
+                } else { inspection = nil }
+            } catch { continuation.resume(throwing: error); return }
             queue.async { [self] in
                 guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return }
                 if large, !framesV2Available {
@@ -439,8 +458,9 @@ public final class RuntimeClient: @unchecked Sendable {
                     frame = (try? JSONEncoder().encode(RPCRequest(id: id, method: method, params: .object(fields))) + [10]) ?? frame
                 }
                 let held = waitedOutput && outputWaits.count < 48
-                guard pending.count - outputWaits.filter({ pending[$0] != nil }).count + expired < 32 || held else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
+                guard pending.count - outputWaits.filter({ pending[$0] != nil }).count + expired < 32 || held || isInput else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
                 pending[id] = continuation
+                continuation.admitted?()
                 methodPrefixes[id] = String(method.prefix { $0 != "." })
                 if method == "activity.read" { activityRequestID = id }
                 if let workspaceSession { workspaceRequestSessions[id] = workspaceSession }
@@ -491,6 +511,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     }
                 }
             }
+        }
     }
     /// Atlas's version and the macOS version, for the log's connection line.
     static var appDescription: String {
@@ -704,7 +725,7 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in continuation.resume(returning: toolsCheckAvailable) }
         }
         guard available else { return nil }
-        return try await request("tools.check").decode(ToolsStatus.self)
+        return try await request("tools.check", as: ToolsStatus.self)
     }
     /// SP1: whether `session.output` takes `wait_ms` (SH7), so a terminal waits for output instead of sleeping.
     public func supportsOutputWait() async -> Bool {
@@ -877,81 +898,7 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in continuation.resume(returning: integrationMergeAvailable) }
         }
     }
-    /// Journals and starts a merge; returns at once. Repeating `requestID` returns the
-    /// first attempt instead of merging again.
-    public func startMerge(sessionID: String, targetRef: String, expectedSource: String, expectedTarget: String,
-                           requestID: String, skipHooks: Bool) async throws -> IntegrationAttempt {
-        try await request("session.integration.merge", params: .object([
-            "id": .string(sessionID), "target_ref": .string(targetRef), "expected_source": .string(expectedSource),
-            "expected_target": .string(expectedTarget), "request_id": .string(requestID), "skip_hooks": .bool(skipHooks),
-        ]), timeout: 15).decode(IntegrationAttempt.self)
-    }
-    public func mergeStatus(requestID: String) async throws -> IntegrationAttempt {
-        try await request("session.integration.status", params: .object(["request_id": .string(requestID)]), timeout: 10)
-            .decode(IntegrationAttempt.self)
-    }
-    // MARK: Git writes in a task's workspace (GP1)
-
-    /// Stages (`git add -A`) or unstages (`git reset`) up to 2,000 file IDs; split
-    /// larger selections with `GitWriteLimits.batches`.
-    public func stage(sessionID: String, fileIDs: [String], unstage: Bool,
-                      timeout: TimeInterval) async throws -> GitWriteResult {
-        try await request("session.git.stage", params: .object([
-            "id": .string(sessionID), "paths": .array(fileIDs.map(JSONValue.string)), "unstage": .bool(unstage),
-        ]), timeout: timeout).decode(GitWriteResult.self)
-    }
-    /// Restores tracked files from HEAD and deletes untracked ones, once confirmed.
-    public func discard(sessionID: String, fileIDs: [String],
-                        timeout: TimeInterval) async throws -> GitWriteResult {
-        try await request("session.git.discard", params: .object([
-            "id": .string(sessionID), "paths": .array(fileIDs.map(JSONValue.string)), "confirmed": .bool(true),
-        ]), timeout: timeout).decode(GitWriteResult.self)
-    }
-    /// `git commit -m <message> [--no-verify]` of what is staged, with the user's hooks.
-    public func commit(sessionID: String, message: String, skipHooks: Bool,
-                       timeout: TimeInterval) async throws -> GitWriteResult {
-        try await request("session.git.commit", params: .object([
-            "id": .string(sessionID), "message": .string(message), "skip_hooks": .bool(skipHooks),
-        ]), timeout: timeout).decode(GitWriteResult.self)
-    }
-    // MARK: The project's repository (GP3)
-
-    /// The project checkout's status, on the inspection slots.
-    public func repositoryStatus(projectID: String, timeout: TimeInterval = 25) async throws -> RepositoryStatus {
-        try await request("project.repository.status", params: .object(["id": .string(projectID)]), timeout: timeout)
-            .decode(RepositoryStatus.self)
-    }
-    /// Starts a fetch, pull, push or switch; returns once the runtime checked it can run.
-    /// Push and switch are sent confirmed: the app asks first. `expected` (a pull or a
-    /// push) is what the confirmation showed; a runtime without `repository_operations_v2`
-    /// doesn't take it, and gets the request without it.
-    public func repositoryOperate(projectID: String, operation: RepositoryOperationKind, branch: String? = nil,
-                                  expected: RepositoryExpectation? = nil,
-                                  timeout: TimeInterval = RepositoryLimits.operateTimeout) async throws -> RepositoryOperateReply {
-        guard operation != .unknown else { throw RuntimeFailure("Unknown repository operation.") }
-        var params: [String: JSONValue] = ["id": .string(projectID), "operation": .string(operation.rawValue)]
-        if operation == .switch {
-            guard let branch, !branch.isEmpty else { throw RuntimeFailure("Choose a branch to switch to.") }
-            params["branch"] = .string(branch)
-        }
-        if operation == .push || operation == .switch { params["confirmed"] = .bool(true) }
-        if let expected, operation == .pull || operation == .push, await supportsExactRepositoryOperations() {
-            params.merge(expected.params) { current, _ in current }
-        }
-        return try RepositoryOperateReply(await request("project.repository.operate", params: .object(params), timeout: timeout))
-    }
-    /// The project's running or last operation, with its output; nil when none is known.
-    public func repositoryOperation(projectID: String, timeout: TimeInterval = RepositoryLimits.operationTimeout) async throws -> RepositoryOperation? {
-        let reply = try await request("project.repository.operation", params: .object(["id": .string(projectID)]), timeout: timeout)
-        if reply == .null { return nil }
-        return try reply.decode(RepositoryOperation.self)
-    }
-    /// Asks the running operation to stop; false when none runs or it is updating files.
-    public func repositoryCancel(projectID: String, timeout: TimeInterval = RepositoryLimits.cancelTimeout) async throws -> Bool {
-        let reply = try await request("project.repository.cancel", params: .object(["id": .string(projectID)]), timeout: timeout)
-        return reply["cancelled"] == .bool(true)
-    }
-    public func snapshot() async throws -> RuntimeSnapshot { try await request("snapshot").decode(RuntimeSnapshot.self) }
+    public func snapshot() async throws -> RuntimeSnapshot { try await request("snapshot", as: RuntimeSnapshot.self) }
     public func supportsActivity() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: activityAvailable) }
@@ -960,7 +907,7 @@ public final class RuntimeClient: @unchecked Sendable {
     public func activity(cursor: String?) async throws -> ActivityPage {
         var params: [String: JSONValue] = ["limit": .number(128)]
         if let cursor { params["cursor"] = .string(cursor) }
-        return try await request("activity.read", params: .object(params), timeout: 5).decode(ActivityPage.self)
+        return try await request("activity.read", params: .object(params), timeout: 5, as: ActivityPage.self)
     }
     public func shutdown() async throws {
         queue.async { [self] in shutdownRequested = true }
@@ -971,28 +918,5 @@ public final class RuntimeClient: @unchecked Sendable {
     deinit {
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
-    }
-}
-extension RuntimeClient: RepositoryOperating {
-    public func operate(projectID: String, operation: RepositoryOperationKind, branch: String?,
-                        expected: RepositoryExpectation?) async throws -> RepositoryOperateReply {
-        try await repositoryOperate(projectID: projectID, operation: operation, branch: branch, expected: expected)
-    }
-    public func operation(projectID: String) async throws -> RepositoryOperation? {
-        try await repositoryOperation(projectID: projectID)
-    }
-    public func cancel(projectID: String) async throws -> Bool {
-        try await repositoryCancel(projectID: projectID)
-    }
-}
-extension RuntimeClient: WorkspaceGitWriting {
-    public func stage(sessionID: String, fileIDs: [String], unstage: Bool) async throws -> GitWriteResult {
-        try await stage(sessionID: sessionID, fileIDs: fileIDs, unstage: unstage, timeout: GitWriteLimits.stageTimeout)
-    }
-    public func discard(sessionID: String, fileIDs: [String]) async throws -> GitWriteResult {
-        try await discard(sessionID: sessionID, fileIDs: fileIDs, timeout: GitWriteLimits.stageTimeout)
-    }
-    public func commit(sessionID: String, message: String, skipHooks: Bool) async throws -> GitWriteResult {
-        try await commit(sessionID: sessionID, message: message, skipHooks: skipHooks, timeout: GitWriteLimits.commitTimeout)
     }
 }

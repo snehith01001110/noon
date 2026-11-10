@@ -3,15 +3,17 @@ import Darwin
 import Foundation
 
 // SP0 (the SP2 bar): how long a 6 MB reply's decode holds back a small reply behind
-// it on the runtime client's one serial queue (`RuntimeClient.received`). A stand-in
+// it. Before SP2 every reply was decoded on the runtime client's one serial queue
+// (`RuntimeClient.received`); since SP2 that queue only frames, and replies decode
+// concurrently. A stand-in
 // runtime (`measure_client_decode.sh` writes it) answers a whole-map-sized request
 // with a ~6 MB frame and, right after it, a ~100-byte frame; the small reply carries
 // the moment it was written (CLOCK_UPTIME_RAW, shared by both processes). Its delay
 // is from that moment until its request's caller has it. Five rounds after one
 // warm-up, the small reply alone first for the floor.
 //
-// Prints a JSON report. Exit 1 past the bar (5 ms) only with `--enforce` (SP2 turns
-// it on in verify.sh); today's serial decode is known to miss it.
+// Prints a JSON report. Exit 1 past the bar (5 ms) only with `--enforce` (on in
+// verify.sh since SP2).
 //
 // Usage: measure-client-decode <stand-in runtime> [--enforce]
 
@@ -82,7 +84,7 @@ struct MeasureClientDecode {
         let json = try JSONSerialization.data(withJSONObject: printable(result), options: [.prettyPrinted, .sortedKeys])
         print(String(decoding: json, as: UTF8.self))
         let line = String(format: "client decode: a small reply behind a 6 MB one waits p50 %.1f ms, max %.1f ms (bar ≤ %.0f ms): %@\n",
-                          p50, worst, bar, worst <= bar ? "pass" : enforce ? "FAIL" : "over the bar (not enforced until SP2)")
+                          p50, worst, bar, worst <= bar ? "pass" : enforce ? "FAIL" : "over the bar (not enforced)")
         FileHandle.standardError.write(Data(line.utf8))
         exit(enforce && !(worst <= bar) ? 1 : 0)
     }

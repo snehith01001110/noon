@@ -184,11 +184,35 @@ page of agent output costs the main actor about 1.5 ms (`-O`,
 Typed and pasted input is queued (64 KiB at most) and sent in chunks of up
 to 4 KiB, with up to two `session.input` requests awaiting their answer. The
 JSON and base64 are made on `TerminalTransportActor`, off the main actor;
-chunks are handed over one at a time, each after the previous is admitted,
-through `RuntimeClient.submit`, which admits requests on the client's serial
-state queue and writes them through its one serial write queue in that
+chunks are handed over one at a time, each after the previous is on its
+way (`RuntimeReply.sent()`), through `RuntimeClient.submit`, which encodes
+requests on the client's serial encoding queue, admits them on its serial
+state queue and writes them through its one serial write queue, each in that
 order, so the runtime receives them, and writes them to the agent's
-terminal, in the order typed.
+terminal, in the order typed. Input sits outside the client's 32-request
+bound (the terminal bounds it at two in flight); a chunk refused before it
+was sent (`sent()` false, code `not_sent` or `pending`) goes back in front
+of the queue and input pauses 100 ms before trying again, so a later chunk
+never goes without it (SP2, from SP1's review).
+
+**Runtime client: framing on the state queue, decoding at the caller
+(SP2).** `RuntimeClient` reads the runtime's output on a utility thread and
+hands each read to its serial state queue (`dev.atlas.runtime.state`),
+which only frames lines (`LineFramer`), reads each reply's `id` from its
+first 64 bytes (PROTOCOL.md "Frames"; a full envelope decode for an older
+runtime), releases the request's lanes and timeouts and hands the frame,
+undecoded, as `RuntimeReplyData` to whoever asked. `request` decodes it
+into a `JSONValue`, and `request(…, as:)` straight into a type, on the
+concurrent `dev.atlas.runtime.decode` queue, never on the state queue or
+the caller's actor; `requestReply` returns the frame for the caller to
+decode (the inspection queue's detached task, which sizes a reply for the
+cache by its bytes on the wire, never re-encoding it). Requests are
+JSON-encoded on the client's serial encoding queue, never on the caller (the
+main actor for resize, saves and the store's requests), then admitted on the
+state queue and written by the write queue in submission order. So a 6 MB
+map page decodes beside a terminal's reply instead of before it: a 100-byte
+reply behind one waits about 0.1 ms, was 0.7 s (`measure_client_decode.sh`,
+enforced in `verify.sh app`).
 
 ## Agent observation
 

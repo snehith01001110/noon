@@ -784,6 +784,20 @@ do timeouts still release lanes when the decode fails; does any caller
 decode on the main actor now that it receives `Data` (grep every
 `request(` site).
 
+**Status (November 9).** Implemented on `sp/decode` (stacked on SP1), in
+review. The runtime writes `id` first (`protocol::Response`'s field order,
+with a test); the client's state queue only frames and reads the `id` from
+the leading scalar members within 64 bytes (an older runtime: a full
+envelope decode there); replies decode on a concurrent queue (`request`,
+`request(…, as:)`) or at the caller (`requestReply`, the inspection queue,
+cost from bytes); requests encode on a serial encoding queue. Offline, `-O`
+(`measure_client_decode.sh --enforce`, now in `verify.sh app`): a small
+reply behind a 6 MB page waits p50 669.6 → 0.1 ms, max 719.2 → 0.1 ms (the
+page's own decode stays about 0.66 s, off the queue). Also, from SP1's
+review: `session.input` sits outside the 32-request bound, and a chunk
+refused before sending goes back in front (the next is sent only once the
+previous is on its way). The user's Release report: not measured.
+
 ## SP3: dragging a divider moves only the panes
 
 **Goal.** A divider drag and Focus Map/Details change pane widths at the

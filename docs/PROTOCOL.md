@@ -4,7 +4,7 @@ Launch `atlas-runtime serve --data-dir /absolute/private/directory`. Only one ow
 
 ```json
 {"version":1,"id":"request-uuid","method":"hello","params":{}}
-{"version":1,"id":"request-uuid","result":{"protocol_version":1}}
+{"id":"request-uuid","version":1,"result":{"protocol_version":1}}
 ```
 
 Failures have `error: {"code":"operation_failed","message":"..."}` instead of a result. Code `busy` means the request was refused before doing anything (for example both repository inspection slots were in use) and may be repeated. Unknown protocol versions and methods are rejected. Malformed JSON receives an error with an empty ID; oversized/truncated frames close the connection and trigger cleanup. The app treats an unexpected disconnect or deadline as a failure and retains local data.
@@ -228,6 +228,8 @@ cannot request this mode; discovery's `problem` says which. Generic/custom launc
 ## Frames
 
 A request frame is one line. The app's connection (the runtime's stdin) reads frames of up to 4 MiB including the newline; the runtime advertises this as capability `frames_v2` (ED0), and only then does the app send a request over 64 KiB, and only `files.write` and `files.highlight` (HL0) (every other request keeps its 64 KiB bound in the app, so behavior there is unchanged). A larger frame still ends the connection, as before: the runtime acts on nothing in it, stops reading, and shuts down as on a closed connection (tasks stopped, workspaces retained). An older runtime ends the connection at 64 KiB, which is why the app needs the capability before sending more. The runtime's other readers keep 64 KiB: supervisors' events and controls and the workspace helper (the supervisor's session specification stays at 1 MiB). Replies are bounded by the app's 8 MiB line limit; the app frames them searching only the bytes each read adds, so framing stays linear in the reply's size (HL0 review: rescanning the pending line per 8 KiB read took over a second for a plain 2 MiB `files.read`).
+
+**A reply's first member is `id`** (SP2), then `version`, then `result` or `error`: the runtime writes `{"id":"…","version":1,…}` (`protocol::Response`, whose fields serde writes in declaration order; its test checks the prefix). The app's client only frames replies on its state queue and finds whose reply a frame is from its first 64 bytes: it reads the top-level object's leading members while each value is a number, `true`, `false`, `null` or a string without escapes, and stops at the first object, array, escape or the 64th byte, so an `id` inside a nested value or a string is never taken (an older order such as `{"version":1,"id":…}` is read the same way). When the prefix holds no `id`, holds two, or is cut off (an older runtime, a long member first), the client decodes the frame's envelope in full on that queue instead. The reply is then decoded by whoever asked, never on that queue: a reply whose full decode names another `id` than its prefix, or is not JSON, is a protocol error: logged in `Logs/runtime.log`, the frame dropped and its request failed (code `protocol`); another protocol `version` closes the connection, as before.
 
 ## Connections (SH1)
 

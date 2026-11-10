@@ -2,8 +2,8 @@
 # SP0: the runtime client's serial decode, measured against SP2's bar: a small
 # reply behind a 6 MB one is delivered within 5 ms. Built -O as a Release app is.
 # Usage: scripts/measure_client_decode.sh [--enforce]: prints the numbers; exits 1
-# past the bar only with --enforce (or ATLAS_ENFORCE_SPEED_BARS=1), which SP2 turns
-# on in verify.sh.
+# past the bar only with --enforce (or ATLAS_ENFORCE_SPEED_BARS=1), which verify.sh
+# passes since SP2.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-sp0-decode.XXXXXX")
@@ -33,12 +33,12 @@ for line in sys.stdin.buffer:
         waiting["big"] = ident
         continue
     if method == "session.output" and "big" not in waiting:
-        write({"version": 1, "id": ident, "result": {"written_ns": time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)}})
+        write({"id": ident, "version": 1, "result": {"written_ns": time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)}})
         continue
     if method == "session.output":
-        write({"version": 1, "id": waiting.pop("big"), "result": {"status": "complete", "generation": 1, "revision": 1,
+        write({"id": waiting.pop("big"), "version": 1, "result": {"status": "complete", "generation": 1, "revision": 1,
                                                                     "folders": folders, "files": files}})
-        write({"version": 1, "id": ident, "result": {"written_ns": time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)}})
+        write({"id": ident, "version": 1, "result": {"written_ns": time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)}})
 PY
 chmod +x "$task_directory/stand-in-runtime"
 "$task_directory/measure-client-decode" "$task_directory/stand-in-runtime" "$@"

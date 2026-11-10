@@ -29,10 +29,13 @@ pub struct Request {
     #[serde(default)]
     pub params: Value,
 }
+/// A reply's first member is `id` (SP2): the app finds whose reply a frame is
+/// from its first bytes and decodes the rest off its framing queue. Serde writes a
+/// struct's fields in declaration order, so keep `id` first.
 #[derive(Debug, Serialize)]
 pub struct Response {
-    pub version: u32,
     pub id: String,
+    pub version: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,8 +77,8 @@ impl Response {
             ),
         };
         Self {
-            version: VERSION,
             id,
+            version: VERSION,
             result,
             error,
         }
@@ -118,4 +121,32 @@ pub fn now() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // SP2: the app reads a reply's id from its first 64 bytes, so `id` comes first
+    // (then `version`), for results and errors alike, whatever the result holds.
+    #[test]
+    fn replies_begin_with_their_id() {
+        let id = "0F4E8C2A-5B7D-4E61-9A3C-2D1B0E9F8A76".to_string();
+        let ok = serde_json::to_vec(&Response::new(
+            id.clone(),
+            Ok(serde_json::json!({"a": {"id": "x"}})),
+        ))
+        .unwrap();
+        let failed =
+            serde_json::to_vec(&Response::new(id.clone(), Err(anyhow::anyhow!("no")))).unwrap();
+        for bytes in [ok, failed] {
+            let prefix = format!(r#"{{"id":"{id}","version":1,"#);
+            assert!(
+                bytes.starts_with(prefix.as_bytes()),
+                "{}",
+                String::from_utf8_lossy(&bytes)
+            );
+            assert!(prefix.len() <= 64);
+        }
+    }
 }

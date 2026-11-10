@@ -1210,7 +1210,7 @@ final class InspectionCoordinator: ObservableObject {
             let json = reply.json, cost = reply.cost
             switch key {
             case .graph(let id):
-                let graph = try json.decode(ProjectGraphSnapshot.self)
+                let graph = try reply.graph?.get() ?? json.decode(ProjectGraphSnapshot.self)
                 guard graph.projectID == id else { throw RuntimeFailure("Graph returned a different project identity.") }
                 guard cost <= graphByteLimit - min(6144, graphByteLimit / 8) else { throw RuntimeFailure("Graph exceeds the application cache budget.") }
                 let oldRevision = graphs[id]?.snapshot?.revision
@@ -1251,14 +1251,14 @@ final class InspectionCoordinator: ObservableObject {
                 guard cost + reviews.snapshot(sessionID: id).changesCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Diff exceeds the application cache budget.") }
                 try reviews.publishDiff(value, sessionID: id, fileID: fileID, cost: cost, highlights: reply.diffHighlights)
             case .integration(let id):
-                let value = try json.decode(IntegrationPreflight.self)
+                let value = try reply.integration?.get() ?? json.decode(IntegrationPreflight.self)
                 let other = reviews.snapshot(sessionID: id).changesCost + reviews.snapshot(sessionID: id).diffCost
                 guard cost + other <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Integration check exceeds the application cache budget.") }
                 try reviews.publishIntegration(value, sessionID: id, cost: cost)
             case .evidence(let key):
-                try publishEvidence(json.decode(GraphEvidencePage.self), key: key, cost: cost)
+                try publishEvidence(reply.evidence?.get() ?? json.decode(GraphEvidencePage.self), key: key, cost: cost)
             case .files(let key):
-                try publishPage(json.decode(GraphFilesPage.self), key: key, cost: cost)
+                try publishPage(reply.graphFiles?.get() ?? json.decode(GraphFilesPage.self), key: key, cost: cost)
             case .fileList(let root, let dir, let ignored):
                 guard filesKeyWanted(key) else { break }
                 let value = try reply.fileList?.get() ?? json.decode(FileListing.self)

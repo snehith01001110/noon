@@ -585,7 +585,7 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
                                  "binary": .bool(false), "truncated": .bool(true), "observed_at": .number(1)])
     let clock = ContinuousClock()
     var reply: InspectionReply?
-    let elapsed = try await clock.measure { reply = try await InspectionReply.prepare(.diff(sessionID: "s", fileID: id("a")), json) }
+    let elapsed = try await clock.measure { reply = try await InspectionReply.prepare(.diff(sessionID: "s", fileID: id("a")), .json(json)) }
     let highlights = try reply.unwrap("no reply").diffHighlights
     try check(highlights?.count == 30_000, "tints of a 30,000-line diff: \(highlights?.count ?? -1)")
     let reviews = SessionReviewModel()

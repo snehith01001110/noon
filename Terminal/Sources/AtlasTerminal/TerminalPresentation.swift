@@ -16,9 +16,14 @@ protocol TerminalTransport: AnyObject {
     func resize(sessionID: String, columns: Int, rows: Int) async throws
 }
 
-/// An input chunk on its way; `reply` waits for the runtime's answer.
+/// An input chunk handed to the transport; `sent` says whether it is on its way (false:
+/// refused before sending, and `reply` throws why); `reply` waits for the runtime's answer.
 struct TerminalInputReceipt: Sendable {
+    let sent: @Sendable () async -> Bool
     let reply: @Sendable () async throws -> Void
+    init(sent: @escaping @Sendable () async -> Bool = { true }, reply: @escaping @Sendable () async throws -> Void) {
+        self.sent = sent; self.reply = reply
+    }
 }
 
 /// A page of terminal output with each chunk's base64 decoded (SP1: off the main actor).
@@ -65,14 +70,16 @@ final class RuntimeTerminalTransport: TerminalTransport {
         var params: [String: JSONValue] = ["id": .string(sessionID), "after": .number(Double(after))]
         if let wait { params["wait_ms"] = .number(Double(wait.components.seconds * 1000)) }
         // A held reply is never late: the client's timeout runs from the request, past the wait.
-        let reply = try await client.request("session.output", params: .object(params), timeout: 15 + Double(wait?.components.seconds ?? 0))
-        // Decoded off the main actor, page and chunks: a full page of busy output is about 1 ms per read.
-        return try await Task.detached(priority: .userInitiated) { try TerminalOutputPage(reply.decode(OutputPage.self)) }.value
+        // SP2: the page is decoded straight into its type on the client's decoding queue.
+        let page = try await client.request("session.output", params: .object(params), timeout: 15 + Double(wait?.components.seconds ?? 0),
+                                            as: OutputPage.self)
+        // The chunks' base64 too, off the main actor: a full page of busy output is about 1 ms per read.
+        return try await Task.detached(priority: .userInitiated) { try TerminalOutputPage(page) }.value
     }
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt {
         let reply = await sender.submit("session.input", sessionID: sessionID, bytes: bytes)
         let client = client
-        return TerminalInputReceipt { try await Self.control(client, sessionID: sessionID) { try await reply.value() } }
+        return TerminalInputReceipt(sent: { await reply.sent() }) { try await Self.control(client, sessionID: sessionID) { try await reply.value() } }
     }
     func resize(sessionID: String, columns: Int, rows: Int) async throws {
         let params = JSONValue.object(["id": .string(sessionID), "cols": .number(Double(columns)), "rows": .number(Double(rows))])
@@ -126,6 +133,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private var sentSize: Size?
     /// `session.input` requests on their way at once (SP1).
     static let inputsInFlight = 2
+    /// SP2: how long input pauses after a chunk was refused before sending.
+    static let inputRetryDelay: Duration = .milliseconds(100)
     private struct Size: Equatable { let columns: Int; let rows: Int }
 
     /// A colour of the noonlight theme (docs/BRAND.md).
@@ -364,6 +373,19 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         Task { [weak self] in
             guard let self else { return }
             let receipt = await transport.input(sessionID: sessionID, bytes: bytes)
+            // SP2: the next chunk goes only once this one is on its way. One refused before
+            // sending goes back in front, and input pauses before trying again: never N+1 without N.
+            guard await receipt.sent() else {
+                do { try await receipt.reply() }
+                catch let failure as RuntimeFailure where failure.code == "not_sent" || failure.code == "pending" {
+                    queuedInput.insert(contentsOf: bytes, at: queuedInput.startIndex)
+                    try? await Task.sleep(for: Self.inputRetryDelay)
+                    submittingInput = false; pumpInput(); return
+                } catch { if !disposed { onError(error.localizedDescription) } }
+                queuedInput.removeAll(); submittingInput = false
+                if inputReplies == 0 { onIdle() }
+                return
+            }
             submittingInput = false; inputReplies += 1
             if keystroke?.submitted == false { keystroke?.submitted = true }
             pumpInput()

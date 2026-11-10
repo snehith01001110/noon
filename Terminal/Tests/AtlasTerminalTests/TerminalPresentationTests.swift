@@ -28,6 +28,10 @@ private final class FixtureTransport: TerminalTransport {
     var randomInputDelay = false
     /// Input printed back as output, as a terminal's echo.
     var echoesInput = false
+    /// SP2: every Nth chunk is refused before it is sent (the client's bound), and isn't received.
+    var refuseEvery: Int?
+    var inputCalls = 0
+    var refusals = 0
 
     func releaseOutput() { let continuation = heldOutput; heldOutput = nil; continuation?.resume() }
 
@@ -66,6 +70,11 @@ private final class FixtureTransport: TerminalTransport {
         return try TerminalOutputPage(page)
     }
     func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt {
+        inputCalls += 1
+        if let refuseEvery, inputCalls % refuseEvery == 0 {
+            refusals += 1
+            return TerminalInputReceipt(sent: { false }) { throw RuntimeFailure("Not sent.", code: "not_sent") }
+        }
         inputs.append(bytes)
         if echoesInput { append(String(decoding: bytes, as: UTF8.self)) }
         inputsInFlight += 1; maximumInputsInFlight = max(maximumInputsInFlight, inputsInFlight)
@@ -640,6 +649,25 @@ struct TerminalPresentationTests {
         try await eventually({ transport.inputs.reduce(0) { $0 + $1.count } == sent.count && transport.inputsInFlight == 0 }, attempts: 1000)
         #expect(transport.inputs.reduce(Data(), +) == Data(sent))
         #expect(transport.maximumInputsInFlight == TerminalPresentation.inputsInFlight)
+    }
+
+    // SP2 (SP1's review): a chunk refused before it was sent goes back in front; the
+    // next is never sent without it, so what was typed arrives complete and in order.
+    @Test func inputRefusedBeforeSendingIsSentAgainInOrder() async throws {
+        let transport = FixtureTransport(); transport.refuseEvery = 3
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "refused", state: .running)
+        host.bind(value)
+        var sent: [UInt8] = []
+        for index in 0..<600 {
+            let byte = UInt8(33 + index % 90)
+            value.send(source: value.terminalView, data: [byte][...]); sent.append(byte)
+            if Bool.random() { await Task.yield() }
+        }
+        try await eventually({ transport.inputs.reduce(0) { $0 + $1.count } == sent.count && transport.inputsInFlight == 0 }, attempts: 1000)
+        #expect(transport.inputs.reduce(Data(), +) == Data(sent))
+        #expect(transport.refusals > 0)
     }
 
     // SP1: with `output_wait_v1` a terminal, hidden or not, holds one poll and is woken by output.
