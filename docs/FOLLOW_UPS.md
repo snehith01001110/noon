@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From SP4a's review (November 10): each row's "Noon told it N×" count
+  filters every activity observation per row per refresh (cache the counts
+  per activity revision); `TaskRowVisibility` keeps entries for removed
+  tasks; the rows' refresh also runs while the Tasks tab is hidden.
+  `measure_load.py` still models every task's Changes at 3 s (a worst case
+  since the off-screen 15 s interval).
 - From SP3's review (November 10): the live-resize notifications aren't
   filtered to the main window, so resizing Settings holds the map until
   that resize ends; while the documents pane shrinks, the held map's
