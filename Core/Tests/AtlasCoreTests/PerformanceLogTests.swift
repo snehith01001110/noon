@@ -93,7 +93,6 @@ struct PerformanceLogTests {
         log.recordProbe(.milliseconds(120), activity: nil)
         log.recordDecode(prefix: "session", milliseconds: 0.3)
         log.recordDecode(prefix: "architecture", milliseconds: 700)
-        // The real probe runs too, against this process's main queue.
         try await Task.sleep(for: .milliseconds(100))
         let report = log.report(context)
         let idle = try #require(report.main_thread_probe["idle"])
@@ -142,6 +141,42 @@ struct PerformanceLogTests {
         #expect(text.contains("| Keystroke → first output bytes received |"))
         let decoded = try JSONDecoder().decode(PerformanceReport.self, from: data)
         #expect(decoded == report)
+    }
+
+    @Test func theProbeRunsOnlyAroundGesturesSoIdleCPUExcludesIt() async throws {
+        let log = PerformanceLog(processStart: Date().addingTimeInterval(-60))
+        log.stamp(.terminal)  // launch over
+        log.startRecording(); defer { log.stopRecording() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!log.isProbing, "idle: no probe")
+        log.note(.drag)
+        #expect(log.isProbing)
+        // A gesture's hold (250 ms) and the probe's tail (1 s) later, it stops by itself.
+        // The probe's answers need this process's main queue, which a test may not serve: stop it directly then.
+        for _ in 0..<40 where log.isProbing {
+            try await Task.sleep(for: .milliseconds(100))
+            if !log.isProbing { break }
+            log.recordProbe(.milliseconds(1), activity: nil)
+        }
+        #expect(!log.isProbing)
+        let report = log.report(context)
+        #expect(report.gesture_seconds["idle"] != nil)
+        #expect(report.cpu.idle_note.contains("probe off"))
+    }
+
+    @Test func logsKeepTheNewestFiveReports() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("perf-prune-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for index in 0..<8 {
+            for ext in ["json", "txt"] { try Data().write(to: directory.appendingPathComponent("perf-2026110\(index)-000000.\(ext)")) }
+        }
+        try Data().write(to: directory.appendingPathComponent("runtime.log"))
+        PerformanceLog.prune(directory, keep: 5)
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+        #expect(names.count == 11)
+        #expect(names.first == "perf-20261103-000000.json")
+        #expect(names.contains("runtime.log"))
     }
 
     @Test func writingMakesTheJSONAndTextFiles() throws {

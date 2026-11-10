@@ -43,6 +43,9 @@ public struct PerformanceReport: Codable, Sendable, Equatable {
         public var idle_samples: Int
         public var idle_app_percent: Double?
         public var idle_runtime_percent: Double?
+        /// Idle samples are taken with the 8 ms probe off (it runs only around gestures).
+        public var idle_note = "idle samples: no gesture and the main-thread probe off for the whole 5 s"
+
         /// Every 5 s sample: seconds since recording began, app %, runtime %, idle.
         public var series: [[Double]]
     }
@@ -125,13 +128,23 @@ extension PerformanceLog {
             recording: snapshot.recording, duration_seconds: Self.two(duration),
             counters: Dictionary(uniqueKeysWithValues: PerformanceCounter.allCases.map { ($0.name, snapshot.counters[$0.rawValue]) }),
             counters_by_gesture: byGesture,
-            gesture_seconds: Dictionary(uniqueKeysWithValues: PerformanceGesture.allCases.compactMap { gesture in
-                snapshot.gestureSeconds[gesture.rawValue] > 0 ? (gesture.name, Self.two(snapshot.gestureSeconds[gesture.rawValue])) : nil }),
+            gesture_seconds: Self.gestureSeconds(snapshot, duration: duration),
             latencies_ms: Dictionary(uniqueKeysWithValues: PerformanceLatency.allCases.map { ($0.name, Self.summary(snapshot.latencies[$0.rawValue])) }),
             decode_ms: snapshot.decodes.mapValues(Self.summary),
             main_thread_probe: probes, hitch_activities: snapshot.hitchActivities, launch: launch, cpu: cpu, bars: [])
         report.bars = Self.bars(report)
         return report
+    }
+
+    /// Seconds per gesture from the probe, which runs only around gestures; idle is
+    /// the rest of the recording.
+    static func gestureSeconds(_ state: State, duration: Double) -> [String: Double] {
+        var seconds: [String: Double] = [:]
+        for gesture in PerformanceGesture.allCases where gesture != .idle && state.gestureSeconds[gesture.rawValue] > 0 {
+            seconds[gesture.name] = two(state.gestureSeconds[gesture.rawValue])
+        }
+        if state.recording || !seconds.isEmpty { seconds[PerformanceGesture.idle.name] = two(max(0, duration - seconds.values.reduce(0, +))) }
+        return seconds
     }
 
     static func summary(_ histogram: PerformanceHistogram) -> PerformanceReport.Histogram {
@@ -181,7 +194,7 @@ extension PerformanceLog {
                         target: "≤ 2", status: status(idleSeconds >= 30, (idleRate ?? .infinity) <= 2)))
         let idleCPU = "app \(report.cpu.idle_app_percent.map { String(format: "%.1f %%", $0) } ?? "–"), runtime \(report.cpu.idle_runtime_percent.map { String(format: "%.1f %%", $0) } ?? "–")"
         let idleMeasured = report.cpu.idle_samples >= 6 && report.cpu.idle_app_percent != nil && report.cpu.idle_runtime_percent != nil
-        bars.append(Bar(bar: "Idle CPU, app + runtime (\(report.tasks) tasks)", measured: idleCPU, target: "≤ 2 % + ≤ 1 %",
+        bars.append(Bar(bar: "Idle CPU, app + runtime (\(Plural.count(report.tasks, "task")))", measured: idleCPU, target: "≤ 2 % + ≤ 1 %",
                         status: status(idleMeasured && report.running_tasks < 20,
                                        (report.cpu.idle_app_percent ?? .infinity) <= 2 && (report.cpu.idle_runtime_percent ?? .infinity) <= 1)))
         let total = (report.cpu.idle_app_percent ?? 0) + (report.cpu.idle_runtime_percent ?? 0)
@@ -209,7 +222,7 @@ extension PerformanceLog {
     public static func text(_ report: PerformanceReport) -> String {
         var lines = ["Noon performance report, \(report.saved)",
                      "Noon \(report.app_version) (\(report.build)), \(report.configuration), macOS \(report.macos), \(report.processors) cores",
-                     "\(report.projects) projects, \(report.tasks) tasks (\(report.running_tasks) running); "
+                     "\(Plural.count(report.projects, "project")), \(Plural.count(report.tasks, "task")) (\(report.running_tasks) running); "
                         + (report.recording ? "recorded for" : "counted since launch,") + String(format: " %.0f s", report.duration_seconds), "",
                      "| Bar | Measured | Target | Status |", "| --- | --- | --- | --- |"]
         lines += report.bars.map { "| \($0.bar) | \($0.measured) | \($0.target) | \($0.status) |" }
@@ -219,6 +232,17 @@ extension PerformanceLog {
         }
         lines += ["", "Launch (ms after the process started):"] + report.launch.sorted { $0.key < $1.key }.map { "  \($0.key) \($0.value)" }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Keeps the newest `keep` report pairs in `directory` (Logs/: one per quit while recording).
+    public static func prune(_ directory: URL, keep: Int = 5) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        let reports = names.filter { $0.hasPrefix("perf-") && $0.hasSuffix(".json") }.sorted()
+        for name in reports.dropLast(keep) {
+            let base = directory.appendingPathComponent(String(name.dropLast(5)))
+            try? FileManager.default.removeItem(at: base.appendingPathExtension("json"))
+            try? FileManager.default.removeItem(at: base.appendingPathExtension("txt"))
+        }
     }
 
     /// `perf-<date>.json` and `.txt` in `directory`; returns the JSON file.

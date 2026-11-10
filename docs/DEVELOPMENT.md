@@ -278,14 +278,18 @@ on offline harnesses. Agents never launch the app.
   signed ad hoc, uses the same data folder as Play, and builds without zig
   (no SSH hosts).
 - **The routine.** UI_ACCEPTANCE_CHECKLIST.md, "Performance routine (SP0)":
-  Help → **Start Recording Performance** (it resets the counts, turns on an
-  8 ms main-thread probe, notes gestures and samples CPU every 5 s; it stays
-  on across relaunches until turned off), the routine, then Help → **Save
-  Performance Report…** (in a Debug build also ⌥-click About Noon). It writes
+  Help → **Start Recording Performance** (it resets the counts, notes
+  gestures and samples CPU every 5 s; an 8 ms main-thread probe runs only
+  during the launch and a gesture and stops 1 s after it, so idle CPU is
+  sampled with the probe off), the routine, then Help → **Save Performance
+  Report…** (in a Debug build also ⌥-click About Noon). It writes
   `perf-<date>.json` and `perf-<date>.txt` (the bars table, filled) to the
   folder you choose. While recording is on, or with `ATLAS_PERF_REPORT=1`,
   quitting writes one into `Logs/` (Help → Reveal Logs), with that launch's
-  timings. Copy the files into `build/SP/reports/` of the main checkout.
+  timings; `Logs/` keeps the newest five. Recording survives exactly two
+  relaunches (the routine's) and turns itself off at the quit after the
+  second; turning it on again starts the count over. Copy the files into
+  `build/SP/reports/` of the main checkout.
 - **What the report holds** (`Core/Sources/AtlasCore/PerformanceLog.swift`
   and `PerformanceReport.swift`): `counters` (`body.ContentView`,
   `body.AgentTaskRow`, `body.SessionInspector`, `body.WorkspaceCanvasView`;

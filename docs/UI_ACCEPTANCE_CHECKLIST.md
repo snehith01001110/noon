@@ -1071,9 +1071,9 @@ pass or fail by eye: the saved report fills the bars table.
   checkout.
 - [ ] **Relaunch twice:** with recording still on, quit Noon (Stop Tasks and
   Quit is fine: the tasks stay listed) and press Play again, twice. Each quit writes a report into
-  `Logs/` (Help → Reveal Logs); copy those `perf-*` files too. Then turn
-  recording off (Help → Start Recording Performance again) and switch the
-  scheme back to **atlas**.
+  `Logs/` (Help → Reveal Logs, the newest five kept); copy those `perf-*`
+  files too. Recording turns itself off after the second relaunch's quit
+  (no check mark on the next launch). Switch the scheme back to **atlas**.
 - [ ] **Twenty agents (SP7 only):** twenty Shell tasks running
   `while sleep 1; do echo; done`, recording on, 60 s idle, Save.
 

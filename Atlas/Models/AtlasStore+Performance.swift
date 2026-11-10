@@ -54,13 +54,16 @@ import Foundation
     }
 }
 
-/// SP0: Help → Start Recording Performance. The choice is kept across launches so a
-/// relaunch is measured too; while it's on, gestures are noted from the window's
-/// events, and quitting writes a report into `Logs/` (also with `ATLAS_PERF_REPORT=1`).
+/// SP0: Help → Start Recording Performance. It survives exactly the routine's two
+/// relaunches (`relaunchLimit`) so they are measured too, then turns itself off.
+/// While it's on, gestures are noted from the window's events and quitting writes a
+/// report into `Logs/` (also with `ATLAS_PERF_REPORT=1`), keeping the newest five.
 @MainActor
 final class PerformanceRecording: ObservableObject {
     static let shared = PerformanceRecording()
     static let preferenceKey = "atlas.performanceRecording"
+    static let relaunchesKey = "atlas.performanceRecordingRelaunches"
+    static let relaunchLimit = 2
     @Published private(set) var isRecording = false
     var logsDirectory: URL?
     private var monitor: Any?
@@ -71,11 +74,16 @@ final class PerformanceRecording: ObservableObject {
         windowObservation = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main) { _ in
             PerformanceLog.shared.stamp(.window)
         }
-        if UserDefaults.standard.bool(forKey: Self.preferenceKey) { setRecording(true) }
+        guard UserDefaults.standard.bool(forKey: Self.preferenceKey) else { return }
+        let relaunches = UserDefaults.standard.integer(forKey: Self.relaunchesKey) + 1
+        guard relaunches <= Self.relaunchLimit else { setRecording(false); return }
+        UserDefaults.standard.set(relaunches, forKey: Self.relaunchesKey)
+        setRecording(true, relaunched: true)
     }
 
-    func setRecording(_ on: Bool) {
+    func setRecording(_ on: Bool, relaunched: Bool = false) {
         UserDefaults.standard.set(on, forKey: Self.preferenceKey)
+        if !relaunched { UserDefaults.standard.set(0, forKey: Self.relaunchesKey) }
         isRecording = on
         if on {
             PerformanceLog.shared.startRecording()
@@ -100,5 +108,10 @@ final class PerformanceRecording: ObservableObject {
         guard isRecording || ProcessInfo.processInfo.environment["ATLAS_PERF_REPORT"] == "1",
               let context, let logsDirectory else { return }
         _ = try? PerformanceLog.write(PerformanceLog.shared.report(context), to: logsDirectory)
+        PerformanceLog.prune(logsDirectory, keep: 5)
+        // The last of the routine's relaunches: the next launch doesn't record.
+        if isRecording, UserDefaults.standard.integer(forKey: Self.relaunchesKey) >= Self.relaunchLimit {
+            UserDefaults.standard.set(false, forKey: Self.preferenceKey)
+        }
     }
 }

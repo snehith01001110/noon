@@ -154,6 +154,10 @@ public final class PerformanceLog: @unchecked Sendable {
         var lastProbe: ContinuousClock.Instant?
         var forwarding = false
         var recording = false
+        /// The fine probe runs only around gestures (`armProbe`); idle CPU is sampled
+        /// with it off since `probeOffSince`.
+        var probeRunning = false
+        var probeOffSince: ContinuousClock.Instant?
         var since: Date
         var sinceInstant: ContinuousClock.Instant
         var switching: (start: ContinuousClock.Instant, sessionID: String, blank: Bool)?
@@ -232,6 +236,7 @@ public final class PerformanceLog: @unchecked Sendable {
             state.deadlines[gesture.rawValue] = until
             state.lastActive = max(state.lastActive ?? until, until)
         }
+        armProbe()
     }
 
     public func record(_ latency: PerformanceLatency, since start: ContinuousClock.Instant) {
@@ -287,7 +292,11 @@ public final class PerformanceLog: @unchecked Sendable {
 
     public var isRecording: Bool { state.withLock { $0.recording } }
 
-    /// Resets every counter and starts the probe and the CPU samples.
+    /// How long the fine probe keeps running after the last gesture.
+    static let probeTail: Duration = .seconds(1)
+
+    /// Resets every counter and starts the CPU samples; the probe runs during the
+    /// launch and each gesture only.
     public func startRecording() {
         let now = clock.now
         state.withLock { state in
@@ -295,13 +304,10 @@ public final class PerformanceLog: @unchecked Sendable {
             state = State(since: Date(), sinceInstant: now)
             state.launch = launch
             state.recording = true
+            state.probeOffSince = now
         }
         sampling.sync {
-            probe?.stop()
-            let watchdog = MainThreadWatchdog(threshold: .microseconds(16_700), sampleAfter: .seconds(1_000_000), interval: .milliseconds(8),
-                                              report: { _ in }, observe: { [weak self] waited, activity in self?.recordProbe(waited, activity: activity) })
-            watchdog.start()
-            probe = watchdog
+            probe?.stop(); probe = nil
             cpuTimer?.cancel()
             let timer = DispatchSource.makeTimerSource(queue: sampling)
             timer.schedule(deadline: .now(), repeating: .seconds(5), leeway: .milliseconds(100))
@@ -309,27 +315,65 @@ public final class PerformanceLog: @unchecked Sendable {
             timer.resume()
             cpuTimer = timer
         }
+        if Self.gesture(state.withLock { $0 }, at: now, launchStart: launchStartInstant) == .launch { armProbe() }
     }
 
     public func stopRecording() {
-        state.withLock { $0.recording = false }
+        state.withLock { $0.recording = false; $0.probeRunning = false }
         sampling.sync {
             probe?.stop(); probe = nil
             cpuTimer?.cancel(); cpuTimer = nil
         }
     }
 
+    /// Starts the 8 ms probe while recording, if it isn't running (a gesture began).
+    /// About 125 wakes a second: it runs only until `probeTail` after the gesture.
+    func armProbe() {
+        let start = state.withLock { state -> Bool in
+            guard state.recording, !state.probeRunning else { return false }
+            state.probeRunning = true
+            return true
+        }
+        guard start else { return }
+        sampling.async { [weak self] in
+            guard let self, probe == nil, state.withLock({ $0.recording && $0.probeRunning }) else { return }
+            let watchdog = MainThreadWatchdog(threshold: .microseconds(16_700), sampleAfter: .seconds(1_000_000), interval: .milliseconds(8),
+                                              report: { _ in }, observe: { [weak self] waited, activity in self?.recordProbe(waited, activity: activity) })
+            watchdog.start()
+            probe = watchdog
+        }
+    }
+
+    /// Stops the probe once no gesture has been current for `probeTail`.
+    func disarmProbe() {
+        sampling.async { [weak self] in
+            guard let self else { return }
+            let now = clock.now
+            let stop = state.withLock { state -> Bool in
+                guard state.probeRunning, Self.gesture(state, at: now, launchStart: launchStartInstant) == .idle,
+                      (state.lastActive ?? state.sinceInstant) + Self.probeTail <= now else { return false }
+                state.probeRunning = false; state.probeOffSince = now; state.lastProbe = nil
+                return true
+            }
+            if stop { probe?.stop(); probe = nil }
+        }
+    }
+
+    public var isProbing: Bool { state.withLock { $0.probeRunning } }
+
     func recordProbe(_ waited: Duration, activity: String?) {
         let now = clock.now
         let milliseconds = Self.milliseconds(waited)
-        state.withLock { state in
-            guard state.recording else { return }
+        let idle = state.withLock { state -> Bool in
+            guard state.recording else { return false }
             let gesture = Self.gesture(state, at: now, launchStart: launchStartInstant)
             state.probes[gesture.rawValue].record(milliseconds)
             if let last = state.lastProbe { state.gestureSeconds[gesture.rawValue] += Self.milliseconds(last.duration(to: now)) / 1000 }
             state.lastProbe = now
             if milliseconds > 16.7 { state.hitchActivities[activity ?? "unlabelled", default: 0] += 1 }
+            return gesture == .idle && (state.lastActive ?? state.sinceInstant) + Self.probeTail <= now
         }
+        if idle { disarmProbe() }
     }
 
     /// CPU time of the app and the runtime since the last sample, as a share of one core.
@@ -346,7 +390,9 @@ public final class PerformanceLog: @unchecked Sendable {
             let runtimeShare: Double? = if let runtime, let previous = last.runtime, last.runtimePID == pid, runtime >= previous {
                 Double(runtime - previous) / wall * 100
             } else { nil }
-            let idle = (state.lastActive.map { $0 < last.at } ?? true)
+            // Idle: no gesture and the probe off for the whole window, so its wakes aren't counted.
+            let idle = (state.lastActive.map { $0 < last.at } ?? true) && !state.probeRunning
+                && (state.probeOffSince.map { $0 <= last.at } ?? false)
                 && Self.gesture(state, at: last.at, launchStart: launchStartInstant) == .idle
             let sample = CPUSample(seconds: Self.milliseconds(state.sinceInstant.duration(to: now)) / 1000,
                                    app: Double(app &- last.app) / wall * 100, runtime: runtimeShare, idle: idle)
