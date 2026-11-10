@@ -868,6 +868,7 @@ public enum ProjectSetupText {
     public static let finishing = "Finishing the first commit…"
     public static let unexpected = "Noon couldn’t tell what that folder is. Try again, or choose the folder that holds your code."
     public static let pick = " Choose the folder that holds your code."
+    public static let inspectBusy = "Noon is still looking at another folder. Try again in a moment."
 
     public static func title(_ folder: String) -> String { "Set up version control for “\(folder)”" }
     /// "12,400 files, 410 MB"; "At least …" when the count stopped at its deadline.

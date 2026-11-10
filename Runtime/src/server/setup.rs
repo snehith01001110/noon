@@ -61,16 +61,17 @@ impl Server {
             "project.inspect" => {
                 let inspected = (|| -> Result<()> {
                     let p: Inspect = serde_json::from_value(request.params.clone())?;
-                    if self.inspections.len() >= 2 {
-                        return Err(protocol::Busy(
-                            "Two repository inspections are already in progress; refresh shortly",
-                        )
-                        .into());
+                    // Its own lane: one inspect at a time, beside the shared two.
+                    if self.inspecting_folder().is_some() {
+                        return Err(protocol::Busy("Another folder is being inspected").into());
                     }
                     let ceiling = crate::project_setup::ceiling();
+                    let key = self.next_inspection;
                     self.queue_inspection(request.id.clone(), move || {
                         Ok(crate::project_setup::inspect(&p.path, ceiling).to_json())
-                    })
+                    })?;
+                    self.setups.inspecting = Some(key);
+                    Ok(())
                 })();
                 inspected.err().map(Err)
             }
@@ -88,6 +89,18 @@ impl Server {
             ),
             _ => Some(Err(anyhow::anyhow!("unknown method: {}", request.method))),
         }
+    }
+
+    /// The running `project.inspect`'s key, while its job runs.
+    fn inspecting_folder(&self) -> Option<u64> {
+        self.setups
+            .inspecting
+            .filter(|key| self.inspections.contains_key(key))
+    }
+
+    /// The inspections holding the two shared slots: all but a `project.inspect`.
+    pub(super) fn shared_inspections(&self) -> usize {
+        self.inspections.len() - usize::from(self.inspecting_folder().is_some())
     }
 
     /// Each loop: a setup whose first commit is made enters as `project.add`

@@ -43,7 +43,7 @@ import SwiftUI
     /// service without `project_setup_v1` gets `project.add`, as before FD3.
     func add(_ url: URL, client: RuntimeClient) async throws -> UUID? {
         guard await client.supportsProjectSetup() else { return try await Self.register(url.path, client) }
-        switch ProjectAddDecision.decide(try await client.inspectProject(path: url.path)) {
+        switch ProjectAddDecision.decide(try await client.inspectRetrying(path: url.path)) {
         case .add(let path, let notice):
             let id = try await Self.register(path, client)
             self.notice = notice

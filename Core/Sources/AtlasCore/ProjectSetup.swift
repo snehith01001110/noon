@@ -250,7 +250,24 @@ public protocol ProjectSetupRunning: Sendable {
     func cancelProjectSetup(_ operationID: String) async throws -> Bool
 }
 
+extension ProjectSetupRunning {
+    /// `project.inspect` runs one at a time on its own lane: a second one is
+    /// refused busy at once. Asked again after 250, 500 and 500 ms; then the
+    /// sentence, never the task service's own words.
+    public func inspectRetrying(path: String, delays: [Duration] = ProjectSetupLimits.busyRetries) async throws -> ProjectInspection {
+        for delay in delays + [nil] {
+            do { return try await inspectProject(path: path) }
+            catch let failure as RuntimeFailure where failure.code == "busy" {
+                guard let delay else { throw RuntimeFailure(ProjectSetupText.inspectBusy, code: "busy") }
+                try await Task.sleep(for: delay)
+            }
+        }
+        throw RuntimeFailure(ProjectSetupText.inspectBusy, code: "busy")
+    }
+}
+
 public enum ProjectSetupLimits {
+    public static let busyRetries: [Duration] = [.milliseconds(250), .milliseconds(500), .milliseconds(500)]
     /// The walk's 10 s budget, plus waiting for an inspection slot.
     public static let inspectTimeout: TimeInterval = 45
     public static let pollInterval: Duration = .milliseconds(250)

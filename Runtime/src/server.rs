@@ -1976,7 +1976,7 @@ impl Server {
             bail!("unsupported protocol version");
         }
         protocol::nonempty(&request.id, "request id", 128)?;
-        if self.inspections.len() >= 2 {
+        if self.shared_inspections() >= 2 {
             return Err(protocol::Busy(
                 "Two repository inspections are already in progress; refresh shortly",
             )

@@ -8,6 +8,7 @@ global Git configuration is neither read nor written.
 `ATLAS_SETUP_LARGE=1` adds the 300,000-small-files inspection (under 10 s).
 """
 import hashlib
+import json
 import os
 from pathlib import Path
 import signal
@@ -345,6 +346,50 @@ class ProjectSetupTests(unittest.TestCase):
         self.clients.remove(self.client)
         for stream in (self.client.process.stdin, self.client.process.stdout, self.client.process.stderr):
             stream.close()
+
+    def test_inspect_answers_while_both_shared_inspection_slots_are_held(self):
+        """FD3 review: `project.inspect` has its own lane. Two repository reads
+        blocked on a FIFO hold the two shared slots (a third is refused busy);
+        a folder is still inspected at once."""
+        held = []
+        for name in ('held-a', 'held-b'):
+            repo = self.folder(name, {'README': name})
+            self.git(repo, 'init', '-q', '-b', 'main')
+            self.git(repo, 'add', '-A')
+            self.git(repo, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'one')
+            project = self.client.call('project.add', {'path': str(repo)})['id']
+            config = repo / '.git' / 'config'
+            held.append((project, config, config.read_bytes()))
+        plain = self.folder('plain-beside', {'a.txt': 'a'})
+        process = self.client.process
+        try:
+            for project, config, _ in held:
+                config.unlink()
+                os.mkfifo(config)
+            for number, (project, _, _) in enumerate(held):
+                process.stdin.write(json.dumps(dict(version=1, id=f'held-{number}', method='project.graph',
+                                                    params={'id': project})).encode() + b'\n')
+            process.stdin.flush()
+            time.sleep(.5)
+            refused = self.client.call('project.graph', {'id': held[0][0]}, error='full')
+            self.assertEqual(refused['code'], 'busy', refused)
+            started = time.monotonic()
+            found = self.inspect(plain)
+            self.assertEqual(found['kind'], 'folder', found)
+            self.assertLess(time.monotonic() - started, 5)
+        finally:
+            for _, config, saved in held:
+                fd = os.open(config, os.O_RDWR | os.O_NONBLOCK)
+                config.unlink()
+                config.write_bytes(saved)
+                os.close(fd)
+        answered = set()
+        deadline = time.monotonic() + 30
+        while answered != {'held-0', 'held-1'} and time.monotonic() < deadline:
+            message = self.client.messages.get(timeout=30)
+            if message and message.get('id', '').startswith('held-'):
+                answered.add(message['id'])
+        self.assertEqual(answered, {'held-0', 'held-1'})
 
     def test_a_runtime_killed_while_adding_leaves_no_git_and_no_project(self):
         self.restart(ATLAS_TEST_SETUP_PAUSE='adding:60')

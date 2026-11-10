@@ -142,3 +142,35 @@ private actor FakeSetup: ProjectSetupRunning {
     let refused = try JSONDecoder().decode(ProjectSetupStart.self, from: Data(#"{"result":"refused","reason":"busy","detail":"x"}"#.utf8))
     #expect(refused.operationID == nil && ProjectSetupText.reasonText(refused.reason, detail: refused.detail).contains("another folder"))
 }
+
+/// A task service whose inspect lane is taken `busy` times, then answers.
+private actor BusyInspect: ProjectSetupRunning {
+    var busy: Int
+    var asked = 0
+    init(busy: Int) { self.busy = busy }
+    func inspectProject(path: String) async throws -> ProjectInspection {
+        asked += 1
+        if busy > 0 { busy -= 1; throw RuntimeFailure("Another folder is being inspected", code: "busy") }
+        return try inspection(folderReply)
+    }
+    func setUpProject(_ params: [String: JSONValue]) async throws -> ProjectSetupStart { throw RuntimeFailure("unused") }
+    func projectSetupOperation(_ operationID: String) async throws -> ProjectSetupOperation? { nil }
+    func cancelProjectSetup(_ operationID: String) async throws -> Bool { false }
+}
+
+@Test func aBusyInspectIsAskedAgainThenSaidPlainly() async throws {
+    let quick: [Duration] = [.milliseconds(1), .milliseconds(1), .milliseconds(1)]
+    let recovers = BusyInspect(busy: 2)
+    #expect(try await recovers.inspectRetrying(path: "/u/code/app", delays: quick).kind == .folder)
+    #expect(await recovers.asked == 3)
+    let stays = BusyInspect(busy: 10)
+    do {
+        _ = try await stays.inspectRetrying(path: "/u/code/app", delays: quick)
+        Issue.record("no refusal")
+    } catch let failure as RuntimeFailure {
+        #expect(failure.message == ProjectSetupText.inspectBusy && !failure.message.contains("inspection"))
+        #expect(AtlasIssue(failure.message).message == ProjectSetupText.inspectBusy)
+    }
+    #expect(await stays.asked == 4)
+    #expect(ProjectSetupLimits.busyRetries == [.milliseconds(250), .milliseconds(500), .milliseconds(500)])
+}

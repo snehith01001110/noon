@@ -190,6 +190,11 @@ struct Op {
 pub struct Setups {
     ops: HashMap<String, Op>,
     order: Vec<String>,
+    /// The `project.inspect` running on its own lane (its key among the
+    /// server's inspection jobs): one at a time, never one of the two shared
+    /// inspection slots, so Add Project isn't refused while Changes, files
+    /// and the map read (FD3 review).
+    pub inspecting: Option<u64>,
 }
 impl Setups {
     /// Setups still running (a worker, or a commit waiting to be registered).
