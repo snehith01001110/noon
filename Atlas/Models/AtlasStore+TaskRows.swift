@@ -1,0 +1,55 @@
+import AppKit
+import AtlasCore
+import Combine
+import Foundation
+
+/// SP4a: the Tasks list's rows. Each row draws a `TaskRowModel` the store refreshes from
+/// what it holds (`taskRowContent`); the list orders task IDs once per change of the
+/// sessions (`WorkspaceModel.taskOrder`).
+@MainActor extension AtlasStore {
+    /// Wires the registry and the rows' actions; called once from `init`.
+    func attachTaskRows() {
+        taskRows.content = { [weak self] id in self?.taskRowContent(id) }
+        // The store's own publishes (agents, merges, busy) and the sub-models it reads,
+        // each directly, so the rows don't rely on the store forwarding them.
+        taskRows.observe([objectWillChange.map { _ in }.eraseToAnyPublisher(),
+                          workspace.objectWillChange.map { _ in }.eraseToAnyPublisher(),
+                          inspections.objectWillChange.map { _ in }.eraseToAnyPublisher(),
+                          sessionReviews.objectWillChange.map { _ in }.eraseToAnyPublisher()])
+        let actions = taskRowActions
+        actions.select = { [weak self] id in self?.listedSession(id).map { self?.selectLiveSession($0) } }
+        actions.locate = { [weak self] id in self?.listedSession(id).map { self?.locateAgent($0) } }
+        actions.remove = { [weak self] id in self?.listedSession(id).map { self?.removeSession($0) } }
+        actions.showChanges = { [weak self] id in
+            guard let self, let session = listedSession(id) else { return }
+            selectLiveSession(session); workspace.setDetailTab(.changes, sessionID: id)
+        }
+        actions.rename = { [weak self] id in self?.agentRenameRequest = id }
+        actions.showProjectOnMap = { [weak self] id in self?.listedSession(id).map { self?.workspace.showProjectOnMap($0.projectID) } }
+        actions.shown = { [weak self] id, shown in self?.inspections.rowVisibility.setShown(id, shown) }
+    }
+
+    private func listedSession(_ id: String) -> SessionRecord? { liveSessions.first { $0.id == id } }
+
+    /// What a listed task's row draws now; nil once it isn't listed.
+    func taskRowContent(_ id: String) -> TaskRowContent? {
+        guard let session = listedSession(id), !session.isArchived else { return nil }
+        let note = coordinationNote(session)
+        return TaskRowContent.make(
+            session: session, agent: agent(id), project: projectName(for: session), selected: selectedLiveSessionID == id,
+            busy: isBusy(session), activity: agentBoard.activity[id], changed: sessionReviews.snapshot(sessionID: id).changes?.listedCount,
+            told: ActivityObservation.noonToldCount(inspections.activity.observations, of: session), outside: agentBoard.outside[id],
+            coordination: note.lines(names: agentNames), coordinationWarns: note.warns, integrated: integratedTargets[id],
+            canRemove: !busy && runtimeReady)
+    }
+
+    /// The Tasks list's order for its project filter (nil: every project).
+    func taskOrder(projectID: String?) -> TaskListOrder {
+        workspace.taskOrder(projectID: projectID, slots: agents.identities.mapValues(\.slot))
+    }
+
+    func projectName(for session: SessionRecord) -> String { projectName(projectID: session.projectID) }
+    func projectName(projectID: String) -> String {
+        projects.first { $0.id == UUID(uuidString: projectID) }?.name ?? "Unavailable project"
+    }
+}

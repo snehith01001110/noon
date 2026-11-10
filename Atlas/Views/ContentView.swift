@@ -23,7 +23,6 @@ struct ContentView: View {
     /// The details pane has something to show: a selection, or a project's Repository (WB2).
     private var hasDetail: Bool { store.workspace.hasDetailContent }
     private var paneState: WorkspacePaneState { store.workspace.panes }
-    private var taskSessions: [SessionRecord] { WorkspaceQueries.projectSessions(agentProjectID, in: store.liveSessions).filter { !$0.isArchived } }
     private var taskProject: AtlasProject? { realProjects.first { $0.id.uuidString.lowercased() == agentProjectID } }
 
     var body: some View {
@@ -74,7 +73,7 @@ struct ContentView: View {
             mapBack: { store.workspace.requestMap(.back) }, fitMap: { store.workspace.requestMap(.fit) }, showCoverage: { store.workspace.requestMap(.coverage) },
             canOpenSystem: canOpenSelectedSystem, openSystem: { store.workspace.requestMap(.open) },
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize },
-            hasTasks: !taskSessions.isEmpty, selectAdjacentTask: selectAdjacentTask,
+            hasTasks: !store.taskOrder(projectID: agentProjectID).isEmpty, selectAdjacentTask: selectAdjacentTask,
             documentsVisible: paneState.mapVisible(hasSelection: hasDetail),
             activeFileTab: store.workspace.workbench.active.isFile,
             hasOtherTabs: store.workspace.workbench.state.documents.count > 1,
@@ -321,24 +320,15 @@ struct ContentView: View {
                 }.padding(.horizontal, 14)
             }
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
                     // Running agents in their number order, so a row stays where it is as
-                    // its state changes; finished tasks newest first.
-                    let tasks = orderedTasks
-                    agentSection("Running", sessions: tasks.filter { $0.state.isActive })
-                    // ND1: each project's suggested merge order for its running tasks.
-                    if agentQuery.isEmpty {
-                        // FU3 (ND1's review): in project name order, as people read them.
-                        let projects = Array(Set(tasks.filter { $0.state.isActive }.map(\.projectID)))
-                            .sorted { (store.projectName(projectID: $0).localizedLowercase, $0) < (store.projectName(projectID: $1).localizedLowercase, $1) }
-                        ForEach(projects, id: \.self) { projectID in
-                            if let lines = store.mergeOrderLines(projectID: projectID) {
-                                MergeOrderNote(lines: lines,
-                                               project: realProjects.count > 1 ? store.projectName(projectID: projectID) : nil)
-                            }
-                        }
-                    }
-                    agentSection("Recent", sessions: tasks.filter { !$0.state.isActive })
+                    // its state changes; finished tasks newest first. SP4a: the rows observe
+                    // their own models; the list (its own lazy stack) runs only when the order changes.
+                    let order = store.taskOrder(projectID: agentProjectID)
+                    TaskListView(running: matchingTasks(order.running), recent: matchingTasks(order.recent),
+                                 mergeNotes: agentQuery.isEmpty ? mergeNotes(order.running) : [],
+                                 showsProject: agentProjectID == nil && realProjects.count > 1,
+                                 rows: store.taskRows, actions: store.taskRowActions).equatable()
                     let launched = WorkspaceQueries.launchedDraftIDs(store.liveSessions)
                     let availableDrafts = store.drafts.filter { draft in
                         (agentProjectID == nil || draft.projectID.uuidString.lowercased() == agentProjectID)
@@ -362,10 +352,10 @@ struct ContentView: View {
                                 }
                         }
                     }
-                    if agentQuery.isEmpty && taskSessions.isEmpty && availableDrafts.isEmpty {
+                    if agentQuery.isEmpty && order.isEmpty && availableDrafts.isEmpty {
                         TaskListWelcome(hasProjects: !realProjects.isEmpty, suggest: { composerText.text = $0; composerText.focusRequest += 1 })
                     }
-                    if !agentQuery.isEmpty && drafts.isEmpty && !taskSessions.contains(where: matchesAgentQuery) {
+                    if !agentQuery.isEmpty && drafts.isEmpty && matchingTasks(order.all).isEmpty {
                         Text("No matching tasks.")
                             .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, 12)
                     }
@@ -375,33 +365,29 @@ struct ContentView: View {
                               selectProject: { quickProjectSelection = $0; agentProjectID = nil })
         }
     }
-    /// The tasks as the Tasks list orders them: running agents by number, then finished
-    /// tasks newest first.
-    private var orderedTasks: [SessionRecord] {
-        taskSessions.filter { $0.state.isActive }
-            .sorted { (store.agent($0.id)?.slot ?? .max, $0.createdAt) < (store.agent($1.id)?.slot ?? .max, $1.createdAt) }
-            + taskSessions.filter { !$0.state.isActive }.sorted { $0.createdAt > $1.createdAt }
-    }
-    /// Next Task / Previous Task (⌥⌘↓ / ⌥⌘↑), wrapping around.
+    /// Next Task / Previous Task (⌥⌘↓ / ⌥⌘↑), wrapping around, in the list's order.
     private func selectAdjacentTask(_ offset: Int) {
-        let tasks = orderedTasks
+        let tasks = store.taskOrder(projectID: agentProjectID).all
         guard !tasks.isEmpty else { return }
-        let index = tasks.firstIndex { $0.id == store.selectedLiveSessionID }.map { ($0 + offset + tasks.count) % tasks.count }
+        let index = tasks.firstIndex { $0 == store.selectedLiveSessionID }.map { ($0 + offset + tasks.count) % tasks.count }
             ?? (offset > 0 ? 0 : tasks.count - 1)
-        store.selectLiveSession(tasks[index])
+        store.taskRowActions.select(tasks[index])
     }
-    @ViewBuilder private func agentSection(_ title: String, sessions: [SessionRecord]) -> some View {
-        let filtered = sessions.filter { agentQuery.isEmpty || matchesAgentQuery($0) }
-        if !filtered.isEmpty {
-            if !title.isEmpty {
-                Text("\(title) · \(filtered.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-                    .padding(.top, 8).padding(.leading, 4)
-            }
-            // LazyVStack flattens these sections. A session moving from Live
-            // to History must not reuse a row carrying its old status/actions.
-            // Terminal presentation identity remains owned by TerminalRegistry.
-            ForEach(filtered) { session in
-                AgentTaskRow(session: session, showsProject: agentProjectID == nil && realProjects.count > 1).id("\(title):\(session.id)")
+    /// The listed task IDs the search matches (all of them without a search).
+    private func matchingTasks(_ ids: [String]) -> [String] {
+        guard !agentQuery.isEmpty else { return ids }
+        let sessions = Dictionary(store.liveSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.filter { sessions[$0].map(matchesAgentQuery) == true }
+    }
+    /// ND1: each project's suggested merge order for its running tasks, in project
+    /// name order, as people read them (FU3, ND1's review).
+    private func mergeNotes(_ running: [String]) -> [MergeNoteItem] {
+        let ids = Set(running)
+        let projects = Set(store.liveSessions.filter { ids.contains($0.id) }.map(\.projectID))
+            .sorted { (store.projectName(projectID: $0).localizedLowercase, $0) < (store.projectName(projectID: $1).localizedLowercase, $1) }
+        return projects.compactMap { projectID in
+            store.mergeOrderLines(projectID: projectID).map {
+                MergeNoteItem(projectID: projectID, lines: $0, project: realProjects.count > 1 ? store.projectName(projectID: projectID) : nil)
             }
         }
     }

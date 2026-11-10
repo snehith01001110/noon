@@ -292,7 +292,8 @@ on offline harnesses. Agents never launch the app.
   `build/SP/reports/` of the main checkout.
 - **What the report holds** (`Core/Sources/AtlasCore/PerformanceLog.swift`
   and `PerformanceReport.swift`): `counters` (`body.ContentView`,
-  `body.AgentTaskRow`, `body.SessionInspector`, `body.WorkspaceCanvasView`;
+  `body.AgentTaskRow`, `body.TaskList` (SP4a), `body.SessionInspector`,
+  `body.WorkspaceCanvasView`;
   `publish.AtlasStore.<origin>` for `workspace`, `workbench`, `inspection`,
   `activity`, `reviews`, `files`, `recovery`, `map`, `snapshot`, `own`;
   `terminal.feed.chunks`, `terminal.feed.bytes`,

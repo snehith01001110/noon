@@ -84,6 +84,7 @@ final class InspectionCoordinator: ObservableObject {
     /// the background reads pause; the store's snapshot, activity, recovery and map
     /// status reads continue.
     var isPresented: () -> Bool = { true }
+    var rowVisibility = TaskRowVisibility() // SP4a, decision 5: rows on screen; other tasks' Changes every 15 s.
     @Published private(set) var activity = ActivityTimeline()
     @Published private(set) var activityTargets: [Int64: ActivityTarget] = [:]
     @Published private(set) var activityError: String?
@@ -830,8 +831,7 @@ final class InspectionCoordinator: ObservableObject {
         scheduleLookups(now: now)
         pumpActivityRecovery()
         pumpEvidenceRecovery()
-        // A selected page rejected while its obsolete same-key RPC still held
-        // a slot must be admitted after that RPC closes, even without a result.
+        // A selected page rejected while its same-key RPC held a slot is admitted once it closes.
         syncEvidence()
         if let id = selectedSessionID, eligibleSessionIDs.contains(id), let session = sessions.first(where: { $0.id == id }) {
             schedule(.changes(id), projectID: session.projectID, priority: .selected, interval: 3, now: now)
@@ -901,7 +901,8 @@ final class InspectionCoordinator: ObservableObject {
                 schedule(.architecture(id), projectID: id, priority: .background, interval: active ? 3 : 60, now: now)
             }
             for session in sessions.filter({ $0.projectID == id && eligibleSessionIDs.contains($0.id) }).sorted(by: { $0.id < $1.id }) {
-                schedule(.changes(session.id), projectID: id, priority: .background, interval: 3, now: now)
+                schedule(.changes(session.id), projectID: id, priority: .background,
+                         interval: rowVisibility.changesInterval(sessionID: session.id, selectedID: selectedSessionID), now: now)
             }
             // File pages, attributions and activity targets feed only the legacy graph
             // inspector, so on demand only the graph itself is read.
@@ -1136,8 +1137,7 @@ final class InspectionCoordinator: ObservableObject {
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
         case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: missingSelected = false
         case .highlightedFile(let root, let fileID):
-            // A changed file's spans are due at once; a first read as `.file`'s (a failed
-            // one waits for the interval).
+            // A changed file's spans are due at once; a first read as `.file`'s (a failed one waits).
             let document = FilesKey(root: root, id: fileID)
             let shown = workspace.workbench.existingDocument(document)?.content != nil
             missingSelected = activeDocument == document

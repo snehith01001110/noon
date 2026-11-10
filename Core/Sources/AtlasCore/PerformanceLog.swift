@@ -19,6 +19,8 @@ public enum PerformanceCounter: Int, CaseIterable, Sendable {
     case terminalFeedChunks, terminalFeedBytes
     /// A switched-to terminal drawn without text before its first draw with text.
     case terminalSwitchBlankDraws
+    /// SP4a: the Tasks list's rows container (its rows count `bodyAgentTaskRow`).
+    case bodyTaskList
 
     public var name: String {
         switch self {
@@ -39,6 +41,7 @@ public enum PerformanceCounter: Int, CaseIterable, Sendable {
         case .terminalFeedChunks: "terminal.feed.chunks"
         case .terminalFeedBytes: "terminal.feed.bytes"
         case .terminalSwitchBlankDraws: "terminal.switch.blank_draws"
+        case .bodyTaskList: "body.TaskList"
         }
     }
 }

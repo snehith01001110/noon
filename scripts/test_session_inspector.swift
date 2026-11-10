@@ -115,6 +115,19 @@ private actor DelayedLoader: SessionReviewLoading {
                                   "state": .string("running"), "created_at": .number(1), "attention": .bool(false)]).decode(SessionRecord.self)
         }
         workspace.update(projectIDs: ["a", "b"], sessions: sessions)
+        // SP4a: the Tasks list's order is computed once per change of the sessions.
+        let revision = workspace.sessionsRevision
+        let order = workspace.taskOrder(projectID: nil, slots: ["a": 2, "b": 1])
+        workspace.update(projectIDs: ["a", "b"], sessions: sessions)
+        try check(order.running == ["b", "a"] && workspace.sessionsRevision == revision
+                  && workspace.taskOrder(projectID: nil, slots: ["a": 2, "b": 1]) == order, "an unchanged snapshot kept the order")
+        try check(workspace.taskOrder(projectID: "a", slots: ["a": 2, "b": 1]).running == ["a"]
+                  && workspace.taskOrder(projectID: nil, slots: ["a": 1, "b": 2]).running == ["a", "b"], "filter and numbers reorder")
+        workspace.update(projectIDs: ["a", "b"], sessions: [sessions[0]])
+        try check(workspace.sessionsRevision != revision && workspace.taskOrder(projectID: nil, slots: ["a": 1, "b": 2]).running == ["a"],
+                  "a removed task left the cached order")
+        workspace.update(projectIDs: ["a", "b"], sessions: sessions)
+        print("PASS the Tasks list's order is cached per sessions revision (SP4a)")
         workspace.focus(.project("a")); workspace.select(.session("a"))
         workspace.setDetailTab(.changes, sessionID: "a"); workspace.setSelectedFile("opaque-two", sessionID: "a")
         workspace.select(.session("b")); workspace.setDetailTab(.terminal, sessionID: "b")

@@ -1,0 +1,241 @@
+import AppKit
+import AtlasCore
+import SwiftUI
+
+/// ND1 / SP4a: one project's suggested merge order under the running tasks.
+struct MergeNoteItem: Equatable, Identifiable {
+    let projectID: String
+    let lines: [String]
+    /// The project's name, when the list shows several.
+    let project: String?
+    var id: String { projectID }
+}
+
+/// SP4a: the Tasks list's rows: Running (with each project's merge order) and Recent.
+/// It observes no store: the window hands it task IDs and the merge notes, and it is
+/// compared by those (`Equatable`), so a tick that leaves the order alone doesn't run
+/// it; each row observes only its own model (`TaskRowModel`).
+struct TaskListView: View, Equatable {
+    let running: [String]
+    let recent: [String]
+    let mergeNotes: [MergeNoteItem]
+    /// Whether rows name their project (the list shows more than one).
+    let showsProject: Bool
+    let rows: TaskRowModels
+    let actions: TaskRowActions
+
+    nonisolated static func == (a: TaskListView, b: TaskListView) -> Bool {
+        a.running == b.running && a.recent == b.recent && a.mergeNotes == b.mergeNotes && a.showsProject == b.showsProject
+            && a.rows === b.rows && a.actions === b.actions
+    }
+
+    var body: some View {
+        let _ = PerformanceLog.pass(.bodyTaskList)
+        // Its own lazy stack: a lazy stack doesn't make the rows of a child view's body
+        // lazily, so the rows are this stack's direct children.
+        LazyVStack(alignment: .leading, spacing: 4) {
+            section("Running", running)
+            ForEach(mergeNotes) { note in MergeOrderNote(lines: note.lines, project: note.project) }
+            section("Recent", recent)
+        }
+    }
+
+    @ViewBuilder private func section(_ title: String, _ ids: [String]) -> some View {
+        if !ids.isEmpty {
+            Text("\(title) · \(ids.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                .padding(.top, 8).padding(.leading, 4)
+            // LazyVStack flattens these sections. A session moving from Running to
+            // Recent must not reuse a row carrying its old status/actions. Terminal
+            // presentation identity remains owned by TerminalRegistry.
+            ForEach(ids, id: \.self) { id in
+                AgentTaskRow(model: rows.model(id), showsProject: showsProject, actions: actions).id("\(title):\(id)")
+            }
+        }
+    }
+}
+
+/// An agent's color along the left edge of its Tasks row: a faint wash fading to the right
+/// and a bar, dashed for the hollow colors (slots 7–12). While the agent works the bar
+/// breathes; with Reduce Motion it stays steady. It never changes layout.
+struct AgentRowMark: View {
+    let slot: Int?
+    var working = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
+        let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 7)
+                .fill(LinearGradient(colors: [color.opacity(0.16), color.opacity(0)], startPoint: .leading, endPoint: .trailing))
+            bar(color: color, hollow: hollow)
+                .padding(.vertical, 8).padding(.leading, 5)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func bar(color: Color, hollow: Bool) -> some View {
+        if working && !reduceMotion {
+            solid(color: color, hollow: hollow).keyframeAnimator(initialValue: 1.0, repeating: true) { content, opacity in
+                content.opacity(opacity)
+            } keyframes: { _ in
+                CubicKeyframe(0.35, duration: 0.7)
+                CubicKeyframe(1.0, duration: 0.7)
+            }
+        } else {
+            solid(color: color, hollow: hollow)
+        }
+    }
+
+    /// A 3 pt bar; one dashed line for the hollow colors.
+    @ViewBuilder private func solid(color: Color, hollow: Bool) -> some View {
+        if hollow {
+            GeometryReader { proxy in
+                Path { path in
+                    path.move(to: CGPoint(x: 1.5, y: 0)); path.addLine(to: CGPoint(x: 1.5, y: proxy.size.height))
+                }.stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .butt, dash: [5, 3]))
+            }.frame(width: 3)
+        } else {
+            Capsule().fill(color).frame(width: 3)
+        }
+    }
+}
+
+/// A task in the Tasks list, led by its agent: its name on a bar and wash of its color (the
+/// bar breathes while it works), what it is doing now ("Read Map.swift in AtlasCore", as the map
+/// places it) and its changes. New attention is an amber dot until the task
+/// is opened; an agent waiting for an answer keeps saying so. Locate and Remove show on
+/// hover, and are always in the context menu and accessibility actions. SP4a: it draws
+/// its `TaskRowModel` only, so another task's tick never redraws it.
+struct AgentTaskRow: View {
+    let model: TaskRowModel
+    /// Whether to name the project (the list shows more than one).
+    let showsProject: Bool
+    let actions: TaskRowActions
+    @State private var hovering = false
+
+    var body: some View {
+        let _ = PerformanceLog.pass(.bodyAgentTaskRow)
+        let _ = model.countPass()
+        let row = model.content, id = row.id
+        HStack(alignment: .top, spacing: 0) {
+            Button { actions.select(id) } label: {
+                HStack(alignment: .top, spacing: 9) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(row.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            if row.awaitsUser {
+                                Image(systemName: "hand.raised.fill").font(.system(size: 10)).foregroundStyle(AtlasTheme.amber)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        Text(row.line)
+                            .font(.system(size: 11)).foregroundStyle(row.lineColor)
+                            .lineLimit(1).truncationMode(.middle)
+                        // UI5: redrawn each 30 s, so "working outside its workspace" ends on time.
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            Text(row.meta(showsProject: showsProject, now: context.date)).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                        }
+                        // CO4: where its changes meet another task's, the most serious first.
+                        if let coordination = row.coordination {
+                            Label(coordination, systemImage: row.coordinationWarns ? "exclamationmark.triangle.fill" : "arrow.triangle.merge")
+                                .font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(1).truncationMode(.tail)
+                        }
+                        if let integrated = row.integrated {
+                            Label(integrated, systemImage: "checkmark.circle")
+                                .font(.system(size: 10)).foregroundStyle(AtlasTheme.success).lineLimit(1)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8).padding(.leading, 16).padding(.trailing, hovering && row.attention ? 14 : 0).contentShape(Rectangle()) // FB1 review: room for the dot
+            }
+            .buttonStyle(.plain)
+            .help(row.help)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(row.accessibilityLabel)
+            .accessibilityAddTraits(row.selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(named: Text("Locate on Map")) { actions.locate(id) }
+            .accessibilityAction(named: Text(row.isActive ? "Stop and Remove" : "Remove")) { actions.remove(id) }
+            // Trailing: the hover actions, and the new-attention dot beside them, never
+            // in Remove's place (UI4: aiming at the dot landed on Remove).
+            HStack(alignment: .top, spacing: 0) {
+                if hovering {
+                    VStack(spacing: 2) {
+                        if row.onMap {
+                            rowButton("scope", help: "Show \(row.name) on the map") { actions.locate(id) }
+                        }
+                        rowButton("xmark", help: row.isActive ? "Stop and Remove Task…" : "Remove Task…") { actions.remove(id) }
+                            .disabled(!row.canRemove)
+                    }
+                    // FB1: the dot beside the actions without widening the column (it took 12 pt on hover).
+                    .overlay(alignment: .topLeading) {
+                        if row.attention {
+                            Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).offset(x: -12, y: 11)
+                                .help("New since you last opened this task").accessibilityHidden(true)
+                        }
+                    }
+                } else if row.attention {
+                    Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).padding(.top, 11).padding(.trailing, 9)
+                        .help("New since you last opened this task").accessibilityHidden(true)
+                }
+            }
+            .frame(minWidth: 30, alignment: .topTrailing).padding(.top, 4).padding(.trailing, 2)
+        }
+        // The agent's color: a wash from the left edge and a bar (dashed for hollow colors),
+        // in front of the selected and hover fill (an earlier `.background` draws in front).
+        .background(AgentRowMark(slot: row.slot, working: row.busy))
+        .background(row.selected ? AtlasTheme.selection : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
+                    in: RoundedRectangle(cornerRadius: 7))
+        .onHover { hovering = $0 }
+        // Decision 5: a task whose row shows has its Changes read every 3 s, others every 15 s.
+        .onAppear { actions.shown(id, true) }
+        .onDisappear { actions.shown(id, false) }
+        .contextMenu {
+            Button("Open Task") { actions.select(id) }
+            Button("Show Changes") { actions.showChanges(id) }
+            Button("Locate on Map") { actions.locate(id) }.disabled(!row.onMap)
+            Button("Rename Agent…") { actions.rename(id) }.disabled(!row.hasAgent)
+            Divider()
+            Button("Show Project on Map") { actions.showProjectOnMap(id) }
+            Button("Reveal Workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.workspace)]) }
+            Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(row.branch, forType: .string) }
+            Divider()
+            Button(row.isActive ? "Stop and Remove Task…" : "Remove Task…", role: .destructive) { actions.remove(id) }
+                .disabled(!row.canRemove)
+        }
+    }
+
+    private func rowButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).frame(width: 24, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).help(help).accessibilityHidden(true)
+    }
+}
+
+/// ND1: a project's suggested merge order (CO7) under its running tasks and in
+/// its Repository pane: who merges cleanly first, then who conflicts with what,
+/// all predicted from the tasks' files as they are now.
+struct MergeOrderNote: View {
+    let lines: [String]
+    /// The project's name, when the list shows several.
+    var project: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(project.map { "Suggested merge order · \($0)" } ?? "Suggested merge order", systemImage: "arrow.triangle.merge")
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Predicted from the tasks' files as they are now; not a merge verdict.")
+                .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AtlasTheme.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
+        .accessibilityElement(children: .combine)
+    }
+}
+

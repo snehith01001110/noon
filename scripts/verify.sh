@@ -164,6 +164,8 @@ if runs app; then
   bash scripts/test_workbench.sh
   # SP3: a divider drag re-runs neither the window nor the panes; the map holds until rest.
   bash scripts/test_panes.sh
+  # SP4a: a tick redraws only the rows whose task changed, not the Tasks list.
+  bash scripts/test_task_rows.sh
   bash scripts/test_prompt_editor.sh
   bash scripts/test_entity_files.sh
   bash scripts/test_commit_controls.sh

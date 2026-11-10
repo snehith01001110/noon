@@ -122,6 +122,8 @@ final class AtlasStore: ObservableObject {
     /// The task whose agent the Rename Agent dialog is renaming.
     @Published var agentRenameRequest: String?
     let agentBoard = AgentActivityBoard()
+    /// SP4a: the Tasks list's row models and what a row does (`AtlasStore+TaskRows`).
+    let taskRows = TaskRowModels(), taskRowActions = TaskRowActions()
     /// Locate on Map from the Tasks list: the map centers on the agent's token.
     struct LocateRequest: Equatable { let serial: Int; let sessionID: String }
     @Published private(set) var mapLocateRequest: LocateRequest?
@@ -270,6 +272,7 @@ final class AtlasStore: ObservableObject {
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
         // SP0: each publish is counted by its origin (PerformanceLog).
         publishObservation = objectWillChange.sink { _ in PerformanceLog.shared.storePublished() }
+        attachTaskRows()
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishWorkspace) { self?.objectWillChange.send() } }
         workbenchObservation = workspace.workbench.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishWorkbench) { self?.objectWillChange.send() } }
         inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishInspection) { self?.objectWillChange.send() } }
@@ -534,12 +537,6 @@ final class AtlasStore: ObservableObject {
     var inboxSessions: [SessionRecord] { liveSessions.filter { !$0.isArchived && ($0.attention || $0.awaitsUser) } }
     var activeSessionCount: Int { liveSessions.filter { $0.state.isActive }.count }
 
-    func projectName(for session: SessionRecord) -> String {
-        projects.first { $0.id == UUID(uuidString: session.projectID) }?.name ?? "Unavailable project"
-    }
-    func projectName(projectID: String) -> String {
-        projects.first { $0.id == UUID(uuidString: projectID) }?.name ?? "Unavailable project"
-    }
     func selectLiveSession(_ session: SessionRecord) {
         selectedLiveSessionID = session.id
         showAttention = false

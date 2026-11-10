@@ -280,6 +280,19 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Focus Map, Focus Details and Restore Workspace: panes switch at once, with
     no animation and no flash;
   - in the performance report, `body.ContentView` during the drag gesture is 0.
+- [ ] **The Tasks list redraws only what changed (SP4a, pending):**
+  - with several tasks, two working: each row's status, activity line, Changes
+    count, coordination line and the amber dot update as before; selecting a
+    task highlights it at once; hover shows Locate and Remove; the context menu
+    and VoiceOver's actions work;
+  - Next Task / Previous Task (⌥⌘↓ / ⌥⌘↑) follow the list's order; the search
+    field filters by prompt, project and agent name, "No matching tasks." when
+    none match;
+  - scroll a long list: rows scrolled into view show current counts within
+    about 15 s (tasks off screen have their Changes read every 15 s; the
+    selected one every 3 s);
+  - in the performance report, idle with several tasks, `body.AgentTaskRow`
+    grows by about the rows whose task changed, not every row per tick.
 - [ ] **The terminal panel:**
   - the header reads agent, status pill, task; Terminal and Changes (with its
     count) switch with clicks and ⌘1/⌘2;

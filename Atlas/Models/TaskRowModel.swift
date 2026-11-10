@@ -1,0 +1,183 @@
+import AtlasCore
+import Combine
+import Foundation
+import Observation
+import SwiftUI
+
+/// What a task's agent is doing, in a few words and the color that goes with it: a
+/// waiting agent in amber, a provider error in red, a working one in the accent. A
+/// terminal task writing files right now (`busy`, AM5) reads "Working" too; otherwise
+/// "Terminal open".
+func agentStatus(_ session: SessionRecord, busy: Bool = false) -> (text: String, color: Color) {
+    if session.awaitsUser { return (session.statusLabel, AtlasTheme.amber) }
+    if session.state == .running && session.agentState == "error" { return (session.statusLabel, AtlasTheme.danger) }
+    if session.state == .failed || session.state == .interrupted { return (session.statusLabel, AtlasTheme.danger) }
+    if session.isWorking { return (session.statusLabel, AtlasTheme.working) }
+    if busy { return ("Working", AtlasTheme.working) }
+    return (session.statusLabel, AtlasTheme.muted)
+}
+
+/// SP4a: everything a Tasks row draws, built once when its inputs change (not per
+/// pass), so a row compares one value and redraws only when it changed.
+struct TaskRowContent: Equatable {
+    var id: String
+    var name = "Agent"
+    var slot: Int?
+    var hasAgent = false
+    var selected = false
+    var busy = false
+    var awaitsUser = false
+    var attention = false
+    var isActive = false
+    /// On the map: a running or attention task, or the selected one (`mapSessions`).
+    var onMap = false
+    var canRemove = false
+    /// What it is doing while it works (or runs unobserved), else its state.
+    var line = ""
+    var lineColor = AtlasTheme.muted
+    var project = ""
+    /// The meta line's parts after the project: provider, changed files, Noon's notes.
+    var metaParts: [String] = []
+    /// N10: when it last worked in another checkout of its repository (Unix ms).
+    var outsideAt: Int64?
+    /// CO4: the most serious coordination line ("… · +2"), and whether it warns.
+    var coordination: String?
+    var coordinationWarns = false
+    var integrated: String?
+    var help = ""
+    var accessibilityLabel = ""
+    var projectID = "", workspace = "", branch = ""
+
+    /// The inputs as the store knows them; `told` is how often Noon told its agent
+    /// about the others recently (AC5), `coordination` the CO4 lines.
+    static func make(session: SessionRecord, agent: AgentIdentity?, project: String, selected: Bool, busy: Bool,
+                     activity mapActivity: String?, changed: Int?, told: Int, outside: SessionOutside?,
+                     coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool) -> TaskRowContent {
+        let name = agent?.displayName ?? "Agent", status = agentStatus(session, busy: busy)
+        let activity = session.isWorking || (session.state == .running && session.agentState == nil) ? mapActivity : nil
+        let statusHelp = session.statusHelp.map { [$0] } ?? []
+        var content = TaskRowContent(id: session.id)
+        content.name = name; content.slot = agent?.slot; content.hasAgent = agent != nil
+        content.selected = selected; content.busy = busy; content.awaitsUser = session.awaitsUser
+        content.attention = session.attention; content.isActive = session.state.isActive
+        content.onMap = session.state.isActive || session.attention || selected
+        content.canRemove = canRemove
+        content.line = activity ?? status.text
+        content.lineColor = activity == nil ? status.color : AtlasTheme.muted
+        content.project = project
+        // AC5 review: the app keeps the newest 512 records of every task, so this is a
+        // recent count, and says so.
+        content.metaParts = [session.provider] + (changed.map { $0 == 0 ? [] : [Plural.count($0, "file") + " changed"] } ?? [])
+            + (told > 0 ? ["Noon told it \(told)× recently"] : [])
+        content.outsideAt = outside?.at
+        if let first = coordination.first {
+            content.coordination = first + (coordination.count > 1 ? " · +\(coordination.count - 1)" : "")
+        }
+        content.coordinationWarns = coordinationWarns
+        content.integrated = integrated.map { "Merged into \($0.joined(separator: ", "))" }
+        content.help = ([session.headline, "\(project) · \(session.provider) · \(status.text)"] + statusHelp + coordination)
+            .joined(separator: "\n")
+        let spoken = [name, session.attention ? "new" : nil, session.headline, activity ?? status.text, project, session.provider,
+                      changed.map { Plural.count($0, "file") + " changed" },
+                      told > 0 ? "Noon told it \(told) \(told == 1 ? "time" : "times") recently" : nil].compactMap { $0 }
+        content.accessibilityLabel = ([spoken.joined(separator: ", ")] + statusHelp + coordination).joined(separator: ", ")
+        content.projectID = session.projectID; content.workspace = session.workspace; content.branch = session.branch
+        return content
+    }
+
+    /// "atlas · Claude Code · 3 files changed"; the project only when several are
+    /// listed; "working outside its workspace" while that is recent (UI5: the row
+    /// redraws this line every 30 s).
+    func meta(showsProject: Bool, now: Date) -> String {
+        let outside = outsideAt.map { SessionOutside(reads: 0, searches: 0, edits: 0, at: $0).isRecent(now: Int64(now.timeIntervalSince1970 * 1000)) } == true
+        return ((showsProject ? [project] : []) + metaParts + (outside ? ["working outside its workspace"] : [])).joined(separator: " · ")
+    }
+}
+
+/// SP4a: one task's row, observed only by that row: a snapshot, activity read or
+/// Changes result for another task never redraws it.
+@MainActor @Observable final class TaskRowModel: Identifiable {
+    let id: String
+    private(set) var content: TaskRowContent
+    /// The row's body passes (unobserved; the harness reads them per row).
+    @ObservationIgnored private(set) var passes = 0
+    init(_ content: TaskRowContent) { id = content.id; self.content = content }
+    func countPass() { passes += 1 }
+    /// Assigns only a changed value, so an unchanged tick redraws nothing.
+    @discardableResult func update(_ next: TaskRowContent) -> Bool {
+        guard next != content else { return false }
+        content = next
+        return true
+    }
+}
+
+/// SP4a: the rows' models by task, owned by the store. The list asks for a row's model
+/// as it lays the row out; after any change of the store's inputs (a snapshot, an
+/// activity read, a Changes result, the selection, the map's activity board) one
+/// refresh per run-loop turn rebuilds every model's content and assigns the changed
+/// ones. A task no longer listed loses its model.
+@MainActor final class TaskRowModels {
+    private(set) var models: [String: TaskRowModel] = [:]
+    /// The row content of a listed task, or nil once it isn't (removed or archived).
+    var content: (String) -> TaskRowContent? = { _ in nil }
+    /// Refreshes run, and models whose content changed (for the harness and the report).
+    private(set) var refreshes = 0, updates = 0
+    private var scheduled = false
+    private var observations: [AnyCancellable] = []
+
+    func model(_ id: String) -> TaskRowModel {
+        if let model = models[id] { return model }
+        let model = TaskRowModel(content(id) ?? TaskRowContent(id: id))
+        models[id] = model
+        // Arms the observation of the @Observable inputs (`refresh`).
+        scheduleRefresh()
+        return model
+    }
+
+    /// Refreshes after each of these publishes, once per run-loop turn. The store passes
+    /// its own and its sub-models' publishers directly, so this holds without the store
+    /// forwarding them (SP4b).
+    func observe(_ publishers: [AnyPublisher<Void, Never>]) {
+        observations = publishers.map { $0.sink { [weak self] in self?.scheduleRefresh() } }
+    }
+
+    func scheduleRefresh() {
+        guard !scheduled else { return }
+        scheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.scheduled = false
+            self.refresh()
+        }
+    }
+
+    /// Builds every model's content while tracking the @Observable inputs it reads (the
+    /// map's activity board), so their next change schedules another refresh; assigns
+    /// outside the tracking, and only changed values.
+    func refresh() {
+        refreshes += 1
+        let ids = Array(models.keys)
+        let fresh = withObservationTracking {
+            ids.map { content($0) }
+        } onChange: { [weak self] in
+            DispatchQueue.main.async { self?.scheduleRefresh() }
+        }
+        for (id, next) in zip(ids, fresh) {
+            guard let next else { models[id] = nil; continue }
+            if models[id]?.update(next) == true { updates += 1 }
+        }
+    }
+}
+
+/// SP4a: what a row does, as calls by task ID, so a row needs no store to observe.
+@MainActor final class TaskRowActions {
+    var select: (String) -> Void = { _ in }
+    var locate: (String) -> Void = { _ in }
+    var remove: (String) -> Void = { _ in }
+    var showChanges: (String) -> Void = { _ in }
+    var rename: (String) -> Void = { _ in }
+    var showProjectOnMap: (String) -> Void = { _ in }
+    /// Decision 5: a row appeared (true) or disappeared (false) in the list.
+    var shown: (String, Bool) -> Void = { _, _ in }
+    init() {}
+}

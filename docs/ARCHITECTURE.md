@@ -168,6 +168,41 @@ when it settles. Focus Map, Focus Details and Restore change the saved state
 in one store publish, laid out in one pass with animation turned off.
 `scripts/test_panes.sh` checks the counts off screen.
 
+## State and observation
+
+`AtlasStore` is an `ObservableObject` that still forwards the
+`objectWillChange` of its sub-models (`workspace`, `workbench`,
+`inspections`, `sessionReviews`, `workspaceFiles`, `workspaceRecovery`,
+`architectureMap`; SP4b removes that), so every view observing the store
+runs on any of their publishes. `AgentLastTouches` and `AgentActivityBoard`
+are `@Observable` and observed only where read.
+
+**The Tasks list (SP4a).** Each row draws a `TaskRowModel` (`@Observable`,
+one per task, in the store's `TaskRowModels`) holding one `TaskRowContent`
+value: name, status line and colour, busy, attention, the Changes count, the
+coordination line, merged targets, and the help and VoiceOver strings, built
+by `TaskRowContent.make` when the inputs change, never per pass. After any
+publish of the store, `workspace`, `inspections` or `sessionReviews` (each
+subscribed directly), and any change of the activity board it read
+(observation tracking), one refresh per run-loop turn rebuilds every model's
+content and assigns only changed values; a task no longer listed loses its
+model. A row takes its model and a `TaskRowActions` handle (calls by task ID)
+and observes nothing else. `TaskListView` (its own lazy stack) takes the
+ordered task IDs and merge notes as values and is `Equatable`, so the window
+passing it the same IDs doesn't run it; the order (`TaskListOrder`) is
+computed by `WorkspaceModel.taskOrder` once per change of the sessions (a
+revision), the project filter or the agents' numbers. So a snapshot changing
+one task's state, a Changes result or an activity read redraws that task's
+row only; the window's own body still runs on the store's publishes until
+SP4b.
+
+**Changes off screen (decision 5).** Rows report appearing and disappearing
+to `InspectionCoordinator.rowVisibility` (`TaskRowVisibility`). Each tick
+reads Changes every 3 s for the selected task and tasks whose row shows, and
+every 15 s (`offscreenChangesInterval`) for the rest, so an off-screen task's
+counts, overlaps and merge order can lag by that much.
+`scripts/test_task_rows.sh` checks the counts off screen.
+
 ## Terminals and output
 
 Output stays as bytes end to end (base64 on the wire). The runtime keeps 1 MiB

@@ -933,6 +933,34 @@ selected task's Changes (never); does an `@Observable` migration drop a
 sinks). **Hands-on (the user):** the routine's idle minute; the idle
 rows of the bars.
 
+**Status SP4a (November 10).** Implemented on `sp/rows` (stacked on SP3),
+in review. Each row draws its `TaskRowModel` (`Atlas/Models/TaskRowModel.swift`:
+one `TaskRowContent` value with the help and VoiceOver strings, built by
+`TaskRowContent.make`) and a `TaskRowActions` handle; no
+`@EnvironmentObject`. `TaskRowModels` refreshes every model once per
+run-loop turn after a publish of the store, `workspace`, `inspections` or
+`sessionReviews` (each subscribed directly, so SP4b can remove the forwards)
+or a change of the activity board (observation tracking), assigning only
+changed values and dropping models of tasks no longer listed. Deviation:
+one coalesced refresh of every row rather than a write at each of the
+snapshot, activity and inspection sites, so no input (selection, merges,
+agent names, busy) can go stale and `AtlasStore.swift` stays under its
+limit (1,473 → 1,470). `TaskListView` (`Atlas/Views/TaskRowViews.swift`,
+its own lazy stack: a parent's lazy stack doesn't make a child's rows lazy)
+takes ordered IDs (`TaskListOrder`, cached per sessions revision in
+`WorkspaceModel.taskOrder`) and is `Equatable`. Decision 5:
+`InspectionCoordinator.rowVisibility` (`TaskRowVisibility`, counting
+appear/disappear) gives off-screen tasks 15 s, the selected task and shown
+rows 3 s. Offline, off screen (`scripts/test_task_rows.sh`, in `verify.sh
+app`): 9 of 30 rows made and reported shown; a snapshot changing t03's state
+→ `body.AgentTaskRow` +1 (t03), `body.TaskList` +0; a Changes result for t05
+→ t05 +1 only; an activity-board change → its row +1, parent +0; selection
+→ the two rows involved; an unchanged snapshot → +0; a removed task's model
+dropped; control (rows observing the store, as before) 11 row passes on the
+same snapshot. While the forwards remain, the window's body still runs once
+per store publish (the stand-in's `body.ContentView` +1 per snapshot): SP4b's
+part. The user's Release report: not measured.
+
 ## SP5: switching tasks
 
 **Goal.** Clicking a task shows its terminal, with its content, within

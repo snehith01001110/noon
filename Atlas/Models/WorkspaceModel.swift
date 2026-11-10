@@ -7,7 +7,10 @@ final class WorkspaceModel: ObservableObject {
     /// Counts every `select` call, including one that repeats the current selection,
     /// so the map can reveal a selection made again from elsewhere.
     @Published private(set) var selectionRevision = 0
-    @Published private(set) var sessions: [SessionRecord] = []
+    @Published private(set) var sessions: [SessionRecord] = [] { didSet { sessionsRevision &+= 1 } }
+    /// SP4a: bumped by every change of `sessions`; keys the Tasks list's order.
+    private(set) var sessionsRevision = 0
+    private var taskOrderCache: (revision: Int, projectID: String?, slots: [String: Int], order: TaskListOrder)?
     @Published private(set) var layoutError: String?
     @Published private(set) var panes = WorkspacePaneState()
     @Published private(set) var presentationError: String?
@@ -435,6 +438,17 @@ final class WorkspaceModel: ObservableObject {
             let message = error.localizedDescription
             Task { @MainActor [weak self] in self?.savedLayout = nil; self?.layoutError = message }
         })
+    }
+
+    /// SP4a: the Tasks list's order (`TaskListOrder`), computed once per change of the
+    /// sessions, the project filter or the agents' numbers, not on every window pass.
+    func taskOrder(projectID: String?, slots: [String: Int]) -> TaskListOrder {
+        if let cache = taskOrderCache, cache.revision == sessionsRevision, cache.projectID == projectID, cache.slots == slots {
+            return cache.order
+        }
+        let order = TaskListOrder.make(sessions, projectID: projectID, slots: slots)
+        taskOrderCache = (sessionsRevision, projectID, slots, order)
+        return order
     }
 
     /// Shows a task's attention as cleared until the runtime's snapshot confirms it.
