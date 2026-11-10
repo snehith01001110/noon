@@ -1049,6 +1049,34 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   stick or a disk image in `/Volumes`). Each gets a plain message saying to
   choose the folder that holds your code, and nothing is written.
 
+## Performance routine (SP0)
+
+About ten minutes, on the **Noon (Release)** scheme (DEVELOPMENT.md,
+"Measuring speed"), before and after each speed ticket. Nothing here is a
+pass or fail by eye: the saved report fills the bars table.
+
+- [ ] **Set up:** pick **Noon (Release)** and press Play. In a disposable
+  repository, start ten Shell tasks by hand (five of them running something
+  that prints now and then, such as `while sleep 2; do date; done`).
+- [ ] **Start:** Help → Start Recording Performance (a check mark shows).
+- [ ] **Type:** in one task's terminal, type about 200 characters at your
+  own pace (a shell prompt that echoes).
+- [ ] **Switch:** click between five tasks in the Tasks list, ten times.
+- [ ] **Drag:** drag each pane divider back and forth for about 5 s.
+- [ ] **Focus:** Focus Map, Focus Details, and back.
+- [ ] **Zoom:** zoom the map in and out (pinch or scroll).
+- [ ] **Idle:** don't touch anything for 60 s.
+- [ ] **Save:** Help → Save Performance Report… into a folder; copy both
+  `perf-*.json` and `perf-*.txt` into `build/SP/reports/` of the main
+  checkout.
+- [ ] **Relaunch twice:** with recording still on, quit Noon (Stop Tasks and
+  Quit is fine: the tasks stay listed) and press Play again, twice. Each quit writes a report into
+  `Logs/` (Help → Reveal Logs); copy those `perf-*` files too. Then turn
+  recording off (Help → Start Recording Performance again) and switch the
+  scheme back to **atlas**.
+- [ ] **Twenty agents (SP7 only):** twenty Shell tasks running
+  `while sleep 1; do echo; done`, recording on, 60 s idle, Save.
+
 ## Older macOS (14 and 15)
 
 Noon runs on macOS 14 or later, but has only been used on 27. These run on

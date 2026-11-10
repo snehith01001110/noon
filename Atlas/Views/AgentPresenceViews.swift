@@ -591,6 +591,7 @@ struct AgentTaskRow: View {
     private var onMap: Bool { session.state.isActive || session.attention || store.selectedLiveSessionID == session.id }
 
     var body: some View {
+        let _ = PerformanceLog.pass(.bodyAgentTaskRow)
         let selected = store.selectedLiveSessionID == session.id
         let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.listedCount
         let busy = store.isBusy(session), status = agentStatus(session, busy: busy)

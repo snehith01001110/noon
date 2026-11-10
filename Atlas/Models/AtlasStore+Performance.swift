@@ -1,0 +1,104 @@
+import AppKit
+import AtlasCore
+import Foundation
+
+@MainActor extension AtlasStore {
+    /// PF2: a main thread that stops answering is logged (with what it was
+    /// doing), and a stall over 2 s is sampled where macOS allows it.
+    func startStallWatch(dataDirectory: URL) {
+        guard stallWatch == nil else { return }
+        let recorder = StallRecorder(dataDirectory: dataDirectory)
+        let watch = MainThreadWatchdog(report: { recorder.record($0) }, sample: { recorder.sample(during: $0) })
+        watch.start()
+        stallWatch = watch
+        PerformanceRecording.shared.logsDirectory = recorder.directory
+    }
+
+    /// SP0: the first snapshot shown (launch), and the runtime's process for the CPU samples.
+    func noteRefreshed(_ client: RuntimeClient) {
+        PerformanceLog.shared.stamp(.snapshot)
+        PerformanceLog.shared.runtimeProcessID = client.processIdentifier
+    }
+
+    /// Counts only: no project's name, path or task's text (SP0).
+    var performanceContext: PerformanceReportContext {
+        let info = Bundle.main.infoDictionary
+        #if DEBUG
+        let configuration = "Debug"
+        #else
+        let configuration = "Release"
+        #endif
+        return PerformanceReportContext(configuration: configuration,
+                                        appVersion: info?["CFBundleShortVersionString"] as? String ?? "unknown",
+                                        build: info?["CFBundleVersion"] as? String ?? "unknown",
+                                        projects: projects.filter { !$0.isDemo }.count,
+                                        tasks: liveSessions.filter { !$0.isArchived }.count, runningTasks: activeSessionCount)
+    }
+
+    /// Help → Save Performance Report…: `perf-<date>.json` and `.txt` into a chosen folder.
+    func savePerformanceReport() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Save Report"
+        panel.message = "Noon saves its performance report here: counts and timings only, no file names, task text or terminal output."
+        guard panel.runModal() == .OK, let directory = panel.url else { return }
+        let report = PerformanceLog.shared.report(performanceContext)
+        do {
+            let file = try PerformanceLog.write(report, to: directory)
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } catch {
+            runtimeError = "Noon couldn’t save the performance report: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// SP0: Help → Start Recording Performance. The choice is kept across launches so a
+/// relaunch is measured too; while it's on, gestures are noted from the window's
+/// events, and quitting writes a report into `Logs/` (also with `ATLAS_PERF_REPORT=1`).
+@MainActor
+final class PerformanceRecording: ObservableObject {
+    static let shared = PerformanceRecording()
+    static let preferenceKey = "atlas.performanceRecording"
+    @Published private(set) var isRecording = false
+    var logsDirectory: URL?
+    private var monitor: Any?
+    private var windowObservation: NSObjectProtocol?
+
+    /// At launch: the window-shown stamp, and recording resumed if it was on.
+    func start() {
+        windowObservation = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main) { _ in
+            PerformanceLog.shared.stamp(.window)
+        }
+        if UserDefaults.standard.bool(forKey: Self.preferenceKey) { setRecording(true) }
+    }
+
+    func setRecording(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: Self.preferenceKey)
+        isRecording = on
+        if on {
+            PerformanceLog.shared.startRecording()
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged, .scrollWheel, .magnify, .keyDown]) { event in
+                switch event.type {
+                case .leftMouseDragged: PerformanceLog.shared.note(.drag)
+                case .scrollWheel, .magnify: PerformanceLog.shared.note(.zoom)
+                default: PerformanceLog.shared.note(.typing)
+                }
+                return event
+            }
+        } else {
+            PerformanceLog.shared.stopRecording()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+    }
+
+    /// On quit, while recording or with `ATLAS_PERF_REPORT=1`: a report in `Logs/`.
+    func writeOnQuit(_ context: PerformanceReportContext?) {
+        guard isRecording || ProcessInfo.processInfo.environment["ATLAS_PERF_REPORT"] == "1",
+              let context, let logsDirectory else { return }
+        _ = try? PerformanceLog.write(PerformanceLog.shared.report(context), to: logsDirectory)
+    }
+}

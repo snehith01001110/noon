@@ -168,6 +168,7 @@ final class AtlasStore: ObservableObject {
     private var reviewObservation: AnyCancellable?
     private var filesObservation: AnyCancellable?
     private var recoveryObservation: AnyCancellable?
+    private var publishObservation: AnyCancellable?
     private var paneObservation: AnyCancellable?
     private var activationObservation: AnyCancellable?
     /// Acknowledgements sent but perhaps not yet in a snapshot (`acknowledgeViewed`).
@@ -267,16 +268,18 @@ final class AtlasStore: ObservableObject {
         workspace.workbench.onNotice = { [weak self] in self?.runtimeError = $0 }
         projectSetup.onAdded = { [weak self] id in self?.selectedProjectID = id; Task { try? await self?.refresh() } }
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
-        workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        workbenchObservation = workspace.workbench.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        // SP0: each publish is counted by its origin (PerformanceLog).
+        publishObservation = objectWillChange.sink { _ in PerformanceLog.shared.storePublished() }
+        workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishWorkspace) { self?.objectWillChange.send() } }
+        workbenchObservation = workspace.workbench.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishWorkbench) { self?.objectWillChange.send() } }
+        inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishInspection) { self?.objectWillChange.send() } }
+        reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishReviews) { self?.objectWillChange.send() } }
         workspaceFiles.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")
         sessionReviews.previewMode = UserDefaults.standard.string(forKey: ChangesPreviewMode.preferenceKey)
             .flatMap(ChangesPreviewMode.init(rawValue:)) ?? .diff
-        filesObservation = workspaceFiles.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        recoveryObservation = workspaceRecovery.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        mapObservation = architectureMap.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        filesObservation = workspaceFiles.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishFiles) { self?.objectWillChange.send() } }
+        recoveryObservation = workspaceRecovery.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishRecovery) { self?.objectWillChange.send() } }
+        mapObservation = architectureMap.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishMap) { self?.objectWillChange.send() } }
         architectureObservation = inspections.$architecture.sink { [weak self] states in self?.architectureChanged(states) }
         // An opened folder's file cards (FC1): the map asks, the coordinator reads.
         inspections.folderFileRequests = { [weak self] in self?.architectureMap.folderFileRequests ?? [] }
@@ -406,17 +409,8 @@ final class AtlasStore: ObservableObject {
     /// Each connection attempt's number: an attempt that is no longer the latest
     /// (cancelled by a newer one) writes no shared state.
     private var connectionGeneration = 0
-    private var stallWatch: MainThreadWatchdog?
-
-    /// PF2: a main thread that stops answering is logged (with what it was
-    /// doing), and a stall over 2 s is sampled where macOS allows it.
-    private func startStallWatch(dataDirectory: URL) {
-        guard stallWatch == nil else { return }
-        let recorder = StallRecorder(dataDirectory: dataDirectory)
-        let watch = MainThreadWatchdog(report: { recorder.record($0) }, sample: { recorder.sample(during: $0) })
-        watch.start()
-        stallWatch = watch
-    }
+    /// PF2's stall watch (`startStallWatch`, AtlasStore+Performance.swift).
+    var stallWatch: MainThreadWatchdog?
 
     private func connect(firstLaunch: Bool, reusing existing: RuntimeClient? = nil) {
         connecting = true
@@ -556,6 +550,7 @@ final class AtlasStore: ObservableObject {
         let serial = acknowledgements.beginRefresh()
         let snapshot = try await client.snapshot()
         try MainThreadActivity.run("refresh") { try apply(snapshot, serial: serial, activityRecovery: activityRecovery, client: client) }
+        noteRefreshed(client)
     }
 
     private func apply(_ snapshot: RuntimeSnapshot, serial: Int, activityRecovery: UInt64?, client: RuntimeClient) throws {

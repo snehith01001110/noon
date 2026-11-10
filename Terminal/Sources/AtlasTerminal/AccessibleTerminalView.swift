@@ -1,4 +1,5 @@
 import AppKit
+import AtlasCore
 import SwiftTerm
 
 /// Accessibility observes the retained emulator; it never replaces text or sends input.
@@ -18,6 +19,18 @@ final class AccessibleTerminalView: TerminalView {
     private var cachedText: (key: TextKey, text: TerminalAccessibleText)?
 
     func contentChanged() { contentGeneration &+= 1 }
+
+    /// SP0's stamps (PerformanceLog): the task shown, whether it has drawn text (a
+    /// switch to it is complete), and a keystroke burst whose echo was fed and waits
+    /// for this view's next draw.
+    var performanceSessionID: String?
+    var showsContent = false
+    var echoFedSince: ContinuousClock.Instant?
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        if let start = echoFedSince { echoFedSince = nil; PerformanceLog.shared.record(.keystrokeDrawn, since: start) }
+        PerformanceLog.shared.terminalWillDraw(sessionID: performanceSessionID, hasContent: showsContent)
+    }
 
     /// The visible text, built once per change (PF5). SwiftTerm posts accessibility
     /// notifications on every display update, and a client walking the text asks

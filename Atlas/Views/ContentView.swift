@@ -18,8 +18,7 @@ struct ContentView: View {
     @State private var launchDraft: TaskDraft?
     @State private var railResizeStart: Double?
     @State private var detailResizeStart: Double?
-    /// A pane width while its divider is dragged: kept here, so the drag neither saves
-    /// preferences nor redraws every view of the store on each step. Saved on release.
+    /// A pane width while its divider is dragged, kept here so the drag neither saves nor redraws the store's views; saved on release.
     @State private var liveNavigatorWidth: Double?
     @State private var liveDetailWidth: Double?
     @State private var agentRenameText = ""
@@ -39,6 +38,7 @@ struct ContentView: View {
     private var taskProject: AtlasProject? { realProjects.first { $0.id.uuidString.lowercased() == agentProjectID } }
 
     var body: some View {
+        let _ = PerformanceLog.pass(.bodyContentView)
         VStack(spacing: 0) {
             if store.workspace.layoutError != nil || store.workspace.presentationError != nil || store.workspace.workbench.storageError != nil {
                 VStack(alignment: .leading, spacing: 4) {

@@ -16,7 +16,9 @@ AGENTS.md says: one fresh reviewer per ticket, blockers and majors only.
 
 ## Status (November 9)
 
-Planned. Nothing implemented. Two halves that don't touch the same files
+Planned. SP0 (the measuring stick) is implemented on `sp/measuring-stick`;
+the offline numbers are in the bars table's "Today" column, and the user's
+first Release report is pending. Two halves that don't touch the same files
 and can run in parallel on their own branches: **FD** (plain folders as
 projects: runtime `project.*`, Add Project) and **SP** (speed: the
 terminal path, the runtime client, the window's layout and store). Merges
@@ -571,18 +573,18 @@ unless a ticket says otherwise:
 
 | Bar | Today (estimated or measured) | Target |
 | --- | --- | --- |
-| Keystroke → first output bytes received (app, local) | 0–100 ms poll + RTT; p50 ≈ 60 ms | p50 ≤ 20 ms, p95 ≤ 35 ms |
+| Keystroke → first output bytes received (app, local) | 0–100 ms poll + RTT; p50 ≈ 60 ms (offline, SP0: output waits for the poll p50 65 ms, p95 101 ms; a 64 KiB page costs the main actor 2.5 ms) | p50 ≤ 20 ms, p95 ≤ 35 ms |
 | Keystroke → glyph drawn | above + ≤ 16.7 ms | p95 ≤ 2 frames (33 ms at 60 Hz) |
 | Divider drag: `ContentView.body` passes per 5 s drag | ≈ one per step (hundreds) | 0 |
 | Divider drag: frames over 16.7 ms per 5 s drag | not measured | ≤ 3 % |
 | Task switch: click → terminal drawn with its content | not measured | ≤ 50 ms, no blank frame |
 | Idle (10 tasks, none typing): `ContentView.body` passes per minute | not measured; every changed snapshot/activity/inspection | ≤ 2 |
-| Idle CPU, app + runtime, 10 idle tasks | not measured | ≤ 2 % + ≤ 1 % |
+| Idle CPU, app + runtime, 10 idle tasks | app not measured; runtime 2.8 % (+ supervisors 3.0 %) offline under the app's idle polling (SP0, release runtime) | ≤ 2 % + ≤ 1 % |
 | 20 working agents, idle CPU | not measured | ≤ 6 % |
 | Main-thread stalls > 50 ms per minute, interactive routine | not measured (PF2 counts > 250 ms) | 0 over 100 ms; ≤ 3 over 50 ms |
-| Launch → projects and tasks visible (warm disk, Release) | ≥ login-env wait (up to 5 s) | ≤ 1.0 s |
+| Launch → projects and tasks visible (warm disk, Release) | ≥ login-env wait (up to 5 s); the runtime alone (SP0, 10 ended tasks): `hello` 7 ms, first `snapshot` 7 ms, `tools.check` 257 ms | ≤ 1.0 s |
 | Launch → selected terminal shows its replay | not measured | ≤ 1.5 s |
-| A 6 MB map page's decode delays a terminal reply by | ≈ 0.7 s | ≤ 5 ms |
+| A 6 MB map page's decode delays a terminal reply by | 0.65–0.72 s (SP0, `measure_client_decode.sh`) | ≤ 5 ms |
 
 Nothing regresses: the Terminal tests, `measure_load.py`'s targets,
 `measure_tile_render.sh`, the map harness and the soak keep passing.

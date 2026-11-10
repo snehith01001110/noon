@@ -44,8 +44,10 @@ Mac from Linux, `aarch64-apple-darwin`). `scripts/build-remote-runtime.sh`
 builds both static runtimes, gzipped, with `manifest.json` (build id,
 SHA-256, size) and `install.sh` into `build/remote` (or, run by Xcode's
 "Build Noon's host runtimes" phase, the app's `Resources/remote`). Release
-requires the tools; a Debug build without them, or whose host build fails,
-warns and writes an empty manifest, so Play still builds. The build id is
+requires the tools when it is signed with an identity (the Developer ID
+build `scripts/release/build.sh` makes); a Debug build or an ad hoc signed
+Release build (the "Noon (Release)" scheme, below) without them, or whose host
+build fails, warns and writes an empty manifest, so Play still builds. The build id is
 `<version>-<build number>+<commit>[-dirty.<hash>]`, so a changed runtime
 always installs a new helper on a host.
 
@@ -261,6 +263,62 @@ python3 scripts/measure_map_coverage.py --out build/AM1/baseline --fetch \
 - `--gate N` exits 1 when a repository's whole-overview share is below N%,
   when one couldn't be measured, or when nothing was. Git runs without
   optional locks, so a corpus checkout's index is never refreshed.
+
+## Measuring speed (SP0)
+
+The speed sprint ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md), Half
+two) is judged on numbers from a Release build that the user brings back, and
+on offline harnesses. Agents never launch the app.
+
+- **The scheme.** Measure with the shared scheme **Noon (Release)** (Run in
+  Release, `-O` and whole-module; GPU frame capture and Metal validation off,
+  as for the November 8 hang). Pick it in Xcode's scheme menu, press Play,
+  and switch back to **atlas** afterwards: the default Play scheme stays
+  Debug, which is slower than what users get and is never the bar. It is
+  signed ad hoc, uses the same data folder as Play, and builds without zig
+  (no SSH hosts).
+- **The routine.** UI_ACCEPTANCE_CHECKLIST.md, "Performance routine (SP0)":
+  Help → **Start Recording Performance** (it resets the counts, turns on an
+  8 ms main-thread probe, notes gestures and samples CPU every 5 s; it stays
+  on across relaunches until turned off), the routine, then Help → **Save
+  Performance Report…** (in a Debug build also ⌥-click About Noon). It writes
+  `perf-<date>.json` and `perf-<date>.txt` (the bars table, filled) to the
+  folder you choose. While recording is on, or with `ATLAS_PERF_REPORT=1`,
+  quitting writes one into `Logs/` (Help → Reveal Logs), with that launch's
+  timings. Copy the files into `build/SP/reports/` of the main checkout.
+- **What the report holds** (`Core/Sources/AtlasCore/PerformanceLog.swift`
+  and `PerformanceReport.swift`): `counters` (`body.ContentView`,
+  `body.AgentTaskRow`, `body.SessionInspector`, `body.WorkspaceCanvasView`;
+  `publish.AtlasStore.<origin>` for `workspace`, `workbench`, `inspection`,
+  `activity`, `reviews`, `files`, `recovery`, `map`, `snapshot`, `own`;
+  `terminal.feed.chunks`, `terminal.feed.bytes`,
+  `terminal.switch.blank_draws`), `counters_by_gesture` and
+  `gesture_seconds` (`idle`, `typing`, `drag`, `zoom`, `switch`, `launch`;
+  drags and zooms come from the window's mouse events, so a map pan counts
+  as a drag), `latencies_ms` (`terminal.keystroke.sent`, `.output`,
+  `.drawn`; `terminal.switch.drawn`), `decode_ms` (the runtime client's
+  decode of each reply by method prefix), `main_thread_probe` (per gesture:
+  probes over 16.7, 33, 50, 100 and 250 ms) with `hitch_activities` (the
+  innermost `MainThreadActivity` label), `launch` (`window_shown_ms`,
+  `first_snapshot_ms`, `terminal_drawn_ms` after the process started),
+  `cpu` (app and runtime, all samples and idle ones) and `bars`. Counts
+  only: no project or file name, path, task text or terminal output.
+- **The harnesses** (built `-O`; `verify.sh app` runs them; they print the
+  numbers and exit 1 past a bar only with `--enforce` or
+  `ATLAS_ENFORCE_SPEED_BARS=1`, which SP1 and SP2 turn on):
+  - `scripts/measure_terminal_path.sh`: the real `TerminalPresentation`
+    with a stand-in transport: a page's main-actor time in the output loop
+    (1 KiB, 64 KiB, 1 MiB), a keystroke's `send` and encode, and output's
+    wait for the poll loop (SP1's bars: 64 KiB page ≤ 2 ms, wake ≤ 1 ms).
+  - `scripts/measure_client_decode.sh`: `RuntimeClient` against a stand-in
+    runtime answering a ~6 MB whole-map page then a ~100-byte reply; the
+    small reply's delay (SP2's bar: ≤ 5 ms).
+  - `python3 scripts/measure_load.py --profile idle` (10 waiting tasks, the
+    app's polling, 60 s: runtime and supervisor CPU, requests) and
+    `--profile launch` (10 ended tasks: runtime start → `hello` → first
+    `snapshot` → `tools.check`); report only. Use the release runtime
+    (`ATLAS_RUNTIME=Runtime/target/aarch64-apple-darwin/release/atlas-runtime`
+    after a Release build) for numbers comparable with the app's.
 
 ## Testing beside a running Atlas
 

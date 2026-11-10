@@ -10,6 +10,12 @@ memory, and checks the targets. No installed agent runs; a private repository
 and data folder are used.
 
     python3 scripts/measure_load.py [--agents 10] [--seconds 20] [--json out.json]
+
+SP0 adds two report-only profiles (no targets yet; SP4/SP6 cite them):
+`--profile idle` (10 tasks waiting for input, nobody typing, 60 s: the app's idle
+polling, the runtime's and supervisors' CPU and the requests it answered) and
+`--profile launch` (a data folder holding 10 ended tasks: runtime start → `hello`
+→ first `snapshot` → `tools.check`, three starts).
 """
 import argparse
 import base64
@@ -108,9 +114,7 @@ def tree_usage(root_pid):
     }
 
 
-def run(agents, seconds):
-    temp = tempfile.TemporaryDirectory(prefix='atlas-load-')
-    root = Path(temp.name).resolve()
+def make_repository(root):
     repo = root / 'project'
     repo.mkdir()
     for args in (['init', '-q', '-b', 'main'], ['config', 'user.email', 'a@b'], ['config', 'user.name', 't']):
@@ -118,6 +122,171 @@ def run(agents, seconds):
     (repo / 'README.md').write_text('load\n')
     subprocess.run(['/usr/bin/git', '-C', str(repo), 'add', '.'], check=True)
     subprocess.run(['/usr/bin/git', '-C', str(repo), 'commit', '-qm', 'load'], check=True)
+    return repo
+
+
+def cpu_seconds(pid):
+    """User + system CPU seconds of one process (ps's cumulative `time`)."""
+    out = subprocess.run(['ps', '-o', 'time=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
+    if not out:
+        return None
+    seconds = 0.0
+    for part in out.split(':'):
+        seconds = seconds * 60 + float(part)
+    return seconds
+
+
+def supervisor_pids(root_pid):
+    rows = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True).stdout
+    return [int(p[0]) for p in (line.split(None, 2) for line in rows.splitlines())
+            if len(p) == 3 and int(p[1]) == root_pid and 'supervise' in p[2]]
+
+
+def start_sessions(call, project, commands):
+    """Starts one Shell task per command and waits until all run."""
+    sessions = []
+    for index, command in enumerate(commands):
+        identity = str(uuid.uuid4())
+        call('session.start', dict(id=identity, project_id=project, title=f'task {index}', provider='Shell',
+                                   program='/bin/sh', args=['-c', command]))
+        sessions.append(identity)
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        listed = {s['id']: s for s in call('snapshot')[0]['sessions']}
+        if all(listed.get(i, {}).get('state') == 'running' for i in sessions):
+            return sessions
+        time.sleep(.2)
+    raise SystemExit(f'tasks did not start: {[listed.get(i, {}).get("state") for i in sessions]}')
+
+
+def run_idle(agents, seconds):
+    """SP0: the runtime's share of the idle bar. Tasks wait for input; the client polls
+    as the app does today: a snapshot every second, every retained terminal's output
+    every 100 ms, every task's Changes every 3 s, the activity feed every 500 ms."""
+    temp = tempfile.TemporaryDirectory(prefix='atlas-idle-')
+    root = Path(temp.name).resolve()
+    repo = make_repository(root)
+    client = Client(root / 'state')
+
+    def call(method, params=None, timeout=30):
+        start = time.monotonic()
+        return client.call(method, params, timeout=timeout), time.monotonic() - start
+
+    call('hello')
+    project = call('project.add', {'path': str(repo)})[0]['id']
+    sessions = start_sessions(call, project, ['stty -echo; cat'] * agents)
+    time.sleep(3)
+    counts = {}
+    errors = []
+    cursors = {identity: 0 for identity in sessions}
+    activity_cursor = {'value': None}
+    stop = time.monotonic() + seconds
+
+    def counted(method, params=None):
+        counts[method] = counts.get(method, 0) + 1
+        return call(method, params)[0]
+
+    def loop(period, action):
+        def body():
+            while time.monotonic() < stop:
+                began = time.monotonic()
+                try:
+                    action()
+                except Exception as error:  # noqa: BLE001 - reported, not hidden
+                    errors.append(f'{action.__name__}: {error}')
+                time.sleep(max(0, period - (time.monotonic() - began)))
+        thread = threading.Thread(target=body, daemon=True)
+        thread.start()
+        return thread
+
+    def snapshot():
+        counted('snapshot')
+
+    def outputs():
+        for identity in sessions:
+            page = counted('session.output', {'id': identity, 'after': cursors[identity]})
+            if page['chunks']:
+                cursors[identity] = page['chunks'][-1]['seq']
+
+    def changes():
+        for identity in sessions:
+            counted('session.changes', {'id': identity})
+
+    def activity():
+        params = {} if activity_cursor['value'] is None else {'cursor': activity_cursor['value']}
+        result = counted('activity.read', params)
+        activity_cursor['value'] = result.get('next_cursor', activity_cursor['value'])
+
+    supervisors = supervisor_pids(client.process.pid)
+    before = (time.monotonic(), cpu_seconds(client.process.pid), sum(cpu_seconds(p) or 0 for p in supervisors))
+    threads = [loop(1, snapshot), loop(.1, outputs), loop(3, changes), loop(.5, activity)]
+    for thread in threads:
+        thread.join()
+    after = (time.monotonic(), cpu_seconds(client.process.pid), sum(cpu_seconds(p) or 0 for p in supervisors))
+    wall = after[0] - before[0]
+    report = {
+        'profile': 'idle', 'agents': agents, 'seconds': seconds,
+        'runtime_cpu_percent': round((after[1] - before[1]) / wall * 100, 2) if before[1] is not None and after[1] is not None else None,
+        'supervisors': len(supervisors),
+        'supervisors_cpu_percent': round((after[2] - before[2]) / wall * 100, 2),
+        'requests': counts,
+        'requests_per_second': round(sum(counts.values()) / wall, 1),
+        'bar': 'runtime share of idle CPU ≤ 1 % (SP0 reports; SP4 targets)',
+        'errors': errors[:20],
+    }
+    for identity in sessions:
+        call('session.stop', {'id': identity})
+    client.close()
+    temp.cleanup()
+    return report
+
+
+def run_launch(tasks, starts=3):
+    """SP0/SP6: runtime start → `hello` → first `snapshot` → `tools.check` with
+    `tasks` ended tasks retained in the data folder."""
+    temp = tempfile.TemporaryDirectory(prefix='atlas-launch-')
+    root = Path(temp.name).resolve()
+    repo = make_repository(root)
+    client = Client(root / 'state')
+    client.call('hello')
+    project = client.call('project.add', {'path': str(repo)})['id']
+    sessions = []
+    for index in range(tasks):
+        identity = str(uuid.uuid4())
+        client.call('session.start', dict(id=identity, project_id=project, title=f'ended {index}', provider='Shell',
+                                          program='/bin/sh', args=['-c', f'echo task {index}']))
+        sessions.append(identity)
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        listed = {s['id']: s['state'] for s in client.call('snapshot')['sessions']}
+        if all(listed.get(i) not in (None, 'preparing', 'running', 'stopping') for i in sessions):
+            break
+        time.sleep(.2)
+    client.close()
+    runs = []
+    for _ in range(starts):
+        began = time.monotonic()
+        started = Client(root / 'state')
+        started.call('hello')
+        hello = time.monotonic()
+        retained = len(started.call('snapshot')['sessions'])
+        snapshot = time.monotonic()
+        started.call('tools.check', timeout=60)
+        tools = time.monotonic()
+        started.close()
+        runs.append({'hello_ms': round((hello - began) * 1000, 1), 'first_snapshot_ms': round((snapshot - began) * 1000, 1),
+                     'tools_check_ms': round((tools - snapshot) * 1000, 1), 'retained_tasks': retained})
+    temp.cleanup()
+    median = lambda key: sorted(r[key] for r in runs)[len(runs) // 2]
+    return {'profile': 'launch', 'tasks': tasks, 'runs': runs,
+            'median': {key: median(key) for key in ('hello_ms', 'first_snapshot_ms', 'tools_check_ms')},
+            'bar': 'launch → projects and tasks visible ≤ 1.0 s (SP6; the app adds its own start)'}
+
+
+def run(agents, seconds):
+    temp = tempfile.TemporaryDirectory(prefix='atlas-load-')
+    root = Path(temp.name).resolve()
+    repo = make_repository(root)
     client = Client(root / 'state')
 
     def call(method, params=None, timeout=30):
@@ -249,7 +418,16 @@ def main():
     parser.add_argument('--seconds', type=int, default=20)
     parser.add_argument('--json')
     parser.add_argument('--no-targets', action='store_true', help='report only (for runs past the target load)')
+    parser.add_argument('--profile', choices=['load', 'idle', 'launch'], default='load',
+                        help='idle and launch (SP0) report only: --seconds defaults to 60 for idle')
     args = parser.parse_args()
+    if args.profile != 'load':
+        report = run_idle(args.agents, args.seconds if '--seconds' in sys.argv else 60) if args.profile == 'idle' else run_launch(args.agents)
+        text = json.dumps(report, indent=2, ensure_ascii=False)
+        print(text)
+        if args.json:
+            Path(args.json).write_text(text + '\n')
+        sys.exit(1 if report.get('errors') else 0)
     report = run(args.agents, args.seconds)
     failures = []
     lat = report['latency_s']

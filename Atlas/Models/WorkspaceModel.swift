@@ -254,6 +254,8 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func select(_ selection: WorkspaceSelection) {
+        // SP0: a task's selection starts the switch its terminal's first draw closes.
+        if let id = selection.sessionID, id != state.selection.sessionID { PerformanceLog.shared.beginSwitch(to: id) }
         state.selection = selection
         selectionRevision &+= 1
         // A system or connection is shown on the map: bring its tab forward.

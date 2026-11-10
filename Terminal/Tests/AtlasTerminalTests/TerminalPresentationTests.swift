@@ -56,7 +56,8 @@ private func eventually(_ condition: () -> Bool, attempts: Int = 200) async thro
 @MainActor
 private func visibleHost() -> (NSWindow, TerminalHostView) {
     _ = NSApplication.shared
-    let window = NSWindow(contentRect: NSRect(x: 50, y: 50, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    // Off screen, so checks never show windows to the user; ordered in, it still draws and counts as visible.
+    let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     let host = TerminalHostView(frame: window.contentView!.bounds)
     window.contentView = host

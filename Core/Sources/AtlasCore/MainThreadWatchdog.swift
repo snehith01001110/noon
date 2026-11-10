@@ -50,6 +50,8 @@ public final class MainThreadWatchdog: @unchecked Sendable {
     private let activityName: @Sendable () -> String?
     private let report: @Sendable (Stall) -> Void
     private let sample: (@Sendable (String?) -> Void)?
+    /// Every answer's wait, with the activity when it passed `threshold` (SP0's probe).
+    private let observe: (@Sendable (Duration, String?) -> Void)?
     // Touched only on `queue`.
     private var timer: DispatchSourceTimer?
     private var sent: SuspendingClock.Instant?
@@ -60,9 +62,10 @@ public final class MainThreadWatchdog: @unchecked Sendable {
                 interval: Duration = .milliseconds(100),
                 ping: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) },
                 activityName: @escaping @Sendable () -> String? = { MainThreadActivity.name },
-                report: @escaping @Sendable (Stall) -> Void, sample: (@Sendable (String?) -> Void)? = nil) {
+                report: @escaping @Sendable (Stall) -> Void, sample: (@Sendable (String?) -> Void)? = nil,
+                observe: (@Sendable (Duration, String?) -> Void)? = nil) {
         self.threshold = threshold; self.sampleAfter = sampleAfter; self.interval = interval
-        self.ping = ping; self.activityName = activityName; self.report = report; self.sample = sample
+        self.ping = ping; self.activityName = activityName; self.report = report; self.sample = sample; self.observe = observe
     }
 
     public func start() {
@@ -70,7 +73,7 @@ public final class MainThreadWatchdog: @unchecked Sendable {
             guard timer == nil else { return }
             let timer = DispatchSource.makeTimerSource(queue: queue)
             let nanoseconds = Int(interval.components.seconds * 1_000_000_000 + interval.components.attoseconds / 1_000_000_000)
-            timer.schedule(deadline: .now(), repeating: .nanoseconds(nanoseconds), leeway: .milliseconds(10))
+            timer.schedule(deadline: .now(), repeating: .nanoseconds(nanoseconds), leeway: .nanoseconds(min(10_000_000, nanoseconds / 2)))
             timer.setEventHandler { [weak self] in self?.tick() }
             timer.resume()
             self.timer = timer
@@ -107,6 +110,7 @@ public final class MainThreadWatchdog: @unchecked Sendable {
         guard sent == sentAt else { return }
         sent = nil
         let waited = sentAt.duration(to: answeredAt)
+        observe?(waited, waited >= threshold ? activity : nil)
         guard waited >= threshold else { return }
         report(Stall(seconds: Self.seconds(waited), activity: activity ?? activityName()))
     }

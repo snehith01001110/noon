@@ -19,8 +19,12 @@ else
 fi
 mkdir -p "$out"
 # Debug (Play) never fails here: any error leaves an empty manifest and a
-# warning (review of SH2).
-if [[ -n "${CONFIGURATION:-}" && "${CONFIGURATION}" != Release ]]; then
+# warning (review of SH2). Nor does an ad hoc signed Release build (SP0's "Noon
+# (Release)" scheme, for measuring speed in Play): only a Release build signed
+# with an identity (scripts/release/build.sh's Developer ID) needs the runtimes.
+strict=false
+if [[ "${CONFIGURATION:-}" == Release && "${CODE_SIGN_IDENTITY:--}" != "-" ]]; then strict=true; fi
+if [[ -n "${CONFIGURATION:-}" && "$strict" != true ]]; then
   trap 'echo "warning: Noon'"'"'s host runtimes didn'"'"'t build; this build can'"'"'t connect to SSH hosts." >&2; printf '"'"'{"build":null,"files":{}}\n'"'"' > "$out/manifest.json"; exit 0' ERR
 fi
 
@@ -30,7 +34,7 @@ if ! command -v zig >/dev/null 2>&1; then
   [[ -n "$zigdir" ]] && export PATH="${zigdir}:${PATH}"
 fi
 if ! command -v cargo-zigbuild >/dev/null 2>&1 || ! command -v zig >/dev/null 2>&1; then
-  if [[ "${CONFIGURATION:-}" == Release ]]; then
+  if [[ "$strict" == true ]]; then
     echo "error: Noon's host runtimes need zig and cargo-zigbuild (see scripts/build-remote-runtime.sh)." >&2
     exit 1
   fi

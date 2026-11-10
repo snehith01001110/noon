@@ -138,3 +138,28 @@ private final class OSAllocatedUnfairLockBox: @unchecked Sendable {
     init(_ value: Bool) { self.value = value }
     func take() -> Bool { lock.withLock { let current = value; value = false; return current } }
 }
+
+/// SP0: the performance probe sees every answer's wait, and the activity of a slow one.
+@Test func theObserverSeesEveryAnswerAndTheActivityOfSlowOnes() async throws {
+    let seen = Observed()
+    let first = OSAllocatedUnfairLockBox(true)
+    let main = DispatchQueue(label: "fake main")
+    let dog = MainThreadWatchdog(threshold: .milliseconds(40), sampleAfter: .seconds(60), interval: .milliseconds(8),
+                                 ping: { answer in main.asyncAfter(deadline: .now() + (first.take() ? 0.1 : 0.001), execute: answer) },
+                                 activityName: { "terminal output" }, report: { _ in },
+                                 observe: { waited, activity in seen.add(waited, activity) })
+    dog.start()
+    try await Task.sleep(for: .milliseconds(300))
+    dog.stop()
+    let all = seen.all
+    #expect(all.count >= 5, "\(all.count) answers")
+    #expect(all.first.map { $0.0 >= .milliseconds(90) && $0.1 == "terminal output" } == true)
+    #expect(all.dropFirst().allSatisfy { $0.1 == nil })
+}
+
+private final class Observed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [(Duration, String?)] = []
+    func add(_ waited: Duration, _ activity: String?) { lock.withLock { values.append((waited, activity)) } }
+    var all: [(Duration, String?)] { lock.withLock { values } }
+}

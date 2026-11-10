@@ -474,10 +474,10 @@ struct WorkspaceCanvasView: View {
               let highlight = ArchitectureHoverHighlight.of(hover.hit, in: scene) else { return nil }
         return (hover.projectID, highlight)
     }
-
     /// The first-run welcome: connected, projects loaded, and none added yet.
     private var showingWelcome: Bool { store.runtimeReady && store.projectsLoaded && store.projects.allSatisfy(\.isDemo) }
     var body: some View {
+        let _ = PerformanceLog.pass(.bodyWorkspaceCanvasView)
         canvas
     }
 

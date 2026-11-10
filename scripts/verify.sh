@@ -153,6 +153,10 @@ if runs app; then
   # LM11: the whole map's tile layer at 10,000 and 100,000 files: it fails
   # when a case draws nothing or a p95 passes 24 ms, and warns past 8 ms.
   bash scripts/measure_tile_render.sh > /dev/null
+  # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
+  # measured and printed; not enforced until SP1 and SP2 add --enforce here.
+  bash scripts/measure_terminal_path.sh > /dev/null
+  bash scripts/measure_client_decode.sh > /dev/null
   bash scripts/test_graph_shell.sh
   bash scripts/test_session_inspector.sh
   bash scripts/test_agent_notifications.sh

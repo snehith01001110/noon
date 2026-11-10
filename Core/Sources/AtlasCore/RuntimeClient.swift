@@ -130,6 +130,10 @@ public final class RuntimeClient: @unchecked Sendable {
     // (the runtime still applies it, in order), so a busy runtime never stops every
     // session. Only a request left unanswered for `unresponsiveAfter` disconnects.
     private var controlRequests: [String: Date] = [:]
+    /// Each request's method up to its first dot, for the decode times (SP0).
+    private var methodPrefixes: [String: String] = [:]
+    /// The runtime's process, for the performance report's CPU share (SP0).
+    public var processIdentifier: Int32 { process.processIdentifier }
     var unresponsiveAfter: TimeInterval = 120
     private var lateLaunchFailure: (@Sendable (String) -> Void)?
 
@@ -202,7 +206,10 @@ public final class RuntimeClient: @unchecked Sendable {
         guard !closed else { return }
         do {
             for frame in try framer.append(data) {
+                let decodeStart = ContinuousClock.now
                 let response = try JSONDecoder().decode(RPCResponse.self, from: frame)
+                PerformanceLog.shared.recordDecode(prefix: methodPrefixes.removeValue(forKey: response.id) ?? "other",
+                                                   milliseconds: PerformanceLog.milliseconds(decodeStart.duration(to: .now)))
                 guard response.version == 1 else { throw RuntimeFailure("Incompatible runtime protocol \(response.version)") }
                 if response.id == activityRequestID { activityRequestID = nil }
                 workspaceRequestSessions.removeValue(forKey: response.id)
@@ -230,6 +237,7 @@ public final class RuntimeClient: @unchecked Sendable {
         log.note("Disconnected from the task service: " + String(error.localizedDescription.prefix(300)))
         let waiting = pending.values
         pending.removeAll()
+        methodPrefixes.removeAll()
         activityRequestID = nil
         workspaceRequestSessions.removeAll()
         inspectionRequests.removeAll()
@@ -413,6 +421,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 let expired = outstanding.filter { pending[$0] == nil }.count
                 guard pending.count + expired < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
                 pending[id] = continuation
+                methodPrefixes[id] = String(method.prefix { $0 != "." })
                 if method == "activity.read" { activityRequestID = id }
                 if let workspaceSession { workspaceRequestSessions[id] = workspaceSession }
                 if admittedInspection, let inspection { inspectionRequests[id] = inspection }

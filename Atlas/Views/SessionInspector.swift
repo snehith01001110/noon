@@ -30,6 +30,7 @@ struct SessionInspector: View {
     }
 
     var body: some View {
+        let _ = PerformanceLog.pass(.bodySessionInspector)
         VStack(alignment: .leading, spacing: 0) {
             if let session {
                 header(session)

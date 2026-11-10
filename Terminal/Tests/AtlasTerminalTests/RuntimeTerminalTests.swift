@@ -104,7 +104,7 @@ struct RuntimeTerminalTests {
             for resize in [false, true] {
                 let id = try await fixture.launch(project: project, args: ["-c", "printf 'READY\\n'; read line; printf 'FINAL-OUTPUT\\n'"])
                 let value = fixture.registry.presentation(client: fixture.client, sessionID: id, state: .running)
-                let window = NSWindow(contentRect: NSRect(x: 50, y: 50, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+                let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
                 defer { window.close() }
                 let host = TerminalHostView(frame: window.contentView!.bounds)
@@ -156,7 +156,7 @@ struct RuntimeTerminalTests {
                 """])
             let first = fixture.registry.presentation(client: fixture.client, sessionID: a, state: .running)
             let second = fixture.registry.presentation(client: fixture.client, sessionID: b, state: .running)
-            let window = NSWindow(contentRect: NSRect(x: 50, y: 50, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+            let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             defer { window.close() }
             let host = TerminalHostView(frame: window.contentView!.bounds)

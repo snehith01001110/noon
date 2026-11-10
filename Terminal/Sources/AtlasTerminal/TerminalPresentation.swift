@@ -69,6 +69,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// shows only while a new agent has printed nothing yet, never over a cleared screen.
     private(set) var hasContent = false
     private var pendingSize: Size?
+    /// SP0: the first key of a burst, and when its input was answered.
+    private var keystroke: (start: ContinuousClock.Instant, sent: ContinuousClock.Instant?)?
     private var sentSize: Size?
     private struct Size: Equatable { let columns: Int; let rows: Int }
 
@@ -115,6 +117,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         // About 20 MiB per wide terminal, kept for every running task (10,000 lines was ~41 MiB).
         terminalView.changeScrollback(5_000)
         terminalView.terminalDelegate = self
+        (terminalView as? AccessibleTerminalView)?.performanceSessionID = sessionID
         startOutputIfNeeded()
     }
 
@@ -165,6 +168,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             do {
                 while !Task.isCancelled {
                     let requestedAfterEnd = !state.isActive
+                    let asked = ContinuousClock.now
                     let page: OutputPage
                     do { page = try await transport.output(sessionID: sessionID, after: outputCursor) }
                     catch where RuntimeClient.isAwaitingReply(error) {
@@ -180,11 +184,14 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                         }
                         outputCursor = max(outputCursor, dropped)
                     }
+                    var fed = false
                     for chunk in page.chunks where chunk.seq > outputCursor {
                         guard let bytes = Data(base64Encoded: chunk.data) else { throw RuntimeFailure("Invalid terminal output encoding") }
                         feed(bytes)
                         outputCursor = chunk.seq
+                        fed = true
                     }
+                    if fed { noteEcho(asked: asked) }
                     // An in-flight page can predate the exit snapshot. Only a
                     // request issued after observing the end can finish draining.
                     if requestedAfterEnd && !state.isActive && !page.hasMore { finishedOutput = true; return }
@@ -216,6 +223,16 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         }
         host?.updateLatestButton()
         noteContent()
+        PerformanceLog.shared.feed(bytes: bytes.count)
+    }
+
+    /// SP0: output asked for after a keystroke's input was answered is its echo.
+    private func noteEcho(asked: ContinuousClock.Instant) {
+        guard let keystroke, let sent = keystroke.sent, sent <= asked else { return }
+        self.keystroke = nil
+        guard keystroke.start.duration(to: .now) <= .seconds(2) else { return }
+        PerformanceLog.shared.record(.keystrokeOutput, since: keystroke.start)
+        (terminalView as? AccessibleTerminalView)?.echoFedSince = keystroke.start
     }
 
     /// Latches `hasContent` once any visible row holds text. Checked only until it is set,
@@ -227,6 +244,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             guard let line = terminal.getLine(row: row) else { continue }
             if line.translateToString(trimRight: true).contains(where: { !$0.isWhitespace && $0 != "\u{0}" }) {
                 hasContent = true
+                (terminalView as? AccessibleTerminalView)?.showsContent = true
                 host?.updateStartingNotice()
                 return
             }
@@ -252,6 +270,12 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         // Emulator replies follow output while detached. Keyboard/paste requires a host.
         guard feedingOutput || host?.isVisibleHost == true else { return }
         guard queuedInput.count + data.count <= 65_536 else { onError("Terminal input queue is full. Paste a smaller amount."); return }
+        if !feedingOutput {
+            PerformanceLog.shared.note(.typing)
+            // A burst whose echo never came (input without echo) is forgotten after 2 s.
+            let now = ContinuousClock.now
+            if keystroke.map({ $0.start.duration(to: now) > .seconds(2) }) ?? true { keystroke = (now, nil) }
+        }
         queuedInput.append(contentsOf: data)
         guard inputTask == nil else { return }
         inputTask = Task { [weak self] in
@@ -263,6 +287,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     // A busy runtime still applies a late chunk, in order: never resend it.
                     do { try await transport.input(sessionID: sessionID, bytes: bytes) }
                     catch where RuntimeClient.isAwaitingReply(error) {}
+                    if let keystroke, keystroke.sent == nil {
+                        self.keystroke?.sent = .now
+                        PerformanceLog.shared.record(.keystrokeSent, since: keystroke.start)
+                    }
                 }
                 if state != .running { queuedInput.removeAll() }
             } catch let ended as TerminalControlEnded {

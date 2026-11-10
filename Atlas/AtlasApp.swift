@@ -7,6 +7,7 @@ struct AtlasApp: App {
     @NSApplicationDelegateAdaptor(AtlasApplicationDelegate.self) private var delegate
     @StateObject private var store = AtlasStore()
     @StateObject private var updater = AppUpdater()
+    @ObservedObject private var performance = PerformanceRecording.shared
 
     var body: some Scene {
         Window("Noon", id: "atlas") {
@@ -38,7 +39,13 @@ struct AtlasApp: App {
                     .disabled(!store.runtimeReady)
             }
             CommandGroup(replacing: .appInfo) {
-                Button("About Noon") { AtlasAbout.show() }
+                Button("About Noon") {
+                    #if DEBUG
+                    // SP0: ⌥ on About saves the performance report in a Debug build.
+                    if NSEvent.modifierFlags.contains(.option) { store.savePerformanceReport(); return }
+                    #endif
+                    AtlasAbout.show()
+                }
             }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updater.checkForUpdates() }
@@ -53,6 +60,11 @@ struct AtlasApp: App {
                 Button("What the Map Understands") { AtlasStore.openBundled("MAP_GUIDE") }
                 Button("Reveal Logs") { store.revealLogs() }
                 Button("Save Diagnostics…") { store.saveDiagnostics() }
+                Divider()
+                // SP0: the speed sprint's measuring routine (UI_ACCEPTANCE_CHECKLIST.md).
+                Toggle("Start Recording Performance", isOn: Binding(get: { performance.isRecording },
+                                                                    set: { performance.setRecording($0) }))
+                Button("Save Performance Report…") { store.savePerformanceReport() }
                 Divider()
                 Button("Third-Party Notices") { AtlasStore.openBundled("THIRD_PARTY_NOTICES") }
             }
@@ -286,6 +298,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var store: AtlasStore?
     private var textSizeMonitor: Any?
     func applicationDidFinishLaunching(_ notification: Notification) {
+        PerformanceRecording.shared.start()
         // Bigger Text also answers ⌘+ as typed (⌘⇧=, or the keypad +); the menu item
         // can hold only one key equivalent.
         textSizeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -370,6 +383,10 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
         }
         Task { await store.shutdown(); sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        PerformanceRecording.shared.writeOnQuit(store?.performanceContext)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
