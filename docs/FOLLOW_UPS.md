@@ -9,6 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
+- From SP5's review (November 10): in `TerminalHostView.bind`, `detach`
+  runs `onIdle` (`trimStopped`) before the new presentation is attached, so
+  in a rare case (two or more ended terminals over the limit at once) the
+  new one could be evicted and the host stay blank until the next update
+  (only a replay, no bytes lost); attach first or trim after the install.
 - From SP4b's review (November 10): `AtlasStore.anyChange` is a computed
   merged publisher, so each canvas body pass may resubscribe (store it
   once); `check_store_observers.py` can't see a store aliased under another
