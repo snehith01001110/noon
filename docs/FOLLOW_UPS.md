@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From SP3's review (November 10): the live-resize notifications aren't
+  filtered to the main window, so resizing Settings holds the map until
+  that resize ends; while the documents pane shrinks, the held map's
+  clipped edge may still take clicks over the divider for up to 120 ms
+  after the drag (`allowsHitTesting(false)` while holding, or a
+  `contentShape` on the outer frame).
 - From SP2's review (November 9): a typed chunk waits behind the encoding
   of any earlier large request on the client's encode queue (a 4 MiB
   `files.write`) before it is admitted; inputs from many terminals still
