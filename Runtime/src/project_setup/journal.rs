@@ -52,6 +52,10 @@ pub(super) fn created(meta: &std::fs::Metadata) -> Option<(i64, u32)> {
 pub struct Index {
     pub path: String,
     pub backup: Option<String>,
+    /// The folder holding the index (the repository's Git directory) when
+    /// the copy was taken: the index is put back only into that folder.
+    #[serde(default)]
+    pub git_dir: Option<Birth>,
 }
 
 /// The journal entry.
@@ -140,6 +144,35 @@ fn locked(root: &Path, journal: &Journal) -> bool {
         .is_ok_and(|at| at.elapsed().map_or(true, |age| age < STALE_LOCK))
 }
 
+/// Whether a repository's index is still the one the setup was working on,
+/// so putting the copy back can't undo the user's later work: the Git
+/// directory holding it is the one recorded (inode and birth time), and the
+/// index was last written no later than the setup's `add` and `commit`
+/// deadlines after the journal began (plus a minute). A missing index is
+/// left alone when there is a copy (someone removed it), and is fine when
+/// there was none.
+fn index_untouched(index: &Index, journal: &Journal) -> bool {
+    let path = Path::new(&index.path);
+    let Some(recorded) = &index.git_dir else {
+        return false;
+    };
+    if path.parent().and_then(Birth::of).as_ref() != Some(recorded) {
+        return false;
+    }
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => {
+            let limit = journal.started_at + 2 * STEP_DEADLINE.as_millis() as i64 + 60_000;
+            meta.is_file()
+                && meta
+                    .modified()
+                    .ok()
+                    .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+                    .is_some_and(|at| (at.as_millis() as i64) <= limit)
+        }
+        Err(_) => index.backup.is_none(),
+    }
+}
+
 /// Takes back what a setup whose commit never finished created: Noon's
 /// `.gitignore` (only with Noon's content), Noon's `.git` (only with no
 /// commit), a repository's index as it was. What was removed and what was
@@ -169,17 +202,25 @@ pub fn undo(journal: &Journal) -> (Vec<String>, Vec<String>) {
         }
     }
     if let Some(index) = &journal.index {
-        let restored = match &index.backup {
-            Some(backup) => {
-                let staged = format!("{}.noon-setup", index.path);
-                std::fs::copy(backup, &staged)
-                    .and_then(|_| std::fs::rename(&staged, &index.path))
-                    .is_ok()
+        let restored = if !index_untouched(index, journal) {
+            diag!(
+                "project setup: the index at {} changed since the setup; left as is",
+                index.path
+            );
+            false
+        } else {
+            match &index.backup {
+                Some(backup) => {
+                    let staged = format!("{}.noon-setup", index.path);
+                    std::fs::copy(backup, &staged)
+                        .and_then(|_| std::fs::rename(&staged, &index.path))
+                        .is_ok()
+                }
+                None => match std::fs::remove_file(&index.path) {
+                    Ok(()) => true,
+                    Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+                },
             }
-            None => match std::fs::remove_file(&index.path) {
-                Ok(()) => true,
-                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-            },
         };
         if !restored {
             left.push("index".to_owned());
@@ -369,10 +410,56 @@ mod tests {
         entry.index = Some(Index {
             path: index.to_string_lossy().into_owned(),
             backup: Some(backup.to_string_lossy().into_owned()),
+            git_dir: Birth::of(&root.join(".git")),
         });
         let (_, left) = undo(&entry);
         assert!(left.is_empty());
         assert_eq!(std::fs::read(&index).unwrap(), before);
         assert!(root.join(".git").is_dir());
+    }
+
+    #[test]
+    fn an_index_changed_since_or_in_another_repository_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        git(&root, &["init", "-q"]);
+        std::fs::write(root.join("a"), b"a").unwrap();
+        git(&root, &["add", "a"]);
+        let index = root.join(".git/index");
+        let backup = root.join("backup");
+        std::fs::copy(&index, &backup).unwrap();
+        let entry = |started_at: i64, backup: Option<&Path>| {
+            let mut entry = journal(&root, false);
+            entry.started_at = started_at;
+            entry.index = Some(Index {
+                path: index.to_string_lossy().into_owned(),
+                backup: backup.map(|b| b.to_string_lossy().into_owned()),
+                git_dir: Birth::of(&root.join(".git")),
+            });
+            entry
+        };
+        // Written after the setup's window (the user staged since): kept.
+        std::fs::write(root.join("b"), b"b").unwrap();
+        git(&root, &["add", "b"]);
+        let staged = std::fs::read(&index).unwrap();
+        let long_ago = crate::protocol::now() - 3 * 3_600_000;
+        for b in [Some(backup.as_path()), None] {
+            let (_, left) = undo(&entry(long_ago, b));
+            assert_eq!(left, ["index"]);
+            assert_eq!(std::fs::read(&index).unwrap(), staged);
+        }
+        // Another repository at the path (made again): kept, though recent.
+        let recorded = entry(crate::protocol::now() - 1000, Some(&backup));
+        std::fs::remove_dir_all(root.join(".git")).unwrap();
+        git(&root, &["init", "-q"]);
+        git(&root, &["add", "a", "b"]);
+        let theirs = std::fs::read(&index).unwrap();
+        let (_, left) = undo(&recorded);
+        assert_eq!(left, ["index"]);
+        assert_eq!(std::fs::read(&index).unwrap(), theirs);
+        // Without a recorded Git directory (an older journal): kept.
+        let mut unrecorded = entry(crate::protocol::now() - 1000, Some(&backup));
+        unrecorded.index.as_mut().unwrap().git_dir = None;
+        assert_eq!(undo(&unrecorded).1, ["index"]);
     }
 }

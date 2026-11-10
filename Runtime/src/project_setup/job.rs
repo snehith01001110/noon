@@ -640,9 +640,11 @@ fn act(
             std::fs::create_dir_all(&job.backups).map_err(anyhow::Error::from)?;
             std::fs::copy(&index, &backup).map_err(anyhow::Error::from)?;
         }
+        let git_dir = Path::new(&index).parent().and_then(Birth::of);
         journal.index = Some(Index {
             path: index,
             backup: existed.then(|| backup.to_string_lossy().into_owned()),
+            git_dir,
         });
         write_journal(conn, id, journal)?;
     } else {
