@@ -9,6 +9,15 @@ map tickets.
 
 ## Open follow-ups
 
+- From SP6 (November 10): one unexplained single failure of
+  `test_claude_activity_paths_privacy_concurrency_and_live_terminal_continuity`
+  ("session has no running process"; 10 passes before and after; the review
+  found no SP6 path to it): keep the fake provider's stderr so a recurrence
+  shows its AssertionError. Review minors: a `tools.check` probe still
+  running when the runtime exits isn't killed by it (bounded by the probe's
+  2 s deadline); while the login shell is still read, an agent whose
+  `#!/usr/bin/env node` needs the profile's PATH briefly reads "needs node"
+  instead of "still looking" (the recheck corrects it).
 - From SP5's review (November 10): in `TerminalHostView.bind`, `detach`
   runs `onIdle` (`trimStopped`) before the new presentation is attached, so
   in a rare case (two or more ended terminals over the limit at once) the
