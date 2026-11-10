@@ -9,6 +9,10 @@ map tickets.
 
 ## Open follow-ups
 
+- From SP2's review (November 9): a typed chunk waits behind the encoding
+  of any earlier large request on the client's encode queue (a 4 MiB
+  `files.write`) before it is admitted; inputs from many terminals still
+  count toward the 32-request bound other requests face.
 - From SP1's review (November 9): the vendored SwiftTerm is built with
   `-enforce-exclusivity=unchecked` in every configuration, so a run-time
   exclusivity violation no longer traps in Debug or tests either; limiting
