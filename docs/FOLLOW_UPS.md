@@ -9,6 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
+- From SP4b's review (November 10): `AtlasStore.anyChange` is a computed
+  merged publisher, so each canvas body pass may resubscribe (store it
+  once); `check_store_observers.py` can't see a store aliased under another
+  name or a nested sub-model read through an observed model not named
+  `store` (none today).
 - From SP4a's review (November 10): each row's "Noon told it N×" count
   filters every activity observation per row per refresh (cache the counts
   per activity revision); `TaskRowVisibility` keeps entries for removed
