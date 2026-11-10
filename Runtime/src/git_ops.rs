@@ -748,7 +748,7 @@ fn identity_problem(root: &Path, cancel: &AtomicBool) -> Result<Option<String>> 
 /// Whether a hook that can refuse a commit is installed (in `core.hooksPath`
 /// or the repository's hooks folder) and executable. Asked of the user's Git:
 /// the review's reader turns hooks off.
-fn refusing_hook(root: &Path, cancel: &AtomicBool) -> Result<bool> {
+pub(crate) fn refusing_hook(root: &Path, cancel: &AtomicBool) -> Result<bool> {
     use std::os::unix::fs::PermissionsExt;
     for name in ["pre-commit", "prepare-commit-msg", "commit-msg"] {
         let mut command = user_git(root);

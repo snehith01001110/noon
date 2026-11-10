@@ -74,6 +74,8 @@ enum Message {
 mod hosting;
 // Task output's batching, and (SH7) replies that wait for it.
 mod output;
+// FD1–FD2: a folder becomes a project; `project.add`.
+mod setup;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -198,6 +200,7 @@ struct Server {
     /// Fetch, pull, push or switch in a project's checkout, one per project
     /// at a time; the last one stays for `project.repository.operation` (GP3).
     repository_operations: HashMap<String, RepositoryOperation>,
+    setups: crate::project_setup::job::Setups,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
@@ -458,19 +461,7 @@ impl Server {
                     path: String,
                 }
                 let p: Add = serde_json::from_value(request.params.clone())?;
-                let (root, common) = workspace::identify(&p.path)?;
-                let id = crate::repository_identity::register(
-                    &self.db.0,
-                    &root,
-                    &common,
-                    &self.db.sessions()?,
-                )?;
-                self.db.0.execute(
-                    "DELETE FROM metadata WHERE key=?1",
-                    [format!("removed_project:{id}")],
-                )?;
-                // SM27: a re-added folder keeps its map settings.
-                Ok(json!({"id":id}))
+                self.add_project(&p.path)
             }
             "project.remove" => {
                 let id = field(&request.params, "id")?;
@@ -723,6 +714,7 @@ impl Server {
                     || !self.reconciling.is_empty()
                     || !self.git_writes.is_empty()
                     || !self.file_writes.is_empty()
+                    || self.setups.running() > 0
                     || self
                         .repository_operations
                         .values()
@@ -1417,10 +1409,12 @@ impl Server {
         for write in self.file_writes.values() {
             write.cancel.store(true, Ordering::SeqCst);
         }
-        // Repository operations (GP3) are stopped the same way.
+        // Repository operations (GP3) are stopped the same way; a setup's
+        // commit finishes (the next start registers it).
         for operation in self.repository_operations.values() {
             operation.cancel.store(true, Ordering::SeqCst);
         }
+        self.setups.cancel_all();
         // A hook gets 5 s to clean up on SIGINT, then 2 s on SIGTERM. Shutdown
         // reaches here more than once; the wait is counted from the first.
         let deadline = *self
@@ -3379,6 +3373,7 @@ pub fn run() -> Result<()> {
         git_writes: HashMap::new(),
         file_writes: HashMap::new(),
         repository_operations: HashMap::new(),
+        setups: Default::default(),
         stop_deadline: None,
         pending_output: HashMap::new(),
         output_waiters: Vec::new(),
@@ -3428,6 +3423,8 @@ pub fn run() -> Result<()> {
     // GP3: updates a previous runtime left (it exited during a pull's merge
     // or a switch) are reported.
     server.restore_repository_operations();
+    // FD2: setups a previous runtime left are finished or taken back.
+    server.sweep_setups()?;
     // Classify merges left unfinished by a previous runtime before accepting new ones.
     let pending = crate::merge::pending(&server.db.0)?;
     if !pending.is_empty() {
@@ -3496,6 +3493,10 @@ pub fn run() -> Result<()> {
                             request.id,
                             result.map(|reply| reply.unwrap_or_default()),
                         ))?,
+                    }
+                } else if setup::handles(&request.method) {
+                    if let Some(reply) = server.project_setup(&request) {
+                        responses.try_send(Response::new(request.id, reply))?;
                     }
                 } else if request.method == "files.write" {
                     match server.file_write(&request) {
@@ -3666,6 +3667,7 @@ pub fn run() -> Result<()> {
         server.codegraph.follow(server.architecture.bases());
         server.codegraph.tick(server.architecture.is_busy());
         server.dispatch_live();
+        server.settle_setups();
         // SK2b: 45 s for the checkout once its lock is held; a task still
         // waiting its turn behind other checkouts has the queue's limit.
         let timed_out: Vec<_> = server

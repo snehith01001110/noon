@@ -101,6 +101,21 @@ schema fails closed and is never replaced with an empty store.
     restore checks that each folder is on the workspace root's volume as
     opened now, so a cleanup recorded or interrupted before a restart is
     finished after it.
+- **A folder becomes a project** (FD1, FD2): `project.inspect` says
+  whether a chosen folder is a repository (then `project.add` takes its
+  root), a repository with no commits, a plain folder, or one Noon refuses
+  (the home folder, a volume, Desktop and the like, unwritable, over
+  1,000,000 entries). For the middle two, `project.setup` (with the user's
+  consent) runs `git init -b main` in a plain folder, writes a `.gitignore`
+  for the heavy folders the user leaves out (only when there is none),
+  `git add -A` and the first commit, and the project then enters through
+  `project.add`'s identification and registration, as every project does.
+  The job is journaled in `metadata` (`project_setup:<id>`) before it
+  writes anything, so a Noon stopped midway is put right at its next start:
+  a made commit is registered; otherwise what Noon created is removed, a
+  `.git` only when the journal proves Noon made it (its inode and birth
+  time) and it holds no commit, and a repository's index is put back.
+  Nothing it found there is ever removed. `PROTOCOL.md` has the details.
 - **Tasks (sessions)** have a client-generated UUID, the workspace
   `workspaces/<uuid>` and the branch `atlas/<uuid>`. Intent is committed
   before any side effect. Repeating a launch UUID returns the existing record.

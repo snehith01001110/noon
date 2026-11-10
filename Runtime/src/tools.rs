@@ -20,7 +20,7 @@ const SHELL: &str = "zsh";
 #[cfg(not(target_os = "macos"))]
 const SHELL: &str = "bash";
 
-fn git_check() -> Value {
+pub(crate) fn git_check() -> Value {
     let deadline = || Instant::now() + Duration::from_secs(2);
     // Without the Command Line Tools, `/usr/bin/git` is a shim that offers to
     // install them; `xcode-select -p` reports the developer folder and never prompts.

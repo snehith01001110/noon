@@ -57,6 +57,7 @@ mod merge;
 mod outside;
 // SH0: what differs between macOS and Linux.
 mod platform;
+mod project_setup;
 // SH1: `serve --listen` and `attach`.
 mod listen;
 mod presence;

@@ -68,4 +68,6 @@ pub const ALL: &[&str] = &[
     "logs_tail_v1",
     // SH7: `session.output` waits for output (`wait_ms`).
     "output_wait_v1",
+    // FD1–FD2: `project.inspect`, `project.setup` and its operation.
+    crate::project_setup::CAPABILITY,
 ];

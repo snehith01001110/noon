@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 impl Server {
     /// What still runs: tasks being prepared, running or stopping, merges,
-    /// writes, repository operations, inspections and cleanups.
+    /// writes, repository operations, inspections, cleanups and setups (FD2).
     pub(super) fn busy_work(&self) -> usize {
         let operations = self.repository_operations.values();
         self.runners.len()
@@ -19,6 +19,7 @@ impl Server {
                 .count()
             + self.inspections.len()
             + self.reconciling.len()
+            + self.setups.running()
     }
 
     /// `shutdown {"if_idle": true}` while something runs: the reply that
