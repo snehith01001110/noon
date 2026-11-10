@@ -150,7 +150,9 @@ class ListenTests(unittest.TestCase):
         first = self.attach()
         hello = first.call('hello')
         self.assertIn('serve_listen_v1', hello['capabilities'])
-        self.assertEqual(hello['host']['os'], os.uname().sysname.lower())
+        # Rust's name for the OS: `macos` on a Mac, `linux` on a host.
+        expected = {'darwin': 'macos'}.get(os.uname().sysname.lower(), os.uname().sysname.lower())
+        self.assertEqual(hello['host']['os'], expected)
         self.assertTrue(hello['build'])
         identity = self.counter_task(first)
         first.close()
