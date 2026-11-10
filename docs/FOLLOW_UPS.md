@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From FD1–FD2 (November 9): nested repositories inside a folder being
+  set up are skipped by the walk but not reported, and `add -A` records
+  them as gitlinks (say so in the sheet); `git_unavailable` has no test
+  (it needs Git removed); graceful shutdown doesn't wait for a setup's
+  cleanup (the start-up sweep finishes it); the review's remaining gap:
+  staging the user does within 21 minutes of a setup's start, after Noon
+  was killed during its add and before its next start, is put back to the
+  pre-setup index by the sweep (only the staging, never file content).
 - From SH7's review (November 9): a `session.output` with `wait_ms` is
   validated (version, id) only when answered, so a bad one's error comes
   up to 5 s late; an error storing output while a reply waits is hidden
