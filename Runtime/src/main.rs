@@ -38,6 +38,7 @@ mod codex;
 mod conversation;
 mod coordination;
 mod database;
+mod database_check;
 mod file_write;
 mod files;
 mod git_activity;

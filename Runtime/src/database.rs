@@ -357,10 +357,14 @@ impl Database {
         }
         Ok(Self(conn, Default::default()))
     }
+    #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self> {
-        // A retained WAL can make a corrupt named main logically readable.
-        // Refuse an invalid/truncated header before SQLite opens the family.
-        // An empty main with no pending WAL remains a valid new database.
+        Ok(Self::open_with(path, false)?.0)
+    }
+    /// `full_check`: SQLite's `integrity_check`, not `quick_check` (SP6, `database_check`).
+    pub fn open_with(path: &Path, full_check: bool) -> Result<(Self, Value)> {
+        // A retained WAL can make a corrupt main readable: refuse a bad header before
+        // SQLite opens the family. An empty main with no pending WAL is a new database.
         match OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
@@ -400,17 +404,13 @@ impl Database {
         if version > 5 {
             bail!("database schema {version} requires a newer version of Noon; data preserved");
         }
-        let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
-        if check != "ok" {
-            bail!("database integrity check failed: {check}; data preserved");
-        }
+        let check = crate::database_check::run(&conn, full_check)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "FULL")?;
-        // Every transaction here may write. A deferred one that has already
-        // read gets SQLITE_BUSY at once, without the busy timeout, when it
-        // tries to write while another connection (the merge worker, a
-        // cleanup) holds the write lock, and the control loop exits on it.
-        // IMMEDIATE takes the write lock first and waits like a statement.
+        // Every transaction here may write. A deferred one that has already read gets
+        // SQLITE_BUSY at once, without the busy timeout, when it tries to write while
+        // another connection (the merge worker, a cleanup) holds the write lock, and
+        // the control loop exits on it. IMMEDIATE takes the lock first and waits.
         conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
         if version == 0 {
             let tx = conn.transaction()?;
@@ -464,7 +464,7 @@ impl Database {
                 db.save_session(&session)?;
             }
         }
-        Ok(db)
+        Ok((db, check))
     }
     pub fn sessions(&self) -> Result<Vec<Session>> {
         let mut stmt = self

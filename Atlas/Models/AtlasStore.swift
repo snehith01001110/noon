@@ -147,12 +147,14 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// Apple's Git, from the runtime's tools check (nil from an older runtime).
     @Published var git: GitStatus?
     @Published var rescanning = false
+    /// SP6: whether the agent check is asked again once the login shell is read.
+    @Published var toolsRecheck = ToolsRecheck()
     /// The supported agent a new task starts with; remembered across launches.
     @Published var preferredAgent = UserDefaults.standard.string(forKey: "atlas.preferredAgent.v1")
         .flatMap { AgentLaunch.supported.contains($0) ? $0 : nil } ?? "Claude Code" {
         didSet { UserDefaults.standard.set(preferredAgent, forKey: "atlas.preferredAgent.v1") }
     }
-    var agentChoices: [AgentChoice] { AgentLaunch.choices(providers: providers, git: git) }
+    var agentChoices: [AgentChoice] { AgentLaunch.choices(providers: providers, git: git, searching: toolsRecheck.searching) }
     /// Terminal text size in points (the diff is one smaller); remembered.
     @Published var terminalFontSize: Double = AtlasStore.storedFontSize() {
         didSet {
@@ -211,7 +213,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     let projectSetup = ProjectSetupModel()
     private(set) var client: RuntimeClient?
     private var polling: Task<Void, Never>?
-    private var shuttingDown = false
+    private(set) var shuttingDown = false
     /// Set by Remove All Atlas Data: nothing is written back on the way out.
     private var erasing = false
     private let projectsKey = "atlas.projects.v1"
@@ -375,6 +377,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
             let current = { generation == self.connectionGeneration && !Task.isCancelled }
             do {
                 let executable: URL, directory: URL, importPreferences: Bool
+                // SP6: the task service starts off the main thread while the layout files are read.
+                var starting: Task<RuntimeClient, any Error>?
                 if let location = runtimeLocation, !firstLaunch {
                     (executable, directory, importPreferences) = (location.executable, location.directory, false)
                 } else {
@@ -390,13 +394,15 @@ final class AtlasStore: ObservableObject, TickPublishing {
                         })
                     (executable, directory, importPreferences) = (bundled, configuration.dataDirectory, configuration.importsLegacyPreferences)
                     runtimeLocation = (bundled, directory)
+                    if existing == nil { starting = Self.startRuntime(executable: bundled, dataDirectory: directory) }
                     let legacyPanes: WorkspacePresentationPreferences? = importPreferences ? .migrating(
                         navigatorVisible: UserDefaults.standard.object(forKey: "atlas.navigator.visible") as? Bool,
                         navigatorTab: UserDefaults.standard.string(forKey: "atlas.navigator.tab"),
                         detailWidth: UserDefaults.standard.object(forKey: "atlas.inspector.width") as? Double) : nil
-                    workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes)
+                    let reads = await LaunchReads.read(dataDirectory: directory)
+                    workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes, reads: reads)
                     architectureMap.configure(dataDirectory: directory)
-                    configureAgents(dataDirectory: directory)
+                    configureAgents(dataDirectory: directory, loaded: reads.agents)
                     startStallWatch(dataDirectory: directory)
                     if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
                         selectedProjectID = projectID
@@ -406,7 +412,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 var attempt = 0
                 var client: RuntimeClient! = existing
                 while client == nil {
-                    let candidate = try RuntimeClient(executable: executable, dataDirectory: directory)
+                    let candidate = try await (starting ?? Self.startRuntime(executable: executable, dataDirectory: directory)).value
+                    starting = nil
                     do { try await candidate.handshake(); client = candidate }
                     catch {
                         attempt += 1
@@ -422,8 +429,6 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 architectureMap.fallbackLog.connect { [weak client] line in client?.noteDiagnostic(line) }
                 // The task service has created the data folder by now (RG6).
                 Task.detached(priority: .utility) { DataFolderBackup.exclude(dataDirectory: directory) }
-                try await self.loadTools(client)
-                guard current() else { return }
                 do { if importPreferences { try await self.importLegacy(using: client) } }
                 catch { self.runtimeError = error.localizedDescription }
                 let merge = await client.supportsIntegrationMerge(), context = await client.supportsTaskContext()
@@ -437,9 +442,6 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 self.workspace.workbench.connectFiles(io: client, writable: writes)
                 self.inspections.repository.connect(runner: client, available: repositoryOperations, exact: exactRepositoryOperations)
                 self.taskContextAvailable = context
-                self.runtimeReady = true
-                self.connecting = false
-                self.reconnecting = false
                 self.autoMapped.removeAll()
                 self.inspections.start(client: client)
                 self.workspaceRecovery.connect(loader: RuntimeWorkspaceRecoveryLoader(client: client),
@@ -448,10 +450,15 @@ final class AtlasStore: ObservableObject, TickPublishing {
                 client.onLateLaunchFailure { message in
                     Task { @MainActor in self.runtimeError = "The task couldn’t start: \(message)" }
                 }
+                // SP6: the agent check alongside the first snapshot, never before it; "Starting…" until the snapshot.
+                Task { await self.checkToolsAtLaunch(client) }
+                do { try await self.refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
+                guard current() else { return }
+                (self.runtimeReady, self.connecting, self.reconnecting) = (true, false, false)
                 while !Task.isCancelled && !self.shuttingDown {
+                    try await Task.sleep(for: .seconds(1))
                     // A busy runtime answers late; skip this tick rather than giving up.
                     do { try await self.refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
-                    try await Task.sleep(for: .seconds(1))
                 }
             } catch is CancellationError {
                 guard generation == self.connectionGeneration else { return }
@@ -542,7 +549,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         workspaceRecovery.update(sessions: sessions)
         workspaceRecovery.select(sessionID: workspace.state.selection.sessionID)
         if let activityRecovery { inspections.completeActivityRecovery(token: activityRecovery) }
-        terminalRegistry.update(client: client, sessions: sessions)
+        recheckToolsIfReady(snapshot.loginEnvironmentReady, client: client)
+        terminalRegistry.update(client: client, sessions: sessions, selected: terminalShown)
         absorb(snapshot.integrations, integrated: snapshot.integrated)
         updateDockBadge()
         acknowledgeViewed()
@@ -602,10 +610,10 @@ final class AtlasStore: ObservableObject, TickPublishing {
         saveAgents()
     }
 
-    private func configureAgents(dataDirectory: URL) {
+    private func configureAgents(dataDirectory: URL, loaded: Result<AgentRoster, any Error>) {
         let storage = AgentIdentityStorage(dataDirectory: dataDirectory)
         agentStorage = storage
-        do { agents = try storage.load() } catch {
+        do { agents = try loaded.get() } catch {
             // Names are cosmetic: keep the unreadable file aside and number agents again.
             agentIdentityError = error.localizedDescription
             try? storage.setAside()
@@ -827,14 +835,6 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// selected systems get there.
     private static func explainingSize(_ error: any Error) -> any Error {
         (error as? RuntimeFailure)?.code == RuntimeFailure.requestTooLarge ? RuntimeFailure(TaskInstructions.tooLargeToSend) : error
-    }
-    /// Apple's Git and the installed agents. An older runtime reports agents only.
-    private func loadTools(_ client: RuntimeClient) async throws {
-        if let tools = try await client.checkTools() {
-            providers = tools.providers; git = tools.git
-        } else {
-            providers = try await client.request("providers", as: [ProviderDescriptor].self); git = nil
-        }
     }
     /// A startup probe can time out and cache Codex as terminal-only. Recheck
     /// that fallback at submission so a recovered CLI gets its activity hooks.

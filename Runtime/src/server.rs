@@ -76,6 +76,8 @@ mod hosting;
 mod output;
 // FD1–FD2: a folder becomes a project; `project.add`.
 mod setup;
+// SP6: the timed start, what earlier runtimes left, `tools.check`'s lane.
+mod startup;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -201,6 +203,7 @@ struct Server {
     /// at a time; the last one stays for `project.repository.operation` (GP3).
     repository_operations: HashMap<String, RepositoryOperation>,
     setups: crate::project_setup::job::Setups,
+    startup: startup::Startup,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
@@ -260,7 +263,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":crate::capabilities::ALL,"max_sessions":MAX_RUNNING,"build":crate::listen::BUILD,"host":crate::listen::host()}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":crate::capabilities::ALL,"max_sessions":MAX_RUNNING,"build":crate::listen::BUILD,"host":crate::listen::host(),"startup_ms":self.startup.timings}),
             ),
             // SH1: the runtime's own log, for Save Diagnostics of a host.
             "logs.tail" => Ok(crate::listen::logs_tail(&self.dir, &request.params)),
@@ -283,6 +286,7 @@ impl Server {
                     .map(|(id, _)| id)
                     .collect();
                 snapshot["queued"] = json!(queued);
+                snapshot["login_environment_ready"] = json!(crate::login_env::ready());
                 Ok(snapshot)
             }
             "activity.read" => {
@@ -311,7 +315,6 @@ impl Server {
                 crate::login_env::environment();
                 Ok(json!(crate::tools::providers()))
             }
-            "tools.check" => Ok(crate::tools::check()),
             "project.architecture.refresh" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -1976,6 +1979,9 @@ impl Server {
             bail!("unsupported protocol version");
         }
         protocol::nonempty(&request.id, "request id", 128)?;
+        if request.method == "tools.check" {
+            return self.tools_check(&request.id);
+        }
         if self.shared_inspections() >= 2 {
             return Err(protocol::Busy(
                 "Two repository inspections are already in progress; refresh shortly",
@@ -3320,17 +3326,21 @@ pub fn run() -> Result<()> {
     );
     // Keep lock inode and descriptor until every managed child has stopped.
     let _owner: File = owner;
-    let db = Database::open(&dir.join("atlas.sqlite3"))?;
+    let begun = Instant::now();
+    let (db, checked) = startup::open(&dir)?;
+    let mut timer = startup::Timer::new(begun, checked);
     // Capture once while this runtime owns the live connection. A missing or
     // unsafe file only disables explicit recovery; terminal controls remain.
     let reconciliation_database =
         crate::workspace_reconciliation::DatabaseFiles::capture(&db.0, &dir)
             .map_err(|error| format!("{error:#}"));
+    timer.lap("reconciliation_capture_ms");
     std::fs::create_dir_all(dir.join("workspaces"))?;
     // RG1: the login shell's environment for agents, read meanwhile.
     crate::login_env::start();
     // Observer folders of supervisors that were killed or crashed.
     crate::private_tmp::sweep();
+    timer.lap("private_tmp_sweep_ms");
     unsafe {
         libc::signal(libc::SIGTERM, terminate as *const () as usize);
         libc::signal(libc::SIGINT, terminate as *const () as usize);
@@ -3396,55 +3406,11 @@ pub fn run() -> Result<()> {
         forecasts: crate::coordination::forecast::Forecasts::new(),
         forecasted: HashMap::new(),
         forecast_check: None,
+        startup: Default::default(),
     };
-    // LM4 review: the tasks whose workspace remains are followed as ended (their
-    // user's saves, Git panel writes and new bases reach the code graph).
-    for session in server.db.sessions()? {
-        if !crate::workspace_cleanup_journal::fully_removed(&server.db.0, &session.id)
-            .unwrap_or(false)
-        {
-            server.live.retain(
-                &session.id,
-                &session.project_id,
-                PathBuf::from(&session.workspace),
-            );
-        }
-    }
-    // Map folders of removed projects, and settings no version reads (CL4).
-    let visible: std::collections::BTreeSet<String> = server
-        .db
-        .0
-        .prepare("SELECT id FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id)")?
-        .query_map([], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    crate::architecture::jobs::sweep(&server.dir, &visible);
-    // Publications from earlier runs come back off the control loop.
-    server.architecture.restore();
-    // GP3: updates a previous runtime left (it exited during a pull's merge
-    // or a switch) are reported.
-    server.restore_repository_operations();
-    // FD2: setups a previous runtime left are finished or taken back.
-    server.sweep_setups()?;
-    // Classify merges left unfinished by a previous runtime before accepting new ones.
-    let pending = crate::merge::pending(&server.db.0)?;
-    if !pending.is_empty() {
-        let mut rows = vec![];
-        for row in pending {
-            let common: String = server.db.0.query_row(
-                "SELECT common_dir FROM projects WHERE id=?1",
-                [row["project_id"].as_str().unwrap_or_default()],
-                |r| r.get(0),
-            )?;
-            rows.push((row, PathBuf::from(common)));
-        }
-        let database = server.dir.join("atlas.sqlite3");
-        let tx = server.tx.clone();
-        server.merging = true;
-        std::thread::spawn(move || {
-            crate::merge::recover(&database, rows);
-            let _ = tx.send(Message::Merged);
-        });
-    }
+    server.restore()?;
+    timer.lap("restore_ms");
+    server.startup.timings = timer.finish();
     let mut wait = Duration::from_millis(50);
     while !disconnected.load(Ordering::SeqCst) && !TERMINATING.load(Ordering::SeqCst) {
         match rx.recv_timeout(wait) {
@@ -3482,6 +3448,7 @@ pub fn run() -> Result<()> {
                         | "project.map.communities"
                         | "project.map.file_edges"
                         | "project.repository.status"
+                        | "tools.check"
                 ) {
                     if let Err(error) = server.inspect(&request) {
                         responses.try_send(Response::new(request.id, Err(error)))?;
@@ -3703,5 +3670,6 @@ pub fn run() -> Result<()> {
     while !writer_thread.is_finished() && Instant::now() < flush_deadline {
         std::thread::sleep(Duration::from_millis(5));
     }
+    server.mark_clean_shutdown();
     Ok(())
 }

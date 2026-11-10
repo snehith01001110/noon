@@ -332,8 +332,10 @@ on offline harnesses. Agents never launch the app.
     small reply's delay (SP2's bar: ≤ 5 ms).
   - `python3 scripts/measure_load.py --profile idle` (10 waiting tasks, the
     app's polling, 60 s: runtime and supervisor CPU, requests) and
-    `--profile launch` (10 ended tasks: runtime start → `hello` → first
-    `snapshot` → `tools.check`); report only. Use the release runtime
+    `--profile launch` (10 ended tasks: runtime start → `hello` →
+    `tools.check` with the first `snapshot` right behind it, as the app asks;
+    also the runtime's `startup_ms` and when the login shell was read, SP6);
+    report only. Use the release runtime
     (`ATLAS_RUNTIME=Runtime/target/aarch64-apple-darwin/release/atlas-runtime`
     after a Release build) for numbers comparable with the app's.
 

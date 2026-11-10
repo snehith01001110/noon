@@ -98,9 +98,12 @@ impl Server {
             .filter(|key| self.inspections.contains_key(key))
     }
 
-    /// The inspections holding the two shared slots: all but a `project.inspect`.
+    /// The inspections holding the two shared slots: all but a `project.inspect`
+    /// and the `tools.check`s (SP6).
     pub(super) fn shared_inspections(&self) -> usize {
-        self.inspections.len() - usize::from(self.inspecting_folder().is_some())
+        self.inspections.len()
+            - usize::from(self.inspecting_folder().is_some())
+            - self.running_tools_checks().len()
     }
 
     /// Each loop: a setup whose first commit is made enters as `project.add`

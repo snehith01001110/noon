@@ -276,7 +276,7 @@ class RuntimeTests(unittest.TestCase):
             'export RG1_RC=from-rc\n')
         (home/'tools').mkdir()
         (home/'tools'/'claude').write_text('#!/bin/sh\necho fake claude\n'); (home/'tools'/'claude').chmod(0o755)
-        claude = next(p for p in client.call('tools.check')['providers'] if p['name']=='Claude Code')
+        claude = next(p for p in self.settled_tools(client)['providers'] if p['name']=='Claude Code')
         self.assertEqual(claude['program'], str(home/'tools'/'claude'), 'found on the profile\'s PATH only')
         identity, text = self.login_session(client, project, 'printf "[%s|%s|%s|%s|%s]" "$RG1_PROFILE" "$RG1_RC" "$TERM" "$ATLAS_SESSION_ID" "$PATH"')
         fields = text[text.index('[')+1:text.rindex(']')].split('|')
@@ -298,14 +298,75 @@ class RuntimeTests(unittest.TestCase):
         _, text = self.login_session(client, project, 'printf "[%s|%s]" "$RG1_PROFILE" "$PATH"')
         self.assertLess(time.monotonic()-started, 4, 'a failing profile falls back at once')
         self.assertEqual(text[text.index('[')+1:text.rindex(']')], '|' + self.FINDER_PATH)
-    def test_a_slow_profile_delays_the_first_agent_check_without_failing_it(self):
+    def settled_tools(self, client, seconds=10):
+        """SP6: `tools.check` doesn't wait for the login shell; asked again once the
+        snapshot says its environment is read, as the app does."""
+        tools = client.call('tools.check')
+        deadline = time.monotonic() + seconds
+        while tools['login_environment_pending'] and time.monotonic() < deadline:
+            if client.call('snapshot')['login_environment_ready']:
+                tools = client.call('tools.check')
+            else:
+                time.sleep(.05)
+        self.assertFalse(tools['login_environment_pending'])
+        return tools
+    def test_a_tools_check_before_the_login_environment_answers_pending_then_complete(self):
+        """SP6: a slow profile no longer holds `tools.check` (nor the control loop):
+        it answers at once with the PATH at hand and `login_environment_pending`; the
+        snapshot's `login_environment_ready` flips when the shell is read, and the
+        check asked again finds the agent only the profile's PATH has."""
         client, project, home = self.login_runtime('export PATH="$HOME/tools:$PATH"\n', 'sleep 3\n')
         (home/'tools').mkdir()
         (home/'tools'/'claude').write_text('#!/bin/sh\necho fake claude\n'); (home/'tools'/'claude').chmod(0o755)
-        tools = client.call('tools.check')
-        self.assertTrue(tools['git']['available'], 'probes start their deadlines after the profile')
+        self.assertFalse(client.call('snapshot')['login_environment_ready'])
+        # Sent together: the snapshot is answered while the check probes.
+        client.counter += 2
+        for identity, method in ((client.counter - 1, 'tools.check'), (client.counter, 'snapshot')):
+            client.process.stdin.write(json.dumps(dict(version=1, id=str(identity), method=method, params={})).encode() + b'\n')
+        client.process.stdin.flush()
+        started = time.monotonic()
+        replies = {}
+        while len(replies) < 2:
+            reply = client.messages.get(timeout=12)
+            self.assertIsNotNone(reply)
+            replies[reply['id']] = (reply['result'], time.monotonic() - started)
+        tools, tools_time = replies[str(client.counter - 1)]
+        snapshot, _ = replies[str(client.counter)]
+        self.assertLess(tools_time, 2.5, 'the check doesn\'t wait for the 3 s profile')
+        self.assertTrue(tools['login_environment_pending'])
+        self.assertFalse(snapshot['login_environment_ready'])
+        self.assertTrue(tools['git']['available'], 'probes run with the environment at hand')
         claude = next(p for p in tools['providers'] if p['name']=='Claude Code')
-        self.assertEqual(claude['program'], str(home/'tools'/'claude'))
+        self.assertNotEqual(claude['program'], str(home/'tools'/'claude'), 'not yet: only the profile\'s PATH has it')
+        deadline = time.monotonic() + 10
+        while not client.call('snapshot')['login_environment_ready']:
+            self.assertLess(time.monotonic(), deadline, 'the snapshot flag flips once the shell is read')
+            time.sleep(.05)
+        tools = client.call('tools.check')
+        self.assertFalse(tools['login_environment_pending'])
+        claude = next(p for p in tools['providers'] if p['name']=='Claude Code')
+        self.assertEqual(claude['program'], str(home/'tools'/'claude'), 'found once the profile\'s PATH is read')
+        # A task started meanwhile still waits for the login environment (RG1).
+        _, text = self.login_session(client, project, 'printf "[%s]" "$PATH"')
+        self.assertEqual(text[text.index('[')+1:text.rindex(']')].split(':')[0], str(home/'tools'))
+    def test_the_start_checks_the_database_fully_unless_the_last_shutdown_was_clean(self):
+        """SP6: `quick_check` only after a clean shutdown; a first start, or one after
+        a kill, runs the full `integrity_check`. `hello` reports the start's timings."""
+        startup = self.client.call('hello')['startup_ms']
+        self.assertEqual(startup['check'], 'full', 'a new data folder')
+        for step in ('check_ms', 'database_ms', 'reconciliation_capture_ms', 'private_tmp_sweep_ms', 'restore_ms', 'total_ms'):
+            self.assertIsInstance(startup[step], (int, float), step)
+        self.client.close()
+        self.client = Client(self.directory)
+        self.assertEqual(self.client.call('hello')['startup_ms']['check'], 'quick', 'after a clean shutdown')
+        self.assertIn('started in', self.client.diagnostic_text())
+        self.client.process.kill(); self.client.process.wait(timeout=5); self.client.close()
+        self.client = Client(self.directory)
+        self.assertEqual(self.client.call('hello')['startup_ms']['check'], 'full', 'after kill -9')
+        self.client.close()
+        self.client = Client(self.directory)
+        self.assertEqual(self.client.call('hello')['startup_ms']['check'], 'quick')
+        self.assertEqual(len(self.client.call('snapshot')['projects']), 1, 'the data is kept throughout')
     def test_protocol_and_validation(self):
         self.assertIn('unsupported protocol',self.client.call('hello',version=99,error=True))
         self.assertIn('unknown method',self.client.call('not.real',error=True))

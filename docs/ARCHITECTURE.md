@@ -63,6 +63,39 @@ task's work never blocks another task's terminal. The app gives every request
 a local timeout. A timeout fails that request without disconnecting. Only a
 120 s watchdog or a real exit disconnects the runtime.
 
+## Startup
+
+What waits for what when Noon opens (SP6); nothing on the main thread waits
+for the login shell or for a process to start.
+
+1. The app resolves its data folder and starts the runtime's process off the
+   main thread (`AtlasStore.startRuntime`; `Process.run()` is synchronous).
+   Meanwhile the canvas layout, panes, workbench tabs and agent names are
+   read together off the main thread (`LaunchReads`) and applied on it.
+2. The runtime takes its data folder's lock, opens the database (SQLite's
+   `quick_check` after a clean shutdown, which leaves a `clean-shutdown` file
+   that this start removes first, the full `integrity_check` after anything
+   else; then migrations, and unfinished tasks become
+   `interrupted`), captures the reconciliation files, starts reading the
+   login shell's environment in the background (RG1, at most 5 s), sweeps
+   observer folders and restores what earlier runtimes left (retained
+   workspaces followed, map folders swept, publications, repository
+   operations, setups, unfinished merges). Each step is timed into `hello`'s
+   `startup_ms` and the log.
+3. After `hello`, the app reads its capability flags (local, no request),
+   connects its readers and sends `tools.check` and the first `snapshot`
+   together; "Starting…" shows until that snapshot is applied. The snapshot
+   applies the projects and tasks, and the task whose terminal the details
+   pane shows gets its presentation made there, so its replay is the first
+   `session.output` asked for.
+4. `tools.check` runs on a lane of its own and never waits for the login
+   shell: before it is read, agents are looked for on the PATH at hand and
+   the reply says `login_environment_pending`; the app asks once more when a
+   snapshot says `login_environment_ready` (`ToolsRecheck`), and meanwhile
+   says it is still looking for an agent not yet found. Starting a task, Git
+   writes and `providers` still wait for the login environment, so an agent
+   never starts with the basic one while the profile is being read.
+
 ## macOS notifications
 
 `AgentNotificationLedger` derives completion, input, approval and error transitions
@@ -83,7 +116,8 @@ CLI harness so automated checks never request permission or display real alerts.
 
 State lives in `~/Library/Application Support/dev.thenoonlight.atlas/`
 (mode 0700). SQLite runs with WAL, FULL synchronization, foreign keys, an
-integrity check at startup and transactional migrations. A newer or corrupt
+integrity check at startup (`quick_check` after a clean shutdown, the full
+`integrity_check` after any other; "Startup") and transactional migrations. A newer or corrupt
 schema fails closed and is never replaced with an empty store.
 
 - **Projects** are identified by Git's canonical root and common directory,

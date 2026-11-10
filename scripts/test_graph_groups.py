@@ -11,6 +11,12 @@ import test_runtime
 import test_graph_index
 
 
+
+def stored(snapshot):
+    """A snapshot without what depends on the runtime's own start: SP6's
+    `login_environment_ready` (whether its login shell was read yet)."""
+    return {key: value for key, value in snapshot.items() if key != 'login_environment_ready'}
+
 class GraphGroupTests(unittest.TestCase):
     setUp = test_runtime.RuntimeTests.setUp
     tearDown = test_runtime.RuntimeTests.tearDown
@@ -508,7 +514,7 @@ class GraphGroupTests(unittest.TestCase):
         old_client()
         self.assertIn('preserved', self.client.call('project.graph.configuration', {'id': self.project}, error=True))
         self.edit('reset', revision=declared['revision'], error=True)
-        self.assertEqual(self.client.call('snapshot'), snapshot)
+        self.assertEqual(stored(self.client.call('snapshot')), stored(snapshot))
         self.restart()
         self.assertEqual(self.configuration(), declared)
         self.edit('role', area_id=area, role=None)
@@ -539,7 +545,7 @@ class GraphGroupTests(unittest.TestCase):
         db.execute("DELETE FROM metadata WHERE key LIKE 'activity_%'")
         db.execute('PRAGMA user_version=2'); db.commit(); db.close()
         self.client = test_runtime.Client(self.directory); self.client.call('hello')
-        self.assertEqual(self.client.call('snapshot'), before)
+        self.assertEqual(stored(self.client.call('snapshot')), stored(before))
         db = sqlite3.connect(self.directory/'atlas.sqlite3')
         self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 5)
         self.assertEqual(db.execute('SELECT * FROM events').fetchall(), events); db.close()

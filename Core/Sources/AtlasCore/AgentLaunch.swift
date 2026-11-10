@@ -15,6 +15,13 @@ public struct GitStatus: Decodable, Equatable, Sendable {
 public struct ToolsStatus: Decodable, Sendable {
     public let git: GitStatus
     public let providers: [ProviderDescriptor]
+    /// SP6: made before the login shell's environment was read (its PATH may hold
+    /// more agents); nil from runtimes before SP6, which waited for it.
+    public let loginEnvironmentPending: Bool?
+    public init(git: GitStatus, providers: [ProviderDescriptor], loginEnvironmentPending: Bool? = nil) {
+        self.git = git; self.providers = providers; self.loginEnvironmentPending = loginEnvironmentPending
+    }
+    enum CodingKeys: String, CodingKey { case git, providers; case loginEnvironmentPending = "login_environment_pending" }
 }
 
 /// How Atlas starts a task with a supported agent: it sends the instructions and
@@ -70,7 +77,9 @@ public enum AgentLaunch {
     /// The agents Atlas starts tasks with directly. Others run from a saved draft.
     public static let supported = ["Claude Code", "Codex"]
 
-    public static func choices(providers: [ProviderDescriptor], git: GitStatus?) -> [AgentChoice] {
+    /// `searching`: no agent check has answered yet, or the latest was made before the
+    /// login shell's PATH was read (SP6); an agent not found yet is "still looking".
+    public static func choices(providers: [ProviderDescriptor], git: GitStatus?, searching: Bool = false) -> [AgentChoice] {
         let gitProblem = gitProblem(git)
         return supported.map { name in
             let descriptor = providers.first { $0.name == name }
@@ -91,7 +100,9 @@ public enum AgentLaunch {
             }
             // The runtime's own reason, when it gives one, names the version or interpreter.
             if program != nil, let reason = descriptor?.problem { problem = reason }
-            if program == nil {
+            if program == nil, searching {
+                problem = "Noon is still looking for \(name)…"
+            } else if program == nil {
                 let maker = name == "Claude Code" ? "Anthropic’s" : "OpenAI’s"
                 problem = "\(name) wasn’t found. Install it with \(maker) instructions and sign in, then click Rescan. Noon looks in your PATH, ~/.local/bin, Homebrew, and the npm, nvm, Volta and bun folders."
             }

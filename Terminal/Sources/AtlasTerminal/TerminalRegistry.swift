@@ -48,9 +48,22 @@ public final class TerminalRegistry {
         return value
     }
 
-    public func update(client: RuntimeClient, sessions: [SessionRecord]) {
+    /// `selected`: the task whose terminal is on screen (SP6). Its presentation is made
+    /// here, before any other and before the window lays out its terminal, so its replay
+    /// (`session.output(after: 0)`) is the first one asked for at launch.
+    public func update(client: RuntimeClient, sessions: [SessionRecord], selected: String? = nil) {
+        update(identity: client, transport: RuntimeTerminalTransport(client), sessions: sessions, selected: selected)
+    }
+
+    func update(identity: AnyObject, transport: @autoclosure () -> any TerminalTransport, sessions: [SessionRecord],
+                selected: String? = nil) {
+        if let selected, let session = sessions.first(where: { $0.id == selected }),
+           entries[Key(client: ObjectIdentifier(identity), sessionID: selected)] == nil {
+            _ = presentation(identity: identity, transport: transport(), sessionID: selected, state: session.state,
+                             generation: session.resumes ?? 0)
+        }
         let states = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0.state) })
-        for (key, entry) in entries where key.client == ObjectIdentifier(client) {
+        for (key, entry) in entries where key.client == ObjectIdentifier(identity) {
             entry.presentation.update(state: states[key.sessionID] ?? .interrupted)
         }
         trimStopped()

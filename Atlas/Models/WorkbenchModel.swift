@@ -163,13 +163,14 @@ final class WorkbenchModel: ObservableObject {
     }
 
     /// Loads the saved tabs (at connect, beside the presentation file).
-    func configure(dataDirectory: URL) {
+    /// `loaded`: the file already read off the main thread (SP6); nil reads it here.
+    func configure(dataDirectory: URL, loaded: Result<WorkbenchState, any Error>? = nil) {
         let storage = WorkbenchStorage(dataDirectory: dataDirectory)
         self.storage = storage
         writesBlocked = false; storageError = nil
         var next: WorkbenchState
         do {
-            next = try storage.load()
+            next = try (loaded ?? Result { try storage.load() }).get()
             saved = next
         } catch {
             // The unreadable file stays until Reset Layout allows replacing it.

@@ -43,7 +43,7 @@
 2432 Runtime/src/merge.rs
 1189 Runtime/src/provider.rs
 1638 Runtime/src/review.rs
-3707 Runtime/src/server.rs
+3675 Runtime/src/server.rs
 1356 Runtime/src/shell_reads.rs
 1413 Runtime/src/workspace_cleanup_files.rs
 3364 Runtime/src/workspace_cleanup_journal.rs

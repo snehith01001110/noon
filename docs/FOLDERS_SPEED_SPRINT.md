@@ -1107,6 +1107,40 @@ old check caught after an unclean shutdown (only used after a clean
 one). **Hands-on (the user):** two relaunches with recording on; the two
 launch rows.
 
+**Status SP6 (November 10).** Implemented on `sp/launch` (stacked on
+`sp/switch`), in review. (1) `tools.check` never waits for the login
+shell: it looks on the PATH at hand and says `login_environment_pending`;
+the snapshot says `login_environment_ready`, and the app asks once more
+(`ToolsRecheck`, Core-tested; a failed recheck is retried on later
+snapshots, at most three times); meanwhile an agent not found yet reads
+"Noon is still looking for …". It runs on a lane of its own
+(`server/startup.rs`; not a shared inspection slot; at most 4). Task
+starts, Git writes and `providers` keep their waits. (2) The runtime's
+process starts off the main thread (`AtlasStore.startRuntime`) while the
+layout, panes, workbench and agent names are read off it (`LaunchReads`,
+applied on main); after `hello` the capability flags (local reads, no
+request; deviation: kept before the first snapshot, since they connect
+the readers it feeds), then `tools.check` and the first snapshot together;
+"Starting…" until that snapshot is applied. (3) The snapshot makes the
+shown terminal's presentation (`TerminalRegistry.update(selected:)`,
+Terminal-tested), so its replay is the first asked for; no other is made
+at launch. (4) The start runs `quick_check` only after a clean shutdown
+(a `clean-shutdown` file beside the database, written as `serve` ends
+normally, never a database write, and removed by the next start before it
+opens the database) and the full `integrity_check`
+otherwise (a first start of this version, a crash, `kill -9`; tested);
+before SP6 every start ran `quick_check`, so a clean start costs the same
+and an unclean one more (1 GB of output, warm cache: quick 139 ms, full
+145 ms, `build/SP6/database-check-1GB.log`; the user's 28 GB folder is
+mostly workspaces, not measured). `hello`'s `startup_ms` and the log time
+each step. (5) `measure_load.py --profile launch` (10 retained tasks,
+`tools.check` sent first, the snapshot right behind it, as the app asks;
+same script on both binaries, quiet Mac): first snapshot 250 → 23 ms
+(behind the check: 230 → 0.7 ms); `tools.check` 229 → 185 ms, now
+pending with the login shell read at ~210 ms; runtime start 10–13 ms.
+The user's Release report (window, first snapshot, terminal drawn): not
+measured.
+
 ## SP7: one clock for the animations
 
 **Goal.** Twenty working agents cost under 6 % CPU idle: the pulses on

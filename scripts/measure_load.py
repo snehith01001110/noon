@@ -15,7 +15,8 @@ SP0 adds two report-only profiles (no targets yet; SP4/SP6 cite them):
 `--profile idle` (10 tasks waiting for input, nobody typing, 60 s: the app's idle
 polling, the runtime's and supervisors' CPU and the requests it answered) and
 `--profile launch` (a data folder holding 10 ended tasks: runtime start → `hello`
-→ first `snapshot` → `tools.check`, three starts).
+→ `tools.check` with the first `snapshot` right behind it, as the app asks (SP6),
+three starts).
 """
 import argparse
 import base64
@@ -242,8 +243,9 @@ def run_idle(agents, seconds):
 
 
 def run_launch(tasks, starts=3):
-    """SP0/SP6: runtime start → `hello` → first `snapshot` → `tools.check` with
-    `tasks` ended tasks retained in the data folder."""
+    """SP0/SP6: runtime start → `hello` → `tools.check` and the first `snapshot`
+    behind it, with `tasks` ended tasks retained in the data folder; the
+    runtime's own start (`startup_ms`) and when the login shell was read."""
     temp = tempfile.TemporaryDirectory(prefix='atlas-launch-')
     root = Path(temp.name).resolve()
     repo = make_repository(root)
@@ -267,19 +269,41 @@ def run_launch(tasks, starts=3):
     for _ in range(starts):
         began = time.monotonic()
         started = Client(root / 'state')
-        started.call('hello')
+        hello_reply = started.call('hello')
         hello = time.monotonic()
-        retained = len(started.call('snapshot')['sessions'])
+        # SP6: as the app asks: `tools.check` sent first, the first snapshot right
+        # behind it. Before SP6 the check held the control loop, so the snapshot
+        # waited for it (and for the login shell).
+        tools_reply = {}
+        def check():
+            tools_reply.update(started.call('tools.check', timeout=60))
+            tools_reply['at'] = time.monotonic()
+        checker = threading.Thread(target=check)
+        checker.start()
+        time.sleep(.005)
+        sent = time.monotonic()
+        snapshot_reply = started.call('snapshot')
+        retained = len(snapshot_reply['sessions'])
         snapshot = time.monotonic()
-        started.call('tools.check', timeout=60)
-        tools = time.monotonic()
+        checker.join(60)
+        ready_ms = None
+        if 'login_environment_ready' in snapshot_reply:
+            while not started.call('snapshot')['login_environment_ready'] and time.monotonic() - began < 15:
+                time.sleep(.02)
+            ready_ms = round((time.monotonic() - began) * 1000, 1)
         started.close()
+        startup = hello_reply.get('startup_ms') or {}
         runs.append({'hello_ms': round((hello - began) * 1000, 1), 'first_snapshot_ms': round((snapshot - began) * 1000, 1),
-                     'tools_check_ms': round((tools - snapshot) * 1000, 1), 'retained_tasks': retained})
+                     'snapshot_behind_tools_check_ms': round((snapshot - sent) * 1000, 1),
+                     'tools_check_ms': round((tools_reply['at'] - sent) * 1000, 1),
+                     'login_environment_pending': tools_reply.get('login_environment_pending'),
+                     'login_environment_ready_ms': ready_ms,
+                     'database_check': startup.get('check'), 'runtime_startup_ms': startup.get('total_ms'),
+                     'retained_tasks': retained})
     temp.cleanup()
     median = lambda key: sorted(r[key] for r in runs)[len(runs) // 2]
     return {'profile': 'launch', 'tasks': tasks, 'runs': runs,
-            'median': {key: median(key) for key in ('hello_ms', 'first_snapshot_ms', 'tools_check_ms')},
+            'median': {key: median(key) for key in ('hello_ms', 'first_snapshot_ms', 'snapshot_behind_tools_check_ms', 'tools_check_ms')},
             'bar': 'launch → projects and tasks visible ≤ 1.0 s (SP6; the app adds its own start)'}
 
 

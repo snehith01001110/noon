@@ -97,9 +97,36 @@ pub fn environment() -> Option<Environment> {
     state.environment.clone()
 }
 
+/// Whether the login environment is settled (read, failed or past its
+/// deadline), or never being read in this process. Never waits (SP6).
+pub fn ready() -> bool {
+    let (lock, _) = shared();
+    let state = lock.lock().unwrap_or_else(|e| e.into_inner());
+    state.done || !state.started
+}
+
 /// The PATH agents are found and started with.
 pub fn path() -> OsString {
-    environment()
+    path_from(environment())
+}
+
+/// SP6: the PATH at hand, never waiting: the login shell's once read, the
+/// runtime's own meanwhile; and whether the login shell is still being read.
+pub fn path_now() -> (OsString, bool) {
+    let (lock, _) = shared();
+    let state = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let pending = state.started && !state.done;
+    let environment = if state.done {
+        state.environment.clone()
+    } else {
+        None
+    };
+    drop(state);
+    (path_from(environment), pending)
+}
+
+fn path_from(environment: Option<Environment>) -> OsString {
+    environment
         .and_then(|environment| {
             environment
                 .into_iter()

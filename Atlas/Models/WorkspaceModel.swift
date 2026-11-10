@@ -81,13 +81,16 @@ final class WorkspaceModel: ObservableObject {
         workbench.onChange = { [weak self] in self?.onPresentationChange?() }
     }
 
-    func configureLayoutStorage(dataDirectory: URL, legacyPanePreferences: WorkspacePresentationPreferences? = nil) {
+    /// `reads`: the files already read off the main thread (SP6); nil reads them here.
+    func configureLayoutStorage(dataDirectory: URL, legacyPanePreferences: WorkspacePresentationPreferences? = nil,
+                                reads: LaunchReads? = nil) {
+        let reads = reads ?? LaunchReads(dataDirectory: dataDirectory)
         pendingSave?.cancel(); pendingSave = nil
         let storage = WorkspaceLayoutStorage(dataDirectory: dataDirectory)
         self.storage = storage
         layoutWritesBlocked = false; layoutError = nil
         do {
-            let preferences = try storage.load()
+            let preferences = try reads.layout.get()
             state = preferences.restoring(into: state)
             savedPlacements = preferences.layout
         } catch {
@@ -99,8 +102,8 @@ final class WorkspaceModel: ObservableObject {
         self.presentationStorage = presentationStorage
         presentationWritesBlocked = false; presentationError = nil
         do {
-            let exists = FileManager.default.fileExists(atPath: presentationStorage.fileURL.path)
-            let preferences = try presentationStorage.load()
+            let exists = reads.presentationExists
+            let preferences = try reads.presentation.get()
             panes = WorkspacePaneState(preferences: !exists ? legacyPanePreferences ?? preferences : preferences)
             if !exists, legacyPanePreferences != nil { persistPresentation() }
         } catch {
@@ -108,7 +111,7 @@ final class WorkspaceModel: ObservableObject {
             presentationWritesBlocked = true
             presentationError = error.localizedDescription
         }
-        workbench.configure(dataDirectory: dataDirectory)
+        workbench.configure(dataDirectory: dataDirectory, loaded: reads.workbench)
     }
 
     var selectedSession: SessionRecord? { WorkspaceQueries.selectedSession(state.selection, in: sessions) }

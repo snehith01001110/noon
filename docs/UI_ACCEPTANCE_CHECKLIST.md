@@ -318,6 +318,19 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - VoiceOver reads the shown task's terminal after a switch;
   - in the performance report, the routine's ten switches:
     `terminal.switch.drawn` ≤ 50 ms and `terminal.switch.blank_draws` 0.
+- [ ] **Launch shows projects and tasks at once (SP6, pending):**
+  - with ten tasks kept, two relaunches with recording on: the projects and
+    tasks are on screen within about a second, and the selected task's
+    terminal shows its earlier output within about 1.5 s; in the report,
+    `launch.first_snapshot_ms` ≤ 1,000 and `launch.terminal_drawn_ms`
+    ≤ 1,500;
+  - with a slow `.zshrc` (add `sleep 4` for the test, then remove it): the
+    window and tasks appear at once; New Task says "Noon is still looking
+    for Claude Code…" for an agent not yet found, and an agent installed only
+    on the profile's PATH appears a few seconds later without Rescan;
+  - after Force Quit of the task service (Activity Monitor, `atlas-runtime`)
+    and Reconnect, Noon opens as before (that start runs the full database
+    check: `runtime.log`'s `started in` line says `"check":"full"`).
 - [ ] **The terminal panel:**
   - the header reads agent, status pill, task; Terminal and Changes (with its
     count) switch with clicks and ⌘1/⌘2;

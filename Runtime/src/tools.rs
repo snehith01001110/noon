@@ -3,15 +3,19 @@
 //! `server.rs`, N11's split).
 
 use serde_json::{json, Value};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// What Atlas needs from the Mac, checked without side effects: Apple's Git from
 /// the Command Line Tools, and the installed agents.
+/// SP6: never waits for the login shell (up to 5 s at launch): agents are
+/// looked for on the PATH at hand, and `login_environment_pending` says the
+/// login shell's PATH is still being read; the app asks again once the
+/// snapshot's `login_environment_ready` is true.
 pub fn check() -> Value {
-    // RG1: the login environment first, so no probe's deadline runs meanwhile.
-    crate::login_env::environment();
-    json!({"git": git_check(), "providers": providers()})
+    let (path, pending) = crate::login_env::path_now();
+    json!({"git": git_check(), "providers": providers_on(&path), "login_environment_pending": pending})
 }
 
 /// The Shell provider's program: zsh on the Mac; on a host without zsh, bash.
@@ -47,8 +51,8 @@ pub(crate) fn git_check() -> Value {
 
 /// Where agents are installed, beyond PATH: an app opened from Finder gets only
 /// the system PATH, so the usual per-user and package-manager folders are added.
-fn search_paths() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = std::env::split_paths(&crate::login_env::path())
+fn search_paths(path: &OsStr) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = std::env::split_paths(path)
         .filter(|p| p.is_absolute())
         .collect();
     if let Some(home) = std::env::var_os("HOME") {
@@ -95,7 +99,7 @@ fn search_paths() -> Vec<PathBuf> {
 /// Why a found agent can't run from Atlas: its launcher is a script whose
 /// interpreter (`#!/usr/bin/env node`) is not on the PATH Atlas runs agents with,
 /// which sessions inherit. Reads only the first line.
-fn interpreter_problem(name: &str, program: &Path) -> Option<String> {
+fn interpreter_problem(name: &str, program: &Path, path: &OsStr) -> Option<String> {
     use std::io::Read;
     let mut head = [0u8; 256];
     let n = std::fs::File::open(program)
@@ -113,19 +117,23 @@ fn interpreter_problem(name: &str, program: &Path) -> Option<String> {
     let found = if interpreter.contains('/') {
         crate::server::executable(Path::new(interpreter))
     } else {
-        std::env::split_paths(&crate::login_env::path())
-            .any(|dir| crate::server::executable(&dir.join(interpreter)))
+        std::env::split_paths(path).any(|dir| crate::server::executable(&dir.join(interpreter)))
     };
     (!found).then(|| {
         format!("{name} was found at {}, but it needs {interpreter}, which Noon can’t find. Install {interpreter} (for example with Homebrew), or install {name} with its own installer, then click Rescan.", program.display())
     })
 }
 
+/// The agents on the login shell's PATH, waiting for it (`providers`).
 pub fn providers() -> Vec<Value> {
-    let paths = search_paths();
+    providers_on(&crate::login_env::path())
+}
+
+fn providers_on(search: &OsStr) -> Vec<Value> {
+    let paths = search_paths(search);
     [("Claude Code","claude"),("Codex","codex"),("Gemini CLI","gemini"),("OpenCode","opencode"),("Shell",SHELL)].iter().map(|(name,bin)|{
         let path=paths.iter().map(|p|p.join(bin)).find(|p|crate::server::executable(p));
-        let mut problem = path.as_deref().and_then(|p| interpreter_problem(name, p));
+        let mut problem = path.as_deref().and_then(|p| interpreter_problem(name, p, search));
         let codex = *name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::supported(p));
         let terminal = (*name == "Codex" && !codex).then(|| path.as_deref().map(crate::codex::terminal_check)).flatten();
         let codex_terminal = codex || terminal.as_ref().is_some_and(|check| check.is_ok());
@@ -185,21 +193,35 @@ mod tests {
             "missing",
             b"#!/usr/bin/env atlas-no-such-interpreter\nconsole.log(1)\n",
         );
-        let problem = interpreter_problem("Claude Code", &missing).unwrap();
+        let path = crate::login_env::path();
+        let problem = interpreter_problem("Claude Code", &missing, &path).unwrap();
         assert!(
             problem.contains("atlas-no-such-interpreter") && problem.contains("Rescan"),
             "{problem}"
         );
-        assert!(interpreter_problem("X", &write("absolute", b"#!/bin/sh\necho\n")).is_none());
         assert!(
-            interpreter_problem("X", &write("flags", b"#!/usr/bin/env -S sh -e\necho\n")).is_none()
+            interpreter_problem("X", &write("absolute", b"#!/bin/sh\necho\n"), &path).is_none()
+        );
+        assert!(interpreter_problem(
+            "X",
+            &write("flags", b"#!/usr/bin/env -S sh -e\necho\n"),
+            &path
+        )
+        .is_none());
+        assert!(interpreter_problem(
+            "X",
+            &write("assign", b"#!/usr/bin/env FOO=1 sh\necho\n"),
+            &path
+        )
+        .is_none());
+        assert!(
+            interpreter_problem("X", &write("gone", b"#!/opt/atlas-nowhere/node\n"), &path)
+                .is_some()
         );
         assert!(
-            interpreter_problem("X", &write("assign", b"#!/usr/bin/env FOO=1 sh\necho\n"))
+            interpreter_problem("X", &write("binary", b"\xcf\xfa\xed\xfe\x0c\x00"), &path)
                 .is_none()
         );
-        assert!(interpreter_problem("X", &write("gone", b"#!/opt/atlas-nowhere/node\n")).is_some());
-        assert!(interpreter_problem("X", &write("binary", b"\xcf\xfa\xed\xfe\x0c\x00")).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
