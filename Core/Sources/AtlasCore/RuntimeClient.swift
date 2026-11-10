@@ -49,6 +49,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var framesV2Available = false
     private var filesWriteAvailable = false
     private var filesHighlightAvailable = false
+    private var projectSetupAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -534,6 +535,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 // A save needs the large frame for anything but a small file.
                 filesWriteAvailable = framesV2Available && advertised.contains("files_write_v1")
                 filesHighlightAvailable = advertised.contains("files_highlight_v1")
+                projectSetupAvailable = advertised.contains(RuntimeCapability.projectSetupV1.rawValue)
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string(RuntimeCapability.activityStreamV1.rawValue))
                     integrationPreflightAvailable = capabilities.contains(.string(RuntimeCapability.integrationPreflightV1.rawValue))
@@ -673,6 +675,10 @@ public final class RuntimeClient: @unchecked Sendable {
         }
         guard available else { return nil }
         return try await request("tools.check").decode(ToolsStatus.self)
+    }
+    /// FD3: Add Project takes a folder (`project.inspect`, `project.setup`).
+    public func supportsProjectSetup() async -> Bool {
+        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: projectSetupAvailable) } }
     }
     /// Whether the runtime accepts selected systems with a task (SM12). Without
     /// it a task carries no systems; they are never turned into a scope.

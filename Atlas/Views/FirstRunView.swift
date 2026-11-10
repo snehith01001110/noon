@@ -16,8 +16,8 @@ struct FirstRunView: View {
                     .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
             step(1, "Check your tools", done: toolsReady) { tools }
-            step(2, "Add a Git project", done: false) {
-                Text("Choose a folder that is a Git repository with at least one commit. Your working files aren’t touched until you merge a task’s changes.")
+            step(2, "Add a project", done: false) {
+                Text("Choose a folder of code; Noon sets up version control if it has none. Your working files aren’t touched until you merge a task’s changes.")
                     .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                 Button("Add Project…") { store.addProject() }.buttonStyle(.atlasProminent).disabled(!store.runtimeReady)
             }

@@ -117,8 +117,10 @@ Noon works with the latest Claude Code and Codex as you update them.
 - **Older Codex versions, custom commands and other agents** run as a plain
   terminal, with your own instructions.
 
-To start, add a Git repository with an initial commit, create a task, and
-answer approvals or questions in its terminal.
+To start, add the folder that holds your code (a folder without Git, or a
+repository with no commits, gets "Set up version control": a `.git` folder and
+a first commit, with your consent), create a task, and answer approvals or
+questions in its terminal.
 
 Noon checks for updates daily (Sparkle; Noon → Check for Updates… checks
 now) and asks before installing a signed update; installing quits through

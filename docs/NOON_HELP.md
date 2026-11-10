@@ -41,8 +41,11 @@ npm, nvm, Volta and bun folders.
 
 ## Getting started
 
-1. **Add a project:** File → Add Project… (⌘O). Choose a Git repository with
-   at least one commit.
+1. **Add a project:** File → Add Project… (⌘O). Choose the folder that holds
+   your code. A Git repository is added as it is (choosing a folder inside
+   one adds the whole repository, and Noon says which); a folder without Git,
+   or a repository with no commits yet, gets "Set up version control" first
+   (below).
 2. **Start a task:** type your instructions in the New Task box in the Tasks
    list and press Return, or use New Task (⌘N) for more options. Choose
    Claude Code or Codex in the agent menu; Noon remembers your choice. You
@@ -61,6 +64,44 @@ start from before you start the task. Making the checkout runs your Git
 filters (Git LFS fetches its files) but never your repository's Git hooks;
 only Merge runs those. Each workspace takes disk space until you free it, in
 Workspace Cleanup or when you remove a merged task.
+
+## Folders without Git
+
+Noon keeps each agent's work apart and merges it back with Git, so a project
+is a Git repository. When the folder you add isn't one, Noon offers to set it
+up, and does nothing until you click **Set Up and Add**:
+
+- **What Noon creates:** a hidden `.git` folder in your folder (a Git
+  repository on branch `main`) and a first commit, "Initial commit", of the
+  files there. Nothing leaves your Mac: no remote is added and nothing is
+  pushed. Your files are not changed, moved or deleted.
+- **What it leaves out:** build output and dependency folders it finds, such
+  as `node_modules`, `.venv`, `target` beside a `Cargo.toml`, `build` or
+  `dist` beside a `package.json`, `Pods` or `DerivedData`, and `.DS_Store`
+  files. Each is a checkbox, all checked; Noon writes the checked ones into a
+  new `.gitignore`. A folder that already has a `.gitignore` keeps it as it is,
+  and nothing more is left out.
+- **Your name and email:** the first commit uses Git's own name and email.
+  If Git has none, the sheet asks, and Noon saves them in that repository only,
+  never in your global Git settings.
+- **A repository with no commits yet:** Noon records the current files (what
+  your `.gitignore` allows) as the first commit, as your own `git commit`
+  would, so **your repository's Git hooks run**. If one refuses, its output is
+  shown, nothing is committed, and what you had staged is put back.
+- **Warnings:** a large folder takes a few minutes, and Noon's map draws at
+  most 250,000 files; a folder in iCloud Drive, Dropbox or another synced
+  location gets a warning (Git and syncing clients don't mix well; a copy
+  outside it is safer). Noon refuses your home folder, a whole disk, Desktop,
+  Documents, Downloads and other folders macOS keeps, a folder it can't write,
+  and one with over 1,000,000 files and folders.
+- **Cancel:** before the first commit starts, Cancel removes what Noon
+  created (the `.git` folder and the `.gitignore` it wrote) and nothing else.
+  Once the commit starts it finishes. If Noon quits during the setup, it
+  finishes or takes it back the next time it starts.
+- **To undo afterwards:** remove the project from Noon, then delete the
+  `.git` folder (and `.gitignore`, if Noon wrote it) in Finder (press ⌘⇧. to
+  see hidden files). If you delete `.git` while the project is still in Noon,
+  add the folder again and Noon sets it up anew.
 
 ## Working with tasks
 

@@ -21,6 +21,35 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## First run and identity
 
+- [ ] **FD3: a folder without Git** (on a scratch folder copied from a real
+  project; Add Project, ⌘O): the panel reads "Add a project to Noon" /
+  "Choose the folder that holds your code."; the first screen's step 2 reads
+  "Add a project".
+  - A copy with `node_modules`: "Set up version control for “…”", the
+    paragraph about a hidden `.git` folder, "N files, size", and
+    "Leave out of version control:" with `node_modules` checked (and
+    `.DS_Store` files if any). Set Up and Add shows the step ("Recording N
+    files…") and a moving bar, then the project is added and selected;
+    `.gitignore` lists `/node_modules/` and `git log` shows "Initial commit".
+  - The same without `node_modules`: no checkboxes, no `.gitignore` written.
+  - Only if `git config user.email` prints nothing on this Mac (skip
+    otherwise): the name and email fields show, the name prefilled; Set Up
+    and Add stays off until both are filled, and they land in the folder's
+    `.git/config`, not `~/.gitconfig`.
+  - A repository with no commits (`git init` in a copy): "This repository
+    has no commits yet…", no checkboxes, the hooks note; the first commit is
+    made.
+  - Cancel mid-way on a large copy (thousands of files): Cancel while
+    "Recording…" leaves no `.git` and no `.gitignore`; the folder's files are
+    as they were. Once "Finishing the first commit…" shows, Cancel is off.
+  - Choosing a subfolder of a repository adds the repository, with "Added
+    <path>, which holds that folder."
+  - Choosing Desktop (or Documents, Downloads, the home folder) is refused
+    with "…Choose the folder that holds your code."
+  - A copy inside iCloud Drive or Dropbox: one amber line, "This folder is
+    synced by iCloud Drive…"; it can still be set up.
+  - Every sentence above is readable in the sheet; failures are red, the
+    warnings amber; nothing says "runtime", "unborn" or "worktree".
 - [ ] **Noon's look (noonlight theme and logo):** visual check pending.
   - The Dock, About, the update dialog and a Finder window show the arch and
     sun, and at small sizes it still reads as an n with a sun.
@@ -1015,8 +1044,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   and navigator say Noon can't find it, with no Retry.
 - [ ] **Hidden window:** close or minimize the window during a task, then
   reopen it. Changes are current within a few seconds.
-- [ ] **Adding bad folders:** a non-Git folder, then an empty repository.
-  Each gets a plain message.
+- [ ] **Adding bad folders:** a file chosen by typing its path in the panel
+  (or a folder removed while the panel was open), then a disk's root (a USB
+  stick or a disk image in `/Volumes`). Each gets a plain message saying to
+  choose the folder that holds your code, and nothing is written.
 
 ## Older macOS (14 and 15)
 

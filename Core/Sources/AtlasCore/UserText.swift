@@ -65,7 +65,7 @@ public struct AtlasIssue: Sendable {
             return "Reading the repository is taking longer than expected. Try again in a moment; your other tasks keep running."
         }
         if detail.contains("Repository directory is unavailable") {
-            return "Noon can’t find the project folder. Restore it to its original location and try again. To work in a different repository, add it as a new project."
+            return "Noon can’t find the project folder. Restore it to its original location and try again. To work in a different repository, add it as a new project. If you removed its .git folder, add the folder again and Noon will set it up anew."
         }
         // A map publication that fails to decode or validate (P0.6): a newer or
         // damaged map, or a bug; the log has the detail.
@@ -852,5 +852,112 @@ public struct RepositoryBanner: Equatable, Sendable {
                 outputTruncated: Bool = false, operationID: String? = nil) {
         self.tone = tone; self.headline = headline; self.details = details; self.paths = paths; self.output = output
         self.outputTruncated = outputTruncated; self.operationID = operationID
+    }
+}
+
+/// FD3: Add Project's sentences: the panel, the "Set up version control" sheet, each
+/// `project.inspect` refusal and `project.setup` failure reason, with the way out.
+public enum ProjectSetupText {
+    public static let panelTitle = "Add a project to Noon"
+    public static let panelMessage = "Choose the folder that holds your code."
+    public static let explanation = "Noon keeps each agent’s work in its own copy of your project and merges it back with Git. This folder doesn’t use Git yet. Noon can set it up: it creates a hidden .git folder here and records the current files as the first commit. Nothing leaves your Mac."
+    public static let unbornExplanation = "This repository has no commits yet. Noon can record the current files as the first one."
+    public static let hooksNote = "Your repository’s Git hooks run, as they would for your own first commit."
+    public static let leaveOut = "Leave out of version control:"
+    public static let identityPrompt = "Git records a name and email with each commit. Noon saves them in this folder’s repository only."
+    public static let finishing = "Finishing the first commit…"
+    public static let unexpected = "Noon couldn’t tell what that folder is. Try again, or choose the folder that holds your code."
+    public static let pick = " Choose the folder that holds your code."
+
+    public static func title(_ folder: String) -> String { "Set up version control for “\(folder)”" }
+    /// "12,400 files, 410 MB"; "At least …" when the count stopped at its deadline.
+    public static func summary(_ plan: ProjectSetupPlan) -> String {
+        (plan.truncated ? "At least " : "") + Plural.count(plan.entries, "file") + ", " + FilesText.size(plan.bytes)
+    }
+    /// "node_modules (12,400 files, 410 MB)"; every `.DS_Store` as one pattern.
+    public static func heavy(_ folder: ProjectSetupPlan.HeavyFolder) -> String {
+        if folder.pattern { return ".DS_Store files (\(Plural.count(folder.entries, "file")))" }
+        return "\(folder.path) (\(Plural.count(folder.entries, "file")), \(FilesText.size(folder.bytes)))"
+    }
+    /// One amber line per warning: a long first commit, past the map's limit, a synced folder.
+    public static func warnings(_ plan: ProjectSetupPlan) -> [String] {
+        var lines: [String] = []
+        if plan.warnings.contains("very_large") {
+            lines.append("This will take a few minutes, and Noon’s map draws at most 250,000 files.") // plural-ok: a limit
+        } else if plan.warnings.contains("large") {
+            lines.append("This will take a few minutes.")
+        }
+        if plan.warnings.contains("synced") || plan.syncedLocation != nil {
+            let service = switch plan.syncedLocation {
+            case "icloud": "iCloud Drive"
+            case "dropbox": "Dropbox"
+            default: "a cloud service"
+            }
+            lines.append("This folder is synced by \(service). Git and syncing don’t mix well; a copy outside it is safer.")
+        }
+        return lines
+    }
+    public static func addedRoot(_ root: String) -> String { "Added \(root), which holds that folder." }
+
+    /// The running step, in words.
+    public static func step(_ operation: ProjectSetupOperation) -> String {
+        switch operation.state {
+        case .checking: return "Checking the folder…"
+        case .initializing: return "Creating the .git folder…"
+        case .writingGitignore: return "Writing .gitignore…"
+        case .adding: return operation.entries.map { "Recording \(Plural.count($0, "file"))…" } ?? "Recording the files…"
+        case .committing: return finishing
+        case .registering: return "Adding the project…"
+        case .done: return "Done."
+        case .failed, .cancelled, .refused, .unknown: return failure(operation)
+        }
+    }
+
+    /// An ended setup that didn't add the project: what happened, and what Noon took back or left.
+    public static func failure(_ operation: ProjectSetupOperation) -> String {
+        var text = operation.state == .cancelled ? "Cancelled. Nothing in your files changed."
+            : reasonText(operation.reason, detail: operation.detail)
+        if !operation.removed.isEmpty, operation.state != .refused {
+            text += " Noon removed what it had created (\(operation.removed.joined(separator: ", ")))."
+        }
+        if !operation.left.isEmpty {
+            let named = operation.left.map { $0 == "index" ? "what was staged" : $0 }.joined(separator: ", ")
+            text += operation.left == ["index"] ? " Noon couldn’t put back what was staged; check it with “git status” in that folder."
+                : " Noon left \(named) in place: it couldn’t tell for certain that it made them. Delete them yourself if you don’t want them."
+        }
+        return text
+    }
+
+    public static func gitUnavailable(_ reason: String?) -> String {
+        reason == "command_line_tools_missing"
+            ? "Noon needs Git from Apple’s Command Line Tools to set up and use a project. Install them (Noon’s first screen has the button), then add the folder again."
+            : "Apple’s Git didn’t run. If Xcode is installed, open it once to finish its setup, then add the folder again."
+    }
+
+    /// Each refusal and failure reason (`docs/PROTOCOL.md`); an unknown one shows its detail.
+    public static func reasonText(_ reason: String?, detail: String?) -> String {
+        switch reason {
+        case "not_a_folder": return "That isn’t a folder Noon can open." + pick
+        case "unreadable": return "Noon can’t read that folder. Check its permissions in Finder (File → Get Info), then try again."
+        case "home": return "That’s your home folder." + pick
+        case "volume_root": return "That’s a whole disk." + pick
+        case "system_folder": return "That’s a folder macOS keeps for you (such as Desktop, Documents or Downloads), not a project." + pick
+        case "unwritable": return "Noon can’t write in that folder, so it can’t set up version control there. Check its permissions in Finder (File → Get Info), or copy the folder somewhere you can write."
+        case "too_many_entries", "too_large": return "That folder holds over 1,000,000 files and folders, more than Noon can set up." + pick
+        case "git_error": return "Git can’t read that folder" + (detail.map { ": \($0)" } ?? ".") + pick
+        case "git_unavailable": return gitUnavailable(detail)
+        case "repository": return "That folder already uses Git with a commit, so it needs no setup. Add it again and Noon adds it as it is."
+        case "busy": return "Noon is already setting up another folder. Wait for it to finish, then add this one."
+        case "exclude_not_allowed", "invalid_exclude": return "The folder changed since Noon looked at it. Add it again to see what Noon would do now."
+        case "identity_missing": return "Git needs a name and email for the first commit. Add the folder again and fill them in."
+        case "hook_failed": return "A Git hook in this repository refused the first commit. Nothing was committed and what you had staged is as it was. Its output is below."
+        case "git_failed": return "Git couldn’t finish setting up version control. Your files are unchanged. Git’s output is below."
+        case "timeout": return "Setting up took more than 10 minutes, so Noon stopped. Your files are unchanged. Leave large folders out, or set up Git yourself and add the folder again."
+        case "journal_failed": return "Noon couldn’t note what it was about to do, so it didn’t start. Nothing was written. Try again."
+        case "register_failed": return "The first commit is made, but Noon couldn’t add the project. Add the folder again."
+        case "interrupted": return "Noon quit while setting up this folder."
+        case "cancelled": return "Cancelled. Nothing in your files changed."
+        default: return detail.map { "Setting up version control didn’t finish: \($0)" } ?? "Setting up version control didn’t finish."
+        }
     }
 }

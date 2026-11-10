@@ -245,6 +245,7 @@ final class AtlasStore: ObservableObject {
     private var mergePolls: [String: Task<Void, Never>] = [:]
     @Published var runtimeReady = false
     @Published var busy = false
+    let projectSetup = ProjectSetupModel()
     private(set) var client: RuntimeClient?
     private var polling: Task<Void, Never>?
     private var shuttingDown = false
@@ -264,6 +265,7 @@ final class AtlasStore: ObservableObject {
             if let id = key.root.sessionID { self?.inspections.refreshReview(sessionID: id) }
         }
         workspace.workbench.onNotice = { [weak self] in self?.runtimeError = $0 }
+        projectSetup.onAdded = { [weak self] id in self?.selectedProjectID = id; Task { try? await self?.refresh() } }
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         workbenchObservation = workspace.workbench.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -819,16 +821,9 @@ final class AtlasStore: ObservableObject {
                 : "Noon isn’t connected to its task service. Click Reconnect, then try again."
             return
         }
-        let panel = NSOpenPanel()
-        panel.title = "Add a Git project to Noon"
-        panel.message = "Choose a local Git repository with an initial commit."
-        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
-        panel.prompt = "Add Project"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        perform { client in
-            let result = try await client.request("project.add", params: .object(["path": .string(url.path)]))
-            if let value = result["id"].string, let id = UUID(uuidString: value) { self.selectedProjectID = id }
-        }
+        // FD3: any folder; a plain one, or a repository with no commits, gets the setup sheet.
+        guard let url = ProjectSetupModel.chooseFolder() else { return }
+        perform { client in if let id = try await self.projectSetup.add(url, client: client) { self.selectedProjectID = id } }
     }
     func confirmProjectFolder(_ projectID: UUID) {
         perform { client in _ = try await self.confirmProjectIfNeeded(projectID, client: client) }

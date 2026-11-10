@@ -159,7 +159,7 @@ struct ContentView: View {
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store).atlasSheet() }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store).atlasSheet() }
-        .modifier(GoToFileSheet(isPresented: $showGoToFile, store: store, scopes: { goToFileScopes.scope }))
+        .modifier(GoToFileSheet(isPresented: $showGoToFile, store: store, scopes: { goToFileScopes.scope })).modifier(ProjectSetupPresenter(model: store.projectSetup))
     }
 
     /// Go to File's scopes: the projects, then running tasks' and the selected task's
@@ -503,7 +503,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             RailHeader(title: "Projects") {
                 Button { store.addProject() } label: { Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Add project").help("Add a Git project (⌘O)")
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Add project").help("Add a project (⌘O)")
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 5) {
@@ -843,7 +843,7 @@ private struct TaskListWelcome: View {
                     }
                 }
             } else {
-                Text("Add a Git project to start a task.").font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
+                Text("Add a project to start a task.").font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
                 Button("Add Project…") { store.addProject() }.buttonStyle(.atlasProminent).disabled(!store.runtimeReady)
             }
         }.padding(.horizontal, 6).padding(.vertical, 14)
