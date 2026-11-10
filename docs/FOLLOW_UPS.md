@@ -9,6 +9,11 @@ map tickets.
 
 ## Open follow-ups
 
+- From SP1's review (November 9): the vendored SwiftTerm is built with
+  `-enforce-exclusivity=unchecked` in every configuration, so a run-time
+  exclusivity violation no longer traps in Debug or tests either; limiting
+  it to Release (or turning the checks back on for the test run) would keep
+  a canary at some cost to Play's speed.
 - From FD1–FD2 (November 9): nested repositories inside a folder being
   set up are skipped by the walk but not reported, and `add -A` records
   them as gitlinks (say so in the sheet); `git_unavailable` has no test
