@@ -309,11 +309,16 @@ on offline harnesses. Agents never launch the app.
   only: no project or file name, path, task text or terminal output.
 - **The harnesses** (built `-O`; `verify.sh app` runs them; they print the
   numbers and exit 1 past a bar only with `--enforce` or
-  `ATLAS_ENFORCE_SPEED_BARS=1`, which SP1 and SP2 turn on):
+  `ATLAS_ENFORCE_SPEED_BARS=1`; SP1 turned it on for the terminal path, SP2
+  turns it on for the decode):
   - `scripts/measure_terminal_path.sh`: the real `TerminalPresentation`
     with a stand-in transport: a page's main-actor time in the output loop
     (1 KiB, 64 KiB, 1 MiB), a keystroke's `send` and encode, and output's
-    wait for the poll loop (SP1's bars: 64 KiB page ≤ 2 ms, wake ≤ 1 ms).
+    wait for the poll loop (SP1's bars: 64 KiB page ≤ 2 ms, wake ≤ 1 ms,
+    enforced in `verify.sh app`). The stand-in hands back decoded pages, as
+    the runtime transport's detached task does, and holds a waited poll as
+    the runtime does until output appears; the wake without the wait (an
+    older runtime) is reported, not a bar.
   - `scripts/measure_client_decode.sh`: `RuntimeClient` against a stand-in
     runtime answering a ~6 MB whole-map page then a ~100-byte reply; the
     small reply's delay (SP2's bar: ≤ 5 ms).

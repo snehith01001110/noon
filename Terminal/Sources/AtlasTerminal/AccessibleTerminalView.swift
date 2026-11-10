@@ -20,6 +20,19 @@ final class AccessibleTerminalView: TerminalView {
 
     func contentChanged() { contentGeneration &+= 1 }
 
+    /// SP1: while a page of output is parsed, the scroller (and the delegate's Latest
+    /// button) is updated once at the end instead of on every line that scrolls, about
+    /// a seventh of a busy page's parse.
+    var holdsScrollUpdates = false
+    private var heldScroll: (terminal: Terminal, yDisp: Int)?
+    override func scrolled(source terminal: Terminal, yDisp: Int) {
+        if holdsScrollUpdates { heldScroll = (terminal, yDisp) } else { super.scrolled(source: terminal, yDisp: yDisp) }
+    }
+    func releaseScrollUpdates() {
+        holdsScrollUpdates = false
+        if let held = heldScroll { heldScroll = nil; super.scrolled(source: held.terminal, yDisp: held.yDisp) }
+    }
+
     /// SP0's stamps (PerformanceLog): the task shown, whether it has drawn text (a
     /// switch to it is complete), and a keystroke burst whose echo was fed and waits
     /// for this view's next draw.

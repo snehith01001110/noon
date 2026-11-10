@@ -23,21 +23,23 @@ public final class TerminalRegistry {
         presentation(identity: client, transport: RuntimeTerminalTransport(client), sessionID: sessionID, state: state, generation: generation)
     }
 
-    func presentation(identity: AnyObject, transport: any TerminalTransport, sessionID: String, state: SessionState,
+    /// Called on every `updateNSView` (SP1): an existing presentation costs a lookup; the
+    /// transport is made only for a new one, and the state is applied only when it differs.
+    func presentation(identity: AnyObject, transport: @autoclosure () -> any TerminalTransport, sessionID: String, state: SessionState,
                       generation: Int = 0) -> TerminalPresentation {
         let key = Key(client: ObjectIdentifier(identity), sessionID: sessionID)
         visits &+= 1
         if var existing = entries[key] {
             if existing.generation >= generation {
                 existing.lastVisit = visits; entries[key] = existing
-                existing.presentation.update(state: state)
+                if existing.presentation.state != state { existing.presentation.update(state: state) }
                 return existing.presentation
             }
             // Resumed: the ended emulator never takes input again; replace it.
             entries.removeValue(forKey: key)
             existing.presentation.dispose()
         }
-        let value = TerminalPresentation(sessionID: sessionID, state: state, transport: transport,
+        let value = TerminalPresentation(sessionID: sessionID, state: state, transport: transport(),
                                          onError: { [weak self] in self?.onError($0) },
                                          onIdle: { [weak self] in self?.trimStopped() })
         if fontSize != 13 { value.setFontSize(fontSize) }

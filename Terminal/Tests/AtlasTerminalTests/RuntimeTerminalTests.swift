@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import Testing
 import AtlasCore
@@ -64,6 +65,9 @@ private func waitFor(_ condition: () -> Bool) async throws {
     throw RuntimeFailure("Runtime terminal fixture timed out")
 }
 
+/// `shasum -a 256`'s hex digest.
+private func SHA256Digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+
 @MainActor
 private func text(_ value: TerminalPresentation) -> String {
     String(decoding: value.terminalView.getTerminal().getBufferAsData(), as: UTF8.self)
@@ -72,6 +76,36 @@ private func text(_ value: TerminalPresentation) -> String {
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] != nil, "Set ATLAS_RUNTIME for isolated real PTY tests"))
 @MainActor
 struct RuntimeTerminalTests {
+    // SP1: keys typed one at a time, two `session.input` requests in flight, reach the
+    // agent's stdin in order, and the echo comes back through waited polls.
+    @Test func typedKeysReachStdinInOrderWithTwoInputsInFlight() async throws {
+        _ = NSApplication.shared
+        let fixture = try RuntimeFixture()
+        do {
+            try await fixture.client.handshake()
+            #expect(await fixture.client.supportsOutputWait())
+            let project = try await fixture.project("typing-order")
+            let count = 3000
+            let id = try await fixture.launch(project: project, args: ["-c", "stty -echo -icanon; printf 'READY\\n'; head -c \(count) | shasum -a 256"])
+            let value = fixture.registry.presentation(client: fixture.client, sessionID: id, state: .running)
+            let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = TerminalHostView(frame: window.contentView!.bounds)
+            window.contentView = host; window.orderFront(nil); host.bind(value); host.layoutSubtreeIfNeeded()
+            try await waitFor { text(value).contains("READY") }
+            let keys = (0..<count).map { UInt8(48 + ($0 * 7 + $0 / 75) % 75) }
+            for (index, key) in keys.enumerated() {
+                value.send(source: value.terminalView, data: [key][...])
+                if index % 3 == 0 { await Task.yield() }
+            }
+            let digest = SHA256Digest(Data(keys))
+            try await waitFor { text(value).contains(digest) }
+            #expect(fixture.errors.isEmpty)
+            await fixture.close()
+        } catch { await fixture.close(); throw error }
+    }
+
     @Test func controlFailuresForLiveOrUnknownSessionsAreNotHidden() async throws {
         let fixture = try RuntimeFixture()
         do {
@@ -88,7 +122,7 @@ struct RuntimeTerminalTests {
             }
             #expect(try await fixture.client.snapshot().sessions.first(where: { $0.id == id })?.state == .running)
             do {
-                try await transport.input(sessionID: "unknown", bytes: Data("x".utf8))
+                try await transport.input(sessionID: "unknown", bytes: Data("x".utf8)).reply()
                 Issue.record("Unknown session input was accepted")
             } catch let error as RuntimeFailure { #expect(error.code == "operation_failed") }
             await fixture.close()

@@ -38,6 +38,14 @@ library with `-O` in Debug, since an unoptimized full redraw takes about 3.5x
 longer and drops frames while scrolling. `TerminalSmoothScrollTests.swift`
 covers it.
 
+**No run-time exclusivity checks (SP1):** Atlas's `Package.swift` builds the
+library with `-enforce-exclusivity=unchecked` in every configuration (a build
+setting, not a source change). The checks were about a quarter of parsing a
+busy 64 KiB page of output on the main thread (2.0 → 1.5 ms, `-O`,
+`scripts/measure_terminal_path.sh`, which builds SwiftTerm the same way). Static
+exclusivity diagnostics still apply at compile time; an overlapping access
+SwiftTerm made at run time would no longer trap.
+
 `scripts/check_swiftterm_vendor.py` reverses the recorded patch in a temporary
 copy and verifies every upstream library/license hash. The full gate runs it.
 `TerminalConcealTests.swift` covers render data, wide/composed/custom glyphs,

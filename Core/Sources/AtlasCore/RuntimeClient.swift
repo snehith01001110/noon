@@ -10,7 +10,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private let input = Pipe()
     private let output = Pipe()
     private let diagnostic = Pipe()
-    private var pending: [String: CheckedContinuation<JSONValue, any Error>] = [:]
+    private var pending: [String: RuntimeReplySink] = [:]
     private var framer = LineFramer()
     private var closed = false
     /// Atlas asked the task service to stop (`shutdown`): its output closing is then
@@ -50,6 +50,9 @@ public final class RuntimeClient: @unchecked Sendable {
     private var filesWriteAvailable = false
     private var filesHighlightAvailable = false
     private var projectSetupAvailable = false
+    private var outputWaitAvailable = false
+    /// SP1: waited `session.output` polls on the wire, outside the 32-request bound (one per terminal).
+    private var outputWaits: Set<String> = []
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -221,6 +224,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 let launch = launchRequests.removeValue(forKey: response.id) != nil
                 pollRequests.removeValue(forKey: response.id)
                 controlRequests.removeValue(forKey: response.id)
+                outputWaits.remove(response.id)
                 guard let continuation = pending.removeValue(forKey: response.id) else {
                     if launch, let error = response.error { lateLaunchFailure?(error.message) }
                     continue
@@ -248,6 +252,7 @@ public final class RuntimeClient: @unchecked Sendable {
         launchRequests.removeAll()
         pollRequests.removeAll()
         controlRequests.removeAll()
+        outputWaits.removeAll()
         workspaceCapabilities = WorkspaceRecoveryCapabilities()
         cleanupPreviewAvailable = false
         cleanupAvailable = false
@@ -270,6 +275,14 @@ public final class RuntimeClient: @unchecked Sendable {
     }
 
     public func request(_ method: String, params: JSONValue = .object([:]), timeout: TimeInterval = 15) async throws -> JSONValue {
+        try await withCheckedThrowingContinuation { continuation in
+            do { try submit(method, params: params, timeout: timeout, reply: RuntimeReplySink { continuation.resume(with: $0) }) }
+            catch { continuation.resume(throwing: error) }
+        }
+    }
+    /// Admits and enqueues a request before returning (SP1): calls made one after another
+    /// are admitted on `queue` and written by the one `writes` queue in that order.
+    func submit(_ method: String, params: JSONValue, timeout: TimeInterval, reply continuation: RuntimeReplySink) throws {
         let workspaceOperation = WorkspaceRecoveryOperation(method: method)
         let cleanupPreview = method == "session.workspace.cleanup.preview"
         let cleanupCommit = method == "session.workspace.cleanup.commit"
@@ -308,13 +321,13 @@ public final class RuntimeClient: @unchecked Sendable {
             throw RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge)
         }
         let frame = bytes
+        let waitedOutput = method == "session.output" && params["wait_ms"] != .null && params["wait_ms"] != .number(0)
         let inspection: InspectionRequest?
         if admittedInspection || admittedArchitecture {
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
             inspection = InspectionRequest(method: method, params: try encoder.encode(params))
         } else { inspection = nil }
-        return try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
                 guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return }
                 if large, !framesV2Available {
@@ -419,7 +432,14 @@ public final class RuntimeClient: @unchecked Sendable {
                     .union(gitWriteRequests.keys).union(fileWriteRequests.keys).union(repositoryOperateRequests.keys).union(launchRequests.keys).union(pollRequests.keys).union(controlRequests.keys)
                 if let activityRequestID { outstanding.insert(activityRequestID) }
                 let expired = outstanding.filter { pending[$0] == nil }.count
-                guard pending.count + expired < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
+                // A waited poll is held up to its wait; past the runtime's waiters (64) it is answered at once.
+                var frame = frame
+                if waitedOutput, outputWaits.count >= 48, case .object(var fields) = params {
+                    fields["wait_ms"] = nil
+                    frame = (try? JSONEncoder().encode(RPCRequest(id: id, method: method, params: .object(fields))) + [10]) ?? frame
+                }
+                let held = waitedOutput && outputWaits.count < 48
+                guard pending.count - outputWaits.filter({ pending[$0] != nil }).count + expired < 32 || held else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
                 pending[id] = continuation
                 methodPrefixes[id] = String(method.prefix { $0 != "." })
                 if method == "activity.read" { activityRequestID = id }
@@ -431,6 +451,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if let fileWriteKey { fileWriteRequests[id] = fileWriteKey }
                 if let repositoryProject { repositoryOperateRequests[id] = repositoryProject }
                 if let pollKey { pollRequests[id] = (pollKey, Date()) }
+                if held { outputWaits.insert(id) }
                 if watched { controlRequests[id] = Date() }
                 writes.async { [self] in
                     do { try input.fileHandleForWriting.write(contentsOf: frame) }
@@ -470,7 +491,6 @@ public final class RuntimeClient: @unchecked Sendable {
                     }
                 }
             }
-        }
     }
     /// Atlas's version and the macOS version, for the log's connection line.
     static var appDescription: String {
@@ -545,6 +565,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 filesWriteAvailable = framesV2Available && advertised.contains("files_write_v1")
                 filesHighlightAvailable = advertised.contains("files_highlight_v1")
                 projectSetupAvailable = advertised.contains(RuntimeCapability.projectSetupV1.rawValue)
+                outputWaitAvailable = advertised.contains(RuntimeCapability.outputWaitV1.rawValue)
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string(RuntimeCapability.activityStreamV1.rawValue))
                     integrationPreflightAvailable = capabilities.contains(.string(RuntimeCapability.integrationPreflightV1.rawValue))
@@ -684,6 +705,10 @@ public final class RuntimeClient: @unchecked Sendable {
         }
         guard available else { return nil }
         return try await request("tools.check").decode(ToolsStatus.self)
+    }
+    /// SP1: whether `session.output` takes `wait_ms` (SH7), so a terminal waits for output instead of sleeping.
+    public func supportsOutputWait() async -> Bool {
+        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: outputWaitAvailable) } }
     }
     /// FD3: Add Project takes a folder (`project.inspect`, `project.setup`).
     public func supportsProjectSetup() async -> Bool {

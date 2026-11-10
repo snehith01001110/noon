@@ -157,6 +157,39 @@ sandbox.
 The terminal view keeps 5,000 lines of scrollback. Escape sequences can't
 touch the clipboard, and clicked links are limited to HTTP(S).
 
+**Terminal output and input in the app (SP1).** Each visited task's
+`TerminalPresentation` reads its output in one loop. When the runtime offers
+`output_wait_v1`, each `session.output` asks `wait_ms: 2000`: the runtime holds
+it until output is stored, the task stops running or the wait passes, and the
+loop asks again at once (a reply with `more` is followed at once too), so an
+echo arrives one round trip after the key and an idle terminal, shown or
+hidden, sends one request every 2 s. A waited reply answered empty at once
+(the runtime's 64 waiters are full, or the task ended before its snapshot
+came) and an older runtime without the capability fall back to a 100 ms sleep;
+a late reply backs off 1 s. The runtime client keeps one poll per terminal
+(its poll lane per key); held polls sit outside its 32-request bound, up to 48
+(past that, a poll is sent without `wait_ms`), and their local timeout runs 15
+s past the wait. On a disconnect every outstanding request fails and the
+loops end; a reconnection makes new presentations on the new client.
+
+The page and every chunk's base64 are decoded in a detached task; the main
+actor only parses (`feed`) each chunk, then once per page updates the
+scroller, the Latest button, the accessibility text's generation and the
+starting notice. SwiftTerm's per-line scroller update is held during a page
+(`AccessibleTerminalView.holdsScrollUpdates`), and the vendored SwiftTerm is
+built without run-time exclusivity checks (its `Package.swift`); a 64 KiB
+page of agent output costs the main actor about 1.5 ms (`-O`,
+`measure_terminal_path.sh`).
+
+Typed and pasted input is queued (64 KiB at most) and sent in chunks of up
+to 4 KiB, with up to two `session.input` requests awaiting their answer. The
+JSON and base64 are made on `TerminalTransportActor`, off the main actor;
+chunks are handed over one at a time, each after the previous is admitted,
+through `RuntimeClient.submit`, which admits requests on the client's serial
+state queue and writes them through its one serial write queue in that
+order, so the runtime receives them, and writes them to the agent's
+terminal, in the order typed.
+
 ## Agent observation
 
 Atlas never reads transcripts, prompts or credentials, and never infers

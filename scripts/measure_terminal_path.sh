@@ -11,8 +11,9 @@ trap 'rm -rf "$task_directory"' EXIT
 swiftc -O -swift-version 6 -parse-as-library -enable-testing -emit-library -emit-module -module-name AtlasCore \
     Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
     -o "$task_directory/libAtlasCore.dylib"
-# SwiftTerm as the package builds it for macOS (Swift 5 mode, optimized; no Metal shaders).
-swiftc -O -swift-version 5 -parse-as-library -emit-library -emit-module -module-name SwiftTerm \
+# SwiftTerm as the package builds it for macOS (Swift 5 mode, optimized, no run-time
+# exclusivity checks; no Metal shaders).
+swiftc -O -enforce-exclusivity=unchecked -swift-version 5 -parse-as-library -emit-library -emit-module -module-name SwiftTerm \
     $(find Terminal/vendor/SwiftTerm/Sources/SwiftTerm -name '*.swift' -not -path '*/iOS/*') \
     -emit-module-path "$task_directory/SwiftTerm.swiftmodule" -o "$task_directory/libSwiftTerm.dylib"
 # The harness is compiled into AtlasTerminal itself, to drive its internal transport.

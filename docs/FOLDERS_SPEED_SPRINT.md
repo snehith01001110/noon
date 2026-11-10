@@ -730,6 +730,17 @@ poll slot that a visible one needs (`polls` lane is per key); on
 disconnect, are waiters cancelled so reconnection doesn't double-poll.
 **Hands-on (the user):** the routine's typing part; the bar's two rows.
 
+**Status (November 9).** Implemented on `sp/typing` (stacked on SP0), in
+review. Offline, `-O` (`measure_terminal_path.sh --enforce`, now in
+`verify.sh app`): a 64 KiB page's main-actor time p50 2.6 → 1.5 ms (1 MiB
+42 → 24 ms), wake-to-feed p50 59 → 0.05 ms with the wait (55–59 ms without
+it, an older runtime). Beyond the steps, the per-line scroller update is held
+for the page and SwiftTerm is built without run-time exclusivity checks
+(ATLAS_PATCHES.md); feed alone stayed at 2.0 ms without them. Idle (10
+waiting tasks, debug runtime, the app's polling modelled): runtime CPU 3.1 →
+2.2 %, requests 99 → 11 a second (`build/SP1/idle-*.log`). The user's
+Release report: not measured.
+
 ## SP2: no reply waits behind a big one **[Opus 5.5 or Fable 5.1, high+]**
 
 **Goal.** The runtime client decodes replies concurrently, so a map page

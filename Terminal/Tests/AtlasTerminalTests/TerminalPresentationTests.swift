@@ -17,14 +17,42 @@ private final class FixtureTransport: TerminalTransport {
     var droppedThrough: Int64 = 0
     var holdNextOutput = false
     var heldOutput: CheckedContinuation<Void, Never>?
+    /// SP1: the wait this transport offers (`output_wait_v1`), and whether a waited poll
+    /// is held (as the runtime does) or answered at once (its waiters full).
+    var wait: Duration?
+    var holdsWaits = true
+    private var waiting: [(token: UUID, continuation: CheckedContinuation<Void, Never>)] = []
+    /// Input as the runtime would receive it (in submission order), and replies outstanding.
+    var inputsInFlight = 0
+    var maximumInputsInFlight = 0
+    var randomInputDelay = false
+    /// Input printed back as output, as a terminal's echo.
+    var echoesInput = false
 
     func releaseOutput() { let continuation = heldOutput; heldOutput = nil; continuation?.resume() }
 
-    func append(_ text: String) { chunks.append(((chunks.last?.0 ?? droppedThrough) + 1, Data(text.utf8))) }
-    func output(sessionID: String, after: Int64) async throws -> OutputPage {
+    func append(_ text: String) {
+        chunks.append(((chunks.last?.0 ?? droppedThrough) + 1, Data(text.utf8)))
+        let woken = waiting; waiting = []
+        for waiter in woken { waiter.continuation.resume() }
+    }
+    func outputWait() async -> Duration? { wait }
+    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
         cursors.append(after); inFlightOutput += 1; maximumOutput = max(maximumOutput, inFlightOutput)
         defer { inFlightOutput -= 1 }
         try await Task.sleep(for: .milliseconds(2))
+        if let wait, holdsWaits, !chunks.contains(where: { $0.0 > after }) {
+            // Held until output is appended or the wait passes, as the runtime holds it.
+            let token = UUID()
+            await withCheckedContinuation { continuation in
+                waiting.append((token, continuation))
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: wait)
+                    guard let self, let index = waiting.firstIndex(where: { $0.token == token }) else { return }
+                    waiting.remove(at: index).continuation.resume()
+                }
+            }
+        }
         let page = try JSONValue.object([
             "chunks": .array(chunks.filter { $0.0 > after }.prefix(32).map {
                 .object(["seq": .number(Double($0.0)), "data": .string($0.1.base64EncodedString())])
@@ -35,11 +63,17 @@ private final class FixtureTransport: TerminalTransport {
             holdNextOutput = false
             await withCheckedContinuation { heldOutput = $0 }
         }
-        return page
+        return try TerminalOutputPage(page)
     }
-    func input(sessionID: String, bytes: Data) async throws {
-        try await Task.sleep(for: inputDelay)
+    func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt {
         inputs.append(bytes)
+        if echoesInput { append(String(decoding: bytes, as: UTF8.self)) }
+        inputsInFlight += 1; maximumInputsInFlight = max(maximumInputsInFlight, inputsInFlight)
+        let delay = randomInputDelay ? .microseconds(Int.random(in: 0...1500)) : inputDelay
+        return TerminalInputReceipt { @MainActor [weak self] in
+            defer { self?.inputsInFlight -= 1 }
+            try await Task.sleep(for: delay)
+        }
     }
     func resize(sessionID: String, columns: Int, rows: Int) async throws { sizes.append((columns, rows)) }
 }
@@ -476,8 +510,9 @@ struct TerminalPresentationTests {
         value.update(state: .exited)
         try await eventually { !transport.inputs.isEmpty }
         try await Task.sleep(for: .milliseconds(200))
-        #expect(transport.inputs.count == 1)
-        #expect(transport.inputs[0].count == 4096)
+        // The chunks already on their way when it exited (SP1: two), and no later batch.
+        #expect(transport.inputs.count == TerminalPresentation.inputsInFlight)
+        #expect(transport.inputs.allSatisfy { $0.count == 4096 })
     }
 
     @Test func liveTerminalQueryRepliesOnceWhileDetachedAndStoppedReplayDoesNotReply() async throws {
@@ -583,6 +618,82 @@ struct TerminalPresentationTests {
         #expect(screen(value).components(separatedBy: "Earlier terminal output").count == 2)
         #expect(screen(value).components(separatedBy: "PAYLOAD").count == 2)
         #expect(transport.cursors.dropFirst().allSatisfy { $0 == 8 })
+    }
+
+    // SP1: two `session.input` requests in flight never reorder keys.
+    @Test func tenThousandKeystrokesArriveInOrderWithTwoInputsInFlight() async throws {
+        let transport = FixtureTransport(); transport.randomInputDelay = true
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "order", state: .running)
+        host.bind(value)
+        var sent: [UInt8] = []
+        for index in 0..<10_000 {
+            let byte = UInt8(33 + index % 90)
+            value.send(source: value.terminalView, data: [byte][...]); sent.append(byte)
+            // Contention: output parsed between keys, replies finishing out of step, and
+            // the main actor handed to the input loop at random moments.
+            if index % 97 == 0 { transport.append("line \(index)\r\n") }
+            if Bool.random() { await Task.yield() }
+            if index % 1000 == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        }
+        try await eventually({ transport.inputs.reduce(0) { $0 + $1.count } == sent.count && transport.inputsInFlight == 0 }, attempts: 1000)
+        #expect(transport.inputs.reduce(Data(), +) == Data(sent))
+        #expect(transport.maximumInputsInFlight == TerminalPresentation.inputsInFlight)
+    }
+
+    // SP1: with `output_wait_v1` a terminal, hidden or not, holds one poll and is woken by output.
+    @Test func aHiddenTerminalWaitsForOutputInsteadOfPolling() async throws {
+        let transport = FixtureTransport(); transport.wait = .seconds(2)
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "waited", state: .running)
+        try await eventually { transport.cursors.count == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(transport.cursors.count == 1)
+        let appended = ContinuousClock.now
+        transport.append("echo")
+        try await eventually { value.outputCursor == 1 }
+        #expect(appended.duration(to: .now) < .seconds(1))
+        // The held poll took the output; the next one waits again.
+        try await eventually { transport.cursors.count == 2 }
+        #expect(screen(value).contains("echo"))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(transport.cursors.count == 2)
+    }
+
+    // SP0's keystroke stamps still close when the echo comes on a poll held since before the key.
+    @Test func aKeysEchoOnAHeldPollIsRecorded() async throws {
+        let transport = FixtureTransport(); transport.wait = .seconds(2); transport.echoesInput = true
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "echo", state: .running)
+        host.bind(value)
+        try await eventually { transport.cursors.count == 1 }
+        let context = PerformanceReportContext(configuration: "Debug", appVersion: "", build: "", projects: 0, tasks: 0, runningTasks: 0)
+        let before = PerformanceLog.shared.report(context).latencies_ms["terminal.keystroke.output"]?.count ?? 0
+        value.send(source: value.terminalView, data: Array("k".utf8)[...])
+        try await eventually { value.outputCursor == 1 }
+        #expect(screen(value).contains("k"))
+        #expect(PerformanceLog.shared.report(context).latencies_ms["terminal.keystroke.output"]?.count == before + 1)
+    }
+
+    @Test func aWaitedPollAnsweredAtOnceBacksOffInsteadOfSpinning() async throws {
+        let transport = FixtureTransport(); transport.wait = .seconds(2); transport.holdsWaits = false
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        _ = registry.presentation(identity: transport, transport: transport, sessionID: "full", state: .running)
+        try await Task.sleep(for: .milliseconds(450))
+        #expect((1...6).contains(transport.cursors.count))
+    }
+
+    // SP1: `updateNSView` asks for its presentation every pass; a known one makes no transport.
+    @Test func aKnownPresentationMakesNoTransport() {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        var made = 0
+        func make() -> FixtureTransport { made += 1; return transport }
+        let first = registry.presentation(identity: transport, transport: make(), sessionID: "a", state: .running)
+        for _ in 0..<20 { #expect(registry.presentation(identity: transport, transport: make(), sessionID: "a", state: .running) === first) }
+        #expect(made == 1)
     }
 }
 

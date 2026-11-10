@@ -12,14 +12,18 @@ import SwiftTerm
 //   per-chunk calls), from the transport's return to the loop's next request, for
 //   1 KiB (one chunk), 64 KiB (one runtime batch) and 1 MiB (16 batches) pages of
 //   coloured agent output. Bar (SP1): ≤ 2 ms per 64 KiB page.
-// - send: per keystroke, `send` itself and the encode the runtime transport does on
-//   the main actor (the input's JSON and base64, the request's JSON).
+//   SP1: the stand-in hands back pages already decoded, as the runtime transport's
+//   detached decode task does, so the measured time is the main actor's: `feed`
+//   per chunk and the once-per-page updates.
+// - send: per keystroke, `send` itself (main actor) and the encode the runtime
+//   transport does (SP1: on `TerminalTransportActor`, off the main actor).
 // - wake: from output becoming available to the loop taking it, with a transport
-//   that answers at once (today the loop sleeps 100 ms on an empty page).
-//   Bar (SP1): ≤ 1 ms.
+//   that answers at once. With `output_wait_v1` (SP1) a poll is held as the runtime
+//   holds it (`Runtime/src/server/output.rs`) and released when output appears;
+//   without it the loop sleeps 100 ms on an empty page (reported, not a bar).
+//   Bar (SP1): ≤ 1 ms with the wait.
 //
-// Prints a JSON report. Exit 1 past a bar only with `--enforce` (SP1 turns it on in
-// verify.sh): today's poll sleep is known to miss the wake bar.
+// Prints a JSON report. Exit 1 past a bar only with `--enforce` (`verify.sh app`).
 
 @MainActor
 private final class StandInTransport: TerminalTransport {
@@ -32,34 +36,44 @@ private final class StandInTransport: TerminalTransport {
     /// `.waking`: output made available at this moment, not yet taken.
     var available: (since: ContinuousClock.Instant, data: String)?
     var wakes: [Double] = []
-    var encodes: [Double] = []
+    let encoder = StandInEncoder()
+    var encodes: Int { encoder.count }
+    /// Whether this stand-in offers `output_wait_v1`; a held poll waits here.
+    var offersWait = true
+    private var held: CheckedContinuation<Void, Never>?
+    func makeAvailable(_ data: String) {
+        available = (.now, data)
+        let waiter = held; held = nil; waiter?.resume()
+    }
 
-    func output(sessionID: String, after: Int64) async throws -> OutputPage {
+    func outputWait() async -> Duration? { offersWait ? .seconds(2) : nil }
+
+    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
         let now = ContinuousClock.now
         switch mode {
         case .pages(let page):
             if let returnedAt { pageCosts.append(milliseconds(returnedAt.duration(to: now))) }
             cursor = after
-            let next = try renumbered(page, after: after)
+            // Decoded here, outside the measured window, as the runtime transport decodes off the main actor.
+            let next = try TerminalOutputPage(renumbered(page, after: after))
             returnedAt = .now
             return next
         case .waking:
             returnedAt = nil
-            guard let available else { return try page([], more: false) }
+            if available == nil, wait != nil {
+                // Held as the runtime holds a waited poll; the harness never lets the wait pass.
+                await withCheckedContinuation { held = $0 }
+            }
+            guard let available else { return try TerminalOutputPage(page([], more: false)) }
             self.available = nil
             wakes.append(milliseconds(available.since.duration(to: .now)))
-            return try page([(after + 1, available.data)], more: false)
+            return try TerminalOutputPage(page([(after + 1, available.data)], more: false))
         }
     }
 
-    func input(sessionID: String, bytes: Data) async throws {
-        // What `RuntimeTerminalTransport.input` and `RuntimeClient.request` encode on the main actor.
-        let start = ContinuousClock.now
-        let params = JSONValue.object(["id": .string(sessionID), "data": .string(bytes.base64EncodedString())])
-        var frame = try JSONEncoder().encode(RPCRequest(id: UUID().uuidString, method: "session.input", params: params))
-        frame.append(10)
-        encodes.append(milliseconds(start.duration(to: .now)))
-        precondition(frame.count > 0)
+    func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt {
+        await encoder.encode(sessionID: sessionID, bytes: bytes)
+        return TerminalInputReceipt {}
     }
 
     func resize(sessionID: String, columns: Int, rows: Int) async throws {}
@@ -73,6 +87,21 @@ private final class StandInTransport: TerminalTransport {
             "chunks": .array(chunks.map { .object(["seq": .number(Double($0.0)), "data": .string($0.1)]) }),
             "first_available": .number(1), "retention_bytes": .number(16_777_216), "truncated": .bool(false), "more": .bool(more),
         ]).decode(OutputPage.self)
+    }
+}
+
+/// What `TerminalTransportActor` and `RuntimeClient.submit` encode, off the main actor.
+private actor StandInEncoder {
+    private(set) nonisolated(unsafe) var count = 0
+    var costs: [Double] = []
+    func encode(sessionID: String, bytes: Data) {
+        let start = ContinuousClock.now
+        let params = JSONValue.object(["id": .string(sessionID), "data": .string(bytes.base64EncodedString())])
+        var frame = try! JSONEncoder().encode(RPCRequest(id: UUID().uuidString, method: "session.input", params: params))
+        frame.append(10)
+        costs.append(milliseconds(start.duration(to: .now)))
+        precondition(frame.count > 0)
+        count += 1
     }
 }
 
@@ -157,23 +186,27 @@ struct MeasureTerminalPath {
             let start = ContinuousClock.now
             typed.send(source: typed.terminalView, data: [UInt8(97 + index % 26)][...])
             sends.append(milliseconds(start.duration(to: .now)))
-            try await waitUntil { typing.encodes.count > index }
+            try await waitUntil { typing.encodes > index }
         }
         report["send_call_ms"] = stats(sends)
-        report["send_encode_ms"] = stats(typing.encodes)
+        report["send_encode_off_main_actor_ms"] = stats(await typing.encoder.costs)
 
-        // Wake: output appears at a random moment; how long until the loop takes it.
-        let waking = StandInTransport()
-        let woken = TerminalPresentation(sessionID: "waking", state: .running, transport: waking, onError: { _ in }, onIdle: {})
-        host.bind(woken); host.layoutSubtreeIfNeeded()
+        // Wake: output appears at a random moment; how long until the loop takes it,
+        // with the runtime's wait (the bar) and without it (an older runtime).
         let echo = Data("a".utf8).base64EncodedString()
-        for _ in 0..<40 {
-            try await Task.sleep(for: .milliseconds(Int.random(in: 5...150)))
-            waking.available = (ContinuousClock.now, echo)
-            try await waitUntil { waking.available == nil }
+        for (key, offersWait) in [("wake_to_feed_ms", true), ("wake_to_feed_without_wait_ms", false)] {
+            let waking = StandInTransport(); waking.offersWait = offersWait
+            let woken = TerminalPresentation(sessionID: "waking", state: .running, transport: waking, onError: { _ in }, onIdle: {})
+            host.bind(woken); host.layoutSubtreeIfNeeded()
+            for _ in 0..<40 {
+                try await Task.sleep(for: .milliseconds(Int.random(in: 5...150)))
+                waking.makeAvailable(echo)
+                try await waitUntil { waking.available == nil }
+            }
+            report[key] = stats(waking.wakes)
+            woken.dispose()
         }
-        report["wake_to_feed_ms"] = stats(waking.wakes)
-        typed.dispose(); woken.dispose()
+        typed.dispose()
         window.close()
 
         let feedBar = 2.0, wakeBar = 1.0
@@ -186,7 +219,7 @@ struct MeasureTerminalPath {
         let json = try JSONSerialization.data(withJSONObject: printable(report), options: [.prettyPrinted, .sortedKeys])
         print(String(decoding: json, as: UTF8.self))
         let line = String(format: "terminal path: 64 KiB page p50 %.2f ms (bar ≤ %.0f), wake-to-feed p50 %.1f ms (bar ≤ %.0f): %@\n",
-                          feed64, feedBar, wake, wakeBar, pass ? "pass" : enforce ? "FAIL" : "over a bar (not enforced until SP1)")
+                          feed64, feedBar, wake, wakeBar, pass ? "pass" : enforce ? "FAIL" : "over a bar (not enforced)")
         FileHandle.standardError.write(Data(line.utf8))
         exit(enforce && !pass ? 1 : 0)
     }

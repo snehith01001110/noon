@@ -4,9 +4,44 @@ import SwiftTerm
 
 @MainActor
 protocol TerminalTransport: AnyObject {
-    func output(sessionID: String, after: Int64) async throws -> OutputPage
-    func input(sessionID: String, bytes: Data) async throws
+    /// How long a poll may wait at the runtime for output (`output_wait_v1`); nil when
+    /// the runtime can't, and the loop sleeps between polls instead.
+    func outputWait() async -> Duration?
+    /// A page of output after `after`, its chunks already decoded off the main actor.
+    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage
+    /// Sends one input chunk off the main actor and returns once it is on its way:
+    /// chunks sent one after another reach the runtime in that order. Await the receipt
+    /// for the runtime's answer.
+    func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt
     func resize(sessionID: String, columns: Int, rows: Int) async throws
+}
+
+/// An input chunk on its way; `reply` waits for the runtime's answer.
+struct TerminalInputReceipt: Sendable {
+    let reply: @Sendable () async throws -> Void
+}
+
+/// A page of terminal output with each chunk's base64 decoded (SP1: off the main actor).
+struct TerminalOutputPage: Sendable {
+    struct Chunk: Sendable { let seq: Int64; let bytes: Data }
+    let chunks: [Chunk]; let firstAvailable: Int64?; let truncated: Bool; let hasMore: Bool
+    init(_ page: OutputPage) throws {
+        chunks = try page.chunks.map {
+            guard let bytes = Data(base64Encoded: $0.data) else { throw RuntimeFailure("Invalid terminal output encoding") }
+            return Chunk(seq: $0.seq, bytes: bytes)
+        }
+        firstAvailable = page.firstAvailable; truncated = page.truncated; hasMore = page.hasMore
+    }
+}
+
+/// Encodes and sends a terminal's input off the main actor, one chunk at a time, so
+/// chunks are submitted to the client in the order they were handed over (SP1).
+actor TerminalTransportActor {
+    let client: RuntimeClient
+    init(_ client: RuntimeClient) { self.client = client }
+    func submit(_ method: String, sessionID: String, bytes: Data) -> RuntimeReply {
+        client.submit(method, params: .object(["id": .string(sessionID), "data": .string(bytes.base64EncodedString())]))
+    }
 }
 
 /// An authoritative runtime snapshot, never an inference from a failed write.
@@ -17,20 +52,34 @@ private struct TerminalControlEnded: Error {
 @MainActor
 final class RuntimeTerminalTransport: TerminalTransport {
     let client: RuntimeClient
-    init(_ client: RuntimeClient) { self.client = client }
-    func output(sessionID: String, after: Int64) async throws -> OutputPage {
-        let reply = try await client.request("session.output", params: .object(["id": .string(sessionID), "after": .number(Double(after))]))
-        // Decoded off the main actor: a full page of busy output is about 1 ms per read.
-        return try await Task.detached(priority: .userInitiated) { try reply.decode(OutputPage.self) }.value
+    private let sender: TerminalTransportActor
+    private var waits: Bool?
+    init(_ client: RuntimeClient) { self.client = client; sender = TerminalTransportActor(client) }
+    /// The runtime holds a waited poll up to 5 s; 2 s keeps a hidden terminal's idle polls rare.
+    static let outputWait: Duration = .seconds(2)
+    func outputWait() async -> Duration? {
+        if waits == nil { waits = await client.supportsOutputWait() }
+        return waits == true ? Self.outputWait : nil
     }
-    func input(sessionID: String, bytes: Data) async throws {
-        try await control("session.input", sessionID: sessionID, params: .object(["id": .string(sessionID), "data": .string(bytes.base64EncodedString())]))
+    func output(sessionID: String, after: Int64, wait: Duration?) async throws -> TerminalOutputPage {
+        var params: [String: JSONValue] = ["id": .string(sessionID), "after": .number(Double(after))]
+        if let wait { params["wait_ms"] = .number(Double(wait.components.seconds * 1000)) }
+        // A held reply is never late: the client's timeout runs from the request, past the wait.
+        let reply = try await client.request("session.output", params: .object(params), timeout: 15 + Double(wait?.components.seconds ?? 0))
+        // Decoded off the main actor, page and chunks: a full page of busy output is about 1 ms per read.
+        return try await Task.detached(priority: .userInitiated) { try TerminalOutputPage(reply.decode(OutputPage.self)) }.value
+    }
+    func input(sessionID: String, bytes: Data) async -> TerminalInputReceipt {
+        let reply = await sender.submit("session.input", sessionID: sessionID, bytes: bytes)
+        let client = client
+        return TerminalInputReceipt { try await Self.control(client, sessionID: sessionID) { try await reply.value() } }
     }
     func resize(sessionID: String, columns: Int, rows: Int) async throws {
-        try await control("session.resize", sessionID: sessionID, params: .object(["id": .string(sessionID), "cols": .number(Double(columns)), "rows": .number(Double(rows))]))
+        let params = JSONValue.object(["id": .string(sessionID), "cols": .number(Double(columns)), "rows": .number(Double(rows))])
+        try await Self.control(client, sessionID: sessionID) { [client] in try await client.request("session.resize", params: params) }
     }
-    private func control(_ method: String, sessionID: String, params: JSONValue) async throws {
-        do { _ = try await client.request(method, params: params) }
+    private nonisolated static func control(_ client: RuntimeClient, sessionID: String, _ request: @Sendable () async throws -> JSONValue) async throws {
+        do { _ = try await request() }
         catch {
             // A single read after a rejected control closes the exit/poll race.
             // Do not retry input or hide transport failures, unknown sessions,
@@ -57,7 +106,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private let onIdle: @MainActor () -> Void
     private weak var host: TerminalHostView?
     private var outputTask: Task<Void, Never>?
-    private var inputTask: Task<Void, Never>?
+    /// SP1: a chunk being handed to the transport, and chunks awaiting their answer.
+    private var submittingInput = false
+    private var inputReplies = 0
     private var resizeTask: Task<Void, Never>?
     private var queuedInput = Data()
     private var feedingOutput = false
@@ -70,8 +121,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private(set) var hasContent = false
     private var pendingSize: Size?
     /// SP0: the first key of a burst, and when its input was answered.
-    private var keystroke: (start: ContinuousClock.Instant, sent: ContinuousClock.Instant?)?
+    /// SP1: `submitted` once a chunk holding it is on its way.
+    private var keystroke: (start: ContinuousClock.Instant, submitted: Bool, sent: ContinuousClock.Instant?)?
     private var sentSize: Size?
+    /// `session.input` requests on their way at once (SP1).
+    static let inputsInFlight = 2
     private struct Size: Equatable { let columns: Int; let rows: Int }
 
     /// A colour of the noonlight theme (docs/BRAND.md).
@@ -94,7 +148,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     ]
 
     var isAttached: Bool { host != nil }
-    var canEvict: Bool { !state.isActive && host == nil && inputTask == nil && outputTask == nil }
+    var canEvict: Bool { !state.isActive && host == nil && !submittingInput && inputReplies == 0 && outputTask == nil }
     /// Whether a PTY size is still waiting to be sent.
     var isResizing: Bool { resizeTask != nil }
 
@@ -166,11 +220,15 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             guard let self else { return }
             defer { outputTask = nil; onIdle() }
             do {
+                // SP1: with `output_wait_v1` the runtime holds each poll until output comes
+                // (or the wait passes), so the echo arrives one round trip after the key.
+                let wait = await transport.outputWait()
                 while !Task.isCancelled {
                     let requestedAfterEnd = !state.isActive
                     let asked = ContinuousClock.now
-                    let page: OutputPage
-                    do { page = try await transport.output(sessionID: sessionID, after: outputCursor) }
+                    let waited = requestedAfterEnd ? nil : wait
+                    let page: TerminalOutputPage
+                    do { page = try await transport.output(sessionID: sessionID, after: outputCursor, wait: waited) }
                     catch where RuntimeClient.isAwaitingReply(error) {
                         // A busy runtime answers late; keep this terminal and poll again.
                         try await Task.sleep(for: .seconds(1)); continue
@@ -179,56 +237,70 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     if page.truncated {
                         let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
                         if dropped > gapReportedThrough {
-                            feed(Data("\r\n[Earlier terminal output was trimmed from the retained history.]\r\n".utf8))
+                            feed([Data("\r\n[Earlier terminal output was trimmed from the retained history.]\r\n".utf8)])
                             gapReportedThrough = dropped
                         }
                         outputCursor = max(outputCursor, dropped)
                     }
-                    var fed = false
-                    for chunk in page.chunks where chunk.seq > outputCursor {
-                        guard let bytes = Data(base64Encoded: chunk.data) else { throw RuntimeFailure("Invalid terminal output encoding") }
-                        feed(bytes)
-                        outputCursor = chunk.seq
-                        fed = true
+                    let fresh = page.chunks.filter { $0.seq > outputCursor }
+                    if let last = fresh.last {
+                        feed(fresh.map(\.bytes))
+                        outputCursor = last.seq
+                        noteEcho(asked: asked, waited: waited != nil)
                     }
-                    if fed { noteEcho(asked: asked) }
                     // An in-flight page can predate the exit snapshot. Only a
                     // request issued after observing the end can finish draining.
                     if requestedAfterEnd && !state.isActive && !page.hasMore { finishedOutput = true; return }
-                    if !page.hasMore { try await Task.sleep(for: .milliseconds(100)) }
-                    else { await Task.yield() }
+                    if page.hasMore { await Task.yield() }
+                    // Without waits, or a waited poll answered empty at once (the runtime's
+                    // waiters are full, or the task ended before its snapshot came): poll later.
+                    else if waited.map({ fresh.isEmpty && asked.duration(to: .now) < $0 / 2 }) ?? true {
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
                 }
             } catch is CancellationError { }
             catch { if !Task.isCancelled && !disposed { outputFailed = true; onError(error.localizedDescription) } }
         }
     }
 
-    private func feed(_ bytes: Data) {
-        MainThreadActivity.run("terminal output") { feedNow(bytes) }
+    /// A page's chunks, already decoded: the main actor only parses them (SP1), then
+    /// updates the scroller, the accessibility text, the Latest button and the starting
+    /// notice once per page rather than once per chunk or line.
+    private func feed(_ chunks: [Data]) {
+        MainThreadActivity.run("terminal output") { feedNow(chunks) }
     }
-    private func feedNow(_ bytes: Data) {
+    private func feedNow(_ chunks: [Data]) {
         feedingOutput = true
         let mouseReporting = terminalView.allowMouseReporting
+        let accessible = terminalView as? AccessibleTerminalView
         // SwiftTerm clears selection at feed/linefeed when this view option is
         // enabled. Disable it only during synchronous parsing so its selection
         // service can move or invalidate anchors as buffer rows move. Mouse input
         // outside this call keeps the original reporting policy.
         terminalView.allowMouseReporting = false
+        accessible?.holdsScrollUpdates = true
         defer { terminalView.allowMouseReporting = mouseReporting; feedingOutput = false }
-        let alternate = terminalView.getTerminal().isCurrentBufferAlternate
-        terminalView.feed(byteArray: Array(bytes)[...])
-        (terminalView as? AccessibleTerminalView)?.contentChanged()
-        if alternate != terminalView.getTerminal().isCurrentBufferAlternate {
-            terminalView.selection.selectNone()
+        for bytes in chunks {
+            let alternate = terminalView.getTerminal().isCurrentBufferAlternate
+            terminalView.feed(byteArray: Array(bytes)[...])
+            if alternate != terminalView.getTerminal().isCurrentBufferAlternate {
+                terminalView.selection.selectNone()
+            }
+            PerformanceLog.shared.feed(bytes: bytes.count)
         }
+        accessible?.releaseScrollUpdates()
+        accessible?.contentChanged()
         host?.updateLatestButton()
         noteContent()
-        PerformanceLog.shared.feed(bytes: bytes.count)
     }
 
-    /// SP0: output asked for after a keystroke's input was answered is its echo.
-    private func noteEcho(asked: ContinuousClock.Instant) {
-        guard let keystroke, let sent = keystroke.sent, sent <= asked else { return }
+    /// SP0: output asked for after a keystroke's input was answered is its echo. SP1: a
+    /// waited poll is asked before the key and held, so its first output received after
+    /// the key's input was on its way is the echo.
+    private func noteEcho(asked: ContinuousClock.Instant, waited: Bool) {
+        guard let keystroke else { return }
+        if waited { guard keystroke.submitted else { return } }
+        else { guard let sent = keystroke.sent, sent <= asked else { return } }
         self.keystroke = nil
         guard keystroke.start.duration(to: .now) <= .seconds(2) else { return }
         PerformanceLog.shared.record(.keystrokeOutput, since: keystroke.start)
@@ -274,29 +346,42 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             PerformanceLog.shared.note(.typing)
             // A burst whose echo never came (input without echo) is forgotten after 2 s.
             let now = ContinuousClock.now
-            if keystroke.map({ $0.start.duration(to: now) > .seconds(2) }) ?? true { keystroke = (now, nil) }
+            if keystroke.map({ $0.start.duration(to: now) > .seconds(2) }) ?? true { keystroke = (now, false, nil) }
         }
         queuedInput.append(contentsOf: data)
-        guard inputTask == nil else { return }
-        inputTask = Task { [weak self] in
+        pumpInput()
+    }
+
+    /// SP1: sends queued input, at most 4 KiB a request and up to `inputsInFlight`
+    /// requests awaiting their answer. One chunk is submitted at a time, each after the
+    /// previous is on its way (the transport encodes off the main actor and the client
+    /// writes requests in submission order), so keys never reorder.
+    private func pumpInput() {
+        guard !disposed, !submittingInput, inputReplies < Self.inputsInFlight, !queuedInput.isEmpty else { return }
+        guard state == .running else { queuedInput.removeAll(); return }
+        let bytes = Data(queuedInput.prefix(4096)); queuedInput.removeFirst(bytes.count)
+        submittingInput = true
+        Task { [weak self] in
             guard let self else { return }
-            defer { inputTask = nil; onIdle() }
+            let receipt = await transport.input(sessionID: sessionID, bytes: bytes)
+            submittingInput = false; inputReplies += 1
+            if keystroke?.submitted == false { keystroke?.submitted = true }
+            pumpInput()
             do {
-                while !queuedInput.isEmpty && !Task.isCancelled && state == .running {
-                    let bytes = Data(queuedInput.prefix(4096)); queuedInput.removeFirst(bytes.count)
-                    // A busy runtime still applies a late chunk, in order: never resend it.
-                    do { try await transport.input(sessionID: sessionID, bytes: bytes) }
-                    catch where RuntimeClient.isAwaitingReply(error) {}
-                    if let keystroke, keystroke.sent == nil {
-                        self.keystroke?.sent = .now
-                        PerformanceLog.shared.record(.keystrokeSent, since: keystroke.start)
-                    }
+                // A busy runtime still applies a late chunk, in order: never resend it.
+                do { try await receipt.reply() }
+                catch where RuntimeClient.isAwaitingReply(error) {}
+                if let keystroke, keystroke.sent == nil {
+                    self.keystroke?.sent = .now
+                    PerformanceLog.shared.record(.keystrokeSent, since: keystroke.start)
                 }
-                if state != .running { queuedInput.removeAll() }
             } catch let ended as TerminalControlEnded {
                 queuedInput.removeAll(); pendingSize = nil
                 update(state: ended.state)
             } catch { queuedInput.removeAll(); if !disposed { onError(error.localizedDescription) } }
+            inputReplies -= 1
+            pumpInput()
+            if !submittingInput && inputReplies == 0 { onIdle() }
         }
     }
 
@@ -364,7 +449,6 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         disposed = true
         if let host { detach(from: host) }
         outputTask?.cancel(); outputTask = nil
-        inputTask?.cancel(); inputTask = nil
         resizeTask?.cancel(); resizeTask = nil
         queuedInput.removeAll()
         terminalView.terminalDelegate = nil
@@ -372,7 +456,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
 
     public func setTerminalTitle(source: TerminalView, title: String) { }
     public func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) { }
-    public func scrolled(source: TerminalView, position: Double) { host?.updateLatestButton() }
+    public func scrolled(source: TerminalView, position: Double) { if !feedingOutput { host?.updateLatestButton() } }
     public func rangeChanged(source: TerminalView, startY: Int, endY: Int) { }
     public func clipboardCopy(source: TerminalView, content: Data) {
         // Preserve the existing policy for terminal-initiated clipboard access.
