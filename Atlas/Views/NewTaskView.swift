@@ -5,6 +5,8 @@ import SwiftUI
 /// `fieldsCap`, so Systems open in the minimum window still leaves the buttons on screen.
 struct NewTaskView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var projectID: UUID?

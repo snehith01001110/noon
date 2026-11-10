@@ -70,15 +70,16 @@ struct PerformanceLogTests {
 
     @Test @MainActor func storePublishesAreCountedByOrigin() {
         let log = PerformanceLog(processStart: Date())
-        // The store's own sink sees every send; a forward's own publish isn't counted twice.
-        log.forward(.publishWorkspace) { log.storePublished() }
-        log.forward(.publishInspection) { log.storePublished() }
-        MainThreadActivity.run("activity") { log.forward(.publishInspection) { log.storePublished() } }
+        // SP4b: a sub-model's publish is its own, never the store's.
+        log.subModelPublished(.publishWorkspace)
+        log.subModelPublished(.publishInspection)
+        MainThreadActivity.run("activity") { log.storePublished() }
         MainThreadActivity.run("refresh") { log.storePublished() }
         log.storePublished()
         let counters = log.report(context).counters
-        #expect(counters["publish.AtlasStore.workspace"] == 1)
-        #expect(counters["publish.AtlasStore.inspection"] == 1)
+        #expect(counters["publish.WorkspaceModel"] == 1)
+        #expect(counters["publish.InspectionCoordinator"] == 1)
+        #expect(counters["publish.AtlasStore.inspection"] == nil)
         #expect(counters["publish.AtlasStore.activity"] == 1)
         #expect(counters["publish.AtlasStore.snapshot"] == 1)
         #expect(counters["publish.AtlasStore.own"] == 1)

@@ -9,6 +9,11 @@ import SwiftUI
 /// its connections; resting on a connection or an agent shows a card about it.
 struct WorkspaceCanvasView: View {
     @EnvironmentObject private var store: AtlasStore
+    /// SP4b: the models it reads, observed directly (the store doesn't forward them).
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedReviews: SessionReviewModel
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     @State private var size = CGSize.zero
     /// Bumped when the newest live touch leaves the live window, so tokens stop glowing
     /// with no new event (AM5).
@@ -764,8 +769,9 @@ struct WorkspaceCanvasView: View {
             // Without the map (Focus Details) nothing would expire them: no agent stays busy
             // from touches this view no longer sees.
             .onDisappear { store.agentBoard.live = []; commitCamera() }
-            // UI7: a store publication (any of its models) makes the derived data again.
-            .onReceive(store.objectWillChange) { _ in memo.generation &+= 1 }
+            // UI7: a publication of the store or any model it reads makes the derived data
+            // again (SP4b: the store no longer forwards them, so `anyChange` merges them).
+            .onReceive(store.anyChange) { _ in memo.generation &+= 1 }
             .onChange(of: geometry.size) { old, value in
                 size = value
                 let focusMode = store.workspace.panes.focusMode
@@ -1806,28 +1812,6 @@ struct WorkspaceCanvasView: View {
             applyFit(animated: fitPending)
             fitPending = false
         }
-    }
-}
-
-/// The same presentation filters apply to the legacy area inspector and its search.
-struct RelationshipFilterMenu: View {
-    @EnvironmentObject private var store: AtlasStore
-    private var filtered: Bool { store.workspace.relationshipCategories.count != GraphRelationshipCategory.allCases.count || store.workspace.relationshipsAtSelectedAreaOnly }
-    var body: some View {
-        Menu {
-            ForEach(GraphRelationshipCategory.allCases, id: \.self) { category in
-                Toggle(category.title, isOn: Binding(get: { store.workspace.relationshipCategories.contains(category) }, set: { value in
-                    if value { store.workspace.relationshipCategories.insert(category) } else { store.workspace.relationshipCategories.remove(category) }
-                }))
-            }
-            Divider()
-            Toggle("Selected area only", isOn: Binding(get: { store.workspace.relationshipsAtSelectedAreaOnly }, set: { store.workspace.relationshipsAtSelectedAreaOnly = $0 }))
-            if store.workspace.relationshipsAtSelectedAreaOnly && store.workspace.relationshipFocus == nil { Text("Select an area to focus its connections") }
-            Button("Show all connections") { store.workspace.relationshipCategories = Set(GraphRelationshipCategory.allCases); store.workspace.relationshipsAtSelectedAreaOnly = false }
-            Divider()
-            Text("Solid: imports · dashed: types · dotted: resources")
-        } label: { Label(filtered ? "Connections · filtered" : "Connections", systemImage: "line.3.horizontal.decrease.circle") }
-        .help("Filter connection types. Arrowheads point to referenced areas.")
     }
 }
 

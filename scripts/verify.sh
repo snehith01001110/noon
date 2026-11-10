@@ -45,6 +45,8 @@ if runs fast; then
   python3 scripts/check_file_sizes.py
   python3 scripts/check_failure_colours.py
   python3 scripts/check_plurals.py
+  # SP4b: a view reading a sub-model through the store observes it (no forwards).
+  python3 scripts/check_store_observers.py
   cargo fmt --manifest-path Runtime/Cargo.toml --all --check
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
@@ -166,6 +168,8 @@ if runs app; then
   bash scripts/test_panes.sh
   # SP4a: a tick redraws only the rows whose task changed, not the Tasks list.
   bash scripts/test_task_rows.sh
+  # SP4b: idle ticks don't run the window; a changed snapshot publishes the store once.
+  bash scripts/test_store_idle.sh
   bash scripts/test_prompt_editor.sh
   bash scripts/test_entity_files.sh
   bash scripts/test_commit_controls.sh

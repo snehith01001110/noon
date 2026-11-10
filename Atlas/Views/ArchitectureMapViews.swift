@@ -41,6 +41,8 @@ struct ArchitectureMapLabelStyle: LabelStyle {
 /// The disclosure chevron enters the system's focus scene.
 struct ArchitectureCardView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     let card: ArchitectureCard
     let projectID: String
     let scale: Double
@@ -307,6 +309,9 @@ struct MapEdgeHoverCard: View {
 /// map is partial or failed.
 struct ArchitectureMapHeader: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     let projectID: String
     @Binding var collapsed: Set<String>
     @State private var hovering = false
@@ -595,6 +600,8 @@ struct MapBackButton: View {
 /// What each adapter mapped, and what it noted it couldn't.
 struct ArchitectureCoverageView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     let projectID: String
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -648,6 +655,9 @@ struct ArchitectureInspector: View {
     enum Selection: Equatable { case entity(String), edge(String) }
 
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     let projectID: String
     let selection: Selection
     @State private var excerpts: [ArchitectureEvidenceItem] = []

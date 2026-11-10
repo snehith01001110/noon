@@ -294,8 +294,15 @@ on offline harnesses. Agents never launch the app.
   and `PerformanceReport.swift`): `counters` (`body.ContentView`,
   `body.AgentTaskRow`, `body.TaskList` (SP4a), `body.SessionInspector`,
   `body.WorkspaceCanvasView`;
-  `publish.AtlasStore.<origin>` for `workspace`, `workbench`, `inspection`,
-  `activity`, `reviews`, `files`, `recovery`, `map`, `snapshot`, `own`;
+  `publish.AtlasStore.snapshot`, `.activity` and `.own`: the store's own
+  publishes while applying a snapshot, an activity page or anything else;
+  since SP4b the store forwards nothing, so each sub-model's publishes are
+  its own, `publish.WorkspaceModel`, `publish.WorkbenchModel`,
+  `publish.InspectionCoordinator`, `publish.SessionReviewModel`,
+  `publish.FilesModel`, `publish.WorkspaceRecoveryModel` and
+  `publish.ArchitectureMapController` (before SP4b they were
+  `publish.AtlasStore.<origin>`, and a report from then counts them as the
+  store's);
   `terminal.feed.chunks`, `terminal.feed.bytes`,
   `terminal.switch.blank_draws`), `counters_by_gesture` and
   `gesture_seconds` (`idle`, `typing`, `drag`, `zoom`, `switch`, `launch`;

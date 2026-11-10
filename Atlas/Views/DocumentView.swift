@@ -6,6 +6,9 @@ import SwiftUI
 /// Focus Details still removes it (ContentView); Focus Map shows it.
 struct WorkbenchDocumentArea: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedFiles: FilesModel
     @ObservedObject var workbench: WorkbenchModel
     @Binding var collapsed: Set<String>
 
@@ -84,6 +87,8 @@ struct WorkbenchDocumentArea: View {
 /// active (`InspectionCoordinator`).
 struct DocumentView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedWorkbench: WorkbenchModel
     let root: FilesRoot
     let fileID: String
     @ObservedObject var files: FilesModel
@@ -107,6 +112,8 @@ struct DocumentView: View {
 /// toolbar and the file (or why it can't show).
 struct FileViewerPane: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedReviews: SessionReviewModel
     let root: FilesRoot
     let fileID: String?
     /// The file once read; nil while it loads.
@@ -226,6 +233,8 @@ struct FileViewerPane: View {
 /// The toolbar's Save (⌘S): shown while the document has unsaved text.
 private struct DocumentSaveButton: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedWorkbench: WorkbenchModel
     @ObservedObject var document: DocumentModel
 
     var body: some View {
@@ -244,6 +253,8 @@ private struct DocumentSaveButton: View {
 /// know or decide: changed on disk, a refused or uncertain save, a read-only reason.
 struct DocumentEditorBody: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedWorkbench: WorkbenchModel
     @ObservedObject var document: DocumentModel
     /// The latest read's failure (the file was deleted, …).
     let error: String?

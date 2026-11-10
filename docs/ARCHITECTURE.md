@@ -170,12 +170,39 @@ in one store publish, laid out in one pass with animation turned off.
 
 ## State and observation
 
-`AtlasStore` is an `ObservableObject` that still forwards the
-`objectWillChange` of its sub-models (`workspace`, `workbench`,
-`inspections`, `sessionReviews`, `workspaceFiles`, `workspaceRecovery`,
-`architectureMap`; SP4b removes that), so every view observing the store
-runs on any of their publishes. `AgentLastTouches` and `AgentActivityBoard`
-are `@Observable` and observed only where read.
+`AtlasStore` is an `ObservableObject` that publishes only its own
+properties (SP4b). Its sub-models are `ObservableObject`s that publish on
+their own and are never forwarded through the store: `workspace`
+(`WorkspaceModel`: sessions, selection, panes, layout), `workspace.workbench`
+(`WorkbenchModel`: tabs, unsaved files), `inspections`
+(`InspectionCoordinator`: activity, coordination, maps' state, availability),
+`sessionReviews` (Changes), `workspaceFiles` (listings, documents),
+`workspaceRecovery` and `architectureMap` (scenes, tiles). The window, the
+menu bar extra and the sheets install the store and all seven
+(`View.atlasStore`, `StoreEnvironment.swift`); a view that observes the store
+and reads a sub-model through it (`store.inspections.…`, or a store helper
+that reads one: `liveSessions`, `isBusy` and `taskOrder` read the workspace;
+`coordinationNote`, `mergeOrderLines` and `overlapPartners` the inspections)
+declares an `@EnvironmentObject` of that sub-model, or it would stop
+redrawing. `scripts/check_store_observers.py` (the fast gate) fails on a
+gap. The store's own per-snapshot properties (projects, drafts, the folders
+to confirm, agents, the change touches, merge attempts and targets) are one
+`StoreTick` value (`StoreTick.swift`): `apply` runs inside `batchTick`, so a
+snapshot publishes the store once if anything changed and not at all
+otherwise; outside a batch an assignment publishes only a different value.
+Sheets, alerts and requests stay their own `@Published`.
+
+**Who observes what.** `ContentView` (the window) observes the store, the
+workspace and the workbench, none of which publishes while idle. What
+publishes on a tick is read below it: `TaskListSection` (the merge order,
+inspections), `ExplorerRail` (Changes letters, listings), `ProjectRail`
+(map status, systems) and `WorkspaceActionsPublisher` (the View and Navigate
+menus' availability and Back/Open, inspections and map), all in
+`NavigatorRails.swift`; the inspectors, the canvas and the Changes views each
+observe the sub-models they read. The canvas's `CanvasMemo` is made again on
+`AtlasStore.anyChange` (the store or any sub-model). `AgentLastTouches` and
+`AgentActivityBoard` are `@Observable` and observed only where read.
+`scripts/test_store_idle.sh` checks the shape and counts it off screen.
 
 **The Tasks list (SP4a).** Each row draws a `TaskRowModel` (`@Observable`,
 one per task, in the store's `TaskRowModels`) holding one `TaskRowContent`
@@ -193,8 +220,7 @@ passing it the same IDs doesn't run it; the order (`TaskListOrder`) is
 computed by `WorkspaceModel.taskOrder` once per change of the sessions (a
 revision), the project filter or the agents' numbers. So a snapshot changing
 one task's state, a Changes result or an activity read redraws that task's
-row only; the window's own body still runs on the store's publishes until
-SP4b.
+row only, and (SP4b) not the window.
 
 **Changes off screen (decision 5).** Rows report appearing and disappearing
 to `InspectionCoordinator.rowVisibility` (`TaskRowVisibility`). Each tick

@@ -7,6 +7,10 @@ import SwiftUI
 /// request and rendered value is keyed by the explicit session and opaque file ID.
 struct SessionChangesContent: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedReviews: SessionReviewModel
+    @EnvironmentObject private var observedFiles: FilesModel
     let sessionID: String
     @ObservedObject var review: SessionReviewModel
     /// Stage, discard and commit (GP2).
@@ -312,6 +316,8 @@ struct SessionChangesContent: View {
 /// while the branch is ahead, and a clean one offers Merge. Nothing here changes a branch.
 private struct MergeLine: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
     let sessionID: String
     let changes: WorkspaceChanges
     let snapshot: SessionReviewSnapshot
@@ -412,6 +418,8 @@ extension IntegrationPreflight: @retroactive Identifiable {
 /// The latest merge attempt for a session: progress, outcome, and the hook/Git output.
 private struct MergeAttemptView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
     let attempt: IntegrationAttempt
     @State private var showsOutput = false
 
@@ -552,6 +560,8 @@ private struct DiscardRequest {
 /// on the map; the rest in a menu.
 private struct FootprintLine: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     let session: SessionRecord
     let footprint: SessionFootprint?
     static let shown = 3

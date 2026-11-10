@@ -8,6 +8,10 @@ import SwiftUI
 /// the terminal, so the terminal keeps most of the pane.
 struct SessionInspector: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedReviews: SessionReviewModel
+    @EnvironmentObject private var observedRecovery: WorkspaceRecoveryModel
     let sessionID: String
 
     private var session: SessionRecord? { store.liveSessions.first { $0.id == sessionID } }
@@ -249,6 +253,7 @@ struct SessionInspector: View {
 /// The task's state in a small colored capsule beside its agent's name.
 private struct SessionStatusPill: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
     let session: SessionRecord
     var body: some View {
         let status = agentStatus(session, busy: store.isBusy(session))
@@ -372,6 +377,7 @@ private struct SessionWorkspaceRecoveryButton: View {
 /// Reading observations never changes terminal presentation or lifecycle.
 private struct SessionActivityButton: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
     let session: SessionRecord
     @State private var showingActivity = false
 
@@ -432,6 +438,7 @@ private struct SessionActivityButton: View {
 
 private struct RequestedScopeButton: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
     let session: SessionRecord
     let scope: TaskScope
     @State private var showing = false
@@ -466,6 +473,7 @@ private struct RequestedScopeButton: View {
 /// something to say.
 private struct SessionCoordinationButton: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
     let session: SessionRecord
     @State private var shown = false
 
@@ -486,6 +494,9 @@ private struct SessionCoordinationButton: View {
 
 private struct SessionCoordinationPanel: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedReviews: SessionReviewModel
     let session: SessionRecord
     /// Paths named per forecast; the rest are counted.
     static let pathLimit = 5

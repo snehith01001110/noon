@@ -315,6 +315,8 @@ final class WorkspaceCleanupModel: ObservableObject {
 
 struct WorkspaceCleanupView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedWorkbench: WorkbenchModel
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = WorkspaceCleanupModel()
     @State private var selectedID: String?
@@ -657,6 +659,8 @@ struct WorkspaceCleanupView: View {
 /// (`atlas.erase {check:true}`); nothing is cleaned while anything does.
 struct RemoveAtlasDataView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedWorkbench: WorkbenchModel
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = WorkspaceCleanupModel()
     @State private var editorsClosed = false

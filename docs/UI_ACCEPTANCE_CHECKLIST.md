@@ -293,6 +293,19 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     selected one every 3 s);
   - in the performance report, idle with several tasks, `body.AgentTaskRow`
     grows by about the rows whose task changed, not every row per tick.
+- [ ] **The window stops redrawing on every tick (SP4b, pending):**
+  - with ten tasks (some working) everything still updates as before: the
+    Tasks list's merge order, the Explorer's Changes letters and listings,
+    the Projects list's map status and systems, the selected task's Changes,
+    Activity and Coordination, the map (tokens, tiles, status line), the
+    inspectors (project, system, file, area), Go to File (⌘P), Back, Fit and
+    Open Selected System in the menus, File → New Task enabled once a project
+    exists, the menu bar extra's running count;
+  - the Rename Agent dialog, Merge and its result, Workspace Cleanup, Remove
+    All Noon Data and New Task (with its system picker) work as before;
+  - in the performance report, the routine's idle minute with ten tasks:
+    `body.ContentView` ≤ 2, `publish.AtlasStore.*` ≤ 70 (sub-models now count
+    as `publish.<Model>`).
 - [ ] **The terminal panel:**
   - the header reads agent, status pill, task; Terminal and Changes (with its
     count) switch with clicks and ⌘1/⌘2;

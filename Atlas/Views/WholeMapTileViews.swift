@@ -6,6 +6,8 @@ import SwiftUI
 /// (moved from ArchitectureMapViews.swift).
 struct MapTileHoverLabel: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     static let width: CGFloat = 280
     let name: String
     let folder: String

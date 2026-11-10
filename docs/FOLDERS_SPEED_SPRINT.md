@@ -961,6 +961,37 @@ same snapshot. While the forwards remain, the window's body still runs once
 per store publish (the stand-in's `body.ContentView` +1 per snapshot): SP4b's
 part. The user's Release report: not measured.
 
+**Status SP4b (November 10).** Implemented on `sp/store` (from `main` with
+SP4a), in review. The seven forwards are gone; nothing forwards a
+sub-model's change through the store. Every root installs the store and
+its seven sub-models (`View.atlasStore`, `StoreEnvironment.swift`), and each
+of the 47 views that observe the store declares an `@EnvironmentObject` for
+each sub-model it reads, directly or through a store helper
+(`scripts/check_store_observers.py`, in `verify.sh fast`, with a control).
+The window (`ContentView`) observes only the store, the workspace and the
+workbench; what reads the inspections, Changes, listings and the map moved
+into `NavigatorRails.swift` (`TaskListSection`, `ExplorerRail`,
+`ProjectRail`, `WorkspaceActionsPublisher` for the menus' availability and
+Back/Open); the canvas's memo follows `AtlasStore.anyChange`. The store's
+per-snapshot properties are one `StoreTick` (`StoreTick.swift`), assigned once
+per `apply` (`batchTick`) and only when changed. Deviation: the sub-models
+stay `ObservableObject`s observed as environment objects rather than
+migrating any to `@Observable` (one mechanism, the same behaviour for every
+reader, no Combine sink lost: `TaskRowModels` and the store's own sinks keep
+theirs). The counters: `publish.AtlasStore.*` is the store's own
+(`snapshot`, `activity`, `own`); sub-models count as `publish.<Model>`
+(`publish.AtlasStore.inspection` no longer exists: nothing forwards).
+Offline, off screen (`scripts/test_store_idle.sh`, in `verify.sh app`): the
+window and its stand-in observe the same three; 60 idle ticks (unchanged
+snapshot through the real `WorkspaceModel.update`, `InspectionCoordinator.update`
+and `StoreTick`, a coordinator publish, Changes for an unselected task) →
+`body.ContentView` +0, store publishes 0, the Changes observer +60; a changed
+snapshot (a draft, an agent name, a task ending) → one store publish,
+`body.ContentView` +1; controls (the forwards put back; the window observing
+the inspections) → +60. `AtlasStore.swift` 1,470 → 1,422,
+`WorkspaceCanvasView.swift` 1,837 → 1,821, `ContentView.swift` 969 → 774.
+The user's Release report: not measured.
+
 ## SP5: switching tasks
 
 **Goal.** Clicking a task shows its terminal, with its content, within

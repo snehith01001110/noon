@@ -8,6 +8,9 @@ import SwiftUI
 /// can be done with it; and the agents whose newest read or edit is this file.
 struct FileInspector: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     let projectID: String
     let entityID: String
     let path: [UInt8]

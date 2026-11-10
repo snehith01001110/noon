@@ -12,8 +12,10 @@ import os
 /// the CPU samples. Nothing recorded names a project, a file, a prompt or output.
 public enum PerformanceCounter: Int, CaseIterable, Sendable {
     case bodyContentView, bodyAgentTaskRow, bodySessionInspector, bodyWorkspaceCanvasView
-    /// The store's publishes by origin: a forwarded sub-model, or its own properties
-    /// while applying a snapshot, an activity page, or anything else (`own`).
+    /// Publishes. SP4b: the store no longer forwards its sub-models, so each sub-model's
+    /// own publish is counted under its name (`publish.WorkspaceModel` …), and
+    /// `publish.AtlasStore.*` is the store's own: while applying a snapshot, an activity
+    /// page, or anything else (`own`).
     case publishWorkspace, publishWorkbench, publishInspection, publishActivity, publishReviews
     case publishFiles, publishRecovery, publishMap, publishSnapshot, publishOwn
     case terminalFeedChunks, terminalFeedBytes
@@ -28,14 +30,14 @@ public enum PerformanceCounter: Int, CaseIterable, Sendable {
         case .bodyAgentTaskRow: "body.AgentTaskRow"
         case .bodySessionInspector: "body.SessionInspector"
         case .bodyWorkspaceCanvasView: "body.WorkspaceCanvasView"
-        case .publishWorkspace: "publish.AtlasStore.workspace"
-        case .publishWorkbench: "publish.AtlasStore.workbench"
-        case .publishInspection: "publish.AtlasStore.inspection"
+        case .publishWorkspace: "publish.WorkspaceModel"
+        case .publishWorkbench: "publish.WorkbenchModel"
+        case .publishInspection: "publish.InspectionCoordinator"
         case .publishActivity: "publish.AtlasStore.activity"
-        case .publishReviews: "publish.AtlasStore.reviews"
-        case .publishFiles: "publish.AtlasStore.files"
-        case .publishRecovery: "publish.AtlasStore.recovery"
-        case .publishMap: "publish.AtlasStore.map"
+        case .publishReviews: "publish.SessionReviewModel"
+        case .publishFiles: "publish.FilesModel"
+        case .publishRecovery: "publish.WorkspaceRecoveryModel"
+        case .publishMap: "publish.ArchitectureMapController"
         case .publishSnapshot: "publish.AtlasStore.snapshot"
         case .publishOwn: "publish.AtlasStore.own"
         case .terminalFeedChunks: "terminal.feed.chunks"
@@ -155,7 +157,6 @@ public final class PerformanceLog: @unchecked Sendable {
         var deadlines = [ContinuousClock.Instant?](repeating: nil, count: PerformanceGesture.allCases.count)
         var lastActive: ContinuousClock.Instant?
         var lastProbe: ContinuousClock.Instant?
-        var forwarding = false
         var recording = false
         /// The fine probe runs only around gestures (`armProbe`); idle CPU is sampled
         /// with it off since `probeOffSince`.
@@ -205,20 +206,12 @@ public final class PerformanceLog: @unchecked Sendable {
         }
     }
 
-    /// A sub-model's change forwarded through the store: counted as its origin
-    /// (the coordinator's while applying an activity page as `activity`), and the
-    /// store's own publish that `send` causes is not counted again.
-    public func forward(_ origin: PerformanceCounter, _ send: () -> Void) {
-        let counter = origin == .publishInspection && MainThreadActivity.name == "activity" ? .publishActivity : origin
-        count(counter)
-        state.withLock { $0.forwarding = true }
-        send()
-        state.withLock { $0.forwarding = false }
-    }
+    /// A sub-model published (SP4b: observed directly by its views, never forwarded
+    /// through the store), counted under its name.
+    public func subModelPublished(_ model: PerformanceCounter) { count(model) }
 
-    /// The store's own `objectWillChange` (forwards excluded).
+    /// The store's own `objectWillChange`.
     public func storePublished() {
-        guard !state.withLock({ $0.forwarding }) else { return }
         switch MainThreadActivity.name {
         case "refresh": count(.publishSnapshot)
         case "activity": count(.publishActivity)

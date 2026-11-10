@@ -12,7 +12,7 @@ struct AtlasApp: App {
     var body: some Scene {
         Window("Noon", id: "atlas") {
             ContentView()
-                .environmentObject(store)
+                .atlasStore(store)
                 .onAppear { delegate.store = store }
                 .modifier(AtlasNotificationNavigation(store: store))
                 .preferredColorScheme(.dark)
@@ -78,7 +78,7 @@ struct AtlasApp: App {
 
         MenuBarExtra("Noon", systemImage: "square.stack.3d.up") {
             AtlasMenu()
-                .environmentObject(store)
+                .atlasStore(store)
         }
     }
 
@@ -117,21 +117,21 @@ struct AtlasWorkspaceActions {
     let toggleNavigator: () -> Void
     let find: () -> Void
     /// Go to File (⌘P, WB3): the runtime searches files (`files_find_v1`).
-    let goToFileAvailable: Bool
+    var goToFileAvailable: Bool
     let goToFile: () -> Void
     let showTasks: () -> Void
     let hasSession: Bool
     let showTerminal: () -> Void
     let showChanges: () -> Void
     /// The runtime lists workspace files (the Explorer, WB2).
-    let filesAvailable: Bool
+    var filesAvailable: Bool
     /// ⌘3: the selected task's workspace in the Explorer (WB2; was its Files tab).
     let revealTaskInExplorer: () -> Void
     /// A project to browse (FV3): selected, the selected task's, focused, or the only one.
     let hasProject: Bool
     let showProjectFiles: () -> Void
     /// The runtime shows repositories (GP4's Repository tab).
-    let repositoryAvailable: Bool
+    var repositoryAvailable: Bool
     let showProjectRepository: () -> Void
     let showAttention: () -> Void
     let toggleDetails: () -> Void
@@ -139,12 +139,12 @@ struct AtlasWorkspaceActions {
     let focusDetails: () -> Void
     let restoreWorkspace: () -> Void
     let resetLayout: () -> Void
-    let canGoBack: Bool
+    var canGoBack: Bool
     let mapVisible: Bool
     let mapBack: () -> Void
     let fitMap: () -> Void
     let showCoverage: () -> Void
-    let canOpenSystem: Bool
+    var canOpenSystem: Bool
     let openSystem: () -> Void
     let changeTextSize: (Double) -> Void
     let resetTextSize: () -> Void
@@ -276,6 +276,7 @@ struct AtlasWorkspaceCommands: Commands {
 private struct AtlasMenu: View {
     @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
 
     var body: some View {
         Text("Noon")

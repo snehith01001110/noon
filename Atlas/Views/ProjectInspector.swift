@@ -8,6 +8,9 @@ import SwiftUI
 /// the sidebar's Explorer (WB2; the Files tab was retired).
 struct ProjectInspector: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     let projectID: String
 
     private var project: AtlasProject? { store.projects.first { $0.id.uuidString.lowercased() == projectID } }

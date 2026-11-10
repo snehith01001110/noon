@@ -4,35 +4,6 @@ import AtlasTerminal
 import Combine
 import SwiftUI
 
-struct AtlasProject: Identifiable, Codable, Equatable {
-    let id: UUID
-    let name: String
-    let path: String
-    let isDemo: Bool
-
-    static let demo = AtlasProject(
-        id: UUID(uuidString: "A71A5000-0000-0000-0000-000000000001")!,
-        name: "payments", path: "Example project", isDemo: true
-    )
-}
-
-struct TaskDraft: Identifiable, Codable, Equatable {
-    let id: UUID
-    let projectID: UUID
-    let title: String
-    let provider: String
-    let createdAt: Date
-    let requestedScope: TaskScope?
-    let requestedContext: ArchitectureTaskContext?
-    init(id: UUID, projectID: UUID, title: String, provider: String, createdAt: Date, requestedScope: TaskScope? = nil,
-         requestedContext: ArchitectureTaskContext? = nil) {
-        self.id = id; self.projectID = projectID; self.title = title; self.provider = provider; self.createdAt = createdAt; self.requestedScope = requestedScope
-        self.requestedContext = requestedContext
-    }
-    /// The name the draft goes by: the first line of its instructions.
-    var headline: String { TaskInstructions.headline(title) }
-}
-
 /// AG-R2: each task's newest touched file as the runtime keeps it, where its agent
 /// stands even after the activity records that said so are gone. Observed only
 /// where it is read (the canvas), so a change, nearly every second while agents
@@ -63,7 +34,7 @@ struct TaskDraft: Identifiable, Codable, Equatable {
 }
 
 @MainActor
-final class AtlasStore: ObservableObject {
+final class AtlasStore: ObservableObject, TickPublishing {
     @Published var selectedProjectID = AtlasProject.demo.id {
         didSet { workspace.focus(.project(selectedProjectID.uuidString.lowercased())) }
     }
@@ -86,8 +57,12 @@ final class AtlasStore: ObservableObject {
         showNewTask = true
     }
     @Published var showAttention = false
-    @Published var projects: [AtlasProject] = [.demo]
-    @Published var drafts: [TaskDraft] = []
+    /// SP4b: what a snapshot changes together (projects, drafts, agents, merges), one
+    /// publish per changed snapshot (`StoreTick.swift`; `projects` etc. read it).
+    @Published var tick = StoreTick() {
+        didSet { if tick.agents != oldValue.agents { architectureMap.setListedSessions(Set(tick.agents.identities.keys)) } }
+    }
+    var pendingTick: StoreTick?
 
     let workspace = WorkspaceModel()
     let terminalRegistry = TerminalRegistry()
@@ -116,9 +91,6 @@ final class AtlasStore: ObservableObject {
     let workspaceRecovery = WorkspaceRecoveryModel()
     /// The systems map (SM08): navigation and laid-out scenes per project.
     let architectureMap = ArchitectureMapController()
-    /// Each listed task's agent number, color and name (presentation only; saved in
-    /// the data folder).
-    @Published private(set) var agents = AgentRoster() { didSet { architectureMap.setListedSessions(Set(agents.identities.keys)) } }
     /// The task whose agent the Rename Agent dialog is renaming.
     @Published var agentRenameRequest: String?
     let agentBoard = AgentActivityBoard()
@@ -148,14 +120,10 @@ final class AtlasStore: ObservableObject {
     /// fsyncs, which can take hundreds of milliseconds while agents keep the disk
     /// busy, and the roster changes inside the refresh that adds or removes a task.
     private let agentSaves = CoalescingWriter(label: "dev.thenoonlight.atlas.agents")
-    /// Each task's newest file to appear in its change set: how a Codex edit, or a file
-    /// a command wrote, moves the agent on the map.
-    @Published private(set) var agentChangeTouches: [String: ArchitectureTouch] = [:]
     let agentLastTouches = AgentLastTouches()
     private var agentChanges = AgentChangeLedger()
     /// The change-set observation last given to the ledger, per task.
     private var agentChangeMarks: [String: Int64] = [:]
-    private var mapObservation: AnyCancellable?
     private var architectureObservation: AnyCancellable?
     private var folderFilesObservation: AnyCancellable?
     private var wholeMapObservation: AnyCancellable?
@@ -164,12 +132,8 @@ final class AtlasStore: ObservableObject {
     private var autoMapped: Set<String> = []
     lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true,
                                                  files: workspaceFiles)
-    private var workspaceObservation: AnyCancellable?
-    private var workbenchObservation: AnyCancellable?
-    private var inspectionObservation: AnyCancellable?
-    private var reviewObservation: AnyCancellable?
-    private var filesObservation: AnyCancellable?
-    private var recoveryObservation: AnyCancellable?
+    /// SP4b: each sub-model's publishes, counted (never forwarded: views observe them).
+    private var subModelCounts: [AnyCancellable] = []
     private var publishObservation: AnyCancellable?
     private var paneObservation: AnyCancellable?
     private var activationObservation: AnyCancellable?
@@ -236,14 +200,10 @@ final class AtlasStore: ObservableObject {
         set { workspace.select(newValue.map(WorkspaceSelection.session) ?? .none) }
     }
     @Published var runtimeError: String?
-    @Published private(set) var projectsNeedingConfirmation: Set<UUID> = []
-    /// G13-B: latest merge attempt per session, completed targets per session, and
-    /// request errors that never reached the journal.
     @Published private(set) var mergeAvailable = false
     /// The runtime accepts selected systems with a task (SM12).
     @Published private(set) var taskContextAvailable = false
-    @Published private(set) var mergeAttempts: [String: IntegrationAttempt] = [:]
-    @Published private(set) var integratedTargets: [String: [String]] = [:]
+    /// G13-B: request errors that never reached the journal (attempts and targets: `tick`).
     @Published private(set) var mergeErrors: [String: String] = [:]
     private var mergePolls: [String: Task<Void, Never>] = [:]
     @Published var runtimeReady = false
@@ -273,16 +233,10 @@ final class AtlasStore: ObservableObject {
         // SP0: each publish is counted by its origin (PerformanceLog).
         publishObservation = objectWillChange.sink { _ in PerformanceLog.shared.storePublished() }
         attachTaskRows()
-        workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishWorkspace) { self?.objectWillChange.send() } }
-        workbenchObservation = workspace.workbench.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishWorkbench) { self?.objectWillChange.send() } }
-        inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishInspection) { self?.objectWillChange.send() } }
-        reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishReviews) { self?.objectWillChange.send() } }
+        subModelCounts = countSubModelPublishes()
         workspaceFiles.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")
         sessionReviews.previewMode = UserDefaults.standard.string(forKey: ChangesPreviewMode.preferenceKey)
             .flatMap(ChangesPreviewMode.init(rawValue:)) ?? .diff
-        filesObservation = workspaceFiles.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishFiles) { self?.objectWillChange.send() } }
-        recoveryObservation = workspaceRecovery.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishRecovery) { self?.objectWillChange.send() } }
-        mapObservation = architectureMap.objectWillChange.sink { [weak self] _ in PerformanceLog.shared.forward(.publishMap) { self?.objectWillChange.send() } }
         architectureObservation = inspections.$architecture.sink { [weak self] states in self?.architectureChanged(states) }
         // An opened folder's file cards (FC1): the map asks, the coordinator reads.
         inspections.folderFileRequests = { [weak self] in self?.architectureMap.folderFileRequests ?? [] }
@@ -380,9 +334,6 @@ final class AtlasStore: ObservableObject {
     @Published private(set) var reconnecting = false
     /// A connection attempt is running (the first launch or a reconnect).
     @Published private(set) var connecting = false
-    /// The first snapshot after connecting has loaded the projects; before it, an
-    /// empty project list means "not known yet", not "no projects".
-    @Published private(set) var projectsLoaded = false
 
     /// Starts the task service after it stopped (UI7). The runtime restores its own
     /// projects, sessions and their history; nothing is stopped or created here,
@@ -546,7 +497,8 @@ final class AtlasStore: ObservableObject {
         let activityRecovery = inspections.activityRecoveryToken
         let serial = acknowledgements.beginRefresh()
         let snapshot = try await client.snapshot()
-        try MainThreadActivity.run("refresh") { try apply(snapshot, serial: serial, activityRecovery: activityRecovery, client: client) }
+        // SP4b: what the snapshot changes in the store publishes once (`batchTick`).
+        try MainThreadActivity.run("refresh") { try batchTick { try apply(snapshot, serial: serial, activityRecovery: activityRecovery, client: client) } }
         noteRefreshed(client)
     }
 
@@ -564,7 +516,7 @@ final class AtlasStore: ObservableObject {
             return TaskDraft(id: id, projectID: projectID, title: record.title, provider: record.provider, createdAt: Date(timeIntervalSince1970: Double(record.createdAt) / 1000), requestedScope: record.requestedScope,
                              requestedContext: record.requestedContext)
         }
-        // Assigned only when changed: each assignment redraws the whole window, every second.
+        // Assigned only when changed (and published once, at the end: `batchTick`).
         let confirming = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
         if projectsNeedingConfirmation != confirming { projectsNeedingConfirmation = confirming }
         if projects != [.demo] + records { projects = [.demo] + records }

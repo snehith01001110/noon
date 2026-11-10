@@ -302,6 +302,9 @@ struct AgentHoverCard: View {
     /// Shared files named on the card; the rest are counted.
     static let sharedFileLimit = 3
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedReviews: SessionReviewModel
     let session: SessionRecord
     /// The agent's newest touch, as its token has it.
     let touch: ArchitectureTouch?
@@ -451,6 +454,7 @@ struct AgentHoverCard: View {
 /// Nothing for a task without an agent (a removed one, in cleanup).
 struct AgentNameLabel: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
     let sessionID: String
     var size: CGFloat = 12
     var body: some View {
@@ -468,6 +472,7 @@ struct AgentNameLabel: View {
 /// the task it began on, even if the header switches to another task meanwhile.
 struct AgentNameField: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
     let sessionID: String
     /// The task being renamed, set when editing starts; nil when not editing.
     @State private var editing: String?
@@ -518,6 +523,7 @@ struct AgentNameField: View {
 /// agent asked Noon, newest first (five at most).
 struct NoonExchangesSection: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
     let session: SessionRecord
 
     var body: some View {

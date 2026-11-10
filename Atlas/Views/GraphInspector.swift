@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 
 struct GraphInspector: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedReviews: SessionReviewModel
     let projectID: String
     let areaID: String?
     let edgeID: String?
@@ -317,5 +320,28 @@ struct GraphCoverageContent: View {
                 }
             }
         }.font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The same presentation filters apply to the legacy area inspector and its search.
+struct RelationshipFilterMenu: View {
+    @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    private var filtered: Bool { store.workspace.relationshipCategories.count != GraphRelationshipCategory.allCases.count || store.workspace.relationshipsAtSelectedAreaOnly }
+    var body: some View {
+        Menu {
+            ForEach(GraphRelationshipCategory.allCases, id: \.self) { category in
+                Toggle(category.title, isOn: Binding(get: { store.workspace.relationshipCategories.contains(category) }, set: { value in
+                    if value { store.workspace.relationshipCategories.insert(category) } else { store.workspace.relationshipCategories.remove(category) }
+                }))
+            }
+            Divider()
+            Toggle("Selected area only", isOn: Binding(get: { store.workspace.relationshipsAtSelectedAreaOnly }, set: { store.workspace.relationshipsAtSelectedAreaOnly = $0 }))
+            if store.workspace.relationshipsAtSelectedAreaOnly && store.workspace.relationshipFocus == nil { Text("Select an area to focus its connections") }
+            Button("Show all connections") { store.workspace.relationshipCategories = Set(GraphRelationshipCategory.allCases); store.workspace.relationshipsAtSelectedAreaOnly = false }
+            Divider()
+            Text("Solid: imports · dashed: types · dotted: resources")
+        } label: { Label(filtered ? "Connections · filtered" : "Connections", systemImage: "line.3.horizontal.decrease.circle") }
+        .help("Filter connection types. Arrowheads point to referenced areas.")
     }
 }

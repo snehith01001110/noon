@@ -6,6 +6,11 @@ struct ContentView: View {
     /// The composer's text, kept while the Tasks list is hidden (not read here).
     @State private var composerText = ComposerText()
     @EnvironmentObject private var store: AtlasStore
+    /// SP4b: the window observes the store's own properties, the workspace and the
+    /// workbench (none publishes while idle); what the inspections, Changes, files and
+    /// the map publish redraws only the parts that read them (NavigatorRails.swift).
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedWorkbench: WorkbenchModel
     @State private var showSearch = false
     /// Go to File (⌘P, WB3).
     @State private var showGoToFile = false
@@ -50,28 +55,28 @@ struct ContentView: View {
         .toolbar { toolbar }
         .toolbarBackground(AtlasTheme.sidebar, for: .windowToolbar)
         .toolbarRole(.editor)
-        .focusedSceneValue(\.atlasWorkspaceActions, AtlasWorkspaceActions(
+        .background(WorkspaceActionsPublisher(actions: AtlasWorkspaceActions(
             navigatorVisible: paneState.navigatorVisible, hasInspector: hasDetail,
             detailsVisible: store.workspace.detailsVisible, focusMode: paneState.focusMode,
             toggleNavigator: store.workspace.toggleNavigator, find: { showSearch = true },
-            goToFileAvailable: store.inspections.goToFileAvailable, goToFile: openGoToFile, showTasks: { agentProjectID = nil; store.workspace.showTasks() },
+            goToFileAvailable: false, goToFile: openGoToFile, showTasks: { agentProjectID = nil; store.workspace.showTasks() },
             hasSession: store.selectedLiveSessionID != nil,
             showTerminal: { if let id = store.selectedLiveSessionID { store.focusTerminal(sessionID: id) } },
             showChanges: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.changes, sessionID: id) } },
-            filesAvailable: store.inspections.filesAvailable,
+            filesAvailable: false,
             revealTaskInExplorer: store.workspace.revealTaskInExplorer,
             hasProject: browsableProjectID != nil,
             showProjectFiles: { if let id = browsableProjectID { store.workspace.showProject(id, tab: .files) } },
-            repositoryAvailable: store.inspections.repositoryAvailable,
+            repositoryAvailable: false,
             showProjectRepository: { if let id = browsableProjectID { store.workspace.showProject(id, tab: .repository) } },
             showAttention: { store.showAttention = true },
             toggleDetails: store.workspace.toggleDetails, focusMap: store.workspace.focusMap,
             focusDetails: store.workspace.focusDetails, restoreWorkspace: store.workspace.restoreWorkspace,
             resetLayout: store.workspace.resetLayout,
-            canGoBack: mapProjectForBack.flatMap { store.architectureMap.navigation[$0]?.canGoBack } == true,
+            canGoBack: false,
             mapVisible: paneState.mapVisible(hasSelection: hasDetail) && store.workspace.workbench.active == .map,
             mapBack: { store.workspace.requestMap(.back) }, fitMap: { store.workspace.requestMap(.fit) }, showCoverage: { store.workspace.requestMap(.coverage) },
-            canOpenSystem: canOpenSelectedSystem, openSystem: { store.workspace.requestMap(.open) },
+            canOpenSystem: false, openSystem: { store.workspace.requestMap(.open) },
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize },
             hasTasks: !store.taskOrder(projectID: agentProjectID).isEmpty, selectAdjacentTask: selectAdjacentTask,
             documentsVisible: paneState.mapVisible(hasSelection: hasDetail),
@@ -82,7 +87,8 @@ struct ContentView: View {
             canSave: paneState.mapVisible(hasSelection: hasDetail) && store.workspace.workbench.canSaveActive,
             save: store.workspace.workbench.saveActive,
             canSaveAll: store.workspace.workbench.canSaveAll,
-            saveAll: { Task { await store.workspace.workbench.saveAll() } }))
+            saveAll: { Task { await store.workspace.workbench.saveAll() } }),
+            scope: store.workspace.state.canvasScope, selection: store.workspace.state.selection))
         .background(WindowEditedMarker(edited: !store.workspace.workbench.dirtyDocuments.isEmpty))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         // A task started from New Task (More Options…) with the composer's prompt clears it,
@@ -124,11 +130,11 @@ struct ContentView: View {
             Button("Cancel", role: .cancel) { store.agentRenameRequest = nil }
         } message: { Text("Leave it empty to use \(renameDefault). Names are kept in Noon only.") }
         .onChange(of: store.agentRenameRequest) { _, id in agentRenameText = id.flatMap { store.agent($0)?.name } ?? "" }
-        .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().environmentObject(store).atlasSheet() }
-        .sheet(isPresented: $store.showRemoveAllData) { RemoveAtlasDataView().environmentObject(store).atlasSheet() }
-        .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
-        .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store).atlasSheet() }
-        .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store).atlasSheet() }
+        .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().atlasStore(store).atlasSheet() }
+        .sheet(isPresented: $store.showRemoveAllData) { RemoveAtlasDataView().atlasStore(store).atlasSheet() }
+        .sheet(isPresented: $store.showNewTask) { NewTaskView().atlasStore(store) }
+        .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).atlasStore(store).atlasSheet() }
+        .sheet(isPresented: $showSearch) { WorkspaceSearchView().atlasStore(store).atlasSheet() }
         .modifier(GoToFileSheet(isPresented: $showGoToFile, store: store, scopes: { goToFileScopes.scope })).modifier(ProjectSetupPresenter(model: store.projectSetup))
     }
 
@@ -236,64 +242,7 @@ struct ContentView: View {
             }
         }.background(AtlasTheme.sidebar)
     }
-    /// The Explorer (WB2): the sections' trees from the workspace's rules, the Files
-    /// model's listings and each task's Changes letters.
-    private var explorerRail: some View {
-        let workspace = store.workspace
-        let read = Set(workspace.explorerReadRoots)
-        let available = store.inspections.filesAvailable
-        let sections = workspace.explorerSections.map { section -> ExplorerSectionItem in
-            let root = section.root
-            let title: String, help: String, color: Color?, statuses: FileStatuses
-            var preparing = false
-            switch root {
-            case .project(let id):
-                let project = realProjects.first { $0.id.uuidString.lowercased() == id }
-                title = "Project · \(project?.name ?? "Project")"; help = project?.path ?? ""; color = nil; statuses = .empty
-            case .session(let id):
-                let session = store.liveSessions.first { $0.id == id }
-                let agent = store.agent(id)
-                title = "Task · \(agent?.displayName ?? "Task")"
-                help = [session?.headline, session.map { store.projectName(for: $0) }].compactMap { $0 }.joined(separator: "\n")
-                color = agent.map { AtlasTheme.agentColor(slot: $0.slot) }
-                statuses = store.sessionReviews.snapshot(sessionID: id).fileStatuses
-                preparing = session?.state == .preparing
-            }
-            let open = workspace.isExplorerSectionOpen(section)
-            let state: ExplorerSectionItem.State = !available ? .unavailable : preparing ? .preparing : read.contains(root) ? .tree : .notRead
-            return ExplorerSectionItem(root: root, title: title, color: color, help: help, open: open, state: state,
-                                       files: open ? store.workspaceFiles.snapshot(root) : FilesSnapshot(),
-                                       expanded: workspace.workbench.expandedDirs(root), selected: workspace.state.selectedPath(root),
-                                       statuses: statuses)
-        }
-        let reveal = workspace.explorerReveal.flatMap { reveal -> (serial: Int, root: FilesRoot, fileID: String?)? in
-            reveal.serial > workspace.handledExplorerReveal ? (reveal.serial, reveal.root, reveal.fileID) : nil
-        }
-        return ExplorerView(sections: sections, showsIgnored: store.workspaceFiles.showsIgnored, reveal: reveal, actions: ExplorerActions(
-            setOpen: { workspace.setExplorerSectionOpen($0, open: $1) },
-            setExpanded: { root, dir, expanded in workspace.setDirectoryExpanded(dir, expanded: expanded, root: root) },
-            select: { root, id in workspace.setSelectedPath(id, root: root) },
-            open: { root, entry in
-                if let raw = FilesNavigation.rawPath(fileID: entry.id) { workspace.showFile(root: root, path: raw) }
-            },
-            refresh: { store.inspections.refreshFiles(root: $0) },
-            collapseAll: { workspace.collapseExplorer($0) },
-            setShowsIgnored: { store.setShowsIgnoredFiles($0) },
-            revealInFinder: { root, entry in if let url = explorerURL(root, entry) { FileActions.reveal(url) } },
-            copyPath: { root, entry in if let url = explorerURL(root, entry) { FileActions.copyPath(url) } },
-            rowShown: { root, id, shown in workspace.explorerRowShown(root: root, entryID: id, shown: shown) }),
-            revealHandled: { workspace.handledExplorerReveal = max(workspace.handledExplorerReveal, $0) })
-    }
-    /// A listed entry's location on disk: its listing's root, else the task's workspace or the project's folder.
-    private func explorerURL(_ root: FilesRoot, _ entry: FileEntry) -> URL? {
-        let rootPath: String? = store.workspaceFiles.snapshot(root).rootPath ?? {
-            switch root {
-            case .session(let id): return store.liveSessions.first { $0.id == id }?.workspace
-            case .project(let id): return realProjects.first { $0.id.uuidString.lowercased() == id }?.path
-            }
-        }()
-        return rootPath.flatMap { FilesNavigation.url(rootPath: $0, fileID: entry.id) }
-    }
+    private var explorerRail: some View { ExplorerRail(realProjects: realProjects) }
     private var agentsRail: some View {
         VStack(alignment: .leading, spacing: 10) {
             RailHeader(title: "Tasks") {
@@ -325,10 +274,9 @@ struct ContentView: View {
                     // its state changes; finished tasks newest first. SP4a: the rows observe
                     // their own models; the list (its own lazy stack) runs only when the order changes.
                     let order = store.taskOrder(projectID: agentProjectID)
-                    TaskListView(running: matchingTasks(order.running), recent: matchingTasks(order.recent),
-                                 mergeNotes: agentQuery.isEmpty ? mergeNotes(order.running) : [],
-                                 showsProject: agentProjectID == nil && realProjects.count > 1,
-                                 rows: store.taskRows, actions: store.taskRowActions).equatable()
+                    TaskListSection(running: matchingTasks(order.running), recent: matchingTasks(order.recent),
+                                    notesFor: agentQuery.isEmpty ? order.running : [],
+                                    showsProject: agentProjectID == nil && realProjects.count > 1, multipleProjects: realProjects.count > 1)
                     let launched = WorkspaceQueries.launchedDraftIDs(store.liveSessions)
                     let availableDrafts = store.drafts.filter { draft in
                         (agentProjectID == nil || draft.projectID.uuidString.lowercased() == agentProjectID)
@@ -379,18 +327,6 @@ struct ContentView: View {
         let sessions = Dictionary(store.liveSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.filter { sessions[$0].map(matchesAgentQuery) == true }
     }
-    /// ND1: each project's suggested merge order for its running tasks, in project
-    /// name order, as people read them (FU3, ND1's review).
-    private func mergeNotes(_ running: [String]) -> [MergeNoteItem] {
-        let ids = Set(running)
-        let projects = Set(store.liveSessions.filter { ids.contains($0.id) }.map(\.projectID))
-            .sorted { (store.projectName(projectID: $0).localizedLowercase, $0) < (store.projectName(projectID: $1).localizedLowercase, $1) }
-        return projects.compactMap { projectID in
-            store.mergeOrderLines(projectID: projectID).map {
-                MergeNoteItem(projectID: projectID, lines: $0, project: realProjects.count > 1 ? store.projectName(projectID: projectID) : nil)
-            }
-        }
-    }
     /// The Tasks filter: a task's prompt, project or agent name.
     private func matchesAgentQuery(_ session: SessionRecord) -> Bool {
         session.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: session).localizedCaseInsensitiveContains(agentQuery)
@@ -403,143 +339,9 @@ struct ContentView: View {
         if case .project(let id) = store.workspace.state.canvasScope, let project = realProjects.first(where: { $0.id.uuidString.lowercased() == id }) { return project.id }
         return realProjects.count == 1 ? realProjects.first?.id : nil
     }
-    /// The project whose map Back applies to, as the canvas decides it.
-    /// The selection is a drawn card with parts (or a folder of files, FC1), so View →
-    /// Open Selected System can open it.
-    private var canOpenSelectedSystem: Bool {
-        guard case .entity(let project, let entity) = store.workspace.state.selection else { return false }
-        return store.architectureMap.canOpen(projectID: project, entityID: entity)
-    }
-
-    private var mapProjectForBack: String? {
-        if case .project(let id) = store.workspace.state.canvasScope { return id }
-        if let id = store.workspace.state.selection.mapProjectID { return id }
-        // All projects with nothing selected: the one project that can go back.
-        let back = store.architectureMap.navigation.filter { $0.value.canGoBack }.map(\.key)
-        return back.count == 1 ? back[0] : nil
-    }
     private var projectRail: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            RailHeader(title: "Projects") {
-                Button { store.addProject() } label: { Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Add project").help("Add a project (⌘O)")
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 5) {
-                    Button { store.workspace.focus(.allProjects) } label: {
-                        Label("All projects", systemImage: "square.grid.2x2")
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(9).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        .background(store.workspace.state.canvasScope == .allProjects ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
-                        .accessibilityAddTraits(store.workspace.state.canvasScope == .allProjects ? .isSelected : [])
-                    ForEach(realProjects) { project in
-                        let id = project.id.uuidString.lowercased()
-                        let mapState = store.inspections.architecture[id]
-                        let mapStatus = ArchitectureMapStatus.from(read: mapState?.read, publication: mapState?.publication, error: mapState?.error)
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 0) {
-                                Button { if expandedNavigator.contains(id) { expandedNavigator.remove(id) } else { expandedNavigator.insert(id) } } label: {
-                                    Image(systemName: expandedNavigator.contains(id) ? "chevron.down" : "chevron.right")
-                                        .font(.system(size: 10, weight: .semibold)).frame(width: 24, height: 30)
-                                        .padding(.leading, 7).padding(.vertical, 4).contentShape(Rectangle())
-                                }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") systems in \(project.name)") // plural-ok: not a count
-                                // Focuses the map on the project, as before, and selects it, so the
-                                // details show the project (its Files, FV3).
-                                Button { selectProject(id) } label: {
-                                    HStack(spacing: 6) {
-                                        Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
-                                        // ⇡⇣ against its upstream, once the repository was read (GP4).
-                                        RepositoryAheadBehindBadge(projectID: id, model: store.inspections.repository)
-                                    }
-                                        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                                        .padding(.leading, 6).padding(.trailing, 7).padding(.vertical, 4).contentShape(Rectangle())
-                                }.buttonStyle(.plain).help(project.path).accessibilityLabel("Focus \(project.name)")
-                                    .accessibilityAddTraits(store.workspace.state.selection == .project(id) ? .isSelected : [])
-                            }
-                                .background(store.workspace.state.canvasScope == .project(id) ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
-                                .overlay {
-                                    if store.workspace.state.selection == .project(id) {
-                                        RoundedRectangle(cornerRadius: 6).strokeBorder(AtlasTheme.accent.opacity(0.6), lineWidth: 1)
-                                    }
-                                }
-                                .contextMenu {
-                                    projectContextMenu(project)
-                                }
-                            if store.projectsNeedingConfirmation.contains(project.id) {
-                                ProjectFolderConfirmation(projectID: project.id).padding(.horizontal, 8)
-                            }
-                            if store.inspections.architectureAvailable, ArchitectureMapStatus.folderMissing(mapStatus, path: project.path) {
-                                Text(ArchitectureMapStatus.folderMissingMessage(path: project.path)).font(.caption).foregroundStyle(AtlasTheme.amber)
-                                    .lineLimit(3).padding(.leading, 24).help(project.path)
-                            } else if store.inspections.architectureAvailable, mapState?.publication == nil, let message = mapStatus.message {
-                                Text(message).font(.caption).foregroundStyle(mapStatus.failed ? AtlasTheme.failure : mapStatus.offersRetry ? AtlasTheme.amber : AtlasTheme.muted)
-                                    .lineLimit(3).padding(.leading, 24)
-                            }
-                            if expandedNavigator.contains(id) {
-                                ForEach(store.architectureMap.overviewSystems(id), id: \.entityID) { card in
-                                    let selected = store.workspace.state.selection == .entity(projectID: id, entityID: card.entityID)
-                                    Button {
-                                        collapsed.remove(id); store.workspace.focus(.project(id))
-                                        store.workspace.select(.entity(projectID: id, entityID: card.entityID))
-                                    } label: {
-                                        HStack(spacing: 7) {
-                                            Image(systemName: card.kind.symbol).foregroundStyle(AtlasTheme.muted).frame(width: 14)
-                                            Text(card.title).lineLimit(1).truncationMode(.middle)
-                                            Spacer(minLength: 2)
-                                        }.padding(.vertical, 6).padding(.leading, 26).padding(.trailing, 8)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(selected ? AtlasTheme.selection : .clear, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
-                                    }.buttonStyle(.plain).accessibilityLabel("\(card.title), \(project.name)")
-                                        .accessibilityAddTraits(selected ? .isSelected : []).help(card.basis.isEmpty ? card.title : card.basis)
-                                }
-                            }
-                        }
-                    }
-                }.font(.system(size: 13)).padding(.horizontal, 12)
-            }
-            Label(store.runtimeReady ? "Connected" : "Unavailable", systemImage: "circle.fill")
-                .font(.system(size: 11)).foregroundStyle(store.runtimeReady || store.connecting ? AtlasTheme.muted : AtlasTheme.failure).padding(14)
-        }.background(AtlasTheme.sidebar)
-    }
-    @ViewBuilder private func projectContextMenu(_ project: AtlasProject) -> some View {
-        let id = project.id.uuidString.lowercased()
-        if store.projectsNeedingConfirmation.contains(project.id) {
-            Button("Confirm Project Folder…", systemImage: "folder.badge.questionmark") { store.confirmProjectFolder(project.id) }
-                .disabled(store.busy || !store.runtimeReady)
-        }
-        Button("New Task…", systemImage: "plus") { store.beginTask(projectID: id) }
-            .disabled(!store.runtimeReady)
-        Button("Show Tasks", systemImage: "terminal") { showProjectTasks(project) }
-        Button("Show Repository", systemImage: "arrow.triangle.branch") { store.workspace.showProject(id, tab: .repository) }
-            .disabled(!store.inspections.repositoryAvailable || !store.runtimeReady)
-        Button("Reveal in Explorer", systemImage: "sidebar.left") { store.workspace.revealInExplorer(root: .project(id)) }
-            .disabled(!store.inspections.filesAvailable || !store.runtimeReady)
-        Button("Show on Map", systemImage: "map") {
-            collapsed.remove(id); store.workspace.showProjectOnMap(id, focusMap: true)
-        }
-        Divider()
-        Button("Reveal in Finder", systemImage: "folder") {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
-        }
-        Button("Copy Path", systemImage: "doc.on.doc") {
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(project.path, forType: .string)
-        }
-        Divider()
-        Menu("Map", systemImage: "square.grid.2x2") {
-            Button(collapsed.contains(id) ? "Expand on Map" : "Collapse on Map") {
-                if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
-                store.workspace.workbench.activate(.map)
-            }
-            Button("Refresh Map") { store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id) }
-                .disabled(!store.runtimeReady)
-        }
-        Divider()
-        Button("Remove from Noon…", systemImage: "minus.circle", role: .destructive) { projectRemoval = project }
-    }
-    /// A project row's name: the map focuses on it and the details show it.
-    private func selectProject(_ id: String) {
-        store.workspace.focus(.project(id))
-        store.workspace.select(.project(id))
+        ProjectRail(realProjects: realProjects, expandedNavigator: $expandedNavigator, collapsed: $collapsed,
+                    projectRemoval: $projectRemoval, showProjectTasks: showProjectTasks)
     }
     /// The project "Browse Project Files" and "Project Repository" open: the selected project, the selected
     /// task's, the one the map is focused on, or the only one.
@@ -576,7 +378,7 @@ struct ContentView: View {
             if case .repository(let id) = store.workspace.detailContent { ProjectInspector(projectID: id).id("project:\(id)") }
         }
     }
-    private var attentionInbox: some View { AttentionInboxView().environmentObject(store) }
+    private var attentionInbox: some View { AttentionInboxView().atlasStore(store) }
 }
 
 /// The composer's text. It outlives the composer (the Tasks list can be hidden) and is
@@ -765,6 +567,7 @@ private struct TaskListWelcome: View {
 /// A focused list keeps attention actionable without requiring canvas or pointer input.
 private struct AttentionInboxView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
     @State private var query = ""
     @State private var selectedID: String?
     @FocusState private var focused: Bool
@@ -826,6 +629,8 @@ private struct AttentionInboxView: View {
 
 struct WorkspaceSearchView: View {
     @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedMap: ArchitectureMapController
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var selectedID: String?

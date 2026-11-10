@@ -1,8 +1,30 @@
 import AppKit
 import AtlasCore
+import Combine
 import Foundation
 
 @MainActor extension AtlasStore {
+    /// SP4b: each sub-model's publish, counted under its own name. Nothing forwards
+    /// them to the store's observers: each view observes the sub-models it reads.
+    func countSubModelPublishes() -> [AnyCancellable] {
+        let models: [(ObservableObjectPublisher, PerformanceCounter)] = [
+            (workspace.objectWillChange, .publishWorkspace), (workspace.workbench.objectWillChange, .publishWorkbench),
+            (inspections.objectWillChange, .publishInspection), (sessionReviews.objectWillChange, .publishReviews),
+            (workspaceFiles.objectWillChange, .publishFiles), (workspaceRecovery.objectWillChange, .publishRecovery),
+            (architectureMap.objectWillChange, .publishMap),
+        ]
+        return models.map { publisher, counter in publisher.sink { _ in PerformanceLog.shared.subModelPublished(counter) } }
+    }
+
+    /// Any publish of the store or of the models it used to forward: for a cache that
+    /// must be made again on any of them (the canvas's `CanvasMemo`, UI7).
+    var anyChange: AnyPublisher<Void, Never> {
+        Publishers.MergeMany([objectWillChange, workspace.objectWillChange, workspace.workbench.objectWillChange,
+                              inspections.objectWillChange, sessionReviews.objectWillChange, workspaceFiles.objectWillChange,
+                              workspaceRecovery.objectWillChange, architectureMap.objectWillChange])
+            .map { _ in }.eraseToAnyPublisher()
+    }
+
     /// PF2: a main thread that stops answering is logged (with what it was
     /// doing), and a stall over 2 s is sampled where macOS allows it.
     func startStallWatch(dataDirectory: URL) {
