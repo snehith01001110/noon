@@ -140,6 +140,34 @@ confirmed cleanup removes them (see [ISO](ISO.md) for the guards). A
 workspace shares the repository's object store; it doesn't isolate
 credentials or OS privileges.
 
+## Window layout
+
+The window has no split view: `WorkspacePanesView` lays out the navigator,
+the documents (the map and open files) and the inspector side by side from
+`WorkspacePaneWidths`, with a divider between each. `ContentView` builds the
+three panes once per pass and hands them over as values. **The store holds
+the saved arrangement** (`WorkspaceModel.panes`: visibility, focus mode and
+the preferred widths, saved to `workspace-presentation-v1.json`); **the
+container owns the live widths** in an `@Observable PaneLayout` (AtlasCore)
+that only it and `PaneResizeHold` observe (SP3). A divider drag writes
+`PaneLayout` each step, so it re-lays out the panes without re-running
+`ContentView.body` (its toolbar, alerts and the menus' `focusedSceneValue`
+read only the saved state); the width is saved through
+`setNavigatorWidth`/`setDetailWidth` once, when the drag ends (released
+anywhere, a cancelled gesture, or its pane hidden mid-drag). Left/Right
+arrows, double-click and VoiceOver's adjust actions save at once.
+
+`PaneLayout.isResizing` is set by a drag, a live window resize
+(`NSWindow`'s live-resize notifications) or any other change of the window's
+size, and cleared 120 ms after it rests (the terminal's settle delay). While
+it is set, the map (wrapped in `PaneResizeHold`) keeps the size it had,
+centred and clipped, so its camera, scene and a zoom in progress hold; at rest
+it gets the new size once and re-centres or re-fits as before. The terminal
+holds its grid on its own (`ManagedTerminal`) and reports its columns only
+when it settles. Focus Map, Focus Details and Restore change the saved state
+in one store publish, laid out in one pass with animation turned off.
+`scripts/test_panes.sh` checks the counts off screen.
+
 ## Terminals and output
 
 Output stays as bytes end to end (base64 on the wire). The runtime keeps 1 MiB

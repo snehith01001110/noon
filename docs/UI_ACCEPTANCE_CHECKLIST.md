@@ -266,6 +266,20 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Claude Code's screen redraws cleanly, without duplicated lines;
   - the same while resizing the window and the left divider;
   - double-click a divider to restore its width.
+- [ ] **Dragging a divider moves only the panes (SP3, pending):**
+  - drag each divider back and forth for about 5 s, quickly: the panes follow
+    the pointer without stutter, and the toolbar and menus don't flicker;
+  - with the map zoomed in on a system, drag the map's dividers: the map holds
+    still (the edge nearest the divider is clipped or shows background), then
+    lays out once when you stop, keeping what you were looking at;
+  - start a zoom (open a system) and drag a divider at once: the zoom finishes;
+  - release a drag outside the window: the width stays and is still there
+    after relaunch;
+  - focus a divider (click it) and use Left/Right, double-click it, and with
+    VoiceOver use its adjust actions: each changes the width as before;
+  - Focus Map, Focus Details and Restore Workspace: panes switch at once, with
+    no animation and no flash;
+  - in the performance report, `body.ContentView` during the drag gesture is 0.
 - [ ] **The terminal panel:**
   - the header reads agent, status pill, task; Terminal and Changes (with its
     count) switch with clicks and ⌘1/⌘2;

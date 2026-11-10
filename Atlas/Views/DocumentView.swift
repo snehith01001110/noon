@@ -16,7 +16,8 @@ struct WorkbenchDocumentArea: View {
                                if case .file(let root, let fileID) = document { store.workspace.revealInExplorer(root: root, fileID: fileID) }
                            } : nil)
             DocumentDeck(active: workbench.active) { hidden in
-                WorkspaceCanvasView(collapsed: $collapsed, hidden: hidden)
+                // SP3: the map holds its size, camera and scene while the panes resize.
+                WorkspaceCanvasView(collapsed: $collapsed, hidden: hidden).modifier(PaneResizeHold())
             } document: { root, fileID in
                 DocumentView(root: root, fileID: fileID, files: store.workspaceFiles)
             }

@@ -847,6 +847,24 @@ double-click reset still work; VoiceOver's divider actions kept.
 **Hands-on (the user):** the routine's drag part; the two drag rows of
 the bars.
 
+**Status (November 9).** Implemented on `sp/panes` (stacked on SP2), in
+review. `WorkspacePanesView` (new) lays out the panes and owns the
+dividers; the live widths live in `PaneLayout` (AtlasCore rather than
+`Atlas/Models/`, so Core tests reach it), which `ContentView` holds but
+never reads; release saves through the store as before, and a cancelled
+gesture (`@GestureState`) or a pane hidden mid-drag saves too. The map
+holds its size behind `PaneResizeHold` (applied where `DocumentView`
+places it, so `WorkspaceCanvasView.swift` is unchanged) during a drag or
+live window resize and gets one new size 120 ms after rest. The
+terminal's `reportColumns` needed no change: it writes SessionInspector's
+`@State` (not the store), only on a non-held layout. Offline, off screen
+(`scripts/test_panes.sh`, in `verify.sh app`): 100 drag steps,
+`body.ContentView` +0, pane bodies +0, the map's sizes +0 during and +1 at
+rest, `body.WorkspaceCanvasView` ≤ 2; release 1 pass (the save); Focus
+Map / Details / Restore 1 pass each; negative controls (the parent reading
+the live width; no hold) fail it. `ContentView.swift` 1,057 → 983 lines.
+The user's Release report: not measured.
+
 ## SP4: a tick redraws what changed **[Opus 5.5 or Fable 5.1, high+]**
 
 **Goal.** A snapshot, activity read or inspection result re-runs only

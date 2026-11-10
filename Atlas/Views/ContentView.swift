@@ -16,24 +16,13 @@ struct ContentView: View {
     @State private var expandedNavigator: Set<String> = []
     @State private var collapsed: Set<String> = []
     @State private var launchDraft: TaskDraft?
-    @State private var railResizeStart: Double?
-    @State private var detailResizeStart: Double?
-    /// A pane width while its divider is dragged, kept here so the drag neither saves nor redraws the store's views; saved on release.
-    @State private var liveNavigatorWidth: Double?
-    @State private var liveDetailWidth: Double?
+    /// SP3: the live pane widths, observed only by the pane container (never read here).
+    @State private var paneLayout = PaneLayout()
     @State private var agentRenameText = ""
-    @FocusState private var focusedDivider: String?
     private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
     /// The details pane has something to show: a selection, or a project's Repository (WB2).
     private var hasDetail: Bool { store.workspace.hasDetailContent }
     private var paneState: WorkspacePaneState { store.workspace.panes }
-    /// The panes as shown: the saved arrangement with any width being dragged.
-    private var displayedPanes: WorkspacePaneState {
-        var state = paneState
-        if let width = liveNavigatorWidth { state.preferences.navigatorWidth = min(max(200, width), 400) }
-        if let width = liveDetailWidth { state.preferences.detailWidth = min(max(340, width), 1600) }
-        return state
-    }
     private var taskSessions: [SessionRecord] { WorkspaceQueries.projectSessions(agentProjectID, in: store.liveSessions).filter { !$0.isArchived } }
     private var taskProject: AtlasProject? { realProjects.first { $0.id.uuidString.lowercased() == agentProjectID } }
 
@@ -49,30 +38,12 @@ struct ContentView: View {
                 }.font(.caption).foregroundStyle(AtlasTheme.failure).padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading).background(AtlasTheme.sidebar)
             }
-            GeometryReader { geometry in
-                let widths = WorkspacePaneWidths(available: geometry.size.width, state: displayedPanes, hasSelection: hasDetail)
-                HStack(spacing: 0) {
-                    if paneState.navigatorVisible {
-                        navigator.frame(width: widths.navigator, alignment: .leading).clipped()
-                        paneDivider(label: "Resize project navigator", width: widths.navigator,
-                                    preferred: paneState.preferences.navigatorWidth, start: $railResizeStart, live: $liveNavigatorWidth,
-                                    reversed: false, defaultWidth: 256, setWidth: store.workspace.setNavigatorWidth)
-                    }
-                    if paneState.mapVisible(hasSelection: hasDetail) {
-                        // The document area (WB1): the map's tab and the open files.
-                        WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed)
-                            .frame(width: widths.map).frame(maxHeight: .infinity).clipped()
-                    }
-                    if store.workspace.detailsVisible {
-                        if paneState.mapVisible(hasSelection: hasDetail) {
-                            paneDivider(label: "Resize detail pane", width: widths.details,
-                                        preferred: paneState.preferences.detailWidth, start: $detailResizeStart, live: $liveDetailWidth,
-                                        reversed: true, defaultWidth: 440, setWidth: store.workspace.setDetailWidth)
-                        }
-                        inspector.frame(width: widths.details).frame(maxHeight: .infinity)
-                    }
-                }
-            }
+            WorkspacePanesView(layout: paneLayout, state: paneState, hasSelection: hasDetail,
+                               setNavigatorWidth: store.workspace.setNavigatorWidth, setDetailWidth: store.workspace.setDetailWidth) {
+                navigator
+            } documents: {
+                WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed)
+            } inspector: { inspector }
         }
 
         .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
@@ -253,44 +224,6 @@ struct ContentView: View {
         Button { store.beginTask() } label: { AtlasToolbarLabel(title: "New Task", systemImage: "plus") }
             .buttonStyle(.atlasProminent).controlSize(.regular)
             .disabled(realProjects.isEmpty || !store.runtimeReady).help("Create a task (⌘N)")
-    }
-    private func paneDivider(label: String, width: Double, preferred: Double, start: Binding<Double?>, live: Binding<Double?>,
-                             reversed: Bool, defaultWidth: Double, setWidth: @escaping (Double) -> Void) -> some View {
-        let active = focusedDivider == label || start.wrappedValue != nil
-        return Rectangle().fill(AtlasTheme.line).frame(width: WorkspacePaneWidths.divider)
-            .overlay { Capsule().fill(active ? AtlasTheme.accent : AtlasTheme.muted.opacity(0.4)).frame(width: 2, height: 30) }
-            .contentShape(Rectangle())
-            .modifier(ColumnResizePointer())
-            .focusable().focused($focusedDivider, equals: label)
-            .onTapGesture { focusedDivider = label }
-            // In window coordinates: the divider moves with the drag, so its own coordinates
-            // would shift under the pointer and make the width jitter. Follows from the
-            // first point (the default waits 10 points, then jumps).
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { value in
-                if start.wrappedValue == nil { start.wrappedValue = width }
-                live.wrappedValue = (start.wrappedValue ?? width) + value.translation.width * (reversed ? -1 : 1)
-            }.onEnded { _ in
-                if let value = live.wrappedValue { setWidth(value) }
-                live.wrappedValue = nil; start.wrappedValue = nil
-            })
-            // A pane hidden mid-drag ends the drag (its gesture never ends).
-            .onDisappear {
-                if let value = live.wrappedValue { setWidth(value) }
-                live.wrappedValue = nil; start.wrappedValue = nil
-            }
-            .accessibilityLabel(label)
-            .accessibilityValue("\(Int(width)) points; preferred \(Int(preferred)) points")
-            .help("Drag or focus and use Left/Right arrows to resize. Double-click to restore the default width.")
-            .onTapGesture(count: 2) { setWidth(defaultWidth) }
-            .onKeyPress(.leftArrow) { setWidth(width + (reversed ? 40 : -40)); return .handled }
-            .onKeyPress(.rightArrow) { setWidth(width + (reversed ? -40 : 40)); return .handled }
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: setWidth(width + 40)
-                case .decrement: setWidth(width - 40)
-                @unknown default: break
-                }
-            }
     }
     private var navigator: some View {
         VStack(spacing: 0) {
@@ -658,13 +591,6 @@ struct ContentView: View {
         }
     }
     private var attentionInbox: some View { AttentionInboxView().environmentObject(store) }
-}
-
-/// The resize pointer over a pane divider (macOS 15 and later).
-private struct ColumnResizePointer: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) { content.pointerStyle(.columnResize) } else { content }
-    }
 }
 
 /// The composer's text. It outlives the composer (the Tasks list can be hidden) and is
