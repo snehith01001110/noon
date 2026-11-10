@@ -3,8 +3,10 @@
 The tickets written November 6, 2026 (N1–N11, UI1–UI11, the map's polish
 sprint) have all landed; each one's result, checks and review are in
 [HISTORY.md](HISTORY.md), and the worktable's State lists them. Their full
-text is in Git (`git show 01d1db8:docs/TICKETS.md`). The next sprint is
-[SSH_SPRINT.md](SSH_SPRINT.md); the worktable's Next says what is first.
+text is in Git (`git show 01d1db8:docs/TICKETS.md`). The planned sprints are
+[SSH_SPRINT.md](SSH_SPRINT.md) and
+[FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md); the worktable's Next
+says what is first.
 
 ## Open: one decision from UI11 (waiting on the user)
 

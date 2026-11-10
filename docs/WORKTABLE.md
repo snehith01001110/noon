@@ -41,6 +41,10 @@ below pass. No readiness percentage or date.
   run:** the macOS runtime and app tiers and a Debug build, including the
   new Xcode phase "Build Noon's host runtimes" (Next, item 1). Opus 5.5 at
   medium effort (the sprint is tagged high+; the user was warned).
+- **Planned (November 9):** the folders and speed sprint
+  ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md), FD1–FD3 and
+  SP0–SP7), written by Fable 5.1 from two code inventories; nothing
+  implemented. Documentation only; links checked.
 - **Published:** Noon 0.2.0 (RC13, from `05436ed`, November 8), notarized,
   with the signed updater feed, Homebrew tap and public website; evidence in
   `build/RC13/final/`, the record in HISTORY.md. Previous public release:
@@ -94,7 +98,20 @@ merge, push, Play.
    still build. Fix what fails (one review if code changes), then update
    Play (CLAUDE.md). `scripts/verify.sh linux` runs on the Mac once a
    container runtime is installed (Waiting on the user).
-2. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
+2. **The folders and speed sprint**
+   ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md), written November 9
+   at the user's request; the user executes it in another session, with
+   their own choice of model; SP2 and SP4 are tagged **[Opus 5.5 or Fable
+   5.1, high+]**). Two halves on their own branches: **FD1–FD3**, a plain
+   folder or a repository with no commits becomes a project (Noon sets up
+   Git in it with the user's consent, through a sheet with progress and
+   Cancel); **SP0–SP7**, speed judged on a Release build and on a report
+   the user saves from Play (SP0 the measuring stick, then typing, the
+   runtime client's decode, divider drags, the store's fan-out, task
+   switching, launch, the animations). Its "Decisions taken for the user"
+   stand unless the user objects before FD1 or SP0 starts (Waiting on the
+   user). SP2 and SP4 take two of UI10's three trade-offs (item 4).
+3. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
    the standing override): SH3 (the host connection in Core) → SH4 (one
    runtime connection per host; terminals poll with `wait_ms`) → SH5 (Add
@@ -102,11 +119,11 @@ merge, push, Play.
    (compression and the latency measurement) → SH8 (updates and release
    packaging). Seven product decisions taken for the user stand unless the
    user objects before SH3 (Waiting on the user).
-3. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
+4. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
    whether lines inside one frame show only on hover or selection (UI11
-   item 4), and three trade-offs from UI10 in FOLLOW_UPS.md (free collapsed
-   projects' whole-map state, back off Changes polls off screen, decode
-   replies concurrently); each needs the running app to measure.
+   item 4), and one trade-off from UI10 in FOLLOW_UPS.md (free collapsed
+   projects' whole-map state; the other two, Changes polls off screen and
+   concurrent decoding, are SP4 and SP2 of item 2).
 
 App files sit at their size limits (N9): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
@@ -166,6 +183,17 @@ SH8 adds their checks to `scripts/release/` (until it lands, check
 
 In the order that unblocks the most:
 
+- **The folders and speed sprint's decisions** (FOLDERS_SPEED_SPRINT.md,
+  the two "Decisions taken for the user" lists): they stand unless you
+  object before FD1 or SP0 starts. FD: Noon creates a real `.git` in the
+  folder (no hidden repository), writes a `.gitignore` only when none
+  exists and only for the heavy folders it found, uses your Git identity
+  or asks for one (written to that repository only), refuses the home,
+  Desktop, Documents and Downloads folders and volume roots, never adds a
+  remote or pushes. SP: bars judged on a Release build from a report you
+  save in Play after a two-minute routine (SP0 adds a "Noon (Release)"
+  scheme); no animation on Focus Map/Details; hidden terminals wake only
+  on output; Changes of tasks off screen polled every 15 s instead of 3.
 - **The SSH sprint's decisions** (SSH_SPRINT.md, "Decisions taken for the
   user"): they stand unless you object before SH3 starts. Tasks on a host
   keep running when Noon quits, the Mac sleeps or the network drops; hosts
