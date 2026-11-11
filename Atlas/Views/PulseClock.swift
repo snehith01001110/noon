@@ -19,12 +19,24 @@ import SwiftUI
 @MainActor @Observable final class PulseClock {
     static let shared = PulseClock()
 
-    /// Seconds on the media clock (`CACurrentMediaTime`), set each frame while running.
+    /// The frames per second it asks of the display (a pulse's slow growth and fade read
+    /// the same at 30; the repair of SP7's review halved the cost against 60).
+    static let framesPerSecond: Float = 30
+    /// Seconds on the media clock for the trails (`AgentTrailLine`): written only while
+    /// one fades, so a frame with no trail invalidates no trail.
     private(set) var time: Double
-    /// The pulse of a mark or capsule now (`PulseCurves.glow`, 0–1 growth and opacity).
+    /// The pulse of a mark or capsule now (`PulseCurves.glow`, 0–1 growth and opacity),
+    /// quantized and written only when it changes (nothing during its 0.5 s rest).
     private(set) var glow: PulseCurves.Glow
-    /// The opacity of a working row's bar now (`PulseCurves.breath`).
+    /// The opacity of a working row's bar now (`PulseCurves.breath`), quantized likewise.
     private(set) var breath: Double
+    /// The clock's own time (media time), every frame; observed by no view.
+    @ObservationIgnored private(set) var now: Double
+    /// When (the clock's time) a pulse last read it; nil right after a reader came, the
+    /// window showed or Reduce Motion went off, until the next frame. Readers that
+    /// haven't read it for `staleAfter` (a hold that was never released) stop running it.
+    @ObservationIgnored private var lastRead: Double?
+    static let staleAfter = 2.0
     /// The time relative times are drawn at: advanced every 30 s.
     private(set) var relativeNow = Date()
 
@@ -43,19 +55,24 @@ import SwiftUI
 
     init(now: Double = CACurrentMediaTime(), reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         time = now
-        glow = PulseCurves.glow(at: now)
-        breath = PulseCurves.breath(at: now)
+        self.now = now
+        glow = PulseCurves.glow(at: now).quantized
+        breath = PulseCurves.quantize(PulseCurves.breath(at: now))
         self.reduceMotion = reduceMotion
     }
 
     static func now() -> Double { CACurrentMediaTime() }
 
     /// Whether frames are wanted now.
-    var shouldRun: Bool { visible && !reduceMotion && (!readers.isEmpty || holdUntil > time) }
+    var shouldRun: Bool { visible && !reduceMotion && ((!readers.isEmpty && !readersStale) || holdUntil > now) }
+    /// The readers have held the clock without reading it for `staleAfter`.
+    var readersStale: Bool { lastRead.map { now - $0 > Self.staleAfter } ?? false }
+    /// A pulse drew from the clock (its effect's body ran).
+    func markRead() { if lastRead != nil { lastRead = now } }
 
     // MARK: Inputs
 
-    func addReader(_ token: UUID) { readers.insert(token); update() }
+    func addReader(_ token: UUID) { readers.insert(token); lastRead = nil; update() }
     func removeReader(_ token: UUID) { readers.remove(token); update() }
     /// Runs the clock until `until` (media time): a trail's fade.
     func hold(until: Double) { holdUntil = max(holdUntil, until); update() }
@@ -63,10 +80,10 @@ import SwiftUI
         guard visible != value else { return }
         visible = value
         // Times drawn while hidden are stale: draw them again at once.
-        if value { relativeNow = Date() }
+        if value { relativeNow = Date(); lastRead = nil }
         update()
     }
-    func setReduceMotion(_ value: Bool) { reduceMotion = value; update() }
+    func setReduceMotion(_ value: Bool) { reduceMotion = value; if !value { lastRead = nil }; update() }
 
     func attach(_ driver: PulseClockDriving) {
         self.driver = driver
@@ -84,9 +101,13 @@ import SwiftUI
 
     /// A frame: the driver's timestamp (media time).
     func advance(to now: Double) {
-        time = now
-        glow = PulseCurves.glow(at: now)
-        breath = PulseCurves.breath(at: now)
+        if time < holdUntil { time = now }
+        self.now = now
+        if lastRead == nil { lastRead = now }
+        let glow = PulseCurves.glow(at: now).quantized
+        if glow != self.glow { self.glow = glow }
+        let breath = PulseCurves.quantize(PulseCurves.breath(at: now))
+        if breath != self.breath { self.breath = breath }
         frames += 1
         PerformanceLog.pass(.pulseClockFrames)
         if !shouldRun { update() }
@@ -103,7 +124,7 @@ import SwiftUI
         // A trail that can't fade (Reduce Motion, or hidden) still ends on time: one
         // wake at its end, not a frame each.
         wake?.cancel(); wake = nil
-        if !run, holdUntil > time {
+        if !run, holdUntil > now {
             let item = DispatchWorkItem { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
@@ -138,7 +159,12 @@ import SwiftUI
 /// The pulses' curves, as the `keyframeAnimator`s they replace had them (UI9/AM5), as
 /// SwiftUI's own keyframe timelines, sampled at the clock's time modulo their period.
 @MainActor enum PulseCurves {
-    struct Glow: Equatable { var grow: Double = 0; var opacity: Double = 0 }
+    struct Glow: Equatable {
+        var grow: Double = 0; var opacity: Double = 0
+        /// Steps no one sees: opacity to 1/255 (clamped at 1, as drawn), growth to 1/256.
+        var quantized: Glow { Glow(grow: (grow * 256).rounded() / 256, opacity: PulseCurves.quantize(min(opacity, 1))) }
+    }
+    nonisolated static func quantize(_ opacity: Double) -> Double { (min(max(opacity, 0), 1) * 255).rounded() / 255 }
     /// A mark's or capsule's pulse, 1.5 s: it grows (0 → 1, scaled to the view's reach)
     /// over 1 s while fading in for 0.1 s and out over 0.9 s, then rests 0.5 s.
     static let glowTimeline = KeyframeTimeline(initialValue: Glow()) {
@@ -179,30 +205,49 @@ struct PulseClockReader: ViewModifier {
     }
 }
 
-/// What a pulse does to the view it moves, read from the clock in this modifier alone:
-/// a frame re-runs only it, never the shapes it moves (as a keyframe animator's
-/// content closure did).
-struct PulseEffect: ViewModifier {
-    enum Kind { case scale(reach: CGFloat), outline(reach: CGFloat), breath }
-    let kind: Kind
+/// A mark's pulse, read from the clock in this modifier alone: a frame re-runs only
+/// it, never the shapes it moves (as a keyframe animator's content closure did).
+private struct ScalePulse: ViewModifier {
+    let reach: CGFloat
     func body(content: Content) -> some View {
         let clock = PulseClock.shared
-        switch kind {
-        case .scale(let reach):
-            let glow = clock.glow
-            content.scaleEffect(1 + (reach - 1) * glow.grow).opacity(glow.opacity)
-        case .outline(let reach):
-            let glow = clock.glow
-            content.padding(-reach * glow.grow).opacity(glow.opacity)
-        case .breath:
-            content.opacity(clock.breath)
-        }
+        let _ = clock.markRead()
+        let glow = clock.glow
+        content.scaleEffect(1 + (reach - 1) * glow.grow).opacity(glow.opacity)
+    }
+}
+/// A row bar's breath, likewise.
+private struct BreathPulse: ViewModifier {
+    func body(content: Content) -> some View {
+        let clock = PulseClock.shared
+        let _ = clock.markRead()
+        content.opacity(clock.breath)
+    }
+}
+/// A capsule's outline growing from its edge: drawn outset, so its growth changes no
+/// layout (the old animator padded it).
+private struct PulseOutline: View {
+    let color: Color
+    let reach: CGFloat
+    var body: some View {
+        let clock = PulseClock.shared
+        let _ = clock.markRead()
+        let glow = clock.glow
+        // `strokeBorder` of a frame padded by -g: the capsule outset by g, less half the line.
+        Capsule().inset(by: 1 - reach * glow.grow).stroke(color, lineWidth: 2).opacity(glow.opacity)
     }
 }
 
+enum PulseKind { case scale(reach: CGFloat), breath }
+
 extension View {
     /// SP7: moved by the window's one clock (`PulseClock`) while shown.
-    func pulse(_ kind: PulseEffect.Kind) -> some View { modifier(PulseEffect(kind: kind)).modifier(PulseClockReader()) }
+    @ViewBuilder func pulse(_ kind: PulseKind) -> some View {
+        switch kind {
+        case .scale(let reach): modifier(ScalePulse(reach: reach)).modifier(PulseClockReader())
+        case .breath: modifier(BreathPulse()).modifier(PulseClockReader())
+        }
+    }
 }
 
 /// "Working", without words: a disc and ring of the agent's color grow from its mark to
@@ -251,7 +296,7 @@ struct WorkingCapsulePulse: View {
             if reduceMotion {
                 Capsule().strokeBorder(color.opacity(0.7), lineWidth: 2).padding(-3)
             } else {
-                Capsule().strokeBorder(color, lineWidth: 2).pulse(.outline(reach: reach))
+                PulseOutline(color: color, reach: reach).modifier(PulseClockReader())
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
@@ -280,6 +325,7 @@ struct AgentTrailLine: View {
 
     var body: some View {
         let clock = PulseClock.shared
+        let _ = clock.markRead()
         if let opacity = Self.opacity(elapsed: clock.time - start) {
             Path { path in path.move(to: from); path.addLine(to: to) }
                 .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5]))
@@ -326,9 +372,9 @@ final class PulseClockView: NSView, PulseClockDriving {
         }
         if link == nil {
             let link = displayLink(target: self, selector: #selector(step(_:)))
-            // A pulse's slow growth and fade look the same at 60 Hz; ProMotion's 120
-            // would double the cost.
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            // SP7 review: 30 Hz (`framesPerSecond`), half the cost of 60.
+            let rate = PulseClock.framesPerSecond
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: rate, preferred: rate)
             link.isPaused = true
             link.add(to: .main, forMode: .common)
             self.link = link

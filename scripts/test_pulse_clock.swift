@@ -241,13 +241,36 @@ private final class Flag: @unchecked Sendable { var value = false }
     clock.setReduceMotion(true)
     try check(!fake.running, "Reduce Motion: paused")
     clock.setReduceMotion(false)
+    // Writes: only what changed. During the glow's rest (1.0–1.5 s) a frame writes
+    // nothing a glow reader observes; without a trail, `time` is never written.
+    clock.advance(to: 1.5 * 140 + 1.1) // 1.1 s into a glow cycle (period 1.5 s)
+    clock.markRead()
+    let glowWrites = Flag(), timeWrites = Flag()
+    withObservationTracking { _ = clock.glow } onChange: { glowWrites.value = true }
+    withObservationTracking { _ = clock.time } onChange: { timeWrites.value = true }
+    clock.advance(to: clock.now + 1.0 / 30)
+    clock.markRead()
+    try check(!glowWrites.value && !timeWrites.value, "a frame in the glow's rest wrote glow \(glowWrites.value), time \(timeWrites.value)")
+    // The watchdog: readers that stop reading (a hold never released) stop the clock.
+    try check(fake.running, "reading: running")
+    clock.advance(to: clock.now + 1.0)
+    try check(fake.running, "1 s without a read: still running")
+    clock.advance(to: clock.now + 1.5)
+    try check(!fake.running && clock.readersStale, "2.5 s without a read: paused (stale readers)")
+    let c = UUID()
+    clock.addReader(c)
+    try check(fake.running, "a new pulse shown: running again")
+    clock.advance(to: clock.now + 5)
+    try check(fake.running, "its first frame starts the watch afresh")
+    clock.removeReader(c)
     clock.removeReader(a); clock.removeReader(b)
     try check(!fake.running && clock.readers.isEmpty, "the last pulse gone: paused")
-    clock.hold(until: 100.5)
+    let t0 = clock.now
+    clock.hold(until: t0 + 0.5)
     try check(fake.running, "a trail fading: running")
-    clock.advance(to: 100.3)
+    clock.advance(to: t0 + 0.3)
     try check(fake.running, "mid-fade: running")
-    clock.advance(to: 100.6)
+    clock.advance(to: t0 + 0.6)
     try check(!fake.running, "the fade over: paused")
     // A trail when the clock can't run ends on time, by one wake (Reduce Motion).
     clock.setReduceMotion(true)
@@ -256,7 +279,7 @@ private final class Flag: @unchecked Sendable { var value = false }
     try check(!fake.running, "Reduce Motion with a trail: still paused")
     pump(0.3)
     try check(clock.frames == frames + 1 && clock.time >= clock.holdUntil, "the trail's end came in one wake: \(clock.frames - frames) frame(s)")
-    print("rules: paused with no agent working, while occluded, with Reduce Motion, after a trail's fade; running only with a pulse shown (or a trail fading) in a visible window; a trail under Reduce Motion ends by one wake")
+    print("rules: a frame writes only changed values (none in the glow's rest, no time without a trail); readers unread for 2 s stop it; paused with no agent working, while occluded, with Reduce Motion, after a trail's fade; running only with a pulse shown (or a trail fading) in a visible window; a trail under Reduce Motion ends by one wake")
 
     // 3b. The real window: one display link for 3N pulses; an off-screen window is occluded.
     let shared = PulseClock.shared
@@ -276,10 +299,10 @@ private final class Flag: @unchecked Sendable { var value = false }
     shared.setReduceMotion(false)
     // A row appearing mid-cycle joins without resetting the clock.
     shared.advance(to: 1000.7)
-    let before = shared.time
+    let before = shared.now
     shown.count = n + 1
     pump(0.2)
-    try check(shared.readers.count == 3 * (n + 1) && shared.time >= before, "a new row held the clock: \(shared.readers.count)")
+    try check(shared.readers.count == 3 * (n + 1) && shared.now >= before, "a new row held the clock: \(shared.readers.count)")
     shown.count = 0
     pump(0.2)
     try check(shared.readers.isEmpty && !shared.running, "no agent working: \(shared.readers.count) readers, running \(shared.running) (want paused)")
@@ -309,7 +332,12 @@ private final class Flag: @unchecked Sendable { var value = false }
     let glowChanged = Flag(), relativeChanged = Flag()
     withObservationTracking { _ = shared.glow } onChange: { glowChanged.value = true }
     withObservationTracking { _ = shared.relativeNow } onChange: { relativeChanged.value = true }
-    shared.advance(to: shared.time + 0.016)
+    shared.advance(to: 1.5 * 1000 + 0.2)
+    shared.markRead()
+    glowChanged.value = false; relativeChanged.value = false
+    withObservationTracking { _ = shared.glow } onChange: { glowChanged.value = true }
+    withObservationTracking { _ = shared.relativeNow } onChange: { relativeChanged.value = true }
+    shared.advance(to: 1.5 * 1000 + 0.2 + 1.0 / 30)
     try check(glowChanged.value && !relativeChanged.value, "a frame: pulses \(glowChanged.value), relative times \(relativeChanged.value) (want true, false)")
     shared.tickRelative()
     try check(relativeChanged.value, "the 30 s tick redraws relative times")
@@ -331,18 +359,26 @@ private final class Flag: @unchecked Sendable { var value = false }
     pump(0.5)
     let linkFires = shared.frames > linkFrames
     /// Frames from a timer standing in for the display link, which gives none off screen.
-    func timed(_ interval: Double, _ seconds: Double) -> (cpu: Double, fps: Double) {
-        let timer = Timer(timeInterval: interval, repeats: true) { _ in MainActor.assumeIsolated { shared.advance(to: PulseClock.now()) } }
+    /// `step` nil: real time; otherwise each tick advances the clock by `step` (simulated
+    /// 30 Hz frames, as fast as they go).
+    func timed(_ interval: Double, step: Double?, _ seconds: Double) -> (cpu: Double, fps: Double) {
+        var simulated = PulseClock.now()
+        let timer = Timer(timeInterval: interval, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                if let step { simulated += step; shared.advance(to: simulated) } else { shared.advance(to: PulseClock.now()) }
+            }
+        }
         RunLoop.main.add(timer, forMode: .common)
         let frames0 = shared.frames
         let cpu = measure(seconds)
         timer.invalidate()
         return (cpu, Double(shared.frames - frames0) / seconds)
     }
-    let at60 = linkFires ? (cpu: measure(seconds), fps: 0.0) : timed(1.0 / 60, seconds)
-    // As fast as it goes: the cost of one frame, comparable with the old animators',
-    // which off screen run as fast as they can (no display to pace them).
-    let flat = timed(0.0001, seconds)
+    let rate = Double(PulseClock.framesPerSecond)
+    let paced = linkFires ? (cpu: measure(seconds), fps: 0.0) : timed(1.0 / rate, step: nil, seconds)
+    // As fast as it goes, each tick one 30 Hz frame's change: the main-thread work of a
+    // frame, comparable with the old animators' update, which off screen run unpaced.
+    let flat = timed(0.0001, step: 1.0 / rate, seconds)
     shared.setVisible(false)
     let pausedCPU = measure(min(seconds, 2))
     clocked.close(); clocked.contentView = nil
@@ -352,12 +388,16 @@ private final class Flag: @unchecked Sendable { var value = false }
     let oldCPU = measure(seconds)
     let oldRate = Double(oldEvaluations.value - evaluations0) / seconds / Double(3 * n)
     old.close(); old.contentView = nil
+    let newFrame = flat.cpu / 100 / max(flat.fps, 1) * 1000, oldUpdate = oldCPU / 100 / max(oldRate, 1) * 1000
     print(String(format: "CPU report (N = %d agents, %d pulse views, %.0f s each, off screen; not a bar): empty window %.1f %%; " +
-                 "clock at 60 frames/s %.1f %% (%@); clock paused (hidden) %.1f %%",
-                 n, 3 * n, seconds, baseline, at60.cpu, linkFires ? "display link" : "a 60 Hz timer standing in for the display link, which gives no frames off screen", pausedCPU))
-    print(String(format: "  per frame, unpaced: clock %.0f frames/s at %.0f %% → %.2f ms a frame; old %d keyframeAnimators %.0f updates/s each at %.0f %% → %.2f ms an update of all",
-                 flat.fps, flat.cpu, flat.cpu / 100 / max(flat.fps, 1) * 1000, 3 * n, oldRate, oldCPU, oldCPU / 100 / max(oldRate, 1) * 1000))
-    print("caveat: off screen nothing is composited and the old animators aren't paced by a display, so this compares main-thread work per frame only; the user's 20-agent Release report is the bar (≤ 6 %)")
+                 "clock paced at %.0f Hz %.1f %% = %.0f ms/s (%@); clock paused (hidden) %.1f %%",
+                 n, 3 * n, seconds, baseline, rate, paced.cpu, paced.cpu * 10,
+                 linkFires ? "display link" : "a timer standing in for the display link, which gives no frames off screen", pausedCPU))
+    print(String(format: "  per frame, unpaced: clock %.3f ms (%.0f frames/s at %.0f %%); old %d keyframeAnimators %.3f ms an update of all (%.0f/s at %.0f %%)",
+                 newFrame, flat.fps, flat.cpu, 3 * n, oldUpdate, oldRate, oldCPU))
+    print(String(format: "  main-thread ms/s from those: clock at %.0f Hz %.1f; old at 60 Hz %.1f, at 120 Hz %.1f → %@",
+                 rate, newFrame * rate, oldUpdate * 60, oldUpdate * 120, newFrame * rate < oldUpdate * 60 ? "clock below old at 60 Hz" : "clock NOT below old at 60 Hz"))
+    print("caveat: off screen nothing is composited (on-screen compositing isn't measured), the old animators aren't paced by a display, and a paced timer's % includes low-clock-core time, so the ms/s line compares main-thread work per frame only; the user's 20-agent Release report is the bar (≤ 6 %)")
 }
 
 @main private enum PulseClockHarness {
