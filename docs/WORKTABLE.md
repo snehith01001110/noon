@@ -26,9 +26,9 @@ below pass. No readiness percentage or date.
 
 ## State (November 10, 2026)
 
-- **Noon 0.3.0 / build 4 / RC14 is staged as a draft**, at the user's
-  November 10 release instruction. Frozen source `4bc1f6f385` in
-  `~/Developer/atlas-rc14`; evidence in `build/RC14/`. Developer ID Release
+- **Noon 0.3.0 / build 4 / RC14 is published**, at the user's
+  November 10 release instruction. Frozen source `4bc1f6f385`; evidence in
+  `build/RC14/`. Developer ID Release
   and isolated Debug builds pass. Apple accepted notarization
   `6038c7d3-90ba-4fd9-a4a3-49ded64a604a`; strict signatures, stapling,
   Gatekeeper, exact ZIP inventory, minimum OS and signed Sparkle feed pass.
@@ -38,12 +38,17 @@ below pass. No readiness percentage or date.
   probes pass; the upstream Codex warning was independently reviewed as
   compatible. Fresh reviews confirm the metadata, Linux build-command and
   Linux notices repairs; final artifact and website/tap reviews find no
-  blockers or majors. Full frozen-source regression exits 0 (4,385 s). The packaged-runtime
+  blockers or majors. Full frozen-source regression exits 0 (4,385 s).
+  The packaged-runtime
   realistic soak exits 0 (20,000 files, three agents, 15 minutes): worst-task
   overlay p95 4.75 s, zero errors/timeouts/restarts, convergence 0.3 s.
-  The draft holds ZIP and appcast; matching website/tap commits are prepared,
-  not pushed. Manual UI, install/update and Release performance acceptance
-  remain pending. Public requirements stay Apple silicon/macOS 27, tested
+  The user's subsequent "publish now" explicitly authorized shipping with
+  manual UI, install/update and Release performance checks pending; they
+  remain unpassed. GitHub v0.3.0 is latest, with ZIP and signed appcast.
+  Anonymous downloads match the final bytes and Ed25519 signature; the
+  downloaded app passes inventory, strict signature, stapler and Gatekeeper.
+  Website `3ad36338` and independent tap `4ec0ec6e` are pushed without force;
+  Pages deployment and exact live homepage/Cask bytes are verified. Public requirements stay Apple silicon/macOS 27, tested
   27.0.1; no remote-project UI or macOS 14/15 acceptance claimed. No app
   launch or user-session interruption. Existing Codex-session model override
   honored; exact model/effort unverified.
@@ -71,11 +76,12 @@ below pass. No readiness percentage or date.
   both bundled static Linux helpers pass cross-build, inventory and ELF
   checks. A container runtime remains unavailable, so Linux/real-sshd
   execution is unrun on this Mac. The app's SSH connection is SH3 onward.
-- **Published:** Noon 0.2.0 (RC13, from `05436ed`, November 8), notarized,
-  with the signed updater feed, Homebrew tap and public website; evidence in
-  `build/RC13/final/`, the record in HISTORY.md. Previous public release:
-  0.1.0 (RC10, from `d054465`, October 29). Superseded: 0.1.1 (RC11) and
-  RC12 (`~/Developer/atlas-rc` still holds RC12's source).
+- **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
+  (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
+  feed, Homebrew tap and public website; evidence in `build/RC14/` and
+  HISTORY.md. Previous public releases: 0.2.0 (RC13, from `05436ed`,
+  November 8) and 0.1.0 (RC10, from `d054465`, October 29). Superseded:
+  0.1.1 (RC11) and RC12 (`~/Developer/atlas-rc` still holds RC12's source).
 - **On `main`** (each ticket's result, checks and review are in
   HISTORY.md): the systems map (SM00–SM27, AM, MR1–MR2, MD1); the workbench
   (WB0–3, ED0–1, HL0–1, FC1); Files and the Git panel (FV1–3, GP1–5);
@@ -115,20 +121,7 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
-1. **Publish RC14 / Noon 0.3.0 after acceptance or an explicit waiver:**
-   all automated gates pass; GitHub draft v0.3.0 contains the notarized ZIP
-   and signed appcast. Final ZIP is `build/RC14/final/Noon.zip`; source
-   remains frozen at `4bc1f6f385` in `~/Developer/atlas-rc14`. Manual UI,
-   install/update and Release performance acceptance remain unrecorded.
-   RELEASE_PACKAGING.md requires the user's acceptance before publication;
-   obtain that or an explicit instruction to ship with those checks pending.
-   Then publish the existing draft as latest, fast-forward the reviewed site
-   (`~/Developer/atlas-rc14-site`, `3ad36338`) and independent tap
-   (`~/Developer/atlas-rc14-tap`, `4ec0ec6e`) without force, and verify anonymous
-   assets/signatures, live Pages content and the matching Cask. Keep the final
-   ZIP checksum above; the site subtree is not a fast-forward of this tap.
-   Remove these temporary source/distribution checkouts after publication.
-2. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
+1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
    the standing override): SH3 (the host connection in Core) → SH4 (one
    runtime connection per host; terminals poll with `wait_ms`) → SH5 (Add
@@ -136,17 +129,17 @@ override), merge, push, then update the Play checkout without launching it.
    (compression and the latency measurement) → SH8 (updates and release
    packaging). Seven product decisions taken for the user stand unless the
    user objects before SH3 (Waiting on the user).
-3. **Folders and speed acceptance**
+2. **Folders and speed acceptance**
    ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
    SP0–SP7 are implemented on `main`. The user checks the folder setup
    sheet and supplies the Release reports from Play before performance
    targets or visual acceptance can be marked passed. Remaining review
    minors are in FOLLOW_UPS.md; do not repeat the implementation tickets.
-4. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
+3. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
    whether lines inside one frame show only on hover or selection (UI11
    item 4), and one trade-off from UI10 in FOLLOW_UPS.md (free collapsed
    projects' whole-map state; the other two, Changes polls off screen and
-   concurrent decoding, are SP4 and SP2 of item 3).
+   concurrent decoding, are SP4 and SP2 of item 2).
 
 App files sit at their size limits (N9): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
@@ -188,11 +181,8 @@ day.
   subagent; the standing override above covers TICKETS.md and
   SSH_SPRINT.md.
 
-**RC14 / 0.3.0 build 4 is authorized by the November 10 release request;
-publication follows its gates and the required user acceptance.** Later
-releases still need explicit instruction. RC13 / 0.2.0 build 3 remains the
-published release until RC14 is accepted and published. Raise the build for
-any replacement candidate (Sparkle compares it).
+**Future releases still need explicit instruction.** RC14 / 0.3.0 build 4
+is published. Raise the build for the next candidate (Sparkle compares it).
 Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the old
 runtime upgrade probes, freeze/check/notarize, publish ZIP and signed feed
 as the latest release, then update the website and matching tap checksum.
@@ -200,7 +190,7 @@ Site is `snehith01001110/theNoonLight`, tap is
 `snehith01001110/homebrew-noon`. Verify anonymous download/signature and
 Pages/live content. Pending manual acceptance stays recorded, never assumed
 passed. Do not expand macOS claims to 14/15 before second-Mac acceptance.
-From the next release the app carries the Linux host runtimes: the release
+The app carries the Linux host runtimes from 0.3.0: the release
 Mac needs zig and cargo-zigbuild (a Release build fails without them), and
 SH8 adds their checks to `scripts/release/` (until it lands, check
 `Contents/Resources/remote/manifest.json` by hand).
@@ -208,12 +198,6 @@ SH8 adds their checks to `scripts/release/` (until it lands, check
 ## Waiting on the user
 
 In the order that unblocks the most:
-
-- **RC14 publication acceptance:** all automated gates pass. Accept the
-  prepared 0.3.0 candidate, or explicitly waive the still-pending manual UI,
-  install/update and Release performance checks for this release. The
-  release guide requires acceptance; no publication or website/tap push has
-  occurred. No new macOS 14/15 claim will be made.
 
 - **Folders and speed acceptance:** the folder-setup checklist and the
   Release performance reports from Play (FOLDERS_SPEED_SPRINT.md, the
@@ -275,7 +259,7 @@ In the order that unblocks the most:
      Line Tools: Install Command Line Tools and Rescan; no agents
      installed), then add a project and run a task; install and upgrade
      keeping project and task history; the first real Sparkle update from
-     0.1.0 to the now-published 0.2.0. Remove an old Atlas.app first (one bundle id).
+     0.1.0 or 0.2.0 to the now-published 0.3.0. Remove an old Atlas.app first (one bundle id).
   6. **macOS 14 and 15 (OS1):** a Developer ID Release build on the second
      Mac (the latest 14.x or 15.x), the checklist's "Older macOS (14 and
      15)" with its `git --version`, and the Git row's LFS and sparse cases

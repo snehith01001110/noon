@@ -6,7 +6,7 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
-## 0.3.0 release notes (candidate)
+## 0.3.0 release notes
 
 Noon 0.3.0 makes it easier to start with a folder of code and keeps the workspace responsive as you work.
 
@@ -25,7 +25,7 @@ Noon 0.3.0 makes it easier to start with a folder of code and keeps the workspac
 **Good to know:** a terminal's first visit can briefly wait for its replay; off-screen Changes counts may lag by up to 15 seconds. Noon remains dark-only and needs at least 1120 × 720 points.
 
 Manual UI, install/update and Release performance acceptance remain pending.
-The version targets macOS 14 at build time, but this candidate makes no new
+The version targets macOS 14 at build time, but this release makes no new
 public macOS 14/15 compatibility claim before second-Mac acceptance.
 
 ## 0.1.0 release notes

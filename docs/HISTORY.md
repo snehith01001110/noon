@@ -56,16 +56,29 @@ overlay p95 4.7475 s, zero request errors/timeouts/indexer restarts, final
 convergence 0.3 s. Runtime RSS peaks 23.9/24.2 MiB and indexer 100.2/99.7 MiB
 across the two halves; load is not inconclusive. All automated gates pass.
 Manual UI, install/update and Release performance acceptance remain
-unrecorded; publication is held for acceptance or an explicit waiver per
-RELEASE_PACKAGING.md. The frozen source and final package stay unchanged.
+unrecorded. After being told those checks were pending and publication was
+held, the user explicitly instructed "publish now"; this authorizes shipping
+with those checks pending, without marking them passed. The frozen source
+and final package stay unchanged.
 
-GitHub draft v0.3.0 holds the final ZIP and signed feed. Website commits
-`14bdb830` and `3ad36338`, and tap commit `4ec0ec6e`, are prepared and
-independently reviewed. Both Casks are byte-identical with the final hash;
+GitHub v0.3.0 is published as latest, with the final ZIP and signed feed
+(publication November 11 UTC / November 10 local). Website commits
+`14bdb830` and `3ad36338`, and tap commit `4ec0ec6e`, are independently
+reviewed and pushed to their respective main branches without force. Both
+Casks are byte-identical with the final hash;
 OS/hardware requirements and enabled download links are preserved. The
 site-generated subtree is not a fast-forward of the independent tap, so
-its own-history commit is used; no forced push. No publication, production
-app launch or user-session interruption has occurred.
+its own-history commit is used; no forced push. Anonymous latest-release ZIP
+and feed downloads match final bytes, checksum, version/build/URL/length
+and Ed25519 signature. The freshly downloaded app passes exact inventory,
+strict signatures, stapler and Gatekeeper (all exit 0). GitHub Pages build
+42980661227 succeeds at `3ad36338`; anonymous live homepage bytes exactly
+match the reviewed page. The public tap Cask exactly matches both reviewed
+copies and the final checksum. Publication evidence: `published-release.json`,
+`published-latest.json`, `pages-build-final.json`, `pages-runs.json`,
+`public-verification/verification.json`, and `public-*.log` in `build/RC14/`.
+Temporary RC14 source/site/tap checkouts are removed after retaining evidence.
+No production app launch or user-session interruption has occurred.
 
 ## Folders and speed, November 9–10, 2026
 
