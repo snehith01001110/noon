@@ -164,6 +164,62 @@ schema fails closed and is never replaced with an empty store.
   `agent-identities-v1.json`. Open document tabs are app-side too, in
   `workbench-v1.json` (by root and file ID, never file content).
 
+## Hosts over SSH
+
+SH3 provides the connection underneath the app's host UI (SH4–SH5). Core's
+`SSHHost`, `HostStore` and `SSHConfigReader` keep a bounded, validated
+`hosts-v1.json` and suggest literal aliases from the user's SSH config and
+Includes. OpenSSH resolves their actual settings. These Core files stay
+flat so existing command-line harnesses compile them with the rest of Core.
+
+`HostConnection` is an actor with idle, connecting (master/probe/install/
+attach), connected, reconnecting, connected-elsewhere and failed states.
+One cancellable loop owns the attempts; serialized lifecycle operations
+prevent concurrent connect/disconnect/sleep/stop paths from publishing stale
+clients. Backoff is 1, 2, 4, 8, 16, 30, 60 seconds with ±20% jitter. The app
+injects sleep/wake. A runtime's `replaced` frame ends automatic reconnects;
+only an explicit reconnect can take over again. `RuntimeTransport.local`
+keeps the existing child process; `.process` starts a relay, and
+`RuntimeClient.disconnect()` closes it without sending remote shutdown.
+Only Stop Helper sends shutdown; it disables reconnect first.
+
+`SSHAuthenticationTransport` in AtlasTerminal implements Core's injected
+`SSHMasterTerminal` using SwiftTerm's `LocalProcess` on a separate PTY.
+Authentication is shown to its consumer, never sent through runtime output,
+diagnostics or performance journals; askpass is disabled for this PTY.
+Command channels use BatchMode, explicit host-key checking and no agent
+forwarding. A live user-owned master may be borrowed; disconnect closes
+only Noon's relay and never exits that external master. Noon's own master
+is exited and terminated when disconnected, leaving host tasks untouched.
+
+The normal socket is `<data>/ssh/<8-hex endpoint hash>`. If a deep data path
+would exceed Unix's 103-byte limit, a uid-private `/tmp/noon-ssh-<uid>`
+directory contains the data-root hash plus endpoint hash instead. Folder
+ownership, type and permissions are checked; symlink folders are refused.
+Host diagnostics use `Logs/hosts/<endpoint hash>.log`, 4 MiB plus one rotated
+copy; no alias can turn into a filesystem path. Helpers are selected by
+Linux architecture and validated against the bundled manifest, with the
+actual gzip's SHA-256 computed before upload. OpenSSH carries the fixed,
+quoted installer and relay commands; install has its own 10-minute cap.
+
+Security rules from the sprint:
+
+Never `StrictHostKeyChecking no`; never `-A`/`ForwardAgent yes` (pass
+`ForwardAgent=no` explicitly); never echo the PTY's bytes to a log; never
+build a remote command from unquoted input (one `shellQuote`, tested); the
+host after `--`, the user in `-l`; the control socket 0600 in a 0700
+folder, peer uid checked; `~/.noon/data` 0700; the uploaded binary verified
+on the host (SHA-256 computed by the app from the bundle, then `version`);
+hosts and aliases stored, nothing secret; the fixture's keys are
+throwaway and never a real key.
+
+The native `test_host_connection.sh` harness uses only a disposable Linux
+container/sshd and throwaway keys. Core stand-ins cover argument ordering,
+quoting, config Includes/Match, persistence, cancellation, full pipes,
+sleep/wake, reconnect, takeover, tampering and explicit Stop. The terminal
+unit test uses an actual PTY without creating a window. Hands-on host UI
+acceptance remains the user's after SH5.
+
 ## Workspaces
 
 Every task gets an ISO worktree created by a separate worker under the

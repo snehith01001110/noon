@@ -18,6 +18,8 @@ public final class RuntimeClient: @unchecked Sendable {
     private var pending: [String: RuntimeReplySink] = [:]
     private var framer = LineFramer()
     private var closed = false
+    private var disconnectReason: RuntimeFailure?
+    private var disconnectHandler: (@Sendable (RuntimeFailure) -> Void)?
     /// Atlas asked the task service to stop (`shutdown`): its output closing is then
     /// that stop, not a disconnect. Touched only on `queue`.
     private var shutdownRequested = false
@@ -157,19 +159,26 @@ public final class RuntimeClient: @unchecked Sendable {
         queue.async { [self] in lateLaunchFailure = handler }
     }
 
-    public init(executable: URL, dataDirectory: URL) throws {
-        log = RuntimeLogFile(dataDirectory: dataDirectory)
-        process.executableURL = executable
-        process.arguments = ["serve", "--data-dir", dataDirectory.path]
+    public convenience init(executable: URL, dataDirectory: URL) throws {
+        try self.init(transport: .local(executable: executable, dataDirectory: dataDirectory))
+    }
+    public init(transport: RuntimeTransport) throws {
+        switch transport {
+        case .local(let executable, let dataDirectory):
+            log = RuntimeLogFile(dataDirectory: dataDirectory)
+            process.executableURL = executable
+            process.arguments = ["serve", "--data-dir", dataDirectory.path]
+            var environment = ProcessInfo.processInfo.environment
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            environment["PATH"] = RuntimeEnvironment.path(inherited: environment["PATH"], home: home)
+            process.environment = environment
+        case .process(let executable, let arguments, let environment, let dataDirectory, let logName):
+            log = RuntimeLogFile(dataDirectory: dataDirectory, relativeName: logName)
+            process.executableURL = executable; process.arguments = arguments; process.environment = environment
+        }
         process.standardInput = input
         process.standardOutput = output
         process.standardError = diagnostic
-        // Finder launches have a minimal PATH. Preserve inherited credentials/HOME and
-        // add common installation directories without invoking a login shell.
-        var environment = ProcessInfo.processInfo.environment
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        environment["PATH"] = RuntimeEnvironment.path(inherited: environment["PATH"], home: home)
-        process.environment = environment
         try process.run()
         // A runtime that dies on its own must surface as a failed write, never
         // as SIGPIPE ending the app (as the layout helper's client does).
@@ -224,6 +233,12 @@ public final class RuntimeClient: @unchecked Sendable {
                     (id, version) = (envelope.id, envelope.version)
                 }
                 if let version, version != 1 { throw RuntimeFailure("Incompatible runtime protocol \(version)") }
+                if id.isEmpty {
+                    let unsolicited = try JSONDecoder().decode(RPCResponse.self, from: frame)
+                    if unsolicited.error?.code == "replaced" {
+                        fail(RuntimeFailure("Another Noon connected to this computer.", code: "replaced")); return
+                    }
+                }
                 if id == activityRequestID { activityRequestID = nil }
                 workspaceRequestSessions.removeValue(forKey: id)
                 inspectionRequests.removeValue(forKey: id)
@@ -256,6 +271,9 @@ public final class RuntimeClient: @unchecked Sendable {
     private func fail(_ error: any Error) {
         guard !closed else { return }
         closed = true
+        let reason = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription)
+        disconnectReason = reason
+        disconnectHandler?(reason); disconnectHandler = nil
         log.note("Disconnected from the task service: " + String(error.localizedDescription.prefix(300)))
         let waiting = pending.values
         pending.removeAll()
@@ -909,6 +927,14 @@ public final class RuntimeClient: @unchecked Sendable {
         if let cursor { params["cursor"] = .string(cursor) }
         return try await request("activity.read", params: .object(params), timeout: 5, as: ActivityPage.self)
     }
+    public func onDisconnect(_ handler: @escaping @Sendable (RuntimeFailure) -> Void) {
+        queue.async { [self] in
+            if let disconnectReason { handler(disconnectReason) } else { disconnectHandler = handler }
+        }
+    }
+    /// Close only this child/relay, without sending shutdown to its task service.
+    public func disconnect() { queue.async { [self] in fail(RuntimeFailure("Disconnected")) } }
+
     public func shutdown() async throws {
         queue.async { [self] in shutdownRequested = true }
         // Close the connection even when the reply is late.

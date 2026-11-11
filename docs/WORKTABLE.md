@@ -24,7 +24,7 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (November 10, 2026)
+## State (November 11, 2026)
 
 - **Noon 0.3.0 / build 4 / RC14 is published**, at the user's
   November 10 release instruction. Frozen source `4bc1f6f385`; evidence in
@@ -68,15 +68,19 @@ below pass. No readiness percentage or date.
   SP7's passing app tier and private Debug evidence were reused. Details
   in HISTORY.md; logs/reviews in `build/Resume-20261110/`. Model/effort is
   unverified; the user's explicit November 10 Codex override was honored.
-- **The SSH runtime side has been exercised on the Mac:** the first
-  `verify.sh full` run found a macOS OS-name expectation in `test_listen.py`,
-  fixed in `1334422a`; its nine tests then passed (one root-only skip).
-  Subsequent app/fast checks and private Debug builds are recorded through
-  SP7's final repair. RC14 installed Zig 0.17.1 and cargo-zigbuild 0.24.1;
-  both bundled static Linux helpers pass cross-build, inventory and ELF
-  checks. A container runtime remains unavailable, so Linux/real-sshd
-  execution is unrun on this Mac. User-facing SSH projects are not in
-  0.3.0: SH3–SH6, the remaining SH7 work and SH8 stay open; SH3 is next.
+- **The SSH sprint is executing** at the user's November 11 instruction
+  ("get ssh working"). SH3 is in `~/Developer/atlas-sh3`, branch `task/sh3`:
+  host persistence/config suggestions, SSH/relay transports, authentication
+  PTY and serialized connection lifecycle. Ten Core SSH tests, three PTY
+  tests and the native OpenSSH/Linux sshd harness pass, including data/input
+  preservation, 1.59 s reconnect, helper recovery and changed-key refusal.
+  The first private Debug and fast gate pass; final build/app tier and fresh
+  review are in progress; logs in `build/SH3/`. Apple container 1.7.1 is installed and
+  running for isolated fixture hosts (no real host, key or repository).
+  SH4–SH6, remaining SH7 and SH8 remain open. Existing session model
+  override honored; exact model/effort unverified. No app launch or release
+  is authorized by this implementation request; hands-on acceptance stays
+  pending.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and
@@ -124,7 +128,8 @@ override), merge, push, then update the Play checkout without launching it.
 
 1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
-   the standing override): SH3 (the host connection in Core) → SH4 (one
+   the standing override): finish/review SH3 in `~/Developer/atlas-sh3`
+   (the host connection in Core), then SH4 (one
    runtime connection per host; terminals poll with `wait_ms`) → SH5 (Add
    Project over SSH) → SH6 (staying connected) → the rest of SH7
    (compression and the latency measurement) → SH8 (updates and release
@@ -212,10 +217,9 @@ In the order that unblocks the most:
   (two gzipped Linux runtimes, so hosts need no internet); Noon never
   forwards your SSH agent and never stores a password or passphrase; one
   Noon per host at a time (the newest wins); the helper exits after 15
-  idle minutes. Also yours: a container runtime on this Mac (Docker
-  Desktop, OrbStack or Apple's `container`) so `verify.sh linux` and the
-  sshd fixture can run on the Mac. RC14's notarization with both Linux
-  helpers as resources is Accepted; no further notarization dry run is pending.
+  idle minutes. Apple container is now installed for the isolated sshd
+  fixture; RC14's notarization with both Linux helpers is Accepted. Neither
+  requires user action now.
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated

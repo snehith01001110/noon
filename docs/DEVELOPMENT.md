@@ -380,3 +380,24 @@ Terminal output and arguments can contain sensitive text. Data stays local and
 private to the user; Atlas doesn't encrypt it, has no telemetry and copies no
 credentials. [Uninstalling Noon](RELEASE_USER_GUIDE.md#uninstalling-noon)
 covers removal.
+
+## Native SSH connection checks
+
+With Docker, Podman or Apple container running, and a private Debug app
+containing its Linux helpers, run:
+
+```sh
+ATLAS_REMOTE_DIR=/path/to/Noon.app/Contents/Resources/remote \
+  bash scripts/test_host_connection.sh
+```
+
+This compiles a command-line Core/SwiftTerm harness, starts one disposable
+Linux sshd container with throwaway keys and a private repository, and checks
+installation, real host-key prompts, reconnect and task-data/input retention,
+helper-death recovery and changed-key refusal. No app is launched. Only the
+fixture's random container id is stopped/removed; it never uses a real host,
+account, agent or project. Its helper/sshd logs stay in the printed temporary
+fixture folder; the harness's output should be retained under `build/SH3/`.
+The image is content-tagged from `scripts/linux/SSH.Dockerfile` and its entry
+script. Core's SSH tests and AtlasTerminal's SSHAuthentication tests also run
+without a container.

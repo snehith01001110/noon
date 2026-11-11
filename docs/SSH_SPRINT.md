@@ -13,7 +13,7 @@ tickets are written for a session that starts with no memory of this
 research: every judgment call is made here, the names and shapes are given,
 and each step names its file.
 
-## Status (updated November 10)
+## Status (updated November 11)
 
 - **SH0, SH1 and SH2 (runtime side): implemented, reviewed, repaired and
   confirmed**, in a Linux cloud session (no Xcode), and on `main` at the
@@ -45,13 +45,25 @@ and each step names its file.
   (`scripts/linux/suites.txt`); 13 are listed in `skips.txt`, each with its
   reason (tests written for macOS or for a user who isn't root). Running
   the tier as a normal user is a follow-up (FOLLOW_UPS.md).
-- **SH3–SH6, SH8 and the rest of SH7: not started.** They are Swift and
+- **SH3 is in implementation** in `~/Developer/atlas-sh3`, branch
+  `task/sh3`, at the user's November 11 instruction to complete SSH.
+  Core has validated host persistence/config suggestions, quoted SSH
+  arguments, relay transport and a serialized connection/reconnect actor;
+  AtlasTerminal supplies the authentication PTY. Ten Core tests and three
+  real-PTY tests pass; the first private Debug and fast gate pass. The
+  native OpenSSH/Linux-container harness passes: install/hello, task data
+  and input retained through master loss (1.59 s reconnect), disconnect
+  survival, helper-death recovery and changed-key refusal. Final build/app
+  tier and fresh review are in progress; evidence in `build/SH3/`.
+  Existing Codex model override
+  honored; exact model/effort unverified.
+- **SH4–SH6, SH8 and the rest of SH7: not started.** They are Swift and
   AppKit work and need a Mac with Xcode for the Debug build AGENTS.md
   requires. Noon 0.3.0 does not offer SSH projects. RC14 completed the
   one-off Linux resource/package/notarization checks; SH8's host-update
-  flow and dedicated release automation remain open. Linux/container/sshd
-  execution remains unrun on this Mac because no container runtime is
-  installed. Start with SH3 in a Noon task on the Mac.
+  flow and dedicated release automation remain open. Linux runtime
+  full-tier execution has not yet been rerun on this Mac; the native SSH
+  fixture now passes using Apple container 1.7.1. Finish/review SH3, then SH4.
 - **What the implementation changed from the plan below** (the tickets'
   text is corrected where it matters):
   1. `fast`'s Linux check builds all targets with `cargo zigbuild --target

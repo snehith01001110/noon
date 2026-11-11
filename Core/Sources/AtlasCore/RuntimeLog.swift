@@ -14,9 +14,10 @@ public final class RuntimeLogFile {
 
     public let dataDirectory: URL
     public let limit: Int
-    public var directory: URL { Self.directory(dataDirectory: dataDirectory) }
-    public var url: URL { directory.appendingPathComponent("runtime.log") }
-    public var previousURL: URL { directory.appendingPathComponent("runtime.log.1") }
+    private let relativeName: String
+    public var directory: URL { Self.directory(dataDirectory: dataDirectory).appendingPathComponent(relativeName).deletingLastPathComponent() }
+    public var url: URL { directory.appendingPathComponent(URL(fileURLWithPath: relativeName).lastPathComponent) }
+    public var previousURL: URL { url.appendingPathExtension("1") }
     private var descriptor: Int32 = -1
     private var partial = Data()
     /// The last 8 KiB of lines that aren't routine task-lifecycle lines, for a
@@ -28,7 +29,10 @@ public final class RuntimeLogFile {
         dataDirectory.appendingPathComponent("Logs", isDirectory: true)
     }
 
-    public init(dataDirectory: URL, limit: Int = RuntimeLogFile.defaultLimit, clock: @escaping () -> Date = Date.init) {
+    public init(dataDirectory: URL, relativeName: String = "runtime.log", limit: Int = RuntimeLogFile.defaultLimit, clock: @escaping () -> Date = Date.init) {
+        let parts = relativeName.split(separator: "/", omittingEmptySubsequences: false)
+        self.relativeName = !parts.isEmpty && parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
+            && !relativeName.hasPrefix("/") ? relativeName : "runtime.log"
         self.dataDirectory = dataDirectory; self.limit = max(limit, 1024); self.clock = clock
     }
     deinit { if descriptor >= 0 { Darwin.close(descriptor) } }
@@ -101,6 +105,8 @@ public final class RuntimeLogFile {
         }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: dataDirectory.path, isDirectory: &isDirectory), isDirectory.boolValue else { return false }
+        let logs = Self.directory(dataDirectory: dataDirectory)
+        if mkdir(logs.path, 0o700) != 0 && errno != EEXIST { return false }
         if mkdir(directory.path, 0o700) != 0 && errno != EEXIST { return false }
         let fd = Darwin.open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { return false }

@@ -1,0 +1,259 @@
+import Foundation
+
+/// Owns only its relay and any master it created. The host's helper owns tasks.
+/// One cancellable loop serializes connect, monitor and reconnect; every await
+/// is followed by cancellation checks before publishing a client or state.
+public actor HostConnection {
+    public let host: SSHHost
+    public private(set) var state: HostConnectionState = .idle
+    public private(set) var client: RuntimeClient?
+    public private(set) var installBytes: Int = 0
+    public private(set) var installTotalBytes: Int = 0
+    private let dataDirectory: URL
+    private let bundle: RemoteRuntimeBundle
+    private let configuration: SSHConnectionConfiguration
+    private let terminalFactory: @MainActor @Sendable () -> any SSHMasterTerminal
+    private let execute: @Sendable (SSHCommand) async throws -> SSHCommandResult
+    private let output: @Sendable (Data) -> Void
+    private let changed: @Sendable (HostConnectionState) -> Void
+    private let log: RuntimeLogFile
+    private let arguments: SSHArguments
+    private var loop: Task<Void, Never>?
+    private var transitionTask: Task<RuntimeFailure?, Never>?
+    private enum Transition { case connect, disconnect, sleep, wake, stop }
+    private var terminal: (any SSHMasterTerminal)?
+    private enum MasterEvent: Sendable { case output(Data), exited }
+    private var masterEvents: Task<Void, Never>?
+    private var activeSocket: URL?
+    private var ownsMaster = false
+    private var masterExited = false
+    private var promptTail = Data()
+    private var prompt = false
+    private var masterDeadline = Date()
+    private var relayGeneration: UInt64 = 0
+    private var terminalFailure: String?
+    private var channelFailure: RuntimeFailure?
+    private var sleeping = false
+    private var wantsConnection = false
+    private var generation: UInt64 = 0
+
+    public init(host: SSHHost, dataDirectory: URL, bundle: RemoteRuntimeBundle,
+                configuration: SSHConnectionConfiguration = SSHConnectionConfiguration(),
+                terminalFactory: @escaping @MainActor @Sendable () -> any SSHMasterTerminal,
+                execute: @escaping @Sendable (SSHCommand) async throws -> SSHCommandResult = SSHCommands.run,
+                output: @escaping @Sendable (Data) -> Void = { _ in },
+                changed: @escaping @Sendable (HostConnectionState) -> Void = { _ in }) throws {
+        self.host = try host.validated(); self.dataDirectory = dataDirectory; self.bundle = bundle
+        self.configuration = configuration; self.terminalFactory = terminalFactory
+        self.execute = execute; self.output = output; self.changed = changed
+        arguments = SSHArguments(host: host, socket: try SSHArguments.socket(host: host, dataDirectory: dataDirectory), configuration: configuration)
+        log = RuntimeLogFile(dataDirectory: dataDirectory, relativeName: host.logName)
+    }
+    public func connect() async { _ = await transition(.connect) }
+    public func disconnect() async { _ = await transition(.disconnect) }
+    /// App sleep/wake is injected by the app layer (Core has no AppKit).
+    public func willSleep() async { _ = await transition(.sleep) }
+    public func didWake() async { _ = await transition(.wake) }
+    private func transition(_ action: Transition) async -> RuntimeFailure? {
+        let previous = transitionTask
+        let next = Task { _ = await previous?.value; return await self.apply(action) }
+        transitionTask = next
+        return await next.value
+    }
+    private func apply(_ action: Transition) async -> RuntimeFailure? {
+        switch action {
+        case .connect: wantsConnection = true
+        case .disconnect, .stop: wantsConnection = false
+        case .sleep: sleeping = true
+        case .wake: sleeping = false
+        }
+        await cancelLoop(disconnectClient: action != .stop)
+        if action == .stop {
+            let connected = client; client = nil
+            var failure: RuntimeFailure?
+            if let connected {
+                do { try await connected.shutdown() }
+                catch { failure = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription) }
+            } else { failure = RuntimeFailure("Connect to \(host.alias) first.") }
+            await closeOwnedMaster(); publish(.idle)
+            return failure
+        }
+        if action == .disconnect { await closeOwnedMaster(); publish(.idle); return nil }
+        guard wantsConnection, !sleeping else { return nil }
+        let epoch = generation
+        loop = Task { await self.run(epoch: epoch) }
+        return nil
+    }
+    public func sendAuthentication(_ bytes: Data) async {
+        prompt = false; masterDeadline = Date().addingTimeInterval(configuration.masterTimeout)
+        if let terminal { await terminal.send(bytes) }
+    }
+    public func resizeAuthentication(columns: Int, rows: Int) async {
+        if let terminal { await terminal.resize(columns: columns, rows: rows) }
+    }
+    public func stopHelper() async throws {
+        if let failure = await transition(.stop) { throw failure }
+    }
+    private func cancelLoop(disconnectClient: Bool = true) async {
+        generation &+= 1
+        let previous = loop; loop = nil
+        previous?.cancel()
+        if disconnectClient { client?.disconnect(); client = nil }
+        await previous?.value
+    }
+    private func publish(_ next: HostConnectionState) { state = next; changed(next) }
+    private func verify(_ epoch: UInt64) throws {
+        try Task.checkCancellation()
+        guard generation == epoch, !sleeping else { throw CancellationError() }
+    }
+    private func run(epoch: UInt64) async {
+        var connectedBefore = false, attempt = 0
+        while !Task.isCancelled {
+            do {
+                try verify(epoch)
+                let connected = try await establish(epoch: epoch)
+                try verify(epoch)
+                client = connected; connectedBefore = true; attempt = 0
+                let hello = try await connected.request("hello", timeout: 60)
+                try verify(epoch)
+                publish(.connected(build: hello["build"].string ?? "unknown"))
+                while true {
+                    try await configuration.sleep(configuration.monitorInterval)
+                    try verify(epoch)
+                    if let channelFailure { throw channelFailure }
+                    guard let activeSocket, try await check(activeSocket) else { throw RuntimeFailure("The connection to \(host.alias) closed.") }
+                }
+            } catch is CancellationError { return }
+            catch {
+                guard generation == epoch else { return }
+                relayGeneration &+= 1
+                client?.disconnect(); client = nil
+                let failure = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription)
+                if failure.code == "replaced" { publish(.connectedElsewhere); return }
+                if terminalFailure != nil || failure.code == "unsupported_host" || !connectedBefore {
+                    await closeOwnedMaster()
+                    publish(.failed(terminalFailure ?? failure.message)); return
+                }
+                attempt += 1
+                let delay = SSHConnectionConfiguration.backoff(attempt: attempt, jitter: configuration.jitter())
+                publish(.reconnecting(attempt: attempt, nextAt: Date().addingTimeInterval(delay)))
+                do { try await configuration.sleep(.seconds(delay)); try verify(epoch) }
+                catch { return }
+            }
+        }
+    }
+    private func command(_ args: [String], input: Data? = nil, timeout: TimeInterval? = nil, progress: (@Sendable (Int) -> Void)? = nil) async throws -> SSHCommandResult {
+        let result = try await execute(SSHCommand(executable: configuration.executable, arguments: args,
+                                                environment: configuration.environment, input: input, timeout: timeout ?? configuration.commandTimeout, progress: progress))
+        try Task.checkCancellation()
+        if !result.error.isEmpty { log.append(result.error); log.finish() }
+        return result
+    }
+    private func check(_ socket: URL) async throws -> Bool { try await command(arguments.control("check", socket: socket), timeout: 5).status == 0 }
+    private func establish(epoch: UInt64) async throws -> RuntimeClient {
+        channelFailure = nil; terminalFailure = nil
+        publish(.connecting(.master))
+        if let activeSocket, try await check(activeSocket) { /* reuse our live connection */ }
+        else {
+            await closeOwnedMaster()
+            let resolved = try await command(arguments.resolvedConfiguration)
+            try verify(epoch)
+            let path = resolved.text.components(separatedBy: .newlines).first(where: { $0.hasPrefix("controlpath ") }).map { String($0.dropFirst(12)) }
+            if let path, path != "none", !path.isEmpty,
+               try await check(URL(fileURLWithPath: path)) {
+                activeSocket = URL(fileURLWithPath: path); ownsMaster = false
+            } else {
+                let master = await terminalFactory()
+                terminal = master; masterExited = false; prompt = false; promptTail.removeAll()
+                ownsMaster = true; activeSocket = arguments.socket
+                let (events, continuation) = AsyncStream<MasterEvent>.makeStream(bufferingPolicy: .bufferingNewest(64))
+                masterEvents = Task { [weak self] in
+                    for await event in events {
+                        guard let self else { return }
+                        switch event {
+                        case .output(let data): await self.receivedAuthentication(data, epoch: epoch)
+                        case .exited: await self.masterEnded(epoch: epoch)
+                        }
+                    }
+                }
+                try await master.start(executable: configuration.executable, arguments: arguments.master, environment: configuration.environment,
+                                       output: { continuation.yield(.output($0)) },
+                                       exited: { _ in continuation.yield(.exited); continuation.finish() })
+                masterDeadline = Date().addingTimeInterval(configuration.masterTimeout)
+                while true {
+                    try verify(epoch)
+                    if try await check(arguments.socket) { break }
+                    try verify(epoch)
+                    if masterExited { throw RuntimeFailure(terminalFailure ?? "SSH couldn't connect to \(host.alias).") }
+                    if !prompt, Date() > masterDeadline { throw RuntimeFailure("SSH couldn't connect to \(host.alias) within 60 seconds.") }
+                    try await configuration.sleep(configuration.pollInterval)
+                }
+            }
+        }
+        try verify(epoch)
+        guard let socket = activeSocket else { throw RuntimeFailure("The SSH connection closed.") }
+        promptTail.removeAll(); prompt = false
+        publish(.connecting(.probe))
+        let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")
+        let probe = try await command(arguments.channel("uname -s; uname -m; if test -x \(binary); then \(binary) version; fi", socket: socket))
+        try verify(epoch)
+        guard probe.status == 0 else { throw RuntimeFailure("Couldn't check \(host.alias): \(probe.diagnostic)") }
+        let lines = probe.text.split(whereSeparator: \.isNewline).map(String.init)
+        guard lines.count >= 2, lines[0] == "Linux", ["x86_64", "aarch64", "arm64"].contains(lines[1]) else {
+            throw RuntimeFailure("Noon supports Linux on Intel and ARM computers; \(host.alias) is \(lines.prefix(2).joined(separator: " ")).", code: "unsupported_host")
+        }
+        if !lines.dropFirst(2).contains(bundle.build) {
+            publish(.connecting(.install)); installBytes = 0
+            let payload = try bundle.payload(machine: lines[1])
+            installTotalBytes = payload.data.count
+            let put = try await command(arguments.channel("umask 077; mkdir -p \"$HOME/.noon\" && cat > \"$HOME/.noon/install.sh\"", socket: socket), input: bundle.installer())
+            try verify(epoch)
+            guard put.status == 0 else { throw RuntimeFailure("Noon's helper couldn't be installed on \(host.alias) (\(put.status)).") }
+            let install = try await command(arguments.channel("sh \"$HOME/.noon/install.sh\" \(ShellQuote.quote(bundle.build)) \(ShellQuote.quote(payload.sha256)) \(payload.data.count)", socket: socket), input: payload.data, timeout: 600, progress: { [weak self] bytes in Task { await self?.uploaded(bytes, epoch: epoch) } })
+            try verify(epoch)
+            guard install.status == 0 else {
+                let message = install.status == 4 ? "Not enough space in the home folder on \(host.alias)." : "Noon's helper couldn't be installed on \(host.alias) (\(install.status))."
+                throw RuntimeFailure(message, code: install.status == 3 ? "unsupported_host" : nil)
+            }
+            installBytes = payload.data.count
+        }
+        publish(.connecting(.attach))
+        let args = arguments.channel("exec \(binary) attach --data-dir \"$HOME/.noon/data\" --start", socket: socket)
+        relayGeneration &+= 1
+        let relayID = relayGeneration
+        let relay = try RuntimeClient(transport: .process(executable: configuration.executable, arguments: args, environment: configuration.environment, dataDirectory: dataDirectory, logName: host.logName))
+        do {
+            relay.onDisconnect { [weak self] failure in Task { await self?.relayEnded(failure, epoch: epoch, relayID: relayID) } }
+            try await relay.handshake(); try verify(epoch)
+            return relay
+        } catch { relay.disconnect(); throw error }
+    }
+    private func uploaded(_ bytes: Int, epoch: UInt64) {
+        if generation == epoch { installBytes = max(installBytes, bytes) }
+    }
+    private func receivedAuthentication(_ data: Data, epoch: UInt64) {
+        guard generation == epoch else { return }
+        output(data) // No log call on this path. Not even when a prompt fails.
+        promptTail.append(data)
+        let text = String(decoding: promptTail, as: UTF8.self)
+        promptTail = Data(promptTail.suffix(512))
+        let last = text.components(separatedBy: .newlines).last ?? ""
+        prompt = last.hasSuffix(": ") || last.hasSuffix("? ")
+        let markers = ["REMOTE HOST IDENTIFICATION HAS CHANGED", "Host key verification failed", "Connection refused", "Could not resolve hostname", "Permission denied"]
+        if let marker = markers.first(where: { text.contains($0) }),
+           terminalFailure?.contains(markers[0]) != true {
+            terminalFailure = "SSH: \(marker) (\(host.alias))."
+            // Fixed known diagnosis only, never arbitrary PTY text or auth bytes.
+            log.note(terminalFailure!)
+        }
+    }
+    private func masterEnded(epoch: UInt64) { if generation == epoch { masterExited = true } }
+    private func relayEnded(_ failure: RuntimeFailure, epoch: UInt64, relayID: UInt64) { if generation == epoch, relayGeneration == relayID { channelFailure = failure } }
+    private func closeOwnedMaster() async {
+        let socket = activeSocket, master = terminal, owned = ownsMaster
+        masterEvents?.cancel(); masterEvents = nil
+        terminal = nil; activeSocket = nil; ownsMaster = false
+        if owned, let socket { _ = try? await command(arguments.control("exit", socket: socket), timeout: 5) }
+        if let master { await master.terminate() }
+    }
+}
