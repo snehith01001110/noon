@@ -13,6 +13,7 @@ if '-G' in args:
 if '-O' in args:
     action = args[args.index('-O') + 1]
     borrowed = str(root / 'borrowed') in args
+    if action == 'check' and ((root / 'network-down').exists() or (root / 'transient-exit').exists()): sys.exit(255)
     if action == 'check': sys.exit(0 if (root / 'borrowed-ready' if borrowed else ready).exists() else 255)
     if action == 'exit':
         ready.unlink(missing_ok=True)

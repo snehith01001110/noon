@@ -49,10 +49,10 @@ and each step names its file.
   `task/sh3`, at the user's November 11 instruction to complete SSH.
   Core has validated host persistence/config suggestions, quoted SSH
   arguments, relay transport and a serialized connection/reconnect actor;
-  AtlasTerminal supplies the authentication PTY. Ten Core tests and three
+  AtlasTerminal supplies the authentication PTY. Eleven Core tests and three
   real-PTY tests pass; the first private Debug and fast gate pass. The
   native OpenSSH/Linux-container harness passes: install/hello, task data
-  and input retained through master loss (1.59 s reconnect), disconnect
+  and input retained through master loss (1.62 s reconnect), disconnect
   survival, helper-death recovery and changed-key refusal. Final build/app
   tier and fresh review are in progress; evidence in `build/SH3/`.
   Existing Codex model override

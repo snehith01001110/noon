@@ -71,11 +71,15 @@ below pass. No readiness percentage or date.
 - **The SSH sprint is executing** at the user's November 11 instruction
   ("get ssh working"). SH3 is in `~/Developer/atlas-sh3`, branch `task/sh3`:
   host persistence/config suggestions, SSH/relay transports, authentication
-  PTY and serialized connection lifecycle. Ten Core SSH tests, three PTY
+  PTY and serialized connection lifecycle. Eleven Core SSH tests, three PTY
   tests and the native OpenSSH/Linux sshd harness pass, including data/input
-  preservation, 1.59 s reconnect, helper recovery and changed-key refusal.
-  The first private Debug and fast gate pass; final build/app tier and fresh
-  review are in progress; logs in `build/SH3/`. Apple container 1.7.1 is installed and
+  preservation, 1.62 s reconnect, helper recovery and changed-key refusal.
+  The first/final private Debug and fast gate pass. Fresh review found three
+  lifecycle majors (takeover intent after wake and two transient-retry
+  cases); repairs pass 11 Core and three PTY tests plus the real SSH harness,
+  awaiting reviewer confirmation. The first app tier exposed a fixed-delay
+  test race; it now waits for terminal readiness. Final build/app rerun is
+  pending; logs in `build/SH3/`. Apple container 1.7.1 is installed and
   running for isolated fixture hosts (no real host, key or repository).
   SH4–SH6, remaining SH7 and SH8 remain open. Existing session model
   override honored; exact model/effort unverified. No app launch or release

@@ -32,6 +32,8 @@ public actor HostConnection {
     private var masterDeadline = Date()
     private var relayGeneration: UInt64 = 0
     private var terminalFailure: String?
+    private var terminalFailureIsPermanent = false
+    private var connectedBefore = false
     private var channelFailure: RuntimeFailure?
     private var sleeping = false
     private var wantsConnection = false
@@ -107,7 +109,7 @@ public actor HostConnection {
         guard generation == epoch, !sleeping else { throw CancellationError() }
     }
     private func run(epoch: UInt64) async {
-        var connectedBefore = false, attempt = 0
+        var attempt = 0
         while !Task.isCancelled {
             do {
                 try verify(epoch)
@@ -129,8 +131,9 @@ public actor HostConnection {
                 relayGeneration &+= 1
                 client?.disconnect(); client = nil
                 let failure = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription)
-                if failure.code == "replaced" { publish(.connectedElsewhere); return }
-                if terminalFailure != nil || failure.code == "unsupported_host" || !connectedBefore {
+                if failure.code == "replaced" { wantsConnection = false; publish(.connectedElsewhere); return }
+                if terminalFailureIsPermanent || failure.code == "unsupported_host" || !connectedBefore {
+                    wantsConnection = false
                     await closeOwnedMaster()
                     publish(.failed(terminalFailure ?? failure.message)); return
                 }
@@ -151,7 +154,7 @@ public actor HostConnection {
     }
     private func check(_ socket: URL) async throws -> Bool { try await command(arguments.control("check", socket: socket), timeout: 5).status == 0 }
     private func establish(epoch: UInt64) async throws -> RuntimeClient {
-        channelFailure = nil; terminalFailure = nil
+        channelFailure = nil; terminalFailure = nil; terminalFailureIsPermanent = false
         publish(.connecting(.master))
         if let activeSocket, try await check(activeSocket) { /* reuse our live connection */ }
         else {
@@ -192,7 +195,7 @@ public actor HostConnection {
         }
         try verify(epoch)
         guard let socket = activeSocket else { throw RuntimeFailure("The SSH connection closed.") }
-        promptTail.removeAll(); prompt = false
+        promptTail.removeAll(); prompt = false; terminalFailure = nil; terminalFailureIsPermanent = false
         publish(.connecting(.probe))
         let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")
         let probe = try await command(arguments.channel("uname -s; uname -m; if test -x \(binary); then \(binary) version; fi", socket: socket))
@@ -243,6 +246,7 @@ public actor HostConnection {
         if let marker = markers.first(where: { text.contains($0) }),
            terminalFailure?.contains(markers[0]) != true {
             terminalFailure = "SSH: \(marker) (\(host.alias))."
+            terminalFailureIsPermanent = markers.prefix(2).contains(marker) || marker == "Permission denied"
             // Fixed known diagnosis only, never arbitrary PTY text or auth bytes.
             log.note(terminalFailure!)
         }
