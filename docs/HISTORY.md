@@ -6,6 +6,47 @@ on November 6 and on November 9, word for word: finished tickets with their chec
 commit. Older handoffs, reviews and logs were removed on October 16, 2026
 (`fe706e8`); read them with `git show fe706e8^:docs/<file>`.
 
+## Folders and speed, November 9–10, 2026
+
+Claude landed FD1–FD3 and SP0–SP7 on `main` (`f038f744` through
+`7b429a36`), but WORKTABLE.md still called the sprint planned. The
+November 10 continuation reconciled the handoff with the commits and
+per-ticket measurements in FOLDERS_SPEED_SPRINT.md. FD1–FD3 add consented,
+cancellable Git setup for plain folders; SP0–SP7 instrument performance and
+change the terminal path, concurrent decoding, pane layout, store/row
+observation, task switching, startup and pulse clock. Checks, measurements
+and deviations are in each commit; review minors remain in FOLLOW_UPS.md.
+No user's Release report or visual acceptance is inferred from the harnesses.
+
+SP7's final combined change (`b96cbe9b..7b429a36`) received a fresh,
+independent Codex review on November 10: no blockers or majors; both earlier
+majors (clock overhead and a stall freezing the watchdog) confirmed repaired.
+Evidence: `build/Resume-20261110/sp7-review.md`. Reused unchanged passing
+final-repair pulse, fast and private Debug evidence in `build/SP7/`; the
+preceding app tier also passed. The user's November 10 model override
+covers the Codex continuation and review; current model/effort is unverified.
+
+The continuation reproduced SP6's incomplete runtime gate (76 tests, one
+failure) and diagnosed its fixture race: the second task could register
+before fake Claude's initial prompt hook, causing the valid coordination
+note on stdout to violate an empty-output assertion. Test-only repair
+`a399e8e` validates the hook's documented JSON, sends the first prompt
+after the second shell is running and preserves the private terminal's
+traceback on a failed input/acknowledgement. Focused test exit 0; restoring
+only the old assertion fails at the ordered prompt (negative-control exit
+1, expected). Fresh independent review: no blockers or majors, privacy and
+both live-terminal continuity assertions preserved. Fast gate exit 0.
+Final runtime tier exit 0: 58 unittest suites, 892 cases reported,
+26 optional skips (archive/opt-in/root-only cases). Synthetic oracles:
+18 passed, 0 failed, 12 corpus cases skipped. The load and map-coverage
+probes passed; listen nine tests (one root-only skip), output-wait four
+(echo 18–25 ms). Reused the existing pinned pre-SM12 runtime binary for
+its compatibility test; copy hashes in `reused-archive.sha256`. Logs,
+reviews and `summary.json` in `build/Resume-20261110/`. Nonfatal compiler
+and test-pipe warnings are recorded in FOLLOW_UPS.md.
+Product source is unchanged, so the passing app/private Debug evidence was
+reused; no production/Play launch, user-session interruption or release.
+
 ## The worktable's State, November 6–9, 2026 (third trim)
 
 Moved here word for word from the worktable on November 9, 2026, when the

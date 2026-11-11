@@ -13,15 +13,24 @@ tickets are written for a session that starts with no memory of this
 research: every judgment call is made here, the names and shapes are given,
 and each step names its file.
 
-## Status (November 9, Opus 5.5 at medium effort)
+## Status (updated November 10)
 
 - **SH0, SH1 and SH2 (runtime side): implemented, reviewed, repaired and
   confirmed**, in a Linux cloud session (no Xcode), and on `main` at the
-  user's instruction (November 9). Their Xcode part (the "Build Noon's
-  host runtimes" phase) is written but not built: the first Mac session
-  runs the private Debug build, the macOS runtime tier (now with
-  `test_listen.py` and `test_output_wait.py`) and the app tier (the
-  worktable's Next, item 1).
+  user's instruction (November 9). The later Mac session exercised
+  the Xcode phase and app tier in private Debug builds (through SP7's
+  `7b429a36`). Without zig/cargo-zigbuild the phase warns and writes an
+  empty manifest as designed; the bundled Linux helpers are not yet
+  verified on this Mac. The first Mac full-tier run found the `macos`
+  versus `darwin` expectation in `test_listen.py`, fixed in `1334422a`;
+  its nine tests then passed (one root-only skip). The November 10
+  continuation completed the runtime tier after repairing SP6's fake-Claude
+  fixture race: `verify.sh fast` and `runtime` exit 0, including listen
+  (nine tests, one root-only skip) and output-wait (four tests). Product
+  source is unchanged, so the passing app/private Debug evidence was reused.
+  Logs and fresh reviews are in `build/Resume-20261110/`.
+  Original Linux implementation/reviews used Opus 5.5 at medium effort;
+  the Codex continuation has the user's explicit model override.
 - **SH7's runtime half: implemented, reviewed, repaired and confirmed**
   (`session.output wait_ms`, capability `output_wait_v1`: echo 12–24 ms
   after the keystroke, a streaming task keeps its 40 ms batch). Left of

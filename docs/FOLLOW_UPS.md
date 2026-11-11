@@ -9,11 +9,15 @@ map tickets.
 
 ## Open follow-ups
 
-- From SP6 (November 10): one unexplained single failure of
-  `test_claude_activity_paths_privacy_concurrency_and_live_terminal_continuity`
-  ("session has no running process"; 10 passes before and after; the review
-  found no SP6 path to it): keep the fake provider's stderr so a recurrence
-  shows its AssertionError. Review minors: a `tools.check` probe still
+- From the November 10 runtime validation (nonfatal warnings; product
+  source unchanged): Swift fixture builds warn that `RuntimeClient.send`
+  captures mutable `frame` on its write queue (`RuntimeClient.swift:477`);
+  bind the finished frame immutably before capture. Restart fixtures in
+  `test_repository_renumbering.py` and `test_codegraph_job.py` also report
+  unclosed pipe `ResourceWarning`s; close the old client's streams when
+  replacing it. Both suites pass; evidence in
+  `build/Resume-20261110/verify-runtime-repaired.log`.
+- From SP6's review (November 10): a `tools.check` probe still
   running when the runtime exits isn't killed by it (bounded by the probe's
   2 s deadline); while the login shell is still read, an agent whose
   `#!/usr/bin/env node` needs the profile's PATH briefly reads "needs node"
@@ -92,12 +96,11 @@ map tickets.
   smaller than a routing cell aren't obstacles; routing is stopped only
   between routes.
 
-- From UI10 (not done) and its review: Changes polls of tasks not on
-  screen backing off; dropping tiles, locators, bundles and edges of
-  collapsed or out-of-scope projects (about 200 MB for ten large ones);
-  decoding runtime replies concurrently (typing lag under many sessions);
+- Left from UI10 and its review: drop tiles, locators, bundles and edges
+  of collapsed or out-of-scope projects (about 200 MB for ten large ones);
   a project left on its whole map behind another pane still retries a
-  failing edge read once a minute.
+  failing edge read once a minute. The other two items landed in SP4a
+  (off-screen Changes polls back off) and SP2 (concurrent reply decoding).
 
 - From UI9 (not done) and its review: the overlay built off the main
   actor; one shared pulse layer for busy tokens and rows (each still runs

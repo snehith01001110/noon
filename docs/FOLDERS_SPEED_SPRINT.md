@@ -14,15 +14,20 @@ the runtime client's core path and need that model (AGENTS.md's model
 check: warn and pause on a mismatch); the rest are untagged. Review as
 AGENTS.md says: one fresh reviewer per ticket, blockers and majors only.
 
-## Status (November 9)
+## Status (November 10)
 
-Planned. SP0 (the measuring stick) is implemented on `sp/measuring-stick`;
-the offline numbers are in the bars table's "Today" column, and the user's
-first Release report is pending. Two halves that don't touch the same files
-and can run in parallel on their own branches: **FD** (plain folders as
-projects: runtime `project.*`, Add Project) and **SP** (speed: the
-terminal path, the runtime client, the window's layout and store). Merges
-into `main` stay in order within a half.
+FD1–FD3 and SP0–SP7 are on `main`, through `7b429a36` (SP7's second
+repair). The per-ticket descriptions below retain their implementation
+measurements; branches named there are historical. The worktable's old
+"planned" status was stale. Review follow-ups are in FOLLOW_UPS.md. The
+November 10 continuation confirmed SP7's final repair with a fresh review
+(no blockers or majors, both earlier concerns resolved). The runtime tier
+then passed after the fake-Claude fixture race was repaired in `a399e8e`
+(58 suites, 892 cases reported; optional skips retained). Fast passed too;
+the fixture repair's fresh review found no blockers or majors.
+
+The user's Release reports and folder/UI acceptance remain pending. No
+on-screen performance bar is claimed from the offline measurements.
 
 ## For the executor: how to work these tickets
 
@@ -730,8 +735,8 @@ poll slot that a visible one needs (`polls` lane is per key); on
 disconnect, are waiters cancelled so reconnection doesn't double-poll.
 **Hands-on (the user):** the routine's typing part; the bar's two rows.
 
-**Status (November 9).** Implemented on `sp/typing` (stacked on SP0), in
-review. Offline, `-O` (`measure_terminal_path.sh --enforce`, now in
+**Status (November 9).** Landed on `main` as `043f0410` (originally
+`sp/typing`, stacked on SP0). Offline, `-O` (`measure_terminal_path.sh --enforce`, now in
 `verify.sh app`): a 64 KiB page's main-actor time p50 2.6 → 1.5 ms (1 MiB
 42 → 24 ms), wake-to-feed p50 59 → 0.05 ms with the wait (55–59 ms without
 it, an older runtime). Beyond the steps, the per-line scroller update is held
@@ -784,8 +789,8 @@ do timeouts still release lanes when the decode fails; does any caller
 decode on the main actor now that it receives `Data` (grep every
 `request(` site).
 
-**Status (November 9).** Implemented on `sp/decode` (stacked on SP1), in
-review. The runtime writes `id` first (`protocol::Response`'s field order,
+**Status (November 9).** Landed on `main` as `e8237951` (originally
+`sp/decode`, stacked on SP1). The runtime writes `id` first (`protocol::Response`'s field order,
 with a test); the client's state queue only frames and reads the `id` from
 the leading scalar members within 64 bytes (an older runtime: a full
 envelope decode there); replies decode on a concurrent queue (`request`,
@@ -847,8 +852,8 @@ double-click reset still work; VoiceOver's divider actions kept.
 **Hands-on (the user):** the routine's drag part; the two drag rows of
 the bars.
 
-**Status (November 9).** Implemented on `sp/panes` (stacked on SP2), in
-review. `WorkspacePanesView` (new) lays out the panes and owns the
+**Status (November 9).** Landed on `main` as `6e54ebdd` (originally
+`sp/panes`, stacked on SP2). `WorkspacePanesView` (new) lays out the panes and owns the
 dividers; the live widths live in `PaneLayout` (AtlasCore rather than
 `Atlas/Models/`, so Core tests reach it), which `ContentView` holds but
 never reads; release saves through the store as before, and a cancelled
@@ -933,8 +938,8 @@ selected task's Changes (never); does an `@Observable` migration drop a
 sinks). **Hands-on (the user):** the routine's idle minute; the idle
 rows of the bars.
 
-**Status SP4a (November 10).** Implemented on `sp/rows` (stacked on SP3),
-in review. Each row draws its `TaskRowModel` (`Atlas/Models/TaskRowModel.swift`:
+**Status SP4a (November 10).** Landed on `main` as `70ddf13d` (originally
+`sp/rows`, stacked on SP3). Each row draws its `TaskRowModel` (`Atlas/Models/TaskRowModel.swift`:
 one `TaskRowContent` value with the help and VoiceOver strings, built by
 `TaskRowContent.make`) and a `TaskRowActions` handle; no
 `@EnvironmentObject`. `TaskRowModels` refreshes every model once per
@@ -961,8 +966,8 @@ same snapshot. While the forwards remain, the window's body still runs once
 per store publish (the stand-in's `body.ContentView` +1 per snapshot): SP4b's
 part. The user's Release report: not measured.
 
-**Status SP4b (November 10).** Implemented on `sp/store` (from `main` with
-SP4a), in review. The seven forwards are gone; nothing forwards a
+**Status SP4b (November 10).** Landed on `main` as `7d5dfc6f` (originally
+`sp/store`, from `main` with SP4a). The seven forwards are gone; nothing forwards a
 sub-model's change through the store. Every root installs the store and
 its seven sub-models (`View.atlasStore`, `StoreEnvironment.swift`), and each
 of the 47 views that observe the store declares an `@EnvironmentObject` for
@@ -1028,8 +1033,8 @@ live resize apply the right size to the new one; accessibility (PF5)
 still reads the new content. **Hands-on (the user):** the routine's ten
 switches; the switch row of the bars.
 
-**Status SP5 (November 10).** Implemented on `sp/switch` (stacked on
-`sp/store`), in review. One `TerminalHostView` for every task:
+**Status SP5 (November 10).** Landed on `main` as `eb75f9b3` (originally
+`sp/switch`, stacked on `sp/store`). One `TerminalHostView` for every task:
 SessionInspector's `ManagedTerminal` lost `.id(sessionID)`, and
 `ManagedTerminal` resolves the selected task's presentation on every
 update; `TerminalHostView.bind` removes the old presentation's view and
@@ -1107,8 +1112,8 @@ old check caught after an unclean shutdown (only used after a clean
 one). **Hands-on (the user):** two relaunches with recording on; the two
 launch rows.
 
-**Status SP6 (November 10).** Implemented on `sp/launch` (stacked on
-`sp/switch`), in review. (1) `tools.check` never waits for the login
+**Status SP6 (November 10).** Landed on `main` as `4f2f2c7d` (originally
+`sp/launch`, stacked on `sp/switch`). (1) `tools.check` never waits for the login
 shell: it looks on the PATH at hand and says `login_environment_pending`;
 the snapshot says `login_environment_ready`, and the app asks once more
 (`ToolsRecheck`, Core-tested; a failed recheck is retried on later
@@ -1141,6 +1146,21 @@ pending with the login shell read at ~210 ms; runtime start 10–13 ms.
 The user's Release report (window, first snapshot, terminal drawn): not
 measured.
 
+**Runtime validation continuation (November 10).** The incomplete runtime
+run's fake-Claude failure was reproduced: if the other task registered
+before the first prompt hook, the hook correctly returned a coordination
+note and the fixture's empty-stdout assertion killed its own provider.
+Repair `a399e8e` validates the documented hook JSON and sends the first
+prompt after the second task is running, exercising that ordering. Failed
+input and missing acknowledgements now include the private terminal's
+traceback. The focused case passes; restoring only the old assertion
+fails the ordered negative control. Final fast/runtime gates exit 0
+(58 runtime suites, 892 cases reported, 26 optional skips; synthetic
+oracles 18 passed with 12 corpus cases skipped). Fresh fixture review:
+no blockers or majors; privacy and both terminal-continuity assertions
+preserved. App/private Debug evidence was reused because product/build
+source is unchanged. Logs and reviews: `build/Resume-20261110/`.
+
 ## SP7: one clock for the animations
 
 **Goal.** Twenty working agents cost under 6 % CPU idle: the pulses on
@@ -1169,8 +1189,11 @@ nothing pulses (paused); does reduce-motion (`accessibilityReduceMotion`)
 still stop the pulses; are phases continuous across a row's appearing.
 **Hands-on (the user):** the 20-agent row.
 
-**Status SP7 (November 10).** Implemented on `sp/pulse` (from `main` with
-SP0–SP6), in review. (1) `Atlas/Views/PulseClock.swift`: one `@Observable
+**Status SP7 (November 10).** Landed on `main` as `16b17370`, repaired
+in `01b4c91f` and `7b429a36` (originally `sp/pulse`, from `main` with
+SP0–SP6). The November 10 continuation's fresh review found no blockers
+or majors and confirmed both repairs; evidence in
+`build/Resume-20261110/sp7-review.md`. (1) `Atlas/Views/PulseClock.swift`: one `@Observable
 PulseClock` driven by one display link (`PulseClockView`, installed once at
 the window's root in `AtlasApp`) at 30 Hz (`framesPerSecond`; the review's
 repair, below), not a `TimelineView`: it publishes `glow` and `breath`,

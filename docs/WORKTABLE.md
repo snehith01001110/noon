@@ -24,27 +24,31 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (November 9, 2026)
+## State (November 10, 2026)
 
-- **The SSH sprint's runtime side is on `main`, not yet checked on a Mac**
-  (the user's instruction, November 9: "push this to main"). Landed from a
-  Linux cloud session without Xcode, after its fresh reviews: SH0 (the
-  runtime builds, tests and serves on Linux; per-OS code in
-  `Runtime/src/platform.rs`), SH1 (`serve --listen`/`attach`: a runtime
-  that outlives its client), SH2 (static musl host runtimes in the bundle,
-  `scripts/remote/install.sh`, a real-sshd fixture) and SH7's runtime half
-  (`session.output wait_ms`: echo 12–24 ms). Checked on Linux: clippy on
-  Linux and, cross through zig, aarch64-apple-darwin; cargo test 640 + 76;
-  test_listen 9, test_output_wait 4, test_remote_host 7; 44 runtime suites
-  (13 in `scripts/linux/skips.txt` with reasons). Two fresh Opus reviews,
-  three majors repaired and confirmed (commits `806fe07`…`01d1db8`). **Not
-  run:** the macOS runtime and app tiers and a Debug build, including the
-  new Xcode phase "Build Noon's host runtimes" (Next, item 1). Opus 5.5 at
-  medium effort (the sprint is tagged high+; the user was warned).
-- **Planned (November 9):** the folders and speed sprint
-  ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md), FD1–FD3 and
-  SP0–SP7), written by Fable 5.1 from two code inventories; nothing
-  implemented. Documentation only; links checked.
+- **Claude's folders and speed implementation is on `main` through
+  `7b429a36`:** FD1–FD3, SP0–SP7 and their repair commits. The old
+  "planned" entry was stale. Folder setup, terminal typing and decoding,
+  pane drags, row/store observation, task switching, launch and the shared
+  animation clock are implemented; the user's Release performance reports
+  and hands-on acceptance remain pending. Per-ticket evidence is in
+  [FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md) and commit messages.
+- **Claude's validation handoff is closed (November 10):** test-only
+  repair `a399e8e` fixes SP6's fake-Claude crash on a valid coordination
+  note. Fast and runtime gates exit 0 (58 runtime suites, 892 cases
+  reported, 26 optional skips; synthetic oracles 18 passed, 12 corpus
+  cases skipped). Fresh reviews of SP7's combined repairs and the fixture
+  repair found no blockers or majors. Product/build source is unchanged;
+  SP7's passing app tier and private Debug evidence were reused. Details
+  in HISTORY.md; logs/reviews in `build/Resume-20261110/`. Model/effort is
+  unverified; the user's explicit November 10 Codex override was honored.
+- **The SSH runtime side has been exercised on the Mac:** the first
+  `verify.sh full` run found a macOS OS-name expectation in `test_listen.py`,
+  fixed in `1334422a`; its nine tests then passed (one root-only skip).
+  Subsequent app/fast checks and private Debug builds are recorded through
+  SP7's final repair. Linux cross-build tooling and a container runtime
+  remain unavailable; host packaging and the container/sshd tier remain
+  unverified on this Mac. The app's SSH connection is still SH3 onward.
 - **Published:** Noon 0.2.0 (RC13, from `05436ed`, November 8), notarized,
   with the signed updater feed, Homebrew tap and public website; evidence in
   `build/RC13/final/`, the record in HISTORY.md. Previous public release:
@@ -69,11 +73,11 @@ below pass. No readiness percentage or date.
   user accepted the result over the <6,000 target); DB1, AF1, N7–N11; the
   map's polish sprint (UI1–UI11c, FB1–FB3; visual acceptance pending);
   NT1 (notifications); the SSH sprint's runtime side (SH0–SH2 and SH7's
-  runtime half, above).
+  runtime half); FD1–FD3 and SP0–SP7 (above).
 - **The gates:** `verify.sh full` passed on RC13's source `05436ed`
   (November 8) and the realistic soak (the release gate) on `560df75`
-  (November 7); details in HISTORY.md. `main` has changed since (the SSH
-  runtime side), so the next release candidate runs both again.
+  (November 7); details in HISTORY.md. `main` has changed since (SSH,
+  folders and speed), so the next release candidate runs both again.
 - **CI:** the hosted fast gate runs on pull requests and by hand only (the
   user's decision); GitHub refuses hosted runs until billing is fixed
   (Waiting on the user). The local gate runs before every merge.
@@ -81,37 +85,15 @@ below pass. No readiness percentage or date.
 
 ## Next
 
-Opus 5.5 at high effort executes and reviews everything here (the user's
-standing override, November 6). Each item goes as AGENTS.md says: in a
+Opus 5.5 at high effort is the standing executor/reviewer selection
+(November 6). The user explicitly overrode it for this Codex continuation
+on November 10, including implementation and fresh review; the active
+model/effort is unverified. Each item goes as AGENTS.md says: in a
 Noon task, the task's own workspace (outside Noon, a worktree from
-`main`), checks, one fresh Opus review (`Agent` with `model: opus`),
-merge, push, Play.
+`main`), checks, one fresh review (the model selection or its explicit
+override), merge, push, then update the Play checkout without launching it.
 
-1. **Check the SSH runtime side on the Mac** (it reached `main` unchecked
-   there). In a Noon task from `main`: `scripts/verify.sh fast` (it also
-   checks the Linux target when cargo-zigbuild is installed), `runtime`
-   (now with `test_listen.py` and `test_output_wait.py`) and `app`, and a
-   private Debug build. The new Xcode phase builds the host runtimes when
-   zig and cargo-zigbuild are installed (`brew install zig`, `cargo install
-   --locked cargo-zigbuild`, `rustup target add x86_64-unknown-linux-musl
-   aarch64-unknown-linux-musl`) and otherwise warns; either way Play must
-   still build. Fix what fails (one review if code changes), then update
-   Play (CLAUDE.md). `scripts/verify.sh linux` runs on the Mac once a
-   container runtime is installed (Waiting on the user).
-2. **The folders and speed sprint**
-   ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md), written November 9
-   at the user's request; the user executes it in another session, with
-   their own choice of model; SP2 and SP4 are tagged **[Opus 5.5 or Fable
-   5.1, high+]**). Two halves on their own branches: **FD1–FD3**, a plain
-   folder or a repository with no commits becomes a project (Noon sets up
-   Git in it with the user's consent, through a sheet with progress and
-   Cancel); **SP0–SP7**, speed judged on a Release build and on a report
-   the user saves from Play (SP0 the measuring stick, then typing, the
-   runtime client's decode, divider drags, the store's fan-out, task
-   switching, launch, the animations). Its "Decisions taken for the user"
-   stand unless the user objects before FD1 or SP0 starts (Waiting on the
-   user). SP2 and SP4 take two of UI10's three trade-offs (item 4).
-3. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
+1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
    the standing override): SH3 (the host connection in Core) → SH4 (one
    runtime connection per host; terminals poll with `wait_ms`) → SH5 (Add
@@ -119,7 +101,13 @@ merge, push, Play.
    (compression and the latency measurement) → SH8 (updates and release
    packaging). Seven product decisions taken for the user stand unless the
    user objects before SH3 (Waiting on the user).
-4. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
+2. **Folders and speed acceptance**
+   ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
+   SP0–SP7 are implemented on `main`. The user checks the folder setup
+   sheet and supplies the Release reports from Play before performance
+   targets or visual acceptance can be marked passed. Remaining review
+   minors are in FOLLOW_UPS.md; do not repeat the implementation tickets.
+3. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
    whether lines inside one frame show only on hover or selection (UI11
    item 4), and one trade-off from UI10 in FOLLOW_UPS.md (free collapsed
    projects' whole-map state; the other two, Changes polls off screen and
@@ -127,7 +115,7 @@ merge, push, Play.
 
 App files sit at their size limits (N9): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
-are `…06B` for files and `A…09` for build phases), and stage
+are `…07B` for files and `A…09` for build phases), and stage
 `scripts/file_sizes.txt` lowerings only for the files being committed.
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -183,17 +171,10 @@ SH8 adds their checks to `scripts/release/` (until it lands, check
 
 In the order that unblocks the most:
 
-- **The folders and speed sprint's decisions** (FOLDERS_SPEED_SPRINT.md,
-  the two "Decisions taken for the user" lists): they stand unless you
-  object before FD1 or SP0 starts. FD: Noon creates a real `.git` in the
-  folder (no hidden repository), writes a `.gitignore` only when none
-  exists and only for the heavy folders it found, uses your Git identity
-  or asks for one (written to that repository only), refuses the home,
-  Desktop, Documents and Downloads folders and volume roots, never adds a
-  remote or pushes. SP: bars judged on a Release build from a report you
-  save in Play after a two-minute routine (SP0 adds a "Noon (Release)"
-  scheme); no animation on Focus Map/Details; hidden terminals wake only
-  on output; Changes of tasks off screen polled every 15 s instead of 3.
+- **Folders and speed acceptance:** the folder-setup checklist and the
+  Release performance reports from Play (FOLDERS_SPEED_SPRINT.md, the
+  two-minute routine and bars). All FD/SP implementation is on `main`;
+  offline harness numbers do not prove the user's on-screen performance.
 - **The SSH sprint's decisions** (SSH_SPRINT.md, "Decisions taken for the
   user"): they stand unless you object before SH3 starts. Tasks on a host
   keep running when Noon quits, the Mac sleeps or the network drops; hosts
@@ -304,8 +285,10 @@ Release build never had them. If it freezes again under Play, the
 detector's line won't come (it writes when the main thread returns):
 sample the process (`sample <pid> 2`) before quitting it.
 
-- **Hosts over SSH (SH0–SH2, SH7's runtime half):** only the runtime side
-  exists, so the app can't connect to a host yet (SH3–SH5). On Linux, the
+- **Hosts over SSH (SH0–SH2, SH7's runtime half):** Mac builds warn and
+  carry an empty host manifest until zig and cargo-zigbuild are installed.
+  Only the runtime side exists, so the app can't connect to a host yet
+  (SH3–SH5). On Linux, the
   13 runtime suites in `scripts/linux/skips.txt` don't run (written for
   macOS or for a user who isn't root), and the Linux tier ran as root;
   review minors are in FOLLOW_UPS.md (a listening runtime's idle exit and
@@ -433,8 +416,8 @@ sample the process (`sample <pid> 2`) before quitting it.
 - **Map zoom:** cards and edges of the new scene appear at once (no fade),
   and an inside that takes over 3 s to lay out jumps to fit when it arrives.
   Breadcrumb jumps glide to fit without the box handoff.
-  Resizing the canvas continuously during a zoom (dragging a divider)
-  restarts it from rest, and a Back fit that pans far can start its pan fast.
+  A Back fit that pans far can start its pan fast. SP3 holds the map's
+  size during divider drags and refits at rest (hands-on acceptance pending).
 - **Tasks started together (SK2b):** a task waiting its turn for the
   project's lock says so where its terminal will be ("another workspace, a
   merge or a cleanup is using the repository"), but its row still reads
