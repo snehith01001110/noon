@@ -36,7 +36,12 @@ below pass. No readiness percentage or date.
   Linux cross-build tools are installed; the x86_64 all-target build passes
   after repairing the unsupported `cargo zigbuild check` invocation.
   Metadata review's macOS-claim conflict was repaired and confirmed;
-  tooling repair gets its own fresh review before the final freeze. Developer ID,
+  tooling repair passed its fresh review. A supplementary Linux-payload
+  review found missing musl and seven Linux-only dependency notices; the
+  generator now unions all three target graphs and retains native/musl
+  material. The earlier `4feb2b07` build was deliberately cancelled (exit75)
+  and preserved under `build/RC14/superseded-4feb2b07/`; notices repair gets a
+  fresh review, then the candidate is refrozen and rebuilt. Developer ID,
   GitHub and `atlas-notary` preflight are available. Existing Codex-session
   model override honored; model/effort unverified. Manual acceptance remains
   pending; no app launch, user-session interruption or publication yet.

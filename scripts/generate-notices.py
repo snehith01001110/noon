@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Writes THIRD_PARTY_NOTICES.md: the license notices of what the Atlas app ships.
 
-- The Rust runtime: every crate the `atlas-runtime` binary links for Apple
-  Silicon, from the locked dependency graph (normal dependencies only; build
+- The Rust runtimes: every crate the Mac and two bundled Linux helpers link,
+  from the union of their locked target graphs (normal dependencies only; build
   scripts and dev dependencies do not ship), with each crate's own license and
   notice files.
 - SwiftTerm (vendored in Terminal/vendor/SwiftTerm) and ELK (the layout
   helper's bundled elkjs, with its NOTICE).
 - Sparkle (the updater framework, by SwiftPM): its license file is copied in
   scripts/third-party/Sparkle; the version comes from the app's Package.resolved.
+- musl, statically linked into the Linux helpers: its complete toolchain
+  COPYRIGHT and provenance are retained in scripts/third-party/musl.
 
 Identical license texts are printed once, listing every component that uses
 them. `--check` exits 1 when the committed file is out of date.
@@ -24,15 +26,19 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / 'THIRD_PARTY_NOTICES.md'
+RUST_TARGETS = ('aarch64-apple-darwin', 'x86_64-unknown-linux-musl',
+                'aarch64-unknown-linux-musl')
 LICENSE_PREFIXES = ('license', 'licence', 'copying', 'notice', 'unlicense')
 # License files below a crate's top level that apply to code compiled into the
 # runtime, and those that do not (checked, so a new one is never missed).
 NESTED = {
     'tree-sitter': ['src/unicode/LICENSE'],  # ICU's UTF-8/16 macros, compiled from lib.c
     'regex-syntax': ['src/unicode_tables/LICENSE-UNICODE'],  # the Unicode tables
+    'libmimalloc-sys': ['c_src/mimalloc/v3/LICENSE'],  # the selected native allocator
 }
 NOT_SHIPPED = {
     'libsqlite3-sys': ['sqlcipher/LICENSE'],  # SQLCipher is not built with the `bundled` feature
+    'libmimalloc-sys': ['c_src/mimalloc/v2/LICENSE'],  # v2 feature is not selected (checked below)
 }
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -54,19 +60,26 @@ SOFTWARE."""
 
 
 def rust_components():
-    metadata = json.loads(subprocess.check_output(
-        ['cargo', 'metadata', '--format-version', '1', '--locked', '--offline',
-         '--filter-platform', 'aarch64-apple-darwin'], cwd=ROOT / 'Runtime'))
-    packages = {p['id']: p for p in metadata['packages']}
-    nodes = {n['id']: n for n in metadata['resolve']['nodes']}
-    root = metadata['resolve']['root']
-    shipped, stack = set(), [root]
-    while stack:
-        current = stack.pop()
-        for dep in nodes[current]['deps']:
-            if any(kind['kind'] is None for kind in dep['dep_kinds']) and dep['pkg'] not in shipped:
-                shipped.add(dep['pkg'])
-                stack.append(dep['pkg'])
+    packages, shipped = {}, set()
+    for target in RUST_TARGETS:
+        metadata = json.loads(subprocess.check_output(
+            ['cargo', 'metadata', '--format-version', '1', '--locked', '--offline',
+             '--filter-platform', target], cwd=ROOT / 'Runtime'))
+        packages.update((p['id'], p) for p in metadata['packages'])
+        nodes = {n['id']: n for n in metadata['resolve']['nodes']}
+        # Traverse each target independently: a shared crate can have different
+        # platform-specific children, so the union must not suppress a visit.
+        target_shipped, stack = set(), [metadata['resolve']['root']]
+        while stack:
+            current = stack.pop()
+            for dep in nodes[current]['deps']:
+                if any(kind['kind'] is None for kind in dep['dep_kinds']) and dep['pkg'] not in target_shipped:
+                    target_shipped.add(dep['pkg'])
+                    stack.append(dep['pkg'])
+        for pid in target_shipped:
+            if packages[pid]['name'] == 'libmimalloc-sys' and 'v2' in nodes[pid]['features']:
+                sys.exit('mimalloc v2 is selected: update its NESTED/NOT_SHIPPED notice classification')
+        shipped.update(target_shipped)
     components = []
     for pid in shipped:
         package = packages[pid]
@@ -116,8 +129,18 @@ def swift_components():
     ]
 
 
+def toolchain_components():
+    return [
+        {'name': 'musl libc', 'version': 'toolchain-provided (Linux helpers)',
+         'license': 'MIT and included component notices',
+         'source': 'https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT',
+         'files': [ROOT / 'scripts/third-party/musl/COPYRIGHT']},
+    ]
+
+
 def render():
-    components = sorted(swift_components() + rust_components(), key=lambda c: (c['name'].lower(), c['version']))
+    components = sorted(swift_components() + rust_components() + toolchain_components(),
+                        key=lambda c: (c['name'].lower(), c['version']))
     lines = ['# Third-party notices', '',
              'Noon includes the following open-source components. Each is listed with its',
              'license, followed by the license and notice texts its authors ship. Identical',
