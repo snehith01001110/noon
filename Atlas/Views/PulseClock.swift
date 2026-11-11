@@ -32,11 +32,13 @@ import SwiftUI
     private(set) var breath: Double
     /// The clock's own time (media time), every frame; observed by no view.
     @ObservationIgnored private(set) var now: Double
-    /// When (the clock's time) a pulse last read it; nil right after a reader came, the
+    /// Frames advanced since a pulse last read it; nil right after a reader came, the
     /// window showed or Reduce Motion went off, until the next frame. Readers that
-    /// haven't read it for `staleAfter` (a hold that was never released) stop running it.
-    @ObservationIgnored private var lastRead: Double?
-    static let staleAfter = 2.0
+    /// haven't read it for `staleAfter` frames (a hold that was never released) stop
+    /// running it. Counted in frames, not seconds, so a stalled main thread or a gap in
+    /// the display link never trips it.
+    @ObservationIgnored private var unreadFrames: Int?
+    static let staleAfter = 60
     /// The time relative times are drawn at: advanced every 30 s.
     private(set) var relativeNow = Date()
 
@@ -66,13 +68,13 @@ import SwiftUI
     /// Whether frames are wanted now.
     var shouldRun: Bool { visible && !reduceMotion && ((!readers.isEmpty && !readersStale) || holdUntil > now) }
     /// The readers have held the clock without reading it for `staleAfter`.
-    var readersStale: Bool { lastRead.map { now - $0 > Self.staleAfter } ?? false }
+    var readersStale: Bool { (unreadFrames ?? 0) > Self.staleAfter }
     /// A pulse drew from the clock (its effect's body ran).
-    func markRead() { if lastRead != nil { lastRead = now } }
+    func markRead() { if unreadFrames != nil { unreadFrames = 0 } }
 
     // MARK: Inputs
 
-    func addReader(_ token: UUID) { readers.insert(token); lastRead = nil; update() }
+    func addReader(_ token: UUID) { readers.insert(token); unreadFrames = nil; update() }
     func removeReader(_ token: UUID) { readers.remove(token); update() }
     /// Runs the clock until `until` (media time): a trail's fade.
     func hold(until: Double) { holdUntil = max(holdUntil, until); update() }
@@ -80,10 +82,10 @@ import SwiftUI
         guard visible != value else { return }
         visible = value
         // Times drawn while hidden are stale: draw them again at once.
-        if value { relativeNow = Date(); lastRead = nil }
+        if value { relativeNow = Date(); unreadFrames = nil }
         update()
     }
-    func setReduceMotion(_ value: Bool) { reduceMotion = value; if !value { lastRead = nil }; update() }
+    func setReduceMotion(_ value: Bool) { reduceMotion = value; if !value { unreadFrames = nil }; update() }
 
     func attach(_ driver: PulseClockDriving) {
         self.driver = driver
@@ -103,7 +105,7 @@ import SwiftUI
     func advance(to now: Double) {
         if time < holdUntil { time = now }
         self.now = now
-        if lastRead == nil { lastRead = now }
+        unreadFrames = unreadFrames.map { $0 + 1 } ?? 0
         let glow = PulseCurves.glow(at: now).quantized
         if glow != self.glow { self.glow = glow }
         let breath = PulseCurves.quantize(PulseCurves.breath(at: now))

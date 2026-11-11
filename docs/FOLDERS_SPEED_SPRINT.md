@@ -1180,8 +1180,8 @@ and 1.4 s; largest difference 8e-15), quantized (opacity 1/255, growth
 rest); `time`, for trails, is written only while one fades. It runs only
 while a pulse view is shown (each holds a token on appear) or a trail
 fades, the window is neither occluded nor miniaturized, and Reduce Motion
-is off; a watchdog stops it when shown pulses haven't read it for 2 s (a
-hold never released). `pulse.clock.frames` counts its frames in the
+is off; a watchdog stops it when shown pulses haven't read it for 60
+frames (2 s at 30 Hz; frames, so a stall never trips it) (a hold never released). `pulse.clock.frames` counts its frames in the
 performance report. (2) `WorkingPulse` and `WorkingCapsulePulse` (moved
 into `PulseClock.swift` so the harness can compile them) and
 `AgentRowMark`'s bar read it in one small modifier or view each, so a

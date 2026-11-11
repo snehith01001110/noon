@@ -207,7 +207,7 @@ in one store publish, laid out in one pass with animation turned off.
 the agents' trails and the rows' relative times read the window's one
 `@Observable PulseClock` (`PulseClock.swift`): a 30 Hz display link installed
 once at the window's root, running only while a pulse is shown (and read
-within 2 s) or a trail fades, the window is neither occluded nor
+within 60 frames) or a trail fades, the window is neither occluded nor
 miniaturized and Reduce Motion is off, plus one 30 s tick (`relativeNow`).
 Its values are quantized and written only when changed; each pulse reads it
 in one small modifier, so a frame re-runs those only and changes no layout;

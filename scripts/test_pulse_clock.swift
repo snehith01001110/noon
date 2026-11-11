@@ -251,12 +251,22 @@ private final class Flag: @unchecked Sendable { var value = false }
     clock.advance(to: clock.now + 1.0 / 30)
     clock.markRead()
     try check(!glowWrites.value && !timeWrites.value, "a frame in the glow's rest wrote glow \(glowWrites.value), time \(timeWrites.value)")
-    // The watchdog: readers that stop reading (a hold never released) stop the clock.
+    // A stall: readers present, the next frame 5 s later (a blocked main thread, a gap in
+    // the display link). The clock keeps running and the pulses move on the next frames.
     try check(fake.running, "reading: running")
-    clock.advance(to: clock.now + 1.0)
-    try check(fake.running, "1 s without a read: still running")
-    clock.advance(to: clock.now + 1.5)
-    try check(!fake.running && clock.readersStale, "2.5 s without a read: paused (stale readers)")
+    let stalledGlow = clock.glow
+    clock.advance(to: clock.now + 5)
+    clock.markRead()
+    try check(fake.running, "a 5 s jump between frames: still running")
+    clock.advance(to: clock.now + 0.2); clock.markRead()
+    clock.advance(to: clock.now + 0.2); clock.markRead()
+    try check(fake.running && clock.glow != stalledGlow, "after the stall the pulses move: \(clock.glow)")
+    // The watchdog: readers that stop reading (a hold never released) stop the clock
+    // after 60 frames without a read (2 s at 30 Hz), however long those take.
+    for _ in 0..<PulseClock.staleAfter { clock.advance(to: clock.now + 1.0 / 30) }
+    try check(fake.running, "60 frames without a read: still running")
+    clock.advance(to: clock.now + 1.0 / 30)
+    try check(!fake.running && clock.readersStale, "61 frames without a read: paused (stale readers)")
     let c = UUID()
     clock.addReader(c)
     try check(fake.running, "a new pulse shown: running again")
@@ -279,7 +289,7 @@ private final class Flag: @unchecked Sendable { var value = false }
     try check(!fake.running, "Reduce Motion with a trail: still paused")
     pump(0.3)
     try check(clock.frames == frames + 1 && clock.time >= clock.holdUntil, "the trail's end came in one wake: \(clock.frames - frames) frame(s)")
-    print("rules: a frame writes only changed values (none in the glow's rest, no time without a trail); readers unread for 2 s stop it; paused with no agent working, while occluded, with Reduce Motion, after a trail's fade; running only with a pulse shown (or a trail fading) in a visible window; a trail under Reduce Motion ends by one wake")
+    print("rules: a frame writes only changed values (none in the glow's rest, no time without a trail); readers unread for 60 frames stop it, a 5 s stall doesn't; paused with no agent working, while occluded, with Reduce Motion, after a trail's fade; running only with a pulse shown (or a trail fading) in a visible window; a trail under Reduce Motion ends by one wake")
 
     // 3b. The real window: one display link for 3N pulses; an off-screen window is occluded.
     let shared = PulseClock.shared
