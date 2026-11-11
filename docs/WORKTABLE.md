@@ -75,7 +75,8 @@ below pass. No readiness percentage or date.
   SP7's final repair. RC14 installed Zig 0.17.1 and cargo-zigbuild 0.24.1;
   both bundled static Linux helpers pass cross-build, inventory and ELF
   checks. A container runtime remains unavailable, so Linux/real-sshd
-  execution is unrun on this Mac. The app's SSH connection is SH3 onward.
+  execution is unrun on this Mac. User-facing SSH projects are not in
+  0.3.0: SH3–SH6, the remaining SH7 work and SH8 stay open; SH3 is next.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and

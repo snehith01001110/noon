@@ -19,9 +19,13 @@ and each step names its file.
   confirmed**, in a Linux cloud session (no Xcode), and on `main` at the
   user's instruction (November 9). The later Mac session exercised
   the Xcode phase and app tier in private Debug builds (through SP7's
-  `7b429a36`). Without zig/cargo-zigbuild the phase warns and writes an
-  empty manifest as designed; the bundled Linux helpers are not yet
-  verified on this Mac. The first Mac full-tier run found the `macos`
+  `7b429a36`). RC14 then installed Zig 0.17.1 and cargo-zigbuild 0.24.1,
+  built both static Linux helpers and verified their bundled hashes, sizes,
+  ELF formats and notices. The final 0.3.0 package is signed, notarized and
+  published; full regression and the packaged-runtime realistic soak pass.
+  Evidence is in `build/RC14/`. Without the tools, Debug still warns and
+  writes an empty manifest; Release requires the helpers. The first Mac
+  full-tier run found the `macos`
   versus `darwin` expectation in `test_listen.py`, fixed in `1334422a`;
   its nine tests then passed (one root-only skip). The November 10
   continuation completed the runtime tier after repairing SP6's fake-Claude
@@ -43,7 +47,11 @@ and each step names its file.
   the tier as a normal user is a follow-up (FOLLOW_UPS.md).
 - **SH3–SH6, SH8 and the rest of SH7: not started.** They are Swift and
   AppKit work and need a Mac with Xcode for the Debug build AGENTS.md
-  requires. Start with SH3 in a Noon task on the Mac.
+  requires. Noon 0.3.0 does not offer SSH projects. RC14 completed the
+  one-off Linux resource/package/notarization checks; SH8's host-update
+  flow and dedicated release automation remain open. Linux/container/sshd
+  execution remains unrun on this Mac because no container runtime is
+  installed. Start with SH3 in a Noon task on the Mac.
 - **What the implementation changed from the plan below** (the tickets'
   text is corrected where it matters):
   1. `fast`'s Linux check builds all targets with `cargo zigbuild --target
@@ -89,7 +97,8 @@ executor" (workspace, review, `verify.sh` tiers, pitfalls); AGENTS.md
 holds the autonomy rules. This sprint adds:
 
 - **Linux is a target now.** `rustup target add x86_64-unknown-linux-musl
-  aarch64-unknown-linux-musl` once. SH0 puts `cargo check --target
+  aarch64-unknown-linux-musl` once. SH0 puts `cargo zigbuild --locked
+  --manifest-path Runtime/Cargo.toml --workspace --all-targets --target
   x86_64-unknown-linux-musl` into `verify.sh fast`, so no later change
   breaks the host runtime unnoticed. Linking and the Linux suites need a
   container runtime on the Mac (Docker Desktop, OrbStack or Apple's
@@ -1092,9 +1101,9 @@ and the docs say what's supported.
    `test_remote_host.py` against the extracted candidate's gz files when a
    container runtime exists; `codesign --verify --deep --strict` passes
    with the ELF resources (sealed as resources; write the fact in
-   RELEASE_PACKAGING.md). A notarization dry run of a build holding the
-   ELF files is the user's (Waiting on the user; AGENTS.md: uploads need
-   their instruction).
+   RELEASE_PACKAGING.md). RC14's published 0.3.0 package has already passed
+   notarization with both ELF resources; its evidence is in `build/RC14/`.
+   Future notarization uploads still need the user's release instruction.
 3. Upgrade probe: a data folder on the fixture made by the previous
    build's musl runtime, attached by the new build with a task running:
    the old helper serves until the task ends, then the update happens and
