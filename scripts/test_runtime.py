@@ -1600,8 +1600,14 @@ def emit(event):
     event.setdefault('session_id',identity)
     name=event['hook_event_name']
     result=subprocess.run(hooks[name][0]['hooks'][0]['command'],shell=True,input=json.dumps(event).encode(),capture_output=True)
-    assert result.returncode==0 and result.stdout==b'' and result.stderr==b'',result
-emit({'hook_event_name':'UserPromptSubmit'})
+    assert result.returncode==0 and result.stderr==b'',result
+    if result.stdout:
+        reply=json.loads(result.stdout)
+        assert set(reply)=={'hookSpecificOutput'},result
+        context=reply['hookSpecificOutput']
+        assert set(context)=={'hookEventName','additionalContext'},result
+        assert context['hookEventName']==name,result
+        assert isinstance(context['additionalContext'],str) and context['additionalContext'],result
 for count,line in enumerate(sys.stdin,1):
     event=json.loads(line)
     action=event.pop('fixture_action',None)
@@ -1624,7 +1630,10 @@ for count,line in enumerate(sys.stdin,1):
             nonlocal count, original_pid
             count+=1
             packet=json.dumps(dict(hook_event_name=name,**fields)).encode()+b'\n'
-            self.client.call('session.input',{'id':session['id'],'data':base64.b64encode(packet).decode()})
+            try:
+                self.client.call('session.input',{'id':session['id'],'data':base64.b64encode(packet).decode()})
+            except AssertionError as error:
+                self.fail(f'fixture input rejected: {error}\n'+self.output(session['id']).decode(errors='replace'))
             deadline=time.monotonic()+5
             while time.monotonic()<deadline:
                 text=self.output(session['id']).decode(errors='replace')
@@ -1636,7 +1645,7 @@ for count,line in enumerate(sys.stdin,1):
                     self.assertIn(prefix+str(pid)+':retained-in-memory',text)
                     return
                 time.sleep(.02)
-            self.fail('fixture did not acknowledge hook')
+            self.fail('fixture did not acknowledge hook\n'+self.output(session['id']).decode(errors='replace'))
         def events():
             return self.client.call('activity.read')['events']
         def completed(call):
@@ -1646,6 +1655,11 @@ for count,line in enumerate(sys.stdin,1):
                 if found:return found
                 time.sleep(.02)
             self.fail('observation not received: '+call)
+        # The other live task is already registered: the prompt hook can
+        # return a coordination delta, which the fixture must accept just
+        # as Claude does. Starting the prompt here exercises that ordering
+        # instead of racing it against the second task's launch.
+        emit('UserPromptSubmit')
         emit('PreToolUse',tool_name='Read',tool_use_id='read',tool_input={'file_path':str(owned)})
         self.assertFalse(any(e['kind']=='read' for e in events()))
         emit('PostToolUse',tool_name='Read',tool_use_id='read',tool_input={'file_path':str(owned)},fixture_action='read',tool_response={'content':'SECRET_RESPONSE'})
