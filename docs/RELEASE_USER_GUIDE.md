@@ -18,7 +18,7 @@ Noon 0.3.0 makes it easier to start with a folder of code and keeps the workspac
 - **Shared animations.** Working pulses and trails share a clock that pauses when hidden or Reduce Motion is enabled, with recovery after a stall.
 - **Performance reports.** Help → Save Performance Report… exports a JSON report and a readable summary for diagnosing responsiveness.
 
-**Requirements:** Apple silicon, macOS 27 or later (tested on 27.0.1), Apple's Command Line Tools, and Claude Code or Codex installed and signed in. Older macOS acceptance remains pending.
+**Requirements:** Apple silicon, macOS 27 (tested on 27.0.1), Apple's Command Line Tools, and Claude Code or Codex installed and signed in. Older macOS acceptance remains pending.
 
 **Updating:** Noon 0.2.0 and 0.1.0 can receive the signed update through Noon → Check for Updates…. For manual installation, quit Noon before replacing the app; keep its application data and original projects to retain history.
 
@@ -89,11 +89,11 @@ older macOS and automatic cleanup are deferred.
 
 ## Requirements and installation
 
-An Apple Silicon Mac with macOS 14 (Sonoma) or later is required (0.1.0 and
-0.1.1 required macOS 27.0). The tested host is 27.0.1; macOS 14 and 15 are
-checked by hand on a second Mac before a release claims them as tested. Future
-macOS compatibility is maintained as versions become available. Intel Macs are
-outside this release's support scope.
+This release supports Apple Silicon Macs on macOS 27 (tested on 27.0.1).
+The build's deployment target is macOS 14, but macOS 14 and 15 acceptance
+remains pending on a second Mac; this release makes no compatibility claim
+for them. Future macOS versions are checked as they become available. Intel
+Macs are outside this release's support scope.
 
 Download the published ZIP and compare its SHA256 with the published checksum.
 Extract it, move Noon.app to Applications, then open it normally. The accepted

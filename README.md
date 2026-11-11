@@ -6,9 +6,10 @@ local projects. Each task runs in its own Git workspace with a live terminal.
 A map of each project's systems shows where every agent is reading and editing.
 You review a task's changes and merge them when you're ready.
 
-Noon is pre-release. v1 targets Apple Silicon Macs on macOS 14 (Sonoma) or later,
-shipped as a signed, notarized direct download. See the
-[worktable](docs/WORKTABLE.md) for the remaining release gates.
+Noon is available as a signed, notarized direct download. The current release
+supports Apple Silicon Macs on macOS 27 (tested on 27.0.1). The build targets
+macOS 14, but macOS 14/15 acceptance remains pending on a second Mac. Intel
+support is deferred; future macOS versions are checked as they become available.
 
 ## What it does
 
