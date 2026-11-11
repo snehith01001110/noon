@@ -51,10 +51,11 @@ if runs fast; then
   cargo clippy --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets -- -D warnings
   cargo test --locked --manifest-path Runtime/Cargo.toml --workspace
   cargo build --locked --manifest-path Runtime/Cargo.toml
-  # SH0: the host runtime still builds for Linux (its C parts compile through
-  # zig; without cargo-zigbuild the check is skipped with a line).
+  # SH0: build all Linux targets through zig (including the C parts and
+  # test executables). cargo-zigbuild is a build command, with no `check`
+  # subcommand. Without it the Linux build is skipped with a line.
   if command -v cargo-zigbuild >/dev/null 2>&1; then
-    cargo zigbuild check --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets \
+    cargo zigbuild --locked --manifest-path Runtime/Cargo.toml --workspace --all-targets \
       --target x86_64-unknown-linux-musl
   else
     echo "verify fast: cargo-zigbuild isn't installed; the Linux check was skipped (SH0)."

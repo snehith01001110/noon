@@ -46,9 +46,11 @@ and each step names its file.
   requires. Start with SH3 in a Noon task on the Mac.
 - **What the implementation changed from the plan below** (the tickets'
   text is corrected where it matters):
-  1. `fast`'s Linux check is `cargo zigbuild check --target
-     x86_64-unknown-linux-musl`: the tree-sitter grammars and SQLite are C,
-     so even a check needs a C compiler for the target (zig).
+  1. `fast`'s Linux check builds all targets with `cargo zigbuild --target
+     x86_64-unknown-linux-musl --all-targets`: the tree-sitter grammars and
+     SQLite are C, so they need a target compiler (zig). The RC14 Mac
+     preflight repaired the unsupported `cargo zigbuild check` spelling;
+     cargo-zigbuild is a build command, not a check subcommand.
   2. The installer isn't fed through `sh -s` (a shell can read past the
      script into the binary on the same stdin): `mkdir -p .noon && cat >
      .noon/install.sh` with the script, then `sh .noon/install.sh BUILD

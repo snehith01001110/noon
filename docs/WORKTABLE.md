@@ -30,10 +30,13 @@ below pass. No readiness percentage or date.
   November 10 instruction ("lets make a new release"). Release branch
   `release/0.3.0`, source workspace `~/Developer/atlas-rc14`; evidence in
   the main checkout's `build/RC14/`. Scope: folders and speed on `main`;
-  SSH remains an internal foundation with no remote-project UI. Installing
-  Linux cross-build tools, then freezing/reviewing the metadata change,
-  building/signing, full regression, realistic soak, old-runtime upgrades,
-  embedded checks, notarization and package verification. Developer ID,
+  SSH remains an internal foundation with no remote-project UI. Preparing
+  the frozen candidate with full regression, realistic soak, signed builds,
+  old-runtime upgrades, embedded checks, notarization and package verification.
+  Linux cross-build tools are installed; the x86_64 all-target build passes
+  after repairing the unsupported `cargo zigbuild check` invocation.
+  Metadata review's macOS-claim conflict was repaired and confirmed;
+  tooling repair gets its own fresh review before the final freeze. Developer ID,
   GitHub and `atlas-notary` preflight are available. Existing Codex-session
   model override honored; model/effort unverified. Manual acceptance remains
   pending; no app launch, user-session interruption or publication yet.
