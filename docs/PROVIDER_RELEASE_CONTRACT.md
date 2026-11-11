@@ -92,9 +92,11 @@ searched (`grep`, `rg`). This is
 - A relative path resolves from the directory the hook reports. In a command
   with any `cd`, `pushd` or `popd`, it counts only after a `cd` to an absolute
   path.
-- Codex doesn't report a command's own `workdir`, so its relative paths
-  resolve from the task's folder. In a subfolder, such as a monorepo package,
-  a same-named file at the task's root can be credited instead.
+- Codex 0.167.1 reports the execution directory in local tool hooks' `cwd`;
+  relative paths resolve from that directory and remain bounded to the
+  workspace. Older versions that omit it fall back to the task's folder,
+  so a same-named file there can be credited instead of one in a subfolder.
+  Remote executor paths are not covered by this local-hook guarantee.
 - The command itself is never sent or stored, only the files' workspace
   paths.
 - On the map, only activity recorded in the last 5 seconds lights up.

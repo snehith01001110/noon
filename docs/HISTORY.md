@@ -6,6 +6,67 @@ on November 6 and on November 9, word for word: finished tickets with their chec
 commit. Older handoffs, reviews and logs were removed on October 16, 2026
 (`fe706e8`); read them with `git show fe706e8^:docs/<file>`.
 
+## RC14 / Noon 0.3.0 build 4, November 10, 2026
+
+The user requested a new release. Frozen source is
+`4bc1f6f3851feb10bbc1b0c908b02b75917798d9`; candidate evidence is in
+`build/RC14/`. Scope: FD1–FD3 and SP0–SP7; SSH remains runtime groundwork,
+without remote-project UI. Public requirements remain Apple silicon and
+macOS 27 (tested 27.0.1); the engineering deployment minimum is 14.0 and
+14/15 manual acceptance remains pending. Existing Codex-session model
+and review override honored; exact model/effort unverified.
+
+Preflight and fresh review repaired three release problems: stale public
+macOS claims (`5f81eb06`), unsupported `cargo zigbuild check` (`4feb2b07`),
+and missing musl/seven Linux-only crate notices (`4bc1f6f3`). The notices
+now union all three shipped target graphs, preserve previous texts and
+include the shipped native mimalloc and full musl material. All repairs
+have confirmed reviews with no remaining blockers or majors. Zig 0.17.1
+and cargo-zigbuild 0.24.1 were installed; both Linux helpers cross-build
+and pass independent gzip/hash/ELF/static-link/stripping checks. Linux
+runtime/container/real-sshd execution remains unrun on this Mac.
+
+Developer ID Release and isolated Debug builds pass (exit 0). Apple
+notarization `6038c7d3-90ba-4fd9-a4a3-49ded64a604a` is Accepted. Both final
+app copies pass strict signatures, stapler and Gatekeeper (exit 0).
+Independent ZIP inventories match every byte, mode and internal symlink;
+bundled documents match frozen source. The final ZIP is 37,523,953 bytes,
+SHA-256 `3a2670d18b28d5f8d26b8778242371aecaf2a9a8039fd5f5f869689bf265278c`.
+Sparkle's Ed25519 signature verifies with the unchanged embedded key;
+version/build, URL, length and minimum OS match. Independent final-artifact
+review found no packaging blockers or majors, conditional on the remaining
+gates and manual acceptance.
+
+All 13 preserved older-runtime upgrades, including published 0.2.0, pass
+identity/data retention and a new task. All five embedded stages exit 0:
+cleanup, three context formats and layout helper. Private official Codex
+0.167.1 and installed Claude Code 2.1.321 pass stand-in probes against the
+packaged runtime (exit 0), including hooks, trust, background completion
+and model-visible coordination. Codex's upstream monitor exit 1 reflects
+changed source; independent source review found the changes compatible,
+and the latest-binary probe passed. The old REVIEWED baseline remains
+unchanged during the freeze; the provider contract now describes 0.167.1's
+local-tool `cwd` without claiming remote-executor coverage.
+
+Full frozen-source regression exits 0 in 4,385 s: fast, runtime and app
+tiers, including 58 Python suites / 892 cases and the terminal integration
+suite (52 terminal tests). The realistic soak against the final notarized
+packaged runtime exits 0: 20,000 files, three agents, 15 minutes; worst-task
+overlay p95 4.7475 s, zero request errors/timeouts/indexer restarts, final
+convergence 0.3 s. Runtime RSS peaks 23.9/24.2 MiB and indexer 100.2/99.7 MiB
+across the two halves; load is not inconclusive. All automated gates pass.
+Manual UI, install/update and Release performance acceptance remain
+unrecorded; publication is held for acceptance or an explicit waiver per
+RELEASE_PACKAGING.md. The frozen source and final package stay unchanged.
+
+GitHub draft v0.3.0 holds the final ZIP and signed feed. Website commits
+`14bdb830` and `3ad36338`, and tap commit `4ec0ec6e`, are prepared and
+independently reviewed. Both Casks are byte-identical with the final hash;
+OS/hardware requirements and enabled download links are preserved. The
+site-generated subtree is not a fast-forward of the independent tap, so
+its own-history commit is used; no forced push. No publication, production
+app launch or user-session interruption has occurred.
+
 ## Folders and speed, November 9–10, 2026
 
 Claude landed FD1–FD3 and SP0–SP7 on `main` (`f038f744` through
