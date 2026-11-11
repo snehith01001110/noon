@@ -26,6 +26,17 @@ below pass. No readiness percentage or date.
 
 ## State (November 10, 2026)
 
+- **Noon 0.3.0 / build 4 / RC14 is in preparation**, at the user's
+  November 10 instruction ("lets make a new release"). Release branch
+  `release/0.3.0`, source workspace `~/Developer/atlas-rc14`; evidence in
+  the main checkout's `build/RC14/`. Scope: folders and speed on `main`;
+  SSH remains an internal foundation with no remote-project UI. Installing
+  Linux cross-build tools, then freezing/reviewing the metadata change,
+  building/signing, full regression, realistic soak, old-runtime upgrades,
+  embedded checks, notarization and package verification. Developer ID,
+  GitHub and `atlas-notary` preflight are available. Existing Codex-session
+  model override honored; model/effort unverified. Manual acceptance remains
+  pending; no app launch, user-session interruption or publication yet.
 - **Claude's folders and speed implementation is on `main` through
   `7b429a36`:** FD1–FD3, SP0–SP7 and their repair commits. The old
   "planned" entry was stale. Folder setup, terminal typing and decoding,
@@ -93,7 +104,12 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
-1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
+1. **Finish RC14 / Noon 0.3.0** in `~/Developer/atlas-rc14`:
+   complete candidate gates and prepare the notarized, signed update with
+   release notes. Keep hands-on acceptance pending; leave macOS 14/15
+   unclaimed until tested. Update this entry with the frozen source and
+   exact results. User's release instruction is November 10.
+2. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
    the standing override): SH3 (the host connection in Core) → SH4 (one
    runtime connection per host; terminals poll with `wait_ms`) → SH5 (Add
@@ -101,17 +117,17 @@ override), merge, push, then update the Play checkout without launching it.
    (compression and the latency measurement) → SH8 (updates and release
    packaging). Seven product decisions taken for the user stand unless the
    user objects before SH3 (Waiting on the user).
-2. **Folders and speed acceptance**
+3. **Folders and speed acceptance**
    ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
    SP0–SP7 are implemented on `main`. The user checks the folder setup
    sheet and supplies the Release reports from Play before performance
    targets or visual acceptance can be marked passed. Remaining review
    minors are in FOLLOW_UPS.md; do not repeat the implementation tickets.
-3. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
+4. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
    whether lines inside one frame show only on hover or selection (UI11
    item 4), and one trade-off from UI10 in FOLLOW_UPS.md (free collapsed
    projects' whole-map state; the other two, Changes polls off screen and
-   concurrent decoding, are SP4 and SP2 of item 2).
+   concurrent decoding, are SP4 and SP2 of item 3).
 
 App files sit at their size limits (N9): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
@@ -153,7 +169,9 @@ day.
   subagent; the standing override above covers TICKETS.md and
   SSH_SPRINT.md.
 
-**Future releases** still need explicit instruction. RC13 is the published
+**RC14 is authorized for preparation (November 10); publication follows its
+gates and the required user acceptance.** Later releases still need explicit
+instruction. RC13 is the published
 0.2.0, build 3; raise the build for the next candidate (Sparkle compares it).
 Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the old
 runtime upgrade probes, freeze/check/notarize, publish ZIP and signed feed

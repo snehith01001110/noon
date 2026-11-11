@@ -1,10 +1,32 @@
-# Noon 0.1.0 — install, use and report problems
+# Noon — install, use and report problems
 
 Download Noon from [thenoonlight.com](https://thenoonlight.com)
 (the ZIP is attached to each release of
 [noon-releases](https://github.com/snehith01001110/noon-releases/releases)),
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
+
+## 0.3.0 release notes (candidate)
+
+Noon 0.3.0 makes it easier to start with a folder of code and keeps the workspace responsive as you work.
+
+- **Start with a folder.** Add a folder without Git, or a repository with no commits. Noon explains the setup, lets you exclude detected dependency/build folders, and records the first commit with your consent. Existing ignore rules are respected. Progress and Cancel are built in; setup adds no remote and uploads nothing.
+- **Faster terminals.** Output wakes the terminal as it arrives, with less processing on the main thread. Large map and Changes replies decode alongside terminal replies.
+- **Smoother layout.** Divider drags update the panes without rebuilding the window. The map holds its size until the drag settles; Focus Map and Focus Details switch immediately.
+- **Less background work.** Only task rows whose information changes redraw. Off-screen Changes refresh every 15 seconds; selected and visible tasks keep the faster refresh.
+- **Quicker task switching and launch.** Visited terminals keep their content and host. Projects and tasks load while Noon discovers your shell environment and tools.
+- **Shared animations.** Working pulses and trails share a clock that pauses when hidden or Reduce Motion is enabled, with recovery after a stall.
+- **Performance reports.** Help → Save Performance Report… exports a JSON report and a readable summary for diagnosing responsiveness.
+
+**Requirements:** Apple silicon, macOS 27 or later (tested on 27.0.1), Apple's Command Line Tools, and Claude Code or Codex installed and signed in. Older macOS acceptance remains pending.
+
+**Updating:** Noon 0.2.0 and 0.1.0 can receive the signed update through Noon → Check for Updates…. For manual installation, quit Noon before replacing the app; keep its application data and original projects to retain history.
+
+**Good to know:** a terminal's first visit can briefly wait for its replay; off-screen Changes counts may lag by up to 15 seconds. Noon remains dark-only and needs at least 1120 × 720 points.
+
+Manual UI, install/update and Release performance acceptance remain pending.
+The version targets macOS 14 at build time, but this candidate makes no new
+public macOS 14/15 compatibility claim before second-Mac acceptance.
 
 ## 0.1.0 release notes
 
