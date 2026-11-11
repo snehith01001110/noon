@@ -76,12 +76,8 @@ struct AgentRowMark: View {
 
     @ViewBuilder private func bar(color: Color, hollow: Bool) -> some View {
         if working && !reduceMotion {
-            solid(color: color, hollow: hollow).keyframeAnimator(initialValue: 1.0, repeating: true) { content, opacity in
-                content.opacity(opacity)
-            } keyframes: { _ in
-                CubicKeyframe(0.35, duration: 0.7)
-                CubicKeyframe(1.0, duration: 0.7)
-            }
+            // SP7: the window's one clock (`PulseClock`), so every working row breathes in step.
+            solid(color: color, hollow: hollow).pulse(.breath)
         } else {
             solid(color: color, hollow: hollow)
         }
@@ -98,6 +94,17 @@ struct AgentRowMark: View {
         } else {
             Capsule().fill(color).frame(width: 3)
         }
+    }
+}
+
+/// A row's relative line ("Agent 1 · 2 min ago"), redrawn on the clock's 30 s tick
+/// (`PulseClock.relativeNow`); only this line reads it, so the tick never redraws the row.
+struct TaskRowMetaLine: View {
+    let row: TaskRowContent
+    let showsProject: Bool
+    var body: some View {
+        Text(row.meta(showsProject: showsProject, now: PulseClock.shared.relativeNow))
+            .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
     }
 }
 
@@ -133,9 +140,8 @@ struct AgentTaskRow: View {
                             .font(.system(size: 11)).foregroundStyle(row.lineColor)
                             .lineLimit(1).truncationMode(.middle)
                         // UI5: redrawn each 30 s, so "working outside its workspace" ends on time.
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            Text(row.meta(showsProject: showsProject, now: context.date)).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                        }
+                        // SP7: on the window's one 30 s tick, not a timeline per row.
+                        TaskRowMetaLine(row: row, showsProject: showsProject)
                         // CO4: where its changes meet another task's, the most serious first.
                         if let coordination = row.coordination {
                             Label(coordination, systemImage: row.coordinationWarns ? "exclamationmark.triangle.fill" : "arrow.triangle.merge")

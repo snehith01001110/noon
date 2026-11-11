@@ -170,6 +170,8 @@ if runs app; then
   bash scripts/test_task_rows.sh
   # SP4b: idle ticks don't run the window; a changed snapshot publishes the store once.
   bash scripts/test_store_idle.sh
+  # SP7: one clock for the pulses, paused when nothing pulses, hidden or Reduce Motion.
+  bash scripts/test_pulse_clock.sh > /dev/null
   bash scripts/test_prompt_editor.sh
   bash scripts/test_entity_files.sh
   bash scripts/test_commit_controls.sh

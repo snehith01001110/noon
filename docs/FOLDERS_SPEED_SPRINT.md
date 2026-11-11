@@ -1169,6 +1169,40 @@ nothing pulses (paused); does reduce-motion (`accessibilityReduceMotion`)
 still stop the pulses; are phases continuous across a row's appearing.
 **Hands-on (the user):** the 20-agent row.
 
+**Status SP7 (November 10).** Implemented on `sp/pulse` (from `main` with
+SP0–SP6), in review. (1) `Atlas/Views/PulseClock.swift`: one `@Observable
+PulseClock` driven by one display link (`PulseClockView`, installed once at
+the window's root in `AtlasApp`, capped at 60 Hz), not a `TimelineView`:
+it publishes `glow` and `breath`, sampled from SwiftUI keyframe timelines
+equal to the old keyframes (1.5 s and 1.4 s; harness: largest difference
+8e-15). It runs only while a pulse view is shown (each holds a token on
+appear) or a trail fades, the window is neither occluded nor miniaturized,
+and Reduce Motion is off; `pulse.clock.frames` counts its frames in the
+performance report. (2) `WorkingPulse` and `WorkingCapsulePulse` (moved
+into `PulseClock.swift` so the harness can compile them) and
+`AgentRowMark`'s bar read it in a leaf modifier (`.pulse(_:)`), so a frame
+re-runs those modifiers only; every working agent now pulses in step, and
+a row made mid-cycle draws the shared phase. The rows' relative line
+(`TaskRowMetaLine`) reads one 30 s tick (`relativeNow`, refreshed when the
+window shows again) instead of a `TimelineView` per row. (3) Trails fade
+on the clock (`AgentTrailLine`: 0.8 for 80 ms, ease-out over 1 s, as
+before) instead of a `Task` with two sleeps per move; with Reduce Motion
+they go after 1.08 s without fading, by one wake. (4) Offline,
+`scripts/test_pulse_clock.sh` (in `verify.sh app`): 60 pulse views (20
+agents) hold one display link; paused with none working, occluded, Reduce
+Motion; a bar made at the breath's trough renders alpha 0.44 where the old
+animator made then renders 1.0; frames don't invalidate relative times.
+Its CPU report (off screen, not a bar): the clock at 60 frames/s 12–21 %
+of a core for 60 views (it varies with load; a timer stands in for the
+display link, which gives no frames off screen), 0.0 % paused; per frame,
+unpaced, the clock 0.48–0.52 ms against 0.27 ms for one update of the 60
+old animators, so per frame the clock is not cheaper than the animators
+were: what it saves is frames (none hidden, occluded or with nothing
+pulsing; 60 Hz on ProMotion displays) and the per-row timelines. Off
+screen nothing is composited and the old animators run unpaced, so this
+compares main-thread work only. The 20-agent idle CPU (≤ 6 %): not
+measured (the user's Release report).
+
 ## Order
 
 FD1 → FD2 → FD3, on their own branches, any time. SP0 → SP1 → SP2 → SP3

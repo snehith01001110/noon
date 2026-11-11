@@ -202,6 +202,15 @@ when it settles. Focus Map, Focus Details and Restore change the saved state
 in one store publish, laid out in one pass with animation turned off.
 `scripts/test_panes.sh` checks the counts off screen.
 
+**One clock for the animations (SP7):** the "working" pulses (a mark's
+`WorkingPulse`, a token's `WorkingCapsulePulse`, a row's `AgentRowMark` bar),
+the agents' trails and the rows' relative times read the window's one
+`@Observable PulseClock` (`PulseClock.swift`): a display link installed once
+at the window's root, running only while a pulse is shown or a trail fades,
+the window is neither occluded nor miniaturized and Reduce Motion is off,
+plus one 30 s tick (`relativeNow`). Each pulse reads it in a leaf modifier, so
+a frame re-runs those modifiers only; `scripts/test_pulse_clock.sh` checks it.
+
 ## State and observation
 
 `AtlasStore` is an `ObservableObject` that publishes only its own

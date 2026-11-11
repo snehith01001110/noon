@@ -23,6 +23,9 @@ public enum PerformanceCounter: Int, CaseIterable, Sendable {
     case terminalSwitchBlankDraws
     /// SP4a: the Tasks list's rows container (its rows count `bodyAgentTaskRow`).
     case bodyTaskList
+    /// SP7: frames of the window's one pulse clock (none while nothing pulses or the
+    /// window is hidden).
+    case pulseClockFrames
 
     public var name: String {
         switch self {
@@ -44,6 +47,7 @@ public enum PerformanceCounter: Int, CaseIterable, Sendable {
         case .terminalFeedBytes: "terminal.feed.bytes"
         case .terminalSwitchBlankDraws: "terminal.switch.blank_draws"
         case .bodyTaskList: "body.TaskList"
+        case .pulseClockFrames: "pulse.clock.frames"
         }
     }
 }

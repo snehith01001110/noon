@@ -13,6 +13,8 @@ struct AtlasApp: App {
         Window("Noon", id: "atlas") {
             ContentView()
                 .atlasStore(store)
+                // SP7: the window's one clock for the pulses, trails and relative times.
+                .background(PulseClockDriver().frame(width: 0, height: 0))
                 .onAppear { delegate.store = store }
                 .modifier(AtlasNotificationNavigation(store: store))
                 .preferredColorScheme(.dark)

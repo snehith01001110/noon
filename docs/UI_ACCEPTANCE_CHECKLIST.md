@@ -331,6 +331,18 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - after Force Quit of the task service (Activity Monitor, `atlas-runtime`)
     and Reconnect, Noon opens as before (that start runs the full database
     check: `runtime.log`'s `started in` line says `"check":"full"`).
+- [ ] **The pulses share one clock (SP7, pending):**
+  - a working agent's dot, its token's outline and its Tasks row's bar pulse
+    as before (same speed, size and fade), now in step with every other
+    working agent; a task that starts working mid-pulse joins the beat;
+  - with Reduce Motion on (System Settings → Accessibility → Display) the
+    dot and outline are still rings and the bar steady, as before; an agent
+    moving on the map still leaves a trail that goes after about a second;
+  - an agent's trail shows, then fades over about a second, as before;
+  - "working outside its workspace" on a row still ends on time (≤ 30 s);
+  - with agents working, hide Noon behind another full window or minimize
+    it: Activity Monitor's CPU for Noon drops to idle; in a performance
+    report with no agent working, `pulse.clock.frames` stays 0.
 - [ ] **The terminal panel:**
   - the header reads agent, status pill, task; Terminal and Changes (with its
     count) switch with clicks and ⌘1/⌘2;

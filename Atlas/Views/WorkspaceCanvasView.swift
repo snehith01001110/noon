@@ -395,13 +395,13 @@ struct WorkspaceCanvasView: View {
         let start = Date()
         let id = UUID()
     }
-    /// A line from where an agent was to where it went, fading out.
+    /// A line from where an agent was to where it went, fading out on the window's
+    /// clock (SP7, `AgentTrailLine`) from `start` (media time).
     struct AgentTrail: Equatable {
         let from: GraphPoint
         let to: GraphPoint
         let slot: Int?
-        let id: UUID
-        var visible = true
+        let start: Double
     }
     /// CO4b: a link between two tokens on this canvas whose tasks' changes meet,
     /// from one token's middle to the other's.
@@ -426,19 +426,14 @@ struct WorkspaceCanvasView: View {
     /// Starts a trail for each agent that a live touch moved to another system in the
     /// same scene, and fades it out. A new scene, or history arriving, is no move.
     private func trace(from old: [String: AgentSpot], to new: [String: AgentSpot]) {
+        let now = PulseClock.now()
+        if trails.values.contains(where: { now - $0.start >= AgentTrailLine.lifetime }) { trails = trails.filter { now - $0.value.start < AgentTrailLine.lifetime } }
         for (id, spot) in new {
             // A trail belongs to its scene: drop it when the agent's scene changes.
             if let before = old[id], before.scene != spot.scene { trails[id] = nil }
             guard let before = old[id], before.host != spot.host, before.scene == spot.scene, spot.live else { continue }
-            let trail = AgentTrail(from: before.point, to: spot.point, slot: store.agent(id)?.slot, id: UUID())
-            trails[id] = trail
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(80))
-                guard trails[id]?.id == trail.id else { return }
-                withAnimation(.easeOut(duration: 1)) { trails[id]?.visible = false }
-                try? await Task.sleep(for: .milliseconds(1100))
-                if trails[id]?.id == trail.id { trails[id] = nil }
-            }
+            trails[id] = AgentTrail(from: before.point, to: spot.point, slot: store.agent(id)?.slot, start: now)
+            PulseClock.shared.hold(until: now + AgentTrailLine.lifetime)
         }
     }
     private var selectedEntity: (project: String, entity: String)? {
@@ -586,10 +581,8 @@ struct WorkspaceCanvasView: View {
                 ForEach(trails.keys.sorted(), id: \.self) { id in
                     if let trail = trails[id] {
                         let from = layout.viewPoint(from: trail.from), to = layout.viewPoint(from: trail.to)
-                        Path { path in path.move(to: CGPoint(x: from.x, y: from.y)); path.addLine(to: CGPoint(x: to.x, y: to.y)) }
-                            .stroke(trail.slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted,
-                                    style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5]))
-                            .opacity(trail.visible ? 0.8 : 0).allowsHitTesting(false).accessibilityHidden(true)
+                        AgentTrailLine(from: CGPoint(x: from.x, y: from.y), to: CGPoint(x: to.x, y: to.y),
+                                       color: trail.slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted, start: trail.start)
                     }
                 }
                 // CO4b: tasks whose changes meet, linked token to token in amber (solid
