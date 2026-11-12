@@ -20,6 +20,8 @@ HELPERS = {
     "WorkspaceModel": ["liveSessions", "selectedLiveSession", "selectedLiveSessionID", "dockSessions", "historySessions",
                        "attentionSessions", "inboxSessions", "activeSessionCount", "projectSessions", "projectDrafts",
                        "taskOrder", "isBusy", "viewedSessionID"],
+    "SessionReviewModel": ["reviews"],
+    "FilesModel": ["files"],
     "InspectionCoordinator": ["coordinationNote", "mergeOrderLines", "overlapPartners", "repositoryOperationsInProgress"],
 }
 WINDOW = {"ContentView": {"WorkspaceModel", "WorkbenchModel"}}
@@ -44,6 +46,11 @@ def needed(body):
     for model, helpers in HELPERS.items():
         if any(re.search(r"store\." + helper + r"\b", body) for helper in helpers):
             found.add(model)
+    # Per-computer recovery access carries the same observation requirement as
+    # the legacy store.workspaceRecovery property (SH4). Match the routed read,
+    # including its unavailable-model fallback, rather than only the old spelling.
+    if re.search(r"store\.connection\(forSession:[^\n;]+?\.recovery\b", body):
+        found.add("WorkspaceRecoveryModel")
     return found
 
 
