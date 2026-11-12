@@ -37,10 +37,8 @@ and each step names its file.
   the Codex continuation has the user's explicit model override.
 - **SH7's runtime half: implemented, reviewed, repaired and confirmed**
   (`session.output wait_ms`, capability `output_wait_v1`: echo 12–24 ms
-  after the keystroke, a streaming task keeps its 40 ms batch). Left of
-  SH7: the app's terminal polling with `wait_ms` (Swift, with SH4), the
-  compression measurement and `measure_remote_latency.py` (netem, the app's
-  load harness: with SH3–SH5).
+  after the keystroke, a streaming task keeps its 40 ms batch). The app's two-second waited polls were already wired with SP1/SH4; the
+  remaining measurements and default are now complete below.
 - **Linux suites (SH0):** 44 of the runtime tier's suites pass on Linux
   (`scripts/linux/suites.txt`); 13 are listed in `skips.txt`, each with its
   reason (tests written for macOS or for a user who isn't root). Running
@@ -80,7 +78,16 @@ and each step names its file.
   blockers/majors. Apple container lacks netem: a bounded private forwarding
   proxy pauses both directions instead. Evidence `build/SH6/`; manual acceptance
   remains pending.
-- **SH8 and the rest of SH7 remain open.** Noon 0.3.0 does not offer SSH
+- **SH7 is complete, repaired, reviewed and checked** (`c76f7f1a`, `a7192b55`).
+  Corrected real SSH measurements read all 100,000 whole-map files and pass
+  80/200 ms echo/browsing/deadline bars; compression stays off (benefit below30%).
+  Actual app models pass3hosts/21writers with completed fresh Changes/output,
+  healthy snapshots/activity, CPU5.25% and bounded main-actor lag/descriptors.
+  Both benchmark review majors are confirmed repaired; a no-inspection control
+  correctly fails. Private Debug, affected Core/store and fast exit0. The initial
+  stale worktree cache was cleared before the passing full fast rerun.
+  Evidence `build/SH7/`; manual UI/real-agent acceptance remains pending.
+- **SH8 remains open.** Noon 0.3.0 does not offer SSH
   projects. RC14's one-off Linux package/notarization checks pass; dedicated
   release automation remains SH8. Apple container 1.7.1 supplies private test
   hosts. Broader resilience, latency and helper updates are next.

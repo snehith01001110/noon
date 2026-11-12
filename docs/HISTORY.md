@@ -2469,3 +2469,26 @@ classification repaired with a distinct timeout code. The provider-output assert
 was changed to await its asynchronous PTY output. Evidence `build/SH6/`.
 No app launch, real user host/key/repository/data or session interruption. Manual
 acceptance and SH7/SH8 remain pending; no release is authorized.
+
+## SH7 — measured SSH latency and scale (November 12)
+
+`c76f7f1a` adds private real-OpenSSH/Linux timing and actual-app-model load
+harnesses, bounded calibrated forwarding pipelines, and explicit compression-off
+configuration on both master and relay. `a7192b55` repairs both review majors:
+measure `project.map.files` to completion (not just publication metadata), and
+require completed fresh Changes/output, advancing snapshots/activity and healthy
+error-free connections rather than attempted inspection counts. Review confirms;
+a disabled-inspection negative control correctly fails. Codex override honored;
+exact model/effort unverified.
+
+All positive checks exit0: 200characters per compression mode at80/200msRTT,
+20k-file browsing, exact100k-file map payloads, 3host/21writer model load, private
+Debug, actual-store lifecycle probe, affected Core tests and fast. Compression
+benefits1.49%/-15.67% miss30%, so off remains default. Model CPU5.25% upper-bounds
+main-thread CPU, with bounded lag/descriptors; no app/window/compositing measured.
+All host tasks survive model shutdown. Three proxy tests cover idle preservation,
+byte order and pipelined delays. Initial uncalibrated timer overshoot was measured
+and corrected without lowering bars. A stale Rust integration binary referenced
+an already-removed worktree; package-cache cleanup and the complete fast rerun
+pass. Evidence and exact scope: `build/SH7/{report.md,gates.json}`. SH8 and all
+manual/real-agent SSH acceptance remain pending; no release authorized.

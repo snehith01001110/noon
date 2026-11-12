@@ -125,19 +125,20 @@ below pass. No readiness percentage or date.
   Apple container has no netem; a private bounded localhost forwarding proxy is
   the documented substitute. SH7 latency/compression and SH8 updates remain.
   All manual acceptance stays pending. Model override honored; selection unknown.
-- **SH7 is implemented, checks/review in progress**, in
-  `~/Developer/atlas-sh7`, branch `task/sh7` based on `5037b5e0`.
-  Real SSH measurements pass 200 characters at 80/200 ms RTT (echo p95 107/232 ms
-  with compression off), 20,000-file browsing, 100,000-file map pages and snapshots.
-  Compression misses the 30% bar, so Core sets it off on master and relay.
-  The bounded forwarding pipeline is calibrated against measured round trips;
-  three idle/order/pipeline regressions pass. Review found two benchmark majors:
-  the original map omitted whole-map file pages and app load counted attempted
-  rather than completed inspections. Full 100,000-file reads now pass; app load
-  now requires fresh Changes/output/snapshots/activity and observes errors. The
-  strengthened load/negative control, private Debug/fast and confirmation remain. Evidence in
-  `build/SH7/`; no timing bar lowered, no app launched. Manual acceptance pending.
-  Existing model override honored; exact model/effort unverified. SH8 remains open.
+- **SH7 is complete, repaired and reviewed** (`c76f7f1a`, `a7192b55`).
+  Real SSH passes 200 characters at 80/200 ms RTT (echo p95 107/232 ms),
+  20,000-file browsing, complete 100,000-file whole-map reads and snapshots.
+  Compression fails its 30% benefit bar, so it stays off on master and relay.
+  Actual app models pass three hosts/21 writers: CPU 5.25%, main-actor lag p95
+  under 11 ms, stable descriptors, completed fresh Changes/output and advancing
+  snapshots/activity. All host tasks survive app-model shutdown. Review's two
+  benchmark majors (missing whole-map files and counting attempted inspections)
+  are repaired and confirmed; the disabled-inspection negative control fails as
+  intended. Private Debug, actual-store probe, affected Core tests and fast exit 0.
+  Rust's removed-worktree cache path was diagnosed, cleared and the full fast
+  gate rerun successfully. Evidence `build/SH7/{report.md,gates.json,review-confirmation.md}`.
+  Manual UI/real-agent acceptance remains pending; model override honored,
+  exact selection unknown. Next: SH8 helper updates and packaging automation.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and
@@ -185,9 +186,8 @@ override), merge, push, then update the Play checkout without launching it.
 
 1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
-   the standing override): the rest of SH7
-   (compression and the latency measurement) → SH8 (updates and release
-   packaging). Seven product decisions taken for the user stand unless the
+   the standing override): SH8 (updates and release packaging); SH3–SH7 are
+   implemented and reviewed. Seven product decisions taken for the user stand unless the
    user objects before SH3 (Waiting on the user).
 2. **Folders and speed acceptance**
    ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
