@@ -2492,3 +2492,43 @@ and corrected without lowering bars. A stale Rust integration binary referenced
 an already-removed worktree; package-cache cleanup and the complete fast rerun
 pass. Evidence and exact scope: `build/SH7/{report.md,gates.json}`. SH8 and all
 manual/real-agent SSH acceptance remain pending; no release authorized.
+
+## SH8 — idle helper updates and Linux packaging (November 12)
+
+`27f60159` adds negotiated atomic idle-only updates, old-task retention, known-newer
+helper preservation and bounded version/count notices. Installer pruning now
+compares full executable paths, including spaced HOME. Release build/inspect and
+extracted-app wrappers validate exact payload inventory, gzip hashes/budgets,
+ELF64 architecture/static/stripped properties and source installer bytes, with
+actual SSH execution inside a disposable Linux host. Embedded stages aggregate
+failures. Unknown helper ordering/capabilities require explicit Stop.
+
+Fresh review's two majors are repaired in `f5bbf365`: process exit alone can hide
+a final replaced frame, so the updater awaits bounded/cancellable stdout EOF after
+all queued frames; a deterministic real-process held-reader test forces the unsafe
+boundary. The unsupported-host fixture's variable scope is fixed and its exact
+oracle runs through the native resource smoke. `d7c1f40b` requires a ready snapshot
+before offering Stop with a count. `978bc7fd` fixes shell-guard quoting and waits
+for asynchronous task startup before checking disconnect/baseline survival.
+The reviewer confirms every follow-up; no blockers or majors remain. Existing
+Codex override honored; exact model/effort unknown.
+
+All positive gates exit 0: private Debug, 596 Core cases, actual-store lifecycle
+probe, fast, four negative resource oracles, production-profile Linux components
+for both architectures, private-app resource/strict-signature/read-only inspection
+and real OpenSSH payload probes. Real musl previous/current/newer tests preserve
+old active tasks through upload/reconnect, switch only when idle with history and
+workspace intact, and never downgrade a known-newer idle helper. Spaced-HOME
+retention preserves running binaries/newest alternate and removes an unused old
+folder. Terminal's 56-case report skips five gated runtime/UI cases; a CLI-only
+real-runtime control case passes separately, with four UI/component cases not
+rerun. No visual/real-agent acceptance is claimed.
+
+Evidence `build/SH8/{final-gates.json,integration-gates.json,review-confirmation.md}`;
+component payloads carry frozen Runtime source f5bbf365, and final private Debug
+tests the unchanged product source through d7c1f40b (978bc7fd is fixture-only).
+No new Noon candidate, full release regression, upload/notarization or publish was
+performed; RC14's prior signed/notarized resources were inspected read-only.
+No production app, user host/key/repository/data or session was operated on. All
+private containers plus the owned builder/services are stopped. Manual SSH
+acceptance and an explicitly authorized future release remain pending.

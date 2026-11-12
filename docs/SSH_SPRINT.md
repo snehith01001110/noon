@@ -80,17 +80,31 @@ and each step names its file.
   remains pending.
 - **SH7 is complete, repaired, reviewed and checked** (`c76f7f1a`, `a7192b55`).
   Corrected real SSH measurements read all 100,000 whole-map files and pass
-  80/200 ms echo/browsing/deadline bars; compression stays off (benefit below30%).
-  Actual app models pass3hosts/21writers with completed fresh Changes/output,
-  healthy snapshots/activity, CPU5.25% and bounded main-actor lag/descriptors.
+  80/200 ms echo/browsing/deadline bars; compression stays off (benefit below 30%).
+  Actual app models pass 3 hosts/21 writers with completed fresh Changes/output,
+  healthy snapshots/activity, CPU 5.25% and bounded main-actor lag/descriptors.
   Both benchmark review majors are confirmed repaired; a no-inspection control
-  correctly fails. Private Debug, affected Core/store and fast exit0. The initial
+  correctly fails. Private Debug, affected Core/store and fast exit 0. The initial
   stale worktree cache was cleared before the passing full fast rerun.
   Evidence `build/SH7/`; manual UI/real-agent acceptance remains pending.
-- **SH8 remains open.** Noon 0.3.0 does not offer SSH
-  projects. RC14's one-off Linux package/notarization checks pass; dedicated
-  release automation remains SH8. Apple container 1.7.1 supplies private test
-  hosts. Broader resilience, latency and helper updates are next.
+- **SH8 implementation is complete, repaired, reviewed and checked**
+  (`27f60159`, `f5bbf365`, `d7c1f40b`, `978bc7fd`). Active old helpers keep tasks;
+  atomic conditional idle shutdown and framed stdout EOF precede the new attach.
+  Known newer helpers remain; unknown/legacy versions require explicit Stop.
+  Real previous/current/synthetic-newer musl probes preserve task baselines,
+  history and workspaces across upload/reconnect/update. Spaced-HOME pruning
+  preserves running binaries. Both Linux production components, payload/installer
+  inspection, strict private-app signatures/SSH smoke, private Debug, 596 Core,
+  affected Terminal/store probes and fast pass. Both review majors and final
+  guards/fixtures are confirmed; evidence `build/SH8/`. Terminal's five gated
+  runtime/UI cases were skipped in its 56-case report; one CLI-only control case
+  passes separately. Four UI/component cases were not rerun.
+- **All SH3–SH8 coding/review work is complete; hands-on acceptance remains.**
+  Public Noon 0.3.0 has no SSH project UI. RC14's signed/notarized ELF packaging
+  evidence remains valid for that artifact; no new candidate/notarization/full
+  release regression or publish was authorized/performed. The new release
+  automation checks built/extracted Linux resources and actual SSH execution.
+  All fixture containers and the owned Apple-container builder/services are stopped.
 - **What the implementation changed from the plan below** (the tickets'
   text is corrected where it matters):
   1. `fast`'s Linux check builds all targets with `cargo zigbuild --target

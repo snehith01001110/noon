@@ -69,94 +69,29 @@ below pass. No readiness percentage or date.
   SP7's passing app tier and private Debug evidence were reused. Details
   in HISTORY.md; logs/reviews in `build/Resume-20261110/`. Model/effort is
   unverified; the user's explicit November 10 Codex override was honored.
-- **SH3 is complete and reviewed** (`c4ee91b`, lifecycle repair `a22e62d`,
-  vendor provenance `b711f26`, diagnostic-only harness labels `4d36c36`).
-  Core host/config persistence, authentication PTY, install/relay and
-  reconnect/takeover work against a real disposable Linux sshd. Eleven
-  Core SSH tests and three PTY tests pass. Native OpenSSH tests preserve
-  task baseline/workspace/input across 1.62 s reconnect, keep tasks after
-  disconnect, recover helper death and refuse changed host keys. Review's
-  three majors and both follow-ups are confirmed. Private Debug and fast
-  exit 0; app gate passes by reusing the quiet run's layout/580 Core and
-  unchanged earlier app stages, an isolated enforced terminal-path pass,
-  and all remaining app stages (final Terminal suite: 55 tests). Initial
-  fixture readiness and environment-dependent deadlines were diagnosed;
-  no performance bar was lowered. Evidence in `build/SH3/`, especially
-  `review-confirmation.md` and `app-remaining-result.json`. Apple container
-  1.7.1 is available for disposable test hosts. No real key, repository,
-  session or production app was operated on. No SSH project UI yet.
-- **SH4 is complete, repaired and reviewed** through `7780d01e`.
-  Each computer owns its connection, tools/models/inspection queue; the store
-  merges snapshots and routes project/task/draft/file actions explicitly.
-  Disconnects preserve ownership and observations, names are saved globally on
-  the Mac and as per-host subsets, diagnostics redact both homes and omit
-  remote publications, and quit/erase only stop or remove local data. The
-  actual-store CLI probe passes two computers, input routing, removed-project
-  tasks, names, reconnect, remote shutdown refusal, cross-computer file search,
-  refresh-all and Explorer observation. Fresh review confirms all three majors
-  and the observer-checker follow-up; no blockers/majors remain. Private Debug,
-  fast, 584 Core cases and app checks pass (exit 0); the app run's unchanged
-  earlier stages are reused with the repaired observer control and all remaining
-  stages, including 55 Terminal tests. Three real-runtime metadata tests pass.
-  Evidence: `build/SH4/{review-confirmation.md,repaired-gates.json}`. No GUI
-  acceptance, real host/user repository, production app or user data operated on.
-- **SH5 is complete, repaired and reviewed** (`6ca83341`, `aa6640d2`).
-  Add Project over SSH, raw authentication, remote folder browsing, host actions,
-  safe helper-data removal and host-aware path actions are wired. Folder/removal,
-  Core/PTY, actual-store and real OpenSSH/Linux probes pass, including protected
-  keys, reconnect/data retention and complete helper removal. Fresh review's two
-  majors are repaired and confirmed: canceled connects cannot start later, and
-  serialized functional host-record writes preserve concurrent adds/removals.
-  The repaired private Debug, exact picker-cancel/concurrency probe and fast
-  gates exit 0. The unchanged full app evidence is reused (56 Terminal tests).
-  Evidence: `build/SH5/{repaired-gates.json,review-confirmation.md}`.
-  SH6–SH8 remain open; all SSH visual/hands-on acceptance remains pending.
-  No production app, real host/user repository or new release operated on.
-  Existing Codex override applies; exact model/effort unverified.
-- **SH6 is complete and reviewed** (`d623f2bb`). Saved hosts reconnect on launch
-  and retry when offline; sleep pauses attempts and wake restores wanted hosts.
-  A bounded helper heartbeat detects dead networks, existing authentication can
-  be joined, and host sections show their state. Private Debug, fast, 589 Core
-  tests and actual-store lifecycle/notification probes exit 0. Native OpenSSH/
-  Linux passes a 40 s forwarding pause (0.81 s recovery, retained task baseline/
-  output/Changes/map), sleep/wake, two-client takeover, fresh-controller restore,
-  helper crash with Resume, reboot, changed-key refusal, protected auth and removal.
-  Linux Debug proves busy-helper retention and idle exit/restart with history.
-  Fresh review finds no blockers or majors; evidence `build/SH6/{gates.json,review.md}`.
-  Apple container has no netem; a private bounded localhost forwarding proxy is
-  the documented substitute. SH7 latency/compression and SH8 updates remain.
-  All manual acceptance stays pending. Model override honored; selection unknown.
-- **SH7 is complete, repaired and reviewed** (`c76f7f1a`, `a7192b55`).
-  Real SSH passes 200 characters at 80/200 ms RTT (echo p95 107/232 ms),
-  20,000-file browsing, complete 100,000-file whole-map reads and snapshots.
-  Compression fails its 30% benefit bar, so it stays off on master and relay.
-  Actual app models pass three hosts/21 writers: CPU 5.25%, main-actor lag p95
-  under 11 ms, stable descriptors, completed fresh Changes/output and advancing
-  snapshots/activity. All host tasks survive app-model shutdown. Review's two
-  benchmark majors (missing whole-map files and counting attempted inspections)
-  are repaired and confirmed; the disabled-inspection negative control fails as
-  intended. Private Debug, actual-store probe, affected Core tests and fast exit 0.
-  Rust's removed-worktree cache path was diagnosed, cleared and the full fast
-  gate rerun successfully. Evidence `build/SH7/{report.md,gates.json,review-confirmation.md}`.
-  Manual UI/real-agent acceptance remains pending; model override honored,
-  exact selection unknown. Next: SH8 helper updates and packaging automation.
-- **SH8 is implemented; integration checks and review pending**, in
-  `~/Developer/atlas-sh8`, branch `task/sh8`, based on `56a7967a`.
-  Helpers retain active work and switch only through negotiated atomic idle
-  shutdown; known newer helpers remain running, unknown/legacy versions require
-  explicit Stop. Tooltip notices carry build/task counts. Installer pruning now
-  preserves full running executable paths, including a spaced HOME. Release
-  wrappers validate both Linux payloads and run an extracted-resource SSH smoke
-  when a container engine exists. Initial private Debug, 21 Core SSH cases and
-  four negative packaging oracles pass. Review found a trailing-frame race and an
-  unsupported-host fixture variable typo. The repair waits for framed stdout EOF
-  (not process exit alone), with a deterministic held-reader regression, and
-  exercises the corrected unsupported-host oracle in the native resource smoke. Next:
-  previous/current/newer real musl lifecycle and installer-retention probes,
-  production-profile component/resource checks, final gates and fresh review.
-  No new release/candidate/upload, production app or real host/user data operated
-  on; manual acceptance remains pending. Existing model override applies;
-  exact model/effort unverified.
+- **SSH SH3–SH8 implementation is complete, repaired and reviewed.**
+  Main now has host authentication/install/recovery, per-computer routing,
+  Add Project over SSH, guarded file actions/removal, launch/sleep/wake recovery,
+  measured latency/compression and idle-only helper updates. Latest product
+  commits: `27f60159`, EOF/fixture repair `f5bbf365`, safe Stop availability
+  `d7c1f40b`, fixture follow-up `978bc7fd`. Fresh reviews confirm every repair;
+  no blockers/majors remain. Private Debug, 596 Core cases, affected Terminal/
+  store/real-OpenSSH probes and fast exit 0. Real Linux proves previous musl
+  tasks survive upload/reconnect, update only when idle with baseline/history/
+  workspace retained, newer helpers stay running, and spaced-HOME pruning keeps
+  running binaries. Both production-profile Linux components pass inventory,
+  checksums, size and static/stripped ELF checks; the private app passes strict
+  signatures, read-only inspection and real SSH payload smoke. SH7's complete
+  100,000-file/80–200 ms report and 3-host/21-task load pass; compression stays off.
+  Evidence: `build/SH3/` through `build/SH8/`, especially SH8's
+  `final-gates.json`, `integration-gates.json` and `review-confirmation.md`.
+  Terminal reports 56 cases with five gated runtime/UI cases skipped; one CLI
+  control case then passes separately. Four UI/component cases and all visual/
+  real-agent acceptance remain unperformed. No new candidate, full release
+  regression or notarization was run; public 0.3.0 still has no SSH project UI.
+  No production app or user host/key/repository/data/session was operated on.
+  Fixture containers and the owned builder/services are stopped. The existing
+  Codex override was honored; exact model/effort unverified.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and
@@ -204,9 +139,10 @@ override), merge, push, then update the Play checkout without launching it.
 
 1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
-   the standing override): SH8 (updates and release packaging); SH3–SH7 are
-   implemented and reviewed. Seven product decisions taken for the user stand unless the
-   user objects before SH3 (Waiting on the user).
+   the standing override): SH3–SH8 implementation and reviews are complete.
+   The user performs SSH visual/real-agent acceptance from Play (the checklist's
+   Hosts over SSH rows). Agents do not repeat implementation or launch the app;
+   a new candidate/release requires the user's explicit instruction.
 2. **Folders and speed acceptance**
    ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
    SP0–SP7 are implemented on `main`. The user checks the folder setup
@@ -270,8 +206,9 @@ Pages/live content. Pending manual acceptance stays recorded, never assumed
 passed. Do not expand macOS claims to 14/15 before second-Mac acceptance.
 The app carries the Linux host runtimes from 0.3.0: the release
 Mac needs zig and cargo-zigbuild (a Release build fails without them), and
-SH8 adds their checks to `scripts/release/` (until it lands, check
-`Contents/Resources/remote/manifest.json` by hand).
+SH8's `scripts/release/` checks validate both Linux payloads and exercise their
+extracted-resource SSH smoke when a container runtime is installed. Preserve
+all new-candidate checks and manual pending items when a release is authorized.
 
 ## Waiting on the user
 
@@ -281,17 +218,12 @@ In the order that unblocks the most:
   Release performance reports from Play (FOLDERS_SPEED_SPRINT.md, the
   two-minute routine and bars). All FD/SP implementation is on `main`;
   offline harness numbers do not prove the user's on-screen performance.
-- **The SSH sprint's decisions** (SSH_SPRINT.md, "Decisions taken for the
-  user"): they stand unless you object before SH3 starts. Tasks on a host
-  keep running when Noon quits, the Mac sleeps or the network drops; hosts
-  are Linux x86_64 and aarch64 only (no macOS or Windows hosts yet);
-  Noon's files on a host live in `~/.noon`; the app grows by about 20 MB
-  (two gzipped Linux runtimes, so hosts need no internet); Noon never
-  forwards your SSH agent and never stores a password or passphrase; one
-  Noon per host at a time (the newest wins); the helper exits after 15
-  idle minutes. Apple container is now installed for the isolated sshd
-  fixture; RC14's notarization with both Linux helpers is Accepted. Neither
-  requires user action now.
+- **SSH hands-on acceptance:** SH3–SH8 are implemented and reviewed. From Play,
+  add a real Linux host through SSH's own prompts; run Claude Code/Codex there;
+  check Changes, Merge, Files, Git, maps, reconnect/quit/relaunch and helper-update
+  words, using the checklist's Hosts over SSH rows. Automated evidence uses private
+  Linux hosts and shell/provider stand-ins. No visual or real-agent pass is inferred.
+  The seven product decisions in SSH_SPRINT.md were implemented as planned.
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated
@@ -389,14 +321,14 @@ Release build never had them. If it freezes again under Play, the
 detector's line won't come (it writes when the main thread returns):
 sample the process (`sample <pid> 2`) before quitting it.
 
-- **Hosts over SSH (SH0–SH2, SH7's runtime half):** Mac builds warn and
-  carry an empty host manifest until zig and cargo-zigbuild are installed.
-  Only the runtime side exists, so the app can't connect to a host yet
-  (SH3–SH5). On Linux, the
-  13 runtime suites in `scripts/linux/skips.txt` don't run (written for
-  macOS or for a user who isn't root), and the Linux tier ran as root;
-  review minors are in FOLLOW_UPS.md (a listening runtime's idle exit and
-  displaced clients, Linux's Git lookup, log rotation, `btime`).
+- **Hosts over SSH:** Linux x86_64/aarch64 support is implemented in main, with
+  real aarch64/OpenSSH fixtures and both cross-built payloads checked. Manual
+  UI/real-agent acceptance and a new authorized release remain pending. Owned
+  Apple-container test services are stopped; restart them for future SSH fixtures.
+  Debug without zig/cargo-zigbuild warns and carries an empty host manifest;
+  a signed Release requires both tools. The 13 Linux-suite skips in
+  `scripts/linux/skips.txt` and their reasons still stand; full frozen-candidate
+  Linux/runtime/app regression is deferred to the next release checkpoint.
 - **Connections on the map (measured November 6, after the map sprint):**
   most connections outside TypeScript are likely, not proved: here 114 of
   1,912 are exact (Rust `mod` declarations and unique Swift type names);
