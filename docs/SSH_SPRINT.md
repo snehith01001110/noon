@@ -54,13 +54,16 @@ and each step names its file.
   fast and app checks pass; full evidence and confirmed review repairs in
   `build/SH3/`. No user-facing host UI yet. Existing model override honored;
   exact model/effort unverified.
-- **SH4: implemented, final checks and fresh review pending** in
-  `~/Developer/atlas-sh4` (`task/sh4`). Store routing, per-computer models,
-  inspection queues, tools, identities, folder presence, diagnostics and quit
-  are wired. Private Debug and the actual store's two-transport CLI probe
-  pass; six Core routing/diagnostics cases and three real-runtime metadata
-  tests pass. Final fast/app checks and review remain before merging.
-- **SH5–SH6, SH8 and the rest of SH7 remain open.** Noon 0.3.0 does not
+- **SH4: implemented, repaired, reviewed and checked** through `7780d01e`.
+  Per-computer app models/queues, merged snapshots and explicit routes are wired.
+  Fresh review confirms three repairs (cross-computer Go to File, Refresh Maps,
+  local Explorer observation while a host is selected) and the observer-checker
+  follow-up. Private Debug, fast and app checks pass (584 Core, 55 Terminal
+  cases, affected app harnesses); actual-store two-transport probes cover input,
+  search, refresh, retention, names, reconnect and local-only quit. The app gate's
+  unchanged earlier stages are reused with the repaired observer control and
+  all remaining stages. Full evidence: `build/SH4/`.
+- **SH5 is in progress; SH6, SH8 and the rest of SH7 remain open.** Noon 0.3.0 does not
   offer SSH projects. RC14 completed the one-off Linux resource/package/
   notarization checks; dedicated release automation remains SH8. The native
   SSH fixture runs on this Mac with Apple container 1.7.1. The Add Project

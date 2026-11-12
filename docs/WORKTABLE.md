@@ -84,20 +84,28 @@ below pass. No readiness percentage or date.
   `review-confirmation.md` and `app-remaining-result.json`. Apple container
   1.7.1 is available for disposable test hosts. No real key, repository,
   session or production app was operated on. No SSH project UI yet.
-- **SH4 is implemented; final checks and fresh review are pending**, in
-  `~/Developer/atlas-sh4`, branch `task/sh4` based on `c1076117`. One
-  connection/models/inspection queue per computer; merged projects and tasks;
-  explicit project/session/draft/file routing; retained snapshots and owner
-  identities across disconnects; per-computer tools, capabilities, agent names,
-  diagnostics and local-only quit/erase. Six routing/diagnostics Core cases,
-  three real-runtime metadata cases and Rust build/Clippy pass (exit 0).
-  Private Debug routing build 9 exits 0; the actual AtlasStore CLI probe
-  passes two-computer input, outage/reconnect, retained orphan-task routing,
-  global/remote agent names and local-only shutdown. Evidence: `build/SH4/`.
-  No app launch, real host, user repository or production data operated on.
-  Remaining before merge: fresh review, final private Debug, fast/app gates.
-  Then SH5's host/authentication/project UI and local-action guards, SH6–SH8.
-  Manual UI acceptance remains pending. Existing Codex override applies;
+- **SH4 is complete, repaired and reviewed** through `7780d01e`.
+  Each computer owns its connection, tools/models/inspection queue; the store
+  merges snapshots and routes project/task/draft/file actions explicitly.
+  Disconnects preserve ownership and observations, names are saved globally on
+  the Mac and as per-host subsets, diagnostics redact both homes and omit
+  remote publications, and quit/erase only stop or remove local data. The
+  actual-store CLI probe passes two computers, input routing, removed-project
+  tasks, names, reconnect, remote shutdown refusal, cross-computer file search,
+  refresh-all and Explorer observation. Fresh review confirms all three majors
+  and the observer-checker follow-up; no blockers/majors remain. Private Debug,
+  fast, 584 Core cases and app checks pass (exit 0); the app run's unchanged
+  earlier stages are reused with the repaired observer control and all remaining
+  stages, including 55 Terminal tests. Three real-runtime metadata tests pass.
+  Evidence: `build/SH4/{review-confirmation.md,repaired-gates.json}`. No GUI
+  acceptance, real host/user repository, production app or user data operated on.
+- **SH5 is in progress**, in `~/Developer/atlas-sh5`, branch `task/sh5`.
+  Uncommitted folder-browsing backend/protocol, SSH address parser, one-use
+  Terminal command and authentication-console/picker/service models are drafted;
+  they are not yet built, reviewed or wired into the app. Next: finish the host
+  and project UI, safe host removal and local-action guards; add fixture checks,
+  private Debug and affected gates, then fresh review. SH6–SH8 remain open.
+  Manual SSH acceptance remains pending. Existing Codex override applies;
   exact model/effort unverified. No new release is authorized.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
@@ -146,9 +154,8 @@ override), merge, push, then update the Play checkout without launching it.
 
 1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
-   the standing override): finish SH4 in `~/Developer/atlas-sh4` (one
-   runtime connection per host; terminals poll with `wait_ms`) → SH5 (Add
-   Project over SSH) → SH6 (staying connected) → the rest of SH7
+   the standing override): finish SH5 in `~/Developer/atlas-sh5` (Add Project over SSH; SH3/SH4
+   connection and app routing are complete) → SH6 (staying connected) → the rest of SH7
    (compression and the latency measurement) → SH8 (updates and release
    packaging). Seven product decisions taken for the user stand unless the
    user objects before SH3 (Waiting on the user).

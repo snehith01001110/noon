@@ -2407,3 +2407,18 @@ user's eyes. Debug build (exit 0); review PASS.
 
 Note: Play builds Debug, where the app and AtlasCore are unoptimized
 (`-Onone`; SwiftTerm is `-O`); judge speed on the Release candidate.
+
+
+## SH4 — per-computer app connections (November 11)
+
+Implementation `d97a483`, terminal retirement `0e339a6`, review repairs
+`3863bb70`, observer-control follow-up `7780d01e`. Each connection owns its
+models and queues; merged ownership survives outages and routes operations,
+file search/refresh, names, diagnostics and quit to the correct computer.
+Private Debug, fast, 584 Core cases and app checks exit 0 (unchanged earlier
+app stages reused; repaired store control plus all remaining stages pass,
+including 55 Terminal cases). Actual-store two-transport probes and three
+real-runtime metadata tests pass. All three review majors and the checker
+follow-up confirmed; evidence `build/SH4/review-confirmation.md` and
+`repaired-gates.json`. GUI acceptance pending; no production app or user data
+operated on. Existing Codex model override honored, exact selection unverified.
