@@ -149,6 +149,8 @@ final class InspectionCoordinator: ObservableObject {
     let entityFiles: EntityFilesModel
     /// Go to File's panel (WB3, ⌘P).
     let goToFile: GoToFileModel
+    var externalFileFind: () -> FileFindRequest? = { nil }
+    var onExternalFileFind: ((Result<FileFindResult, Error>, FileFindRequest) -> Void)?
     /// FC1: the first pages the map's opened folders want for their file cards (the map
     /// controller's, set by the store), and where their replies go. Sent like the
     /// inspector's pages (`scheduleLookups`); an identical page is read once for both.
@@ -973,13 +975,7 @@ final class InspectionCoordinator: ObservableObject {
             && queue.admitsMapRead {
             queue.enqueue(.communities(request), projectID: request.projectID, priority: .selected)
         }
-        let search = goToFile.isOpen ? goToFile.wanted : nil
-        let isSearch: (InspectionKey) -> Bool = { if case .fileFind = $0 { return true }; return false }
-        queue.cancelPending { if case .fileFind(let request) = $0 { return request != search }; return false }
-        if let search, let projectID = queueProjectID(search.root), !queue.contains(where: isSearch),
-           queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
-            queue.enqueue(.fileFind(search), projectID: projectID, priority: .selected)
-        }
+        scheduleFileFind()
     }
 
     // MARK: Syntax colours (HL1)
@@ -1274,7 +1270,7 @@ final class InspectionCoordinator: ObservableObject {
                 entityFiles.apply(page, for: request)
                 onFolderFiles?(request, .success(page))
             case .fileFind(let request):
-                goToFile.publish(try reply.found?.get() ?? json.decode(FileFindResult.self), for: request)
+                publishFileFind(try reply.found?.get() ?? json.decode(FileFindResult.self), for: request)
             case .wholeMapFiles(let request):
                 onWholeMapFiles?(request, Result { try reply.wholeMapFiles?.get() ?? WholeMapFiles(json) })
             case .wholeMapEdges(let request):
@@ -1527,7 +1523,7 @@ final class InspectionCoordinator: ObservableObject {
         case .entityFiles(let request):
             entityFiles.fail(error, for: request)
             onFolderFiles?(request, .failure(error))
-        case .fileFind(let request): goToFile.fail(error, for: request)
+        case .fileFind(let request): failFileFind(error, for: request)
         case .wholeMapFiles(let request): onWholeMapFiles?(request, .failure(error))
         case .wholeMapEdges(let request): onWholeMapEdges?(request, .failure(error))
         case .wholeMapEdgeSummary(let request): onWholeMapEdgeSummary?(request, .failure(error))

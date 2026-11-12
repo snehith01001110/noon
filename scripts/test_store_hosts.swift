@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import AtlasCore
 import Foundation
 import UserNotifications
@@ -41,6 +42,28 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try require(saved[remoteID]?.name == "Fixture remote" && saved[localID] != nil, "The Mac's global roster lost another computer's names")
         let remoteNames = try String(contentsOf: root.appendingPathComponent("remote-names"), encoding: .utf8)
         try require(remoteNames.contains(remoteID) && !remoteNames.contains(localID), "A remote helper received another computer's agent names")
+        store.workspace.select(.session(localID))
+        store.fileLookup.open(root: .project(remoteID)); store.fileLookup.setQuery("fixture")
+        try await wait { store.fileLookup.result != nil }
+        try require(store.fileLookup.result?.rootPath == "/fixture/remote", "Go to File searched on the displayed computer")
+        try require(store.fileLookup.root == .project(remoteID), "A local snapshot pruned the remote search root")
+        store.fileLookup.setRoot(.project(localID))
+        try await wait { store.fileLookup.result?.rootPath == "/fixture/local" }
+        store.fileLookup.close()
+        let priorLocal = try String(contentsOf: root.appendingPathComponent("local-calls"), encoding: .utf8).components(separatedBy: "project.architecture.refresh").count
+        let priorRemote = try String(contentsOf: root.appendingPathComponent("remote-calls"), encoding: .utf8).components(separatedBy: "project.architecture.refresh").count
+        for project in store.projects where !project.isDemo { store.refreshProjectMap(project.id.uuidString.lowercased()) }
+        try await wait {
+            let l = (try? String(contentsOf: root.appendingPathComponent("local-calls"), encoding: .utf8)) ?? ""
+            let r = (try? String(contentsOf: root.appendingPathComponent("remote-calls"), encoding: .utf8)) ?? ""
+            return l.components(separatedBy: "project.architecture.refresh").count > priorLocal && r.components(separatedBy: "project.architecture.refresh").count > priorRemote
+        }
+        store.workspace.select(.session(remoteID))
+        var localObserved = false
+        let observation = store.hostInspectionChanges.sink { localObserved = true }
+        store.local.files.objectWillChange.send()
+        try require(localObserved, "The Explorer cannot observe local changes while a host is selected")
+        withExtendedLifetime(observation) {}
         store.workspace.select(.session(localID))
         store.control("session.input", id: remoteID)
         try await wait { !store.busy }

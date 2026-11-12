@@ -48,6 +48,9 @@ import Foundation
         architectureMap.pruneStoredGeometry(keeping: projectIDs)
         if drafts != savedDrafts { drafts = savedDrafts }
         workspace.update(projectIDs: projectIDs, sessions: sessions, projectOrder: records.map { $0.id.uuidString.lowercased() })
+        fileLookup.retain { root in
+            switch root { case .project(let id): projectIDs.contains(id); case .session(let id): started.contains(id) }
+        }
         reconcileAgents(sessions)
         notifications.observe(sessions, names: agents.identities.mapValues(\.displayName),
                               projects: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, projectName(for: $0)) }))

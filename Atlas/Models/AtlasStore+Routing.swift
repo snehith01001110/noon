@@ -72,6 +72,13 @@ import Foundation
         connection.reviews.previewMode = UserDefaults.standard.string(forKey: ChangesPreviewMode.preferenceKey)
             .flatMap(ChangesPreviewMode.init(rawValue:)) ?? .diff
         connection.inspections.isPresented = { NSApp?.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } ?? false }
+        connection.inspections.externalFileFind = { [weak self] in self?.fileLookup.isOpen == true ? self?.fileLookup.wanted : nil }
+        connection.inspections.onExternalFileFind = { [weak self] result, request in
+            switch result {
+            case .success(let found): self?.fileLookup.publish(found, for: request)
+            case .failure(let error): self?.fileLookup.fail(error, for: request)
+            }
+        }
         connection.inspections.onCodeGraph = { [weak connection] in connection?.codeGraph = $0 ?? [:] }
         connection.onSnapshot = { [weak self, weak connection] _, client in
             guard let self, let connection else { return }
@@ -171,6 +178,29 @@ import Foundation
         if let host = connection(forSession: id)?.endpoint.hostID { return "Reconnecting to \(hostAliases[host] ?? host)…" }
         return "Connecting…"
     }
+    func scheduleFileLookup() {
+        guard let request = fileLookup.wanted else {
+            for connection in connections { connection.inspections.scheduleLookups() }
+            return
+        }
+        guard let connection = connection(for: request.root) else {
+            fileLookup.fail(RuntimeFailure("This folder's connection is not known yet."), for: request); return
+        }
+        guard connection.ready else {
+            let alias = connection.endpoint.hostID.map { hostAliases[$0] ?? $0 }
+            fileLookup.fail(RuntimeFailure(alias.map { "Reconnecting to \($0)…" } ?? "Noon isn't connected."), for: request); return
+        }
+        guard connection.inspections.goToFileAvailable else {
+            fileLookup.fail(RuntimeFailure("This computer's version of Noon cannot search files yet."), for: request); return
+        }
+        for connection in connections { connection.inspections.scheduleLookups() }
+    }
+    func refreshProjectMap(_ id: String) {
+        guard let connection = connection(forProject: id), connection.ready else { return }
+        connection.inspections.refreshArchitecture(projectID: id)
+        connection.inspections.refreshGraph(projectID: id)
+    }
+    var fileLookupAvailable: Bool { connections.contains { $0.ready && $0.inspections.goToFileAvailable } }
     var localActiveSessionCount: Int { local.sessions.filter { $0.state.isActive }.count }
     var remoteTasksQuitMessage: String {
         let names = hosts.keys.sorted().filter { hosts[$0]?.sessions.contains { $0.state.isActive } == true }.map { hostAliases[$0] ?? $0 }

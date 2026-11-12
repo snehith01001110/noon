@@ -26,7 +26,7 @@ import Foundation
     }
 
     var hostInspectionChanges: AnyPublisher<Void, Never> {
-        Publishers.MergeMany(hosts.values.flatMap { [$0.inspections.objectWillChange, $0.reviews.objectWillChange, $0.files.objectWillChange] })
+        Publishers.MergeMany(connections.flatMap { [$0.inspections.objectWillChange, $0.reviews.objectWillChange, $0.files.objectWillChange] })
             .map { _ in }.eraseToAnyPublisher()
     }
 

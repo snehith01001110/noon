@@ -156,8 +156,8 @@ struct ContentView: View {
         return (scopes, found.preferred)
     }
     private func openGoToFile() {
-        guard store.inspections.goToFileAvailable, !showGoToFile else { return }
-        store.inspections.goToFile.open(root: goToFileScopes.preferred)
+        guard store.fileLookupAvailable, !showGoToFile else { return }
+        store.fileLookup.open(root: goToFileScopes.preferred)
         showGoToFile = true
     }
 
@@ -212,7 +212,7 @@ struct ContentView: View {
                 Button("Refresh Maps") {
                     for project in realProjects {
                         let id = project.id.uuidString.lowercased()
-                        store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id)
+                        store.refreshProjectMap(id)
                     }
                 }
                 Button("Noon Help") { store.openDocumentation() }
@@ -720,8 +720,8 @@ private struct GoToFileSheet: ViewModifier {
     let store: AtlasStore
     let scopes: () -> [GoToFileScope]
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented, onDismiss: { store.inspections.goToFile.close() }) {
-            GoToFilePanel(model: store.inspections.goToFile, scopes: scopes(),
+        content.sheet(isPresented: $isPresented, onDismiss: { store.fileLookup.close() }) {
+            GoToFilePanel(model: store.fileLookup, scopes: scopes(),
                           choose: { row, reveal in
                               isPresented = false
                               GoToFileModel.perform(row, reveal: reveal, workspace: store.workspace)

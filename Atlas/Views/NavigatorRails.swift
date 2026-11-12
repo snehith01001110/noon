@@ -14,19 +14,22 @@ struct WorkspaceActionsPublisher: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedInspections: InspectionCoordinator
     @EnvironmentObject private var observedMap: ArchitectureMapController
+    @State private var hostRevision = 0
     let actions: AtlasWorkspaceActions
     let scope: CanvasScope
     let selection: WorkspaceSelection
 
     var body: some View {
+        let _ = hostRevision
         var filled = actions
-        filled.goToFileAvailable = observedInspections.goToFileAvailable
+        filled.goToFileAvailable = store.fileLookupAvailable
         filled.filesAvailable = observedInspections.filesAvailable
         filled.repositoryAvailable = observedInspections.repositoryAvailable
         filled.canGoBack = mapProjectForBack.flatMap { observedMap.navigation[$0]?.canGoBack } == true
         filled.canOpenSystem = canOpenSelectedSystem
         return Color.clear.allowsHitTesting(false).accessibilityHidden(true)
             .focusedSceneValue(\.atlasWorkspaceActions, filled)
+            .onReceive(store.hostInspectionChanges) { _ in hostRevision &+= 1 }
     }
 
     /// The selection is a drawn card with parts (or a folder of files, FC1), so View →

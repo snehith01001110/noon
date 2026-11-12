@@ -15,9 +15,11 @@ root,name,identity=sys.argv[1:]; calls=Path(root)/(name+'-calls')
 for line in sys.stdin:
     q=json.loads(line);method=q['method']
     with calls.open('a') as f:f.write(method+'\n')
-    if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1'],'host':{'home':'/remote/fixture'}}
+    if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1','files_find_v1','architecture_map_v1'],'host':{'home':'/remote/fixture'}}
     elif method=='snapshot':result={'projects':[{'id':identity,'name':name,'path':'/remote/fixture','folder_present':True}], 'drafts':[], 'sessions':[{'id':identity,'project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/workspace','branch':'atlas/fixture','state':'running','created_at':1,'attention':False}]}
     elif method=='providers':result=[]
+    elif method=='files.find':result={'root_path':'/fixture/'+name,'matches':[],'scanned':0}
+    elif method=='project.architecture.refresh':result={'job':{'state':'idle','generation':0}}
     elif method=='agents.identities.set':
         (Path(root)/(name+'-names')).write_text(json.dumps(q['params']['agents']))
         if name=='local':(Path(root)/'agent-identities-v1.json').write_text(json.dumps({'schemaVersion':1,'agents':q['params']['agents']}))

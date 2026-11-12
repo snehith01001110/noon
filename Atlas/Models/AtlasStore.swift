@@ -65,6 +65,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     var pendingTick: StoreTick?
 
     let workspace = WorkspaceModel()
+    let fileLookup = GoToFileModel()
     let terminalRegistry = TerminalRegistry()
     let notifications: AgentNotificationService
     var pendingNotificationSessionID: String?
@@ -243,6 +244,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
         // SP0: each publish is counted by its origin (PerformanceLog).
         publishObservation = objectWillChange.sink { _ in PerformanceLog.shared.storePublished() }
+        fileLookup.recents = { [weak self] in self?.workspace.workbench.state.recentFiles ?? [] }
+        fileLookup.onWant = { [weak self] in self?.scheduleFileLookup() }
         attachTaskRows()
         subModelCounts = countSubModelPublishes()
         workspaceFiles.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")

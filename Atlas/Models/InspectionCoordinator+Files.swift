@@ -47,4 +47,22 @@ import Foundation
     func tabWantsFile(_ root: FilesRoot, _ fileID: String) -> Bool {
         filesSelection(root)?.fileID == fileID
     }
+    func scheduleFileFind() {
+        let search = (goToFile.isOpen ? goToFile.wanted : nil) ?? externalFileFind()
+        let isSearch: (InspectionKey) -> Bool = { if case .fileFind = $0 { return true }; return false }
+        queue.cancelPending { if case .fileFind(let request) = $0 { return request != search }; return false }
+        if let search, let projectID = queueProjectID(search.root), !queue.contains(where: isSearch),
+           queue.pendingCount < queue.maximumPending - Self.queueHeadroom {
+            queue.enqueue(.fileFind(search), projectID: projectID, priority: .selected)
+        }
+    }
+    func publishFileFind(_ value: FileFindResult, for request: FileFindRequest) {
+        goToFile.publish(value, for: request)
+        onExternalFileFind?(.success(value), request)
+    }
+    func failFileFind(_ error: any Error, for request: FileFindRequest) {
+        goToFile.fail(error, for: request)
+        onExternalFileFind?(.failure(error), request)
+    }
+
 }
