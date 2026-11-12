@@ -52,3 +52,9 @@ copy and verifies every upstream library/license hash. The full gate runs it.
 decorations, selection/inverse/link attributes, reveal and the AppKit caret.
 Native Atlas screenshots are required separately; Metal runtime acceptance must
 be recorded independently of a successful compilation.
+
+SH3 adds an opt-in `LocalProcess` exit-order policy for SSH authentication:
+`deliverExitAfterOutput` drains the PTY's pending output and EOF before the
+exit callback, so a fast host-key failure cannot lose its final warning. The
+default remains unchanged for existing terminals. AtlasTerminal's SSH tests
+exercise fast failures, interactive prompts and cancellation/reaping.
