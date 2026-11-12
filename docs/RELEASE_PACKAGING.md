@@ -127,12 +127,28 @@ Before notarization, and again in the extracted final ZIP, check:
   accepted notarization, including the extracted final copy. Run
   `scripts/check-minimum-os.sh` explicitly; `inspect.sh` does not invoke it.
 
-Until SH8 automates these checks, retain their explicit report with the
-candidate. The older release wrappers often log an inner failure without
-returning it: audit every inner exit and run the required signature,
-minimum-OS and payload checks explicitly. A missing container runtime keeps
-Linux/real-sshd execution checks pending; never mark them passed from cross
-compilation alone. The app's remote-project UI remains a separate sprint.
+SH8 automates the Linux inventory, compressed checksums/size budgets, ELF64
+machine/static/stripped checks and source-installer equality in
+`scripts/check_remote_resources.py`. `build.sh` and `inspect.sh` return a failure
+for invalid Linux resources; `embedded-checks.sh` repeats it against extracted
+resources and, when a container runtime is installed, runs
+`test_remote_host.py --container-smoke` against those exact gzip files and installer.
+The Linux smoke verifies the executable's actual `hello.build`, task survival and
+input/output through real OpenSSH. It never executes ELF on the Mac. The embedded
+wrapper now aggregates stage failures; missing container execution stays explicitly
+unperformed. Older wrapper stages still need their individual report audited,
+including signatures, minimum OS and notarization.
+
+The published RC14/0.3.0 app already passed strict sealed-resource signatures and
+Apple accepted notarization with both ELF resources. Reuse that evidence for the
+packaging format; a future release still requires its own authorized frozen
+candidate, signature, extraction and notarization checks. Private Debug/component
+validation is not a new release and claims no new notarization.
+
+Host requirements are Linux x86_64 or aarch64, working OpenSSH access, Git, desired
+agents and about200MiB free in HOME. macOS and Windows hosts are unsupported.
+SH3–SH8 add the app UI, routing, resilience, measured latency and idle-only helper
+updates; visual/hands-on acceptance remains the user's.
 
 Runtime crate notices (SM10.1 added the first deployment-file parser). The
 release's dependency notices must carry these, with their license texts:

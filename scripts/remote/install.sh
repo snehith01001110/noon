@@ -78,14 +78,27 @@ chmod 700 "$noon/data"
 
 # Keep this build and the newest other one; remove older builds that no
 # runtime is using (a running one keeps its folder: its tasks' hooks name it).
-running=$(ps -eo args= 2>/dev/null | awk '/atlas-runtime (serve|supervise|mcp|attach)/ { print $1 }' || true)
+in_use() {
+  # /proc preserves the actual executable path even when HOME contains spaces.
+  # A supervisor's hooks still need its build folder after the helper updates.
+  for link in /proc/[0-9]*/exe; do
+    executable=$(readlink "$link" 2>/dev/null || true)
+    [ "$executable" = "$1/atlas-runtime" ] && return 0
+  done
+  # Conservative fallback for a restricted procfs; compare the complete prefix,
+  # never awk's first whitespace-delimited word of a path.
+  ps -eww -o args= 2>/dev/null | awk -v target="$1/atlas-runtime" '
+    $0 == target || index($0, target " ") == 1 { found=1 }
+    END { exit !found }
+  '
+}
 kept=0
 for folder in $(ls -1t "$runtime" 2>/dev/null); do
   case "$folder" in *.tmp.*) continue ;; esac
   [ "$folder" = "$build" ] && continue
   kept=$((kept + 1))
   [ "$kept" -le 1 ] && continue
-  if printf '%s\n' "$running" | grep -qF "$runtime/$folder/"; then continue; fi
+  if in_use "$runtime/$folder"; then continue; fi
   rm -rf "${runtime:?}/$folder"
 done
 

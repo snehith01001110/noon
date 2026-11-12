@@ -29,4 +29,10 @@ echo "== helper rpaths"; otool -l "$A/Contents/MacOS/atlas-layout" | awk '/cmd L
 echo "== elk"; ls "$A/Contents/Resources/elk"; shasum -a 256 "$A/Contents/Resources/elk/elk.bundled.js"
 echo "== bundled help matches the source"; cmp "$A/Contents/Resources/NOON_HELP.md" "$W/docs/NOON_HELP.md" && echo identical
 } > "$OUT/inspect.txt" 2>&1
+python3 "$SOURCE/scripts/check_remote_resources.py" "$APP/Contents/Resources/remote" \
+  --installer "$SOURCE/scripts/remote/install.sh" > "$OUT/inspect-remote.json" 2>&1
+remote_code=$?
+printf '\n== Linux host resources (exit %s)\n' "$remote_code" >> "$OUT/inspect.txt"
+cat "$OUT/inspect-remote.json" >> "$OUT/inspect.txt"
 cat "$OUT/inspect.txt"
+exit "$remote_code"

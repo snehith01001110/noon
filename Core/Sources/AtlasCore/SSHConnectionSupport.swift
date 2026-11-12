@@ -3,7 +3,7 @@ import CryptoKit
 import Darwin
 
 public enum HostConnectionState: Equatable, Sendable {
-    case idle, connecting(HostConnectionStep), connected(build: String)
+    case idle, connecting(HostConnectionStep), connected(build: String, update: HostHelperUpdate = .current)
     case reconnecting(attempt: Int, nextAt: Date), connectedElsewhere, failed(String)
 }
 public enum HostConnectionStep: Equatable, Sendable { case master, probe, install, attach }

@@ -78,8 +78,8 @@ class Host:
         return subprocess.run([*self.base(), '--', self.fixture.host, command], input=input,
                               capture_output=True, timeout=timeout)
 
-    def install(self, build, packed, sha=None, size=None):
-        put = self.run('mkdir -p .noon && cat > .noon/install.sh', input=INSTALLER.read_bytes())
+    def install(self, build, packed, sha=None, size=None, installer=None):
+        put = self.run('mkdir -p .noon && cat > .noon/install.sh', input=(installer or INSTALLER).read_bytes())
         assert put.returncode == 0, put.stderr
         return self.run(f'sh .noon/install.sh {build} {sha or hashlib.sha256(packed).hexdigest()} '
                         f'{size if size is not None else len(packed)}', input=packed)
@@ -256,7 +256,7 @@ class RemoteHostTests(unittest.TestCase):
     def test_an_unsupported_computer_is_refused(self):
         shadow = self.host.run("mkdir -p fakebin && printf '#!/bin/sh\\n[ \"$1\" = -m ] && echo armv7l || echo Linux\\n' > fakebin/uname && chmod +x fakebin/uname")
         self.assertEqual(shadow.returncode, 0, shadow.stderr)
-        put = self.host.run('mkdir -p .noon && cat > .noon/install.sh', input=INSTALLER.read_bytes())
+        put = self.host.run('mkdir -p .noon && cat > .noon/install.sh', input=(installer or INSTALLER).read_bytes())
         self.assertEqual(put.returncode, 0)
         done = self.host.run(f'PATH="$HOME/fakebin:$PATH" sh .noon/install.sh {self.build} '
                              f'{hashlib.sha256(self.packed).hexdigest()} {len(self.packed)}', input=self.packed)
@@ -289,6 +289,11 @@ class RemoteHostTests(unittest.TestCase):
         self.assertEqual(self.host.install(self.build, self.packed).returncode, 0)
         self.assertEqual(self.installed(), sorted([self.build, '0.0.1-1+old']))
 
+
+if __name__ == '__main__' and '--container-smoke' in sys.argv:
+    from test_remote_resources import main
+    main()
+    raise SystemExit(0)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

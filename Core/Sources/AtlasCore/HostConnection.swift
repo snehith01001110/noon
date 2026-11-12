@@ -149,7 +149,7 @@ public actor HostConnection {
     }
     private func run(epoch: UInt64) async {
         var attempt = 0
-        while !Task.isCancelled {
+        connectionLoop: while !Task.isCancelled {
             var heartbeatFailed = false
             do {
                 try verify(epoch)
@@ -158,7 +158,7 @@ public actor HostConnection {
                 client = connected; connectedBefore = true; attempt = 0
                 let hello = try await connected.request("hello", timeout: 60)
                 try verify(epoch)
-                publish(.connected(build: hello["build"].string ?? "unknown"))
+                if try await updateHelperIfIdle(connected, hello: hello, epoch: epoch) { continue connectionLoop }
                 while true {
                     try await configuration.sleep(configuration.monitorInterval)
                     try verify(epoch)
@@ -169,6 +169,7 @@ public actor HostConnection {
                     catch { heartbeatFailed = (error as? RuntimeFailure)?.code == "connection_timeout"; throw error }
                     try verify(epoch)
                     guard let activeSocket, try await check(activeSocket) else { throw RuntimeFailure("The connection to \(host.alias) closed.") }
+                    if try await updateHelperIfIdle(connected, hello: hello, epoch: epoch) { continue connectionLoop }
                 }
             } catch is CancellationError { return }
             catch {
@@ -177,7 +178,7 @@ public actor HostConnection {
                 client?.disconnect(); client = nil
                 let failure = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription)
                 if failure.code == "replaced" { wantsConnection = false; publish(.connectedElsewhere); return }
-                if terminalFailureIsPermanent || failure.code == "unsupported_host" || (!connectedBefore && !retryInitialFailure) {
+                if terminalFailureIsPermanent || failure.code == "update_pending" || failure.code == "unsupported_host" || (!connectedBefore && !retryInitialFailure) {
                     wantsConnection = false
                     await closeOwnedMaster()
                     publish(.failed(terminalFailure ?? failure.message)); return
@@ -192,6 +193,39 @@ public actor HostConnection {
                 catch { return }
             }
         }
+    }
+    /// Only the runtime can atomically decide it is idle. A preceding empty
+    /// snapshot never authorizes an unconditional shutdown.
+    private func updateHelperIfIdle(_ connected: RuntimeClient, hello: JSONValue, epoch: UInt64) async throws -> Bool {
+        let build = HostHelperUpdate.displayBuild(hello["build"].string)
+        let capabilities: [JSONValue]
+        if case .array(let values) = hello["capabilities"] { capabilities = values } else { capabilities = [] }
+        var notice = HostHelperUpdate.policy(helper: build, app: bundle.build,
+            conditionalShutdown: capabilities.contains(.string("shutdown_if_idle_v1")))
+        var active = 0
+        if case .waiting = notice {
+            active = try await connected.snapshot().sessions.filter { $0.state.isActive }.count
+            try verify(epoch)
+            notice = .waiting(tasks: active)
+        }
+        let status = HostConnectionState.connected(build: build, update: notice)
+        if state != status { publish(status) }
+        guard case .waiting = notice, active == 0 else { return false }
+        let result = try await connected.request("shutdown", params: .object(["if_idle": .bool(true)]), timeout: 30)
+        try verify(epoch)
+        guard result["stopped"] == .bool(true) else { return false }
+        // The relay must observe the old helper's exit before attaching a new
+        // binary. The data-folder lock remains the final cross-process arbiter.
+        guard await connected.waitForExit(seconds: 10) else {
+            try verify(epoch)
+            throw RuntimeFailure("Noon's helper on \(host.alias) is still stopping. Reconnect once it has finished.", code: "update_pending")
+        }
+        try verify(epoch)
+        if let failure = await connected.disconnectionFailure(), failure.code == "replaced" { throw failure }
+        try verify(epoch)
+        connected.disconnect(); client = nil
+        publish(.reconnecting(attempt: 0, nextAt: Date()))
+        return true
     }
     private func command(_ args: [String], input: Data? = nil, timeout: TimeInterval? = nil, progress: (@Sendable (Int) -> Void)? = nil) async throws -> SSHCommandResult {
         let result = try await execute(SSHCommand(executable: configuration.executable, arguments: args,

@@ -1220,4 +1220,10 @@ and on 14 a pane divider shows no resize cursor; both are expected.
   restores projects/history. Remove Host counts active tasks; Stop Helper names
   the host and number in its confirmation.
 
+- [ ] With tasks on an older helper, connect from the new app: its tooltip reports
+  the old build/count, tasks and reconnect continue, and the helper switches only
+  after work ends. A newer helper stays running and asks for Update Noon.
+- [ ] First connection to a clean Linux host from an installed/extracted app:
+  install completes, supported agents run, and update/removal words are clear.
+
 Automated backend/CLI probes do not mark these visual or hands-on checks passed.

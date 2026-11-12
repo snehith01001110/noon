@@ -121,9 +121,16 @@ it is the same computer, remove its old entry with `ssh-keygen -R <host>` in
 Terminal (for a nonstandard port, use `ssh-keygen -R '[host]:port'`), then reconnect
 and check the new fingerprint. Noon never accepts a changed key for you.
 
-Helper updates come with Noon. Finish your tasks before stopping the helper;
-the next connection starts Noon's bundled helper. Remove a computer's projects
-and finish its tasks before **Remove Host…**. Normally this forgets the saved
+Helper updates come with Noon. An older helper keeps serving its running tasks;
+Noon installs the new helper alongside it and switches automatically after the
+computer is idle. The computer's tooltip shows its helper version and the task
+count while it waits. The helper itself refuses an update if work starts meanwhile.
+Reconnecting during this wait keeps the running tasks on their original helper.
+If the helper is from a newer Noon, update Noon on this Mac; Noon leaves that
+helper running. For a legacy or unknown helper version, finish its tasks, choose
+**Stop Noon's helper**, then reconnect to update it.
+
+Remove a computer's projects and finish its tasks before **Remove Host…**. Normally this forgets the saved
 connection. **Also remove ~/.noon** permanently removes the helper, history and
 settings, after its workspaces have been cleaned up. It needs a connection.
 There is no recovery copy. An interrupted removal can leave an old hidden

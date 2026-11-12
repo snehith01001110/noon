@@ -10,4 +10,10 @@ xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Release -derive
   DEVELOPMENT_TEAM="$TEAM" OTHER_CODE_SIGN_FLAGS=--timestamp build > "$OUT/release-build.log" 2>&1
 code=$?
 echo "release build exit $code"
-exit $code
+if [ "$code" -eq 0 ]; then
+  python3 scripts/check_remote_resources.py "$OUT/Release/Build/Products/Release/Noon.app/Contents/Resources/remote" \
+    --installer "$SOURCE/scripts/remote/install.sh" > "$OUT/remote-resources.json" 2>&1
+  code=$?
+  echo "Linux resource check exit $code"
+fi
+exit "$code"

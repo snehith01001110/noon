@@ -16,6 +16,7 @@ below pass. No readiness percentage or date.
 | --- | --- |
 | Audience | Public release; unfinished optional features wait. |
 | Hardware / OS | Apple Silicon only; macOS 14 (Sonoma) or later from the next release (the user's decision, November 2; 0.1.0 and 0.1.1 need 27.0). Tested on 27.0.1; 14 and 15 are tested by the user on a second Mac before a release claims them. Future macOS versions are maintained as they ship, never claimed in advance. Intel is deferred. |
+| Hosts | Linux x86_64/aarch64 over SSH in the next release; macOS and Windows hosts unsupported. Manual SSH/real-agent acceptance pending. |
 | Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
 | Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
 | Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. |
@@ -139,6 +140,20 @@ below pass. No readiness percentage or date.
   gate rerun successfully. Evidence `build/SH7/{report.md,gates.json,review-confirmation.md}`.
   Manual UI/real-agent acceptance remains pending; model override honored,
   exact selection unknown. Next: SH8 helper updates and packaging automation.
+- **SH8 is implemented; integration checks and review pending**, in
+  `~/Developer/atlas-sh8`, branch `task/sh8`, based on `56a7967a`.
+  Helpers retain active work and switch only through negotiated atomic idle
+  shutdown; known newer helpers remain running, unknown/legacy versions require
+  explicit Stop. Tooltip notices carry build/task counts. Installer pruning now
+  preserves full running executable paths, including a spaced HOME. Release
+  wrappers validate both Linux payloads and run an extracted-resource SSH smoke
+  when a container engine exists. Initial private Debug, 20 Core SSH cases and
+  four negative packaging oracles pass; further Core guards are added. Next:
+  previous/current/newer real musl lifecycle and installer-retention probes,
+  production-profile component/resource checks, final gates and fresh review.
+  No new release/candidate/upload, production app or real host/user data operated
+  on; manual acceptance remains pending. Existing model override applies;
+  exact model/effort unverified.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and

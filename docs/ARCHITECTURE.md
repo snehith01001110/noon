@@ -217,7 +217,18 @@ master, while an ordinary relay EOF reuses a healthy master. A runtime's `replac
 only an explicit reconnect can take over again. `RuntimeTransport.local`
 keeps the existing child process; `.process` starts a relay, and
 `RuntimeClient.disconnect()` closes it without sending remote shutdown.
-Only Stop Helper sends shutdown; it disables reconnect first.
+Stop Helper sends explicit shutdown and disables reconnect first. SH8's automatic
+update sends only negotiated `shutdown {if_idle:true}` after an authoritative
+empty active-task snapshot, rechecks cancellation and waits for the old relay's
+exit before attaching the new binary. The runtime's data lock arbitrates process
+ownership; a conditional refusal leaves the old helper serving. A `replaced`
+reason at exit ends connection intent rather than taking over. A helper with a
+higher numeric release version/build counter remains running and asks the user
+to update Noon; unknown labels or missing conditional-shutdown capability require
+an explicit Stop. Same-version/counter development rebuilds can switch when idle.
+`HostHelperUpdate` travels in the connected state for the host tooltip; build text
+is bounded to a validated 128-byte label. Installed old helper/supervisor paths
+are retained using full executable paths, including a home containing spaces.
 
 SH7 keeps SSH compression off explicitly on the owned master and relay. Its
 private calibrated 80/200 ms RTT measurements find about 1.5% whole-map benefit at 80 ms and a slowdown at 200 ms,

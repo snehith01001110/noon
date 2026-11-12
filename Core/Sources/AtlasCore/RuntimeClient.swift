@@ -732,6 +732,7 @@ public final class RuntimeClient: @unchecked Sendable {
     public func waitForExit(seconds: TimeInterval) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while process.isRunning {
+            if Task.isCancelled { return false }
             if Date() >= deadline { return false }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -944,6 +945,13 @@ public final class RuntimeClient: @unchecked Sendable {
     public func setAgentIdentities(_ identities: [AgentIdentity]) async throws {
         guard await supportsAgentIdentities() else { throw RuntimeFailure("This computer's version of Noon cannot receive agent names yet.") }
         _ = try await request("agents.identities.set", params: .object(["agents": try .encode(identities)]))
+    }
+    /// Serialized with frame handling, so a displaced relay cannot be mistaken
+    /// for an expected helper exit during an idle update.
+    public func disconnectionFailure() async -> RuntimeFailure? {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: disconnectReason) }
+        }
     }
     public func onDisconnect(_ handler: @escaping @Sendable (RuntimeFailure) -> Void) {
         queue.async { [self] in

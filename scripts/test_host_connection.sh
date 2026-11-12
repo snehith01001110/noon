@@ -18,5 +18,5 @@ swiftc -enforce-exclusivity=unchecked -swift-version 5 -parse-as-library -emit-l
     -emit-module-path "$task_directory/SwiftTerm.swiftmodule" -o "$task_directory/libSwiftTerm.dylib"
 swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore -lSwiftTerm \
     -Xlinker -rpath -Xlinker "$task_directory" Terminal/Sources/AtlasTerminal/SSHAuthenticationTransport.swift \
-    scripts/test_host_connection.swift -o "$task_directory/host-connection"
-python3 scripts/test_host_connection.py "$task_directory/host-connection" "$@"
+    "${ATLAS_HOST_HARNESS_SOURCE:-scripts/test_host_connection.swift}" -o "$task_directory/host-connection"
+python3 "${ATLAS_HOST_HARNESS_WRAPPER:-scripts/test_host_connection.py}" "$task_directory/host-connection" "$@"

@@ -252,7 +252,15 @@ import Foundation
         case .connecting(.probe): "Checking \(alias)…"
         case .connecting(.install): "Installing Noon's helper…"
         case .connecting(.attach): "Opening \(alias)…"
-        case .connected: "Connected"
+        case .connected(let build, let update):
+            switch update {
+            case .current: "Connected"
+            case .waiting(let tasks) where tasks > 0:
+                "Noon's helper on \(alias) is from \(build); it updates when its \(tasks) task\(tasks == 1 ? "" : "s") \(tasks == 1 ? "ends" : "end")."
+            case .waiting: "Noon's helper on \(alias) is from \(build); it updates when this computer is idle."
+            case .newer: "Noon's helper on \(alias) is newer (\(build)). Update Noon to match."
+            case .manual: "Noon's helper on \(alias) is from \(build). Finish its tasks, then Stop Helper and reconnect to update."
+            }
         case .reconnecting: "Reconnecting to \(alias)…"
         case .connectedElsewhere: "Connected elsewhere"
         case .failed(let reason): reason

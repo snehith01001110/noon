@@ -476,3 +476,31 @@ must fail the load verdict. It launches no app/window
 and sends no real alert; compositing/visual and real-agent acceptance remain pending.
 `--skip-load` runs latency only; `--load-only --count 3 --seconds 30` runs app load.
 Keep heavy builds and other performance harnesses out of the measurement interval.
+
+## SSH helper upgrades and packaging probes
+
+SH8's `test_host_update.sh` compiles the native Core/OpenSSH fixture, never launches
+Noon, and uses the previous published musl helper, current components and a
+synthetic newer helper. Set `ATLAS_PREVIOUS_REMOTE_DIR`, `ATLAS_REMOTE_DIR` and
+`ATLAS_NEWER_REMOTE_DIR` to their resource folders. The test retains a running
+old task through upload/reconnect, stops that fixture task, observes idle-only
+update with preserved history/workspace, then proves an older app leaves a newer
+idle helper running. `test_host_installer_retention.py` checks a spaced HOME:
+running old binary and newest alternate remain; an unused older folder is removed.
+
+For the synthetic fixture only (never distribute these components), the existing
+builder accepts `MARKETING_VERSION=99.0.0 CURRENT_PROJECT_VERSION=999
+CONFIGURATION=Debug CODE_SIGN_IDENTITY=-`. Its normal output-directory argument
+keeps fixture resources separate. Production-profile Linux components can also
+be built/tested in isolation without building or publishing a Noon candidate.
+
+`test_remote_resource_checks.py` supplies negative oracles for tampered/oversized
+metadata, wrong architecture, dynamic interpreter, unstripped symbols, missing/
+linked resources and installer drift. `check_remote_resources.py` is read-only;
+`test_remote_host.py --container-smoke` executes the supplied bundle only inside
+its disposable Linux host. The release wrappers call these checks on built and
+extracted resources. Full candidate regression/upload/notarization still needs
+an explicit release instruction. Keep per-worktree runtime package test artifacts
+fresh: Cargo integration binaries can embed a removed worktree's absolute path;
+if reusing dependency caches, clean the `atlas-runtime` package before its first
+build/test in the new worktree.

@@ -26,11 +26,11 @@ import Testing
 private func sshFakeExecutable() -> URL {
     URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("scripts/test_fixtures/fake-ssh.sh")
 }
-private func sshBundle(_ root: URL) throws -> RemoteRuntimeBundle {
+private func sshBundle(_ root: URL, build: String = "test-build") throws -> RemoteRuntimeBundle {
     let folder = root.appendingPathComponent("bundle"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let payload = Data("stand-in-helper".utf8)
     let hash = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
-    let data = try JSONSerialization.data(withJSONObject: ["build":"test-build","files":["atlas-runtime-linux-x86_64.gz":["sha256":hash,"size":payload.count]]])
+    let data = try JSONSerialization.data(withJSONObject: ["build":build,"files":["atlas-runtime-linux-x86_64.gz":["sha256":hash,"size":payload.count]]])
     try data.write(to: folder.appendingPathComponent("manifest.json")); try payload.write(to: folder.appendingPathComponent("atlas-runtime-linux-x86_64.gz")); try Data("fixture installer".utf8).write(to: folder.appendingPathComponent("install.sh"))
     return try RemoteRuntimeBundle(directory: folder)
 }
@@ -49,6 +49,80 @@ private func sshConfiguration(_ root: URL) -> SSHConnectionConfiguration {
     }
 }
 @Suite(.serialized) struct SSHConnectionTests {
+    @Test func helperUpdatePolicyNeverDowngradesKnownNewerReleasesOrGuessesUnknownLabels() {
+        #expect(HostHelperUpdate.policy(helper: "0.3.0-4+old", app: "0.3.0-4+new", conditionalShutdown: true) == .waiting(tasks: 0))
+        #expect(HostHelperUpdate.policy(helper: "0.3.0-4+old", app: "0.3.1-5+new", conditionalShutdown: false) == .manual)
+        #expect(HostHelperUpdate.policy(helper: "0.3.10-5+new", app: "0.3.9-9+old", conditionalShutdown: true) == .newer)
+        #expect(HostHelperUpdate.policy(helper: "0.3.0-5+new", app: "0.3.0-4+old", conditionalShutdown: true) == .newer)
+        for malformed in ["", "future", "1..2.3-4", "1.2.3-dev", "999999999999999999999.2.3-4"] {
+            #expect(HostHelperUpdate.policy(helper: malformed, app: "0.3.0-4+app", conditionalShutdown: true) == .manual)
+        }
+    }
+    @Test func helperBuildTextIsBoundedAndDoesNotExposeArbitraryRemoteText() {
+        #expect(HostHelperUpdate.displayBuild("0.3.0-4+abc") == "0.3.0-4+abc")
+        for value in ["", "line\nnext", String(repeating: "a", count: 129)] { #expect(HostHelperUpdate.displayBuild(value) == "unknown") }
+    }
+    @Test func exitWaitHonorsCancellation() async throws {
+        let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
+        let client = try RuntimeClient(transport: .process(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["30"], environment: [:], dataDirectory: root, logName: "fixture.log"))
+        defer { client.disconnect() }
+        let start = Date(), wait = Task { await client.waitForExit(seconds: 30) }
+        wait.cancel()
+        #expect(await wait.value == false)
+        #expect(Date().timeIntervalSince(start) < 1)
+    }
+    @Test @MainActor func oldHelperKeepsTasksAndConditionalRefusalThenUpdatesWhenIdle() async throws {
+        let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
+        let target = "0.3.1-5+app", old = "0.3.0-4+old"
+        for (name, text) in [("borrowed-ready", ""), ("bundle-build",target), ("hello-build",old), ("active-tasks","1")] {
+            try Data(text.utf8).write(to: root.appendingPathComponent(name))
+        }
+        let connection = try HostConnection(host: SSHHost(alias: "fixture"), dataDirectory: root, bundle: sshBundle(root, build: target),
+            configuration: sshConfiguration(root), terminalFactory: { ScriptedSSHMaster(root) })
+        await connection.connect()
+        try await eventually { await connection.state == .connected(build: old, update: .waiting(tasks: 1)) }
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("helper-stopped").path))
+        try Data().write(to: root.appendingPathComponent("refuse-idle"))
+        try Data("0".utf8).write(to: root.appendingPathComponent("active-tasks"))
+        try await eventually { FileManager.default.fileExists(atPath: root.appendingPathComponent("idle-refused").path) }
+        #expect(await connection.state == .connected(build: old, update: .waiting(tasks: 0)))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("helper-stopped").path))
+        try FileManager.default.removeItem(at: root.appendingPathComponent("refuse-idle"))
+        try await eventually { await connection.state == .connected(build: target) }
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("helper-stopped").path))
+        await connection.disconnect()
+    }
+    @Test @MainActor func displacementAtIdleUpdateExitDoesNotRetakeOrWake() async throws {
+        let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
+        let target = "0.3.1-5+app"
+        for (name, text) in [("borrowed-ready", ""), ("bundle-build", target), ("hello-build", "0.3.0-4+old"), ("replace-after-idle-ack", "")] {
+            try Data(text.utf8).write(to: root.appendingPathComponent(name))
+        }
+        let connection = try HostConnection(host: SSHHost(alias: "fixture"), dataDirectory: root, bundle: sshBundle(root, build: target),
+            configuration: sshConfiguration(root), terminalFactory: { ScriptedSSHMaster(root) })
+        await connection.connect(); try await eventually { await connection.state == .connectedElsewhere }
+        let count = try String(contentsOf: root.appendingPathComponent("attachments"), encoding: .utf8).count
+        await connection.willSleep(); await connection.didWake()
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(await connection.state == .connectedElsewhere)
+        #expect(try String(contentsOf: root.appendingPathComponent("attachments"), encoding: .utf8).count == count)
+        await connection.disconnect()
+    }
+    @Test @MainActor func newerOrUnnegotiatedHelperIsNeverAutomaticallyStopped() async throws {
+        for (remote, capability, notice) in [("0.4.0-6+new", true, HostHelperUpdate.newer), ("0.2.0-2+old", false, .manual)] {
+            let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
+            let target = "0.3.0-4+app"
+            for (name, text) in [("borrowed-ready", ""), ("bundle-build",target), ("hello-build",remote)] { try Data(text.utf8).write(to: root.appendingPathComponent(name)) }
+            if !capability { try Data().write(to: root.appendingPathComponent("no-idle-capability")) }
+            let connection = try HostConnection(host: SSHHost(alias: "fixture"), dataDirectory: root, bundle: sshBundle(root, build: target),
+                configuration: sshConfiguration(root), terminalFactory: { ScriptedSSHMaster(root) })
+            await connection.connect()
+            try await eventually { await connection.state == .connected(build: remote, update: notice) }
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("helper-stopped").path))
+            await connection.disconnect()
+        }
+    }
     @Test @MainActor func savedOfflineHostRetriesAndPermanentKeyFailureStops() async throws {
         let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
         try Data().write(to: root.appendingPathComponent("network-down"))
