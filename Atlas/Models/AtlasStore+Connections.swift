@@ -79,6 +79,7 @@ import Foundation
                         }
                         hostsLoaded = true
                         attachTaskRows()
+                        hostServices.restoreSavedHosts()
                     } catch { runtimeError = error.localizedDescription }
                     if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
                         selectedProjectID = projectID

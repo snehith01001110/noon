@@ -36,6 +36,7 @@ public actor HostConnection {
     private var terminalFailure: String?
     private var terminalFailureIsPermanent = false
     private var connectedBefore = false
+    private var retryInitialFailure = false
     private var channelFailure: RuntimeFailure?
     private var sleeping = false
     private var wantsConnection = false
@@ -53,7 +54,10 @@ public actor HostConnection {
         arguments = SSHArguments(host: host, socket: try SSHArguments.socket(host: host, dataDirectory: dataDirectory), configuration: configuration)
         log = RuntimeLogFile(dataDirectory: dataDirectory, relativeName: host.logName)
     }
-    public func connect() async { _ = await transition(.connect) }
+    public func connect(retryingInitialFailure: Bool = false) async {
+        retryInitialFailure = retryingInitialFailure
+        _ = await transition(.connect)
+    }
     public func disconnect() async { _ = await transition(.disconnect) }
     /// App sleep/wake is injected by the app layer (Core has no AppKit).
     public func willSleep() async { _ = await transition(.sleep) }
@@ -68,8 +72,10 @@ public actor HostConnection {
         switch action {
         case .connect: wantsConnection = true
         case .disconnect, .stop, .removeData: wantsConnection = false
-        case .sleep: sleeping = true
-        case .wake: sleeping = false
+        case .sleep:
+            guard !sleeping else { return nil }; sleeping = true
+        case .wake:
+            guard sleeping else { return nil }; sleeping = false
         }
         await cancelLoop(disconnectClient: action != .stop && action != .removeData)
         if action == .removeData {
@@ -107,6 +113,7 @@ public actor HostConnection {
             return failure
         }
         if action == .disconnect { await closeOwnedMaster(); publish(.idle); return nil }
+        if sleeping, wantsConnection { publish(.reconnecting(attempt: 0, nextAt: .distantFuture)) }
         guard wantsConnection, !sleeping else { return nil }
         let epoch = generation
         loop = Task { await self.run(epoch: epoch) }
@@ -143,6 +150,7 @@ public actor HostConnection {
     private func run(epoch: UInt64) async {
         var attempt = 0
         while !Task.isCancelled {
+            var heartbeatFailed = false
             do {
                 try verify(epoch)
                 let connected = try await establish(epoch: epoch)
@@ -155,6 +163,11 @@ public actor HostConnection {
                     try await configuration.sleep(configuration.monitorInterval)
                     try verify(epoch)
                     if let channelFailure { throw channelFailure }
+                    // A control socket can answer locally while its TCP link is dead.
+                    // Bound a real round trip so cached tasks become visibly stale.
+                    do { _ = try await connected.request("hello", timeout: configuration.heartbeatTimeout) }
+                    catch { heartbeatFailed = (error as? RuntimeFailure)?.code == "connection_timeout"; throw error }
+                    try verify(epoch)
                     guard let activeSocket, try await check(activeSocket) else { throw RuntimeFailure("The connection to \(host.alias) closed.") }
                 }
             } catch is CancellationError { return }
@@ -164,7 +177,7 @@ public actor HostConnection {
                 client?.disconnect(); client = nil
                 let failure = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription)
                 if failure.code == "replaced" { wantsConnection = false; publish(.connectedElsewhere); return }
-                if terminalFailureIsPermanent || failure.code == "unsupported_host" || !connectedBefore {
+                if terminalFailureIsPermanent || failure.code == "unsupported_host" || (!connectedBefore && !retryInitialFailure) {
                     wantsConnection = false
                     await closeOwnedMaster()
                     publish(.failed(terminalFailure ?? failure.message)); return
@@ -172,6 +185,9 @@ public actor HostConnection {
                 attempt += 1
                 let delay = SSHConnectionConfiguration.backoff(attempt: attempt, jitter: configuration.jitter())
                 publish(.reconnecting(attempt: attempt, nextAt: Date().addingTimeInterval(delay)))
+                // Retire only our master after a dead channel/heartbeat. Reusing its
+                // local socket would leave new requests behind a stalled TCP stream.
+                if heartbeatFailed { await closeOwnedMaster() }
                 do { try await configuration.sleep(.seconds(delay)); try verify(epoch) }
                 catch { return }
             }

@@ -1207,4 +1207,17 @@ and on 14 a pane divider shows no resize cursor; both are expected.
 - [ ] Remove Host with projects or running tasks (refused), then with neither;
   test keeping ~/.noon and explicitly removing it after cleaning workspaces.
 
+- [ ] While a host prints output, interrupt its connection for 40 s; check amber
+  Reconnecting text, retained task state, visible refused input, caught-up terminal,
+  Changes and map after recovery.
+- [ ] Sleep/wake and quit/reopen; all saved computers reconnect, an authentication
+  prompt can be opened, and explicit Disconnect stays disconnected through wake.
+- [ ] Connect from two Macs; the displaced one says Connected elsewhere, waits,
+  and only takes over after Reconnect. No task notification repeats on reconnect.
+- [ ] Kill the helper or reboot a test host; Interrupted includes its recovery text
+  and Resume preserves the workspace. A changed key is refused with SSH's warning.
+- [ ] Let an empty disconnected helper reach its idle timeout; the next connection
+  restores projects/history. Remove Host counts active tasks; Stop Helper names
+  the host and number in its confirmation.
+
 Automated backend/CLI probes do not mark these visual or hands-on checks passed.

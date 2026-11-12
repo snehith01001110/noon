@@ -529,7 +529,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     } else if watched {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' is taking longer than expected; the runtime will still apply it, in order. Other terminals remain available.", code: "local_timeout"))
                     } else {
-                        fail(RuntimeFailure("Runtime request '\(method)' timed out; connection closed and workspaces retained."))
+                        fail(RuntimeFailure("Runtime request '\(method)' timed out; connection closed and workspaces retained.", code: "connection_timeout"))
                     }
                 }
             }

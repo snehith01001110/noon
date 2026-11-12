@@ -49,6 +49,50 @@ private func sshConfiguration(_ root: URL) -> SSHConnectionConfiguration {
     }
 }
 @Suite(.serialized) struct SSHConnectionTests {
+    @Test @MainActor func savedOfflineHostRetriesAndPermanentKeyFailureStops() async throws {
+        let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: root.appendingPathComponent("network-down"))
+        try Data().write(to: root.appendingPathComponent("borrowed-ready"))
+        let connection = try HostConnection(host: SSHHost(alias: "fixture"), dataDirectory: root,
+            bundle: sshBundle(root), configuration: sshConfiguration(root), terminalFactory: { ScriptedSSHMaster(root) })
+        await connection.connect(retryingInitialFailure: true)
+        try await eventually { if case .reconnecting = await connection.state { return true }; return false }
+        await connection.willSleep()
+        let lines = try String(contentsOf: root.appendingPathComponent("arguments.jsonl"), encoding: .utf8)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try String(contentsOf: root.appendingPathComponent("arguments.jsonl"), encoding: .utf8) == lines)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("network-down"))
+        await connection.didWake()
+        try await eventually { await connection.state == .connected(build: "test-build") }
+        let client = await connection.client
+        await connection.didWake() // A duplicate wake never displaces its own attach.
+        #expect(await connection.client === client)
+        await connection.disconnect()
+        await connection.willSleep(); await connection.didWake()
+        #expect(await connection.state == .idle)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("borrowed-ready"))
+        try Data().write(to: root.appendingPathComponent("reject"))
+        await connection.connect(retryingInitialFailure: true)
+        try await eventually { if case .failed = await connection.state { return true }; return false }
+        await connection.disconnect()
+    }
+    @Test @MainActor func stalledHeartbeatRetiresRelayWithoutEndingHelper() async throws {
+        let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: root.appendingPathComponent("borrowed-ready"))
+        var config = sshConfiguration(root); config.heartbeatTimeout = 0.1
+        let connection = try HostConnection(host: SSHHost(alias: "fixture"), dataDirectory: root,
+            bundle: sshBundle(root), configuration: config, terminalFactory: { ScriptedSSHMaster(root) })
+        await connection.connect(); try await eventually { await connection.state == .connected(build: "test-build") }
+        let previous = await connection.client
+        try Data().write(to: root.appendingPathComponent("heartbeat-hang"))
+        try await eventually { if case .reconnecting = await connection.state { return true }; return false }
+        #expect(await connection.client == nil)
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("helper-stopped").path))
+        try FileManager.default.removeItem(at: root.appendingPathComponent("heartbeat-hang"))
+        try await eventually { await connection.state == .connected(build: "test-build") }
+        #expect(await connection.client !== previous)
+        await connection.disconnect()
+    }
     @Test @MainActor func oldAuthenticationInputCannotReachANewMaster() async throws {
         let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
         let terminal = ScriptedSSHMaster(root)

@@ -15,6 +15,7 @@ public struct SSHConnectionConfiguration: Sendable {
     public var pollInterval: Duration = .milliseconds(250)
     public var monitorInterval: Duration = .seconds(1)
     public var masterTimeout: TimeInterval = 60
+    public var heartbeatTimeout: TimeInterval = 5
     public var commandTimeout: TimeInterval = 60
     public var jitter: @Sendable () -> Double = { Double.random(in: 0.8...1.2) }
     public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }

@@ -112,6 +112,18 @@ below pass. No readiness percentage or date.
   SH6–SH8 remain open; all SSH visual/hands-on acceptance remains pending.
   No production app, real host/user repository or new release operated on.
   Existing Codex override applies; exact model/effort unverified.
+- **SH6 is implemented, checks/review in progress**, in
+  `~/Developer/atlas-sh6`, branch `task/sh6`, based on `25dc905e`.
+  Saved-host launch restore, offline retries, injected sleep/wake, bounded helper
+  heartbeat, joined authentication ownership and visible host status are wired.
+  Nine Core connection tests, private Debug, actual-store lifecycle/notification
+  probes and Linux idle/restart pass (exit 0). Real SSH's 40 s forwarding pause
+  recovers within 0.30 s of restore, preserves task/baseline/output and resumes
+  Changes/map; takeover, fresh controller and helper recovery pass through Resume.
+  Native's provider-output assertion needed an async wait; its rerun, final Core,
+  Debug/fast and fresh review remain. Apple container lacks netem; the private
+  localhost forwarding proxy is the documented substitute. All manual acceptance
+  stays pending. Existing model override honored; exact model/effort unverified.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and

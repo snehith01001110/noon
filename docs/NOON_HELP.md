@@ -95,6 +95,32 @@ keep running when Noon quits; the quit question counts this Mac's tasks. Use
 the computer's menu to reconnect, disconnect, or explicitly **Stop Noon's helper**
 after its confirmation. Reconnecting restores the computer's saved tasks.
 
+### If the connection drops
+
+Noon keeps the last known tasks on screen and shows **Reconnecting to <alias>…**.
+It does not mark tasks as ended from a broken connection. Input fails visibly
+while disconnected. Tasks continue on the host; output, Changes and the map
+catch up after reconnecting. Closing a pane never disconnects a computer.
+
+Saved computers reconnect when Noon opens, even if they are initially offline.
+Attempts pause while the Mac sleeps and resume on wake. For a saved computer
+that needs a password or passphrase, choose **SSH Authentication…** from its
+menu. Dismissing that existing prompt keeps the saved connection's attempt.
+Disconnect and Stop Helper stay disconnected until you reconnect or reopen Noon.
+
+Only one Mac controls a host at a time. A second connection takes over; the
+first says **Connected elsewhere** and waits until you choose **Reconnect**.
+A helper crash or host reboot leaves tasks **Interrupted**, with their workspace
+and recovery explanation. Claude Code and Codex tasks can Resume there.
+The helper exits after 15 minutes with no tasks and no connection; reconnecting
+starts it again and restores saved projects and history.
+
+If SSH warns **REMOTE HOST IDENTIFICATION HAS CHANGED**, Noon refuses the key.
+Verify the new fingerprint with the computer's owner first. Only after confirming
+it is the same computer, remove its old entry with `ssh-keygen -R <host>` in
+Terminal (for a nonstandard port, use `ssh-keygen -R '[host]:port'`), then reconnect
+and check the new fingerprint. Noon never accepts a changed key for you.
+
 Helper updates come with Noon. Finish your tasks before stopping the helper;
 the next connection starts Noon's bundled helper. Remove a computer's projects
 and finish its tasks before **Remove Host…**. Normally this forgets the saved

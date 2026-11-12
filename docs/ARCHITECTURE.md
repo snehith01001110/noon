@@ -204,7 +204,16 @@ attach), connected, reconnecting, connected-elsewhere and failed states.
 One cancellable loop owns the attempts; serialized lifecycle operations
 prevent concurrent connect/disconnect/sleep/stop paths from publishing stale
 clients. Backoff is 1, 2, 4, 8, 16, 30, 60 seconds with ±20% jitter. The app
-injects sleep/wake. A runtime's `replaced` frame ends automatic reconnects;
+subscribes to injected `NSWorkspace` sleep/wake notifications, serializes them,
+and restores all saved hosts after their load independently of local readiness.
+An initially offline saved host retries; a new manual address fails once.
+Host-key, authentication and unsupported-platform failures stop retries. Joining
+an existing prompt keeps its master/input; explicit Reconnect restarts immediately.
+Sleep cancels the relay/attempt loop and publishes reconnecting without changing
+cached task states. Duplicate wakes and explicitly disconnected/replaced hosts do
+not attach. A bounded five-second `hello` heartbeat detects a dead network even
+when the local control socket still answers; only its timeout retires an owned
+master, while an ordinary relay EOF reuses a healthy master. A runtime's `replaced` frame ends automatic reconnects;
 only an explicit reconnect can take over again. `RuntimeTransport.local`
 keeps the existing child process; `.process` starts a relay, and
 `RuntimeClient.disconnect()` closes it without sending remote shutdown.

@@ -20,8 +20,10 @@ class Unavailable(Exception):
     pass
 
 class ContainerSSHFixture:
-    def __init__(self, identity_passphrase=""):
+    def __init__(self, identity_passphrase="", network_proxy=False):
         self.identity_passphrase = identity_passphrase
+        self.network_proxy = network_proxy
+        self.proxy = None
         self.engine = next((shutil.which(e) for e in ('docker', 'podman', 'container') if shutil.which(e)), None)
         self.dir = Path(tempfile.mkdtemp(prefix='noon-ssh-mac-', dir='/tmp'))
         self.name = 'noon-ssh-test-' + uuid.uuid4().hex[:12]
@@ -43,6 +45,11 @@ class ContainerSSHFixture:
         self.started = True
         self.run('run', '-d', '--name', self.name, '--cap-add', 'NET_ADMIN', '-p', f'127.0.0.1:{self.port}:2222', '-v', f'{self.dir}:/fixture:ro', image)
         self.started = True
+        self.wait_ready()
+        if self.network_proxy:
+            from ssh_network_proxy import SSHNetworkProxy
+            self.proxy = SSHNetworkProxy(self.port)
+            self.port = self.proxy.port
         self.config.write_text('\n'.join([
             f'Host {self.host}', '  HostName 127.0.0.1', f'  Port {self.port}', '  User noon',
             f'  IdentityFile "{self.dir}/id_ed25519"', '  IdentitiesOnly yes', '  IdentityAgent none',
@@ -61,6 +68,13 @@ class ContainerSSHFixture:
         return self.run('exec', self.name, *args, capture_output=True)
     def kill_helper(self):
         self.exec('sh', '-c', "pkill -KILL -f '^/home/noon/.noon/runtime/.*/atlas-runtime serve ' || true")
+    def reboot(self):
+        self.run('stop', self.name)
+        self.run('start', self.name)
+        self.wait_ready()
+    def drop_network(self, seconds=40):
+        if not self.proxy: raise Unavailable('The packet-loss probe needs its private forwarding proxy.')
+        self.proxy.pause(seconds)
     def change_key(self):
         for p in [self.dir/'host_ed25519', self.dir/'host_ed25519.pub']: p.unlink()
         subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(self.dir/'host_ed25519')], check=True)
@@ -68,6 +82,7 @@ class ContainerSSHFixture:
         self.run('start', self.name)
         self.wait_ready()
     def stop(self):
+        if self.proxy: self.proxy.close(); self.proxy = None
         if self.started:
             try:
                 helper_log = self.exec('cat', '/home/noon/.noon/data/Logs/runtime.log')

@@ -22,11 +22,19 @@ struct HostSectionHeader: View {
     var body: some View {
         HStack(spacing: 7) {
             Circle().fill(colour).frame(width: 6, height: 6).accessibilityHidden(true)
-            Text(host.alias).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(host.alias).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                if !connected {
+                    Text(HostText.status(state, alias: host.alias)).font(.system(size: 10)).lineLimit(2)
+                }
+            }
             Spacer(minLength: 0)
             Menu {
                 Button("Add Project on \(host.alias)…") { store.addHostProjectHostID = host.id; store.showAddHostProject = true }
-                Button("Reconnect") { run { try await store.hostServices.connect(host) } }.disabled(connected || connecting)
+                if connecting {
+                    Button("SSH Authentication…") { store.addHostProjectHostID = host.id; store.showAddHostProject = true }
+                }
+                Button("Reconnect") { run { try await store.hostServices.reconnect(host) } }.disabled(connected || connecting)
                 Button("Disconnect") { run { await store.hostServices.disconnect(host.id) } }.disabled(store.hostManagers[host.id] == nil)
                 Divider()
                 Button("Stop Noon's helper on \(host.alias)…", role: .destructive) { stopping = true }.disabled(!connected)
@@ -39,7 +47,7 @@ struct HostSectionHeader: View {
         .accessibilityElement(children: .contain).accessibilityLabel("\(host.alias), \(HostText.status(state, alias: host.alias))")
         .confirmationDialog("Stop Noon's helper on \(host.alias)?", isPresented: $stopping) {
             Button("Stop Helper", role: .destructive) { run { try await store.hostServices.stopHelper(host.id) } }
-        } message: { Text("This stops \(running) task\(running == 1 ? "" : "s") on this computer. Their workspaces are kept.") }
+        } message: { Text("This stops \(running) task\(running == 1 ? "" : "s") on \(host.alias). Their workspaces are kept.") }
         .sheet(isPresented: $removing) { RemoveHostSheet(host: host).atlasStore(store) }
 
     }

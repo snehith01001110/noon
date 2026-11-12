@@ -1,6 +1,7 @@
 import AppKit
 import AtlasCore
 import AtlasTerminal
+import Combine
 import Foundation
 
 /// App lifetime ownership of SSH connections. Sheets present authentication;
@@ -20,12 +21,22 @@ import Foundation
     private var operations: [HostID: Task<Void, Error>] = [:]
     private var persistence: Task<Void, Error>?
     private var intents: [HostID: UInt64] = [:]
+    private var lifecycleObservers: Set<AnyCancellable> = []
+    private var lifecycleTail: Task<Void, Never>?
+    private var sleeping = false
+    private var restored = false
     init(store: AtlasStore,
          persist: @escaping @Sendable ([SSHHost], URL) async throws -> Void = { hosts, directory in
              try await HostStore(dataDirectory: directory).save(hosts)
-         }, managerFactory: ManagerFactory? = nil) {
+         }, managerFactory: ManagerFactory? = nil,
+         lifecycleCenter: NotificationCenter = NSWorkspace.shared.notificationCenter) {
         self.store = store; self.persist = persist
         self.managerFactory = managerFactory ?? Self.defaultManager
+        for (name, asleep) in [(NSWorkspace.willSleepNotification, true), (NSWorkspace.didWakeNotification, false)] {
+            lifecycleCenter.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.queueSleep(asleep) }
+            }.store(in: &lifecycleObservers)
+        }
     }
     private static func defaultManager(_ host: SSHHost, _ directory: URL, _ callbacks: Callbacks) throws -> HostConnection {
         guard let resources = Bundle.main.resourceURL else { throw RuntimeFailure("Noon's helper is missing from this copy.") }
@@ -74,16 +85,45 @@ import Foundation
         persistence = next
         try await next.value
     }
-    func connect(_ host: SSHHost) async throws {
+    /// Called once after the saved-host load, independently of local runtime readiness.
+    func restoreSavedHosts() {
+        guard !restored, store.hostsLoaded, !store.shuttingDown else { return }
+        restored = true
+        for host in store.hostRecords.values {
+            let intent = intents[host.id] ?? 0
+            Task { [weak self] in
+                guard let self, intents[host.id] ?? 0 == intent, store.hostRecords[host.id] == host else { return }
+                do { try await connect(host, retryingInitialFailure: true) }
+                catch is CancellationError {} catch { store.hostStates[host.id] = .failed(error.localizedDescription) }
+            }
+        }
+    }
+    private func queueSleep(_ asleep: Bool) {
+        let previous = lifecycleTail
+        lifecycleTail = Task { [weak self] in
+            await previous?.value
+            guard let self, !store.shuttingDown, sleeping != asleep else { return }
+            sleeping = asleep
+            for manager in store.hostManagers.values {
+                if asleep { await manager.willSleep() } else { await manager.didWake() }
+            }
+        }
+    }
+    func reconnect(_ host: SSHHost) async throws { try await connect(host, force: true) }
+    func connect(_ host: SSHHost, retryingInitialFailure: Bool = false, force: Bool = false) async throws {
         try Task.checkCancellation()
         guard !removing.contains(host.id), !store.shuttingDown else { throw RuntimeFailure("This computer is being removed or Noon is quitting.") }
+        // Joining a prompt/retry must keep its master and buffered authentication.
+        if !force, let state = store.hostStates[host.id] {
+            switch state { case .connecting, .reconnecting: return; default: break }
+        }
         let epoch = nextIntent(host.id), cancellation = HostOperationCancellation()
         try await run(host.id, cancellation: cancellation) { [self] in
             let current: @MainActor () -> Bool = { !cancellation.isCancelled && self.intents[host.id] == epoch && !self.removing.contains(host.id) && !self.store.shuttingDown }
-            try await connectOwned(host, current: current)
+            try await connectOwned(host, retryingInitialFailure: retryingInitialFailure, current: current)
         }
     }
-    private func connectOwned(_ requested: SSHHost, current: @escaping @MainActor () -> Bool) async throws {
+    private func connectOwned(_ requested: SSHHost, retryingInitialFailure: Bool, current: @escaping @MainActor () -> Bool) async throws {
         guard current(), !Task.isCancelled else { throw CancellationError() }
         let host = try requested.validated()
         if let saved = store.hostRecords[host.id], saved != host {
@@ -110,7 +150,8 @@ import Foundation
             store.hostManagers[host.id] = manager; published = manager
             if store.hosts[host.id] == nil { store.hosts[host.id] = store.makeConnection(.host(host.id)); store.attachTaskRows() }
             consoles[host.id]?.clearInput(); store.hostStates[host.id] = .connecting(.master)
-            await manager.connect()
+            if sleeping { await manager.willSleep() }
+            await manager.connect(retryingInitialFailure: retryingInitialFailure)
             guard current(), !Task.isCancelled else { throw CancellationError() }
         } catch {
             if let published, store.hostManagers[host.id] === published { await disconnectOwned(host.id) }
@@ -153,7 +194,7 @@ import Foundation
     private func disconnectOwned(_ id: HostID) async {
         consoles[id]?.clearInput()
         await store.hostManagers[id]?.disconnect()
-        await store.hosts[id]?.suspend(reason: "Disconnected from \(store.hostAliases[id] ?? id).")
+        await store.hosts[id]?.suspend(reason: "Disconnected from \(store.hostAliases[id] ?? id). Tasks continue on that computer.")
         store.hostStates[id] = .idle
     }
     func stopHelper(_ id: HostID) async throws {
@@ -177,7 +218,8 @@ import Foundation
         if let connection = store.hosts[id], connection.ready { try await connection.refresh() }
         let snapshot = store.hosts[id]?.snapshot
         guard snapshot?.projects.isEmpty != false, snapshot?.sessions.contains(where: { $0.state.isActive }) != true else {
-            throw RuntimeFailure("Remove this computer's projects and finish its tasks first.")
+            let count = snapshot?.sessions.filter { $0.state.isActive }.count ?? 0
+            throw RuntimeFailure("Remove this computer's projects and finish its \(count) active task\(count == 1 ? "" : "s") first.")
         }
         let previous = store.hosts[id]?.client
         if removeFiles {
@@ -212,7 +254,7 @@ import Foundation
         case .connecting(.attach): "Opening \(alias)…"
         case .connected: "Connected"
         case .reconnecting: "Reconnecting to \(alias)…"
-        case .connectedElsewhere: "Connected on another Mac"
+        case .connectedElsewhere: "Connected elsewhere"
         case .failed(let reason): reason
         }
     }

@@ -6,9 +6,10 @@ import UserNotifications
 @testable import Atlas
 
 @MainActor private final class NoNotifications: AgentNotificationDelivering {
-    func authorization() async -> UNAuthorizationStatus { .denied }
+    var requests: [UNNotificationRequest] = []
+    func authorization() async -> UNAuthorizationStatus { .authorized }
     func requestAuthorization() async throws -> Bool { false }
-    func add(_ request: UNNotificationRequest) async throws { fatalError("A CLI fixture must never deliver a notification") }
+    func add(_ request: UNNotificationRequest) async throws { requests.append(request) }
     func remove(_ identifiers: [String]) {}
 }
 private func require(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
@@ -21,7 +22,8 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         let defaults = UserDefaults(suiteName: defaultsName)!
         defer { defaults.removePersistentDomain(forName: defaultsName) }
         defaults.set(false, forKey: AgentNotificationService.enabledKey)
-        let store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
+        let delivery = NoNotifications()
+        let store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: delivery, defaults: defaults))
         let host = try SSHHost(alias: "fixture")
         store.agentStorage = AgentIdentityStorage(dataDirectory: root)
         store.hostsLoaded = true
@@ -95,6 +97,10 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try await store.hosts[host.id]?.refresh()
         try require(store.connection(forSession: remoteID)?.endpoint == .host(host.id), "Removing the project lost a retained task's owner")
         try require(store.client(forProject: remoteID) == nil, "An unknown project fell back to the local connection")
+        defaults.set(true, forKey: AgentNotificationService.enabledKey)
+        try Data().write(to: root.appendingPathComponent(remoteID + "-needs-input"))
+        try await store.hosts[host.id]?.refresh()
+        try await wait { delivery.requests.count == 1 }
         remote.disconnect()
         try await wait { store.hosts[host.id]?.ready == false }
         try require(store.liveSessions.first { $0.id == remoteID }?.state == .running, "An outage inferred that a remote task ended")
@@ -106,6 +112,10 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         store.setHostClient(replacement, host: host)
         try await wait { store.hosts[host.id]?.ready == true }
         try require(store.liveSessions.count == 2, "Reconnect lost another computer's task")
+        try await store.hosts[host.id]?.refresh()
+        try await Task.sleep(for: .milliseconds(100))
+        try require(delivery.requests.count == 1, "Reconnect duplicated a task notification")
+        defaults.set(false, forKey: AgentNotificationService.enabledKey)
         try require(store.agent(remoteID)?.name == "Fixture remote", "Reconnect changed the agent's saved identity")
         store.control("session.input", id: remoteID)
         try await wait { !store.busy }
@@ -154,6 +164,7 @@ private actor HostPersistenceGate {
     let store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
     store.hostsLoaded = true; store.runtimeLocation = (URL(fileURLWithPath: "/fixture/not-launched"), root)
     let gate = HostPersistenceGate(), calls = HostFactoryCalls()
+    let lifecycle = NotificationCenter()
     let bundleURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ATLAS_PRIVATE_REMOTE"]!)
     let services = HostServices(store: store, persist: { hosts, directory in try await gate.save(hosts, directory) },
         managerFactory: { host, directory, callbacks in
@@ -163,7 +174,7 @@ private actor HostPersistenceGate {
             return try HostConnection(host: host, dataDirectory: directory, bundle: RemoteRuntimeBundle(directory: bundleURL),
                 configuration: config, terminalFactory: { NoProcessMaster() },
                 execute: { _ in SSHCommandResult(status: 1) }, output: callbacks.output, changed: callbacks.changed)
-        })
+        }, lifecycleCenter: lifecycle)
     store.hostServices = services
     let a = try SSHHost(alias: "probe-a"), b = try SSHHost(alias: "probe-b"), c = try SSHHost(alias: "probe-c")
     // Exact picker-before-operation-start cancellation: no persistence or manager.
@@ -200,7 +211,39 @@ private actor HostPersistenceGate {
     saved = try await HostStore(dataDirectory: root).load()
     try require(refused && calls.ids.filter { $0 == a.id }.count == 1, "A removed computer restarted from a racing connect")
     try require(Set(saved.map(\.id)) == [b.id,c.id] && Set(store.hostRecords.keys) == [b.id,c.id], "Concurrent add/remove lost a computer or restored the removed one")
-    await services.disconnect(b.id); await services.disconnect(c.id); await store.shutdown()
+    await services.disconnect(b.id); await services.disconnect(c.id)
+    // Launch restores every saved computer, including initially offline hosts.
+    services.restoreSavedHosts(); services.restoreSavedHosts()
+    try await lifecycleWait {
+        for id in [b.id, c.id] {
+            guard let manager = store.hostManagers[id], case .reconnecting = await manager.state else { return false }
+        }
+        return true
+    }
+    try require(calls.ids.filter { $0 == b.id }.count == 1 && calls.ids.filter { $0 == c.id }.count == 1, "Restore duplicated a host manager")
+    lifecycle.post(name: NSWorkspace.willSleepNotification, object: nil)
+    try await lifecycleWait {
+        for id in [b.id, c.id] {
+            guard let manager = store.hostManagers[id], case .reconnecting(_, let next) = await manager.state, next == .distantFuture else { return false }
+        }
+        return true
+    }
+    let sessionBefore = await store.hostManagers[c.id]!.authenticationSession
+    try await Task.sleep(for: .milliseconds(150))
+    let sessionAsleep = await store.hostManagers[c.id]!.authenticationSession
+    try require(sessionBefore == sessionAsleep, "A sleeping host attempted SSH")
+    // Opening/dismissing authentication joins a saved connection, preserving it.
+    let joining = HostPickerModel(store: store, loadSuggestions: { [] })
+    joining.connect(c); for _ in 0..<10 { await Task.yield() }; joining.cancel()
+    try await Task.sleep(for: .milliseconds(50))
+    try require(store.hostStates[c.id] != .idle, "Dismissing a joined prompt disconnected the saved host")
+    await services.disconnect(b.id)
+    lifecycle.post(name: NSWorkspace.didWakeNotification, object: nil)
+    try await lifecycleWait { await store.hostManagers[c.id]!.authenticationSession > sessionAsleep }
+    let disconnected = await store.hostManagers[b.id]!.state
+    try require(disconnected == .idle, "Wake restarted an explicitly disconnected host")
+    await services.disconnect(c.id); await store.shutdown()
+    print("PASS injected lifecycle: all saved hosts retry offline; sleep pauses; wake restores wanted hosts; joined prompt cancel preserves connection")
     print("PASS controlled host lifecycle: picker/queued/save cancellation, concurrent add/add and add/remove, removal rejects reconnect")
 }
 @MainActor private func lifecycleWait(_ ready: @MainActor () async -> Bool) async throws {

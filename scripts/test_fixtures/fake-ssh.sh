@@ -49,6 +49,8 @@ elif ' attach ' in command:
         line = sys.stdin.readline()
         if not line: break
         req = json.loads(line)
+        if req['method'] == 'hello':
+            while (root / 'heartbeat-hang').exists(): time.sleep(.01)
         result = {'protocol_version':1,'runtime_version':'0.1.0','build':'test-build','capabilities':[],'max_sessions':32}
         if req['method'] == 'shutdown': (root / 'helper-stopped').touch()
         print(json.dumps({'version':1,'id':req['id'],'result':result}), flush=True)

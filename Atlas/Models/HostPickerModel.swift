@@ -26,6 +26,7 @@ import Foundation
     private var generation = 0
     private var listingGeneration = 0
     private var completed = false
+    private var cancelsConnection = false
     init(store: AtlasStore, loadSuggestions: @escaping @Sendable () async -> [SSHHost] = {
         await Task.detached(priority: .utility) { SSHConfigReader.hosts() }.value
     }) {
@@ -52,6 +53,10 @@ import Foundation
         do { host = try picked ?? SSHHost.parse(address) }
         catch { self.error = error.localizedDescription; return }
         guard let host else { return }
+        switch store.hostStates[host.id] ?? .idle {
+        case .connecting, .reconnecting, .connected: cancelsConnection = false
+        default: cancelsConnection = true
+        }
         address = host.alias; status = "Connecting to \(host.alias)…"; step = .connecting
         operation = Task { [weak self] in
             guard let self else { return }
@@ -154,6 +159,6 @@ import Foundation
     func cancel() {
         generation += 1; listingGeneration += 1
         operation?.cancel(); progress?.cancel(); operation = nil; progress = nil
-        if !completed, step == .connecting, let host { Task { await store.hostServices.disconnect(host.id) } }
+        if !completed, cancelsConnection, step == .connecting, let host { Task { await store.hostServices.disconnect(host.id) } }
     }
 }

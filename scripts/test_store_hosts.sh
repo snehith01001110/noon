@@ -16,7 +16,7 @@ for line in sys.stdin:
     q=json.loads(line);method=q['method']
     with calls.open('a') as f:f.write(method+'\n')
     if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1','files_find_v1','architecture_map_v1','host_folders_v1'],'host':{'home':'/remote/fixture'}}
-    elif method=='snapshot':result={'projects':[{'id':identity,'name':name,'path':'/remote/fixture','folder_present':True}], 'drafts':[], 'sessions':[{'id':identity,'project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/workspace','branch':'atlas/fixture','state':'running','created_at':1,'attention':False}]}
+    elif method=='snapshot':result={'projects':[{'id':identity,'name':name,'path':'/remote/fixture','folder_present':True}], 'drafts':[], 'sessions':[{'id':identity,'project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/workspace','branch':'atlas/fixture','state':'running','created_at':1,'attention':False,'agent_state':'working'}]}
     elif method=='providers':result=[]
     elif method=='project.add':result={'id':identity}
     elif method=='host.folders':
@@ -31,6 +31,7 @@ for line in sys.stdin:
         result={'saved':True}
     else:result={}
     if method=='snapshot' and (Path(root)/(identity+'-no-project')).exists():result['projects']=[]
+    if method=='snapshot' and (Path(root)/(identity+'-needs-input')).exists():result['sessions'][0].update(attention=True,agent_state='input')
     if method=='snapshot' and (Path(root)/(identity+'-stopped')).exists():result['sessions'][0]['state']='exited'
     print(json.dumps({'version':1,'id':q['id'],'result':result}),flush=True)
     if method=='shutdown':break

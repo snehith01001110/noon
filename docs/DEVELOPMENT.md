@@ -420,3 +420,25 @@ key; `--removal-only` runs that case alone. Only fixture fingerprints and the
 known fixture passphrase are answered automatically. GUI acceptance remains in
 the Hosts over SSH checklist. The app-model probe also checks the picker/add
 flow, remote path guards and keeping/removing a saved connection.
+
+SH6 extends the native host harness with a 40 s forwarding pause, sleep/wake,
+a fresh controller, two-client takeover, helper death/Resume and container reboot.
+Apple container's kernel has no netem qdisc; `SSHNetworkProxy` pauses both local
+forwarding directions without discarding or reordering bytes, with bounded buffers.
+It changes no host network setting. The helper/agent/keys remain disposable.
+`test_store_hosts.sh` additionally injects lifecycle notifications and records fake
+notification delivery across an actual store reconnect; no system alerts are sent.
+
+The native harness also calls `test_host_idle.py`, using a Linux Debug helper so
+its idle timeout can be shortened to two seconds. Build for the fixture's CPU
+(first Apple-container fixture here is aarch64):
+
+```sh
+cargo zigbuild --manifest-path Runtime/Cargo.toml --target aarch64-unknown-linux-musl --bin atlas-runtime
+ATLAS_REMOTE_DIR=/path/to/private/Noon.app/Contents/Resources/remote bash scripts/test_host_connection.sh
+# Or only its idle/restart case; ATLAS_IDLE_FIXTURE_BINARY overrides auto-discovery:
+python3 scripts/test_host_idle.py
+```
+
+The full Release helper still uses its fixed 15-minute idle timeout; no production
+setting is altered. Visual, real-agent and hands-on SSH acceptance remains pending.
