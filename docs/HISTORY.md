@@ -2444,3 +2444,28 @@ unchanged full app stages (56 Terminal tests). Evidence:
 `build/SH5/{final-gates.json,repaired-gates.json,review-confirmation.md}`. Manual
 visual/hands-on acceptance remains pending. No production app, user repository,
 real host/key or new release operated on. Next: SH6 resilience.
+
+## SH6 — interruption recovery (November 12)
+
+`d623f2bb` wires saved-host launch restore/offline retry and serial injected
+sleep/wake, bounded helper heartbeats, joined-authentication ownership, immediate
+explicit reconnect, visible host status and removal task counts. Only a heartbeat
+timeout retires an owned master; healthy masters survive ordinary relay EOF.
+Duplicate wake, explicit Disconnect and displaced-client ownership remain stopped.
+Fresh review finds no blockers or majors. Existing Codex override honored; exact
+model/effort unverified.
+
+Private Debug, fast, 589 Core tests, the actual-store cancellation/persistence/
+launch/sleep/wake/notification probe and native OpenSSH/Linux checks exit 0.
+A 40 s bidirectional forwarding pause recovers in 0.81 s after restore, preserving
+running tasks/baselines/output and Changes/map requests. Two clients, fresh
+controller restore, helper-crash Resume using a provider stand-in, reboot,
+changed-key refusal, protected-key authentication and explicit installation removal
+pass. Linux Debug's shortened idle timeout proves busy retention, idle exit and
+restart with project/history. Apple container has no netem qdisc, so the fixture
+uses a bounded private localhost forwarding proxy; no Mac network settings change.
+Initial synthetic retry failure exposed unnecessary master retirement on EOF;
+classification repaired with a distinct timeout code. The provider-output assertion
+was changed to await its asynchronous PTY output. Evidence `build/SH6/`.
+No app launch, real user host/key/repository/data or session interruption. Manual
+acceptance and SH7/SH8 remain pending; no release is authorized.

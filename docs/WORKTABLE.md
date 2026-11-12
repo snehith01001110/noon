@@ -112,18 +112,19 @@ below pass. No readiness percentage or date.
   SH6–SH8 remain open; all SSH visual/hands-on acceptance remains pending.
   No production app, real host/user repository or new release operated on.
   Existing Codex override applies; exact model/effort unverified.
-- **SH6 is implemented, checks/review in progress**, in
-  `~/Developer/atlas-sh6`, branch `task/sh6`, based on `25dc905e`.
-  Saved-host launch restore, offline retries, injected sleep/wake, bounded helper
-  heartbeat, joined authentication ownership and visible host status are wired.
-  Nine Core connection tests, private Debug, actual-store lifecycle/notification
-  probes and Linux idle/restart pass (exit 0). Real SSH's 40 s forwarding pause
-  recovers within 0.30 s of restore, preserves task/baseline/output and resumes
-  Changes/map; takeover, fresh controller and helper recovery pass through Resume.
-  Native's provider-output assertion needed an async wait; its rerun, final Core,
-  Debug/fast and fresh review remain. Apple container lacks netem; the private
-  localhost forwarding proxy is the documented substitute. All manual acceptance
-  stays pending. Existing model override honored; exact model/effort unverified.
+- **SH6 is complete and reviewed** (`d623f2bb`). Saved hosts reconnect on launch
+  and retry when offline; sleep pauses attempts and wake restores wanted hosts.
+  A bounded helper heartbeat detects dead networks, existing authentication can
+  be joined, and host sections show their state. Private Debug, fast, 589 Core
+  tests and actual-store lifecycle/notification probes exit 0. Native OpenSSH/
+  Linux passes a 40 s forwarding pause (0.81 s recovery, retained task baseline/
+  output/Changes/map), sleep/wake, two-client takeover, fresh-controller restore,
+  helper crash with Resume, reboot, changed-key refusal, protected auth and removal.
+  Linux Debug proves busy-helper retention and idle exit/restart with history.
+  Fresh review finds no blockers or majors; evidence `build/SH6/{gates.json,review.md}`.
+  Apple container has no netem; a private bounded localhost forwarding proxy is
+  the documented substitute. SH7 latency/compression and SH8 updates remain.
+  All manual acceptance stays pending. Model override honored; selection unknown.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and
@@ -171,8 +172,7 @@ override), merge, push, then update the Play checkout without launching it.
 
 1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
-   the standing override): SH6 (staying connected; SH3–SH5 connection, app routing and Add Project
-   over SSH are complete) → the rest of SH7
+   the standing override): the rest of SH7
    (compression and the latency measurement) → SH8 (updates and release
    packaging). Seven product decisions taken for the user stand unless the
    user objects before SH3 (Waiting on the user).

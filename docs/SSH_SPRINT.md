@@ -71,7 +71,16 @@ and each step names its file.
   and exact picker-cancel/concurrency checks exit 0; unchanged full app checks
   are reused (56 Terminal tests). Evidence: `build/SH5/`. Manual UI acceptance
   remains pending.
-- **SH6, SH8 and the rest of SH7 remain open.** Noon 0.3.0 does not offer SSH
+- **SH6: implemented, reviewed and checked** (`d623f2bb`). Saved-host launch
+  restore/offline retry, injected sleep/wake, bounded heartbeat and visible state
+  pass private Debug/fast/589 Core tests and actual-store lifecycle/notification
+  probes. Real SSH passes 40 s forwarding pause (0.81 s recovery), takeover,
+  fresh controller, helper crash/Resume, reboot, changed-key and protected-key
+  handling. Linux idle/restart retains active tasks and history. Review finds no
+  blockers/majors. Apple container lacks netem: a bounded private forwarding
+  proxy pauses both directions instead. Evidence `build/SH6/`; manual acceptance
+  remains pending.
+- **SH8 and the rest of SH7 remain open.** Noon 0.3.0 does not offer SSH
   projects. RC14's one-off Linux package/notarization checks pass; dedicated
   release automation remains SH8. Apple container 1.7.1 supplies private test
   hosts. Broader resilience, latency and helper updates are next.
