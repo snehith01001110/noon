@@ -138,10 +138,10 @@ private func agentOutput(bytes: Int) -> Data {
 }
 
 @MainActor
-private func waitUntil(_ condition: () -> Bool, seconds: Double = 30) async throws {
+private func waitUntil(_ label: String = "unknown stage", _ condition: () -> Bool, seconds: Double = 30) async throws {
     let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1000))
     while !condition() {
-        guard ContinuousClock.now < deadline else { throw RuntimeFailure("The terminal harness timed out") }
+        guard ContinuousClock.now < deadline else { throw RuntimeFailure("The terminal harness timed out: \(label)") }
         try await Task.sleep(for: .milliseconds(1))
     }
 }
@@ -168,7 +168,7 @@ struct MeasureTerminalPath {
             transport.mode = .pages(try transport.page((1...chunks).map { (Int64($0), data) }, more: true))
             let presentation = TerminalPresentation(sessionID: "feed-\(name)", state: .running, transport: transport, onError: { _ in }, onIdle: {})
             host.bind(presentation); host.layoutSubtreeIfNeeded()
-            try await waitUntil { transport.pageCosts.count >= 45 }
+            try await waitUntil("feed-\(name)") { transport.pageCosts.count >= 45 }
             presentation.dispose()
             let costs = Array(transport.pageCosts.dropFirst(5))
             var entry = stats(costs)
@@ -186,7 +186,7 @@ struct MeasureTerminalPath {
             let start = ContinuousClock.now
             typed.send(source: typed.terminalView, data: [UInt8(97 + index % 26)][...])
             sends.append(milliseconds(start.duration(to: .now)))
-            try await waitUntil { typing.encodes > index }
+            try await waitUntil("typing-\(index)") { typing.encodes > index }
         }
         report["send_call_ms"] = stats(sends)
         report["send_encode_off_main_actor_ms"] = stats(await typing.encoder.costs)
@@ -201,7 +201,7 @@ struct MeasureTerminalPath {
             for _ in 0..<40 {
                 try await Task.sleep(for: .milliseconds(Int.random(in: 5...150)))
                 waking.makeAvailable(echo)
-                try await waitUntil { waking.available == nil }
+                try await waitUntil(key) { waking.available == nil }
             }
             report[key] = stats(waking.wakes)
             woken.dispose()
