@@ -37,7 +37,7 @@ struct HostSectionHeader: View {
                 Button("Reconnect") { run { try await store.hostServices.reconnect(host) } }.disabled(connected || connecting)
                 Button("Disconnect") { run { await store.hostServices.disconnect(host.id) } }.disabled(store.hostManagers[host.id] == nil)
                 Divider()
-                Button("Stop Noon's helper on \(host.alias)…", role: .destructive) { stopping = true }.disabled(!connected)
+                Button("Stop Noon's helper on \(host.alias)…", role: .destructive) { stopping = true }.disabled(!connected || store.hosts[host.id]?.ready != true)
                 Button("Remove Host…", role: .destructive) { removing = true }
             } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .disabled(working).accessibilityLabel("Actions for \(host.alias)")
