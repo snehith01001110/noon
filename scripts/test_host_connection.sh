@@ -19,4 +19,4 @@ swiftc -enforce-exclusivity=unchecked -swift-version 5 -parse-as-library -emit-l
 swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore -lSwiftTerm \
     -Xlinker -rpath -Xlinker "$task_directory" Terminal/Sources/AtlasTerminal/SSHAuthenticationTransport.swift \
     scripts/test_host_connection.swift -o "$task_directory/host-connection"
-python3 scripts/test_host_connection.py "$task_directory/host-connection"
+python3 scripts/test_host_connection.py "$task_directory/host-connection" "$@"

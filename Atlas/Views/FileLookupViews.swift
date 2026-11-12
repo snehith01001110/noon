@@ -13,18 +13,21 @@ struct FileLookupActions {
     let editorName: String
     let openInEditor: (FilesRoot, String) -> Void
     let copyPath: (FilesRoot, String) -> Void
+    var canOpenInEditor = true
+    var openInTerminal: ((FilesRoot, String) -> Void)? = nil
 
     /// Open and Reveal through the workspace (a document tab, the Explorer); the editor
     /// and the path through the caller (they need the file's place on disk).
     @MainActor
     static func workspace(_ workspace: WorkspaceModel, editorName: String, openInEditor: @escaping (FilesRoot, String) -> Void,
-                          copyPath: @escaping (FilesRoot, String) -> Void) -> FileLookupActions {
+                          copyPath: @escaping (FilesRoot, String) -> Void, canOpenInEditor: Bool = true,
+                          openInTerminal: ((FilesRoot, String) -> Void)? = nil) -> FileLookupActions {
         FileLookupActions(
             open: { [weak workspace] root, fileID in
                 if let raw = FilesNavigation.rawPath(fileID: fileID) { workspace?.showFile(root: root, path: raw) }
             },
             reveal: { [weak workspace] root, fileID in workspace?.revealInExplorer(root: root, fileID: fileID) },
-            editorName: editorName, openInEditor: openInEditor, copyPath: copyPath)
+            editorName: editorName, openInEditor: openInEditor, copyPath: copyPath, canOpenInEditor: canOpenInEditor, openInTerminal: openInTerminal)
     }
 }
 
@@ -118,7 +121,8 @@ struct EntityFilesSection: View {
         .contextMenu {
             Button("Open") { actions.open(root, file.id) }
             Button("Reveal in Explorer") { actions.reveal(root, file.id) }
-            Button("Open in \(actions.editorName)") { actions.openInEditor(root, file.id) }
+            if actions.canOpenInEditor { Button("Open in \(actions.editorName)") { actions.openInEditor(root, file.id) } }
+            if let open = actions.openInTerminal { Button("Open in Terminal") { open(root, file.id) } }
             Button("Copy Path") { actions.copyPath(root, file.id) }
         }
         .accessibilityLabel(parts.folder.isEmpty ? parts.name : "\(parts.name), in \(parts.folder)")

@@ -135,9 +135,13 @@ struct ExplorerRail: View {
             refresh: { store.connection(for: $0)?.inspections.refreshFiles(root: $0) },
             collapseAll: { workspace.collapseExplorer($0) },
             setShowsIgnored: { store.setShowsIgnoredFiles($0) },
-            revealInFinder: { root, entry in if let url = explorerURL(root, entry) { FileActions.reveal(url) } },
-            copyPath: { root, entry in if let url = explorerURL(root, entry) { FileActions.copyPath(url) } },
-            rowShown: { root, id, shown in workspace.explorerRowShown(root: root, entryID: id, shown: shown) }),
+            revealInFinder: { root, entry in if let url = explorerURL(root, entry) { FileActions.reveal(url, root: root, store: store) } },
+            copyPath: { root, entry in if let url = explorerURL(root, entry) { FileActions.copyPath(url, root: root, store: store) } },
+            rowShown: { root, id, shown in workspace.explorerRowShown(root: root, entryID: id, shown: shown) },
+            canRevealInFinder: store.isLocalRoot,
+            openInTerminal: { root, entry in
+                if let url = explorerURL(root, entry) { store.openTerminal(root: root, path: entry.isDirectory ? url.path : url.deletingLastPathComponent().path) }
+            }),
             revealHandled: { workspace.handledExplorerReveal = max(workspace.handledExplorerReveal, $0) })
             .onReceive(store.hostInspectionChanges) { _ in hostRevision &+= 1 }
     }
@@ -183,7 +187,13 @@ struct ProjectRail: View {
                     }.buttonStyle(.plain)
                         .background(store.workspace.state.canvasScope == .allProjects ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
                         .accessibilityAddTraits(store.workspace.state.canvasScope == .allProjects ? .isSelected : [])
-                    ForEach(realProjects) { project in projectRow(project) }
+                    ForEach(realProjects.filter { $0.hostID == nil }) { project in projectRow(project) }
+                    ForEach(store.hostRecords.keys.sorted(), id: \.self) { id in
+                        if let host = store.hostRecords[id] {
+                            HostSectionHeader(host: host)
+                            ForEach(realProjects.filter { $0.hostID == id }) { project in projectRow(project) }
+                        }
+                    }
                 }.font(.system(size: 13)).padding(.horizontal, 12)
             }
             Label(store.runtimeReady ? "Connected" : "Unavailable", systemImage: "circle.fill")
@@ -273,11 +283,12 @@ struct ProjectRail: View {
             collapsed.remove(id); store.workspace.showProjectOnMap(id, focusMap: true)
         }
         Divider()
-        Button("Reveal in Finder", systemImage: "folder") {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
+        if project.hostID == nil {
+            Button("Reveal in Finder", systemImage: "folder") { store.revealRoot(.project(id)) }
         }
+        Button("Open in Terminal", systemImage: "terminal") { store.openTerminal(root: .project(id)) }
         Button("Copy Path", systemImage: "doc.on.doc") {
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(project.path, forType: .string)
+            FileActions.copyPath(URL(fileURLWithPath: project.path), root: .project(id), store: store)
         }
         Divider()
         Menu("Map", systemImage: "square.grid.2x2") {

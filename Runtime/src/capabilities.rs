@@ -68,6 +68,8 @@ pub const ALL: &[&str] = &[
     "logs_tail_v1",
     // SH4: cosmetic agent names delivered to each computer through the protocol.
     "agent_identities_v1",
+    "host_folders_v1",
+    "host_remove_data_v1",
     // SH7: `session.output` waits for output (`wait_ms`).
     "output_wait_v1",
     // FD1–FD2: `project.inspect`, `project.setup` and its operation.

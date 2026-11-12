@@ -204,7 +204,8 @@ struct AgentTaskRow: View {
             Button("Rename Agent…") { actions.rename(id) }.disabled(!row.hasAgent)
             Divider()
             Button("Show Project on Map") { actions.showProjectOnMap(id) }
-            Button("Reveal Workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.workspace)]) }
+            if row.hostAlias == nil { Button("Reveal Workspace in Finder") { actions.revealWorkspace(id) } }
+            Button("Open in Terminal") { actions.openTerminal(id) }
             Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(row.branch, forType: .string) }
             Divider()
             Button(row.isActive ? "Stop and Remove Task…" : "Remove Task…", role: .destructive) { actions.remove(id) }

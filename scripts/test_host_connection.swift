@@ -3,20 +3,24 @@ import AtlasCore
 
 private final class Authentication: @unchecked Sendable {
     let lock = NSLock()
-    var bytes = Data(), approved = false
+    var bytes = Data(), approved = false, passphraseEntered = false
     var connection: HostConnection?
     let fingerprint: String
-    init(_ fingerprint: String) { self.fingerprint = fingerprint }
+    let passphrase: String?
+    init(_ fingerprint: String, passphrase: String? = nil) { self.fingerprint = fingerprint; self.passphrase = passphrase }
     func receive(_ data: Data) {
-        let approve: HostConnection? = lock.withLock {
+        let answer: (HostConnection, Data)? = lock.withLock {
             bytes.append(data); bytes = Data(bytes.suffix(16384))
             let text = String(decoding: bytes, as: UTF8.self)
-            if !approved, text.contains(fingerprint), text.contains("(yes/no/[fingerprint])?") {
-                approved = true; return connection
+            if !approved, text.contains(fingerprint), text.contains("(yes/no/[fingerprint])?"), let connection {
+                approved = true; return (connection, Data("yes\n".utf8))
+            }
+            if let passphrase, !passphraseEntered, text.contains("Enter passphrase for key"), let connection {
+                passphraseEntered = true; return (connection, Data((passphrase + "\n").utf8))
             }
             return nil
         }
-        if let approve { Task { await approve.sendAuthentication(Data("yes\n".utf8)) } }
+        if let (connection, bytes) = answer { Task { await connection.sendAuthentication(bytes) } }
     }
 }
 @main struct HostConnectionHarness {
@@ -36,11 +40,11 @@ private final class Authentication: @unchecked Sendable {
     }
     @MainActor static func main() async throws {
         let args = CommandLine.arguments
-        try require(args.count == 6, "config, bundle, private data directory, fingerprint and build expected")
+        try require(args.count == 6 || (args.count == 7 && args[6] == "remove-only"), "config, bundle, private data directory, fingerprint and build expected")
         var config = SSHConnectionConfiguration(); config.configFile = URL(fileURLWithPath: args[1])
         let bundle = try RemoteRuntimeBundle(directory: URL(fileURLWithPath: args[2]))
         let root = URL(fileURLWithPath: args[3]); try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let authentication = Authentication(args[4])
+        let authentication = Authentication(args[4], passphrase: args.count == 7 ? "noon-fixture-passphrase" : nil)
         let host = try SSHHost(alias: "noon-fixture")
         let connection = try HostConnection(host: host, dataDirectory: root, bundle: bundle, configuration: config, terminalFactory: { SSHAuthenticationTransport() }, output: authentication.receive)
         authentication.connection = connection
@@ -52,6 +56,22 @@ private final class Authentication: @unchecked Sendable {
         try require(hello["host"]["os"].string == "linux", "Not a Linux helper")
         try require(hello["build"].string == args[5], "Wrong helper build")
         say("PASS first connection: actual host-key PTY prompt, bundle upload, matching Linux helper, hello")
+        if args.count == 7 {
+            try require(authentication.passphraseEntered, "The protected key never asked through its authentication PTY")
+            let log = try String(contentsOf: root.appendingPathComponent("Logs").appendingPathComponent(host.logName), encoding: .utf8)
+            try require(!log.contains("noon-fixture-passphrase"), "The fixture passphrase reached diagnostics")
+            say("PASS protected key: real OpenSSH passphrase prompt and input, no passphrase in logs")
+            try await connection.removeHelperData()
+            let state = await connection.state, client = await connection.client
+            try require(state == .idle && client == nil, "Host removal left a live connection")
+            say("PASS explicit removal: idle helper stopped, its installation removed through the owned SSH channel")
+            return
+        }
+        let folders = try await first.hostFolders(path: "/home/noon")
+        try require(folders.folders.contains { $0.name == "repo" && $0.gitRepository && $0.readable }, "SSH folder browser did not find its repository")
+        let inside = try await first.hostFolders(path: "/home/noon/repo", hidden: true)
+        try require(inside.gitRepository == true && !inside.folders.contains { $0.name == ".git" }, "SSH folder browser exposed Git metadata or lost repository status")
+        say("PASS SSH folder browser: owning Linux home, repository badge, hidden Git metadata omitted")
         let project = try await first.request("project.add", params: .object(["path": .string("/home/noon/repo")]))
         let projectID = project["id"].string ?? project["project"]["id"].string
         guard let projectID else { throw RuntimeFailure("No fixture project id") }

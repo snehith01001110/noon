@@ -74,6 +74,7 @@ enum Message {
 mod hosting;
 // SH4: host metadata and per-runtime agent identities.
 mod hosts;
+mod routing;
 // Task output's batching, and (SH7) replies that wait for it.
 mod output;
 // FD1–FD2: a folder becomes a project; `project.add`.
@@ -1967,6 +1968,11 @@ impl Server {
             )
             .into());
         }
+        if request.method == "host.folders" {
+            let params = request.params.clone();
+            return self
+                .queue_inspection(request.id.clone(), move || crate::host::folders(&params));
+        }
         if request.method == "session.workspace.cleanup.commit" {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -3394,41 +3400,7 @@ pub fn run() -> Result<()> {
     while !disconnected.load(Ordering::SeqCst) && !TERMINATING.load(Ordering::SeqCst) {
         match rx.recv_timeout(wait) {
             Ok(Message::Request(request)) => {
-                if matches!(
-                    request.method.as_str(),
-                    "session.changes"
-                        | "session.workspace.inspect"
-                        | "session.workspace.cleanup.preview"
-                        | "session.workspace.cleanup.commit"
-                        | "session.workspace.cleanup.finish"
-                        | "session.workspace.reconcile"
-                        | "session.workspace.adopt"
-                        | "session.workspace.record_incomplete"
-                        | "session.diff"
-                        | "session.integration.preflight"
-                        | "project.architecture.evidence"
-                        | "project.graph"
-                        | "project.graph.files"
-                        | "project.graph.evidence"
-                        | "files.list"
-                        | "files.read"
-                        | "files.find"
-                        | "files.highlight"
-                        | "project.architecture.files"
-                        | "project.map.files"
-                        | "project.map.live"
-                        | "project.map.live_edges"
-                        | "project.coordination.read"
-                        | "session.footprint"
-                        | "project.map.symbols"
-                        | "session.symbol_changes"
-                        | "project.map.edges"
-                        | "project.map.edge_summary"
-                        | "project.map.communities"
-                        | "project.map.file_edges"
-                        | "project.repository.status"
-                        | "tools.check"
-                ) {
+                if routing::is_inspection(&request.method) {
                     if let Err(error) = server.inspect(&request) {
                         responses.try_send(Response::new(request.id, Err(error)))?;
                     }

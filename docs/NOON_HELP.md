@@ -66,6 +66,44 @@ filters (Git LFS fetches its files) but never your repository's Git hooks;
 only Merge runs those. Each workspace takes disk space until you free it, in
 Workspace Cleanup or when you remove a merged task.
 
+## Working on another computer (SSH)
+
+Choose **File → Add Project over SSH…**, pick an alias from your SSH config,
+or enter `user@host[:port]`. An IPv6 address with a port uses brackets, such
+as `user@[2001:db8::1]:2222`.
+
+You need SSH access that works in Terminal, a Linux computer on Intel or ARM,
+Git, and the agents you want to run installed there. Noon uses your usual SSH
+configuration. Its connection terminal shows SSH's own host-key, passphrase
+and password prompts; Noon never stores a password or forwards your SSH agent.
+Check a new computer's fingerprint before accepting it.
+
+Noon puts its helper in `~/.noon` on that computer. Choose a folder marked as a
+Git repository in the browser, or enter its absolute path, then click **Add
+Project**. Agents and their separate workspaces run on that computer. Its
+projects appear under the computer's alias, with a connection dot; its tasks
+say **on <alias>**. Changes, files, maps and Git actions work through the
+connection. Install Git and agents on that computer, then use **Rescan**.
+
+**Open in Terminal** opens a shell in the chosen folder over SSH. Finder and
+local editor actions are available for this Mac's files. **Copy Path** for a
+remote file includes its computer, for example `build-box:/home/me/repo/file`.
+Noon doesn't copy the remote project onto your Mac.
+
+Closing a pane or disconnecting leaves the computer's tasks running. They also
+keep running when Noon quits; the quit question counts this Mac's tasks. Use
+the computer's menu to reconnect, disconnect, or explicitly **Stop Noon's helper**
+after its confirmation. Reconnecting restores the computer's saved tasks.
+
+Helper updates come with Noon. Finish your tasks before stopping the helper;
+the next connection starts Noon's bundled helper. Remove a computer's projects
+and finish its tasks before **Remove Host…**. Normally this forgets the saved
+connection. **Also remove ~/.noon** permanently removes the helper, history and
+settings, after its workspaces have been cleaned up. It needs a connection.
+There is no recovery copy. An interrupted removal can leave an old hidden
+`.noon-removing-…` folder in the home folder; keep it until you've checked
+what remains.
+
 ## Folders without Git
 
 Noon keeps each agent's work apart and merges it back with Git, so a project

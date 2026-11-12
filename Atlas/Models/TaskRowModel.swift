@@ -36,6 +36,7 @@ struct TaskRowContent: Equatable {
     var line = ""
     var lineColor = AtlasTheme.muted
     var project = ""
+    var hostAlias: String?
     /// The meta line's parts after the project: provider, changed files, Noon's notes.
     var metaParts: [String] = []
     /// N10: when it last worked in another checkout of its repository (Unix ms).
@@ -52,7 +53,7 @@ struct TaskRowContent: Equatable {
     /// about the others recently (AC5), `coordination` the CO4 lines.
     static func make(session: SessionRecord, agent: AgentIdentity?, project: String, selected: Bool, busy: Bool,
                      activity mapActivity: String?, changed: Int?, told: Int, outside: SessionOutside?,
-                     coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool) -> TaskRowContent {
+                     coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool, hostAlias: String? = nil) -> TaskRowContent {
         let name = agent?.displayName ?? "Agent", status = agentStatus(session, busy: busy)
         let activity = session.isWorking || (session.state == .running && session.agentState == nil) ? mapActivity : nil
         let statusHelp = session.statusHelp.map { [$0] } ?? []
@@ -64,10 +65,10 @@ struct TaskRowContent: Equatable {
         content.canRemove = canRemove
         content.line = activity ?? status.text
         content.lineColor = activity == nil ? status.color : AtlasTheme.muted
-        content.project = project
+        content.project = project; content.hostAlias = hostAlias
         // AC5 review: the app keeps the newest 512 records of every task, so this is a
         // recent count, and says so.
-        content.metaParts = [session.provider] + (changed.map { $0 == 0 ? [] : [Plural.count($0, "file") + " changed"] } ?? [])
+        content.metaParts = (hostAlias.map { ["on " + $0] } ?? []) + [session.provider] + (changed.map { $0 == 0 ? [] : [Plural.count($0, "file") + " changed"] } ?? [])
             + (told > 0 ? ["Noon told it \(told)× recently"] : [])
         content.outsideAt = outside?.at
         if let first = coordination.first {
@@ -77,7 +78,7 @@ struct TaskRowContent: Equatable {
         content.integrated = integrated.map { "Merged into \($0.joined(separator: ", "))" }
         content.help = ([session.headline, "\(project) · \(session.provider) · \(status.text)"] + statusHelp + coordination)
             .joined(separator: "\n")
-        let spoken = [name, session.attention ? "new" : nil, session.headline, activity ?? status.text, project, session.provider,
+        let spoken = [name, hostAlias.map { "on " + $0 }, session.attention ? "new" : nil, session.headline, activity ?? status.text, project, session.provider,
                       changed.map { Plural.count($0, "file") + " changed" },
                       told > 0 ? "Noon told it \(told) \(told == 1 ? "time" : "times") recently" : nil].compactMap { $0 }
         content.accessibilityLabel = ([spoken.joined(separator: ", ")] + statusHelp + coordination).joined(separator: ", ")
@@ -176,6 +177,8 @@ struct TaskRowContent: Equatable {
     var remove: (String) -> Void = { _ in }
     var showChanges: (String) -> Void = { _ in }
     var rename: (String) -> Void = { _ in }
+    var revealWorkspace: (String) -> Void = { _ in }
+    var openTerminal: (String) -> Void = { _ in }
     var showProjectOnMap: (String) -> Void = { _ in }
     /// Decision 5: a row appeared (true) or disappeared (false) in the list.
     var shown: (String, Bool) -> Void = { _, _ in }

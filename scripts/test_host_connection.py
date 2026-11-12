@@ -10,14 +10,15 @@ from ssh_container_fixture import ContainerSSHFixture, Unavailable
 
 parser = argparse.ArgumentParser()
 parser.add_argument('binary')
+parser.add_argument('--removal-only', action='store_true')
 args = parser.parse_args()
 remote = Path(os.environ.get('ATLAS_REMOTE_DIR', 'build/remote')).resolve()
 manifest = json.loads((remote/'manifest.json').read_text())
-with ContainerSSHFixture() as fixture:
-    # The server's entire home and Git repository are private to this container.
-    fixture.exec('su', '-', 'noon', '-c', "git init -q -b main repo && cd repo && git config user.name fixture && git config user.email fixture@example.com && echo fixture > file.txt && git add file.txt && git commit -qm fixture")
+def run_fixture(fixture, mode=None):
     fingerprint = subprocess.check_output(['ssh-keygen','-lf',str(fixture.dir/'host_ed25519')],text=True).split()[1]
-    process = subprocess.Popen([args.binary,str(fixture.config),str(remote),str(fixture.dir/'data'),fingerprint,manifest['build']],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    command = [args.binary,str(fixture.config),str(remote),str(fixture.dir/'data'),fingerprint,manifest['build']]
+    if mode: command.append(mode)
+    process = subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     try:
         for line in process.stdout:
             if line.startswith('FIXTURE_ACTION '):
@@ -29,7 +30,18 @@ with ContainerSSHFixture() as fixture:
             else: print(line.rstrip(),flush=True)
         code = process.wait()
         print('Fixture evidence:',fixture.dir,flush=True)
-        sys.exit(code)
+        if code: raise SystemExit(code)
     finally:
         if process.poll() is None: process.terminate(); process.wait(10)
         process.stdin.close(); process.stdout.close()
+
+if not args.removal_only:
+    with ContainerSSHFixture() as fixture:
+        # The server's entire home and repository are private to this container.
+        fixture.exec('su', '-', 'noon', '-c', "git init -q -b main repo && cd repo && git config user.name fixture && git config user.email fixture@example.com && echo fixture > file.txt && git add file.txt && git commit -qm fixture")
+        run_fixture(fixture)
+with ContainerSSHFixture(identity_passphrase="noon-fixture-passphrase") as removal:
+    run_fixture(removal, 'remove-only')
+    removal.exec('test', '!', '-e', '/home/noon/.noon')
+    removal.exec('sh','-c', "! pgrep -f '^/home/noon/.noon/runtime/.*/atlas-runtime serve '")
+    print('PASS Linux host removal: no installation or helper process remains', flush=True)

@@ -1,0 +1,115 @@
+import AtlasCore
+import AtlasTerminal
+import SwiftUI
+
+struct AddHostProjectSheet: View {
+    @StateObject private var model: HostPickerModel
+    @Environment(\.dismiss) private var dismiss
+    init(store: AtlasStore) { _model = StateObject(wrappedValue: HostPickerModel(store: store)) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Add Project over SSH").font(.title2)
+                Spacer()
+                Button("Cancel") { model.cancel(); dismiss() }.keyboardShortcut(.cancelAction).disabled(model.adding)
+            }
+            switch model.step {
+            case .computer: computers
+            case .connecting: authentication
+            case .folders: folders
+            }
+            if let error = model.error { Text(error).font(.callout).foregroundStyle(AtlasTheme.failure).textSelection(.enabled) }
+        }
+        .padding(24).frame(width: 760, height: model.step == .computer ? 480 : 560)
+        .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
+        .interactiveDismissDisabled(model.adding)
+        .onAppear {
+            model.onAdded = { dismiss() }
+            if !model.address.isEmpty { model.connect() }
+        }
+        .onDisappear { model.cancel() }
+    }
+    private var computers: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Choose an SSH alias or enter user@host[:port].").foregroundStyle(AtlasTheme.muted)
+            HStack {
+                TextField("SSH alias or user@host[:port]", text: $model.address).textFieldStyle(.roundedBorder).onSubmit { model.connect() }
+                Button("Connect") { model.connect() }.buttonStyle(.atlasProminent).disabled(model.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(model.suggestions) { host in
+                        Button { model.connect(host) } label: {
+                            Label(host.alias, systemImage: "server.rack").frame(maxWidth: .infinity, alignment: .leading).padding(9).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }.frame(maxHeight: .infinity)
+            Text("Noon puts its helper in ~/.noon on the computer you choose. Agents run there, in their own workspaces.")
+                .font(.callout).foregroundStyle(AtlasTheme.muted)
+        }
+    }
+    private var authentication: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("SSH's own prompts appear below. Noon never stores a password.").font(.callout).foregroundStyle(AtlasTheme.muted)
+            if let console = model.console {
+                SSHAuthenticationView(console: console).id(model.host?.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 6))
+            } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            HStack {
+                if model.error == nil { ProgressView().controlSize(.small) }
+                Text(model.status).font(.callout)
+                Spacer()
+                if model.error != nil { Button("Try Again") { model.connect(model.host) } }
+            }
+        }
+    }
+    private var folders: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Choose a repository on \(model.host?.alias ?? "this computer").").foregroundStyle(AtlasTheme.muted)
+            HStack {
+                TextField("Absolute folder path", text: $model.path).textFieldStyle(.roundedBorder).onSubmit { model.goToPath() }
+                Button("Go") { model.goToPath() }.disabled(model.loading)
+                Toggle("Show hidden folders", isOn: $model.showsHidden).toggleStyle(.checkbox)
+                    .onChange(of: model.showsHidden) { _, _ in model.reload() }
+            }
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 1) {
+                    ForEach(Array(model.columns.enumerated()), id: \.offset) { index, listing in
+                        folderColumn(listing, index: index)
+                    }
+                }
+            }.background(AtlasTheme.sidebar).clipShape(RoundedRectangle(cornerRadius: 6))
+            HStack {
+                if model.loading || model.adding { ProgressView().controlSize(.small) }
+                if model.columns.last?.truncated == true {
+                    Text("Some folders aren't shown. Enter a path to open another location.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                } else { Text(model.selectedIsRepository ? "Git repository" : "Select a folder marked as a Git repository.").font(.caption).foregroundStyle(AtlasTheme.muted) }
+                Spacer()
+                Button(model.adding ? "Adding…" : "Add Project") { model.add() }.buttonStyle(.atlasProminent).disabled(!model.canAdd)
+            }
+        }
+    }
+    private func folderColumn(_ listing: HostFolders, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(listing.path).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle).padding(8)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(listing.folders) { folder in
+                        Button { model.browse(folder, column: index) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: folder.gitRepository ? "arrow.triangle.branch" : "folder")
+                                Text(folder.name).lineLimit(1).truncationMode(.middle)
+                                if folder.symlink { Image(systemName: "arrow.turn.up.right").font(.caption) }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.caption)
+                            }.padding(8).frame(maxWidth: .infinity).contentShape(Rectangle())
+                                .background(model.selectedPath == folder.path ? AtlasTheme.selection : .clear)
+                        }.buttonStyle(.plain).disabled(!folder.readable || model.adding)
+                            .help(folder.readable ? folder.path : "This folder can't be read by the SSH user.")
+                    }
+                }
+            }
+        }.frame(width: 225, height: 300)
+    }
+}

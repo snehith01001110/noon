@@ -32,6 +32,7 @@ struct AtlasApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Add Project…") { store.addProject() }
                     .keyboardShortcut("o", modifiers: .command)
+                Button("Add Project over SSH…") { store.showAddHostProject = true }
                 Button("New Task…") { store.beginTask() }
                     .keyboardShortcut("n", modifiers: .command)
                     .disabled(!store.runtimeReady || store.projects.allSatisfy(\.isDemo))

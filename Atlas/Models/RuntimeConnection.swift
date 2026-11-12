@@ -158,6 +158,19 @@ import Foundation
         let selected = workspace.state.selection.sessionID
         recovery.select(sessionID: selected.flatMap { id in snapshot?.sessions.contains(where: { $0.id == id }) == true ? id : nil })
     }
+    /// A disconnected host keeps its last observations and client identity until a
+    /// replacement arrives. Never shut down its helper or synthesize ended tasks.
+    func suspend(reason: String) async {
+        generation += 1
+        let previousPolling = polling; previousPolling?.cancel(); polling = nil
+        ready = false; error = reason; rescanning = false
+        inspections.suspend(); commits.disconnect(); recovery.disconnect(); inspections.repository.disconnect()
+        if let previous = client {
+            previous.disconnect()
+            await previousPolling?.value
+            await directory.disconnect(previous, from: endpoint)
+        }
+    }
     /// Local ownership is explicit. The host manager disconnects its SSH master;
     /// this method only closes its relay and never shuts down a remote helper.
     func close() async {

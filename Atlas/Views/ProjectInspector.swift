@@ -48,9 +48,13 @@ struct ProjectInspector: View {
                 Button { store.workspace.revealInExplorer(root: .project(projectID)) } label: { Image(systemName: "sidebar.left") }
                     .buttonStyle(AtlasIconButtonStyle()).disabled(!store.inspections(forProject: projectID).filesAvailable)
                     .accessibilityLabel("Reveal in Explorer").help("Show this project’s files in the Explorer")
-                Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)]) } label: {
-                    Image(systemName: "arrow.up.forward.square")
-                }.buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Reveal in Finder").help("Show this project’s folder in the Finder")
+                if project.hostID == nil {
+                    Button { store.revealRoot(.project(projectID)) } label: { Image(systemName: "arrow.up.forward.square") }
+                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Reveal in Finder").help("Show this project's folder in the Finder")
+                }
+                Button { store.openTerminal(root: .project(projectID)) } label: { Image(systemName: "terminal") }
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open in Terminal")
+
                 Button {
                     store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded)
                 } label: {

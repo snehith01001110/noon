@@ -24,6 +24,8 @@ import Foundation
             guard let self, let session = listedSession(id) else { return }
             selectLiveSession(session); workspace.setDetailTab(.changes, sessionID: id)
         }
+        actions.revealWorkspace = { [weak self] in self?.revealRoot(.session($0)) }
+        actions.openTerminal = { [weak self] in self?.openTerminal(root: .session($0)) }
         actions.rename = { [weak self] id in self?.agentRenameRequest = id }
         actions.showProjectOnMap = { [weak self] id in self?.listedSession(id).map { self?.workspace.showProjectOnMap($0.projectID) } }
         actions.shown = { [weak self] id, shown in self?.connection(forSession: id)?.inspections.rowVisibility.setShown(id, shown) }
@@ -40,7 +42,8 @@ import Foundation
             busy: isBusy(session), activity: agentBoard.activity[id], changed: reviews(forSession: id).snapshot(sessionID: id).changes?.listedCount,
             told: ActivityObservation.noonToldCount(inspections(forSession: id).activity.observations, of: session), outside: agentBoard.outside[id],
             coordination: note.lines(names: agentNames), coordinationWarns: note.warns, integrated: integratedTargets[id],
-            canRemove: !busy && connection(forSession: id)?.ready == true)
+            canRemove: !busy && connection(forSession: id)?.ready == true,
+            hostAlias: connection(forSession: id)?.endpoint.hostID.map { hostAliases[$0] ?? $0 })
     }
 
     /// The Tasks list's order for its project filter (nil: every project).

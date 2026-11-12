@@ -70,9 +70,12 @@ struct FileInspector: View {
                             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .project(projectID), path: path) }
                         }
                         HStack(spacing: 6) {
-                            Button("Open in \(editorName)") { if let url { FileActions.open(url, with: FileActions.primaryEditor, store: store) } }
-                                .disabled(url == nil)
-                            Button("Copy Path") { if let url { FileActions.copyPath(url) } }.disabled(url == nil)
+                            if store.isLocalRoot(.project(projectID)) {
+                                Button("Open in \(editorName)") { if let url { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .project(projectID)) } }.disabled(url == nil)
+                            } else {
+                                Button("Open in Terminal") { if let url { store.openTerminal(root: .project(projectID), path: url.deletingLastPathComponent().path) } }.disabled(url == nil)
+                            }
+                            Button("Copy Path") { if let url { FileActions.copyPath(url, root: .project(projectID), store: store) } }.disabled(url == nil)
                         }
                     }.controlSize(.small)
                     connections

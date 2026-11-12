@@ -135,6 +135,8 @@ if runs runtime; then
   python3 scripts/test_scope_coverage.py
   # SH1: a runtime that outlives its client; SH7: replies that wait for output.
   python3 scripts/test_host_metadata.py
+  python3 scripts/test_host_folders.py
+  python3 scripts/test_host_remove_data.py
   python3 scripts/test_listen.py
   python3 scripts/test_output_wait.py
 fi

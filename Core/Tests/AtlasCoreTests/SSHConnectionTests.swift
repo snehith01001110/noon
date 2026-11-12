@@ -7,6 +7,7 @@ import Testing
     let root: URL
     var stopped = false
     var started = false
+    var received: [Data] = []
     init(_ root: URL) { self.root = root }
     func start(executable: URL, arguments: [String], environment: [String: String], output: @escaping @Sendable (Data) -> Void, exited: @escaping @Sendable (Int32?) -> Void) throws {
         started = true
@@ -18,7 +19,7 @@ import Testing
             output(Data(("REMOTE HOST IDENTIFICATION HAS CHANGED\n" + String(repeating: "fixture warning context\n", count: 100)).utf8)); exited(255)
         } else { output(Data("fixture-auth-bytes-never-log\nAre you sure? ".utf8)) }
     }
-    func send(_ data: Data) { if String(decoding: data, as: UTF8.self).contains("yes") { FileManager.default.createFile(atPath: root.appendingPathComponent("master-ready").path, contents: Data()) } }
+    func send(_ data: Data) { received.append(data); if String(decoding: data, as: UTF8.self).contains("yes") { FileManager.default.createFile(atPath: root.appendingPathComponent("master-ready").path, contents: Data()) } }
     func resize(columns: Int, rows: Int) {}
     func terminate() { stopped = true; try? FileManager.default.removeItem(at: root.appendingPathComponent("master-ready")) }
 }
@@ -48,6 +49,26 @@ private func sshConfiguration(_ root: URL) -> SSHConnectionConfiguration {
     }
 }
 @Suite(.serialized) struct SSHConnectionTests {
+    @Test @MainActor func oldAuthenticationInputCannotReachANewMaster() async throws {
+        let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
+        let terminal = ScriptedSSHMaster(root)
+        let connection = try HostConnection(host: SSHHost(alias: "fixture"), dataDirectory: root,
+            bundle: sshBundle(root), configuration: sshConfiguration(root), terminalFactory: { terminal })
+        await connection.connect(); try await eventually { terminal.started }
+        let first = await connection.authenticationSession
+        await connection.sendAuthentication(Data("yes\n".utf8), session: first)
+        try await eventually { await connection.state == .connected(build: "test-build") }
+        await connection.disconnect(); terminal.started = false; terminal.received = []
+        await connection.connect(); try await eventually { terminal.started }
+        let second = await connection.authenticationSession
+        #expect(second != first)
+        await connection.sendAuthentication(Data("old-secret\n".utf8), session: first)
+        #expect(terminal.received.isEmpty)
+        await connection.sendAuthentication(Data("yes\n".utf8), session: second)
+        try await eventually { await connection.state == .connected(build: "test-build") }
+        #expect(terminal.received == [Data("yes\n".utf8)])
+        await connection.disconnect()
+    }
     @Test @MainActor func promptInstallAttachReconnectAndDisconnectPreserveHelper() async throws {
         let root = try sshTestDirectory(); defer { try? FileManager.default.removeItem(at: root) }
         let terminal = ScriptedSSHMaster(root)

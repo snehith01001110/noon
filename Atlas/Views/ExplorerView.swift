@@ -51,6 +51,8 @@ struct ExplorerActions {
     var copyPath: (FilesRoot, FileEntry) -> Void
     /// A row came on screen or left it (`WorkspaceModel.explorerRowShown`).
     var rowShown: (FilesRoot, String, Bool) -> Void = { _, _, _ in }
+    var canRevealInFinder: (FilesRoot) -> Bool = { _ in true }
+    var openInTerminal: ((FilesRoot, FileEntry) -> Void)? = nil
 
     /// What an arrow key or Return does: the arrows only move the cursor and the
     /// selected row (opening nothing); Return opens a file or toggles a folder (as a
@@ -225,7 +227,8 @@ struct ExplorerView: View {
                          onToggle: { row in toggle(section.root, row) },
                          onShown: { id, shown in actions.rowShown(section.root, id, shown) }) { entry in
                 if !entry.isDirectory { Button("Open") { actions.open(section.root, entry) } }
-                Button("Reveal in Finder") { actions.revealInFinder(section.root, entry) }
+                if actions.canRevealInFinder(section.root) { Button("Reveal in Finder") { actions.revealInFinder(section.root, entry) } }
+                if let open = actions.openInTerminal { Button("Open in Terminal") { open(section.root, entry) } }
                 Button("Copy Path") { actions.copyPath(section.root, entry) }
             }
         case .preparing:

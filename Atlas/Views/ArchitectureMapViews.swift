@@ -847,8 +847,10 @@ struct ArchitectureInspector: View {
         }
         return FileLookupActions.workspace(
             store.workspace, editorName: editorName,
-            openInEditor: { _, fileID in if let url = url(fileID) { FileActions.open(url, with: FileActions.primaryEditor, store: store) } },
-            copyPath: { _, fileID in if let url = url(fileID) { FileActions.copyPath(url) } })
+            openInEditor: { _, fileID in if let url = url(fileID) { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .project(projectID)) } },
+            copyPath: { _, fileID in if let url = url(fileID) { FileActions.copyPath(url, root: .project(projectID), store: store) } },
+            canOpenInEditor: store.isLocalRoot(.project(projectID)),
+            openInTerminal: { _, fileID in if let url = url(fileID) { store.openTerminal(root: .project(projectID), path: url.deletingLastPathComponent().path) } })
     }
 
     @ViewBuilder private func edgeView(_ details: ArchitectureEdgeDetails) -> some View {

@@ -168,8 +168,15 @@ schema fails closed and is never replaced with an empty store.
 
 ## Hosts over SSH
 
-SH3 provides the connection; SH4 routes it through the app. The Add Project
-over SSH UI is SH5. Core's
+SH3 provides the connection; SH4 routes it through the app. SH5's `HostServices` holds the app-lifetime SSH owners and ephemeral
+`SSHAuthenticationConsole`s. The sheet picks a saved/configured/manual host,
+shows its raw authentication terminal, then browses `host.folders` and adds a
+repository through the owning client. Each host has a navigator section and
+explicit reconnect/disconnect/stop/remove actions. Authentication input is bound
+to a master's generation; cancelled/old queued input cannot reach a new master.
+Local Finder/editor actions require a proven local `FilesRoot` at their shared
+boundary. Remote copies carry the alias and Open in Terminal writes a private,
+self-deleting command with separately quoted SSH arguments and folder paths. Core's
 `SSHHost`, `HostStore` and `SSHConfigReader` keep a bounded, validated
 `hosts-v1.json` and suggest literal aliases from the user's SSH config and
 Includes. OpenSSH resolves their actual settings. These Core files stay

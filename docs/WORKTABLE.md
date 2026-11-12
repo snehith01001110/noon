@@ -24,7 +24,7 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (November 11, 2026)
+## State (November 12, 2026)
 
 - **Noon 0.3.0 / build 4 / RC14 is published**, at the user's
   November 10 release instruction. Frozen source `4bc1f6f385`; evidence in
@@ -99,14 +99,23 @@ below pass. No readiness percentage or date.
   stages, including 55 Terminal tests. Three real-runtime metadata tests pass.
   Evidence: `build/SH4/{review-confirmation.md,repaired-gates.json}`. No GUI
   acceptance, real host/user repository, production app or user data operated on.
-- **SH5 is in progress**, in `~/Developer/atlas-sh5`, branch `task/sh5`.
-  Uncommitted folder-browsing backend/protocol, SSH address parser, one-use
-  Terminal command and authentication-console/picker/service models are drafted;
-  they are not yet built, reviewed or wired into the app. Next: finish the host
-  and project UI, safe host removal and local-action guards; add fixture checks,
-  private Debug and affected gates, then fresh review. SH6–SH8 remain open.
-  Manual SSH acceptance remains pending. Existing Codex override applies;
-  exact model/effort unverified. No new release is authorized.
+- **SH5 is implemented; final gates and fresh review are pending**, in
+  `~/Developer/atlas-sh5`, branch `task/sh5` based on `215944ed`. The SSH
+  sheet/config/manual picker, raw authentication terminal, remote folder browser,
+  host sections/actions and task labels are wired. Local path actions require
+  a local owner; remote Copy Path/Open in Terminal are quoted and host-aware.
+  Explicit helper-data removal locks and checks its owner, refuses projects/
+  retained workspaces, and renames before deletion to preserve a new install.
+  Private Debug and Rust build/Clippy pass; three folder, five removal, nine
+  Core SSH and four terminal-auth cases pass, as does the actual-store probe
+  with picker/add, paths and safe host removal. Real Mac OpenSSH/Linux tests
+  pass folder browsing, 1.81 s reconnect and data retention, disconnect, helper
+  death, changed-key refusal, protected-key auth without passphrase logging,
+  and complete installation/helper removal. Evidence: `build/SH5/`.
+  Next: final fast/app/private Debug checks, fresh review/repairs, merge/push.
+  SH6–SH8 remain open. All SSH visual/hands-on acceptance remains pending;
+  no production app, real host/user repository or new release operated on.
+  Existing Codex override applies; exact model/effort unverified.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and
@@ -173,7 +182,7 @@ override), merge, push, then update the Play checkout without launching it.
 
 App files sit at their size limits (N9): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
-are `…083` for files and `A…09` for build phases), and stage
+are `…08A` for files and `A…09` for build phases), and stage
 `scripts/file_sizes.txt` lowerings only for the files being committed.
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.

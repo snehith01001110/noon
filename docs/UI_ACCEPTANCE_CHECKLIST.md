@@ -1188,3 +1188,23 @@ and on 14 a pane divider shows no resize cursor; both are expected.
 - [ ] **Agents:** Claude Code or Codex starts in a task and shows Working.
 - [ ] **Updates:** once a release that supports macOS 14 is published, Check
   for Updates… on this Mac finds it or says Noon is up to date.
+
+
+## Hosts over SSH — manual acceptance pending
+
+- [ ] Connect with a passphrase-protected key and a new host's fingerprint question;
+  verify the raw prompts, keyboard entry, Cancel and the connection status.
+- [ ] Try a wrong host name and a computer without Git; verify the explanation and
+  per-computer agent checks, with no Mac installer offered for the remote computer.
+- [ ] Add a repository with the folder browser and an entered path; check host
+  sections/dots, task host labels and navigation between local and remote tasks.
+- [ ] Run a task with each supported agent; check Changes, Merge, Files, repository
+  actions and the map, retaining local sessions while working on another computer.
+- [ ] Open local and remote folders in Terminal. Remote Finder/editor actions stay
+  hidden, including menus and shortcuts; Copy Path includes the host alias.
+- [ ] Disconnect/reconnect, quit/reopen, and explicitly stop the helper; check that
+  only the confirmed local or remote tasks stop.
+- [ ] Remove Host with projects or running tasks (refused), then with neither;
+  test keeping ~/.noon and explicitly removing it after cleaning workspaces.
+
+Automated backend/CLI probes do not mark these visual or hands-on checks passed.

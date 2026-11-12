@@ -411,3 +411,12 @@ notifications and opens no window. It checks merged ownership, input routing,
 agent names, removed-project tasks, outage/reconnect and local-only shutdown.
 Rebuild after changing product source before using the probe. Runtime metadata
 checks are `python3 scripts/test_host_metadata.py` and run in the runtime tier.
+
+
+SH5 adds `test_host_folders.py` and `test_host_remove_data.py` to the runtime
+tier. The native host harness also checks real Linux folder browsing and
+installation removal. Its second fixture uses a passphrase-protected, throwaway
+key; `--removal-only` runs that case alone. Only fixture fingerprints and the
+known fixture passphrase are answered automatically. GUI acceptance remains in
+the Hosts over SSH checklist. The app-model probe also checks the picker/add
+flow, remote path guards and keeping/removing a saved connection.

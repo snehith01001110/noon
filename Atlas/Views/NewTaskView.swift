@@ -148,7 +148,7 @@ struct NewTaskView: View {
             }
             if let error = store.runtimeError { AtlasIssueView(detail: error) }
             if connection.ready, let problem = taskAgent.problem {
-                ToolsProblemView(problem: problem)
+                ToolsProblemView(problem: problem, connection: connection)
             } else if taskAgent.available {
                 Text(taskAgent.summary).font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
             }

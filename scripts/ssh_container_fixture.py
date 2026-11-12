@@ -20,7 +20,8 @@ class Unavailable(Exception):
     pass
 
 class ContainerSSHFixture:
-    def __init__(self):
+    def __init__(self, identity_passphrase=""):
+        self.identity_passphrase = identity_passphrase
         self.engine = next((shutil.which(e) for e in ('docker', 'podman', 'container') if shutil.which(e)), None)
         self.dir = Path(tempfile.mkdtemp(prefix='noon-ssh-mac-', dir='/tmp'))
         self.name = 'noon-ssh-test-' + uuid.uuid4().hex[:12]
@@ -34,7 +35,7 @@ class ContainerSSHFixture:
     def start(self):
         if not self.engine: raise Unavailable('The native SSH harness needs Docker, Podman or Apple container. Not run.')
         for key in ['id_ed25519', 'host_ed25519']:
-            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'noon-disposable-fixture', '-f', str(self.dir / key)], check=True)
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', self.identity_passphrase if key == 'id_ed25519' else '', '-C', 'noon-disposable-fixture', '-f', str(self.dir / key)], check=True)
         digest = hashlib.sha256(b''.join((ROOT / 'scripts/linux' / name).read_bytes() for name in ['SSH.Dockerfile','ssh-host-entrypoint.sh'])).hexdigest()[:12]
         image = 'noon-ssh-fixture:sh3-' + digest
         if subprocess.run([self.engine, 'image', 'inspect', image], capture_output=True).returncode:
@@ -44,7 +45,7 @@ class ContainerSSHFixture:
         self.started = True
         self.config.write_text('\n'.join([
             f'Host {self.host}', '  HostName 127.0.0.1', f'  Port {self.port}', '  User noon',
-            f'  IdentityFile "{self.dir}/id_ed25519"', '  IdentitiesOnly yes',
+            f'  IdentityFile "{self.dir}/id_ed25519"', '  IdentitiesOnly yes', '  IdentityAgent none',
             f'  UserKnownHostsFile "{self.dir}/known_hosts"', '  StrictHostKeyChecking ask', '']))
         return self.wait_ready()
     def wait_ready(self):

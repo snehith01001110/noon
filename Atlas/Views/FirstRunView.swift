@@ -43,7 +43,9 @@ struct FirstRunView: View {
             Text("You need Git and at least one agent. Install and sign in to agents with their makers’ instructions.")
                 .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                if AgentLaunch.needsCommandLineTools(store.git) {
+                if let host = store.displayedConnection.endpoint.hostID, store.git?.available == false {
+                    Text("Install Git on \(store.hostAliases[host] ?? host).").font(.caption).foregroundStyle(AtlasTheme.muted)
+                } else if AgentLaunch.needsCommandLineTools(store.git) {
                     Button("Install Command Line Tools") { store.installCommandLineTools() }
                 }
                 Button(store.rescanning ? "Rescanning…" : "Rescan") { store.rescanTools() }.disabled(store.rescanning)

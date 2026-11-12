@@ -130,6 +130,7 @@ struct ContentView: View {
             Button("Cancel", role: .cancel) { store.agentRenameRequest = nil }
         } message: { Text("Leave it empty to use \(renameDefault). Names are kept in Noon only.") }
         .onChange(of: store.agentRenameRequest) { _, id in agentRenameText = id.flatMap { store.agent($0)?.name } ?? "" }
+        .sheet(isPresented: $store.showAddHostProject, onDismiss: { store.addHostProjectHostID = nil }) { AddHostProjectSheet(store: store) }
         .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().atlasStore(store).atlasSheet() }
         .sheet(isPresented: $store.showRemoveAllData) { RemoveAtlasDataView().atlasStore(store).atlasSheet() }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().atlasStore(store) }
@@ -736,6 +737,8 @@ private struct GoToFileSheet: ViewModifier {
 struct ToolsProblemView: View {
     @EnvironmentObject private var store: AtlasStore
     let problem: String
+    var connection: RuntimeConnection? = nil
+    private var active: RuntimeConnection { connection ?? store.displayedConnection }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(problem, systemImage: "exclamationmark.triangle")
@@ -749,11 +752,13 @@ struct ToolsProblemView: View {
     }
 
     @ViewBuilder private var toolActions: some View {
-        if AgentLaunch.needsCommandLineTools(store.git) {
-            Button("Install Command Line Tools") { store.installCommandLineTools() }.controlSize(.small)
+        if let host = active.endpoint.hostID, active.git?.available == false {
+            Text("Install Git on \(store.hostAliases[host] ?? host).").font(.caption).foregroundStyle(AtlasTheme.muted)
+        } else if AgentLaunch.needsCommandLineTools(active.git) {
+            Button("Install Command Line Tools") { store.installCommandLineTools(endpoint: active.endpoint) }.controlSize(.small)
         }
-        Button(store.rescanning ? "Rescanning…" : "Rescan") { store.rescanTools() }
-            .controlSize(.small).disabled(store.rescanning || !store.runtimeReady)
+        Button(active.rescanning ? "Rescanning…" : "Rescan") { active.rescanTools() }
+            .controlSize(.small).disabled(active.rescanning || !active.ready)
     }
 }
 

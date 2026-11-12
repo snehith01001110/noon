@@ -200,12 +200,18 @@ struct SessionChangesContent: View {
         Button("Reveal in Explorer", systemImage: "sidebar.left") {
             if let raw { store.workspace.revealInExplorer(root: .session(sessionID), path: raw) }
         }.disabled(!exists || raw == nil || !store.inspections(forSession: sessionID).filesAvailable)
+        if store.isLocalRoot(.session(sessionID)) {
         Button("Open in Editor", systemImage: "arrow.up.forward.app") {
-            if let url = url(item) { FileActions.open(url, with: FileActions.primaryEditor, store: store) }
+            if let url = url(item) { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .session(sessionID)) }
         }.disabled(!exists)
-        Button("Reveal in Finder", systemImage: "folder") { if let url = url(item) { FileActions.reveal(url) } }
+        Button("Reveal in Finder", systemImage: "folder") { if let url = url(item) { FileActions.reveal(url, root: .session(sessionID), store: store) } }
             .disabled(!exists)
-        Button("Copy Path", systemImage: "doc.on.doc") { if let url = url(item) { FileActions.copyPath(url) } }
+        } else {
+            Button("Open in Terminal", systemImage: "terminal") {
+                if let url = url(item) { store.openTerminal(root: .session(sessionID), path: url.deletingLastPathComponent().path) }
+            }.disabled(!exists)
+        }
+        Button("Copy Path", systemImage: "doc.on.doc") { if let url = url(item) { FileActions.copyPath(url, root: .session(sessionID), store: store) } }
         // Stage, unstage and discard (GP2): only while the agent isn't working.
         if commits.available, CommitPlan.rowAction(kind) != nil || CommitPlan.canDiscard(kind) {
             Divider()
@@ -244,9 +250,9 @@ struct SessionChangesContent: View {
                         Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
                             .toggleStyle(.button).controlSize(.small).labelStyle(.iconOnly)
                             .help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
-                        Button { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store) } } label: {
-                            Label("Open in Editor", systemImage: "arrow.up.forward.app")
-                        }.controlSize(.small).labelStyle(.iconOnly).help("Open this file in your editor")
+                        Button { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .session(sessionID)) } } label: {
+                            Label(store.isLocalRoot(.session(sessionID)) ? "Open in Editor" : "Open in Terminal", systemImage: store.isLocalRoot(.session(sessionID)) ? "arrow.up.forward.app" : "terminal")
+                        }.controlSize(.small).labelStyle(.iconOnly).help(store.isLocalRoot(.session(sessionID)) ? "Open this file in your editor" : "Open its folder in Terminal")
                     }
                     modePicker(file)
                 }
@@ -272,8 +278,8 @@ struct SessionChangesContent: View {
                                   fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
                                   position: store.files(for: root).scrollPosition(for: key),
                                   onScroll: { store.files(for: root).setScrollPosition($0, for: key) },
-                                  openTitle: "Open in Editor",
-                                  open: { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store) } })
+                                  openTitle: store.isLocalRoot(.session(sessionID)) ? "Open in Editor" : "Open in Terminal",
+                                  open: { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .session(sessionID)) } })
             .id(key)
     }
 

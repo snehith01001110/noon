@@ -50,6 +50,8 @@ mod graph_config;
 mod graph_coverage;
 mod graph_index;
 mod highlight;
+mod host;
+mod host_remove;
 mod inspection;
 mod integration;
 mod lfs;
@@ -93,6 +95,7 @@ fn main() {
     }
     let result = match std::env::args().nth(1).as_deref() {
         Some("serve") => server::run(),
+        Some("remove-host-data") => host_remove::run(),
         // SH1: what ssh runs on a host: relay to (and start) a listening runtime.
         Some("attach") => listen::attach(),
         // SH2: the build this binary is, for a host's installer and probe.
@@ -117,11 +120,15 @@ fn main() {
             Ok(())
         }
         _ => Err(anyhow::anyhow!(
-            "usage: atlas-runtime serve --data-dir PATH [--listen] | attach --data-dir PATH [--start|--no-start] | version"
+            "usage: atlas-runtime serve --data-dir PATH [--listen] | attach --data-dir PATH [--start|--no-start] | remove-host-data | version"
         )),
     };
     if let Err(error) = result {
         diag!("atlas-runtime: {error:#}");
-        std::process::exit(1);
+        std::process::exit(if error.downcast_ref::<host_remove::Busy>().is_some() {
+            75
+        } else {
+            1
+        });
     }
 }

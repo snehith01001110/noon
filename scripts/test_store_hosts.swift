@@ -17,7 +17,9 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
 @main private struct StoreHostsFixture {
     @MainActor static func main() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
-        let defaults = UserDefaults(suiteName: "noon-sh4-\(UUID().uuidString)")!
+        let defaultsName = "noon-sh4-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: defaultsName)!
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
         defaults.set(false, forKey: AgentNotificationService.enabledKey)
         let store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
         let host = try SSHHost(alias: "fixture")
@@ -42,6 +44,22 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try require(saved[remoteID]?.name == "Fixture remote" && saved[localID] != nil, "The Mac's global roster lost another computer's names")
         let remoteNames = try String(contentsOf: root.appendingPathComponent("remote-names"), encoding: .utf8)
         try require(remoteNames.contains(remoteID) && !remoteNames.contains(localID), "A remote helper received another computer's agent names")
+        try require(store.isLocalRoot(.project(localID)), "A local root lost Finder/editor access")
+        try require(!store.isLocalRoot(.project(remoteID)), "A remote root acquired local path actions")
+        try require(!store.isLocalRoot(.project("unknown")), "An unknown root defaulted to local path actions")
+        let samePath = URL(fileURLWithPath: "/same/path")
+        try require(FileActions.pathText(samePath, root: .project(remoteID), store: store) == "fixture:/same/path", "Copy Path lost the computer prefix")
+        try require(FileActions.pathText(samePath, root: .project(localID), store: store) == "/same/path", "Copy Path changed the local path")
+        store.hostStates[host.id] = .connected(build: "fixture")
+        let picker = HostPickerModel(store: store, loadSuggestions: { [] })
+        var added = false; picker.onAdded = { added = true }
+        picker.connect(host)
+        try await wait { picker.step == .folders && !picker.columns.isEmpty }
+        picker.path = "/fixture/remote/repo"; picker.goToPath()
+        try await wait { picker.canAdd }
+        picker.add(); try await wait { added }
+        picker.cancel()
+        try require(store.selectedProjectID.uuidString.lowercased() == remoteID, "The SSH picker didn't select its added project")
         store.workspace.select(.session(localID))
         store.fileLookup.open(root: .project(remoteID)); store.fileLookup.setQuery("fixture")
         try await wait { store.fileLookup.result != nil }
@@ -92,9 +110,17 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         store.control("session.input", id: remoteID)
         try await wait { !store.busy }
         try require(try String(contentsOf: root.appendingPathComponent("remote-again-calls"), encoding: .utf8).contains("session.input"), "Reconnect kept routing to the old relay")
+        store.runtimeLocation = (URL(fileURLWithPath: "/fixture/not-launched"), root)
+        var refused = false
+        do { try await store.hostServices.remove(host.id) } catch { refused = true }
+        try require(refused && store.hosts[host.id] != nil, "Remove Host forgot a computer with a running task")
+        try Data().write(to: root.appendingPathComponent(remoteID + "-stopped"))
+        try await store.hosts[host.id]?.refresh()
+        try await store.hostServices.remove(host.id)
+        try require(store.hosts[host.id] == nil && store.liveSessions.count == 1, "Removing an empty host lost another computer's tasks")
         await store.shutdown()
         try require(!(try String(contentsOf: root.appendingPathComponent("remote-again-calls"), encoding: .utf8)).contains("shutdown"), "Quit shut down the remote helper")
-        print("PASS actual AtlasStore: two computers, owned input, disconnect retention, reconnect and local-only shutdown")
+        print("PASS actual AtlasStore: two computers, owned actions/search, SSH picker/add, guarded paths, names, reconnect, safe host removal and local-only shutdown")
     }
     @MainActor private static func wait(_ ready: () -> Bool) async throws {
         let end = Date().addingTimeInterval(20)

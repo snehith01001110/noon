@@ -39,6 +39,9 @@ final class AtlasStore: ObservableObject, TickPublishing {
         didSet { workspace.focus(.project(selectedProjectID.uuidString.lowercased())) }
     }
     @Published var showNewTask = false
+    @Published var showAddHostProject = false
+    var addHostProjectHostID: HostID?
+    lazy var hostServices = HostServices(store: self)
     @Published var showWorkspaceCleanup = false
     /// The task Workspace Cleanup opens on, when opened from that task.
     @Published var workspaceCleanupSelection: String?
@@ -516,8 +519,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// Looks for Git and the agents again, after the user installs or updates one.
     func rescanTools() { displayedConnection.rescanTools() }
     /// Opens Apple's installer for the Command Line Tools, which provide Git.
-    func installCommandLineTools() {
-        guard displayedConnection.endpoint == .local else { return }
+    func installCommandLineTools(endpoint: RuntimeEndpoint? = nil) {
+        guard (endpoint ?? displayedConnection.endpoint) == .local else { return }
         let installer = Process()
         installer.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
         installer.arguments = ["--install"]

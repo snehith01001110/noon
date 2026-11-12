@@ -3141,3 +3141,27 @@ followed. The reply is `{saved:true}`. These names remain cosmetic and never
 change sessions, prompts or permissions. New clients use the protocol when
 offered; direct-file compatibility is only for older local runtimes. The
 method can use the negotiated `frames_v2` request bound for a large roster.
+
+
+### Host folder browser and explicit installation removal (SH5)
+
+`host_folders_v1` advertises `host.folders {path?, hidden?}` on the two shared
+inspection slots. Path defaults to the helper's home and must be absolute and
+NUL-free. The reply contains `path`, the root's `git_repository`, `folders`
+(`name`, `path`, `git_repository`, `symlink`, `readable`) and `truncated`.
+Only direct folders are returned, ordered by name bytes, bounded to 2,000 and
+1 MiB with a five-second traversal budget. Hidden entries require `hidden:true`;
+`.git` is omitted and canonical paths inside `.git` are refused, including
+symlinks. Invalid UTF-8 names produce an explicit error. Repository badges
+check the `.git` marker; `project.add` still validates the actual repository.
+
+`host_remove_data_v1` advertises the helper's `remove-host-data` CLI. The app
+uses it only after explicit confirmation, an empty project/active-task check
+and `shutdown {if_idle:true}`. It resolves the SSH user's `HOME/.noon`, rejects
+links/unexpected ownership, takes the data's `runtime.lock`, and refuses stored
+projects, active/unknown session states or retained workspaces. Exit 75 means
+a live owner holds the lock; nothing was deleted. The installation is renamed
+exclusively to `.noon-removing-<uuid>` under the same home before deletion, so a
+new connection can create a new installation safely. An interrupted deletion
+can leave that old folder for manual inspection; the app does not claim a
+successful deletion on a failed channel. No arbitrary path parameter exists.

@@ -6,6 +6,7 @@ import Foundation
 public actor HostConnection {
     public let host: SSHHost
     public private(set) var state: HostConnectionState = .idle
+    public private(set) var authenticationSession: UInt64 = 0
     public private(set) var client: RuntimeClient?
     public private(set) var installBytes: Int = 0
     public private(set) var installTotalBytes: Int = 0
@@ -20,8 +21,9 @@ public actor HostConnection {
     private let arguments: SSHArguments
     private var loop: Task<Void, Never>?
     private var transitionTask: Task<RuntimeFailure?, Never>?
-    private enum Transition { case connect, disconnect, sleep, wake, stop }
+    private enum Transition { case connect, disconnect, sleep, wake, stop, removeData }
     private var terminal: (any SSHMasterTerminal)?
+    private var authenticationColumns = 80, authenticationRows = 24
     private enum MasterEvent: Sendable { case output(Data), exited }
     private var masterEvents: Task<Void, Never>?
     private var activeSocket: URL?
@@ -65,11 +67,35 @@ public actor HostConnection {
     private func apply(_ action: Transition) async -> RuntimeFailure? {
         switch action {
         case .connect: wantsConnection = true
-        case .disconnect, .stop: wantsConnection = false
+        case .disconnect, .stop, .removeData: wantsConnection = false
         case .sleep: sleeping = true
         case .wake: sleeping = false
         }
-        await cancelLoop(disconnectClient: action != .stop)
+        await cancelLoop(disconnectClient: action != .stop && action != .removeData)
+        if action == .removeData {
+            let connected = client; client = nil
+            var failure: RuntimeFailure?
+            do {
+                guard let connected, let socket = activeSocket else { throw RuntimeFailure("Connect to \(host.alias) first.") }
+                let hello = try await connected.request("hello")
+                guard case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string("host_remove_data_v1")) else {
+                    throw RuntimeFailure("Update Noon's helper on \(host.alias) before removing its data.")
+                }
+                let stopped = try await connected.request("shutdown", params: .object(["if_idle": .bool(true)]), timeout: 30)
+                guard stopped["stopped"] == .bool(true) else { throw RuntimeFailure("This computer still has work in progress. Nothing was stopped or removed.") }
+                connected.disconnect()
+                let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")
+                var result = SSHCommandResult(status: 75)
+                for _ in 0..<50 {
+                    result = try await command(arguments.channel("exec \(binary) remove-host-data", socket: socket), timeout: 30)
+                    if result.status != 75 { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                guard result.status == 0 else { throw RuntimeFailure(result.diagnostic.isEmpty ? "Noon's files were kept on \(host.alias)." : result.diagnostic.replacingOccurrences(of: "atlas-runtime: ", with: "")) }
+            } catch { failure = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription) }
+            connected?.disconnect(); await closeOwnedMaster(); publish(.idle)
+            return failure
+        }
         if action == .stop {
             let connected = client; client = nil
             var failure: RuntimeFailure?
@@ -86,12 +112,18 @@ public actor HostConnection {
         loop = Task { await self.run(epoch: epoch) }
         return nil
     }
-    public func sendAuthentication(_ bytes: Data) async {
+    public func sendAuthentication(_ bytes: Data, session: UInt64? = nil) async {
+        guard session == nil || session == authenticationSession else { return }
         prompt = false; masterDeadline = Date().addingTimeInterval(configuration.masterTimeout)
         if let terminal { await terminal.send(bytes) }
     }
-    public func resizeAuthentication(columns: Int, rows: Int) async {
-        if let terminal { await terminal.resize(columns: columns, rows: rows) }
+    public func resizeAuthentication(columns: Int, rows: Int, session: UInt64? = nil) async {
+        guard session == nil || session == authenticationSession else { return }
+        authenticationColumns = max(1, min(columns, 1000)); authenticationRows = max(1, min(rows, 1000))
+        if let terminal { await terminal.resize(columns: authenticationColumns, rows: authenticationRows) }
+    }
+    public func removeHelperData() async throws {
+        if let failure = await transition(.removeData) { throw failure }
     }
     public func stopHelper() async throws {
         if let failure = await transition(.stop) { throw failure }
@@ -155,6 +187,7 @@ public actor HostConnection {
     private func check(_ socket: URL) async throws -> Bool { try await command(arguments.control("check", socket: socket), timeout: 5).status == 0 }
     private func establish(epoch: UInt64) async throws -> RuntimeClient {
         channelFailure = nil; terminalFailure = nil; terminalFailureIsPermanent = false
+        authenticationSession &+= 1
         publish(.connecting(.master))
         if let activeSocket, try await check(activeSocket) { /* reuse our live connection */ }
         else {
@@ -179,6 +212,7 @@ public actor HostConnection {
                         }
                     }
                 }
+                await master.resize(columns: authenticationColumns, rows: authenticationRows)
                 try await master.start(executable: configuration.executable, arguments: arguments.master, environment: configuration.environment,
                                        output: { continuation.yield(.output($0)) },
                                        exited: { _ in continuation.yield(.exited); continuation.finish() })

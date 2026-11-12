@@ -80,6 +80,9 @@ struct SessionInspector: View {
             HStack(alignment: .center, spacing: 8) {
                 AgentNameField(sessionID: session.id).id(session.id)
                 SessionStatusPill(session: session)
+                if let host = store.connection(forSession: session.id)?.endpoint.hostID {
+                    Text("on \(store.hostAliases[host] ?? host)").font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                }
                 Spacer(minLength: 4)
                 controls(session)
                 Button {
@@ -232,7 +235,8 @@ struct SessionInspector: View {
     private func controls(_ session: SessionRecord) -> some View {
         Menu {
             Text(session.branch)
-            Button("Open Workspace in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
+            if store.isLocalRoot(.session(session.id)) { Button("Open Workspace in Finder") { store.revealRoot(.session(session.id)) } }
+            Button("Open in Terminal") { store.openTerminal(root: .session(session.id)) }
             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .session(sessionID)) }
                 .disabled(!store.inspections(forSession: sessionID).filesAvailable)
             Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }

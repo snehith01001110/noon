@@ -160,13 +160,13 @@ struct FileViewerPane: View {
                     let key = FilesKey(root: root, id: document.key.id)
                     DocumentEditorBody(document: document, error: error, fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
                                        position: files.scrollPosition(for: key), onScroll: { files.setScrollPosition($0, for: key) },
-                                       openTitle: "Open in \(primaryEditor.name)", open: { open(with: primaryEditor) })
+                                       openTitle: store.isLocalRoot(root) ? "Open in \(primaryEditor.name)" : "Open in Terminal", open: { open(with: primaryEditor) })
                         .id(key)
                 } else if let content {
                     let key = FilesKey(root: root, id: content.id)
                     FileContentView(content: content, fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
                                     position: files.scrollPosition(for: key), onScroll: { files.setScrollPosition($0, for: key) },
-                                    openTitle: "Open in \(primaryEditor.name)", open: { open(with: primaryEditor) })
+                                    openTitle: store.isLocalRoot(root) ? "Open in \(primaryEditor.name)" : "Open in Terminal", open: { open(with: primaryEditor) })
                         .id(key)
                 } else if let error {
                     Label(FilesText.error(error), systemImage: "exclamationmark.triangle").font(.caption)
@@ -187,6 +187,7 @@ struct FileViewerPane: View {
 
     private var toolbar: some View {
         HStack(spacing: 8) {
+            if store.isLocalRoot(root) {
             Menu {
                 ForEach(editors) { option in
                     Button(option.name) { open(with: option) }
@@ -196,10 +197,13 @@ struct FileViewerPane: View {
             } primaryAction: { open(with: primaryEditor) }
                 .menuStyle(.button).controlSize(.small).fixedSize()
                 .help("Open this file in \(primaryEditor.name); the arrow chooses another app")
-            Button { if let url { FileActions.reveal(url) } } label: {
+            Button { if let url { FileActions.reveal(url, root: root, store: store) } } label: {
                 Label("Reveal in Finder", systemImage: "folder")
             }.controlSize(.small).help("Show this file in the Finder")
-            Button { if let url { FileActions.copyPath(url) } } label: { Label("Copy Path", systemImage: "doc.on.doc") }
+            } else {
+                Button("Open in Terminal", systemImage: "terminal") { open(with: primaryEditor) }.controlSize(.small)
+            }
+            Button { if let url { FileActions.copyPath(url, root: root, store: store) } } label: { Label("Copy Path", systemImage: "doc.on.doc") }
                 .controlSize(.small).help("Copy this file’s full path")
             Button { if let fileID { store.workspace.revealInExplorer(root: root, fileID: fileID) } } label: {
                 Label("Reveal in Explorer", systemImage: "sidebar.left")
@@ -225,7 +229,7 @@ struct FileViewerPane: View {
     private func open(with option: EditorOption) {
         guard let url else { return }
         // At the editor's current line (ED1), where the editor can be told one.
-        FileActions.open(url, with: option, store: store, line: document?.currentLine)
+        FileActions.open(url, with: option, store: store, root: root, line: document?.currentLine)
         editors = FileActions.launcher.candidates()
     }
 }
@@ -354,50 +358,5 @@ struct DocumentEditorBody: View {
                 .lineLimit(4)
             HStack(spacing: 6) { actions() }.controlSize(.small)
         }
-    }
-}
-
-/// What every "this file" control does (FV2's toolbar, FV3's Changes rows and File
-/// mode): open it in an editor, remembering the choice, reveal it, copy its path.
-@MainActor
-enum FileActions {
-    static var launcher: EditorLauncher { EditorLauncher { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) } }
-    /// The remembered editor, or the first one installed.
-    static var primaryEditor: EditorOption { launcher.primary }
-
-    /// Opens a file in an editor; at `line` (1-based) through the editor's own
-    /// command-line tool where it has one (ED1, `EditorLauncher.invocation`), else plainly.
-    static func open(_ url: URL, with option: EditorOption, store: AtlasStore, line: Int? = nil) {
-        launcher.remember(option)
-        if case .command(let tool, let arguments) = EditorLauncher.invocation(for: option, path: url.path, line: line) {
-            let process = Process()
-            process.executableURL = tool
-            process.arguments = arguments
-            process.standardInput = FileHandle.nullDevice
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            // The tool failing opens the file plainly instead.
-            process.terminationHandler = { finished in
-                guard finished.terminationStatus != 0 else { return }
-                Task { @MainActor in openPlainly(url, with: option, store: store) }
-            }
-            do { try process.run(); return } catch {}
-        }
-        openPlainly(url, with: option, store: store)
-    }
-    private static func openPlainly(_ url: URL, with option: EditorOption, store: AtlasStore) {
-        if let application = option.applicationURL {
-            NSWorkspace.shared.open([url], withApplicationAt: application, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-                guard let error else { return }
-                let message = "Couldn’t open \(url.lastPathComponent) in \(option.name): \(error.localizedDescription)"
-                Task { @MainActor in store.runtimeError = message }
-            }
-        } else if !NSWorkspace.shared.open(url) {
-            store.runtimeError = "No app is set to open \(url.lastPathComponent). Choose an app from Open in."
-        }
-    }
-    static func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-    static func copyPath(_ url: URL) {
-        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(url.path, forType: .string)
     }
 }

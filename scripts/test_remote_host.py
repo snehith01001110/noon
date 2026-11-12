@@ -206,6 +206,9 @@ class RemoteHostTests(unittest.TestCase):
         self.assertEqual(hello['build'], self.build)
         self.assertEqual(hello['host']['os'], 'linux')
         self.assertEqual(hello['host']['user'], self.fixture.user)
+        folders = client.call('host.folders', {'path': str(Path(repo).parent)})
+        self.assertTrue(any(folder['path'] == repo and folder['git_repository'] for folder in folders['folders']))
+        self.assertNotIn('.git', [folder['name'] for folder in client.call('host.folders', {'path': repo, 'hidden': True})['folders']])
         project = client.call('project.add', {'path': repo})['id']
         identity = str(uuid.uuid4())
         client.call('session.start', dict(id=identity, project_id=project, title='Counter',

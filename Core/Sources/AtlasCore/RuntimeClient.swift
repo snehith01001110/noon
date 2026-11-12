@@ -59,6 +59,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var projectSetupAvailable = false
     private var outputWaitAvailable = false
     private var agentIdentitiesAvailable = false
+    private var hostFoldersAvailable = false
     /// SP1: waited `session.output` polls on the wire, outside the 32-request bound (one per terminal).
     private var outputWaits: Set<String> = []
     // Keep the wire slot even after an advisory timeout. A late response releases
@@ -81,7 +82,7 @@ public final class RuntimeClient: @unchecked Sendable {
     // These read-only methods use the runtime's bounded inspection workers.
     // Keep reservations until the wire response, including after a local timeout.
     private static let inspectionMethods: Set<String> = [
-        "project.graph", "project.graph.files", "project.graph.evidence",
+        "project.graph", "project.graph.files", "project.graph.evidence", "host.folders",
         "session.changes", "session.diff", "session.integration.preflight",
         "project.architecture.evidence", "files.list", "files.read", "project.repository.status",
         "files.find", "project.architecture.files", "files.highlight",
@@ -274,6 +275,7 @@ public final class RuntimeClient: @unchecked Sendable {
         closed = true
         let reason = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription)
         agentIdentitiesAvailable = false
+        hostFoldersAvailable = false
         disconnectReason = reason
         disconnectHandler?(reason); disconnectHandler = nil
         log.note("Disconnected from the task service: " + String(error.localizedDescription.prefix(300)))
@@ -545,6 +547,7 @@ public final class RuntimeClient: @unchecked Sendable {
         let generation: UInt64 = await withCheckedContinuation { continuation in
             queue.async { [self] in
                 agentIdentitiesAvailable = false
+                hostFoldersAvailable = false
                 handshakeGeneration &+= 1
                 workspaceCapabilities = WorkspaceRecoveryCapabilities()
                 cleanupPreviewAvailable = false
@@ -590,6 +593,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     advertised = Set(capabilities.compactMap(\.string))
                 } else { advertised = [] }
                 agentIdentitiesAvailable = advertised.contains(RuntimeCapability.agentIdentitiesV1.rawValue)
+                hostFoldersAvailable = advertised.contains(RuntimeCapability.hostFoldersV1.rawValue)
                 workspaceCapabilities = WorkspaceRecoveryCapabilities(advertised: advertised)
                 cleanupPreviewAvailable = advertised.contains("workspace_cleanup_preview_v1")
                 cleanupAvailable = advertised.contains("workspace_cleanup_v1")
@@ -930,6 +934,9 @@ public final class RuntimeClient: @unchecked Sendable {
         var params: [String: JSONValue] = ["limit": .number(128)]
         if let cursor { params["cursor"] = .string(cursor) }
         return try await request("activity.read", params: .object(params), timeout: 5, as: ActivityPage.self)
+    }
+    public func supportsHostFolders() async -> Bool {
+        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: hostFoldersAvailable) } }
     }
     public func supportsAgentIdentities() async -> Bool {
         await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: agentIdentitiesAvailable) } }
