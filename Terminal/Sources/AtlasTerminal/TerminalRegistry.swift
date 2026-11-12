@@ -84,6 +84,13 @@ public final class TerminalRegistry {
         }
     }
 
+    public func dispose(client: RuntimeClient) {
+        let identity = ObjectIdentifier(client)
+        let removed = entries.filter { $0.key.client == identity }
+        entries = entries.filter { $0.key.client != identity }
+        for entry in removed.values { entry.presentation.dispose() }
+    }
+
     public func dispose() {
         let presentations = entries.values.map(\.presentation)
         entries.removeAll()
