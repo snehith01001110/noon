@@ -27,6 +27,17 @@ below pass. No readiness percentage or date.
 
 ## State (November 12, 2026)
 
+- **RC15 / Noon 0.4.0 build 5 is being prepared**, at the user's November 12
+  instruction to push main and create a new release after SSH completion and its
+  pending manual acceptance were reported. Worktree `~/Developer/atlas-rc15`,
+  branch `task/rc15`; evidence `build/RC15/`. Scope: SSH SH3–SH8. Next: review
+  version/notes, freeze, build/sign, full regression and migration/embedded/SSH
+  checks, realistic packaged-runtime soak, notarize, publish signed ZIP/appcast,
+  then matching site/tap updates. Manual UI/real-agent/install/update/performance
+  and macOS14/15 acceptance stay unpassed; public minimum remains macOS27.
+  Existing Codex-session override applies; exact model/effort unverified. This
+  release instruction authorizes its candidate, notarization and publication;
+  it does not authorize launching/stopping the user's app or sessions.
 - **Noon 0.3.0 / build 4 / RC14 is published**, at the user's
   November 10 release instruction. Frozen source `4bc1f6f385`; evidence in
   `build/RC14/`. Developer ID Release

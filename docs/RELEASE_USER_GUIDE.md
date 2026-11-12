@@ -6,6 +6,25 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## 0.4.0 release notes
+
+Noon 0.4.0 adds Linux projects over SSH alongside projects on your Mac.
+
+- **Add Project over SSH.** Choose an SSH alias or enter an address, answer SSH's own prompts, then browse for a repository on the host.
+- **Work across computers.** Tasks, files, Changes, Git actions and maps follow their owning computer. Remote tasks show the host name; remote paths offer Copy Path and Open in Terminal.
+- **Keep remote tasks running.** Disconnecting, sleeping or quitting Noon leaves host tasks running. Saved computers reconnect on launch; reconnect restores task history and output. A second Mac takes over explicitly.
+- **Update helpers safely.** Noon installs its helper in `~/.noon`, retains active tasks on an older helper, and switches only after the host is idle. A newer helper stays running and asks you to update Noon.
+- **SSH credentials stay with SSH.** Noon uses your SSH configuration, does not forward your agent, and never stores a password or passphrase. Changed host keys are refused for you to investigate.
+- **Remove hosts deliberately.** Forget a connection or explicitly remove its helper/data after projects, active work and retained workspaces are cleared.
+
+**Mac requirements:** Apple silicon, macOS 27 (tested on 27.0.1), Apple's Command Line Tools, and local agents if you run tasks on the Mac. No new macOS 14/15 compatibility claim is made before second-Mac acceptance.
+
+**Host requirements:** Linux x86_64 or aarch64, working SSH access, Git, the agents you want installed and signed in there, and about 200 MiB free in the home folder. macOS and Windows hosts are unsupported.
+
+**Updating:** Earlier Sparkle-enabled versions can receive this signed update through Noon → Check for Updates…. For manual installation, quit Noon before replacing the app; keep application data and original projects to retain history.
+
+**Acceptance:** Automated checks use disposable Linux hosts and shell/provider stand-ins. Manual UI, real-agent SSH, downloaded install/update and Release performance acceptance remain pending.
+
 ## 0.3.0 release notes
 
 Noon 0.3.0 makes it easier to start with a folder of code and keeps the workspace responsive as you work.
