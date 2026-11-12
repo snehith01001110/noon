@@ -6,6 +6,35 @@ on November 6 and on November 9, word for word: finished tickets with their chec
 commit. Older handoffs, reviews and logs were removed on October 16, 2026
 (`fe706e8`); read them with `git show fe706e8^:docs/<file>`.
 
+## SH3: the SSH host connection, November 11, 2026
+
+At the user's instruction to complete SSH, `c4ee91b` added validated host/config
+persistence, quoted OpenSSH arguments, a dedicated authentication PTY, bundled
+helper validation/install, relay transport and serialized reconnect/stop/sleep
+lifecycle. Private isolated tests only; app UI wiring remains SH4–SH5.
+
+Fresh review found three majors: wake could take over after replacement,
+refusal/DNS was incorrectly permanent and connection history was reset on
+wake. `a22e62d` repairs all three with distinct regressions; review confirms.
+`b711f26` records the reviewed PTY policy in the vendor patch (all 85 pinned
+upstream hashes still reverse-verify), and `4d36c36` labels existing terminal
+harness timeouts without changing bounds or performance bars. Both follow-ups
+are confirmed by the same independent reviewer. Codex's explicit session/model
+review override is honored; exact model/effort unverified.
+
+Eleven Core SSH tests, three real-PTY tests, private Debug and fast pass (exit0).
+The native Mac OpenSSH/Linux-container harness passes host-key confirmation,
+install/hello, 1.62 s master-loss recovery with task baseline/workspace/input
+retained, disconnect survival, helper death and changed-key refusal. The app
+gate passes using the quiet rerun's layout and 580 Core tests, its unchanged
+passing stages before terminal-path, the isolated enforced terminal-path pass,
+and the remaining app checks (55 Terminal tests at the end). The initial
+fixed-delay fixture race was repaired with observable readiness; unrelated
+layout deadlines under parallel compilation and a terminal-path timeout were
+investigated without relaxing a bar. Logs and confirmed reviews: `build/SH3/`.
+The native fixture uses Apple container 1.7.1 installed for this work; no real
+user key, host, repository, production app or session was used or interrupted.
+
 ## RC14 / Noon 0.3.0 build 4, November 10, 2026
 
 The user requested a new release. Frozen source is

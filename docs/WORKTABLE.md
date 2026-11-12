@@ -68,23 +68,38 @@ below pass. No readiness percentage or date.
   SP7's passing app tier and private Debug evidence were reused. Details
   in HISTORY.md; logs/reviews in `build/Resume-20261110/`. Model/effort is
   unverified; the user's explicit November 10 Codex override was honored.
-- **The SSH sprint is executing** at the user's November 11 instruction
-  ("get ssh working"). SH3 is in `~/Developer/atlas-sh3`, branch `task/sh3`:
-  host persistence/config suggestions, SSH/relay transports, authentication
-  PTY and serialized connection lifecycle. Eleven Core SSH tests, three PTY
-  tests and the native OpenSSH/Linux sshd harness pass, including data/input
-  preservation, 1.62 s reconnect, helper recovery and changed-key refusal.
-  The first/final private Debug and fast gate pass. Fresh review found three
-  lifecycle majors (takeover intent after wake and two transient-retry
-  cases); repairs pass 11 Core and three PTY tests plus the real SSH harness,
-  awaiting reviewer confirmation. The first app tier exposed a fixed-delay
-  test race; it now waits for terminal readiness. Final build/app rerun is
-  pending; logs in `build/SH3/`. Apple container 1.7.1 is installed and
-  running for isolated fixture hosts (no real host, key or repository).
-  SH4–SH6, remaining SH7 and SH8 remain open. Existing session model
-  override honored; exact model/effort unverified. No app launch or release
-  is authorized by this implementation request; hands-on acceptance stays
-  pending.
+- **SH3 is complete and reviewed** (`c4ee91b`, lifecycle repair `a22e62d`,
+  vendor provenance `b711f26`, diagnostic-only harness labels `4d36c36`).
+  Core host/config persistence, authentication PTY, install/relay and
+  reconnect/takeover work against a real disposable Linux sshd. Eleven
+  Core SSH tests and three PTY tests pass. Native OpenSSH tests preserve
+  task baseline/workspace/input across 1.62 s reconnect, keep tasks after
+  disconnect, recover helper death and refuse changed host keys. Review's
+  three majors and both follow-ups are confirmed. Private Debug and fast
+  exit 0; app gate passes by reusing the quiet run's layout/580 Core and
+  unchanged earlier app stages, an isolated enforced terminal-path pass,
+  and all remaining app stages (final Terminal suite: 55 tests). Initial
+  fixture readiness and environment-dependent deadlines were diagnosed;
+  no performance bar was lowered. Evidence in `build/SH3/`, especially
+  `review-confirmation.md` and `app-remaining-result.json`. Apple container
+  1.7.1 is available for disposable test hosts. No real key, repository,
+  session or production app was operated on. No SSH project UI yet.
+- **SH4 is in progress while SH3 is reviewed**, in
+  `~/Developer/atlas-sh4`, branch `task/sh4` based on SH3. Uncommitted Core
+  routing and Rust metadata foundation: three routing tests and three
+  real-runtime metadata tests pass; Rust build/Clippy pass. Each computer's
+  snapshot/ownership survives disconnects, stale replies and collisions
+  cannot retarget writes, document IO resolves its root's owner, and
+  `agents.identities.set` atomically stores names with `folder_present`
+  reported by the owning runtime. `RuntimeConnection.swift` is added to
+  the Xcode project but still needs type-check/build and actual AtlasStore
+  integration. No SH4 review/merge or user-facing SSH claim yet. Next:
+  extract/wire per-host polling, models/inspection queues and capability/tool
+  state; merge snapshots without pruning other hosts; route all project,
+  task and file actions, diagnostics and quit to their owner. Keep global
+  agent-name persistence and terminal retention correct across reconnects.
+  SH5–SH8 remain open. Existing model override applies; exact model/effort
+  unverified. No app launch or new release is authorized.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and
@@ -132,8 +147,7 @@ override), merge, push, then update the Play checkout without launching it.
 
 1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
-   the standing override): finish/review SH3 in `~/Developer/atlas-sh3`
-   (the host connection in Core), then SH4 (one
+   the standing override): finish SH4 in `~/Developer/atlas-sh4` (one
    runtime connection per host; terminals poll with `wait_ms`) → SH5 (Add
    Project over SSH) → SH6 (staying connected) → the rest of SH7
    (compression and the latency measurement) → SH8 (updates and release
