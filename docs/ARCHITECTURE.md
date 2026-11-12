@@ -219,6 +219,16 @@ keeps the existing child process; `.process` starts a relay, and
 `RuntimeClient.disconnect()` closes it without sending remote shutdown.
 Only Stop Helper sends shutdown; it disables reconnect first.
 
+SH7 keeps SSH compression off explicitly on the owned master and relay. Its
+private calibrated 80/200 ms RTT measurements find only 0–3% whole-map benefit,
+below the 30% threshold, while 200-character echo p95 remains within RTT + 40 ms.
+A multiplexed relay inherits the master's negotiation, so an injected compression
+setting applies at both sites. Handshake remains 60 s, install 10 minutes with
+progress, inspection 25 s and activity 5 s. `RuntimeTerminalTransport` already
+uses `output_wait_v1` with a two-second wait; pending output's fast path stays
+immediate. Full measurement and load scope/limits live in `build/SH7/`.
+
+
 `SSHAuthenticationTransport` in AtlasTerminal implements Core's injected
 `SSHMasterTerminal` using SwiftTerm's `LocalProcess` on a separate PTY.
 Authentication is shown to its consumer, never sent through runtime output,

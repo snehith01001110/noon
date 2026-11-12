@@ -11,6 +11,8 @@ public enum HostConnectionStep: Equatable, Sendable { case master, probe, instal
 public struct SSHConnectionConfiguration: Sendable {
     public var executable = URL(fileURLWithPath: "/usr/bin/ssh")
     public var configFile: URL?
+    /// SH7 measurements did not meet the 30% map benefit required for a default.
+    public var compression = false
     public var environment = ProcessInfo.processInfo.environment
     public var pollInterval: Duration = .milliseconds(250)
     public var monitorInterval: Duration = .seconds(1)
@@ -69,10 +71,10 @@ public struct SSHArguments: Sendable {
         base + ["-S", (socket ?? self.socket).path, "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-O", action] + destination
     }
     public var master: [String] {
-        base + ["-N", "-M", "-S", socket.path, "-o", "ControlMaster=yes", "-o", "ControlPersist=no", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR"] + destination
+        base + ["-o", "Compression=\(configuration.compression ? "yes" : "no")", "-N", "-M", "-S", socket.path, "-o", "ControlMaster=yes", "-o", "ControlPersist=no", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR"] + destination
     }
     public func channel(_ script: String, socket: URL? = nil) -> [String] {
-        base + ["-S", (socket ?? self.socket).path, "-o", "ControlMaster=no", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR", "-T"] + destination + [ShellQuote.command(script)]
+        base + ["-o", "Compression=\(configuration.compression ? "yes" : "no")", "-S", (socket ?? self.socket).path, "-o", "ControlMaster=no", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR", "-T"] + destination + [ShellQuote.command(script)]
     }
     public var resolvedConfiguration: [String] { base + ["-G", "-o", "ForwardAgent=no", "-o", "StrictHostKeyChecking=ask", "-o", "ClearAllForwardings=yes"] + destination }
 

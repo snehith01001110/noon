@@ -20,9 +20,10 @@ class Unavailable(Exception):
     pass
 
 class ContainerSSHFixture:
-    def __init__(self, identity_passphrase="", network_proxy=False):
+    def __init__(self, identity_passphrase="", network_proxy=False, network_delay_ms=0):
         self.identity_passphrase = identity_passphrase
-        self.network_proxy = network_proxy
+        self.network_proxy = network_proxy or network_delay_ms > 0
+        self.network_delay_ms = network_delay_ms
         self.proxy = None
         self.engine = next((shutil.which(e) for e in ('docker', 'podman', 'container') if shutil.which(e)), None)
         self.dir = Path(tempfile.mkdtemp(prefix='noon-ssh-mac-', dir='/tmp'))
@@ -48,7 +49,7 @@ class ContainerSSHFixture:
         self.wait_ready()
         if self.network_proxy:
             from ssh_network_proxy import SSHNetworkProxy
-            self.proxy = SSHNetworkProxy(self.port)
+            self.proxy = SSHNetworkProxy(self.port, self.network_delay_ms)
             self.port = self.proxy.port
         self.config.write_text('\n'.join([
             f'Host {self.host}', '  HostName 127.0.0.1', f'  Port {self.port}', '  User noon',

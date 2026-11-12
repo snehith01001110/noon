@@ -1,0 +1,97 @@
+import AtlasCore
+import Darwin
+import Foundation
+import UserNotifications
+@testable import Atlas
+
+@MainActor private final class SilentDelivery: AgentNotificationDelivering {
+    func authorization() async -> UNAuthorizationStatus { .denied }
+    func requestAuthorization() async throws -> Bool { false }
+    func add(_ request: UNNotificationRequest) async throws { fatalError("No system notifications in a model benchmark") }
+    func remove(_ identifiers: [String]) {}
+}
+private struct LoadInput: Decodable {
+    struct Host: Decodable { let alias: String; let arguments: [String] }
+    let dataDirectory: String; let hosts: [Host]; let seconds: Double; let tasks: Int
+}
+private func cpuSeconds() -> Double {
+    var value = rusage(); getrusage(RUSAGE_SELF, &value)
+    return Double(value.ru_utime.tv_sec + value.ru_stime.tv_sec) + Double(value.ru_utime.tv_usec + value.ru_stime.tv_usec) / 1_000_000
+}
+private func descriptors() -> Int { (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? -1 }
+private func p95(_ values: [Double]) -> Double { let sorted = values.sorted(); return sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))] }
+
+@main private struct RemoteStoreLoad {
+    @MainActor static func main() async throws {
+        let input = try JSONDecoder().decode(LoadInput.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+        let output = URL(fileURLWithPath: CommandLine.arguments[2])
+        let root = URL(fileURLWithPath: input.dataDirectory)
+        let suite = "noon-sh7-\(UUID().uuidString)", defaults: UserDefaults
+        defaults = UserDefaults(suiteName: suite)!
+        defaults.set(false, forKey: AgentNotificationService.enabledKey)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: SilentDelivery(), defaults: defaults))
+        store.hostsLoaded = true; store.agentStorage = AgentIdentityStorage(dataDirectory: root)
+        var clients: [RuntimeClient] = []
+        for entry in input.hosts {
+            let client = try RuntimeClient(transport: .process(executable: URL(fileURLWithPath: "/usr/bin/ssh"), arguments: entry.arguments,
+                environment: ProcessInfo.processInfo.environment, dataDirectory: root, logName: entry.alias + ".log"))
+            clients.append(client)
+            store.setHostClient(client, host: try SSHHost(alias: entry.alias))
+        }
+        let deadline = Date().addingTimeInterval(60)
+        while store.liveSessions.count != input.tasks || store.hosts.values.contains(where: { !$0.ready }) {
+            guard Date() < deadline else {
+                let diagnostic: [String: Any] = ["stage": "warmup", "sessions": store.liveSessions.count,
+                    "errors": store.hosts.mapValues { $0.error ?? ($0.ready ? "ready" : "starting") }]
+                try JSONSerialization.data(withJSONObject: diagnostic, options: [.prettyPrinted]).write(to: output)
+                await store.shutdown()
+                throw RuntimeFailure("Multi-host store did not become ready; see the reported host errors")
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        var errors: [String] = [], outputPages = 0, inspections = 0
+        let outputs = store.hosts.values.flatMap { connection in connection.sessions.map { session in
+            Task { @MainActor in
+                var after: Int64 = 0
+                while !Task.isCancelled {
+                    do {
+                        guard let client = connection.client else { return }
+                        let page = try await client.request("session.output", params: .object(["id": .string(session.id), "after": .number(Double(after)), "wait_ms": .number(2000)]), timeout: 17, as: OutputPage.self)
+                        guard !Task.isCancelled else { return }
+                        after = page.chunks.last?.seq ?? after; outputPages += 1
+                    } catch { if !Task.isCancelled { errors.append(error.localizedDescription) }; return }
+                }
+            }
+        } }
+        let reviews = Task { @MainActor in
+            while !Task.isCancelled {
+                for connection in store.hosts.values {
+                    for session in connection.sessions { connection.inspections.refreshReview(sessionID: session.id); inspections += 1 }
+                }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            }
+        }
+        var lag: [Double] = [], fds = [descriptors()]
+        let start = Date(), cpu = cpuSeconds()
+        while Date().timeIntervalSince(start) < input.seconds {
+            let due = Date().addingTimeInterval(0.1)
+            try await Task.sleep(for: .milliseconds(100))
+            lag.append(max(0, Date().timeIntervalSince(due) * 1000)); fds.append(descriptors())
+        }
+        let cpuPercent = (cpuSeconds() - cpu) / Date().timeIntervalSince(start) * 100
+        reviews.cancel(); outputs.forEach { $0.cancel() }
+        let retained = store.liveSessions.count == input.tasks && store.liveSessions.allSatisfy { $0.state == .running }
+        let pass = errors.isEmpty && retained && cpuPercent <= 6 && p95(lag) <= 25 && (lag.max() ?? 0) <= 250 && (fds.max() ?? 0) <= fds[0] + 8
+        let result: [String: Any] = ["hosts": input.hosts.count, "tasks": input.tasks, "seconds": input.seconds,
+            "process_cpu_percent": cpuPercent, "main_actor_lag_ms": ["p95": p95(lag), "max": lag.max() ?? 0],
+            "descriptors": ["start": fds[0], "max": fds.max() ?? 0, "end": fds.last ?? 0],
+            "output_pages": outputPages, "inspection_requests": inspections, "errors": errors, "retained_running_tasks": retained, "pass": pass,
+            "scope": "Actual AtlasStore/RuntimeConnection/InspectionCoordinator plus all terminal waited polls. Process CPU bounds main-thread CPU above. No UI/compositing or visual acceptance measured."]
+        try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: output)
+        await store.shutdown()
+        for task in outputs { await task.value }
+        if !pass { throw RuntimeFailure("SSH app-model load exceeded a reported bar") }
+        print("PASS actual app models: \(input.hosts.count) computers, \(input.tasks) tasks; output, inspection, CPU, scheduling and descriptors bounded")
+    }
+}

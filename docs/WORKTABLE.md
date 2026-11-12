@@ -125,6 +125,16 @@ below pass. No readiness percentage or date.
   Apple container has no netem; a private bounded localhost forwarding proxy is
   the documented substitute. SH7 latency/compression and SH8 updates remain.
   All manual acceptance stays pending. Model override honored; selection unknown.
+- **SH7 is implemented, checks/review in progress**, in
+  `~/Developer/atlas-sh7`, branch `task/sh7` based on `5037b5e0`.
+  Real SSH measurements pass 200 characters at 80/200 ms RTT (echo p95 110/229 ms
+  with compression off), 20,000-file browsing, 100,000-file map pages and snapshots.
+  Compression improves maps only 0–3%, so Core sets it off on master and relay.
+  The bounded forwarding pipeline is calibrated against measured round trips;
+  three idle/order/pipeline regressions pass. Three-host/21-task actual app-model
+  load, private Debug, fast, affected tests and fresh review remain. Evidence in
+  `build/SH7/`; no timing bar lowered, no app launched. Manual acceptance pending.
+  Existing model override honored; exact model/effort unverified. SH8 remains open.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and

@@ -50,6 +50,11 @@ func sshTestDirectory() throws -> URL {
     #expect(Array(args.master.suffix(6)) == ["-p", "2222", "-l", "person", "--", "example.com"])
     #expect(args.master.contains("ForwardAgent=no")); #expect(args.master.contains("StrictHostKeyChecking=ask")); #expect(!args.master.contains("StrictHostKeyChecking=no"))
     #expect(args.channel("echo hi").contains("BatchMode=yes"))
+    #expect(args.master.contains("Compression=no") && args.channel("echo hi").contains("Compression=no"))
+    var compressed = SSHConnectionConfiguration(); compressed.compression = true
+    let optedIn = SSHArguments(host: host, socket: socket, configuration: compressed)
+    // Multiplexed relays inherit negotiation from the master: configure both.
+    #expect(optedIn.master.contains("Compression=yes") && optedIn.channel("echo hi").contains("Compression=yes"))
     #expect(args.channel("echo hi").last == "sh -c 'echo hi'")
     var info = stat(); #expect(lstat(socket.deletingLastPathComponent().path, &info) == 0)
     #expect(info.st_mode & 0o777 == 0o700)

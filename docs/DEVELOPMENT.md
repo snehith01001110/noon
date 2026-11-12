@@ -442,3 +442,32 @@ python3 scripts/test_host_idle.py
 
 The full Release helper still uses its fixed 15-minute idle timeout; no production
 setting is altered. Visual, real-agent and hands-on SSH acceptance remains pending.
+
+## SSH latency and app-model load
+
+SH7's measurement uses real OpenSSH, bundled Linux helpers and throwaway hosts:
+
+```sh
+ATLAS_REMOTE_DIR=/path/to/private/Noon.app/Contents/Resources/remote \
+ATLAS_PRIVATE_BUILD=/path/to/private/Debug \
+  python3 scripts/measure_remote_latency.py --json /path/to/evidence/remote.json
+```
+
+`--netem 40 --netem 100` means target 80/200 ms RTT. The private TCP relay uses
+bounded timestamped pipelines, TCP_NODELAY and no idle socket timeout. Calibration
+uses independent `hello` round trips to correct macOS timer overshoot; actual RTT,
+all calibration rounds and unchanged timing bars are reported. No system network
+configuration changes. `test_ssh_network_proxy.py` checks idle preservation,
+byte ordering, paused forwarding and pipelining rather than a delay per chunk.
+
+The default run compares compression off/on, 200 input-to-output characters,
+20,000-file browsing, every publication record page from a 100,000-file map, and
+per-second snapshots. It then starts three hosts with seven shell stand-ins each
+writing once a second. `measure_remote_store.sh` links the private build's actual
+store/connection/inspection models; it polls all terminal outputs with `wait_ms`,
+refreshes Changes through their owning queues and measures process CPU (an upper
+bound on main-thread CPU), main-actor scheduling and descriptors. It verifies that
+closing the app models leaves every host task running. It launches no app/window
+and sends no real alert; compositing/visual and real-agent acceptance remain pending.
+`--skip-load` runs latency only; `--load-only --count 3 --seconds 30` runs app load.
+Keep heavy builds and other performance harnesses out of the measurement interval.
