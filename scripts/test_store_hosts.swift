@@ -17,7 +17,7 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
 @main private struct StoreHostsFixture {
     @MainActor static func main() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
-        let defaultsName = "noon-sh4-\(UUID().uuidString)"
+        let defaultsName = "noon-sh5-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: defaultsName)!
         defer { defaults.removePersistentDomain(forName: defaultsName) }
         defaults.set(false, forKey: AgentNotificationService.enabledKey)
@@ -119,6 +119,7 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try await store.hostServices.remove(host.id)
         try require(store.hosts[host.id] == nil && store.liveSessions.count == 1, "Removing an empty host lost another computer's tasks")
         await store.shutdown()
+        try await hostLifecycleChecks(root: root.appendingPathComponent("lifecycle"), defaults: defaults)
         try require(!(try String(contentsOf: root.appendingPathComponent("remote-again-calls"), encoding: .utf8)).contains("shutdown"), "Quit shut down the remote helper")
         print("PASS actual AtlasStore: two computers, owned actions/search, SSH picker/add, guarded paths, names, reconnect, safe host removal and local-only shutdown")
     }
@@ -126,4 +127,83 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         let end = Date().addingTimeInterval(20)
         while !ready() { if Date() >= end { throw RuntimeFailure("Store fixture timed out") }; try await Task.sleep(for: .milliseconds(20)) }
     }
+}
+
+
+private actor HostPersistenceGate {
+    private var hold = false
+    private var continuation: CheckedContinuation<Void, Never>?
+    var blocked: Bool { continuation != nil }
+    func holdNext() { hold = true }
+    func release() { continuation?.resume(); continuation = nil }
+    func save(_ hosts: [SSHHost], _ directory: URL) async throws {
+        if hold { hold = false; await withCheckedContinuation { continuation = $0 } }
+        try await HostStore(dataDirectory: directory).save(hosts)
+    }
+}
+@MainActor private final class HostFactoryCalls { var ids: [String] = [] }
+@MainActor private final class NoProcessMaster: SSHMasterTerminal {
+    func start(executable: URL, arguments: [String], environment: [String: String], output: @escaping @Sendable (Data) -> Void,
+               exited: @escaping @Sendable (Int32?) -> Void) throws { exited(255) }
+    func send(_ data: Data) {}
+    func resize(columns: Int, rows: Int) {}
+    func terminate() {}
+}
+@MainActor private func hostLifecycleChecks(root: URL, defaults: UserDefaults) async throws {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
+    store.hostsLoaded = true; store.runtimeLocation = (URL(fileURLWithPath: "/fixture/not-launched"), root)
+    let gate = HostPersistenceGate(), calls = HostFactoryCalls()
+    let bundleURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ATLAS_PRIVATE_REMOTE"]!)
+    let services = HostServices(store: store, persist: { hosts, directory in try await gate.save(hosts, directory) },
+        managerFactory: { host, directory, callbacks in
+            calls.ids.append(host.id)
+            var config = SSHConnectionConfiguration(); config.executable = URL(fileURLWithPath: "/fixture/never-executed")
+            config.pollInterval = .milliseconds(5); config.monitorInterval = .milliseconds(20)
+            return try HostConnection(host: host, dataDirectory: directory, bundle: RemoteRuntimeBundle(directory: bundleURL),
+                configuration: config, terminalFactory: { NoProcessMaster() },
+                execute: { _ in SSHCommandResult(status: 1) }, output: callbacks.output, changed: callbacks.changed)
+        })
+    store.hostServices = services
+    let a = try SSHHost(alias: "probe-a"), b = try SSHHost(alias: "probe-b"), c = try SSHHost(alias: "probe-c")
+    // Exact picker-before-operation-start cancellation: no persistence or manager.
+    let picker = HostPickerModel(store: store, loadSuggestions: { [] })
+    picker.connect(a); picker.cancel()
+    for _ in 0..<10 { await Task.yield() }
+    try require(calls.ids.isEmpty && store.hostRecords.isEmpty, "An immediately cancelled picker started SSH")
+    // Hold the actual save suspension, cancel both its caller and a queued caller.
+    await gate.holdNext()
+    let cancelled = Task { try await services.connect(a) }
+    try await lifecycleWait { await gate.blocked }
+    let queued = Task { try await services.connect(b) }
+    cancelled.cancel(); queued.cancel(); await gate.release()
+    _ = try? await cancelled.value; _ = try? await queued.value
+    let empty = try await HostStore(dataDirectory: root).load()
+    try require(calls.ids.isEmpty && empty.isEmpty && store.hostRecords.isEmpty, "Cancellation during persistence published or started a computer")
+    // Independent hosts can request adds together; the writer merges after await.
+    await gate.holdNext()
+    let addA = Task { try await services.connect(a) }
+    try await lifecycleWait { await gate.blocked }
+    let addB = Task { try await services.connect(b) }
+    await gate.release(); try await addA.value; try await addB.value
+    var saved = try await HostStore(dataDirectory: root).load()
+    try require(Set(saved.map(\.id)) == [a.id,b.id] && Set(store.hostRecords.keys) == [a.id,b.id], "Concurrent connects lost a saved computer")
+    // Removal reserves its intent before the save; another host's add is retained,
+    // and the removed host cannot reconnect behind that removal.
+    await gate.holdNext()
+    let removeA = Task { try await services.remove(a.id) }
+    try await lifecycleWait { await gate.blocked }
+    let addC = Task { try await services.connect(c) }
+    var refused = false
+    do { try await services.connect(a) } catch { refused = true }
+    await gate.release(); try await removeA.value; try await addC.value
+    saved = try await HostStore(dataDirectory: root).load()
+    try require(refused && calls.ids.filter { $0 == a.id }.count == 1, "A removed computer restarted from a racing connect")
+    try require(Set(saved.map(\.id)) == [b.id,c.id] && Set(store.hostRecords.keys) == [b.id,c.id], "Concurrent add/remove lost a computer or restored the removed one")
+    await services.disconnect(b.id); await services.disconnect(c.id); await store.shutdown()
+    print("PASS controlled host lifecycle: picker/queued/save cancellation, concurrent add/add and add/remove, removal rejects reconnect")
+}
+@MainActor private func lifecycleWait(_ ready: @MainActor () async -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(20)
+    while !(await ready()) { if Date() >= deadline { throw RuntimeFailure("Controlled host lifecycle probe timed out") }; try await Task.sleep(for: .milliseconds(10)) }
 }

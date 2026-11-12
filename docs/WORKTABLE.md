@@ -112,7 +112,13 @@ below pass. No readiness percentage or date.
   pass folder browsing, 1.81 s reconnect and data retention, disconnect, helper
   death, changed-key refusal, protected-key auth without passphrase logging,
   and complete installation/helper removal. Evidence: `build/SH5/`.
-  Next: final fast/app/private Debug checks, fresh review/repairs, merge/push.
+  Original-source final fast/app/private Debug gates pass (exit 0; app ends
+  with 56 Terminal tests). Fresh review found cancellation and concurrent host-
+  record mutation races. The repair adds per-host lifecycle queues, one shared
+  functional persistence writer, cancellation rollback and removal reservation.
+  A controlled write-gate probe of the new service passes queued/in-save cancel,
+  add/add, add/remove and rejected reconnect during removal; fresh repaired Debug
+  and the actual-store probe plus review confirmation remain before merge/push.
   SH6–SH8 remain open. All SSH visual/hands-on acceptance remains pending;
   no production app, real host/user repository or new release operated on.
   Existing Codex override applies; exact model/effort unverified.

@@ -42,4 +42,4 @@ swiftc -swift-version 6 -parse-as-library -target arm64-apple-macos14.0 \
   -Xlinker -rpath -Xlinker "$products" scripts/test_store_hosts.swift \
   "${model_objects[@]}" "$objects/AtlasTheme.o" "$objects/AtlasSettingsView.o" \
   "$products/AtlasCore.o" "$products/AtlasTerminal.o" "$products/SwiftTerm.o" -o "$fixture_dir/store-hosts"
-"$fixture_dir/store-hosts" "$fixture_dir"
+ATLAS_PRIVATE_REMOTE="$products/Noon.app/Contents/Resources/remote" "$fixture_dir/store-hosts" "$fixture_dir"
