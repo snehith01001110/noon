@@ -99,28 +99,18 @@ below pass. No readiness percentage or date.
   stages, including 55 Terminal tests. Three real-runtime metadata tests pass.
   Evidence: `build/SH4/{review-confirmation.md,repaired-gates.json}`. No GUI
   acceptance, real host/user repository, production app or user data operated on.
-- **SH5 is implemented; final gates and fresh review are pending**, in
-  `~/Developer/atlas-sh5`, branch `task/sh5` based on `215944ed`. The SSH
-  sheet/config/manual picker, raw authentication terminal, remote folder browser,
-  host sections/actions and task labels are wired. Local path actions require
-  a local owner; remote Copy Path/Open in Terminal are quoted and host-aware.
-  Explicit helper-data removal locks and checks its owner, refuses projects/
-  retained workspaces, and renames before deletion to preserve a new install.
-  Private Debug and Rust build/Clippy pass; three folder, five removal, nine
-  Core SSH and four terminal-auth cases pass, as does the actual-store probe
-  with picker/add, paths and safe host removal. Real Mac OpenSSH/Linux tests
-  pass folder browsing, 1.81 s reconnect and data retention, disconnect, helper
-  death, changed-key refusal, protected-key auth without passphrase logging,
-  and complete installation/helper removal. Evidence: `build/SH5/`.
-  Original-source final fast/app/private Debug gates pass (exit 0; app ends
-  with 56 Terminal tests). Fresh review found cancellation and concurrent host-
-  record mutation races. The repair adds per-host lifecycle queues, one shared
-  functional persistence writer, cancellation rollback and removal reservation.
-  A controlled write-gate probe of the new service passes queued/in-save cancel,
-  add/add, add/remove and rejected reconnect during removal; fresh repaired Debug
-  and the actual-store probe plus review confirmation remain before merge/push.
-  SH6–SH8 remain open. All SSH visual/hands-on acceptance remains pending;
-  no production app, real host/user repository or new release operated on.
+- **SH5 is complete, repaired and reviewed** (`6ca83341`, `aa6640d2`).
+  Add Project over SSH, raw authentication, remote folder browsing, host actions,
+  safe helper-data removal and host-aware path actions are wired. Folder/removal,
+  Core/PTY, actual-store and real OpenSSH/Linux probes pass, including protected
+  keys, reconnect/data retention and complete helper removal. Fresh review's two
+  majors are repaired and confirmed: canceled connects cannot start later, and
+  serialized functional host-record writes preserve concurrent adds/removals.
+  The repaired private Debug, exact picker-cancel/concurrency probe and fast
+  gates exit 0. The unchanged full app evidence is reused (56 Terminal tests).
+  Evidence: `build/SH5/{repaired-gates.json,review-confirmation.md}`.
+  SH6–SH8 remain open; all SSH visual/hands-on acceptance remains pending.
+  No production app, real host/user repository or new release operated on.
   Existing Codex override applies; exact model/effort unverified.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
@@ -169,8 +159,8 @@ override), merge, push, then update the Play checkout without launching it.
 
 1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
-   the standing override): finish SH5 in `~/Developer/atlas-sh5` (Add Project over SSH; SH3/SH4
-   connection and app routing are complete) → SH6 (staying connected) → the rest of SH7
+   the standing override): SH6 (staying connected; SH3–SH5 connection, app routing and Add Project
+   over SSH are complete) → the rest of SH7
    (compression and the latency measurement) → SH8 (updates and release
    packaging). Seven product decisions taken for the user stand unless the
    user objects before SH3 (Waiting on the user).

@@ -13,7 +13,7 @@ tickets are written for a session that starts with no memory of this
 research: every judgment call is made here, the names and shapes are given,
 and each step names its file.
 
-## Status (updated November 11)
+## Status (updated November 12)
 
 - **SH0, SH1 and SH2 (runtime side): implemented, reviewed, repaired and
   confirmed**, in a Linux cloud session (no Xcode), and on `main` at the
@@ -63,11 +63,18 @@ and each step names its file.
   search, refresh, retention, names, reconnect and local-only quit. The app gate's
   unchanged earlier stages are reused with the repaired observer control and
   all remaining stages. Full evidence: `build/SH4/`.
-- **SH5 is in progress; SH6, SH8 and the rest of SH7 remain open.** Noon 0.3.0 does not
-  offer SSH projects. RC14 completed the one-off Linux resource/package/
-  notarization checks; dedicated release automation remains SH8. The native
-  SSH fixture runs on this Mac with Apple container 1.7.1. The Add Project
-  UI, local-action guards and broader resilience/latency cases are next.
+- **SH5: implemented, repaired, reviewed and checked** (`6ca83341`, `aa6640d2`).
+  SSH picker/authentication/folder browsing, host sections and actions, remote
+  path guards and safe helper removal are wired. Real OpenSSH/Linux, protected-
+  key, Core/PTY and actual-store probes pass. Review's cancellation and concurrent
+  persistence majors are repaired and confirmed. Repaired private Debug, fast
+  and exact picker-cancel/concurrency checks exit 0; unchanged full app checks
+  are reused (56 Terminal tests). Evidence: `build/SH5/`. Manual UI acceptance
+  remains pending.
+- **SH6, SH8 and the rest of SH7 remain open.** Noon 0.3.0 does not offer SSH
+  projects. RC14's one-off Linux package/notarization checks pass; dedicated
+  release automation remains SH8. Apple container 1.7.1 supplies private test
+  hosts. Broader resilience, latency and helper updates are next.
 - **What the implementation changed from the plan below** (the tickets'
   text is corrected where it matters):
   1. `fast`'s Linux check builds all targets with `cargo zigbuild --target

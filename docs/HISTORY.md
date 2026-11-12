@@ -2422,3 +2422,25 @@ real-runtime metadata tests pass. All three review majors and the checker
 follow-up confirmed; evidence `build/SH4/review-confirmation.md` and
 `repaired-gates.json`. GUI acceptance pending; no production app or user data
 operated on. Existing Codex model override honored, exact selection unverified.
+
+## SH5 — Add Project over SSH (November 12)
+
+`6ca83341` adds the SSH picker/config suggestions, authentication terminal,
+remote folder protocol/browser, host sections and task labels, quoted Terminal
+commands, local path guards, and locked data-preserving helper removal.
+`aa6640d2` repairs both fresh-review majors: cancellation before/during persistence
+cannot start hidden SSH later, and one functional persistence writer plus per-host
+lifecycle queues preserve add/add and add/remove operations. The reviewer confirms
+both repairs; no blockers or majors remain. Existing Codex model override honored;
+exact model/effort unverified.
+
+All checks exit 0: three folder and five removal backend tests, nine Core SSH
+and four terminal-auth tests, actual-store picker/path/removal probes, real Mac
+OpenSSH/Linux folder/reconnect/data-preservation/helper-death/key-change probes,
+protected-key authentication with no secret logging, and complete installation
+removal. Original-source private Debug/fast/full app gates pass; repaired private
+Debug, exact picker cancellation/concurrency store probe and fast pass. Reuse the
+unchanged full app stages (56 Terminal tests). Evidence:
+`build/SH5/{final-gates.json,repaired-gates.json,review-confirmation.md}`. Manual
+visual/hands-on acceptance remains pending. No production app, user repository,
+real host/key or new release operated on. Next: SH6 resilience.
