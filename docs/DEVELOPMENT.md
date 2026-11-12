@@ -401,3 +401,13 @@ fixture folder; the harness's output should be retained under `build/SH3/`.
 The image is content-tagged from `scripts/linux/SSH.Dockerfile` and its entry
 script. Core's SSH tests and AtlasTerminal's SSHAuthentication tests also run
 without a container.
+
+
+SH4's headless app-model probe links the actual models from a just-built,
+isolated Debug derived-data folder (never Play or `build/Current`):
+`ATLAS_PRIVATE_BUILD=/absolute/private/Debug bash scripts/test_store_hosts.sh`.
+It creates two disposable scripted transports and private app data, disables
+notifications and opens no window. It checks merged ownership, input routing,
+agent names, removed-project tasks, outage/reconnect and local-only shutdown.
+Rebuild after changing product source before using the probe. Runtime metadata
+checks are `python3 scripts/test_host_metadata.py` and run in the runtime tier.

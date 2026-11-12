@@ -24,11 +24,13 @@ Atlas.app (SwiftUI)
 ## Processes and ownership
 
 - **The app** (`Atlas/`) holds presentation state only. `AtlasStore` owns
-  the runtime connection, `WorkspaceModel` the projects, tasks and selection,
-  `InspectionCoordinator` the shared queue for read-only Git and map requests,
+  one `RuntimeConnection` for this Mac and one per saved SSH computer. Each
+  owns its tools, snapshot polling, inspections/queue, reviews, files, commits
+  and recovery. `WorkspaceModel` holds the merged projects, tasks and selection,
   and `ArchitectureMapController` the map's scenes and navigation. Navigation,
   focus and closing panes never stop a process. Closing the window keeps the
-  app and its tasks running; Quit asks whether to stop them.
+  app and its tasks running; Quit asks about local tasks only. Remote tasks
+  keep running: the app closes their relays and owned SSH masters.
 - **AtlasCore** (`Core/`, Foundation only) holds the protocol types,
   `RuntimeClient` with framing, deadlines and bounded queues, the map's pure
   projection (`ArchitectureProjection`), layout (`LayoutHelperClient`, with
@@ -166,11 +168,29 @@ schema fails closed and is never replaced with an empty store.
 
 ## Hosts over SSH
 
-SH3 provides the connection underneath the app's host UI (SH4–SH5). Core's
+SH3 provides the connection; SH4 routes it through the app. The Add Project
+over SSH UI is SH5. Core's
 `SSHHost`, `HostStore` and `SSHConfigReader` keep a bounded, validated
 `hosts-v1.json` and suggest literal aliases from the user's SSH config and
 Includes. OpenSSH resolves their actual settings. These Core files stay
 flat so existing command-line harnesses compile them with the rest of Core.
+
+`RuntimeDirectory` remembers each project's, task's and draft's owner, rejecting
+cross-computer collisions atomically. Routing never falls back to this Mac.
+A disconnected computer retains its snapshot; requests wait for a new relay's
+first current snapshot before its identities become writable. A retained task
+still routes by its own owner after its project is removed. Documents use one
+`RoutedDocumentFileIO` for their lifetime; changing selection or reconnecting
+never rebinds an in-flight save. Each document's owning connection controls
+whether it can save, with a second capability check at the write boundary.
+
+The Mac keeps the global agent roster, including offline computers; supported
+helpers receive `agents.identities.set` (the local helper receives the global
+roster, each remote helper only its tasks). Saves are serialized. Projects carry
+`folder_present` from their owning helper: one stat per project per snapshot,
+including on slow home directories. Remote paths are never statted on the Mac.
+Diagnostics include bounded, redacted per-computer app/helper logs, with an
+explicit note instead of trying to read a remote publication locally.
 
 `HostConnection` is an actor with idle, connecting (master/probe/install/
 attach), connected, reconnecting, connected-elsewhere and failed states.

@@ -32,7 +32,7 @@ struct SessionChangesContent: View {
     }
     /// File mode (FV3) needs `files_v1` and a file still in the working tree.
     private func canShowFile(_ file: ChangedFile) -> Bool {
-        store.inspections.filesAvailable && FilesNavigation.existsInWorkingTree(file)
+        store.inspections(forSession: sessionID).filesAvailable && FilesNavigation.existsInWorkingTree(file)
     }
     private var showsFile: Bool { review.previewMode == .file && file.map(canShowFile) == true }
     private var root: FilesRoot { .session(sessionID) }
@@ -46,13 +46,13 @@ struct SessionChangesContent: View {
         VStack(alignment: .leading, spacing: 12) {
             status
             // ND4: the systems its changes touch, read again when they move.
-            if let changes, let session, store.inspections.footprintAvailable, !changes.files.isEmpty {
-                FootprintLine(session: session, footprint: store.inspections.footprints[sessionID])
+            if let changes, let session, store.inspections(forSession: sessionID).footprintAvailable, !changes.files.isEmpty {
+                FootprintLine(session: session, footprint: store.inspections(forSession: sessionID).footprints[sessionID])
                     .task(id: changes.observedAt) {
-                        store.inspections.wantFootprint(sessionID: sessionID, key: "\(changes.observedAt)")
+                        store.inspections(forSession: sessionID).wantFootprint(sessionID: sessionID, key: "\(changes.observedAt)")
                     }
                     // Not read while nothing shows it (ND4 review).
-                    .onDisappear { store.inspections.unwantFootprint(sessionID: sessionID) }
+                    .onDisappear { store.inspections(forSession: sessionID).unwantFootprint(sessionID: sessionID) }
             }
             if let changes {
                 // First claim on the height (up to its 200 pt cap, then it scrolls), after
@@ -107,7 +107,7 @@ struct SessionChangesContent: View {
             }
             if let changes {
                 if let line = changes.branchStatus { Text(line).foregroundStyle(AtlasTheme.text) }
-                if store.inspections.integrationAvailable { MergeLine(sessionID: sessionID, changes: changes, snapshot: snapshot) }
+                if store.inspections(forSession: sessionID).integrationAvailable { MergeLine(sessionID: sessionID, changes: changes, snapshot: snapshot) }
                 if changes.workingTreeClean, changes.hasStatusDetail {
                     Text("nothing to commit, working tree clean").foregroundStyle(AtlasTheme.muted)
                 }
@@ -144,7 +144,7 @@ struct SessionChangesContent: View {
 
     /// One file as `git status --short` prints it: the status code, the path, `+n −m`.
     private func row(_ item: ChangedFile, code: String, kind: WorkspaceChanges.Section.Kind) -> some View {
-        let partners = store.inspections.overlapPartners[sessionID]?[item.id] ?? []
+        let partners = store.inspections(forSession: sessionID).overlapPartners[sessionID]?[item.id] ?? []
         let action = commits.available ? CommitPlan.rowAction(kind) : nil
         return HStack(spacing: 4) {
             Button { store.workspace.setSelectedFile(item.id, sessionID: sessionID) } label: {
@@ -196,10 +196,10 @@ struct SessionChangesContent: View {
         let raw = FilesNavigation.rawPath(fileID: FilesNavigation.fileID(changesID: item.id))
         Button("View File", systemImage: "doc.text.magnifyingglass") {
             if let raw { store.workspace.showFile(sessionID: sessionID, path: raw) }
-        }.disabled(!exists || raw == nil || !store.inspections.filesAvailable || session?.state == .preparing)
+        }.disabled(!exists || raw == nil || !store.inspections(forSession: sessionID).filesAvailable || session?.state == .preparing)
         Button("Reveal in Explorer", systemImage: "sidebar.left") {
             if let raw { store.workspace.revealInExplorer(root: .session(sessionID), path: raw) }
-        }.disabled(!exists || raw == nil || !store.inspections.filesAvailable)
+        }.disabled(!exists || raw == nil || !store.inspections(forSession: sessionID).filesAvailable)
         Button("Open in Editor", systemImage: "arrow.up.forward.app") {
             if let url = url(item) { FileActions.open(url, with: FileActions.primaryEditor, store: store) }
         }.disabled(!exists)
@@ -222,7 +222,7 @@ struct SessionChangesContent: View {
 
     /// Diff | File (FV3), remembered for every task. A deleted file has only its diff.
     @ViewBuilder private func modePicker(_ file: ChangedFile) -> some View {
-        if store.inspections.filesAvailable {
+        if store.inspections(forSession: sessionID).filesAvailable {
             let available = canShowFile(file)
             AtlasSegmentedControl(segments: [.init(value: ChangesPreviewMode.diff, title: "Diff"), .init(value: .file, title: "File")],
                                   selection: Binding(get: { showsFile ? ChangesPreviewMode.file : .diff },
@@ -263,15 +263,15 @@ struct SessionChangesContent: View {
     /// 3 s while shown), tinted from the diff.
     private func filePreview(_ file: ChangedFile) -> some View {
         let filesID = FilesNavigation.fileID(changesID: file.id)
-        let files = store.workspaceFiles.snapshot(root)
+        let files = store.files(for: root).snapshot(root)
         let content = files.requestedFileID == filesID && files.content?.id == filesID ? files.content : nil
         let key = FilesKey(root: root, id: filesID)
         return ChangesFilePreview(content: content, error: files.requestedFileID == filesID ? files.contentError : nil,
                                   highlights: snapshot.highlights(changesFileID: file.id),
                                   diffTruncated: displayedDiff?.truncated == true,
                                   fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
-                                  position: store.workspaceFiles.scrollPosition(for: key),
-                                  onScroll: { store.workspaceFiles.setScrollPosition($0, for: key) },
+                                  position: store.files(for: root).scrollPosition(for: key),
+                                  onScroll: { store.files(for: root).setScrollPosition($0, for: key) },
                                   openTitle: "Open in Editor",
                                   open: { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store) } })
             .id(key)
@@ -403,7 +403,7 @@ private struct MergeLine: View {
         .sheet(item: $confirming) { check in
             MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.headline ?? "This task",
                                    running: store.liveSessions.first { $0.id == sessionID }?.state.isActive == true,
-                                   overlappingFiles: store.inspections.overlappingFileCounts[sessionID] ?? 0,
+                                   overlappingFiles: store.inspections(forSession: sessionID).overlappingFileCounts[sessionID] ?? 0,
                                    overlapWith: store.agentNames(store.overlapPartners(of: sessionID))) { skipHooks in
                 store.merge(check: check, skipHooks: skipHooks)
             }.atlasSheet()
@@ -449,7 +449,7 @@ private struct MergeAttemptView: View {
             // offer Push (Merge itself never pushes).
             if attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }) {
                 MergePushOffer(projectID: session.projectID, targetName: attempt.targetName, projectName: store.projectName(for: session),
-                               model: store.inspections.repository,
+                               model: store.inspections(forSession: attempt.sessionID).repository,
                                showRepository: { store.workspace.showProject(session.projectID, tab: .repository) })
             }
             if let output = attempt.output, !output.isEmpty {
@@ -467,11 +467,11 @@ private struct MergeAttemptView: View {
         // A completed merge moved the project's branch: read its repository, for Push.
         .task(id: attempt.state == .completed ? attempt.requestID : "") {
             guard attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }) else { return }
-            store.inspections.refreshRepository(projectID: session.projectID)
+            store.inspections(forProject: session.projectID).refreshRepository(projectID: session.projectID)
         }
         // A workspace cleaned before this launch: ask once whether it is gone.
         .task(id: attempt.state == .completed ? attempt.sessionID : "") {
-            guard attempt.state == .completed, !store.cleanedWorkspaces.contains(attempt.sessionID), let client = store.client,
+            guard attempt.state == .completed, !store.cleanedWorkspaces.contains(attempt.sessionID), let client = store.client(forSession: attempt.sessionID),
                   let status = try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(attempt.sessionID)])),
                   status["kind"].string == "removed" else { return }
             store.cleanedWorkspaces.insert(attempt.sessionID)

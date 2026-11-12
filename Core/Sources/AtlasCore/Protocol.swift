@@ -105,9 +105,14 @@ public enum SessionState: String, Codable, Sendable {
 public struct ProjectRecord: Codable, Identifiable, Sendable {
     public let id: String; public let name: String; public let path: String
     public let requiresFolderConfirmation: Bool?
+    public let folderPresent: Bool?
+    public init(id: String, name: String, path: String, requiresFolderConfirmation: Bool? = nil, folderPresent: Bool? = nil) {
+        self.id = id; self.name = name; self.path = path
+        self.requiresFolderConfirmation = requiresFolderConfirmation; self.folderPresent = folderPresent
+    }
     enum CodingKeys: String, CodingKey {
         case id, name, path
-        case requiresFolderConfirmation = "requires_folder_confirmation"
+        case requiresFolderConfirmation = "requires_folder_confirmation", folderPresent = "folder_present"
     }
 }
 public struct DraftRecord: Codable, Identifiable, Sendable {
@@ -611,7 +616,7 @@ public struct IntegrationAttempt: Decodable, Identifiable, Sendable, Equatable {
         case outputTruncated = "output_truncated", createdAt = "created_at", updatedAt = "updated_at"
     }
 }
-public struct ProviderDescriptor: Decodable, Identifiable, Sendable {
+public struct ProviderDescriptor: Decodable, Identifiable, Equatable, Sendable {
     public var id: String { name }
     public let name: String; public let program: String?; public let capabilities: [String]; public let structuredAttention: Bool; public let resume: Bool
     /// Why a found agent can't start a task (UI2): an interpreter that isn't

@@ -84,22 +84,21 @@ below pass. No readiness percentage or date.
   `review-confirmation.md` and `app-remaining-result.json`. Apple container
   1.7.1 is available for disposable test hosts. No real key, repository,
   session or production app was operated on. No SSH project UI yet.
-- **SH4 is in progress while SH3 is reviewed**, in
-  `~/Developer/atlas-sh4`, branch `task/sh4` based on SH3. Uncommitted Core
-  routing and Rust metadata foundation: three routing tests and three
-  real-runtime metadata tests pass; Rust build/Clippy pass. Each computer's
-  snapshot/ownership survives disconnects, stale replies and collisions
-  cannot retarget writes, document IO resolves its root's owner, and
-  `agents.identities.set` atomically stores names with `folder_present`
-  reported by the owning runtime. `RuntimeConnection.swift` is added to
-  the Xcode project but still needs type-check/build and actual AtlasStore
-  integration. No SH4 review/merge or user-facing SSH claim yet. Next:
-  extract/wire per-host polling, models/inspection queues and capability/tool
-  state; merge snapshots without pruning other hosts; route all project,
-  task and file actions, diagnostics and quit to their owner. Keep global
-  agent-name persistence and terminal retention correct across reconnects.
-  SH5–SH8 remain open. Existing model override applies; exact model/effort
-  unverified. No app launch or new release is authorized.
+- **SH4 is implemented; final checks and fresh review are pending**, in
+  `~/Developer/atlas-sh4`, branch `task/sh4` based on `c1076117`. One
+  connection/models/inspection queue per computer; merged projects and tasks;
+  explicit project/session/draft/file routing; retained snapshots and owner
+  identities across disconnects; per-computer tools, capabilities, agent names,
+  diagnostics and local-only quit/erase. Six routing/diagnostics Core cases,
+  three real-runtime metadata cases and Rust build/Clippy pass (exit 0).
+  Private Debug routing build 9 exits 0; the actual AtlasStore CLI probe
+  passes two-computer input, outage/reconnect, retained orphan-task routing,
+  global/remote agent names and local-only shutdown. Evidence: `build/SH4/`.
+  No app launch, real host, user repository or production data operated on.
+  Remaining before merge: fresh review, final private Debug, fast/app gates.
+  Then SH5's host/authentication/project UI and local-action guards, SH6–SH8.
+  Manual UI acceptance remains pending. Existing Codex override applies;
+  exact model/effort unverified. No new release is authorized.
 - **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
   (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC14/` and
@@ -167,7 +166,7 @@ override), merge, push, then update the Play checkout without launching it.
 
 App files sit at their size limits (N9): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
-are `…07B` for files and `A…09` for build phases), and stage
+are `…083` for files and `A…09` for build phases), and stage
 `scripts/file_sizes.txt` lowerings only for the files being committed.
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.

@@ -22,10 +22,13 @@ struct NewTaskView: View {
     /// UI6: a 720 pt window leaves a sheet about 650 pt; the title, the buttons and the
     /// padding take about 170 of it.
     static let fieldsCap: CGFloat = 470
+    private var connection: RuntimeConnection { projectKey.flatMap { store.connection(forProject: $0) } ?? store.unavailable }
+    private var agentChoices: [AgentChoice] { connection.agentChoices }
+    private var taskAgent: AgentChoice { agentChoices.first { $0.name == store.preferredAgent } ?? agentChoices[0] }
     private var projectKey: String? { projectID?.uuidString.lowercased() }
     private var mapProjection: ArchitectureProjection? { projectKey.flatMap { store.architectureMap.projections[$0] } }
     /// Systems replace target areas when the runtime takes them and the map is loaded.
-    private var usesSystems: Bool { store.taskContextAvailable && mapProjection != nil }
+    private var usesSystems: Bool { connection.taskContextAvailable && mapProjection != nil }
     /// Entities of the current scene's outline (not its connections), at most 500.
     private var systemRows: [ArchitectureOutlineRow] {
         guard let key = projectKey else { return [] }
@@ -44,7 +47,7 @@ struct NewTaskView: View {
     private var contextValid: Bool {
         selectedSystems.isEmpty || !usesSystems || requestedContext.map { $0.systems.count == selectedSystems.count && (try? $0.validate(projectID: $0.projectID)) != nil } == true
     }
-    private var graph: ProjectGraphSnapshot? { projectID.flatMap { store.inspections.graphs[$0.uuidString.lowercased()]?.snapshot } }
+    private var graph: ProjectGraphSnapshot? { projectID.flatMap { connection.inspections.graphs[$0.uuidString.lowercased()]?.snapshot } }
     /// Target areas are sent only from the legacy picker; with Systems shown, a
     /// preselected area becomes its system instead (`adoptAreas`).
     private var requestedScope: TaskScope? {
@@ -73,19 +76,21 @@ struct NewTaskView: View {
         return (try? context.validate(projectID: context.projectID)) == nil ? "The selected systems are too large to save. Choose fewer." : nil
     }
     private var canSubmit: Bool {
-        canSave && store.taskAgent.available
+        canSave && taskAgent.available
     }
     private var canSave: Bool {
         projectID != nil && scopeValid && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && TaskInstructions.problem(title) == nil && !store.busy && store.runtimeReady
+            && TaskInstructions.problem(title) == nil && !store.busy && connection.ready
     }
     private func submitTask() {
         guard canSubmit else { return }
-        store.runTask(agent: store.taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext)
+        store.runTask(agent: taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext)
     }
     private var projects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
 
+    @State private var connectionRevision = 0
     var body: some View {
+        let _ = connectionRevision
         VStack(alignment: .leading, spacing: 20) {
             Text("New Task").font(.system(size: 24, weight: .semibold))
             // UI6: the fields scroll when they pass the cap; the title and buttons stay.
@@ -98,6 +103,8 @@ struct NewTaskView: View {
             .onPreferenceChange(NewTaskFieldsHeight.self) { fieldsHeight = $0 }
             buttons
         }.padding(28).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.controlTint).preferredColorScheme(.dark)
+            .onReceive(connection.objectWillChange) { _ in connectionRevision &+= 1 }
+            .onReceive(connection.inspections.objectWillChange) { _ in connectionRevision &+= 1 }
             .onAppear {
                 store.runtimeError = nil
                 title = store.newTaskPrompt
@@ -111,7 +118,7 @@ struct NewTaskView: View {
             // The legacy area picker reads its project's area graph only while it shows.
             .task(id: usesSystems ? nil : projectKey) {
                 guard !usesSystems, let key = projectKey else { return }
-                await store.inspections.holdGraph(projectID: key)
+                await connection.inspections.holdGraph(projectID: key)
             }
             .onChange(of: projectID) { old, new in
                 if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = ""; unmatchedAreas = 0 }
@@ -126,7 +133,7 @@ struct NewTaskView: View {
             }
             if let projectID, store.projectsNeedingConfirmation.contains(projectID) { ProjectFolderConfirmation(projectID: projectID) }
             Picker("Agent", selection: $store.preferredAgent) {
-                ForEach(store.agentChoices) { choice in
+                ForEach(agentChoices) { choice in
                     Text(choice.available ? choice.name : "\(choice.name) (not available)").tag(choice.name)
                 }
             }
@@ -140,10 +147,10 @@ struct NewTaskView: View {
                     .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
             if let error = store.runtimeError { AtlasIssueView(detail: error) }
-            if store.runtimeReady, let problem = store.taskAgent.problem {
+            if connection.ready, let problem = taskAgent.problem {
                 ToolsProblemView(problem: problem)
-            } else if store.taskAgent.available {
-                Text(store.taskAgent.summary).font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
+            } else if taskAgent.available {
+                Text(taskAgent.summary).font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
             }
             Text("To run another agent or your own command, save a draft and open it from Drafts.")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -208,9 +215,9 @@ struct NewTaskView: View {
         HStack {
             Spacer()
             Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Save Draft") { store.saveDraft(title: title, provider: store.taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
+            Button("Save Draft") { store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
                 .disabled(!canSave)
-            Button("Run with \(store.taskAgent.name)") { submitTask() }
+            Button("Run with \(taskAgent.name)") { submitTask() }
                 .buttonStyle(.atlasProminent).controlSize(.large)
                 .disabled(!canSubmit)
         }

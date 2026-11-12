@@ -1,0 +1,84 @@
+//! SH4: connection metadata, folder presence on the actual host, and names
+//! delivered through the protocol instead of writes on the Mac's filesystem.
+use super::Server;
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{collections::HashSet, fs::File, path::Path, time::Instant};
+
+impl Server {
+    pub(super) fn hello(&self) -> Value {
+        json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":crate::capabilities::ALL,"max_sessions":super::MAX_RUNNING,"build":crate::listen::BUILD,"host":crate::listen::host(),"startup_ms":self.startup.timings})
+    }
+    pub(super) fn host_snapshot(&mut self) -> Result<Value> {
+        let mut snapshot = self.db.snapshot()?;
+        // AG-R3: the terminal tasks that look busy, as of this reply.
+        let busy = self.busy.sessions(
+            snapshot["sessions"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice),
+            Instant::now(),
+        );
+        snapshot["busy"] = json!(busy);
+        // SK2b: the tasks whose workspace waits its turn for the
+        // project's lock, behind other tasks' checkouts.
+        let queued: Vec<&String> = self
+            .runners
+            .iter()
+            .filter(|(_, r)| r.preparing && r.waiting && !r.locked)
+            .map(|(id, _)| id)
+            .collect();
+        snapshot["queued"] = json!(queued);
+        snapshot["login_environment_ready"] = json!(crate::login_env::ready());
+        // One stat per project per snapshot. This is on the computer owning
+        // the path; the Mac must never test a remote path on its local disk.
+        if let Some(projects) = snapshot["projects"].as_array_mut() {
+            for project in projects {
+                let present = project["path"]
+                    .as_str()
+                    .is_some_and(|p| Path::new(p).is_dir());
+                project["folder_present"] = json!(present);
+            }
+        }
+        Ok(snapshot)
+    }
+    pub(super) fn set_agent_identities(&self, params: &Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Params {
+            agents: Vec<Agent>,
+        }
+        #[derive(Deserialize, Serialize)]
+        #[serde(deny_unknown_fields)]
+        struct Agent {
+            #[serde(rename = "sessionID")]
+            session: String,
+            slot: u32,
+            name: Option<String>,
+        }
+        let params: Params = serde_json::from_value(params.clone())?;
+        let (mut sessions, mut slots) = (HashSet::new(), HashSet::new());
+        for agent in &params.agents {
+            if agent.session.is_empty()
+                || agent.session.len() > 128
+                || agent.session.chars().any(char::is_control)
+                || !sessions.insert(&agent.session)
+                || !(1..=1_000_000).contains(&agent.slot)
+                || !slots.insert(agent.slot)
+                || agent
+                    .name
+                    .as_ref()
+                    .is_some_and(|name| name.len() > 160 || name.chars().any(char::is_control))
+            {
+                bail!("invalid or duplicate agent identity");
+            }
+        }
+        let body = serde_json::to_vec(&json!({"schemaVersion":1,"agents":params.agents}))?;
+        if body.len() > crate::agents::facts::NAMES_BYTES as usize {
+            bail!("agent identities exceed 256 KiB");
+        }
+        let directory = File::open(&self.dir)?;
+        crate::architecture::files::write_plain(&directory, "agent-identities-v1.json", &body)?;
+        Ok(json!({"saved":true}))
+    }
+}

@@ -18,7 +18,7 @@ struct SessionInspector: View {
     /// Terminal or Changes; the retired Files tab (WB2: the Explorer has the files)
     /// shows the terminal.
     private var tab: SessionDetailTab { (store.workspace.state.detailTabBySessionID[sessionID] ?? .terminal).shownTab }
-    private var changedCount: Int? { store.sessionReviews.snapshot(sessionID: sessionID).changes?.listedCount }
+    private var changedCount: Int? { store.reviews(forSession: sessionID).snapshot(sessionID: sessionID).changes?.listedCount }
 
     /// UI6: the width Claude Code's and Codex's screens are drawn for; narrower, their
     /// boxes and status lines wrap.
@@ -42,7 +42,7 @@ struct SessionInspector: View {
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 banners(session)
                 if tab == .terminal {
-                    if let client = store.client {
+                    if let client = store.client(forSession: sessionID) {
                         ManagedTerminal(registry: store.terminalRegistry, client: client, sessionID: sessionID, state: session.state,
                             focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil,
                             startingText: store.agentBoard.queued.contains(sessionID) ? SessionRecord.waitingForWorkspaceTurn
@@ -53,11 +53,11 @@ struct SessionInspector: View {
                         if let columns = terminalColumns, columns < Self.agentColumns, !store.workspace.inspectorExpanded {
                             narrowTerminalHint(columns)
                         }
-                    } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    } else { ProgressView(store.connectionMessage(forSession: sessionID)).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 } else {
                     // Rebuilt per task (SP5's decision): its confirmations (Discard…, Merge…)
                     // name one task's files and must never carry over to another task.
-                    SessionChangesContent(sessionID: sessionID, review: store.sessionReviews, commits: store.workspaceCommits).id(sessionID)
+                    SessionChangesContent(sessionID: sessionID, review: store.reviews(forSession: sessionID), commits: (store.connection(forSession: sessionID) ?? store.unavailable).commits).id(sessionID)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
@@ -209,7 +209,7 @@ struct SessionInspector: View {
             SessionActivityButton(session: session).id(session.id)
             SessionCoordinationButton(session: session).id(session.id + ":coordination")
             if !session.state.isActive && !session.isArchived {
-                SessionWorkspaceRecoveryButton(session: session, recovery: store.workspaceRecovery).id(session.id + ":recovery")
+                SessionWorkspaceRecoveryButton(session: session, recovery: (store.connection(forSession: session.id) ?? store.unavailable).recovery).id(session.id + ":recovery")
             }
             if let scope = session.requestedScope { RequestedScopeButton(session: session, scope: scope).id(session.id + ":scope") }
             if let context = session.requestedContext {
@@ -234,7 +234,7 @@ struct SessionInspector: View {
             Text(session.branch)
             Button("Open Workspace in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .session(sessionID)) }
-                .disabled(!store.inspections.filesAvailable)
+                .disabled(!store.inspections(forSession: sessionID).filesAvailable)
             Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }
             Button("Rename Agent…") { store.agentRenameRequest = sessionID }.disabled(store.agent(sessionID) == nil)
             Button("Locate on Map") { store.locateAgent(session) }
@@ -390,9 +390,9 @@ private struct SessionActivityButton: View {
     @State private var showingActivity = false
 
     private var activity: SessionActivityPresentation {
-        SessionActivityPresentation(session: session, observations: store.inspections.activity.observations,
-            historyTruncated: store.inspections.activity.historyTruncated, hasMore: store.inspections.activity.hasMore,
-            feedError: store.inspections.activityError)
+        SessionActivityPresentation(session: session, observations: store.inspections(forSession: session.id).activity.observations,
+            historyTruncated: store.inspections(forSession: session.id).activity.historyTruncated, hasMore: store.inspections(forSession: session.id).activity.hasMore,
+            feedError: store.inspections(forSession: session.id).activityError)
     }
 
     var body: some View {
@@ -459,7 +459,7 @@ private struct RequestedScopeButton: View {
                     Text("Requested areas").font(.headline)
                     Text("Context saved when the task was created. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     // Marked only once the current area graph is loaded (read while this shows).
-                    let graph = store.inspections.graphs[session.projectID]?.snapshot
+                    let graph = store.inspections(forSession: session.id).graphs[session.projectID]?.snapshot
                     let missing = graph == nil ? [] : scope.missingAreaIDs(in: graph)
                     ForEach(scope.areas) { area in
                         Label(area.name + (missing.contains(area.id) ? " · unavailable in current map" : ""), systemImage: "scope").font(.caption)
@@ -471,7 +471,7 @@ private struct RequestedScopeButton: View {
                     } else { Text("Instructions were entered in the terminal.").font(.caption).foregroundStyle(AtlasTheme.muted) }
                     Button("Done") { showing = false }.keyboardShortcut(.cancelAction)
                 }.padding(16).frame(width: 340)
-                .task { await store.inspections.holdGraph(projectID: session.projectID) }
+                .task { await store.inspections(forSession: session.id).holdGraph(projectID: session.projectID) }
             }
     }
 }
@@ -510,7 +510,7 @@ private struct SessionCoordinationPanel: View {
     static let pathLimit = 5
 
     var body: some View {
-        let coordination = store.inspections.coordination[session.projectID]
+        let coordination = store.inspections(forSession: session.id).coordination[session.projectID]
         let note = store.coordinationNote(session)
         let others = Set(note.shared.keys).union(note.deletedTheirs.keys).union(note.changedTheirDeleted.keys)
             .union(note.importsFrom.keys).union(note.importedBy.keys).union(note.deleteModifyWith.keys)
@@ -595,7 +595,7 @@ private struct SessionCoordinationPanel: View {
             // FU2 (CO5's review): a path this task deleted (a modify/delete
             // conflict) has no file to open here.
             // A staged deletion with a new file at the path (`?` too) has a file.
-            let files = store.sessionReviews.snapshot(sessionID: session.id).changes?.files ?? []
+            let files = store.reviews(forSession: session.id).snapshot(sessionID: session.id).changes?.files ?? []
             let deleted = Set(files.filter { $0.status == "D" }.map(\.path))
                 .subtracting(files.filter { $0.status == "?" }.map(\.path))
             ForEach(paths.prefix(Self.pathLimit), id: \.self) { path in
@@ -610,7 +610,7 @@ private struct SessionCoordinationPanel: View {
                     .buttonStyle(.plain).padding(.leading, 18)
                     .help("Open \(path) in this task")
                     // A path that isn't UTF-8 came lossily: its bytes aren't known.
-                    .disabled(!store.inspections.filesAvailable || path.contains("\u{FFFD}"))
+                    .disabled(!store.inspections(forSession: session.id).filesAvailable || path.contains("\u{FFFD}"))
                 }
             }
             if count > min(paths.count, Self.pathLimit) {

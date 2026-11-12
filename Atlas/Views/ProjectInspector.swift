@@ -20,13 +20,13 @@ struct ProjectInspector: View {
             if let project {
                 header(project)
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
-                if store.inspections.repositoryAvailable {
+                if store.inspections(forProject: projectID).repositoryAvailable {
                     let liveTasks = Set(store.liveSessions.filter { !$0.isArchived }.map(\.id))
-                    RepositoryPane(projectID: projectID, model: store.inspections.repository, projectName: project.name,
+                    RepositoryPane(projectID: projectID, model: store.inspections(forProject: projectID).repository, projectName: project.name,
                                    agent: { task in store.agent(task).map { RepositoryAgentLabel(slot: $0.slot, name: $0.displayName) } },
                                    taskIsLive: liveTasks.contains,
                                    showTask: { task in store.workspace.select(.session(task)) },
-                                   refresh: { store.inspections.refreshRepository(projectID: projectID) },
+                                   refresh: { store.inspections(forProject: projectID).refreshRepository(projectID: projectID) },
                                    mergeOrder: store.mergeOrderLines(projectID: projectID))
                         .id(projectID)
                 } else {
@@ -46,7 +46,7 @@ struct ProjectInspector: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
                 Button { store.workspace.revealInExplorer(root: .project(projectID)) } label: { Image(systemName: "sidebar.left") }
-                    .buttonStyle(AtlasIconButtonStyle()).disabled(!store.inspections.filesAvailable)
+                    .buttonStyle(AtlasIconButtonStyle()).disabled(!store.inspections(forProject: projectID).filesAvailable)
                     .accessibilityLabel("Reveal in Explorer").help("Show this project’s files in the Explorer")
                 Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)]) } label: {
                     Image(systemName: "arrow.up.forward.square")

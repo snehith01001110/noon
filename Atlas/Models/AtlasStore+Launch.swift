@@ -10,39 +10,9 @@ extension AtlasStore {
         Task.detached(priority: .userInitiated) { try RuntimeClient(executable: executable, dataDirectory: dataDirectory) }
     }
 
-    /// Apple's Git and the installed agents. An older runtime reports agents only.
     func loadTools(_ client: RuntimeClient) async throws {
-        do {
-            if let tools = try await client.checkTools() {
-                toolsRecheck.checked(tools)
-                providers = tools.providers; git = tools.git
-            } else {
-                let found = try await client.request("providers", as: [ProviderDescriptor].self)
-                toolsRecheck.checked(nil)
-                providers = found; git = nil
-            }
-        } catch {
-            toolsRecheck.failed()
-            throw error
-        }
-    }
-
-    /// The launch's agent check, beside the first snapshot: its failure is said as
-    /// before, but never holds the task list back.
-    func checkToolsAtLaunch(_ client: RuntimeClient) async {
-        do { try await loadTools(client) } catch {
-            guard self.client === client, !shuttingDown else { return }
-            runtimeError = error.localizedDescription
-        }
-    }
-
-    /// From each snapshot: asks the agent check again, once, when the latest reply was
-    /// made before the login shell's PATH was read and the runtime has read it now.
-    func recheckToolsIfReady(_ loginEnvironmentReady: Bool?, client: RuntimeClient) {
-        // Checked before mutating: a @Published value publishes on every mutation (SP4b).
-        guard toolsRecheck.isDue(loginEnvironmentReady: loginEnvironmentReady),
-              toolsRecheck.shouldRecheck(loginEnvironmentReady: loginEnvironmentReady) else { return }
-        Task { try? await self.loadTools(client) }
+        guard let connection = connection(for: client) else { throw RuntimeFailure("This computer is disconnected.") }
+        try await connection.loadTools()
     }
 
     /// The task whose terminal the details pane shows, if any: its presentation is

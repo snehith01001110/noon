@@ -1,15 +1,18 @@
 import SwiftUI
 
 extension View {
-    /// SP4b: the store and each sub-model it no longer forwards. A view observes the
-    /// store for the store's own properties and declares an `@EnvironmentObject` for
-    /// each sub-model it reads (`store.inspections.…` included), so a sub-model's change
-    /// redraws only the views that read it. Every root that shows store views (the
-    /// window, the menu bar extra, sheets) installs all of them.
-    func atlasStore(_ store: AtlasStore) -> some View {
-        environmentObject(store)
-            .environmentObject(store.workspace)
-            .environmentObject(store.workspace.workbench)
+    func atlasStore(_ store: AtlasStore) -> some View { modifier(AtlasStoreEnvironment(store: store, workspace: store.workspace, workbench: store.workspace.workbench)) }
+}
+
+private struct AtlasStoreEnvironment: ViewModifier {
+    // Passes model references; the workspace observations choose their environment.
+    let store: AtlasStore
+    @ObservedObject var workspace: WorkspaceModel
+    @ObservedObject var workbench: WorkbenchModel
+    func body(content: Content) -> some View {
+        content.environmentObject(store)
+            .environmentObject(workspace)
+            .environmentObject(workbench)
             .environmentObject(store.inspections)
             .environmentObject(store.sessionReviews)
             .environmentObject(store.workspaceFiles)

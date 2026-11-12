@@ -5,6 +5,23 @@ import Foundation
 
 extension InspectionCoordinatorFixture {
     @MainActor static func queueLaneFixtures() async throws {
+        // SH4: changing a relay invalidates old reads while preserving the
+        // consumer callback and allowing the replacement loader to answer.
+        let oldLoader = FixtureLoader(), newLoader = FixtureLoader()
+        let reconnectQueue = InspectionQueue(loader: oldLoader)
+        let oldKey = InspectionKey.changes("old-relay"), freshKey = InspectionKey.changes("new-relay")
+        await oldLoader.hold(oldKey)
+        var reconnectAnswers: [InspectionKey] = []
+        reconnectQueue.onResult = { key, _ in reconnectAnswers.append(key) }
+        reconnectQueue.enqueue(oldKey, projectID: "p", priority: .selected)
+        try await started(oldLoader, oldKey)
+        reconnectQueue.pause(); reconnectQueue.resume(loader: newLoader)
+        reconnectQueue.enqueue(freshKey, projectID: "p", priority: .selected)
+        try await started(newLoader, freshKey)
+        await oldLoader.release(oldKey)
+        try await idle(reconnectQueue)
+        try check(reconnectAnswers == [freshKey], "a stale relay replied, or resume lost its consumer")
+        print("PASS reconnect: old replies discarded, replacement loader and callback retained")
         // UI10: with both shared slots held and the queue full of Changes polls, a
         // whole-map read is still admitted and runs in the map's own slot.
         let busyLoader = FixtureLoader(), busyQueue = InspectionQueue(loader: busyLoader, maximumPending: 8)

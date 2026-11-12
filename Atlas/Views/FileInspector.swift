@@ -113,7 +113,7 @@ struct FileInspector: View {
         edges = nil; edgesError = nil
         guard !edgesKey.isEmpty, let revision = store.architectureMap.wholeRevision(projectID) else { return }
         do {
-            let read = try await store.inspections.fileEdges(projectID: projectID, revision: revision, path: display)
+            let read = try await store.inspections(forProject: projectID).fileEdges(projectID: projectID, revision: revision, path: display)
             // MS9 review: a reply for an older file set never replaces a newer one.
             guard !Task.isCancelled, revision == store.architectureMap.wholeRevision(projectID) else { return }
             edges = read

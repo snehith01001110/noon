@@ -128,7 +128,7 @@ struct WorkspaceCanvasView: View {
     /// Each shown session's changed and observed files, its touches (history
     /// included; the overlay decides what is live) and requested context.
     private func overlaySessions(_ projectID: String) -> [ArchitectureOverlaySession] {
-        let observations = Dictionary(grouping: store.inspections.activity.observations, by: \.sessionID)
+        let observations = Dictionary(grouping: store.connections.flatMap { $0.inspections.activity.observations }, by: \.sessionID)
         return mapSessions.filter { $0.projectID == projectID }.map { session in
             // Hook reads, searches and edits, and the workspace watcher's writes (AM5);
             // a file newly in the change set stays the fallback.
@@ -136,7 +136,7 @@ struct WorkspaceCanvasView: View {
                                                                                     lastTouch: store.agentLastTouches.touches[session.id])
             var touches = observed
             if let change = store.agentChangeTouches[session.id] { touches.append(change) }
-            let changed = store.sessionReviews.snapshot(sessionID: session.id).changedPaths
+            let changed = store.connection(forSession: session.id)?.reviews.snapshot(sessionID: session.id).changedPaths ?? []
             let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
             let systems = session.requestedContext?.systems.map(\.id) ?? []
             return ArchitectureOverlaySession(sessionID: session.id, changedFiles: changed, readFiles: read, editedFiles: edited,
@@ -719,7 +719,7 @@ struct WorkspaceCanvasView: View {
             }
             .onChange(of: store.workspace.mapRequests.back) { _, _ in back() }
             .onChange(of: store.workspace.mapRequests.open) { _, _ in enterSelected() }
-            .onChange(of: store.workspace.mapRequests.fit) { _, _ in fit() }.onChange(of: store.workspace.mapRequests.coverage) { _, _ in coverageProjectID = blocks.first { headerPlacement($0, layoutViewport, in: size).onCanvas && (store.inspections.architecture[$0.projectID]?.publication != nil || store.inspections.architecture[$0.projectID]?.read?.settings != nil) }?.projectID } // FB1 review: a header on the canvas
+            .onChange(of: store.workspace.mapRequests.fit) { _, _ in fit() }.onChange(of: store.workspace.mapRequests.coverage) { _, _ in coverageProjectID = blocks.first { headerPlacement($0, layoutViewport, in: size).onCanvas && (store.mergedArchitecture[$0.projectID]?.publication != nil || store.mergedArchitecture[$0.projectID]?.read?.settings != nil) }?.projectID } // FB1 review: a header on the canvas
             .onChange(of: store.workspace.mapRequests.navigated) { _, _ in navigated() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in if following { followNow(animated: true) } else { fit() } }
             .onChange(of: agents.followed) { _, _ in followSoon() }

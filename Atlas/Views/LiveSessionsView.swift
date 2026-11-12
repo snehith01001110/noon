@@ -5,6 +5,7 @@ import AtlasCore
 struct LaunchSessionView: View {
     @EnvironmentObject private var store: AtlasStore
     @Environment(\.dismiss) private var dismiss
+    private var connection: RuntimeConnection { store.connection(forProject: draft.projectID.uuidString.lowercased()) ?? store.unavailable }
     let draft: TaskDraft
     @State private var provider = "Shell"
     @State private var program = "/bin/zsh"
@@ -16,24 +17,26 @@ struct LaunchSessionView: View {
     @State private var launchID = UUID()
     private var usesClaudeObservation: Bool {
         provider == "Claude Code" && observeClaude && !advanced && arguments.trimmingCharacters(in: .whitespacesAndNewlines) == "[]"
-            && program == store.providers.first(where: { $0.name == "Claude Code" })?.program
+            && program == connection.providers.first(where: { $0.name == "Claude Code" })?.program
     }
     private var codexSupported: Bool {
-        store.providers.first(where: { $0.name == "Codex" })?.capabilities.contains("codex_hooks_v1") == true
+        connection.providers.first(where: { $0.name == "Codex" })?.capabilities.contains("codex_hooks_v1") == true
     }
     private var usesCodexObservation: Bool {
         provider == "Codex" && codexSupported && observeCodex && !advanced && arguments.trimmingCharacters(in: .whitespacesAndNewlines) == "[]"
-            && program == store.providers.first(where: { $0.name == "Codex" })?.program
+            && program == connection.providers.first(where: { $0.name == "Codex" })?.program
     }
     private var codexTerminalSupported: Bool {
-        store.providers.first(where: { $0.name == "Codex" })?.capabilities.contains("codex_terminal_v1") == true
+        connection.providers.first(where: { $0.name == "Codex" })?.capabilities.contains("codex_terminal_v1") == true
     }
     private var usesCodexTerminal: Bool {
         provider == "Codex" && codexTerminalSupported && observeCodex && !usesCodexObservation && !advanced
             && arguments.trimmingCharacters(in: .whitespacesAndNewlines) == "[]"
-            && program == store.providers.first(where: { $0.name == "Codex" })?.program
+            && program == connection.providers.first(where: { $0.name == "Codex" })?.program
     }
+    @State private var connectionRevision = 0
     var body: some View {
+        let _ = connectionRevision
         VStack(alignment: .leading, spacing: 18) {
             Text("Run Task").font(.title2)
             Text(draft.headline).font(.headline).lineLimit(3)
@@ -49,13 +52,13 @@ struct LaunchSessionView: View {
             }
             if store.projectsNeedingConfirmation.contains(draft.projectID) { ProjectFolderConfirmation(projectID: draft.projectID) }
             Picker("Installed agent", selection: $provider) {
-                ForEach(store.providers) { descriptor in
+                ForEach(connection.providers) { descriptor in
                     Text(descriptor.name + (descriptor.program == nil ? " (not found)" : "")).tag(descriptor.name)
                 }
                 Text("Custom executable").tag("Custom")
             }
-            Button(store.rescanning ? "Rescanning…" : "Rescan for Agents") { store.rescanTools() }
-                .controlSize(.small).disabled(store.rescanning || !store.runtimeReady)
+            Button(connection.rescanning ? "Rescanning…" : "Rescan for Agents") { connection.rescanTools() }
+                .controlSize(.small).disabled(connection.rescanning || !connection.ready)
             if provider == "Claude Code" && !advanced {
                 Toggle("Send task instructions and observe Claude status", isOn: $observeClaude)
             }
@@ -88,7 +91,7 @@ struct LaunchSessionView: View {
             if let error = error ?? store.runtimeError { AtlasIssueView(detail: error) }
             HStack {
                 Button("Remove Draft", role: .destructive) { store.removeDraft(draft.id); dismiss() }
-                    .disabled(!store.runtimeReady || store.busy)
+                    .disabled(!connection.ready || store.busy)
                 Spacer()
                 Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Create Workspace and Launch") {
@@ -98,15 +101,16 @@ struct LaunchSessionView: View {
                         guard program.hasPrefix("/") else { throw RuntimeFailure("Choose an absolute executable path.") }
                         store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation, submitCodexPrompt: usesCodexTerminal, onStarted: { dismiss() })
                     } catch { self.error = error.localizedDescription }
-                }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction).disabled(!store.runtimeReady || store.busy || program.isEmpty)
+                }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction).disabled(!connection.ready || store.busy || program.isEmpty)
             }
         }.padding(28).frame(width: 540).tint(AtlasTheme.controlTint)
+            .onReceive(connection.objectWillChange) { _ in connectionRevision &+= 1 }
             .onAppear {
                 store.runtimeError = nil
-                if let selected = store.providers.first(where: { $0.name == draft.provider }) { provider = selected.name; program = selected.program ?? "" }
+                if let selected = connection.providers.first(where: { $0.name == draft.provider }) { provider = selected.name; program = selected.program ?? "" }
             }
             .onChange(of: provider) { _, value in
-                if let selected = store.providers.first(where: { $0.name == value }) {
+                if let selected = connection.providers.first(where: { $0.name == value }) {
                     // An agent starts from its own defaults: no hidden arguments carried over.
                     program = selected.program ?? ""; arguments = "[]"; advanced = false
                 }
@@ -318,6 +322,8 @@ struct WorkspaceCleanupView: View {
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
     @EnvironmentObject private var observedWorkbench: WorkbenchModel
     @Environment(\.dismiss) private var dismiss
+    @State private var computer = ""
+    private var connection: RuntimeConnection { computer.isEmpty ? store.local : (store.hosts[computer] ?? store.unavailable) }
     @StateObject private var model = WorkspaceCleanupModel()
     @State private var selectedID: String?
     @State private var branch = ""
@@ -343,6 +349,12 @@ struct WorkspaceCleanupView: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(model.working)
             }
+            if !store.hosts.isEmpty {
+                Picker("Computer", selection: $computer) {
+                    Text("This Mac").tag("")
+                    ForEach(store.hosts.keys.sorted(), id: \.self) { Text(store.hostAliases[$0] ?? $0).tag($0) }
+                }.disabled(model.working)
+            }
             header
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -360,21 +372,26 @@ struct WorkspaceCleanupView: View {
         .interactiveDismissDisabled(model.working)
         .onAppear {
             selectedID = store.workspaceCleanupSelection; store.workspaceCleanupSelection = nil
+            computer = selectedID.flatMap { store.connection(forSession: $0)?.endpoint.hostID } ?? ""
             let workbench = store.workspace.workbench
             model.refusal = { [weak workbench] in workbench?.cleanupRefusal(sessionID: $0) }
-            model.load(sessions: store.liveSessions, client: store.client)
+            model.load(sessions: connection.sessions, client: connection.ready ? connection.client : nil)
         }
         .onDisappear { model.stop() }
+        .onChange(of: computer) { _, _ in
+            model.stop(); selectedID = nil
+            model.load(sessions: connection.sessions, client: connection.ready ? connection.client : nil)
+        }
         .onChange(of: model.deletable) { _, ids in store.cleanedWorkspaces.formUnion(ids) }
         .alert("Delete task history?", isPresented: Binding(get: { historyDeletion != nil }, set: { if !$0 { historyDeletion = nil } }), presenting: historyDeletion) { ids in
-            Button("Delete History", role: .destructive) { if let client = store.client { Task { await model.deleteHistory(ids, client: client) } } }
+            Button("Delete History", role: .destructive) { if let client = (connection.ready ? connection.client : nil) { Task { await model.deleteHistory(ids, client: client) } } }
             Button("Cancel", role: .cancel) { }
         } message: { ids in
             Text("This permanently deletes the record of \(ids.count == 1 ? "this task" : "\(ids.count) tasks"): its title, terminal output and activity. It can’t be undone. Their workspaces are already gone.")
         }
         .alert("Check \(pendingSetup?.count ?? 0) older task\(pendingSetup?.count == 1 ? "" : "s")?",
                isPresented: Binding(get: { pendingSetup != nil }, set: { if !$0 { pendingSetup = nil } }), presenting: pendingSetup) { selected in
-            Button("Check") { if let client = store.client { Task { await model.setUpOlder(selected, client: client) } } }
+            Button("Check") { if let client = (connection.ready ? connection.client : nil) { Task { await model.setUpOlder(selected, client: client) } } }
             Button("Cancel", role: .cancel) { }
         } message: { selected in
             Text("Tasks from an older version of Noon need their ownership recorded before cleanup can check them:\n" +
@@ -429,7 +446,7 @@ struct WorkspaceCleanupView: View {
                 Button(freeTitle) { confirmCleanup() }
                     .buttonStyle(.atlasProminent).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.working || model.checking || summary.count == 0 || store.client == nil)
+                    .disabled(model.working || model.checking || summary.count == 0 || !connection.ready)
             }
             if let progress = model.progress { ProgressView(progress).controlSize(.small) }
             if let notice = model.notice { Text(notice).font(.callout).textSelection(.enabled) }
@@ -454,7 +471,7 @@ struct WorkspaceCleanupView: View {
     /// it shows. Deleting needs "editors and terminals are closed" ticked.
     private func confirmCleanup() {
         let selected = model.cleanable
-        guard !selected.isEmpty, let client = store.client else { return }
+        guard !selected.isEmpty, let client = (connection.ready ? connection.client : nil) else { return }
         let chosen = WorkspaceCleanupSummary(selected)
         let previews = selected.compactMap { item -> WorkspaceCleanupPreview? in if case .ready(let preview) = item.state { preview } else { nil } }
         let alert = NSAlert()
@@ -473,7 +490,7 @@ struct WorkspaceCleanupView: View {
 
     /// CL8: finishing an interrupted cleanup is confirmed on its own.
     private func confirmFinish(_ item: WorkspaceCleanupItem) {
-        guard let client = store.client else { return }
+        guard let client = (connection.ready ? connection.client : nil) else { return }
         let alert = NSAlert()
         alert.messageText = "Finish the interrupted cleanup?"
         alert.informativeText = "An earlier cleanup of this workspace stopped while deleting its files:\n\(store.liveSessions.first { $0.id == item.id }?.workspace ?? "")\n\n"
@@ -487,7 +504,7 @@ struct WorkspaceCleanupView: View {
 
     /// An interrupted cleanup deleted nothing yet; retrying is confirmed on its own.
     private func confirmRetry(_ item: WorkspaceCleanupItem) {
-        guard let client = store.client else { return }
+        guard let client = (connection.ready ? connection.client : nil) else { return }
         let alert = NSAlert()
         alert.messageText = "Retry this cleanup?"
         alert.informativeText = "An earlier cleanup of this workspace stopped before deleting anything, so all of its files are still there:\n\(store.liveSessions.first { $0.id == item.id }?.workspace ?? "")\n\nRetrying deletes them"
@@ -571,7 +588,7 @@ struct WorkspaceCleanupView: View {
                     case .resumable: Text("This workspace’s files were removed, but removing its Git registration and branch didn’t finish. Freeing space finishes it.")
                     case .requested:
                         Text("An earlier cleanup of this workspace stopped before deleting anything. All of its files are still there.")
-                        Button("Retry This Cleanup…") { confirmRetry(item) }.disabled(model.working || store.client == nil)
+                        Button("Retry This Cleanup…") { confirmRetry(item) }.disabled(model.working || !connection.ready)
                     case .cleaning: ProgressView("Cleaning up…").controlSize(.small)
                     case .removed(let message):
                         Text(message)
@@ -582,7 +599,7 @@ struct WorkspaceCleanupView: View {
                         Text(message.isEmpty ? "An earlier cleanup was interrupted while deleting this workspace’s files. Its remaining files are kept and Noon won’t retry by itself." : message)
                         Text("Finish Interrupted Cleanup puts the workspace back, or forgets it if its folder is gone.").foregroundStyle(AtlasTheme.muted)
                         Button("Finish Interrupted Cleanup…") { confirmFinish(item) }
-                            .disabled(model.working || store.client == nil || !model.canFinish)
+                            .disabled(model.working || !connection.ready || !model.canFinish)
                     case .attention(let message): Text(message.isEmpty ? "An earlier cleanup was interrupted. Its remaining files are kept and Noon won’t retry by itself." : message)
                     case .failed(let message): Text(AtlasIssue(message).message).textSelection(.enabled)
                     }
@@ -627,7 +644,7 @@ struct WorkspaceCleanupView: View {
                     TextField("Check against another branch, such as main", text: $branch).textFieldStyle(.roundedBorder)
                     Button("Check") {
                         let name = branch.trimmingCharacters(in: .whitespaces)
-                        if let client = store.client, !name.isEmpty {
+                        if let client = (connection.ready ? connection.client : nil), !name.isEmpty {
                             Task { await model.check(session.id, target: name.hasPrefix("refs/") ? name : "refs/heads/" + name, client: client) }
                         }
                     }.disabled(model.working || branch.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -662,6 +679,7 @@ struct RemoveAtlasDataView: View {
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
     @EnvironmentObject private var observedWorkbench: WorkbenchModel
     @Environment(\.dismiss) private var dismiss
+    private var connection: RuntimeConnection { store.local }
     @StateObject private var model = WorkspaceCleanupModel()
     @State private var editorsClosed = false
     @State private var pendingErase: [WorkspaceCleanupItem]?
@@ -723,7 +741,7 @@ struct RemoveAtlasDataView: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(erasing)
                 Button("Remove All Data and Quit…", role: .destructive) { pendingErase = model.cleanable }
-                    .disabled(checking || erasing || !blocking.isEmpty || !editorsClosed || store.client == nil
+                    .disabled(checking || erasing || !blocking.isEmpty || !editorsClosed || !connection.ready
                               || store.workspace.workbench.eraseRefusal != nil)
             }
         }
@@ -745,8 +763,8 @@ struct RemoveAtlasDataView: View {
         pending = nil
         let workbench = store.workspace.workbench
         model.refusal = { [weak workbench] in workbench?.cleanupRefusal(sessionID: $0) }
-        model.load(sessions: store.liveSessions, client: store.client)
-        guard let client = store.client else { return }
+        model.load(sessions: connection.sessions, client: connection.ready ? connection.client : nil)
+        guard let client = (connection.ready ? connection.client : nil) else { return }
         Task {
             do {
                 let check = try await client.request("atlas.erase", params: .object(["check": .bool(true)]), timeout: 60)
@@ -772,7 +790,7 @@ struct RemoveAtlasDataView: View {
     }
 
     private func erase(_ selected: [WorkspaceCleanupItem]) async {
-        guard let client = store.client else { return }
+        guard let client = (connection.ready ? connection.client : nil) else { return }
         // Its quit doesn't ask about unsaved files (ED1): checked before anything is removed.
         if let unsaved = store.workspace.workbench.eraseRefusal { problem = unsaved; return }
         erasing = true; problem = nil

@@ -54,13 +54,17 @@ and each step names its file.
   fast and app checks pass; full evidence and confirmed review repairs in
   `build/SH3/`. No user-facing host UI yet. Existing model override honored;
   exact model/effort unverified.
-- **SH4–SH6, SH8 and the rest of SH7: not started.** They are Swift and
-  AppKit work and need a Mac with Xcode for the Debug build AGENTS.md
-  requires. Noon 0.3.0 does not offer SSH projects. RC14 completed the
-  one-off Linux resource/package/notarization checks; SH8's host-update
-  flow and dedicated release automation remain open. Linux runtime
-  full-tier execution has not yet been rerun on this Mac; the native SSH
-  fixture now passes using Apple container 1.7.1. Continue with SH4.
+- **SH4: implemented, final checks and fresh review pending** in
+  `~/Developer/atlas-sh4` (`task/sh4`). Store routing, per-computer models,
+  inspection queues, tools, identities, folder presence, diagnostics and quit
+  are wired. Private Debug and the actual store's two-transport CLI probe
+  pass; six Core routing/diagnostics cases and three real-runtime metadata
+  tests pass. Final fast/app checks and review remain before merging.
+- **SH5–SH6, SH8 and the rest of SH7 remain open.** Noon 0.3.0 does not
+  offer SSH projects. RC14 completed the one-off Linux resource/package/
+  notarization checks; dedicated release automation remains SH8. The native
+  SSH fixture runs on this Mac with Apple container 1.7.1. The Add Project
+  UI, local-action guards and broader resilience/latency cases are next.
 - **What the implementation changed from the plan below** (the tickets'
   text is corrected where it matters):
   1. `fast`'s Linux check builds all targets with `cargo zigbuild --target

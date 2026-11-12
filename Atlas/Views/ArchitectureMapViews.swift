@@ -328,7 +328,7 @@ struct ArchitectureMapHeader: View {
 
     private var map: ArchitectureMapController { store.architectureMap }
     private var projectName: String { store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "Unavailable project" }
-    private var state: ArchitectureProjectState? { store.inspections.architecture[projectID] }
+    private var state: ArchitectureProjectState? { store.inspections(forProject: projectID).architecture[projectID] }
     private var status: ArchitectureMapStatus { .from(read: state?.read, publication: state?.publication, error: state?.error) }
     private var coverageShown: Bool { hovering || status.pointsToCoverage || status.offersRetry } // UI4: hidden, no click, focus or VoiceOver
 
@@ -421,7 +421,7 @@ struct ArchitectureMapHeader: View {
         let loadFirst = load != nil && (status.isInformational || status.message == nil) && layoutError == nil && !(compact && status.isPartial)
         // Failures (with their Retry) and a partial map always show; other notes need room.
         if showsStatus || status.offersRetry || status.isPartial || loadWarns {
-            if let path, ArchitectureMapStatus.folderMissing(status, path: path) {
+            if let path, store.folderMissing(status, projectID: projectID) {
                 Text(ArchitectureMapStatus.folderMissingMessage(path: path)).font(.caption).foregroundStyle(AtlasTheme.amber)
                     .lineLimit(compact ? 1 : 2).padding(.horizontal, 6).padding(.vertical, 1)
                     .background(Self.chip, in: RoundedRectangle(cornerRadius: 6)).help(path)
@@ -444,15 +444,15 @@ struct ArchitectureMapHeader: View {
                     Text(message).font(.caption).foregroundStyle(status.failed ? AtlasTheme.failure : status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(compact ? 1 : 2)
                     if status.isBusy {
                         // P0.8: what the run is doing, how long it has run, and Cancel.
-                        ArchitectureRunProgressView(projectID: projectID, model: store.inspections.architectureProgress)
+                        ArchitectureRunProgressView(projectID: projectID, model: store.inspections(forProject: projectID).architectureProgress)
                             .lineLimit(1)
-                        if store.inspections.architectureCancelAvailable {
-                            Button("Cancel") { store.inspections.cancelArchitecture(projectID: projectID) }.controlSize(.small)
+                        if store.inspections(forProject: projectID).architectureCancelAvailable {
+                            Button("Cancel") { store.inspections(forProject: projectID).cancelArchitecture(projectID: projectID) }.controlSize(.small)
                                 .help("Stop mapping. The map shown stays, and no new map starts until you map again.")
                         }
                     }
                     if status.offersRetry {
-                        Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
+                        Button(status.actionTitle) { store.inspections(forProject: projectID).refreshArchitecture(projectID: projectID) }.controlSize(.small)
                     }
                 }.padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
             } else if showsStatus, let empty = emptyViewMessage {
@@ -607,7 +607,7 @@ struct ArchitectureCoverageView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Map coverage").font(.headline)
             if store.architectureMap.navigation[projectID]?.level == .whole { WholeMapColourLegend() }
-            if let publication = store.inspections.architecture[projectID]?.publication {
+            if let publication = store.inspections(forProject: projectID).architecture[projectID]?.publication {
                 Text("\(publication.tier == .full ? "Full map" : "Folders and packages only") · \(Plural.count(publication.entities.count, "item")), \(Plural.count(publication.relations.count, "connection"))")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
                 readingSummary
@@ -635,7 +635,7 @@ struct ArchitectureCoverageView: View {
 
     /// Automatic repository reading limits and the last map's cost.
     @ViewBuilder private var readingSummary: some View {
-        if store.inspections.architectureSettingsAvailable, let read = store.inspections.architecture[projectID]?.read,
+        if store.inspections(forProject: projectID).architectureSettingsAvailable, let read = store.inspections(forProject: projectID).architecture[projectID]?.read,
            let settings = read.settings {
             VStack(alignment: .leading, spacing: 4) {
                 if let detail = ArchitectureCoverageText.readingDetail(settings) {
@@ -795,15 +795,15 @@ struct ArchitectureInspector: View {
             }
         }
         // Its files (WB3): a leaf folder's inspector ends here, at the files themselves.
-        if store.inspections.entityFilesAvailable, Self.listsFiles(details),
+        if store.inspections(forProject: projectID).entityFilesAvailable, Self.listsFiles(details),
            let publication = map.projection(projectID)?.publication {
             let entityID = details.entity.id, publicationID = publication.publicationID
-            EntityFilesSection(model: store.inspections.entityFiles, projectID: projectID, publicationID: publicationID,
+            EntityFilesSection(model: store.inspections(forProject: projectID).entityFiles, projectID: projectID, publicationID: publicationID,
                                entityID: entityID, fileCount: details.entity.fileCount,
                                note: details.entity.kind == .sourceGroup && publication.tier == .full ? EntityFilesText.includesSystems : nil,
                                actions: fileActions,
-                               show: { store.inspections.showEntityFiles(projectID: projectID, publicationID: publicationID, entityID: entityID) },
-                               hide: { store.inspections.hideEntityFiles(projectID: projectID, publicationID: publicationID, entityID: entityID) })
+                               show: { store.inspections(forProject: projectID).showEntityFiles(projectID: projectID, publicationID: publicationID, entityID: entityID) },
+                               hide: { store.inspections(forProject: projectID).hideEntityFiles(projectID: projectID, publicationID: publicationID, entityID: entityID) })
         }
         if details.childCount > 0 {
             section("Contains (\(details.childCount))") {
@@ -885,7 +885,7 @@ struct ArchitectureInspector: View {
                             .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                         Spacer(minLength: 4)
                         // The whole file in a document tab (WB1), or its place in the Explorer (WB2).
-                        if let raw = item.rawPath, store.inspections.filesAvailable {
+                        if let raw = item.rawPath, store.inspections(forProject: projectID).filesAvailable {
                             Button("Open File") { store.workspace.showFile(projectID: projectID, path: raw) }
                                 .buttonStyle(.atlasLink).font(.caption).help("Open \(item.path)")
                             Button("Reveal") { store.workspace.revealInExplorer(root: .project(projectID), path: raw) }
@@ -897,7 +897,7 @@ struct ArchitectureInspector: View {
                         if excerpt.stale {
                             HStack {
                                 Text("This file changed after the map was built.").font(.caption).foregroundStyle(AtlasTheme.amber)
-                                Button("Refresh Map") { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
+                                Button("Refresh Map") { store.inspections(forProject: projectID).refreshArchitecture(projectID: projectID) }.controlSize(.small)
                             }
                         } else if let text = excerpt.excerpt {
                             Text(text).font(.system(size: 11, design: .monospaced)).padding(6).frame(maxWidth: .infinity, alignment: .leading)
@@ -920,7 +920,7 @@ struct ArchitectureInspector: View {
         loadingEvidence = true; evidenceError = nil
         Task {
             do {
-                excerpts = try await store.inspections.architectureEvidence(projectID: projectID, publicationID: publicationID,
+                excerpts = try await store.inspections(forProject: projectID).architectureEvidence(projectID: projectID, publicationID: publicationID,
                                                                             entityID: entityID, relationID: relationID)
             } catch { evidenceError = "Couldn’t read the source. \(AtlasIssue(error.localizedDescription).message)" }
             loadingEvidence = false

@@ -376,10 +376,10 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: GitWriteText.quitAnyway)
             if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
         }
-        if store.activeSessionCount > 0 {
+        if store.localActiveSessionCount > 0 {
             let alert = NSAlert()
             alert.messageText = "Keep your tasks running?"
-            alert.informativeText = "Noon has \(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces, and Resume continues each conversation when you open Noon again."
+            alert.informativeText = "Noon has \(store.localActiveSessionCount) running \(store.localActiveSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces, and Resume continues each conversation when you open Noon again." + store.remoteTasksQuitMessage
             alert.addButton(withTitle: "Keep Noon Running")
             alert.addButton(withTitle: "Stop Tasks and Quit")
             if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel }

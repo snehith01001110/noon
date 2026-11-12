@@ -72,6 +72,8 @@ enum Message {
 /// A project's running or last repository operation (GP3).
 // SH1: a host runtime's idle and shutdown decisions.
 mod hosting;
+// SH4: host metadata and per-runtime agent identities.
+mod hosts;
 // Task output's batching, and (SH7) replies that wait for it.
 mod output;
 // FD1–FD2: a folder becomes a project; `project.add`.
@@ -262,33 +264,10 @@ impl Server {
         }
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
-            "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":crate::capabilities::ALL,"max_sessions":MAX_RUNNING,"build":crate::listen::BUILD,"host":crate::listen::host(),"startup_ms":self.startup.timings}),
-            ),
-            // SH1: the runtime's own log, for Save Diagnostics of a host.
+            "hello" => Ok(self.hello()),
+            "snapshot" => self.host_snapshot(),
             "logs.tail" => Ok(crate::listen::logs_tail(&self.dir, &request.params)),
-            "snapshot" => {
-                let mut snapshot = self.db.snapshot()?;
-                // AG-R3: the terminal tasks that look busy, as of this reply.
-                let busy = self.busy.sessions(
-                    snapshot["sessions"]
-                        .as_array()
-                        .map_or(&[][..], Vec::as_slice),
-                    Instant::now(),
-                );
-                snapshot["busy"] = json!(busy);
-                // SK2b: the tasks whose workspace waits its turn for the
-                // project's lock, behind other tasks' checkouts.
-                let queued: Vec<&String> = self
-                    .runners
-                    .iter()
-                    .filter(|(_, r)| r.preparing && r.waiting && !r.locked)
-                    .map(|(id, _)| id)
-                    .collect();
-                snapshot["queued"] = json!(queued);
-                snapshot["login_environment_ready"] = json!(crate::login_env::ready());
-                Ok(snapshot)
-            }
+            "agents.identities.set" => self.set_agent_identities(&request.params),
             "activity.read" => {
                 let mut reply = crate::activity::read(
                     &self.db,

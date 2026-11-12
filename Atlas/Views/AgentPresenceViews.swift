@@ -233,8 +233,8 @@ struct AgentHoverCard: View {
 
     var body: some View {
         let identity = store.agent(session.id), busy = store.isBusy(session), status = agentStatus(session, busy: busy)
-        let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.listedCount ?? 0
-        let shared = store.inspections.overlapPartners[session.id] ?? [:]
+        let changed = store.reviews(forSession: session.id).snapshot(sessionID: session.id).changes?.listedCount ?? 0
+        let shared = store.inspections(forSession: session.id).overlapPartners[session.id] ?? [:]
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 AgentDot(slot: identity?.slot, size: 9, working: busy)
@@ -289,7 +289,7 @@ struct AgentHoverCard: View {
                                 .buttonStyle(.plain)
                                 .help("Reveal \(String(decoding: path, as: UTF8.self)) in the Explorer")
                                 .accessibilityLabel("Reveal in Explorer")
-                            }.disabled(!store.inspections.filesAvailable)
+                            }.disabled(!store.inspections(forSession: session.id).filesAvailable)
                         }
                         if paths.count > Self.sharedFileLimit { Text("and \(paths.count - Self.sharedFileLimit) more") }
                     }
@@ -447,7 +447,7 @@ struct NoonExchangesSection: View {
 
     var body: some View {
         let agent = store.agent(session.id)?.displayName ?? "the agent"
-        let lines = ActivityObservation.noonExchanges(store.inspections.activity.observations, of: session, agent: agent)
+        let lines = ActivityObservation.noonExchanges(store.inspections(forSession: session.id).activity.observations, of: session, agent: agent)
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Recently, Noon and the agent").font(.system(size: 11, weight: .semibold))

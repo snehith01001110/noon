@@ -22,7 +22,7 @@ struct WorkbenchDocumentArea: View {
                 // SP3: the map holds its size, camera and scene while the panes resize.
                 WorkspaceCanvasView(collapsed: $collapsed, hidden: hidden).modifier(PaneResizeHold())
             } document: { root, fileID in
-                DocumentView(root: root, fileID: fileID, files: store.workspaceFiles)
+                DocumentView(root: root, fileID: fileID, files: store.files(for: root))
             }
         }
         // ED1: closing a tab with unsaved text (its × , ⌘W, Close Others never does).
@@ -142,7 +142,7 @@ struct FileViewerPane: View {
     }
     private var changesFileID: String? {
         guard let sessionID, let fileID else { return nil }
-        return FilesNavigation.changesFileID(for: fileID, in: store.sessionReviews.snapshot(sessionID: sessionID).changes)
+        return FilesNavigation.changesFileID(for: fileID, in: store.reviews(forSession: sessionID).snapshot(sessionID: sessionID).changes)
     }
 
     var body: some View {

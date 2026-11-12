@@ -74,3 +74,31 @@ import Testing
     #expect(DiagnosticsBundle.redact("a /Users/someone/b /Users/someoneelse '/Users/someone'", home: "/Users/someone")
             == "a ~/b /Users/someoneelse '~'")
 }
+
+@Test func remoteDiagnosticsRedactBothHomesAndNeverReadRemotePublicationsFromTheMac() throws {
+    let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent("host-diagnostics-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: root) }
+    let data = root.appendingPathComponent("data"), out = root.appendingPathComponent("out")
+    try fm.createDirectory(at: out, withIntermediateDirectories: true)
+    try fm.createDirectory(at: data, withIntermediateDirectories: true)
+    let log = RuntimeLogFile(dataDirectory: data, relativeName: "hosts/abcd1234.log")
+    log.append(Data("/home/noon/repo and /Users/mac/file\n".utf8))
+    let id = UUID().uuidString.lowercased()
+    let publication = data.appendingPathComponent("architecture-v1/\(id)/publications/1.full.json")
+    try fm.createDirectory(at: publication.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("wrong computer's map".utf8).write(to: publication)
+    var bundle = DiagnosticsBundle(createdAt: Date(), appVersion: "fixture", appBuild: "1", runtimeVersion: nil,
+        system: "fixture", architecture: "arm64", dataDirectory: data,
+        projects: [.init(id: id, job: nil, runs: nil, coverage: [], map: (1, .full))], includeMaps: true, home: "/Users/mac")
+    bundle.remoteProjectIDs = [id]
+    bundle.hosts = [.init(id: "abcd1234", alias: "fixture", home: "/home/noon", helperLog: "/home/noon/remote.log", projectIDs: [id])]
+    let paths = try bundle.write(to: out)
+    #expect(!paths.contains { $0.hasPrefix("projects/") })
+    #expect(paths.contains("hosts/abcd1234-helper.log"))
+    #expect(paths.contains("hosts/abcd1234.log"))
+    #expect(paths.contains("hosts/abcd1234-maps.txt"))
+    for path in paths {
+        let text = String(decoding: try Data(contentsOf: out.appendingPathComponent(path)), as: UTF8.self)
+        #expect(!text.contains("/home/noon")); #expect(!text.contains("/Users/mac"))
+    }
+}

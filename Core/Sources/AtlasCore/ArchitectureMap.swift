@@ -133,9 +133,11 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     }
 
     /// Whether a retryable state should instead say the folder is missing.
-    public static func folderMissing(_ status: ArchitectureMapStatus, path: String?,
+    public static func folderMissing(_ status: ArchitectureMapStatus, path: String?, folderPresent: Bool? = nil,
                                      exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
-        guard status.offersRetry, let path else { return false }
+        guard status.offersRetry else { return false }
+        if let folderPresent { return !folderPresent }
+        guard let path else { return false }
         return !exists(path)
     }
 

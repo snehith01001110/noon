@@ -1,0 +1,175 @@
+import AtlasCore
+import Combine
+import Foundation
+
+/// One runtime's observations, tools and polling. Snapshot ownership is shared
+/// through the directory; losing a relay never removes its last known tasks.
+/// The store binds each connection's inspection models in the app layer.
+@MainActor final class RuntimeConnection: ObservableObject {
+    let endpoint: RuntimeEndpoint
+    let directory: RuntimeDirectory
+    let reviews = SessionReviewModel()
+    let files = FilesModel()
+    let commits = WorkspaceCommitModel()
+    let recovery = WorkspaceRecoveryModel()
+    let inspections: InspectionCoordinator
+    private let workspace: WorkspaceModel
+    private(set) var client: RuntimeClient?
+    private(set) var snapshot: RuntimeSnapshot?
+    var codeGraph: [String: CodeGraphStatus] = [:]
+    private(set) var sessions: [SessionRecord] = []
+    var acknowledgements = AttentionAcknowledgements()
+    var acknowledgeRetryAt: [String: Date] = [:]
+    @Published private(set) var ready = false
+    @Published private(set) var error: String?
+    @Published private(set) var providers: [ProviderDescriptor] = []
+    @Published private(set) var git: GitStatus?
+    @Published private(set) var rescanning = false
+    @Published private(set) var toolsRecheck = ToolsRecheck()
+    private(set) var mergeAvailable = false
+    private(set) var taskContextAvailable = false
+    private(set) var filesWritable = false
+    private(set) var workspaceCommitsAvailable = false
+    private(set) var repositoryOperationsAvailable = false
+    private(set) var exactRepositoryOperationsAvailable = false
+    var onSnapshot: ((RuntimeSnapshot, RuntimeClient) throws -> Void)?
+    var onConnected: ((RuntimeClient) async -> Void)?
+    var onDisconnected: ((String) -> Void)?
+    private(set) var home: String?
+    private var polling: Task<Void, Never>?
+    private var generation = 0
+
+    init(endpoint: RuntimeEndpoint, directory: RuntimeDirectory, workspace: WorkspaceModel) {
+        self.endpoint = endpoint; self.directory = directory; self.workspace = workspace
+        inspections = InspectionCoordinator(workspace: workspace, reviews: reviews, legacyGraphsOnDemand: true, files: files)
+        inspections.updatesWorkspaceAvailability = false
+        commits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }
+    }
+    func start(client: RuntimeClient) {
+        generation += 1
+        let epoch = generation
+        polling?.cancel()
+        inspections.suspend()
+        self.client = client; ready = false; error = nil; rescanning = false
+        acknowledgements = AttentionAcknowledgements(); acknowledgeRetryAt = [:]
+        polling = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await client.handshake()
+                let hello = try await client.request("hello")
+                guard current(epoch, client: client) else { return }
+                home = hello["host"]["home"].string
+                guard current(epoch, client: client) else { return }
+                guard await directory.register(client, for: endpoint, generation: epoch), current(epoch, client: client) else { return }
+                mergeAvailable = await client.supportsIntegrationMerge()
+                taskContextAvailable = await client.supportsTaskContext()
+                filesWritable = await client.supportsFilesWrite()
+                workspaceCommitsAvailable = await client.supportsWorkspaceCommit()
+                repositoryOperationsAvailable = await client.supportsRepositoryOperations()
+                exactRepositoryOperationsAvailable = await client.supportsExactRepositoryOperations()
+                guard current(epoch, client: client) else { return }
+                commits.connect(writer: client, available: workspaceCommitsAvailable)
+                inspections.repository.connect(runner: client, available: repositoryOperationsAvailable, exact: exactRepositoryOperationsAvailable)
+                inspections.start(client: client)
+                recovery.connect(loader: RuntimeWorkspaceRecoveryLoader(client: client), capabilities: await client.workspaceRecoveryCapabilities())
+                await onConnected?(client)
+                guard current(epoch, client: client) else { return }
+                Task { [weak self] in try? await self?.loadTools(client: client, epoch: epoch) }
+                try await refresh(client: client, epoch: epoch)
+                guard current(epoch, client: client) else { return }
+                ready = true
+                while !Task.isCancelled {
+                    try await Task.sleep(for: .seconds(1))
+                    do { try await refresh(client: client, epoch: epoch) }
+                    catch where RuntimeClient.isAwaitingReply(error) {}
+                }
+            } catch is CancellationError { /* A replacement connection owns the observations now. */ }
+            catch {
+                guard current(epoch, client: client) else { return }
+                ready = false; self.error = error.localizedDescription
+                commits.disconnect(); recovery.disconnect(); inspections.repository.disconnect()
+                inspections.suspend()
+                await directory.disconnect(client, from: endpoint)
+                guard current(epoch, client: client) else { return }
+                onDisconnected?(error.localizedDescription)
+            }
+        }
+    }
+    private func current(_ epoch: Int, client: RuntimeClient) -> Bool {
+        generation == epoch && self.client === client && !Task.isCancelled
+    }
+    var agentChoices: [AgentChoice] { AgentLaunch.choices(providers: providers, git: git, searching: toolsRecheck.searching) }
+    func loadTools() async throws {
+        guard let client else { throw RuntimeFailure("This computer is disconnected.") }
+        try await loadTools(client: client, epoch: generation)
+    }
+    func refresh() async throws {
+        guard let client else { throw RuntimeFailure(endpoint.hostID.map { "Reconnecting to \($0)…" } ?? "Noon isn't connected.") }
+        try await refresh(client: client, epoch: generation)
+    }
+    private func refresh(client: RuntimeClient, epoch: Int) async throws {
+        let recoveryToken = inspections.activityRecoveryToken
+        let serial = acknowledgements.beginRefresh()
+        let next = try await client.snapshot()
+        guard current(epoch, client: client) else { return }
+        guard try await directory.apply(next, from: endpoint, client: client), current(epoch, client: client) else { return }
+        snapshot = next
+        sessions = acknowledgements.apply(next.sessions, serial: serial)
+        let sessionIDs = Set(next.sessions.map(\.id))
+        inspections.update(projectIDs: Set(next.projects.map(\.id)), sessions: sessions)
+        commits.reconcile(sessionIDs: sessionIDs)
+        recovery.update(sessions: sessions)
+        if let recoveryToken { inspections.completeActivityRecovery(token: recoveryToken) }
+        syncSelection()
+        try onSnapshot?(next, client)
+        guard current(epoch, client: client) else { return }
+        if toolsRecheck.isDue(loginEnvironmentReady: next.loginEnvironmentReady),
+           toolsRecheck.shouldRecheck(loginEnvironmentReady: next.loginEnvironmentReady) {
+            Task { [weak self] in try? await self?.loadTools(client: client, epoch: epoch) }
+        }
+    }
+    private func loadTools(client: RuntimeClient, epoch: Int) async throws {
+        do {
+            if let tools = try await client.checkTools() {
+                guard current(epoch, client: client) else { return }
+                toolsRecheck.checked(tools); providers = tools.providers; git = tools.git
+            } else {
+                let found = try await client.request("providers", as: [ProviderDescriptor].self)
+                guard current(epoch, client: client) else { return }
+                toolsRecheck.checked(nil); providers = found; git = nil
+            }
+        } catch {
+            guard current(epoch, client: client) else { return }
+            toolsRecheck.failed(); self.error = error.localizedDescription
+            throw error
+        }
+    }
+    func rescanTools() {
+        guard ready, !rescanning, let client else { return }
+        let epoch = generation; rescanning = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { if generation == epoch { rescanning = false } }
+            try? await loadTools(client: client, epoch: epoch)
+        }
+    }
+    func syncSelection() {
+        inspections.syncSelection()
+        let selected = workspace.state.selection.sessionID
+        recovery.select(sessionID: selected.flatMap { id in snapshot?.sessions.contains(where: { $0.id == id }) == true ? id : nil })
+    }
+    /// Local ownership is explicit. The host manager disconnects its SSH master;
+    /// this method only closes its relay and never shuts down a remote helper.
+    func close() async {
+        generation += 1
+        let previousPolling = polling; previousPolling?.cancel(); polling = nil
+        let previous = client; client = nil; ready = false; rescanning = false
+        inspections.suspend(); commits.disconnect(); recovery.disconnect(); inspections.repository.disconnect()
+        if let previous {
+            if endpoint == .local { try? await previous.shutdown() }
+            previous.disconnect()
+            await previousPolling?.value
+            await directory.disconnect(previous, from: endpoint)
+        }
+    }
+}

@@ -20,8 +20,13 @@ import Foundation
     /// must be made again on any of them (the canvas's `CanvasMemo`, UI7).
     var anyChange: AnyPublisher<Void, Never> {
         Publishers.MergeMany([objectWillChange, workspace.objectWillChange, workspace.workbench.objectWillChange,
-                              inspections.objectWillChange, sessionReviews.objectWillChange, workspaceFiles.objectWillChange,
-                              workspaceRecovery.objectWillChange, architectureMap.objectWillChange])
+                              architectureMap.objectWillChange] + connections.flatMap {
+                                  [$0.inspections.objectWillChange, $0.reviews.objectWillChange, $0.files.objectWillChange, $0.recovery.objectWillChange]
+                              }).map { _ in }.eraseToAnyPublisher()
+    }
+
+    var hostInspectionChanges: AnyPublisher<Void, Never> {
+        Publishers.MergeMany(hosts.values.flatMap { [$0.inspections.objectWillChange, $0.reviews.objectWillChange, $0.files.objectWillChange] })
             .map { _ in }.eraseToAnyPublisher()
     }
 

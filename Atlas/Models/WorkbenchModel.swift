@@ -44,6 +44,7 @@ final class WorkbenchModel: ObservableObject {
     @Published private(set) var pendingClose: FilesKey?
     /// The runtime saves files (`files_write_v1`).
     @Published private(set) var writesAvailable = false
+    var canWriteRoot: ((FilesRoot) -> Bool)?
     private var io: (any DocumentFileIO)?
     /// After a save landed (the app refreshes the task's Changes).
     var onSaved: ((FilesKey) -> Void)?
@@ -52,6 +53,9 @@ final class WorkbenchModel: ObservableObject {
         self.io = io
         if writesAvailable != writable { writesAvailable = writable }
         for model in models.values { model.setWritesAvailable(writable) }
+    }
+    func refreshWriteAvailability() {
+        for (key, model) in models { model.setWritesAvailable(canWriteRoot?(key.root) ?? writesAvailable) }
     }
     func disconnectFiles() {
         io = nil
@@ -63,7 +67,7 @@ final class WorkbenchModel: ObservableObject {
     func document(_ key: FilesKey) -> DocumentModel {
         if let model = models[key] { return model }
         let model = DocumentModel(key: key)
-        model.setWritesAvailable(writesAvailable)
+        model.setWritesAvailable(canWriteRoot?(key.root) ?? writesAvailable)
         model.onDirtyChange = { [weak self, weak model] in
             guard let self, let model else { return }
             if model.isDirty { dirtyDocuments.insert(key) } else { dirtyDocuments.remove(key) }

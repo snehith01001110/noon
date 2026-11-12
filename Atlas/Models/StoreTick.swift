@@ -6,6 +6,8 @@ struct AtlasProject: Identifiable, Codable, Equatable {
     let name: String
     let path: String
     let isDemo: Bool
+    var hostID: HostID? = nil
+    var folderPresent: Bool? = nil
 
     static let demo = AtlasProject(
         id: UUID(uuidString: "A71A5000-0000-0000-0000-000000000001")!,

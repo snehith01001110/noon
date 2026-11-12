@@ -66,29 +66,29 @@ final class AtlasStore: ObservableObject, TickPublishing {
 
     let workspace = WorkspaceModel()
     let terminalRegistry = TerminalRegistry()
-    let notifications = AgentNotificationService()
+    let notifications: AgentNotificationService
     var pendingNotificationSessionID: String?
-    let sessionReviews = SessionReviewModel()
+    var sessionReviews: SessionReviewModel { displayedConnection.reviews }
     /// The Explorer's listings (WB2), Changes' File mode's file and the documents' files.
-    let workspaceFiles = FilesModel()
+    var workspaceFiles: FilesModel { displayedConnection.files }
     /// Stage, discard and commit in a task's Changes (GP2). Not forwarded to the store's
     /// observers: Changes observes it directly, so a commit's progress redraws only that.
-    let workspaceCommits = WorkspaceCommitModel()
+    var workspaceCommits: WorkspaceCommitModel { displayedConnection.commits }
     /// Git writes still running, named by their tasks, for the quit check.
     var gitWritesInProgress: [GitWriteInProgress] {
-        workspaceCommits.running.map { write in
+        local.commits.running.map { write in
             GitWriteInProgress(title: liveSessions.first { $0.id == write.sessionID }?.headline ?? "a task",
                                committing: write.activity == .committing)
         }
     }
     /// Fetches, pulls, pushes and switches still running, named by their projects.
     var repositoryOperationsInProgress: [RepositoryOperationInProgress] {
-        inspections.repository.running.map { item in
+        local.inspections.repository.running.map { item in
             RepositoryOperationInProgress(project: projects.first { $0.id.uuidString.lowercased() == item.projectID }?.name ?? "a project",
                                           operation: item.operation, updatingFiles: item.updatingFiles)
         }
     }
-    let workspaceRecovery = WorkspaceRecoveryModel()
+    var workspaceRecovery: WorkspaceRecoveryModel { displayedConnection.recovery }
     /// The systems map (SM08): navigation and laid-out scenes per project.
     let architectureMap = ArchitectureMapController()
     /// The task whose agent the Rename Agent dialog is renaming.
@@ -115,32 +115,24 @@ final class AtlasStore: ObservableObject, TickPublishing {
     }
     /// Set once when the saved names couldn't be read or saved.
     @Published private(set) var agentIdentityError: String?
-    private var agentStorage: AgentIdentityStorage?
+    var agentStorage: AgentIdentityStorage?
     /// Agent-name saves run off the main thread (PF6), like the layout's: a save
     /// fsyncs, which can take hundreds of milliseconds while agents keep the disk
     /// busy, and the roster changes inside the refresh that adds or removes a task.
-    private let agentSaves = CoalescingWriter(label: "dev.thenoonlight.atlas.agents")
+    let agentSaves = CoalescingWriter(label: "dev.thenoonlight.atlas.agents")
     let agentLastTouches = AgentLastTouches()
     private var agentChanges = AgentChangeLedger()
     /// The change-set observation last given to the ledger, per task.
     private var agentChangeMarks: [String: Int64] = [:]
-    private var architectureObservation: AnyCancellable?
-    private var folderFilesObservation: AnyCancellable?
-    private var wholeMapObservation: AnyCancellable?
-    private var wholeLiveObservation: AnyCancellable?
+    var inspectionBindings: [AnyCancellable] = []
     /// Projects mapped automatically this session because they had no map yet.
-    private var autoMapped: Set<String> = []
-    lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true,
-                                                 files: workspaceFiles)
+    var autoMapped: Set<String> = []
+    var inspections: InspectionCoordinator { displayedConnection.inspections }
     /// SP4b: each sub-model's publishes, counted (never forwarded: views observe them).
     private var subModelCounts: [AnyCancellable] = []
     private var publishObservation: AnyCancellable?
     private var paneObservation: AnyCancellable?
     private var activationObservation: AnyCancellable?
-    /// Acknowledgements sent but perhaps not yet in a snapshot (`acknowledgeViewed`).
-    private var acknowledgements = AttentionAcknowledgements()
-    /// When a refused acknowledgement may be sent again.
-    private var acknowledgeRetryAt: [String: Date] = [:]
     private var dockBadgeCount = 0
     var liveSessions: [SessionRecord] { workspace.sessions }
     @Published var providers: [ProviderDescriptor] = []
@@ -170,16 +162,16 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// The Explorer's "Show Ignored Files" (WB2), for every section; remembered.
     func setShowsIgnoredFiles(_ shows: Bool) {
         guard workspaceFiles.showsIgnored != shows else { return }
-        workspaceFiles.showsIgnored = shows
+        for connection in connections { connection.files.showsIgnored = shows }
         UserDefaults.standard.set(shows, forKey: "atlas.filesShowIgnored")
-        inspections.syncSelection()
+        syncConnections()
     }
     /// Changes' Diff | File choice (FV3), for every task; remembered.
     func setChangesPreviewMode(_ mode: ChangesPreviewMode) {
         guard sessionReviews.previewMode != mode else { return }
-        sessionReviews.previewMode = mode
+        for connection in connections { connection.reviews.previewMode = mode }
         UserDefaults.standard.set(mode.rawValue, forKey: ChangesPreviewMode.preferenceKey)
-        inspections.syncSelection()
+        syncConnections()
     }
     func changeTextSize(by step: Double) { terminalFontSize = min(24, max(10, terminalFontSize + step)) }
     // Map commands (Back, Fit, Open Selected System) and navigation done outside the
@@ -202,32 +194,49 @@ final class AtlasStore: ObservableObject, TickPublishing {
         set { workspace.select(newValue.map(WorkspaceSelection.session) ?? .none) }
     }
     @Published var runtimeError: String?
-    @Published private(set) var mergeAvailable = false
+    var mergeAvailable: Bool { displayedConnection.mergeAvailable }
     /// The runtime accepts selected systems with a task (SM12).
-    @Published private(set) var taskContextAvailable = false
+    var taskContextAvailable: Bool { displayedConnection.taskContextAvailable }
     /// G13-B: request errors that never reached the journal (attempts and targets: `tick`).
-    @Published private(set) var mergeErrors: [String: String] = [:]
-    private var mergePolls: [String: Task<Void, Never>] = [:]
-    @Published var runtimeReady = false
+    @Published var mergeErrors: [String: String] = [:]
+    var mergePolls: [String: Task<Void, Never>] = [:]
+    var runtimeReady: Bool { !shuttingDown && displayedConnection.ready }
     @Published var busy = false
     let projectSetup = ProjectSetupModel()
-    private(set) var client: RuntimeClient?
-    private var polling: Task<Void, Never>?
+    let runtimeDirectory = RuntimeDirectory()
+    lazy var local = makeConnection(.local)
+    var hosts: [HostID: RuntimeConnection] = [:]
+    lazy var unavailable = RuntimeConnection(endpoint: .host("unknown"), directory: RuntimeDirectory(), workspace: WorkspaceModel())
+    var hostManagers: [HostID: HostConnection] = [:]
+    var hostRecords: [HostID: SSHHost] = [:]
+    @Published var hostStates: [HostID: HostConnectionState] = [:]
+    var hostAliases: [HostID: String] = [:]
+    var agentPublishTask: Task<Void, Never>?
+    var hostsLoaded = false
+    var knownAgentSessions: Set<String> = []
+    var connectionBindings: [RuntimeEndpoint: [AnyCancellable]] = [:]
+    var runtimeLocation: (executable: URL, directory: URL)?
+    var connectionGeneration = 0
+    var polling: Task<Void, Never>?
+    var stallWatch: MainThreadWatchdog?
+    @Published var reconnecting = false
+    @Published var connecting = false
     private(set) var shuttingDown = false
     /// Set by Remove All Atlas Data: nothing is written back on the way out.
     private var erasing = false
-    private let projectsKey = "atlas.projects.v1"
-    private let draftsKey = "atlas.drafts.v1"
+    let projectsKey = "atlas.projects.v1"
+    let draftsKey = "atlas.drafts.v1"
 
-    init() {
+    init(startLocal: Bool = true, notifications: AgentNotificationService = AgentNotificationService()) {
+        self.notifications = notifications
         // A window that can become main and is on screen (not the menu bar extra).
-        inspections.isPresented = { NSApp.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } }
+        inspections.isPresented = { NSApp?.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } ?? false }
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
         // After any write, Changes reads the workspace again; Merge follows through its check.
         workspaceCommits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }
         // A save in a task's workspace shows in its Changes at once (ED1).
         workspace.workbench.onSaved = { [weak self] key in
-            if let id = key.root.sessionID { self?.inspections.refreshReview(sessionID: id) }
+            if let id = key.root.sessionID { self?.connection(forSession: id)?.inspections.refreshReview(sessionID: id) }
         }
         workspace.workbench.onNotice = { [weak self] in self?.runtimeError = $0 }
         projectSetup.onAdded = { [weak self] id in self?.selectedProjectID = id; Task { try? await self?.refresh() } }
@@ -239,76 +248,11 @@ final class AtlasStore: ObservableObject, TickPublishing {
         workspaceFiles.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")
         sessionReviews.previewMode = UserDefaults.standard.string(forKey: ChangesPreviewMode.preferenceKey)
             .flatMap(ChangesPreviewMode.init(rawValue:)) ?? .diff
-        architectureObservation = inspections.$architecture.sink { [weak self] states in self?.architectureChanged(states) }
-        // An opened folder's file cards (FC1): the map asks, the coordinator reads.
-        inspections.folderFileRequests = { [weak self] in self?.architectureMap.folderFileRequests ?? [] }
-        inspections.onFolderFiles = { [weak self] request, result in
-            switch result {
-            case .success(let page): self?.architectureMap.applyFolderFiles(page, for: request)
-            case .failure(let error):
-                let failure = error as? RuntimeFailure
-                self?.architectureMap.failFolderFiles(code: failure?.code, detail: failure?.message ?? error.localizedDescription, for: request)
-            }
+        workspace.workbench.canWriteRoot = { [weak self] root in
+            guard let owner = self?.connection(for: root) else { return false }
+            return owner.ready && owner.filesWritable
         }
-        architectureMap.onFolderFilesWant = { [weak self] in self?.inspections.scheduleLookups() }
-        // The whole map's files (LM8a): the map asks, the coordinator reads.
-        inspections.wholeMapFileRequests = { [weak self] in self?.architectureMap.wholeFileRequests ?? [] }
-        inspections.onWholeMapFiles = { [weak self] request, result in
-            switch result {
-            case .success(let page): self?.architectureMap.applyWholeFiles(page, for: request)
-            case .failure(let error):
-                let failure = error as? RuntimeFailure
-                self?.architectureMap.failWholeFiles(code: failure?.code, detail: failure?.message ?? error.localizedDescription,
-                                                     for: request)
-            }
-        }
-        inspections.onCodeGraph = { [weak self] statuses in self?.architectureMap.adoptCodeGraph(statuses) }
-        architectureMap.onWholeFilesWant = { [weak self] in self?.inspections.scheduleLookups() }
-        // Its edges for the frames in view (LM8d), the same way.
-        inspections.wholeMapEdgeRequests = { [weak self] in self?.architectureMap.wholeEdgeRequests ?? [] }
-        inspections.onWholeMapEdges = { [weak self] request, result in
-            switch result {
-            case .success(let edges): self?.architectureMap.applyWholeEdges(edges, for: request)
-            case .failure(let error): self?.architectureMap.failWholeEdges(code: (error as? RuntimeFailure)?.code, for: request)
-            }
-        }
-        architectureMap.onWholeEdgesWant = { [weak self] in self?.inspections.scheduleLookups() }
-        // The whole map's bundles (MS6), the same way.
-        inspections.wholeMapEdgeSummaryRequests = { [weak self] in self?.architectureMap.wholeEdgeSummaryRequests ?? [] }
-        inspections.onWholeMapEdgeSummary = { [weak self] request, result in
-            switch result {
-            case .success(let summary): self?.architectureMap.applyEdgeSummary(summary, for: request)
-            case .failure(let error): self?.architectureMap.failEdgeSummary(code: (error as? RuntimeFailure)?.code, for: request)
-            }
-        }
-        architectureMap.onEdgeSummaryWant = { [weak self] in self?.inspections.scheduleLookups() }
-        // The whole map's communities (MS10), the same way.
-        inspections.communitiesRequests = { [weak self] in self?.architectureMap.communityRequests ?? [] }
-        inspections.onCommunities = { [weak self] request, result in
-            switch result {
-            case .success(let found): self?.architectureMap.applyCommunities(found, for: request)
-            case .failure(let error): self?.architectureMap.failCommunities(code: (error as? RuntimeFailure)?.code, for: request)
-            }
-        }
-        // The tasks' overlays (LM9a), the same way.
-        inspections.wholeMapLiveRequests = { [weak self] in self?.architectureMap.wholeLiveRequests ?? [] }
-        inspections.onWholeMapLive = { [weak self] request, result in
-            switch result {
-            case .success(let live): self?.architectureMap.applyWholeLive(live, for: request)
-            case .failure: self?.architectureMap.failWholeLive(for: request)
-            }
-        }
-        architectureMap.onWholeLiveWant = { [weak self] in self?.inspections.scheduleLookups() }
-        wholeLiveObservation = inspections.$wholeMapLiveAvailable.removeDuplicates().sink { [weak self] available in
-            self?.architectureMap.setWholeLiveAvailable(available)
-        }
-        wholeMapObservation = inspections.$wholeMapAvailable.removeDuplicates().sink { [weak self] available in
-            self?.architectureMap.setWholeMapAvailable(available)
-            self?.forgetDefaultedViewports()
-        }
-        folderFilesObservation = inspections.$entityFilesAvailable.removeDuplicates().sink { [weak self] available in
-            self?.architectureMap.setFolderFilesAvailable(available)
-        }
+        workspace.workbench.connectFiles(io: RoutedDocumentFileIO(directory: runtimeDirectory), writable: true)
         // MS8 review: whole-map reads only for the projects on the canvas.
         architectureMap.isShown = { [weak self] id in
             guard let self else { return true }
@@ -317,8 +261,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         }
         workspace.onPresentationChange = { [weak self] in
             self?.architectureMap.shownChanged()
-            self?.inspections.syncSelection()
-            self?.workspaceRecovery.select(sessionID: self?.workspace.state.selection.sessionID)
+            self?.syncConnections()
             self?.acknowledgeViewed()
         }
         // Showing or hiding the details pane, and returning to Atlas, can put a task on screen.
@@ -328,156 +271,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         activationObservation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .merge(with: NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification))
             .sink { [weak self] _ in self?.acknowledgeViewed() }
-        connect(firstLaunch: true)
+        if startLocal { connect(firstLaunch: true) }
     }
-
-    /// The data folder and runtime executable, resolved on the first launch.
-    private var runtimeLocation: (executable: URL, directory: URL)?
-    @Published private(set) var reconnecting = false
-    /// A connection attempt is running (the first launch or a reconnect).
-    @Published private(set) var connecting = false
-
-    /// Starts the task service after it stopped (UI7). The runtime restores its own
-    /// projects, sessions and their history; nothing is stopped or created here,
-    /// and the window's layout and map stay as they are.
-    func reconnect() {
-        // Never while a connection is starting: that attempt may still succeed.
-        guard !runtimeReady, !shuttingDown, !reconnecting, !connecting else { return }
-        reconnecting = true; connecting = true; runtimeError = nil
-        polling?.cancel()
-        let previous = client
-        workspaceRecovery.disconnect()
-        Task {
-            // A connection that is still open keeps its runtime and running agents:
-            // never stop them to reconnect. A closed one's process is already gone.
-            let open = await previous?.isConnected() == true
-            guard !shuttingDown else { reconnecting = false; connecting = false; return }
-            if let previous, open {
-                connect(firstLaunch: false, reusing: previous)
-            } else {
-                client = nil
-                terminalRegistry.dispose()
-                connect(firstLaunch: false)
-            }
-        }
-    }
-
-    /// Each connection attempt's number: an attempt that is no longer the latest
-    /// (cancelled by a newer one) writes no shared state.
-    private var connectionGeneration = 0
-    /// PF2's stall watch (`startStallWatch`, AtlasStore+Performance.swift).
-    var stallWatch: MainThreadWatchdog?
-
-    private func connect(firstLaunch: Bool, reusing existing: RuntimeClient? = nil) {
-        connecting = true
-        connectionGeneration += 1
-        let generation = connectionGeneration
-        polling = Task { [weak self] in
-            guard let self else { return }
-            let current = { generation == self.connectionGeneration && !Task.isCancelled }
-            do {
-                let executable: URL, directory: URL, importPreferences: Bool
-                // SP6: the task service starts off the main thread while the layout files are read.
-                var starting: Task<RuntimeClient, any Error>?
-                if let location = runtimeLocation, !firstLaunch {
-                    (executable, directory, importPreferences) = (location.executable, location.directory, false)
-                } else {
-                    guard let bundled = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
-                        throw RuntimeFailure("Noon is missing a part it needs to run tasks. Reinstall Noon from the download.")
-                    }
-                    let configuration = try AtlasLaunchConfiguration.resolve(
-                        bundleIdentifier: Bundle.main.bundleIdentifier,
-                        environment: ProcessInfo.processInfo.environment,
-                        applicationSupportDirectory: {
-                            try FileManager.default.url(for: .applicationSupportDirectory,
-                                in: .userDomainMask, appropriateFor: nil, create: true)
-                        })
-                    (executable, directory, importPreferences) = (bundled, configuration.dataDirectory, configuration.importsLegacyPreferences)
-                    runtimeLocation = (bundled, directory)
-                    if existing == nil { starting = Self.startRuntime(executable: bundled, dataDirectory: directory) }
-                    let legacyPanes: WorkspacePresentationPreferences? = importPreferences ? .migrating(
-                        navigatorVisible: UserDefaults.standard.object(forKey: "atlas.navigator.visible") as? Bool,
-                        navigatorTab: UserDefaults.standard.string(forKey: "atlas.navigator.tab"),
-                        detailWidth: UserDefaults.standard.object(forKey: "atlas.inspector.width") as? Double) : nil
-                    let reads = await LaunchReads.read(dataDirectory: directory)
-                    workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes, reads: reads)
-                    architectureMap.configure(dataDirectory: directory)
-                    configureAgents(dataDirectory: directory, loaded: reads.agents)
-                    startStallWatch(dataDirectory: directory)
-                    if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
-                        selectedProjectID = projectID
-                    }
-                }
-                // After a stop, the previous process may take a moment to release the data folder.
-                var attempt = 0
-                var client: RuntimeClient! = existing
-                while client == nil {
-                    let candidate = try await (starting ?? Self.startRuntime(executable: executable, dataDirectory: directory)).value
-                    starting = nil
-                    do { try await candidate.handshake(); client = candidate }
-                    catch {
-                        attempt += 1
-                        // A stopped runtime can take a few seconds to release the folder.
-                        guard !firstLaunch, attempt < 7, current() else { throw error }
-                        try await Task.sleep(for: .seconds(1))
-                    }
-                }
-                // A superseded attempt leaves everything to the newer one; a runtime it
-                // started itself is released (and so terminated), a reused one kept.
-                guard current() else { return }
-                self.client = client
-                architectureMap.fallbackLog.connect { [weak client] line in client?.noteDiagnostic(line) }
-                // The task service has created the data folder by now (RG6).
-                Task.detached(priority: .utility) { DataFolderBackup.exclude(dataDirectory: directory) }
-                do { if importPreferences { try await self.importLegacy(using: client) } }
-                catch { self.runtimeError = error.localizedDescription }
-                let merge = await client.supportsIntegrationMerge(), context = await client.supportsTaskContext()
-                let commits = await client.supportsWorkspaceCommit()
-                let writes = await client.supportsFilesWrite()
-                let repositoryOperations = await client.supportsRepositoryOperations()
-                let exactRepositoryOperations = await client.supportsExactRepositoryOperations()
-                guard current() else { return }
-                self.mergeAvailable = merge
-                self.workspaceCommits.connect(writer: client, available: commits)
-                self.workspace.workbench.connectFiles(io: client, writable: writes)
-                self.inspections.repository.connect(runner: client, available: repositoryOperations, exact: exactRepositoryOperations)
-                self.taskContextAvailable = context
-                self.autoMapped.removeAll()
-                self.inspections.start(client: client)
-                self.workspaceRecovery.connect(loader: RuntimeWorkspaceRecoveryLoader(client: client),
-                    capabilities: await client.workspaceRecoveryCapabilities())
-                self.workspaceRecovery.select(sessionID: self.workspace.state.selection.sessionID)
-                client.onLateLaunchFailure { message in
-                    Task { @MainActor in self.runtimeError = "The task couldn’t start: \(message)" }
-                }
-                // SP6: the agent check alongside the first snapshot, never before it; "Starting…" until the snapshot.
-                Task { await self.checkToolsAtLaunch(client) }
-                do { try await self.refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
-                guard current() else { return }
-                (self.runtimeReady, self.connecting, self.reconnecting) = (true, false, false)
-                while !Task.isCancelled && !self.shuttingDown {
-                    try await Task.sleep(for: .seconds(1))
-                    // A busy runtime answers late; skip this tick rather than giving up.
-                    do { try await self.refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
-                }
-            } catch is CancellationError {
-                guard generation == self.connectionGeneration else { return }
-                self.workspaceRecovery.disconnect(); self.workspaceCommits.disconnect(); self.inspections.repository.disconnect()
-                self.workspace.workbench.disconnectFiles()
-                self.connecting = false
-            } catch {
-                guard generation == self.connectionGeneration else { return }
-                self.workspaceRecovery.disconnect()
-                self.workspaceCommits.disconnect()
-                self.workspace.workbench.disconnectFiles()
-                self.inspections.repository.disconnect()
-                self.connecting = false
-                self.reconnecting = false
-                if !self.shuttingDown { self.runtimeReady = false; self.runtimeError = error.localizedDescription }
-            }
-        }
-    }
-
 
     var selectedProject: AtlasProject { projects.first { $0.id == selectedProjectID } ?? .demo }
     var projectDrafts: [TaskDraft] {
@@ -499,69 +294,12 @@ final class AtlasStore: ObservableObject, TickPublishing {
         selectedLiveSessionID = session.id
         showAttention = false
     }
-    func refresh() async throws {
-        guard let client else { return }
-        let activityRecovery = inspections.activityRecoveryToken
-        let serial = acknowledgements.beginRefresh()
-        let snapshot = try await client.snapshot()
-        // SP4b: what the snapshot changes in the store publishes once (`batchTick`).
-        try MainThreadActivity.run("refresh") { try batchTick { try apply(snapshot, serial: serial, activityRecovery: activityRecovery, client: client) } }
-        noteRefreshed(client)
-    }
-
-    private func apply(_ snapshot: RuntimeSnapshot, serial: Int, activityRecovery: UInt64?, client: RuntimeClient) throws {
-        let sessions = acknowledgements.apply(snapshot.sessions, serial: serial)
-        // A Claude submission whose session now exists has landed; forget its IDs.
-        let started = Set(snapshot.sessions.map(\.id))
-        launchIDs = launchIDs.filter { !started.contains($0.value.1) }
-        let records = try snapshot.projects.map { record in
-            guard let id = UUID(uuidString: record.id) else { throw RuntimeFailure("Invalid project identity in storage") }
-            return AtlasProject(id: id, name: record.name, path: record.path, isDemo: false)
-        }
-        let savedDrafts = try snapshot.drafts.map { record in
-            guard let id = UUID(uuidString: record.id), let projectID = UUID(uuidString: record.projectID) else { throw RuntimeFailure("Invalid draft identity in storage") }
-            return TaskDraft(id: id, projectID: projectID, title: record.title, provider: record.provider, createdAt: Date(timeIntervalSince1970: Double(record.createdAt) / 1000), requestedScope: record.requestedScope,
-                             requestedContext: record.requestedContext)
-        }
-        // Assigned only when changed (and published once, at the end: `batchTick`).
-        let confirming = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
-        if projectsNeedingConfirmation != confirming { projectsNeedingConfirmation = confirming }
-        if projects != [.demo] + records { projects = [.demo] + records }
-        if !projectsLoaded { projectsLoaded = true }
-        architectureMap.pruneStoredGeometry(keeping: Set(records.map { $0.id.uuidString.lowercased() }))
-        if drafts != savedDrafts { drafts = savedDrafts }
-        workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions,
-                         projectOrder: records.map { $0.id.uuidString.lowercased() })
-        reconcileAgents(sessions)
-        notifications.observe(sessions, names: agents.identities.mapValues(\.displayName),
-                              projects: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, projectName(for: $0)) }))
-        openPendingNotification()
-        let lastTouches = SessionLastTouch.touches(snapshot.lastTouches, of: Set(sessions.map(\.id)))
-        if lastTouches != agentLastTouches.touches { agentLastTouches.touches = lastTouches }
-        let busy = snapshot.busy.map(Set.init)
-        if busy != agentBoard.terminalBusy { agentBoard.terminalBusy = busy }
-        let queued = Set(snapshot.queued ?? [])
-        if queued != agentBoard.queued { agentBoard.queued = queued }
-        let outside = (snapshot.outside ?? [:]).filter { entry in sessions.contains { $0.id == entry.key } }
-        if outside != agentBoard.outside { agentBoard.outside = outside }
-        inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
-        workspaceCommits.reconcile(sessionIDs: Set(sessions.map(\.id)))
-        workspaceRecovery.update(sessions: sessions)
-        workspaceRecovery.select(sessionID: workspace.state.selection.sessionID)
-        if let activityRecovery { inspections.completeActivityRecovery(token: activityRecovery) }
-        recheckToolsIfReady(snapshot.loginEnvironmentReady, client: client)
-        terminalRegistry.update(client: client, sessions: sessions, selected: terminalShown)
-        absorb(snapshot.integrations, integrated: snapshot.integrated)
-        updateDockBadge()
-        acknowledgeViewed()
-    }
-
     // MARK: Attention
 
     /// The task whose details are on screen: Atlas is active, its window is on screen
     /// (not closed, minimized or hidden), and the details pane shows the task.
     var viewedSessionID: String? {
-        guard NSApp.isActive, workspace.detailsVisible, let id = workspace.state.selection.sessionID,
+        guard NSApp?.isActive == true, workspace.detailsVisible, let id = workspace.state.selection.sessionID,
               NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain && !$0.isMiniaturized && $0.occlusionState.contains(.visible) })
         else { return nil }
         return id
@@ -571,31 +309,31 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// read: its badge clears everywhere (the task list, the map, the bell and the Dock).
     /// An agent still waiting for an answer keeps saying so (`awaitsUser`).
     func acknowledgeViewed() {
-        guard runtimeReady, let client, let id = viewedSessionID,
+        guard let id = viewedSessionID, let connection = connection(forSession: id), connection.ready, let client = connection.client,
               liveSessions.contains(where: { $0.id == id && $0.attention && !$0.isArchived }),
-              !acknowledgements.isPending(id), acknowledgeRetryAt[id].map({ $0 <= Date() }) ?? true else { return }
+              !connection.acknowledgements.isPending(id), connection.acknowledgeRetryAt[id].map({ $0 <= Date() }) ?? true else { return }
         notifications.clear(sessionID: id)
-        acknowledgements.sent(id)
+        connection.acknowledgements.sent(id)
         workspace.acknowledgeLocally(id)
         updateDockBadge()
         Task {
             do {
                 _ = try await client.request("session.acknowledge", params: .object(["id": .string(id)]))
-                acknowledgements.confirmed(id); acknowledgeRetryAt[id] = nil
+                connection.acknowledgements.confirmed(id); connection.acknowledgeRetryAt[id] = nil
             } catch {
                 // The next snapshot shows it again (the runtime refuses during a workspace
                 // operation); try again after a pause rather than on every poll.
-                acknowledgements.failed(id); acknowledgeRetryAt[id] = Date().addingTimeInterval(5)
+                connection.acknowledgements.failed(id); connection.acknowledgeRetryAt[id] = Date().addingTimeInterval(5)
             }
         }
     }
 
     /// The number of tasks with new attention, on Atlas's Dock icon.
-    private func updateDockBadge() {
+    func updateDockBadge() {
         let count = attentionSessions.count
         guard count != dockBadgeCount else { return }
         dockBadgeCount = count
-        NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+        NSApp?.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
     }
 
     // MARK: Agents
@@ -610,7 +348,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         saveAgents()
     }
 
-    private func configureAgents(dataDirectory: URL, loaded: Result<AgentRoster, any Error>) {
+    func configureAgents(dataDirectory: URL, loaded: Result<AgentRoster, any Error>) {
         let storage = AgentIdentityStorage(dataDirectory: dataDirectory)
         agentStorage = storage
         do { agents = try loaded.get() } catch {
@@ -623,17 +361,21 @@ final class AtlasStore: ObservableObject, TickPublishing {
 
     /// Numbers new tasks and frees removed tasks' numbers, then gives each task's newest
     /// change set to the ledger. Assigned only when changed: each assignment redraws.
-    private func reconcileAgents(_ sessions: [SessionRecord]) {
+    func reconcileAgents(_ sessions: [SessionRecord]) {
         let held = sessions.filter { !$0.isArchived }
         var roster = agents
-        if roster.reconcile(held: held.map { ($0.id, $0.createdAt) }) {
+        let allKnown = hostsLoaded && connections.allSatisfy { $0.snapshot != nil }
+        let currentIDs = Set(sessions.map(\.id))
+        let awaiting = allKnown ? [] : roster.identities.keys.filter { !currentIDs.contains($0) && !knownAgentSessions.contains($0) }.map { ($0, Int64(0)) }
+        knownAgentSessions.formUnion(currentIDs)
+        if roster.reconcile(held: held.map { ($0.id, $0.createdAt) } + awaiting) {
             agents = roster
             saveAgents()
         }
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         var touches = agentChangeTouches
         for session in held {
-            guard let changes = sessionReviews.snapshot(sessionID: session.id).changes,
+            guard let changes = connection(forSession: session.id)?.reviews.snapshot(sessionID: session.id).changes,
                   agentChangeMarks[session.id] != changes.observedAt else { continue }
             agentChangeMarks[session.id] = changes.observedAt
             if agentChanges.observe(sessionID: session.id, fileIDs: changes.files.map(\.id), now: now) {
@@ -647,126 +389,39 @@ final class AtlasStore: ObservableObject, TickPublishing {
         if touches != agentChangeTouches { agentChangeTouches = touches }
     }
 
-    private func saveAgents() {
-        guard let agentStorage else { return }
-        let roster = agents
-        agentSaves.enqueue("agents", { try agentStorage.save(roster) }, onError: { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.agentIdentityError = "Noon couldn’t save agent names. They stay as they are until Noon quits."
-            }
-        })
+    private func saveAgents() { queueAgentNames() }
+    func publishAgentNames(to client: RuntimeClient) async {
+        queueAgentNames()
+        await agentPublishTask?.value
     }
-
-    // MARK: Merge (G13-B)
-
-    /// Starts an explicit merge of the exact commits a clean check reported. The runtime
-    /// re-checks them before writing; the request ID makes a lost reply safe to recover.
-    func merge(check: IntegrationPreflight, skipHooks: Bool) {
-        guard mergeAvailable, let client, check.canMerge, let source = check.sourceCommit,
-              let target = check.targetCommit, let targetRef = check.targetRef,
-              mergeAttempts[check.sessionID]?.state.isPending != true else { return }
-        let sessionID = check.sessionID
-        let requestID = UUID().uuidString.lowercased()
-        mergeErrors[sessionID] = nil
-        Task {
+    private func queueAgentNames() {
+        guard let storage = agentStorage else { return }
+        let roster = agents, previous = agentPublishTask
+        agentPublishTask = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            let localClient = local.ready ? local.client : nil
             do {
-                publish(try await client.startMerge(sessionID: sessionID, targetRef: targetRef, expectedSource: source,
-                                                    expectedTarget: target, requestID: requestID, skipHooks: skipHooks))
-                track(requestID)
-            } catch {
-                // The attempt may have been journaled before the reply was lost; the same
-                // request ID finds it rather than starting a second merge.
-                if let attempt = try? await client.mergeStatus(requestID: requestID) {
-                    publish(attempt); track(requestID)
+                if let localClient, await localClient.supportsAgentIdentities() {
+                    try await localClient.setAgentIdentities(roster.identities.values.sorted { $0.slot < $1.slot })
                 } else {
-                    mergeErrors[sessionID] = error.localizedDescription
+                    try await Task.detached(priority: .utility) { try storage.save(roster) }.value
                 }
+            } catch {
+                // Keep the global roster on the Mac if the relay dies during the RPC.
+                do { try await Task.detached(priority: .utility) { try storage.save(roster) }.value }
+                catch { agentIdentityError = "Noon couldn’t save agent names. They stay as they are until Noon quits." }
+            }
+            for connection in hosts.values where connection.ready {
+                guard let client = connection.client, await client.supportsAgentIdentities() else { continue }
+                let ids = Set(connection.sessions.map(\.id))
+                let names = roster.identities.values.filter { ids.contains($0.sessionID) }.sorted { $0.slot < $1.slot }
+                do { try await client.setAgentIdentities(names) }
+                catch { agentIdentityError = "Noon couldn’t save agent names on this computer. They remain saved on this Mac." }
             }
         }
     }
-    /// Reads a finished attempt's detail and output, which snapshots omit.
-    func loadMergeDetails(sessionID: String) {
-        guard let attempt = mergeAttempts[sessionID], attempt.detail == nil, attempt.output == nil else { return }
-        track(attempt.requestID)
-    }
-    private func track(_ requestID: String) {
-        guard mergePolls[requestID] == nil, let client else { return }
-        mergePolls[requestID] = Task { [weak self] in
-            var failures = 0
-            while !Task.isCancelled, failures < 5 {
-                do {
-                    let attempt = try await client.mergeStatus(requestID: requestID)
-                    self?.publish(attempt)
-                    if !attempt.state.isPending { break }
-                    failures = 0
-                } catch where RuntimeClient.isAwaitingReply(error) {
-                    // A busy runtime answers late; keep tracking.
-                } catch { failures += 1 }
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-            self?.mergePolls[requestID] = nil
-        }
-    }
-    private func publish(_ attempt: IntegrationAttempt) {
-        let previous = mergeAttempts[attempt.sessionID]
-        if let previous, previous.requestID != attempt.requestID, previous.createdAt > attempt.createdAt { return }
-        mergeAttempts[attempt.sessionID] = attempt
-        if attempt.state == .completed, !(integratedTargets[attempt.sessionID] ?? []).contains(attempt.targetName) {
-            integratedTargets[attempt.sessionID, default: []].append(attempt.targetName)
-        }
-        if previous?.requestID == attempt.requestID, previous?.state.isPending == true, !attempt.state.isPending {
-            // The old check described commits that may have moved; never offer it again.
-            sessionReviews.clearIntegration(sessionID: attempt.sessionID)
-            inspections.refreshReview(sessionID: attempt.sessionID)
-        }
-    }
-    private func absorb(_ attempts: [IntegrationAttempt], integrated: [RuntimeSnapshot.IntegratedTarget]?) {
-        var targets: [String: [String]] = [:]
-        for pair in integrated ?? [] where !(targets[pair.sessionID] ?? []).contains(pair.targetName) {
-            targets[pair.sessionID, default: []].append(pair.targetName)
-        }
-        var latest: [String: IntegrationAttempt] = [:]
-        for attempt in attempts {
-            if attempt.state == .completed, !(targets[attempt.sessionID] ?? []).contains(attempt.targetName) {
-                targets[attempt.sessionID, default: []].append(attempt.targetName)
-            }
-            if latest[attempt.sessionID].map({ $0.createdAt < attempt.createdAt }) ?? true { latest[attempt.sessionID] = attempt }
-        }
-        if integratedTargets != targets { integratedTargets = targets }
-        for (sessionID, attempt) in latest {
-            let current = mergeAttempts[sessionID]
-            // Keep detail/output from status reads for the same unchanged attempt.
-            guard current?.requestID != attempt.requestID || current?.state != attempt.state else { continue }
-            let changed = current?.requestID == attempt.requestID
-            publish(attempt)
-            if attempt.state.isPending || changed { track(attempt.requestID) }
-        }
-    }
-    private func importLegacy(using client: RuntimeClient) async throws {
-        let defaults = UserDefaults.standard
-        let oldProjects = try defaults.data(forKey: projectsKey).map { try JSONDecoder().decode([AtlasProject].self, from: $0) } ?? []
-        let oldDrafts = try defaults.data(forKey: draftsKey).map { try JSONDecoder().decode([TaskDraft].self, from: $0) } ?? []
-        let projectValues: [JSONValue] = oldProjects.filter { !$0.isDemo }.map {
-            .object(["id": .string($0.id.uuidString.lowercased()), "name": .string($0.name), "path": .string($0.path)])
-        }
-        let draftValues: [JSONValue] = oldDrafts.filter { $0.projectID != AtlasProject.demo.id }.map {
-            .object(["id": .string($0.id.uuidString.lowercased()), "project_id": .string($0.projectID.uuidString.lowercased()), "title": .string($0.title), "provider": .string($0.provider), "created_at": .number($0.createdAt.timeIntervalSince1970 * 1000)])
-        }
-        _ = try await client.request("legacy.import", params: .object(["projects": .array(projectValues), "drafts": .array(draftValues)]), timeout: 60)
-        // Original preferences, including demo drafts, remain intact as a migration backup.
-    }
-    private func perform(_ operation: @escaping @MainActor (RuntimeClient) async throws -> Void) {
-        guard runtimeReady, let client, !busy else { return }
-        busy = true; runtimeError = nil
-        Task {
-            defer { busy = false }
-            do { try await operation(client) }
-            catch { runtimeError = error.localizedDescription; return }
-            // The poll loop catches up when the runtime is busy.
-            do { try await refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
-            catch { runtimeError = error.localizedDescription }
-        }
-    }
+
     func addProject() {
         guard runtimeReady else {
             runtimeError = connecting ? "Noon isn’t connected to its task service yet."
@@ -775,10 +430,10 @@ final class AtlasStore: ObservableObject, TickPublishing {
         }
         // FD3: any folder; a plain one, or a repository with no commits, gets the setup sheet.
         guard let url = ProjectSetupModel.chooseFolder() else { return }
-        perform { client in if let id = try await self.projectSetup.add(url, client: client) { self.selectedProjectID = id } }
+        perform(.local) { client in if let id = try await self.projectSetup.add(url, client: client) { self.selectedProjectID = id } }
     }
     func confirmProjectFolder(_ projectID: UUID) {
-        perform { client in _ = try await self.confirmProjectIfNeeded(projectID, client: client) }
+        perform(.project(projectID.uuidString.lowercased())) { client in _ = try await self.confirmProjectIfNeeded(projectID, client: client) }
     }
     private func confirmProjectIfNeeded(_ projectID: UUID, client: RuntimeClient) async throws -> Bool {
         // Refresh the requirement so an older snapshot cannot silently bypass recovery.
@@ -787,6 +442,9 @@ final class AtlasStore: ObservableObject, TickPublishing {
             throw RuntimeFailure("This project is no longer in Noon. Add its folder again to start a task.")
         }
         guard project.requiresFolderConfirmation == true else { return true }
+        guard connection(for: client)?.endpoint == .local else {
+            throw RuntimeFailure("Confirm this project's original folder on its computer before starting a task.")
+        }
         let panel = NSOpenPanel()
         panel.title = "Confirm project folder"
         panel.message = "Choose the original folder for “\(project.name)”. Noon will verify it and keep your existing tasks and files."
@@ -822,7 +480,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
             try requestedContext?.validate(projectID: destination.uuidString.lowercased())
         } catch { runtimeError = error.localizedDescription; return }
         let projectID = destination.uuidString.lowercased()
-        perform { client in
+        perform(.project(projectID)) { client in
             let params = try await self.draftParams(id: UUID().uuidString.lowercased(), projectID: projectID, title: title, provider: provider,
                                                     scope: requestedScope, context: requestedContext, client: client)
             do { _ = try await client.request("draft.save", params: .object(params)) }
@@ -844,7 +502,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         var selected = mode
         if mode == .codexTerminal {
             try await loadTools(client)
-            selected = agentChoices.first { $0.name == "Codex" && $0.program == program && $0.available }?.mode ?? mode
+            selected = connection(for: client)?.agentChoices.first { $0.name == "Codex" && $0.program == program && $0.available }?.mode ?? mode
         }
         // A timed-out launch may already exist in the runtime. Its exact
         // integration must survive retries even if discovery changes meanwhile.
@@ -853,16 +511,10 @@ final class AtlasStore: ObservableObject, TickPublishing {
     }
     private var launchModes: [String: AgentLaunchAttempt] = [:]
     /// Looks for Git and the agents again, after the user installs or updates one.
-    func rescanTools() {
-        guard runtimeReady, let client, !rescanning else { return }
-        rescanning = true
-        Task {
-            defer { rescanning = false }
-            do { try await loadTools(client) } catch { runtimeError = error.localizedDescription }
-        }
-    }
+    func rescanTools() { displayedConnection.rescanTools() }
     /// Opens Apple's installer for the Command Line Tools, which provide Git.
     func installCommandLineTools() {
+        guard displayedConnection.endpoint == .local else { return }
         let installer = Process()
         installer.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
         installer.arguments = ["--install"]
@@ -888,7 +540,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         let ids = launchIDs[submission] ?? (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
         launchIDs[submission] = ids
         let (draftID, sessionID) = ids
-        perform { client in
+        perform(.project(projectID)) { client in
           do {
             guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
             let launchMode = try await self.refreshedLaunchMode(mode, program: program, launchID: sessionID, client: client) ?? mode
@@ -921,7 +573,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         }
     }
     /// Draft and session IDs per pending submission (see `runTask`).
-    private var launchIDs: [String: (String, String)] = [:]
+    var launchIDs: [String: (String, String)] = [:]
     private static func canonical<T: Encodable>(_ value: T?) -> String {
         guard let value else { return "" }
         let encoder = JSONEncoder()
@@ -935,13 +587,13 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// MS8 review: projects the map just put on the whole map by default lose their
     /// saved camera (the card overview's), and so does the all-projects view, so
     /// the canvas fits the whole map.
-    private func forgetDefaultedViewports() {
+    func forgetDefaultedViewports() {
         let defaulted = architectureMap.takeDefaulted()
         guard !defaulted.isEmpty else { return }
         workspace.forgetViewports([.allProjects] + defaulted.sorted().map { CanvasScope.project($0) })
     }
 
-    private func architectureChanged(_ states: [String: ArchitectureProjectState]) {
+    func architectureChanged(_ states: [String: ArchitectureProjectState]) {
         let visible: String? = if case .project(let id) = workspace.state.canvasScope { id } else { nil }
         architectureMap.update(publications: states.compactMapValues(\.publication), visible: visible)
         forgetDefaultedViewports()
@@ -949,7 +601,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         architectureMap.retain(projectIDs: current)
         autoMapped.formIntersection(current)
         for (id, state) in states where current.contains(id) && state.error == nil && state.read?.job.state == "idle" {
-            if autoMapped.insert(id).inserted { inspections.refreshArchitecture(projectID: id, automatic: true) }
+            if autoMapped.insert(id).inserted { connection(forProject: id)?.inspections.refreshArchitecture(projectID: id, automatic: true) }
         }
     }
 
@@ -957,7 +609,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         guard !project.isDemo else { return }
         let projectID = project.id.uuidString.lowercased()
         let finished = liveSessions.filter { $0.projectID == projectID && !$0.state.isActive }
-        perform { client in
+        perform(.project(projectID)) { client in
             // CL3: offer to clean up the project's finished, merged workspaces too.
             var ready: [WorkspaceCleanupPreview] = []
             var unchecked = 0
@@ -1018,10 +670,10 @@ final class AtlasStore: ObservableObject, TickPublishing {
         }
     }
     func removeDraft(_ id: UUID) {
-        perform { client in _ = try await client.request("draft.remove", params: .object(["id": .string(id.uuidString.lowercased())])) }
+        perform(.draft(id.uuidString.lowercased())) { client in _ = try await client.request("draft.remove", params: .object(["id": .string(id.uuidString.lowercased())])) }
     }
     func launch(draft: TaskDraft, provider: String, program: String, args: [String], launchID: UUID, observeClaude: Bool = false, observeCodex: Bool = false, submitCodexPrompt: Bool = false, onStarted: (() -> Void)? = nil) {
-        perform { client in
+        perform(.draft(draft.id.uuidString.lowercased())) { client in
           let sessionID = launchID.uuidString.lowercased()
           do {
             guard try await self.confirmProjectIfNeeded(draft.projectID, client: client) else { return }
@@ -1050,7 +702,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     }
     /// Stops a running task after confirmation; Resume can continue its conversation later.
     func stopTask(_ session: SessionRecord) {
-        guard runtimeReady, !busy else { return }
+        guard !busy else { return }
         let alert = NSAlert()
         alert.messageText = "Stop this task?"
         alert.informativeText = "The agent working on “\(session.headline)” stops. Its workspace and changes are kept, and Resume continues its conversation later."
@@ -1068,17 +720,17 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// and puts the cursor in its terminal.
     func resumeSession(_ session: SessionRecord) {
         guard session.canResume else { return }
-        perform { client in
+        perform(.session(session.id)) { client in
             _ = try await client.request("session.resume", params: .object(["id": .string(session.id)]))
             try? await self.refresh()
             self.focusTerminal(sessionID: session.id)
         }
     }
     func control(_ method: String, id: String) {
-        perform { client in _ = try await client.request(method, params: .object(["id": .string(id)])) }
+        perform(.session(id)) { client in _ = try await client.request(method, params: .object(["id": .string(id)])) }
     }
     func removeSession(_ session: SessionRecord) {
-        guard runtimeReady, !busy else { return }
+        guard !busy else { return }
         if session.state.isActive {
             let alert = NSAlert()
             alert.messageText = "Stop and remove this task?"
@@ -1087,10 +739,10 @@ final class AtlasStore: ObservableObject, TickPublishing {
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
             guard alert.runModal() == .alertFirstButtonReturn else { return }
-            perform { client in try await self.archive(session, client: client) }
+            perform(.session(session.id)) { client in try await self.archive(session, client: client) }
             return
         }
-        perform { client in
+        perform(.session(session.id)) { client in
             // CL3: a finished task whose work is merged can take its workspace with it.
             var preview: WorkspaceCleanupPreview?
             if await client.supportsFullWorkspaceCleanup(),
@@ -1168,20 +820,15 @@ final class AtlasStore: ObservableObject, TickPublishing {
             workspace.persistPresentation()
         }
         workspace.closeSaves()
+        await agentPublishTask?.value
         agentSaves.close()
-        shuttingDown = true; runtimeReady = false; polling?.cancel()
-        // Coalesced layout saves still pending (P0.16), none while erasing.
+        shuttingDown = true; polling?.cancel()
         await architectureMap.layouts.close(write: !erasing)
-        inspections.shutdown()
-        workspaceRecovery.disconnect()
-        workspaceCommits.disconnect()
+        for manager in hostManagers.values { await manager.disconnect() }
+        for connection in connections { await connection.close(); connection.inspections.shutdown() }
         workspace.workbench.disconnectFiles()
-        inspections.repository.disconnect()
-        do { try await client?.shutdown() }
-        catch { runtimeError = error.localizedDescription }
         terminalRegistry.dispose()
-        sessionReviews.reconcile(sessionIDs: [])
-        workspaceFiles.reconcile(sessionIDs: [], projectIDs: [])
+
     }
 
     /// The last step of Remove All Atlas Data (CL6), after the runtime removed
@@ -1190,7 +837,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// Returns only if the runtime didn't stop; then nothing was deleted.
     func eraseAllDataAndQuit() async {
         erasing = true
-        let client = self.client
+        let client = local.client
         await shutdown()
         // The runtime owns the database; never delete it under a live process.
         if let client, !(await client.waitForExit(seconds: 10)) {
@@ -1240,97 +887,6 @@ final class AtlasStore: ObservableObject, TickPublishing {
             alert.messageText = "There’s no log yet"
             alert.informativeText = "Noon starts its log when its task service first starts. Open Noon and add a project, then try again."
             alert.runModal()
-        }
-    }
-
-    /// Help → Save Diagnostics… (P0.9): a zip for a problem report, which the user
-    /// sends themselves. It holds Noon's versions, the task service's log and
-    /// freeze samples, and each project's map job, runs and coverage; each
-    /// project's map (its folder and file names) only when asked. Never file
-    /// contents, instructions, terminal output or transcripts (`DiagnosticsBundle`).
-    func saveDiagnostics() {
-        let alert = NSAlert()
-        alert.messageText = "Save diagnostics for a problem report?"
-        alert.informativeText = "Noon saves a zip you can attach to your report: its versions, its task service’s log and any freeze samples, and each project’s map runs and a summary of what its map covers. Error messages in the log and runs can name a file or folder involved. File contents, task instructions, terminal output and transcripts are never included, and your home folder is written “~”."
-        alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = "Include each project’s map and full coverage (folder, file, package and service names)"
-        alert.suppressionButton?.state = .off
-        alert.addButton(withTitle: "Save…")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let includeMaps = alert.suppressionButton?.state == .on
-        let stamp: String = {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-            return formatter.string(from: Date())
-        }()
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Noon Diagnostics \(stamp).zip"
-        panel.allowedContentTypes = [.zip]
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        let directory = runtimeLocation?.directory ?? (try? AtlasLaunchConfiguration.resolve(
-            bundleIdentifier: Bundle.main.bundleIdentifier, environment: ProcessInfo.processInfo.environment,
-            applicationSupportDirectory: {
-                try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
-            }))?.dataDirectory
-        let mapped = projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() }
-        let states = inspections.architecture
-        let client = self.client
-        Task {
-            var projects: [DiagnosticsBundle.Project] = []
-            let runsAvailable = await client?.supportsArchitectureRuns() ?? false
-            for id in mapped {
-                let state = states[id]
-                // A short wait each: a busy task service mustn't hold the save for long.
-                let runs = runsAvailable ? try? await client?.architectureRuns(projectID: id, timeout: 3) : nil
-                let job = state?.read.map { read -> JSONValue in
-                    var fields: [String: JSONValue] = ["generation": .number(Double(read.job.generation)), "state": .string(read.job.state)]
-                    if let reason = read.job.reason { fields["reason"] = .string(reason) }
-                    if let tier = read.job.tierRunning { fields["tier_running"] = .string(tier) }
-                    if let error = state?.error { fields["app_error"] = .string(error) }
-                    return .object(fields)
-                }
-                projects.append(DiagnosticsBundle.Project(
-                    id: id, job: job, runs: runs ?? nil, coverage: state?.publication?.coverage ?? [],
-                    map: state?.publication.map { ($0.generation, $0.tier) }))
-            }
-            let info = Bundle.main.infoDictionary
-            var bundle = DiagnosticsBundle(
-                createdAt: Date(), appVersion: info?["CFBundleShortVersionString"] as? String ?? "unknown",
-                appBuild: info?["CFBundleVersion"] as? String ?? "unknown", runtimeVersion: await client?.runtimeVersion(),
-                system: ProcessInfo.processInfo.operatingSystemVersionString, architecture: "arm64",
-                dataDirectory: directory, projects: projects, includeMaps: includeMaps, home: NSHomeDirectory())
-            #if arch(x86_64)
-            bundle.architecture = "x86_64"
-            #endif
-            let failure: String? = await Task.detached {
-                let staging = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("noon-diagnostics-\(UUID().uuidString)")
-                    .appendingPathComponent(destination.deletingPathExtension().lastPathComponent)
-                defer { try? FileManager.default.removeItem(at: staging.deletingLastPathComponent()) }
-                do {
-                    try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
-                    try bundle.write(to: staging)
-                    try? FileManager.default.removeItem(at: destination)
-                    let zip = Process()
-                    zip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-                    zip.arguments = ["-c", "-k", "--norsrc", "--keepParent", staging.path, destination.path]
-                    try zip.run()
-                    zip.waitUntilExit()
-                    return zip.terminationStatus == 0 ? nil : "ditto ended with status \(zip.terminationStatus)."
-                } catch {
-                    return error.localizedDescription
-                }
-            }.value
-            if let failure {
-                let alert = NSAlert()
-                alert.messageText = "Couldn’t save diagnostics"
-                alert.informativeText = failure
-                alert.runModal()
-            } else {
-                NSWorkspace.shared.activateFileViewerSelecting([destination])
-            }
         }
     }
 

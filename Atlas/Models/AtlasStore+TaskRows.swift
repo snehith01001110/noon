@@ -13,9 +13,9 @@ import Foundation
         // The store's own publishes (agents, merges, busy) and the sub-models it reads,
         // each directly, so the rows don't rely on the store forwarding them.
         taskRows.observe([objectWillChange.map { _ in }.eraseToAnyPublisher(),
-                          workspace.objectWillChange.map { _ in }.eraseToAnyPublisher(),
-                          inspections.objectWillChange.map { _ in }.eraseToAnyPublisher(),
-                          sessionReviews.objectWillChange.map { _ in }.eraseToAnyPublisher()])
+                          workspace.objectWillChange.map { _ in }.eraseToAnyPublisher()] +
+                         connections.flatMap { [$0.inspections.objectWillChange.map { _ in }.eraseToAnyPublisher(),
+                                                $0.reviews.objectWillChange.map { _ in }.eraseToAnyPublisher()] })
         let actions = taskRowActions
         actions.select = { [weak self] id in self?.listedSession(id).map { self?.selectLiveSession($0) } }
         actions.locate = { [weak self] id in self?.listedSession(id).map { self?.locateAgent($0) } }
@@ -26,7 +26,7 @@ import Foundation
         }
         actions.rename = { [weak self] id in self?.agentRenameRequest = id }
         actions.showProjectOnMap = { [weak self] id in self?.listedSession(id).map { self?.workspace.showProjectOnMap($0.projectID) } }
-        actions.shown = { [weak self] id, shown in self?.inspections.rowVisibility.setShown(id, shown) }
+        actions.shown = { [weak self] id, shown in self?.connection(forSession: id)?.inspections.rowVisibility.setShown(id, shown) }
     }
 
     private func listedSession(_ id: String) -> SessionRecord? { liveSessions.first { $0.id == id } }
@@ -37,10 +37,10 @@ import Foundation
         let note = coordinationNote(session)
         return TaskRowContent.make(
             session: session, agent: agent(id), project: projectName(for: session), selected: selectedLiveSessionID == id,
-            busy: isBusy(session), activity: agentBoard.activity[id], changed: sessionReviews.snapshot(sessionID: id).changes?.listedCount,
-            told: ActivityObservation.noonToldCount(inspections.activity.observations, of: session), outside: agentBoard.outside[id],
+            busy: isBusy(session), activity: agentBoard.activity[id], changed: reviews(forSession: id).snapshot(sessionID: id).changes?.listedCount,
+            told: ActivityObservation.noonToldCount(inspections(forSession: id).activity.observations, of: session), outside: agentBoard.outside[id],
             coordination: note.lines(names: agentNames), coordinationWarns: note.warns, integrated: integratedTargets[id],
-            canRemove: !busy && runtimeReady)
+            canRemove: !busy && connection(forSession: id)?.ready == true)
     }
 
     /// The Tasks list's order for its project filter (nil: every project).

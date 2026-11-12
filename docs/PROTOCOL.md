@@ -3121,3 +3121,23 @@ never from extractor output.
   is saved; a saved draft is not re-validated at launch.
 - **SM05** keeps an in-memory budget for all retained publications in the serve
   process.
+
+## Per-computer metadata (SH4)
+
+A snapshot's project records include `folder_present`, computed by the owning
+runtime with one directory stat per project per snapshot. The app uses that
+value for remote folders instead of checking the same path on the Mac. Older
+records omit the field; only local projects may use the local-filesystem
+fallback. A slow home filesystem can therefore add stat latency to snapshots.
+
+`agent_identities_v1` adds `agents.identities.set {agents:[{sessionID,slot,name?}]}`.
+The runtime validates nonempty session identifiers (at most 128 bytes), unique
+identifiers and slots, slots from 1 to 1,000,000, and optional names up to 160
+UTF-8 bytes without control characters. It stores at most 256 KiB as
+`{schemaVersion:1,agents:[...]}` in its own `agent-identities-v1.json`, using
+a private staging file, fsync, rename and directory fsync. Invalid requests
+leave the previous file untouched; a destination symlink is replaced, never
+followed. The reply is `{saved:true}`. These names remain cosmetic and never
+change sessions, prompts or permissions. New clients use the protocol when
+offered; direct-file compatibility is only for older local runtimes. The
+method can use the negotiated `frames_v2` request bound for a large roster.

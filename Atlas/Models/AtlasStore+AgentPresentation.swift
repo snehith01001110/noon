@@ -19,7 +19,7 @@ import Foundation
     /// Whether a task's agent looks busy: working on a turn, or, for a terminal task,
     /// writing files right now (the map's live touches, AM5).
     func isBusy(_ session: SessionRecord) -> Bool {
-        session.isBusy(liveTouch: agentBoard.terminalBusy.map { $0.contains(session.id) } ?? agentBoard.live.contains(session.id))
+        session.isBusy(liveTouch: connection(forSession: session.id)?.snapshot?.busy.map { $0.contains(session.id) } ?? agentBoard.live.contains(session.id))
     }
     func isBusy(sessionID: String) -> Bool { liveSessions.first { $0.id == sessionID }.map(isBusy) ?? false }
 
@@ -28,12 +28,12 @@ import Foundation
     /// CO4: where this task's changes meet other tasks': the files both changed (the
     /// app's own overlaps), and the runtime's delete/modify warnings and imports.
     func coordinationNote(_ session: SessionRecord) -> CoordinationNote {
-        inspections.coordinationNotes[session.id] ?? CoordinationNote()
+        inspections(forSession: session.id).coordinationNotes[session.id] ?? CoordinationNote()
     }
 
     /// ND1: a project's suggested merge order (CO7), in lines; nil without one.
     func mergeOrderLines(projectID: String) -> [String]? {
-        let coordination = inspections.coordination[projectID]
+        let coordination = inspections(forProject: projectID).coordination[projectID]
         return CoordinationText.mergeOrder(coordination?.mergeOrder, branch: coordination?.targetBranch, names: agentNames)
     }
 
@@ -46,7 +46,7 @@ import Foundation
     }
     /// The other tasks whose changes share files with this one's.
     func overlapPartners(of sessionID: String) -> [String] {
-        Array(Set((inspections.overlapPartners[sessionID] ?? [:]).values.joined()))
+        Array(Set((inspections(forSession: sessionID).overlapPartners[sessionID] ?? [:]).values.joined()))
     }
 
 }

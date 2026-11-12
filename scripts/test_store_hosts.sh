@@ -1,0 +1,37 @@
+#!/bin/bash
+# Headless model probe, linked to the just-built private Debug objects. No app is
+# launched, no window is created, and all transports, data and notifications are fixtures.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${ATLAS_PRIVATE_BUILD:?Set ATLAS_PRIVATE_BUILD to an isolated Debug derived-data directory}"
+fixture_dir=$(mktemp -d /tmp/noon-sh4-store.XXXXXX)
+trap 'rm -rf "$fixture_dir"' EXIT
+products="$ATLAS_PRIVATE_BUILD/Build/Products/Debug"
+objects="$ATLAS_PRIVATE_BUILD/Build/Intermediates.noindex/atlas.build/Debug/atlas.build/Objects-normal/arm64"
+cat > "$fixture_dir/relay.py" <<'PY'
+import json,sys
+from pathlib import Path
+root,name,identity=sys.argv[1:]; calls=Path(root)/(name+'-calls')
+for line in sys.stdin:
+    q=json.loads(line);method=q['method']
+    with calls.open('a') as f:f.write(method+'\n')
+    if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1'],'host':{'home':'/remote/fixture'}}
+    elif method=='snapshot':result={'projects':[{'id':identity,'name':name,'path':'/remote/fixture','folder_present':True}], 'drafts':[], 'sessions':[{'id':identity,'project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/workspace','branch':'atlas/fixture','state':'running','created_at':1,'attention':False}]}
+    elif method=='providers':result=[]
+    elif method=='agents.identities.set':
+        (Path(root)/(name+'-names')).write_text(json.dumps(q['params']['agents']))
+        if name=='local':(Path(root)/'agent-identities-v1.json').write_text(json.dumps({'schemaVersion':1,'agents':q['params']['agents']}))
+        result={'saved':True}
+    else:result={}
+    if method=='snapshot' and (Path(root)/(identity+'-no-project')).exists():result['projects']=[]
+    print(json.dumps({'version':1,'id':q['id'],'result':result}),flush=True)
+    if method=='shutdown':break
+PY
+model_objects=()
+for source in Atlas/Models/*.swift; do model_objects+=("$objects/$(basename "${source%.swift}").o"); done
+swiftc -swift-version 6 -parse-as-library -target arm64-apple-macos14.0 \
+  -I "$products" -F "$products" -framework Sparkle -framework Metal -framework QuartzCore \
+  -Xlinker -rpath -Xlinker "$products" scripts/test_store_hosts.swift \
+  "${model_objects[@]}" "$objects/AtlasTheme.o" "$objects/AtlasSettingsView.o" \
+  "$products/AtlasCore.o" "$products/AtlasTerminal.o" "$products/SwiftTerm.o" -o "$fixture_dir/store-hosts"
+"$fixture_dir/store-hosts" "$fixture_dir"

@@ -12,7 +12,7 @@ struct GraphInspector: View {
     let projectID: String
     let areaID: String?
     let edgeID: String?
-    private var graph: ProjectGraphSnapshot? { store.inspections.graphs[projectID]?.snapshot }
+    private var graph: ProjectGraphSnapshot? { store.inspections(forProject: projectID).graphs[projectID]?.snapshot }
     private var area: GraphArea? { graph?.areas.first { $0.id == areaID } }
     private var edge: GraphEdge? { graph?.edges.first { $0.id == edgeID } }
     private var workspaceOnly: Bool { areaID == "workspace-only" }
@@ -21,7 +21,7 @@ struct GraphInspector: View {
               store.workspace.state.selection == .dependency(projectID: projectID, edgeID: edgeID),
               store.projects.contains(where: { $0.id.uuidString.lowercased() == projectID }),
               graph?.edges.contains(where: { $0.id == edgeID }) != false,
-              let value = store.inspections.evidence,
+              let value = store.inspections(forProject: projectID).evidence,
               value.projectID == projectID, value.edgeID == edgeID, value.requiresOverviewRefresh else { return nil }
         return value.error
     }
@@ -52,14 +52,14 @@ struct GraphInspector: View {
             Divider().overlay(AtlasTheme.line)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    if store.inspections.staleAttributionProjects.contains(projectID) {
+                    if store.inspections(forProject: projectID).staleAttributionProjects.contains(projectID) {
                         Label("Changes attribution is stale while source membership refreshes.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
                     }
-                    if let error = store.inspections.graphs[projectID]?.error { Text("Map stale: \(error)").foregroundStyle(AtlasTheme.failure) }
+                    if let error = store.inspections(forProject: projectID).graphs[projectID]?.error { Text("Map stale: \(error)").foregroundStyle(AtlasTheme.failure) }
                     if let edge { evidenceContent(edge) }
                     else if let error = recoveryError {
                         Text(error).foregroundStyle(AtlasTheme.failure)
-                        Button("Retry evidence") { store.inspections.retryEvidence() }
+                        Button("Retry evidence") { store.inspections(forProject: projectID).retryEvidence() }
                     }
                     else if area != nil || workspaceOnly { areaContent }
                     else { Text("This area or relationship is no longer in the current map. Choose another from Search.").foregroundStyle(AtlasTheme.muted) }
@@ -75,17 +75,17 @@ struct GraphInspector: View {
             .onAppear { updateMembershipInterest() }
             .onChange(of: areaID) { _, _ in updateMembershipInterest() }
             .onChange(of: graph?.revision) { _, _ in updateMembershipInterest() }
-            .onDisappear { store.inspections.setExpandedAreas([], projectID: projectID) }
+            .onDisappear { store.inspections(forProject: projectID).setExpandedAreas([], projectID: projectID) }
     }
 
     @ViewBuilder private var agentContent: some View {
-        let attribution = store.inspections.attributions[projectID]
+        let attribution = store.inspections(forProject: projectID).attributions[projectID]
         let rawAttached = workspaceOnly ? attribution?.unmatchedFilesBySession ?? [:] : attribution?.filesByArea[areaID ?? ""] ?? [:]
         let owners = store.liveSessions.filter { !$0.isArchived && $0.projectID == projectID }
         let attached = rawAttached.filter { entry in owners.contains { $0.id == entry.key } }
         let observed = Dictionary(uniqueKeysWithValues: owners.map { session in
-            (session.id, workspaceOnly ? AgentMapActivity() : AgentMapActivity.observed(store.inspections.activity.observations,
-                sessions: [session], targets: store.inspections.activityTargets,
+            (session.id, workspaceOnly ? AgentMapActivity() : AgentMapActivity.observed(store.inspections(forProject: projectID).activity.observations,
+                sessions: [session], targets: store.inspections(forProject: projectID).activityTargets,
                 area: GraphNodeID(projectID: projectID, areaID: areaID ?? ""), revision: graph?.revision))
         })
         let sessions = owners.filter { attached[$0.id]?.isEmpty == false || observed[$0.id]?.latest != nil }
@@ -151,13 +151,13 @@ struct GraphInspector: View {
         }
         Text(workspaceOnly ? "Unmatched workspace files" : "Files (\(area?.fileCount ?? 0))").font(.headline)
         if workspaceOnly {
-            let attribution = store.inspections.attributions[projectID]
+            let attribution = store.inspections(forProject: projectID).attributions[projectID]
             let owners = store.liveSessions.filter { !$0.isArchived && $0.projectID == projectID }
             let attached = (attribution?.unmatchedFilesBySession ?? [:]).filter { entry in owners.contains { $0.id == entry.key } }
             let sessions = owners.filter { attached[$0.id]?.isEmpty == false }
             Text("New, deleted, or awaiting verified source membership. These files are not added to the source graph.").foregroundStyle(AtlasTheme.muted)
             ForEach(sessions) { session in
-                let files = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.filter { attached[session.id]?.contains($0.id) == true } ?? []
+                let files = store.reviews(forSession: session.id).snapshot(sessionID: session.id).changes?.files.filter { attached[session.id]?.contains($0.id) == true } ?? []
                 ForEach(files) { file in
                     Button {
                         store.selectLiveSession(session)
@@ -168,7 +168,7 @@ struct GraphInspector: View {
                 }
             }
         } else if let area {
-            let membership = store.inspections.memberships[projectID]
+            let membership = store.inspections(forProject: projectID).memberships[projectID]
             ForEach(membership?.filesByArea[area.id] ?? []) { file in
                 Label(file.path, systemImage: file.kind == .symlink ? "link" : "doc")
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -198,7 +198,7 @@ struct GraphInspector: View {
         }.buttonStyle(.plain).foregroundStyle(AtlasTheme.link)
     }
     @ViewBuilder private func evidenceContent(_ edge: GraphEdge) -> some View {
-        let value = store.inspections.evidence
+        let value = store.inspections(forProject: projectID).evidence
         let matches = value?.projectID == projectID && value?.edgeID == edge.id && value?.revision == graph?.revision
         let records = matches && value?.loaded == true ? value?.records ?? [] : edge.evidenceSample
         relationshipButton(edge)
@@ -238,8 +238,8 @@ struct GraphInspector: View {
                 }
             }.padding(12).frame(maxWidth: .infinity, alignment: .leading).atlasPanel()
         }
-        if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.failure); Button("Retry evidence") { store.inspections.retryEvidence() } }
-        else if matches, value?.nextCursor != nil { Button("Load more references") { store.inspections.loadMoreEvidence() } }
+        if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.failure); Button("Retry evidence") { store.inspections(forProject: projectID).retryEvidence() } }
+        else if matches, value?.nextCursor != nil { Button("Load more references") { store.inspections(forProject: projectID).loadMoreEvidence() } }
         else if matches, value?.loaded == false { ProgressView("Loading evidence…") }
     }
     private func displayPath(_ id: String) -> String {
@@ -249,7 +249,7 @@ struct GraphInspector: View {
         standard += String(repeating: "=", count: (4 - standard.count % 4) % 4)
         return Data(base64Encoded: standard).map { String(decoding: $0, as: UTF8.self) } ?? "Opaque file identity"
     }
-    private func updateMembershipInterest() { store.inspections.setExpandedAreas(area.map { [$0.id] } ?? [], projectID: projectID) }
+    private func updateMembershipInterest() { store.inspections(forProject: projectID).setExpandedAreas(area.map { [$0.id] } ?? [], projectID: projectID) }
 }
 
 /// Shared between the project header and the inspector; informational only.

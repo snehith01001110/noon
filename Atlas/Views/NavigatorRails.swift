@@ -87,13 +87,16 @@ struct ExplorerRail: View {
     @EnvironmentObject private var observedReviews: SessionReviewModel
     @EnvironmentObject private var observedFiles: FilesModel
     let realProjects: [AtlasProject]
+    @State private var hostRevision = 0
 
     var body: some View {
+        let _ = hostRevision
         let workspace = store.workspace
         let read = Set(workspace.explorerReadRoots)
-        let available = store.inspections.filesAvailable
         let sections = workspace.explorerSections.map { section -> ExplorerSectionItem in
             let root = section.root
+            let connection = store.connection(for: root)
+            let available = connection?.inspections.filesAvailable == true
             let title: String, help: String, color: Color?, statuses: FileStatuses
             var preparing = false
             switch root {
@@ -106,13 +109,13 @@ struct ExplorerRail: View {
                 title = "Task · \(agent?.displayName ?? "Task")"
                 help = [session?.headline, session.map { store.projectName(for: $0) }].compactMap { $0 }.joined(separator: "\n")
                 color = agent.map { AtlasTheme.agentColor(slot: $0.slot) }
-                statuses = store.sessionReviews.snapshot(sessionID: id).fileStatuses
+                statuses = connection?.reviews.snapshot(sessionID: id).fileStatuses ?? .empty
                 preparing = session?.state == .preparing
             }
             let open = workspace.isExplorerSectionOpen(section)
             let state: ExplorerSectionItem.State = !available ? .unavailable : preparing ? .preparing : read.contains(root) ? .tree : .notRead
             return ExplorerSectionItem(root: root, title: title, color: color, help: help, open: open, state: state,
-                                       files: open ? store.workspaceFiles.snapshot(root) : FilesSnapshot(),
+                                       files: open ? (connection?.files.snapshot(root) ?? FilesSnapshot()) : FilesSnapshot(),
                                        expanded: workspace.workbench.expandedDirs(root), selected: workspace.state.selectedPath(root),
                                        statuses: statuses)
         }
@@ -126,17 +129,18 @@ struct ExplorerRail: View {
             open: { root, entry in
                 if let raw = FilesNavigation.rawPath(fileID: entry.id) { workspace.showFile(root: root, path: raw) }
             },
-            refresh: { store.inspections.refreshFiles(root: $0) },
+            refresh: { store.connection(for: $0)?.inspections.refreshFiles(root: $0) },
             collapseAll: { workspace.collapseExplorer($0) },
             setShowsIgnored: { store.setShowsIgnoredFiles($0) },
             revealInFinder: { root, entry in if let url = explorerURL(root, entry) { FileActions.reveal(url) } },
             copyPath: { root, entry in if let url = explorerURL(root, entry) { FileActions.copyPath(url) } },
             rowShown: { root, id, shown in workspace.explorerRowShown(root: root, entryID: id, shown: shown) }),
             revealHandled: { workspace.handledExplorerReveal = max(workspace.handledExplorerReveal, $0) })
+            .onReceive(store.hostInspectionChanges) { _ in hostRevision &+= 1 }
     }
     /// A listed entry's location on disk: its listing's root, else the task's workspace or the project's folder.
     private func explorerURL(_ root: FilesRoot, _ entry: FileEntry) -> URL? {
-        let rootPath: String? = store.workspaceFiles.snapshot(root).rootPath ?? {
+        let rootPath: String? = store.connection(for: root)?.files.snapshot(root).rootPath ?? {
             switch root {
             case .session(let id): return store.liveSessions.first { $0.id == id }?.workspace
             case .project(let id): return realProjects.first { $0.id.uuidString.lowercased() == id }?.path
@@ -155,12 +159,14 @@ struct ProjectRail: View {
     @EnvironmentObject private var observedInspections: InspectionCoordinator
     @EnvironmentObject private var observedMap: ArchitectureMapController
     let realProjects: [AtlasProject]
+    @State private var hostRevision = 0
     @Binding var expandedNavigator: Set<String>
     @Binding var collapsed: Set<String>
     @Binding var projectRemoval: AtlasProject?
     let showProjectTasks: (AtlasProject) -> Void
 
     var body: some View {
+        let _ = hostRevision
         VStack(alignment: .leading, spacing: 12) {
             RailHeader(title: "Projects") {
                 Button { store.addProject() } label: { Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle()) }
@@ -180,11 +186,12 @@ struct ProjectRail: View {
             Label(store.runtimeReady ? "Connected" : "Unavailable", systemImage: "circle.fill")
                 .font(.system(size: 11)).foregroundStyle(store.runtimeReady || store.connecting ? AtlasTheme.muted : AtlasTheme.failure).padding(14)
         }.background(AtlasTheme.sidebar)
+        .onReceive(store.hostInspectionChanges) { _ in hostRevision &+= 1 }
     }
 
     @ViewBuilder private func projectRow(_ project: AtlasProject) -> some View {
         let id = project.id.uuidString.lowercased()
-        let mapState = store.inspections.architecture[id]
+        let mapState = store.inspections(forProject: id).architecture[id]
         let mapStatus = ArchitectureMapStatus.from(read: mapState?.read, publication: mapState?.publication, error: mapState?.error)
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 0) {
@@ -199,7 +206,7 @@ struct ProjectRail: View {
                     HStack(spacing: 6) {
                         Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
                         // ⇡⇣ against its upstream, once the repository was read (GP4).
-                        RepositoryAheadBehindBadge(projectID: id, model: store.inspections.repository)
+                        RepositoryAheadBehindBadge(projectID: id, model: store.inspections(forProject: id).repository)
                     }
                         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                         .padding(.leading, 6).padding(.trailing, 7).padding(.vertical, 4).contentShape(Rectangle())
@@ -218,10 +225,10 @@ struct ProjectRail: View {
             if store.projectsNeedingConfirmation.contains(project.id) {
                 ProjectFolderConfirmation(projectID: project.id).padding(.horizontal, 8)
             }
-            if store.inspections.architectureAvailable, ArchitectureMapStatus.folderMissing(mapStatus, path: project.path) {
+            if store.inspections(forProject: id).architectureAvailable, store.folderMissing(mapStatus, projectID: id) {
                 Text(ArchitectureMapStatus.folderMissingMessage(path: project.path)).font(.caption).foregroundStyle(AtlasTheme.amber)
                     .lineLimit(3).padding(.leading, 24).help(project.path)
-            } else if store.inspections.architectureAvailable, mapState?.publication == nil, let message = mapStatus.message {
+            } else if store.inspections(forProject: id).architectureAvailable, mapState?.publication == nil, let message = mapStatus.message {
                 Text(message).font(.caption).foregroundStyle(mapStatus.failed ? AtlasTheme.failure : mapStatus.offersRetry ? AtlasTheme.amber : AtlasTheme.muted)
                     .lineLimit(3).padding(.leading, 24)
             }
@@ -250,15 +257,15 @@ struct ProjectRail: View {
         let id = project.id.uuidString.lowercased()
         if store.projectsNeedingConfirmation.contains(project.id) {
             Button("Confirm Project Folder…", systemImage: "folder.badge.questionmark") { store.confirmProjectFolder(project.id) }
-                .disabled(store.busy || !store.runtimeReady)
+                .disabled(store.busy || store.connection(forProject: id)?.ready != true)
         }
         Button("New Task…", systemImage: "plus") { store.beginTask(projectID: id) }
-            .disabled(!store.runtimeReady)
+            .disabled(store.connection(forProject: id)?.ready != true)
         Button("Show Tasks", systemImage: "terminal") { showProjectTasks(project) }
         Button("Show Repository", systemImage: "arrow.triangle.branch") { store.workspace.showProject(id, tab: .repository) }
-            .disabled(!store.inspections.repositoryAvailable || !store.runtimeReady)
+            .disabled(!store.inspections(forProject: id).repositoryAvailable || store.connection(forProject: id)?.ready != true)
         Button("Reveal in Explorer", systemImage: "sidebar.left") { store.workspace.revealInExplorer(root: .project(id)) }
-            .disabled(!store.inspections.filesAvailable || !store.runtimeReady)
+            .disabled(!store.inspections(forProject: id).filesAvailable || store.connection(forProject: id)?.ready != true)
         Button("Show on Map", systemImage: "map") {
             collapsed.remove(id); store.workspace.showProjectOnMap(id, focusMap: true)
         }
@@ -275,8 +282,8 @@ struct ProjectRail: View {
                 if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
                 store.workspace.workbench.activate(.map)
             }
-            Button("Refresh Map") { store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id) }
-                .disabled(!store.runtimeReady)
+            Button("Refresh Map") { store.inspections(forProject: id).refreshArchitecture(projectID: id); store.inspections(forProject: id).refreshGraph(projectID: id) }
+                .disabled(store.connection(forProject: id)?.ready != true)
         }
         Divider()
         Button("Remove from Noon…", systemImage: "minus.circle", role: .destructive) { projectRemoval = project }

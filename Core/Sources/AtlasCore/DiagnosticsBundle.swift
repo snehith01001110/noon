@@ -28,6 +28,18 @@ public struct DiagnosticsBundle: Sendable {
         }
     }
 
+    public struct Host: Sendable {
+        public let id: String
+        public let alias: String
+        public let home: String?
+        public let helperLog: String
+        public let projectIDs: [String]
+        public init(id: String, alias: String, home: String?, helperLog: String, projectIDs: [String]) {
+            self.id = id; self.alias = alias; self.home = home; self.helperLog = helperLog; self.projectIDs = projectIDs
+        }
+    }
+    public var hosts: [Host] = []
+    public var remoteProjectIDs: Set<String> = []
     public var createdAt: Date
     public var appVersion: String
     public var appBuild: String
@@ -70,6 +82,7 @@ public struct DiagnosticsBundle: Sendable {
     @discardableResult
     public func write(to folder: URL) throws -> [String] {
         var written: [String] = []
+        let homes = ([home] + hosts.compactMap(\.home)).sorted { $0.count > $1.count }
         func put(_ path: String, _ data: Data) throws {
             let url = folder.appendingPathComponent(path)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -79,7 +92,21 @@ public struct DiagnosticsBundle: Sendable {
         func json(_ value: JSONValue) throws -> Data {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            return try encoder.encode(value)
+            return try encoder.encode(homes.reduce(value) { Self.redacted($0, home: $1) })
+        }
+        func redactHomes(_ text: String) -> String { homes.reduce(text) { Self.redact($0, home: $1) } }
+        for host in hosts where host.id.count == 8 && host.id.allSatisfy({ $0.isHexDigit }) {
+            try put("hosts/\(host.id)-helper.log", Data(redactHomes(host.helperLog).utf8))
+            if let directory = dataDirectory {
+                let file = RuntimeLogFile(dataDirectory: directory, relativeName: "hosts/\(host.id).log").url
+                for suffix in ["", ".1"] {
+                    if let body = Self.regularFile(URL(fileURLWithPath: file.path + suffix), limit: Self.logLimit) {
+                        try put("hosts/\(host.id).log\(suffix)", Data(redactHomes(String(decoding: body, as: UTF8.self)).utf8))
+                    }
+                }
+            }
+            let note = "Publications for projects on \(host.alias) were omitted; they live on that computer.\n"
+            try put("hosts/\(host.id)-maps.txt", Data(redactHomes(note).utf8))
         }
         // Logs: the task service's (and the previous copy), and freeze samples.
         if let logs = dataDirectory.map(RuntimeLogFile.directory(dataDirectory:)) {
@@ -88,10 +115,10 @@ public struct DiagnosticsBundle: Sendable {
                 .sorted()
             for name in names {
                 guard let data = Self.regularFile(logs.appendingPathComponent(name), limit: Self.logLimit) else { continue }
-                try put("logs/\(name)", Data(Self.redact(String(decoding: data, as: UTF8.self), home: home).utf8))
+                try put("logs/\(name)", Data(redactHomes(String(decoding: data, as: UTF8.self)).utf8))
             }
         }
-        for project in projects where UUID(uuidString: project.id) != nil {
+        for project in projects where UUID(uuidString: project.id) != nil && !remoteProjectIDs.contains(project.id) {
             let base = "projects/\(project.id.lowercased())"
             if let job = project.job { try put("\(base)/job.json", try json(Self.redacted(job, home: home))) }
             if let runs = project.runs { try put("\(base)/runs.json", try json(Self.redacted(runs, home: home))) }

@@ -58,6 +58,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var filesHighlightAvailable = false
     private var projectSetupAvailable = false
     private var outputWaitAvailable = false
+    private var agentIdentitiesAvailable = false
     /// SP1: waited `session.output` polls on the wire, outside the 32-request bound (one per terminal).
     private var outputWaits: Set<String> = []
     // Keep the wire slot even after an advisory timeout. A late response releases
@@ -118,7 +119,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var fileWriteRequests: [String: String] = [:]
     /// Requests that may use the 4 MiB frame once the runtime offers `frames_v2`;
     /// every other request keeps the 64 KiB bound it always had.
-    private static let largeRequestMethods: Set<String> = ["files.write", "files.highlight"]
+    private static let largeRequestMethods: Set<String> = ["files.write", "files.highlight", "agents.identities.set"]
     /// The request bound with `frames_v2`: the runtime's 4 MiB less room for the
     /// line's end.
     public static let largeRequestBytes = 4 * 1024 * 1024 - 1024
@@ -272,6 +273,7 @@ public final class RuntimeClient: @unchecked Sendable {
         guard !closed else { return }
         closed = true
         let reason = (error as? RuntimeFailure) ?? RuntimeFailure(error.localizedDescription)
+        agentIdentitiesAvailable = false
         disconnectReason = reason
         disconnectHandler?(reason); disconnectHandler = nil
         log.note("Disconnected from the task service: " + String(error.localizedDescription.prefix(300)))
@@ -542,6 +544,7 @@ public final class RuntimeClient: @unchecked Sendable {
         // A failed or unsupported hello must not retain earlier recovery permission.
         let generation: UInt64 = await withCheckedContinuation { continuation in
             queue.async { [self] in
+                agentIdentitiesAvailable = false
                 handshakeGeneration &+= 1
                 workspaceCapabilities = WorkspaceRecoveryCapabilities()
                 cleanupPreviewAvailable = false
@@ -586,6 +589,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
                 } else { advertised = [] }
+                agentIdentitiesAvailable = advertised.contains(RuntimeCapability.agentIdentitiesV1.rawValue)
                 workspaceCapabilities = WorkspaceRecoveryCapabilities(advertised: advertised)
                 cleanupPreviewAvailable = advertised.contains("workspace_cleanup_preview_v1")
                 cleanupAvailable = advertised.contains("workspace_cleanup_v1")
@@ -926,6 +930,13 @@ public final class RuntimeClient: @unchecked Sendable {
         var params: [String: JSONValue] = ["limit": .number(128)]
         if let cursor { params["cursor"] = .string(cursor) }
         return try await request("activity.read", params: .object(params), timeout: 5, as: ActivityPage.self)
+    }
+    public func supportsAgentIdentities() async -> Bool {
+        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: agentIdentitiesAvailable) } }
+    }
+    public func setAgentIdentities(_ identities: [AgentIdentity]) async throws {
+        guard await supportsAgentIdentities() else { throw RuntimeFailure("This computer's version of Noon cannot receive agent names yet.") }
+        _ = try await request("agents.identities.set", params: .object(["agents": try .encode(identities)]))
     }
     public func onDisconnect(_ handler: @escaping @Sendable (RuntimeFailure) -> Void) {
         queue.async { [self] in

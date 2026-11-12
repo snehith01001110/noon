@@ -407,6 +407,9 @@ final class InspectionQueue {
         }
     }
     func configure(loader: any InspectionLoading) { self.loader = loader; pump() }
+    /// Reconnection invalidates old read generations but keeps the consumer.
+    func pause() { stopped = true; pending.removeAll(); generations.removeAll() }
+    func resume(loader: any InspectionLoading) { self.loader = loader; stopped = false; pump() }
 
     @discardableResult
     func enqueue(_ key: InspectionKey, projectID: String, priority: Priority, force: Bool = false) -> Bool {
