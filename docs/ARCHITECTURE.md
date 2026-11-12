@@ -220,7 +220,7 @@ keeps the existing child process; `.process` starts a relay, and
 Stop Helper sends explicit shutdown and disables reconnect first. SH8's automatic
 update sends only negotiated `shutdown {if_idle:true}` after an authoritative
 empty active-task snapshot, rechecks cancellation and waits for the old relay's
-exit before attaching the new binary. The runtime's data lock arbitrates process
+exit and framed stdout EOF before attaching the new binary. The runtime's data lock arbitrates process
 ownership; a conditional refusal leaves the old helper serving. A `replaced`
 reason at exit ends connection intent rather than taking over. A helper with a
 higher numeric release version/build counter remains running and asks the user

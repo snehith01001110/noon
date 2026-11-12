@@ -256,7 +256,7 @@ class RemoteHostTests(unittest.TestCase):
     def test_an_unsupported_computer_is_refused(self):
         shadow = self.host.run("mkdir -p fakebin && printf '#!/bin/sh\\n[ \"$1\" = -m ] && echo armv7l || echo Linux\\n' > fakebin/uname && chmod +x fakebin/uname")
         self.assertEqual(shadow.returncode, 0, shadow.stderr)
-        put = self.host.run('mkdir -p .noon && cat > .noon/install.sh', input=(installer or INSTALLER).read_bytes())
+        put = self.host.run('mkdir -p .noon && cat > .noon/install.sh', input=INSTALLER.read_bytes())
         self.assertEqual(put.returncode, 0)
         done = self.host.run(f'PATH="$HOME/fakebin:$PATH" sh .noon/install.sh {self.build} '
                              f'{hashlib.sha256(self.packed).hexdigest()} {len(self.packed)}', input=self.packed)

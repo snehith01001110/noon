@@ -216,7 +216,7 @@ public actor HostConnection {
         guard result["stopped"] == .bool(true) else { return false }
         // The relay must observe the old helper's exit before attaching a new
         // binary. The data-folder lock remains the final cross-process arbiter.
-        guard await connected.waitForExit(seconds: 10) else {
+        guard await connected.waitForExit(seconds: 10), await connected.waitForOutputEnd(seconds: 5) else {
             try verify(epoch)
             throw RuntimeFailure("Noon's helper on \(host.alias) is still stopping. Reconnect once it has finished.", code: "update_pending")
         }

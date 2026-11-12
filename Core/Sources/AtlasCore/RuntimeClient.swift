@@ -18,6 +18,8 @@ public final class RuntimeClient: @unchecked Sendable {
     private var pending: [String: RuntimeReplySink] = [:]
     private var framer = LineFramer()
     private var closed = false
+    private let outputDrain = RuntimeOutputDrain()
+    private let beforeOutputDelivery: (@Sendable () -> Void)?
     private var disconnectReason: RuntimeFailure?
     private var disconnectHandler: (@Sendable (RuntimeFailure) -> Void)?
     /// Atlas asked the task service to stop (`shutdown`): its output closing is then
@@ -164,7 +166,13 @@ public final class RuntimeClient: @unchecked Sendable {
     public convenience init(executable: URL, dataDirectory: URL) throws {
         try self.init(transport: .local(executable: executable, dataDirectory: dataDirectory))
     }
-    public init(transport: RuntimeTransport) throws {
+    public convenience init(transport: RuntimeTransport) throws {
+        try self.init(transport: transport, beforeOutputDelivery: nil)
+    }
+    /// Tests can hold a reader after read(2), reproducing process exit before
+    /// its last frame reaches the state queue. Production never installs a gate.
+    init(transport: RuntimeTransport, beforeOutputDelivery: (@Sendable () -> Void)?) throws {
+        self.beforeOutputDelivery = beforeOutputDelivery
         switch transport {
         case .local(let executable, let dataDirectory):
             log = RuntimeLogFile(dataDirectory: dataDirectory)
@@ -199,6 +207,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 let count = Darwin.read(handle.fileDescriptor, &buffer, buffer.count)
                 if count > 0 {
                     let data = Data(buffer.prefix(count))
+                    if !isDiagnostic { self?.beforeOutputDelivery?() }
                     self?.queue.async { [weak self] in self?.received(data, isDiagnostic: isDiagnostic) }
                 } else if count < 0 && errno == EINTR { continue }
                 else {
@@ -209,6 +218,7 @@ public final class RuntimeClient: @unchecked Sendable {
                             // whichever of the two this queue sees first.
                             self.fail(RuntimeFailure(self.shutdownRequested ? "Noon shut down"
                                 : "Runtime disconnected. \(String(decoding: self.log.notable, as: UTF8.self)) Workspaces retained."))
+                            self.outputDrain.complete()
                         }
                     } else {
                         self?.queue.async { [weak self] in self?.log.finish() }
@@ -946,8 +956,10 @@ public final class RuntimeClient: @unchecked Sendable {
         guard await supportsAgentIdentities() else { throw RuntimeFailure("This computer's version of Noon cannot receive agent names yet.") }
         _ = try await request("agents.identities.set", params: .object(["agents": try .encode(identities)]))
     }
-    /// Serialized with frame handling, so a displaced relay cannot be mistaken
-    /// for an expected helper exit during an idle update.
+    /// A process may exit before its reader schedules the last frame. Wait for
+    /// stdout EOF *after* all prior frames have run on the state queue.
+    public func waitForOutputEnd(seconds: TimeInterval) async -> Bool { await outputDrain.wait(seconds: seconds) }
+    /// Read after waitForOutputEnd when the final disconnection reason matters.
     public func disconnectionFailure() async -> RuntimeFailure? {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: disconnectReason) }

@@ -147,8 +147,11 @@ below pass. No readiness percentage or date.
   explicit Stop. Tooltip notices carry build/task counts. Installer pruning now
   preserves full running executable paths, including a spaced HOME. Release
   wrappers validate both Linux payloads and run an extracted-resource SSH smoke
-  when a container engine exists. Initial private Debug, 20 Core SSH cases and
-  four negative packaging oracles pass; further Core guards are added. Next:
+  when a container engine exists. Initial private Debug, 21 Core SSH cases and
+  four negative packaging oracles pass. Review found a trailing-frame race and an
+  unsupported-host fixture variable typo. The repair waits for framed stdout EOF
+  (not process exit alone), with a deterministic held-reader regression, and
+  exercises the corrected unsupported-host oracle in the native resource smoke. Next:
   previous/current/newer real musl lifecycle and installer-retention probes,
   production-profile component/resource checks, final gates and fresh review.
   No new release/candidate/upload, production app or real host/user data operated

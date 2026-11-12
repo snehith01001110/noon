@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 import uuid
 from ssh_container_fixture import ContainerSSHFixture
-from test_remote_host import Host
+from test_remote_host import Host,RemoteHostTests
 
 
 def main():
@@ -18,6 +18,14 @@ def main():
         fixture.exec('su','-','noon','-c','git init -q -b main repo && cd repo && git config user.name fixture && git config user.email fixture@example.invalid && echo fixture > file.txt && git add . && git commit -qm fixture')
         host=Host(fixture);host.open();client=None
         try:
+            # Exercise the existing unsupported-host oracle before installation;
+            # adapt only its filesystem inventory to this remote container.
+            unsupported=RemoteHostTests('test_an_unsupported_computer_is_refused')
+            unsupported.host=host;unsupported.build=manifest['build']
+            native_machine=host.run('uname -m').stdout.decode().strip()
+            unsupported.packed=(remote/f'atlas-runtime-linux-{native_machine}.gz').read_bytes()
+            unsupported.installed=lambda: sorted(host.run('if test -d .noon/runtime; then ls -1 .noon/runtime; fi').stdout.decode().splitlines())
+            unsupported.test_an_unsupported_computer_is_refused()
             machine=host.run('uname -m').stdout.decode().strip()
             name=f'atlas-runtime-linux-{machine}.gz'
             result=host.install(manifest['build'],(remote/name).read_bytes(),manifest['files'][name]['sha256'],installer=remote/'install.sh')
