@@ -36,9 +36,19 @@ def main():
             project=client.call('project.add',{'path':'/home/noon/repo'})['id']
             identity=str(uuid.uuid4())
             client.call('session.start',{'id':identity,'project_id':project,'title':'embedded payload demo','provider':'Shell','program':'/bin/sh','args':['-c','echo ready; while IFS= read -r line; do echo "fixture:$line"; done']})
+            deadline=time.monotonic()+30
+            while True:
+                snapshot=client.call('snapshot')
+                baseline=next(s for s in snapshot['sessions'] if s['id']==identity)
+                if baseline['state']=='running':break
+                assert baseline['state'] not in ('failed','exited','interrupted'),baseline
+                assert time.monotonic()<deadline,'Fixture task stayed in preparation'
+                time.sleep(.05)
             client.close();client=host.attach(manifest['build'])
             snapshot=client.call('snapshot')
-            assert any(s['id']==identity and s['state']=='running' for s in snapshot['sessions'])
+            retained=next(s for s in snapshot['sessions'] if s['id']==identity)
+            assert retained['state']=='running',retained
+            assert all(retained.get(key)==baseline.get(key) for key in ['workspace','branch','base_commit','created_at'])
             client.call('session.input',{'id':identity,'data':base64.b64encode(b'preserved\n').decode()})
             deadline=time.monotonic()+10
             while True:
