@@ -133,7 +133,7 @@ def wait_map(client, project):
     raise TimeoutError('100,000-file fixture did not map')
 
 
-def read_map(client, project, header):
+def read_map(client, project, header, expected_files):
     digest = hashlib.sha256()
     count = 0
     for collection in ['entities','relations','evidence','contexts','coverage','occurrences']:
@@ -147,7 +147,26 @@ def read_map(client, project, header):
             cursor = page.get('next_cursor')
             if not cursor: break
         else: raise RuntimeError('Unbounded map pagination')
-    return {'records': count, 'hash': digest.hexdigest()}
+    # This is the large payload the whole-map app actually asks for (LM6).
+    cursor = None; files = 0; revision = None; pages = 0
+    start = time.monotonic()
+    for _ in range(10000):
+        params = {'id':project}
+        if cursor: params['cursor'] = cursor
+        page = client.call('project.map.files', params)
+        assert page['status']=='complete', page.get('status')
+        assert page['publication_id']==header['publication_id']
+        if revision is None: revision = page['revision']
+        assert page['revision']==revision and page['first']==files
+        assert page['files_total']==expected_files
+        assert page['files'], 'Empty whole-map file page'
+        files += len(page['files']); pages += 1
+        digest.update(json.dumps(page,sort_keys=True).encode())
+        cursor = page.get('next_cursor')
+        if not cursor: break
+    else: raise RuntimeError('Unbounded whole-map pagination')
+    assert files==expected_files
+    return {'records':count,'files':files,'file_pages':pages,'whole_map_ms':round((time.monotonic()-start)*1000,3),'hash':digest.hexdigest()}
 
 
 def echo(client, project, characters):
@@ -192,6 +211,14 @@ def measure_one(delay, args, remote, manifest):
             project = pilot_client.call('project.add', {'path':'/home/noon/repo'})['id']
             map_project = pilot_client.call('project.add', {'path':'/home/noon/map-repo'})['id']
             header = wait_map(pilot_client, map_project)
+            deadline = time.monotonic()+180
+            while True:
+                page = pilot_client.call('project.map.files', {'id':map_project})
+                if page['status']=='complete':
+                    assert page['files_total']==args.map_files
+                    break
+                if time.monotonic() >= deadline: raise TimeoutError('Whole-map code graph did not complete')
+                time.sleep(.2)
             baseline_rtt = stats([timed(lambda: pilot_client.call('hello'))[0] for _ in range(30)])
         finally:
             if pilot_client: pilot_client.close()
@@ -223,7 +250,7 @@ def measure_one(delay, args, remote, manifest):
                 pages = []
                 for _ in range(3):
                     size = client.bytes
-                    ms, value = timed(lambda: read_map(client, map_project, header))
+                    ms, value = timed(lambda: read_map(client, map_project, header, args.map_files))
                     pages.append({'ms':round(ms,3),'bytes':client.bytes-size, **value})
                 entry = {'compression':compression,'rtt_ms':2*delay,'fixture_baseline_rtt_ms':baseline_rtt,'calibration':calibration,'one_way_delay_ms':round(1000*fixture.proxy.delay,3),'actual_roundtrip_ms':actual_rtt,'snapshot_ms':stats(samples),'files_list_ms':stats(file_times),'map_reads':pages,'echo_ms':echo(client,project,args.characters)}
                 measurements.append(entry)
@@ -264,7 +291,7 @@ def measure_hosts(args, remote, manifest):
                 ids = []
                 for _ in range(7):
                     identity = str(uuid.uuid4()); ids.append(identity)
-                    client.call('session.start', {'id':identity,'project_id':project,'title':'multi-host fixture demo','provider':'Shell','program':'/bin/sh','args':['-c', 'i=0; while :; do i=$((i+1)); echo "$i" > live.txt; printf "fixture:%s\\n" "$i"; sleep 1; done']}, timeout=60)
+                    client.call('session.start', {'id':identity,'project_id':project,'title':'multi-host fixture demo','provider':'Shell','program':'/bin/sh','args':['-c', 'i=0; while :; do i=$((i+1)); echo "$i" >> fixture.txt; printf "fixture:%s\\n" "$i"; sleep 1; done']}, timeout=60)
                 deadline = time.monotonic()+30
                 while not all(next(s for s in client.call('snapshot')['sessions'] if s['id']==identity)['state']=='running' for identity in ids):
                     if time.monotonic() >= deadline: raise RuntimeError('Multi-host tasks did not start')
@@ -274,7 +301,7 @@ def measure_hosts(args, remote, manifest):
             entries.append({'alias':f'fixture-{number}','arguments':command[1:]})
             hosts.append(host); identities.append(ids)
         configuration = data/'load.json'
-        configuration.write_text(json.dumps({'dataDirectory':str(data),'hosts':entries,'seconds':args.seconds,'tasks':7*args.count}))
+        configuration.write_text(json.dumps({'dataDirectory':str(data),'hosts':entries,'seconds':args.seconds,'tasks':7*args.count,'disableInspections':os.environ.get('ATLAS_SH7_DISABLE_INSPECTIONS')=='1'}))
         output = args.json.with_name('app-load.json')
         subprocess.run(['bash',str(ROOT/'scripts/measure_remote_store.sh'),str(configuration),str(output)],check=True)
         for host,ids in zip(hosts,identities):
@@ -309,6 +336,7 @@ def main():
         parser.error('file fixtures must contain 1–250000 files')
     if not args.skip_load and 'ATLAS_PRIVATE_BUILD' not in os.environ:
         parser.error('Set ATLAS_PRIVATE_BUILD to isolated Debug derived data, or use --skip-load')
+    args.json.parent.mkdir(parents=True,exist_ok=True)
     remote = Path(os.environ['ATLAS_REMOTE_DIR']).resolve()
     manifest = json.loads((remote/'manifest.json').read_text())
     result = {'fixture':'private Linux sshd; timestamped bounded TCP delay pipeline (not kernel netem)','files':args.files,'map_files':args.map_files,'characters':args.characters,'measurements':[]}
@@ -325,7 +353,7 @@ def main():
     comparisons = []
     for off,on in pairs:
         assert off['map_reads'][0]['hash'] == on['map_reads'][0]['hash']
-        gain = 1-statistics.median(p['ms'] for p in on['map_reads'])/statistics.median(p['ms'] for p in off['map_reads'])
+        gain = 1-statistics.median(p['whole_map_ms'] for p in on['map_reads'])/statistics.median(p['whole_map_ms'] for p in off['map_reads'])
         comparisons.append({'rtt_ms':off['rtt_ms'],'map_gain_percent':round(100*gain,2),'echo_change_ms':round(on['echo_ms']['p95']-off['echo_ms']['p95'],3),'qualifies':gain >= .30 and on['echo_ms']['p95'] <= off['echo_ms']['p95']+5})
     result['compression_comparisons'] = comparisons
     result['compression_default'] = all(c['qualifies'] for c in comparisons)

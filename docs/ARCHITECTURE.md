@@ -220,8 +220,9 @@ keeps the existing child process; `.process` starts a relay, and
 Only Stop Helper sends shutdown; it disables reconnect first.
 
 SH7 keeps SSH compression off explicitly on the owned master and relay. Its
-private calibrated 80/200 ms RTT measurements find only 0–3% whole-map benefit,
-below the 30% threshold, while 200-character echo p95 remains within RTT + 40 ms.
+private calibrated 80/200 ms RTT measurements find about 1.5% whole-map benefit at 80 ms and a slowdown at 200 ms,
+below the 30% threshold, while 200-character echo p95 remains within RTT + 40 ms. Every whole-map file page
+is read with stable revision/publication and an exact 100,000-file count.
 A multiplexed relay inherits the master's negotiation, so an injected compression
 setting applies at both sites. Handshake remains 60 s, install 10 minutes with
 progress, inspection 25 s and activity 5 s. `RuntimeTerminalTransport` already

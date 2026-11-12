@@ -461,13 +461,18 @@ configuration changes. `test_ssh_network_proxy.py` checks idle preservation,
 byte ordering, paused forwarding and pipelining rather than a delay per chunk.
 
 The default run compares compression off/on, 200 input-to-output characters,
-20,000-file browsing, every publication record page from a 100,000-file map, and
+20,000-file browsing, publication records and every `project.map.files` page
+from a 100,000-file map (stable revision/publication, exact count), and
 per-second snapshots. It then starts three hosts with seven shell stand-ins each
 writing once a second. `measure_remote_store.sh` links the private build's actual
 store/connection/inspection models; it polls all terminal outputs with `wait_ms`,
 refreshes Changes through their owning queues and measures process CPU (an upper
 bound on main-thread CPU), main-actor scheduling and descriptors. It verifies that
-closing the app models leaves every host task running. It launches no app/window
+closing the app models leaves every host task running. Pass requires completed
+fresh Changes reads for every task, advancing output/snapshots/activity, ready
+connections and no observed output/connection/inspection error; attempts alone
+cannot pass. `ATLAS_SH7_DISABLE_INSPECTIONS=1` is a private negative control that
+must fail the load verdict. It launches no app/window
 and sends no real alert; compositing/visual and real-agent acceptance remain pending.
 `--skip-load` runs latency only; `--load-only --count 3 --seconds 30` runs app load.
 Keep heavy builds and other performance harnesses out of the measurement interval.
