@@ -71,7 +71,7 @@ extension WorkspaceCanvasView {
         /// What each agent that has touched a file last did, for the Tasks list.
         var activity: [String: String] = [:]
         /// Each agent's newest touched file, for a file card's inspector (FC1).
-        var lastFiles: [String: [UInt8]] = [:]
+        var lastFiles: [String: AgentLastFile] = [:]
         /// Agents whose newest touch is live, and when (Unix ms) the first of those
         /// touches stops being live.
         var live: Set<String> = []
@@ -220,7 +220,7 @@ extension WorkspaceCanvasView {
             if let host = hosts[placed.host] { layout.areas[id] = areas[placed.host] ?? (host.kind == .system ? host.rect : placed.rect) }
             if let touch = presences[id]?.touch {
                 layout.activity[id] = agentActivity(touch: touch, place: place)
-                layout.lastFiles[id] = touch.path
+                layout.lastFiles[id] = AgentLastFile(projectID: touch.place?.projectID ?? session.projectID, path: touch.path)
             }
             if let presence = presences[id], presence.live {
                 layout.live.insert(id)

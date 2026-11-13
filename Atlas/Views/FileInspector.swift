@@ -28,10 +28,11 @@ struct FileInspector: View {
         store.projects.first { $0.id.uuidString.lowercased() == projectID }.flatMap { FilesNavigation.url(rootPath: $0.path, fileID: fileID) }
     }
     private var folderName: String? { store.architectureMap.projection(projectID)?.entities[entityID]?.name }
-    /// This project's agents whose newest touch on the map is this file.
+    /// The agents whose newest touch on the map is this file of this project (any
+    /// project's, XP5).
     private var agents: [SessionRecord] {
-        let last = store.agentBoard.lastFiles
-        return store.liveSessions.filter { $0.projectID == projectID && last[$0.id] == path }
+        let last = store.agentBoard.lastFiles, here = AgentLastFile(projectID: projectID, path: path)
+        return store.liveSessions.filter { last[$0.id] == here }
             .sorted { (store.agent($0.id)?.slot ?? .max, $0.id) < (store.agent($1.id)?.slot ?? .max, $1.id) }
     }
 

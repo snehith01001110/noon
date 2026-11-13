@@ -62,13 +62,15 @@ import Foundation
             if let touch, ArchitectureTouch.isLive(at: touch.at, now: now) { live.insert(session.id) }
         }
         let scope = workspace.state.canvasScope, all = mapScopeProjects.map(\.id)
-        // A task first seen moves from its own project.
-        var previous = agentProjects
-        for session in sessions where previous[session.id] == nil { previous[session.id] = session.projectID }
+        // A task first seen (a new task, a host's tasks after launch) moved nowhere.
+        let previous = agentProjects
         let added = MapScopeFollow.additions(previous: previous, current: current, live: live, shows: scope.shows)
             .filter(all.contains)
         agentProjects = current
         guard !added.isEmpty else { return }
-        workspace.widen(to: CanvasScope.showing(Set(scope.shown(in: all)).union(added), of: all))
+        // A set keeps the projects of a computer that hasn't reported yet (XP1).
+        let shown: Set<String> = if case .projects(let ids) = scope { ids } else { Set(scope.shown(in: all)) }
+        let unreported = shown.subtracting(all)
+        workspace.widen(to: unreported.isEmpty ? CanvasScope.showing(shown.union(added), of: all) : .projects(shown.union(added)))
     }
 }

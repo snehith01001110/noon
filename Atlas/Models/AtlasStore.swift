@@ -22,7 +22,7 @@ import SwiftUI
     var live: Set<String> = []
     /// Each agent's newest touched file on the map (raw path), for a file card's
     /// inspector (FC1).
-    var lastFiles: [String: [UInt8]] = [:]
+    var lastFiles: [String: AgentLastFile] = [:]
     /// AG-R3: the terminal tasks the runtime sees busy (a write while printing); nil
     /// from older runtimes, whose tasks look busy from `live` instead.
     var terminalBusy: Set<String>?
@@ -988,3 +988,8 @@ final class WorkspaceCheckSheet {
     @MainActor private final class Answered { var done = false }
 }
 
+/// Each agent's newest touched file on the map (FC1), in the project holding it (XP5).
+struct AgentLastFile: Equatable {
+    let projectID: String
+    let path: [UInt8]
+}
