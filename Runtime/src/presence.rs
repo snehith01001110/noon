@@ -208,6 +208,15 @@ pub fn catch_up(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Every task's last touch in its own project's paths (XP4: none in another
+/// project; the agents' facts compare and print paths of one project).
+pub fn all_here(conn: &Connection) -> Result<HashMap<String, Touch>> {
+    Ok(all(conn)?
+        .into_iter()
+        .filter(|(_, t)| t.place.is_none())
+        .collect())
+}
+
 /// Every task's last touch, by session.
 pub fn all(conn: &Connection) -> Result<HashMap<String, Touch>> {
     let mut stmt = conn.prepare("SELECT key,value FROM metadata WHERE key>=?1 AND key<?2")?;

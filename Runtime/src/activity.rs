@@ -11,7 +11,7 @@ pub const RECORD_BYTES: usize = 4096;
 pub const PAGE_BYTES: usize = 32 * 1024;
 pub const PAGE_COUNT: usize = 128;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Observation {
     pub session_id: String,
     pub project_id: String,

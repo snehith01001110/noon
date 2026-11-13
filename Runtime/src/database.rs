@@ -559,11 +559,7 @@ impl Database {
             kind: kind.into(),
             source: source.into(),
             value: value.into(),
-            file_id: None,
-            actor_id: None,
-            call_id: None,
-            text: None,
-            place: None,
+            ..Default::default()
         };
         if old.as_ref().map(|s| &s.state) != Some(&session.state) {
             crate::activity::append(

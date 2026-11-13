@@ -2931,10 +2931,7 @@ impl Server {
                         kind: observation.kind,
                         value: observation.value,
                         file_id: observation.file_id,
-                        actor_id: None,
-                        call_id: None,
-                        text: None,
-                        place: None,
+                        ..Default::default()
                     },
                 )?;
                 return Ok(tx.commit()?);
@@ -2948,7 +2945,6 @@ impl Server {
                 {
                     return Ok(());
                 }
-                // XP4: a place in a project that isn't registered keeps only N10's count.
                 let (file_id, place) = crate::place::checked(&self.db, &observation);
                 self.live.observe(
                     id,

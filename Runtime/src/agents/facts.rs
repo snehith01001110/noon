@@ -653,7 +653,7 @@ impl Facts {
             Some(store) => graph::overlays(store, &ids)?,
             None => BTreeMap::new(),
         };
-        let touches = crate::presence::all(&self.db.0)?;
+        let touches = crate::presence::all_here(&self.db.0)?;
         let owners = if overlays
             .values()
             .any(|o| o.added + o.modified + o.deleted > 0)
@@ -690,17 +690,14 @@ impl Facts {
                     files,
                 })
                 .collect();
-            let last_touch = touches
-                .get(&session.id)
-                .filter(|t| t.place.is_none())
-                .and_then(|t| {
-                    as_of = as_of.max(t.at);
-                    Some(LastTouch {
-                        path: decode_path(&t.file_id)?,
-                        kind: t.kind.clone(),
-                        at: t.at,
-                    })
-                });
+            let last_touch = touches.get(&session.id).and_then(|t| {
+                as_of = as_of.max(t.at);
+                Some(LastTouch {
+                    path: decode_path(&t.file_id)?,
+                    kind: t.kind.clone(),
+                    at: t.at,
+                })
+            });
             tasks.push(OtherTask {
                 task: self.task_ref(session),
                 state: state_of(session),
@@ -730,12 +727,12 @@ impl Facts {
     /// What the other live tasks did with one repository-relative path.
     pub fn file(&self, path: &str) -> Result<FileFacts> {
         let others = self.live_others();
-        let touches = crate::presence::all(&self.db.0)?;
+        let touches = crate::presence::all_here(&self.db.0)?;
         let id = encode_path(path);
         let mut as_of = 0;
         let mut touched_by = Vec::new();
         for (session, touch) in &touches {
-            if others.contains(session) && touch.place.is_none() && touch.file_id == id {
+            if others.contains(session) && touch.file_id == id {
                 as_of = as_of.max(touch.at);
                 touched_by.push(Touched {
                     task: self.task_ref_of(session),
@@ -765,16 +762,13 @@ impl Facts {
                     .iter()
                     .find(|s| &s.id == session)
                     .map_or("working", state_of),
-                last_touch: touches
-                    .get(session)
-                    .filter(|t| t.place.is_none())
-                    .and_then(|t| {
-                        Some(LastTouch {
-                            path: decode_path(&t.file_id)?,
-                            kind: t.kind.clone(),
-                            at: t.at,
-                        })
-                    }),
+                last_touch: touches.get(session).and_then(|t| {
+                    Some(LastTouch {
+                        path: decode_path(&t.file_id)?,
+                        kind: t.kind.clone(),
+                        at: t.at,
+                    })
+                }),
             })
             .collect();
         let store = self.store();

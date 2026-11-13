@@ -29,10 +29,8 @@
 1438 Runtime/src/codegraph/query.rs
 2005 Runtime/src/codegraph/store.rs
 1277 Runtime/src/codegraph/tests.rs
-1423 Runtime/src/codex.rs
 1231 Runtime/src/coordination/forecast.rs
-1025 Runtime/src/coordination/triggers.rs
-1161 Runtime/src/database.rs
+1158 Runtime/src/database.rs
 1192 Runtime/src/files.rs
 1241 Runtime/src/git_activity.rs
 1413 Runtime/src/git_ops.rs
@@ -42,7 +40,6 @@
 2432 Runtime/src/merge.rs
 1638 Runtime/src/review.rs
 3626 Runtime/src/server.rs
-1356 Runtime/src/shell_reads.rs
 1413 Runtime/src/workspace_cleanup_files.rs
 3364 Runtime/src/workspace_cleanup_journal.rs
 1292 Runtime/src/workspace_cleanup_preview.rs

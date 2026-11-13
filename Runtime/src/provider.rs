@@ -893,4 +893,6 @@ pub(crate) use hook::send_by;
 use hook::{background_agents, background_commands, batch_packets, send_packets};
 
 #[cfg(test)]
+mod outside_tests;
+#[cfg(test)]
 mod tests;
