@@ -9,6 +9,16 @@ map tickets.
 
 ## Open follow-ups
 
+- From XP1 (November 13): `scripts/test_store_idle.sh` fails on `main`
+  since `0c7b14a2`: `HostPickerModel.swift:36` forwards its setup model's
+  change (`setup.objectWillChange.sink { … objectWillChange.send() }`),
+  which the harness's structural rule forbids. Have the picker's view
+  observe `setup` directly, then rerun the harness.
+- From XP1's review (November 13): while a computer is still reporting
+  after launch, a kept set can show only one reported project; `only` is
+  then nil, so Back, the new task's default and Go to File act as for All
+  projects until the computer reports. Locate on Map now adds the task's
+  project to the map instead of switching to it (the ticket's step).
 - From the November 10 runtime validation (nonfatal warnings; product
   source unchanged): Swift fixture builds warn that `RuntimeClient.send`
   captures mutable `frame` on its write queue (`RuntimeClient.swift:477`);
