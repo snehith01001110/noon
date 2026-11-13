@@ -15,12 +15,30 @@ root,name,identity=sys.argv[1:]; calls=Path(root)/(name+'-calls')
 for line in sys.stdin:
     q=json.loads(line);method=q['method']
     with calls.open('a') as f:f.write(method+'\n')
-    if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1','files_find_v1','architecture_map_v1','host_folders_v1'],'host':{'home':'/remote/fixture'}}
+    if method=='hello': result={'protocol_version':1,'runtime_version':'fixture','capabilities':['agent_identities_v1','files_find_v1','architecture_map_v1','host_folders_v1','project_setup_v1'],'host':{'home':'/remote/fixture'}}
     elif method=='snapshot':result={'projects':[{'id':identity,'name':name,'path':'/remote/fixture','folder_present':True}], 'drafts':[], 'sessions':[{'id':identity,'project_id':identity,'title':'fixture','provider':'Shell','program':'/bin/sh','args':[],'workspace':'/remote/workspace','branch':'atlas/fixture','state':'running','created_at':1,'attention':False,'agent_state':'working'}]}
     elif method=='providers':result=[]
     elif method=='project.add':result={'id':identity}
+    elif method=='project.inspect':
+        path=q['params']['path']
+        kind='unborn' if path.endswith('/unborn') else 'folder' if '/plain' in path else 'repository'
+        result={'kind':kind,'path':path,'root':path}
+        if kind!='repository':result['plan']={'entries':2,'bytes':12,'heavy_folders':[],'has_gitignore':False,'identity':{'name':'Remote Fixture','email':'remote@example.invalid'},'branch':'main'}
+    elif method=='project.setup':
+        (Path(root)/(name+'-setup-params')).write_text(json.dumps(q['params']))
+        result={'result':'started','operation_id':'fixture-setup'}
+    elif method=='project.setup.cancel':
+        (Path(root)/(name+'-setup-cancelled')).write_text('yes')
+        result={'cancelled':True}
+    elif method=='project.setup.operation':
+        cancelled=(Path(root)/(name+'-setup-cancelled')).exists()
+        holding=(Path(root)/(name+'-setup-hold')).exists()
+        result={'operation_id':'fixture-setup','path':'/remote/plain','state':'cancelled' if cancelled else 'checking' if holding else 'done','cancellable':holding,'project':{'id':identity}}
+
     elif method=='host.folders':
         path=q.get('params',{}).get('path') or '/fixture/'+name
+        if path=='/missing':
+            print(json.dumps({'version':1,'id':q['id'],'error':{'code':'invalid_params','message':'Missing fixture folder'}}),flush=True);continue
         selected=path.endswith('/repo')
         result={'path':path,'folders':[] if selected else [{'name':'repo','path':path+'/repo','git_repository':True,'symlink':False,'readable':True}],'truncated':False,'git_repository':selected}
     elif method=='files.find':result={'root_path':'/fixture/'+name,'matches':[],'scanned':0}

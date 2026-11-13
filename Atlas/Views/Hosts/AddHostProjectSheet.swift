@@ -11,18 +11,19 @@ struct AddHostProjectSheet: View {
             HStack {
                 Text("Add Project over SSH").font(.title2)
                 Spacer()
-                Button("Cancel") { model.cancel(); dismiss() }.keyboardShortcut(.cancelAction).disabled(model.adding)
+                Button("Cancel") { model.cancel(); dismiss() }.keyboardShortcut(.cancelAction).disabled(model.adding || model.setup.isRunning)
             }
             switch model.step {
             case .computer: computers
             case .connecting: authentication
             case .folders: folders
+            case .setup: ProjectSetupSheet(model: model.setup)
             }
             if let error = model.error { Text(error).font(.callout).foregroundStyle(AtlasTheme.failure).textSelection(.enabled) }
         }
         .padding(24).frame(width: 760, height: model.step == .computer ? 480 : 560)
         .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
-        .interactiveDismissDisabled(model.adding)
+        .interactiveDismissDisabled(model.adding || model.setup.isRunning)
         .onAppear {
             model.onAdded = { dismiss() }
             if !model.address.isEmpty { model.connect() }
@@ -66,7 +67,7 @@ struct AddHostProjectSheet: View {
     }
     private var folders: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Choose a repository on \(model.host?.alias ?? "this computer").").foregroundStyle(AtlasTheme.muted)
+            Text("Choose a folder on \(model.host?.alias ?? "this computer").").foregroundStyle(AtlasTheme.muted)
             HStack {
                 TextField("Absolute folder path", text: $model.path).textFieldStyle(.roundedBorder).onSubmit { model.goToPath() }
                 Button("Go") { model.goToPath() }.disabled(model.loading)
@@ -84,7 +85,7 @@ struct AddHostProjectSheet: View {
                 if model.loading || model.adding { ProgressView().controlSize(.small) }
                 if model.columns.last?.truncated == true {
                     Text("Some folders aren't shown. Enter a path to open another location.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                } else { Text(model.selectedIsRepository ? "Git repository" : "Select a folder marked as a Git repository.").font(.caption).foregroundStyle(AtlasTheme.muted) }
+                } else { Text(model.selectedIsRepository ? "Git repository" : "Select a folder. Noon can help set up version control.").font(.caption).foregroundStyle(AtlasTheme.muted) }
                 Spacer()
                 Button(model.adding ? "Adding…" : "Add Project") { model.add() }.buttonStyle(.atlasProminent).disabled(!model.canAdd)
             }

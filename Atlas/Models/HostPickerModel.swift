@@ -4,7 +4,7 @@ import Combine
 import Foundation
 
 @MainActor final class HostPickerModel: ObservableObject {
-    enum Step { case computer, connecting, folders }
+    enum Step { case computer, connecting, folders, setup }
     @Published private(set) var step = Step.computer
     @Published var address = ""
     @Published private(set) var suggestions: [SSHHost] = []
@@ -18,7 +18,9 @@ import Foundation
     @Published var showsHidden = false
     @Published private(set) var loading = false
     @Published private(set) var adding = false
+    let setup = ProjectSetupModel()
     let store: AtlasStore
+    private var setupChanges: AnyCancellable?
     var onAdded: (() -> Void)?
     private var changes: AnyCancellable?
     private var operation: Task<Void, Never>?
@@ -31,6 +33,10 @@ import Foundation
         await Task.detached(priority: .utility) { SSHConfigReader.hosts() }.value
     }) {
         self.store = store
+        setupChanges = setup.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+        setup.onDismiss = { [weak self] in
+            if self?.step == .setup { self?.step = .folders }
+        }
         if let id = store.addHostProjectHostID, let host = store.hostRecords[id] { address = host.alias }
         changes = store.$hostStates.sink { [weak self] states in
             guard let self, let host else { return }
@@ -45,7 +51,7 @@ import Foundation
         }
     }
     var console: SSHAuthenticationConsole? { host.flatMap { store.hostServices.consoles[$0.id] } }
-    var canAdd: Bool { step == .folders && selectedIsRepository && selectedPath != nil && !adding && !loading }
+    var canAdd: Bool { step == .folders && selectedPath != nil && !adding && !loading }
     func connect(_ picked: SSHHost? = nil) {
         operation?.cancel(); progress?.cancel(); generation += 1
         let epoch = generation
@@ -123,6 +129,7 @@ import Foundation
         listingGeneration += 1
         let listing = listingGeneration, epoch = generation, hidden = showsHidden
         loading = true; error = nil
+        selectedPath = nil; selectedIsRepository = false
         operation?.cancel()
         operation = Task { [weak self] in
             guard let self else { return }
@@ -145,18 +152,36 @@ import Foundation
             guard let self else { return }
             defer { adding = false }
             do {
-                let result = try await client.request("project.add", params: .object(["path": .string(selectedPath)]), timeout: 60)
-                guard current(epoch), let value = result["id"].string, let id = UUID(uuidString: value) else {
-                    throw RuntimeFailure("This computer returned an invalid project identity.")
+                setup.onAdded = { [weak self] id in
+                    Task { await self?.finish(id, connection: connection, client: client, epoch: epoch) }
                 }
-                try await connection.refresh()
-                guard current(epoch) else { return }
-                store.selectedProjectID = id
-                completed = true; onAdded?()
+                if let id = try await setup.add(path: selectedPath, client: client) {
+                    await finish(id, connection: connection, client: client, epoch: epoch)
+                } else if current(epoch) {
+                    guard setup.form != nil else { throw RuntimeFailure("This computer returned an invalid project identity.") }
+                    step = .setup
+                }
             } catch { if current(epoch) { self.error = error.localizedDescription } }
         }
     }
+    private func finish(_ id: UUID, connection: RuntimeConnection, client: RuntimeClient, epoch: Int) async {
+        guard current(epoch) else { return }
+        step = .folders
+        guard let host, store.hosts[host.id] === connection, connection.client === client else {
+            error = "The project was added on the host. Reconnect to refresh its projects."; return
+        }
+        adding = true
+        defer { adding = false }
+        do {
+            try await connection.refresh()
+            guard current(epoch), connection.client === client else { return }
+            store.selectedProjectID = id
+            completed = true; onAdded?()
+        } catch { if current(epoch) { self.error = error.localizedDescription } }
+    }
     func cancel() {
+        guard !setup.isRunning else { return }
+        setup.dismiss()
         generation += 1; listingGeneration += 1
         operation?.cancel(); progress?.cancel(); operation = nil; progress = nil
         if !completed, cancelsConnection, step == .connecting, let host { Task { await store.hostServices.disconnect(host.id) } }

@@ -59,9 +59,54 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try await wait { picker.step == .folders && !picker.columns.isEmpty }
         picker.path = "/fixture/remote/repo"; picker.goToPath()
         try await wait { picker.canAdd }
+        picker.path = "/missing"; picker.goToPath()
+        try await wait { !picker.loading && picker.error != nil }
+        try require(!picker.canAdd && picker.selectedPath == nil, "A failed remote browse retained mutation authority for another folder")
+        picker.path = "/fixture/remote/repo"; picker.goToPath()
+        try await wait { picker.canAdd }
         picker.add(); try await wait { added }
         picker.cancel()
         try require(store.selectedProjectID.uuidString.lowercased() == remoteID, "The SSH picker didn't select its added project")
+        // Remote plain folders and unborn repositories use remote setup, only after consent.
+        for remotePath in ["/remote/plain folder ' quoted", "/remote/unborn"] {
+            let paramsFile = root.appendingPathComponent("remote-setup-params")
+            try? FileManager.default.removeItem(at: paramsFile)
+            let folderPicker = HostPickerModel(store: store, loadSuggestions: { [] })
+            var folderAdded = false; folderPicker.onAdded = { folderAdded = true }
+            folderPicker.setup.pollInterval = .milliseconds(10)
+            folderPicker.connect(host)
+            try await wait { folderPicker.step == .folders && !folderPicker.loading }
+            folderPicker.path = remotePath; folderPicker.goToPath()
+            try await wait { folderPicker.canAdd && folderPicker.selectedPath == remotePath }
+            folderPicker.add()
+            try await wait { folderPicker.step == .setup }
+            try require(folderPicker.setup.form?.root == remotePath, "Remote setup reinterpreted a path on the Mac")
+            try require(!FileManager.default.fileExists(atPath: paramsFile.path), "Inspection mutated a remote folder before consent")
+            folderPicker.setup.start()
+            try await wait { folderAdded }
+            let params = try JSONSerialization.jsonObject(with: Data(contentsOf: paramsFile)) as! [String: Any]
+            try require(params["path"] as? String == remotePath, "Setup used another computer's folder")
+            try require(store.selectedProjectID.uuidString.lowercased() == remoteID, "Setup selected a local project")
+            folderPicker.cancel()
+        }
+        let hold = root.appendingPathComponent("remote-setup-hold")
+        try Data().write(to: hold)
+        let cancelled = HostPickerModel(store: store, loadSuggestions: { [] })
+        var cancelledAdded = false; cancelled.onAdded = { cancelledAdded = true }
+        cancelled.setup.pollInterval = .milliseconds(10)
+        cancelled.connect(host)
+        try await wait { cancelled.step == .folders && !cancelled.loading }
+        cancelled.path = "/remote/plain-cancel"; cancelled.goToPath()
+        try await wait { cancelled.canAdd && cancelled.selectedPath == "/remote/plain-cancel" }
+        cancelled.add(); try await wait { cancelled.step == .setup }
+        cancelled.setup.start(); try await wait { cancelled.setup.operation?.canCancel == true }
+        cancelled.setup.cancel(); try await wait { cancelled.setup.ended }
+        try require(!cancelledAdded, "Cancelled remote setup added a project")
+        cancelled.setup.dismiss()
+        try require(cancelled.step == .folders, "Closing remote setup didn't return to the host browser")
+        cancelled.cancel(); try FileManager.default.removeItem(at: hold)
+        let localSetupCalls = try String(contentsOf: root.appendingPathComponent("local-calls"), encoding: .utf8)
+        try require(!localSetupCalls.contains("project.setup") && !localSetupCalls.contains("project.inspect"), "Remote setup fell back to the local runtime")
         store.workspace.select(.session(localID))
         store.fileLookup.open(root: .project(remoteID)); store.fileLookup.setQuery("fixture")
         try await wait { store.fileLookup.result != nil }

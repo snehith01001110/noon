@@ -20,6 +20,7 @@ import SwiftUI
     @Published var notice: String?
     /// The project the setup added, to select.
     var onAdded: ((UUID) -> Void)?
+    var onDismiss: (() -> Void)?
     var pollInterval: Duration = ProjectSetupLimits.pollInterval
     private var runner: (any ProjectSetupRunning)?
     private var poll: Task<Void, Never>?
@@ -42,8 +43,13 @@ import SwiftUI
     /// once; nil when the sheet now asks first. A refusal throws its sentence. A task
     /// service without `project_setup_v1` gets `project.add`, as before FD3.
     func add(_ url: URL, client: RuntimeClient) async throws -> UUID? {
-        guard await client.supportsProjectSetup() else { return try await Self.register(url.path, client) }
-        switch ProjectAddDecision.decide(try await client.inspectRetrying(path: url.path)) {
+        try await add(path: url.path, client: client)
+    }
+
+    /// Remote paths stay opaque strings and are inspected by their own runtime.
+    func add(path: String, client: RuntimeClient) async throws -> UUID? {
+        guard await client.supportsProjectSetup() else { return try await Self.register(path, client) }
+        switch ProjectAddDecision.decide(try await client.inspectRetrying(path: path)) {
         case .add(let path, let notice):
             let id = try await Self.register(path, client)
             self.notice = notice
@@ -103,6 +109,7 @@ import SwiftUI
         }
         poll?.cancel(); poll = nil
         form = nil; operation = nil; startError = nil
+        onDismiss?()
     }
 
     private func track(_ id: String) {
