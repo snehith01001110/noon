@@ -27,19 +27,28 @@ below pass. No readiness percentage or date.
 
 ## State (November 13, 2026)
 
-- **The across-projects sprint is planned, not started** (the user's
-  request, November 13): [ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md),
-  XP0–XP11. Today the map shows everything or one project in one column, a
-  token never leaves its own project's block, and a file an agent touches
-  in another repository is never recorded. The plan: the map shows any set
-  of projects the user ticks, packed and grouped by computer (XP1–XP3); a
-  token follows its agent into any imported project, in whichever checkout
-  (XP0, XP4, XP5); a task started with "Also works in" gets its own copy of
-  each other project, each a task record of its own so ownership, review,
-  merge and cleanup are unchanged (XP6–XP11). The user's six answers and
-  four decisions taken under their delegation are in the file. Research and
-  tickets only: documentation, link and diff check, no build or review
-  needed. Written by Fable 5.2 at xhigh (session metadata).
+- **The across-projects sprint is under way** (the user's request,
+  November 13: "complete it end to end"; [ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md)).
+  Landed: XP1 (the map's scope is a set, saved in `graph-layout-v1.json`'s
+  `shownProjectIDs`/`shownViewport`), XP2 (the sidebar's eyes, This Mac and
+  host names, "Show Only This Project", the toolbar's menu of ticks), XP3
+  (several projects packed to the window's shape by computer, the row
+  width saved with each camera, the computer's name on each group's first
+  header) and XP0 (what Claude Code 2.1.325 and Codex 0.167/0.169 report
+  outside their folder: the sprint file's "As measured"). Each passed a
+  fresh review after repairs (an all-host set lost at relaunch; a stale
+  packing, token cache and hidden names); checks in each commit and
+  `build/XP0/`–`build/XP3/`. Also landed: the SSH picker no longer
+  forwards its setup model (`test_store_idle.sh` passes again). Visual
+  acceptance of XP2/XP3 is pending (checklist rows). Next: XP4 → XP11.
+  **Incident (XP0, November 13):** a measurement run accepted Codex's own
+  "Update now" prompt and upgraded the globally installed Codex from
+  0.167.0 to 0.169.0 (`npm install -g`); not reverted (`npm install -g
+  @openai/codex@0.169.0`… `@0.167.0` restores it). The script now turns
+  Codex's update check off and puts refusing package managers first on
+  the agents' PATH. `check_codex_hooks_installed.py` passes on 0.169.0
+  (`build/Codex-0.169/`); the upstream review from 0.162.1 is still to do.
+  Executor: Opus 5.5 at high effort (session metadata).
 
 - **Folder-import wording is updated:** app pickers, setup/permission errors,
   README, bundled help and next-release guide explain eligible local/SSH folders,
@@ -177,9 +186,8 @@ override), merge, push, then update the Play checkout without launching it.
 
 1. **The across-projects sprint**
    ([ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md): read "Settled
-   with the user" and "For the executor", then the ticket). Open for
-   agents: XP1 first (XP1 → XP2 → XP3 ship alone; XP0 can run beside
-   them; then XP4 → XP5; then XP6 → XP11). XP4–XP8 are tagged **[Opus
+   with the user" and "For the executor", then the ticket). XP0–XP3 are
+   on `main`; next XP4 → XP5, then XP6 → XP11. XP4–XP8 are tagged **[Opus
    5.5, Fable 5.1 or Fable 5.2, high+]**: run the model check. The four
    delegated decisions (Waiting on the user) can change XP6 onward only.
 2. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its

@@ -12,6 +12,11 @@ map tickets.
 - From the SSH picker fix's review (November 13): on Add Project over
   SSH, `setup.notice` (set when a chosen subfolder resolves to its
   repository) isn't shown anywhere in the picker's sheet (as before).
+- From XP3's review (November 13): a scope's row width reaches the disk
+  only with its camera's next save; a scope of several projects with no
+  width yet packs to the window's shape until its first fit (a resize
+  re-packs it); a camera saved before XP3 is refitted only when more than
+  one project is reported as the map appears.
 - From XP2's review (November 13): ticking a project (eye, toolbar) goes
   through `WorkspaceModel.focus`, so it clears a selected system or file
   and refits the map, as every scope change does; a host with no projects
