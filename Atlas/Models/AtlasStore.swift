@@ -443,7 +443,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     func confirmProjectFolder(_ projectID: UUID) {
         perform(.project(projectID.uuidString.lowercased())) { client in _ = try await self.confirmProjectIfNeeded(projectID, client: client) }
     }
-    private func confirmProjectIfNeeded(_ projectID: UUID, client: RuntimeClient) async throws -> Bool {
+    func confirmProjectIfNeeded(_ projectID: UUID, client: RuntimeClient) async throws -> Bool {
         // Refresh the requirement so an older snapshot cannot silently bypass recovery.
         let snapshot = try await client.snapshot()
         guard let project = snapshot.projects.first(where: { $0.id == projectID.uuidString.lowercased() }) else {
@@ -472,7 +472,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     }
     /// Draft parameters. Selected systems are sent only to a runtime that accepts
     /// them (an older runtime refuses the field); without it the task has none.
-    private func draftParams(id: String, projectID: String, title: String, provider: String, scope: TaskScope?,
+    func draftParams(id: String, projectID: String, title: String, provider: String, scope: TaskScope?,
                              context: ArchitectureTaskContext?, client: RuntimeClient) async throws -> [String: JSONValue] {
         let supported = context == nil ? false : await client.supportsTaskContext()
         return try TaskRequest.draft(id: id, projectID: projectID, title: title, provider: provider, scope: scope,
@@ -499,13 +499,13 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// A launch or draft too large for the request frame, said plainly (RG2):
     /// within the instructions limit, only heavily escaped text or many
     /// selected systems get there.
-    private static func explainingSize(_ error: any Error) -> any Error {
+    static func explainingSize(_ error: any Error) -> any Error {
         (error as? RuntimeFailure)?.code == RuntimeFailure.requestTooLarge ? RuntimeFailure(TaskInstructions.tooLargeToSend) : error
     }
     /// A startup probe can time out and cache Codex as terminal-only. Recheck
     /// that fallback at submission so a recovered CLI gets its activity hooks.
     /// Explicit unobserved/custom launches never enter this path.
-    private func refreshedLaunchMode(_ mode: AgentLaunchMode?, program: String, launchID: String, client: RuntimeClient) async throws -> AgentLaunchMode? {
+    func refreshedLaunchMode(_ mode: AgentLaunchMode?, program: String, launchID: String, client: RuntimeClient) async throws -> AgentLaunchMode? {
         if let frozen = launchModes[launchID] { return try frozen.retryMode(for: mode) }
         var selected = mode
         if mode == .codexTerminal {
@@ -517,7 +517,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         if let mode, let selected { launchModes[launchID] = AgentLaunchAttempt(requested: mode, selected: selected) }
         return selected
     }
-    private var launchModes: [String: AgentLaunchAttempt] = [:]
+    var launchModes: [String: AgentLaunchAttempt] = [:]
     /// Looks for Git and the agents again, after the user installs or updates one.
     func rescanTools() { displayedConnection.rescanTools() }
     /// Opens Apple's installer for the Command Line Tools, which provide Git.
@@ -528,61 +528,9 @@ final class AtlasStore: ObservableObject, TickPublishing {
         installer.arguments = ["--install"]
         do { try installer.run() } catch { runtimeError = "Couldn’t open Apple’s installer: \(error.localizedDescription)" }
     }
-    /// Starts a task with a supported agent (Claude Code or Codex): saves its draft,
-    /// then launches it in an isolated workspace with the agent's launch mode.
-    func runTask(agent: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
-                 requestedContext: ArchitectureTaskContext? = nil, onStarted: (() -> Void)? = nil) {
-        let destination = requestedProjectID ?? selectedProjectID
-        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo,
-              agent.available, let program = agent.program, let mode = agent.mode else { return }
-        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        do {
-            try requestedScope?.validate(projectID: destination.uuidString.lowercased())
-            try requestedContext?.validate(projectID: destination.uuidString.lowercased())
-        } catch { runtimeError = error.localizedDescription; return }
-        let projectID = destination.uuidString.lowercased()
-        // The same submission keeps its IDs until it starts or definitively fails, so
-        // repeating it while a slow launch is pending cannot start a second agent: the
-        // client refuses it, and once the launch lands the runtime returns that session.
-        let submission = [projectID, agent.name, title, Self.canonical(requestedScope), Self.canonical(requestedContext)].joined(separator: "\u{1F}")
-        let ids = launchIDs[submission] ?? (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
-        launchIDs[submission] = ids
-        let (draftID, sessionID) = ids
-        perform(.project(projectID)) { client in
-          do {
-            guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
-            let launchMode = try await self.refreshedLaunchMode(mode, program: program, launchID: sessionID, client: client) ?? mode
-            let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: agent.name,
-                                                   scope: requestedScope, context: requestedContext, client: client)
-            _ = try await client.request("draft.save", params: .object(draft))
-            var start: [String: JSONValue] = [
-                "id": .string(sessionID), "project_id": .string(projectID), "draft_id": .string(draftID),
-                "title": .string(title), "provider": .string(agent.name), "program": .string(program),
-                "args": .array([]), "integration": .string(launchMode.rawValue), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
-            ]
-            // The launch carries exactly what the draft saved.
-            if let context = draft["requested_context"] { start["requested_context"] = context }
-            // AC4: sent only when off, so a default launch is what it was.
-            if !AtlasSettingsView.agentToolsOn { start["agent_tools"] = .bool(false) }
-            let result = try await client.request("session.start", params: .object(start))
-            self.launchIDs[submission] = nil
-            self.launchModes[sessionID] = nil
-            self.startedTask = StartedTask(serial: self.startedTask.serial + 1, title: title)
-            self.showNewTask = false; self.workspace.showTasks()
-            self.selectedLiveSessionID = result["id"].string
-            onStarted?()
-          } catch {
-            if !RuntimeClient.isAwaitingReply(error) {
-                self.launchIDs[submission] = nil
-                self.launchModes[sessionID] = nil
-            }
-            throw Self.explainingSize(error)
-          }
-        }
-    }
     /// Draft and session IDs per pending submission (see `runTask`).
     var launchIDs: [String: (String, String)] = [:]
-    private static func canonical<T: Encodable>(_ value: T?) -> String {
+    static func canonical<T: Encodable>(_ value: T?) -> String {
         guard let value else { return "" }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
@@ -727,7 +675,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// The latest task started from New Task or the composer, so the composer can
     /// clear a prompt that a sheet started.
     struct StartedTask: Equatable { let serial: Int; let title: String }
-    @Published private(set) var startedTask = StartedTask(serial: 0, title: "")
+    @Published var startedTask = StartedTask(serial: 0, title: "")
     /// Starts an ended task's agent again in its workspace, continuing its conversation,
     /// and puts the cursor in its terminal.
     func resumeSession(_ session: SessionRecord) {
