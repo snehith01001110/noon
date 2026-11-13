@@ -27,7 +27,7 @@ import Foundation
         actions.revealWorkspace = { [weak self] in self?.revealRoot(.session($0)) }
         actions.openTerminal = { [weak self] in self?.openTerminal(root: .session($0)) }
         actions.rename = { [weak self] id in self?.agentRenameRequest = id }
-        actions.showProjectOnMap = { [weak self] id in self?.listedSession(id).map { self?.workspace.showProjectOnMap($0.projectID) } }
+        actions.showProjectOnMap = { [weak self] id in self?.listedSession(id).map { self?.showProjectOnMap($0.projectID) } }
         actions.shown = { [weak self] id, shown in self?.connection(forSession: id)?.inspections.rowVisibility.setShown(id, shown) }
     }
 

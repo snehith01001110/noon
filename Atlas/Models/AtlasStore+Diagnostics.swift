@@ -34,11 +34,11 @@ import Foundation
             applicationSupportDirectory: {
                 try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
             }))?.dataDirectory
-        let mapped = projects.filter { !$0.isDemo && $0.hostID == nil }.map { $0.id.uuidString.lowercased() }
+        let mapped = projectIDs(onComputer: nil)
         let states = local.inspections.architecture
         let client = self.local.client
         let remoteConnections = hosts.keys.sorted().compactMap { hosts[$0] }
-        let remoteIDs = Set(self.projects.filter { $0.hostID != nil }.map { $0.id.uuidString.lowercased() })
+        let remoteIDs = Set(mapScopeProjects.filter { $0.computer != nil }.map(\.id))
         Task {
             var hosts: [DiagnosticsBundle.Host] = []
             for connection in remoteConnections {

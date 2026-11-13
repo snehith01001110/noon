@@ -216,10 +216,41 @@ private struct DocumentBeforeXP1: Codable {
 }
 
 @Test func toolbarTitleForEachScope() {
-    let names = ["a": "api", "b": "web", "c": "docs"]
-    let order = ["a", "b", "c"]
-    #expect(MapScopeText.title(.allProjects, name: { names[$0] }, order: order) == "All projects")
-    #expect(MapScopeText.title(.project("b"), name: { names[$0] }, order: order) == "web")
-    #expect(MapScopeText.title(.projects(["a", "c"]), name: { names[$0] }, order: order) == "2 projects")
-    #expect(MapScopeText.title(.projects(["a", "h"]), name: { names[$0] }, order: order) == "api")
+    let projects = [MapScopeProject(id: "a", name: "api", computer: nil), MapScopeProject(id: "b", name: "web", computer: nil),
+                    MapScopeProject(id: "c", name: "docs", computer: nil), MapScopeProject(id: "h1", name: "svc", computer: "host"),
+                    MapScopeProject(id: "h2", name: "db", computer: "host"), MapScopeProject(id: "s1", name: "solo", computer: "small")]
+    let computers = ["host": "build-box", "small": "pi"]
+    func title(_ scope: CanvasScope) -> String { MapScopePresentation.title(scope: scope, projects: projects, computers: computers) }
+    #expect(title(.allProjects) == "All projects")
+    #expect(title(.project("b")) == "web")
+    #expect(title(.project("gone")) == "All projects")
+    #expect(title(.projects(["a", "c"])) == "2 projects")
+    #expect(title(.projects(["a", "b", "c"])) == "This Mac")
+    #expect(title(.projects(["h1", "h2"])) == "build-box")
+    #expect(title(.projects(["a", "h1"])) == "2 projects")
+    #expect(title(.projects(["a", "b", "c", "h1"])) == "4 projects")
+    // A computer with one project reads as the project.
+    #expect(MapScopePresentation.scope(showingComputer: "small", in: projects) == .project("s1"))
+    #expect(title(.project("s1")) == "solo")
+    // A removed host (no alias known any more) reads as a count.
+    #expect(MapScopePresentation.title(scope: .projects(["h1", "h2"]), projects: projects, computers: [:]) == "2 projects")
+    // A set whose other projects aren't reported yet reads as what is shown.
+    #expect(title(.projects(["a", "unknown"])) == "api")
+}
+
+@Test func computerScopesAndSelection() {
+    let projects = [MapScopeProject(id: "a", name: "api", computer: nil), MapScopeProject(id: "b", name: "web", computer: nil),
+                    MapScopeProject(id: "h1", name: "svc", computer: "host"), MapScopeProject(id: "h2", name: "db", computer: "host")]
+    #expect(MapScopePresentation.projectIDs(onComputer: nil, in: projects) == ["a", "b"])
+    #expect(MapScopePresentation.projectIDs(onComputer: "host", in: projects) == ["h1", "h2"])
+    #expect(MapScopePresentation.scope(showingComputer: nil, in: projects) == .projects(["a", "b"]))
+    // A host with no projects offers no scope.
+    #expect(MapScopePresentation.scope(showingComputer: "empty", in: projects) == nil)
+    #expect(!MapScopePresentation.showsOnly(computer: "empty", scope: .allProjects, in: projects))
+    #expect(MapScopePresentation.showsOnly(computer: "host", scope: .projects(["h1", "h2"]), in: projects))
+    #expect(!MapScopePresentation.showsOnly(computer: "host", scope: .allProjects, in: projects))
+    // Only this Mac's projects exist: "All on This Mac" is All projects.
+    let local = Array(projects.prefix(2))
+    #expect(MapScopePresentation.scope(showingComputer: nil, in: local) == .allProjects)
+    #expect(MapScopePresentation.showsOnly(computer: nil, scope: .allProjects, in: local))
 }

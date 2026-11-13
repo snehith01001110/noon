@@ -13,6 +13,44 @@ import Foundation
         connections.first { $0.snapshot?.sessions.contains { $0.id == id } == true }
     }
     func connection(for client: RuntimeClient) -> RuntimeConnection? { connections.first { $0.client === client } }
+    /// The projects as the map's scope controls see them, in sidebar order (XP2).
+    var mapScopeProjects: [MapScopeProject] {
+        projects.filter { !$0.isDemo }.map { MapScopeProject(id: $0.id.uuidString.lowercased(), name: $0.name, computer: $0.hostID) }
+    }
+    /// One computer's projects (nil: this Mac), in sidebar order.
+    func projectIDs(onComputer host: HostID?) -> [String] {
+        MapScopePresentation.projectIDs(onComputer: host, in: mapScopeProjects)
+    }
+    /// Shows or hides one project on the map (its row's eye, the toolbar's ticks); the
+    /// last shown project stays.
+    func setShownOnMap(_ id: String, _ shown: Bool) {
+        let scope = workspace.state.canvasScope, all = mapScopeProjects.map(\.id)
+        let next = shown ? scope.adding(id, of: all) : scope.removing(id, of: all)
+        if next != scope { workspace.focus(next) }
+    }
+    /// Shows one computer's projects only (nil: this Mac); nothing when it has none.
+    func showOnlyComputer(_ host: HostID?) {
+        if let scope = MapScopePresentation.scope(showingComputer: host, in: mapScopeProjects) { workspace.focus(scope) }
+    }
+    /// Adds one computer's projects to what the map shows.
+    func addComputerToMap(_ host: HostID?) {
+        let scope = workspace.state.canvasScope, all = mapScopeProjects.map(\.id), ids = projectIDs(onComputer: host)
+        guard !ids.isEmpty else { return }
+        let next = CanvasScope.showing(Set(scope.shown(in: all)).union(ids), of: all)
+        if next != scope { workspace.focus(next) }
+    }
+    /// "Show on Map" (a project's menu, the Tasks list's "Show Project on Map"): the Map
+    /// tab, with the project added to what the map shows (XP2); "Show Only This
+    /// Project" is `workspace.showProjectOnMap`.
+    func showProjectOnMap(_ id: String, focusMap: Bool = false) {
+        workspace.workbench.activate(.map)
+        workspace.focus(workspace.state.canvasScope.adding(id, of: mapScopeProjects.map(\.id)))
+        if focusMap { workspace.focusMap() }
+    }
+    /// The toolbar's words for what the map shows.
+    var mapScopeTitle: String {
+        MapScopePresentation.title(scope: workspace.state.canvasScope, projects: mapScopeProjects, computers: hostAliases)
+    }
     var displayedConnection: RuntimeConnection {
         if let id = workspace.state.selection.sessionID, let found = connection(forSession: id) { return found }
         if case .project(let id) = workspace.state.selection, let found = connection(forProject: id) { return found }

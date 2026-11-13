@@ -724,6 +724,21 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## The systems map
 
+- [ ] **What the map shows (XP2):** with an SSH host saved and two projects
+  on this Mac, one or more on the host:
+  - tick two projects of this Mac and one of the host with the sidebar's
+    eyes: the map shows exactly those three and the title reads "3
+    projects"; the eye of the last one shown can't be clicked;
+  - the toolbar menu's "All on HOST" shows the host's projects only and the
+    host's name reads selected in the sidebar; "All on This Mac" the same
+    for this Mac; the title names the computer;
+  - clicking a project's name shows it alone and selects it; clicking an
+    eye selects nothing;
+  - a computer's … menu, "Add These Projects to the Map", adds them;
+  - quit and reopen: the same ticks (a host's projects come back once it
+    connects);
+  - remove a shown project from Noon: the others stay shown.
+
 - [ ] **One-system projects**:
   - paloma-data opens on its folders;
   - pixel-pane opens on `PixelPane/PixelPane`'s folders; Back shows its

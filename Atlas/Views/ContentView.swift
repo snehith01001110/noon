@@ -162,11 +162,7 @@ struct ContentView: View {
         showGoToFile = true
     }
 
-    private var projectScopeTitle: String {
-        MapScopeText.title(store.workspace.state.canvasScope,
-                           name: { id in realProjects.first { $0.id.uuidString.lowercased() == id }?.name },
-                           order: realProjects.map { $0.id.uuidString.lowercased() })
-    }
+    private var projectScopeTitle: String { store.mapScopeTitle }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -175,16 +171,13 @@ struct ContentView: View {
         }
         ToolbarItem(placement: .navigation) {
             Menu {
-                Picker("Project scope", selection: Binding(get: { store.workspace.state.canvasScope }, set: { store.workspace.focus($0) })) {
-                    Text("All projects").tag(CanvasScope.allProjects)
-                    ForEach(realProjects) { project in Text(project.name).tag(CanvasScope.project(project.id.uuidString.lowercased())) }
-                }.pickerStyle(.inline)
+                MapScopeMenuItems()
             } label: {
                 AtlasToolbarLabel(title: projectScopeTitle, showsMenuIndicator: true)
             }
             .menuStyle(.button).menuIndicator(.hidden).controlSize(.regular).frame(maxWidth: 230)
             .accessibilityLabel("Project scope").accessibilityValue(projectScopeTitle)
-            .help("Choose which projects to show on the map")
+            .help(MapScopeText.pickerHelp)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if !store.runtimeReady {

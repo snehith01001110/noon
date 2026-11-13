@@ -187,6 +187,7 @@ struct ProjectRail: View {
                     }.buttonStyle(.plain)
                         .background(store.workspace.state.canvasScope == .allProjects ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
                         .accessibilityAddTraits(store.workspace.state.canvasScope == .allProjects ? .isSelected : [])
+                    if !store.hostRecords.isEmpty { ComputerSectionHeader() }
                     ForEach(realProjects.filter { $0.hostID == nil }) { project in projectRow(project) }
                     ForEach(store.hostRecords.keys.sorted(), id: \.self) { id in
                         if let host = store.hostRecords[id] {
@@ -225,6 +226,7 @@ struct ProjectRail: View {
                         .padding(.leading, 6).padding(.trailing, 7).padding(.vertical, 4).contentShape(Rectangle())
                 }.buttonStyle(.plain).help(project.path).accessibilityLabel("Focus \(project.name)")
                     .accessibilityAddTraits(store.workspace.state.selection == .project(id) ? .isSelected : [])
+                MapScopeEyeButton(projectID: id, name: project.name).padding(.trailing, 4)
             }
                 .background(store.workspace.state.canvasScope != .allProjects && store.workspace.state.canvasScope.shows(id) ? AtlasTheme.raised : .clear,
                             in: RoundedRectangle(cornerRadius: 6))
@@ -281,6 +283,9 @@ struct ProjectRail: View {
         Button("Reveal in Explorer", systemImage: "sidebar.left") { store.workspace.revealInExplorer(root: .project(id)) }
             .disabled(!store.inspections(forProject: id).filesAvailable || store.connection(forProject: id)?.ready != true)
         Button("Show on Map", systemImage: "map") {
+            collapsed.remove(id); store.showProjectOnMap(id, focusMap: true)
+        }
+        Button(MapScopeText.showOnly, systemImage: "scope") {
             collapsed.remove(id); store.workspace.showProjectOnMap(id, focusMap: true)
         }
         Divider()

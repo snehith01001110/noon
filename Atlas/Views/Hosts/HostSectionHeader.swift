@@ -23,7 +23,7 @@ struct HostSectionHeader: View {
         HStack(spacing: 7) {
             Circle().fill(colour).frame(width: 6, height: 6).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(host.alias).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                ComputerName(name: host.alias, host: host.id)
                 if !connected {
                     Text(HostText.status(state, alias: host.alias)).font(.system(size: 10)).lineLimit(2)
                 }
@@ -31,6 +31,8 @@ struct HostSectionHeader: View {
             Spacer(minLength: 0)
             Menu {
                 Button("Add Project on \(host.alias)…") { store.addHostProjectHostID = host.id; store.showAddHostProject = true }
+                Button(MapScopeText.addComputer) { store.addComputerToMap(host.id) }.disabled(store.projectIDs(onComputer: host.id).isEmpty)
+                Divider()
                 if connecting {
                     Button("SSH Authentication…") { store.addHostProjectHostID = host.id; store.showAddHostProject = true }
                 }
@@ -54,5 +56,45 @@ struct HostSectionHeader: View {
     private func run(_ action: @escaping @MainActor () async throws -> Void) {
         working = true
         Task { defer { working = false }; do { try await action() } catch { store.runtimeError = error.localizedDescription } }
+    }
+}
+
+/// A computer's name in the sidebar (XP2): clicking it shows that computer's projects
+/// only; it reads selected while the map shows exactly them.
+struct ComputerName: View {
+    @EnvironmentObject private var store: AtlasStore
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    let name: String
+    let host: HostID?
+    var body: some View {
+        let selected = MapScopePresentation.showsOnly(computer: host, scope: store.workspace.state.canvasScope, in: store.mapScopeProjects)
+        let empty = store.projectIDs(onComputer: host).isEmpty
+        Button { store.showOnlyComputer(host) } label: {
+            Text(name).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(selected ? AtlasTheme.text : AtlasTheme.muted)
+                .padding(.horizontal, 4).padding(.vertical, 2)
+                .background(selected ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(empty)
+        .accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
+        .help(MapScopeText.showComputer(name))
+    }
+}
+
+/// This Mac's header (XP2), shown above its projects whenever a host is saved.
+struct ComputerSectionHeader: View {
+    @EnvironmentObject private var store: AtlasStore
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "laptopcomputer").font(.system(size: 9)).accessibilityHidden(true)
+            ComputerName(name: MapScopeText.thisMac, host: nil)
+            Spacer(minLength: 0)
+            Menu {
+                Button(MapScopeText.addComputer) { store.addComputerToMap(nil) }.disabled(store.projectIDs(onComputer: nil).isEmpty)
+            } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Actions for \(MapScopeText.thisMac)")
+        }
+        .foregroundStyle(AtlasTheme.muted).padding(.top, 14).padding(.horizontal, 8)
+        .accessibilityElement(children: .contain)
     }
 }

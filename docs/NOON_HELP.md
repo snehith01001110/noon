@@ -529,6 +529,22 @@ opens the same window.
 The map shows each project's systems (its packages, services, apps and
 routes) and how they connect. It updates by itself as files change.
 
+**What the map shows.** The map shows the projects you choose, on this Mac
+and on your other computers:
+- the eye beside a project in the sidebar shows or hides it on the map
+  (the last one shown stays);
+- click a project's name to show just that one;
+- when you work on another computer, click **This Mac** or the computer's
+  name above its projects to show only that computer's projects, or choose
+  **Add These Projects to the Map** from its … menu;
+- the menu at the top of the window offers All Projects, All on This Mac,
+  All on each computer, and a tick for every project;
+- a project's **Show on Map** adds it to what the map shows; **Show Only
+  This Project** shows it alone.
+
+Noon remembers your choice when it reopens. A project on another computer
+comes back on the map once that computer connects.
+
 A project opens on its **whole map**: every system is a frame holding its
 files as small tiles, and lines join the systems whose files import each
 other.

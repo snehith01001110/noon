@@ -38,6 +38,23 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try await wait { store.local.ready && store.hosts[host.id]?.ready == true }
         try require(store.projects.filter { !$0.isDemo }.count == 2, "A host snapshot pruned another computer's projects")
         try require(store.liveSessions.count == 2, "A host snapshot pruned another computer's tasks")
+        // XP2: a host's projects and this Mac's are listed apart, and the map's scope controls use them.
+        try require(store.projectIDs(onComputer: nil) == [localID] && store.projectIDs(onComputer: host.id) == [remoteID],
+                    "A computer's projects were listed with another's")
+        try require(store.projectIDs(onComputer: "no-such-host").isEmpty, "A host with no projects listed some")
+        store.showOnlyComputer(host.id)
+        try require(store.workspace.state.canvasScope == .project(remoteID) && store.mapScopeTitle == "remote", "All on HOST didn't show the host's project")
+        store.showOnlyComputer("no-such-host")
+        try require(store.workspace.state.canvasScope == .project(remoteID), "A host with no projects changed the map")
+        store.addComputerToMap(nil)
+        try require(store.workspace.state.canvasScope == .allProjects, "Adding this Mac's projects didn't show both computers")
+        store.setShownOnMap(localID, false)
+        try require(store.workspace.state.canvasScope == .project(remoteID), "Hiding a project didn't leave the other")
+        store.setShownOnMap(remoteID, false)
+        try require(store.workspace.state.canvasScope == .project(remoteID), "The map was left showing nothing")
+        store.showProjectOnMap(localID)
+        try require(store.workspace.state.canvasScope == .allProjects && store.mapScopeTitle == "All projects", "Show on Map didn't add the project")
+        print("PASS XP2: each computer's projects apart; All on HOST, add a computer, eye ticks, Show on Map adds; never nothing")
         try require(store.connection(forSession: remoteID)?.endpoint == .host(host.id), "Remote task routing was lost")
         await store.agentPublishTask?.value
         store.renameAgent(sessionID: remoteID, to: "Fixture remote")

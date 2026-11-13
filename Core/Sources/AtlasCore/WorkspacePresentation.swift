@@ -145,19 +145,50 @@ public struct WorkspacePresentationStorage: Sendable {
     }
 }
 
-/// What the toolbar says the map shows (XP1; XP2 adds a computer's name).
-public enum MapScopeText {
-    public static let allProjects = "All projects"
-    /// "All projects", the one project's name, or "N projects" (the shown projects
-    /// among `order`).
-    public static func title(_ scope: CanvasScope, name: (String) -> String?, order: [String]) -> String {
+/// A project as the map's scope controls see it (XP2): its computer is nil for this Mac.
+public struct MapScopeProject: Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let computer: HostID?
+    public init(id: String, name: String, computer: HostID?) { self.id = id; self.name = name; self.computer = computer }
+}
+
+/// What the map shows, for its controls (XP1, XP2): the toolbar's title, a computer's
+/// projects, and whether the map shows exactly them. `projects` is in sidebar order.
+public enum MapScopePresentation {
+    public static func projectIDs(onComputer computer: HostID?, in projects: [MapScopeProject]) -> [String] {
+        projects.filter { $0.computer == computer }.map(\.id)
+    }
+
+    /// The scope that shows one computer's projects only; nil when it has none.
+    public static func scope(showingComputer computer: HostID?, in projects: [MapScopeProject]) -> CanvasScope? {
+        let ids = projectIDs(onComputer: computer, in: projects)
+        return ids.isEmpty ? nil : .showing(Set(ids), of: projects.map(\.id))
+    }
+
+    /// The map shows exactly this computer's projects (and it has some).
+    public static func showsOnly(computer: HostID?, scope: CanvasScope, in projects: [MapScopeProject]) -> Bool {
+        guard let computerScope = Self.scope(showingComputer: computer, in: projects) else { return false }
+        return computerScope == scope
+    }
+
+    /// "All projects"; the project's name; the computer's name ("This Mac" or the
+    /// host's alias) when the map shows exactly that computer's two or more projects;
+    /// else "N projects".
+    public static func title(scope: CanvasScope, projects: [MapScopeProject], computers: [HostID: String]) -> String {
         switch scope {
-        case .allProjects: return allProjects
-        case .project(let id): return name(id) ?? allProjects
+        case .allProjects: return MapScopeText.allProjects
+        case .project(let id): return projects.first { $0.id == id }?.name ?? MapScopeText.allProjects
         case .projects:
-            let shown = scope.shown(in: order)
-            if shown.count == 1, let only = name(shown[0]) { return only }
-            return shown.isEmpty ? allProjects : "\(shown.count) projects" // plural-ok: a set shows two or more
+            let shown = projects.filter { scope.shows($0.id) }
+            if shown.isEmpty { return MapScopeText.allProjects }
+            if shown.count == 1 { return shown[0].name }
+            let computer = shown[0].computer
+            if shown.allSatisfy({ $0.computer == computer }), projects.filter({ $0.computer == computer }).count == shown.count {
+                if let computer { if let alias = computers[computer] { return alias } }
+                else { return MapScopeText.thisMac }
+            }
+            return MapScopeText.count(shown.count)
         }
     }
 }
