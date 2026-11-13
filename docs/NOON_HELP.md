@@ -180,11 +180,13 @@ up, and does nothing until you click **Set Up and Add**:
   and one with over 1,000,000 files and folders.
 - **Cancel:** before the first commit starts, Cancel removes what Noon
   created (the `.git` folder and the `.gitignore` it wrote) and nothing else.
-  Once the commit starts it finishes. If Noon quits during the setup, it
-  finishes or takes it back the next time its task service starts.
+  Once the commit starts it finishes. If the task service stops during setup,
+  it finishes or takes back the interrupted setup when it restarts.
+  Disconnecting from SSH leaves the host's task service running.
 - **To undo afterwards:** remove the project from Noon, then delete the
-  `.git` folder (and `.gitignore`, if Noon wrote it) in Finder (press ⌘⇧. to
-  see hidden files). If you delete `.git` while the project is still in Noon,
+  `.git` folder (and `.gitignore`, if Noon wrote it) on the computer that holds
+  the folder. On your Mac, Finder shows hidden files with ⌘⇧. For an SSH folder,
+  use your file tools on that host. If you delete `.git` while the project is still in Noon,
   add the folder again and Noon sets it up anew.
 
 ## Working with tasks
