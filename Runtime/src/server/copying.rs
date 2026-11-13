@@ -252,6 +252,11 @@ impl Server {
             let refused = |why: &str| {
                 anyhow::anyhow!("Your copy of {name} can't be resumed: {why}. Nothing changed.")
             };
+            // The task's own checks: a copy whose project was removed (archived
+            // with it) never comes back running in a project the user can't see.
+            if copy.archived || self.db.require_visible_project(&copy.project_id).is_err() {
+                return Err(refused("its project was removed from Noon"));
+            }
             let cleanup = crate::workspace_cleanup_journal::status(&self.db.0, &copy.id)?;
             if !matches!(copy.state.as_str(), "stopped" | "exited" | "interrupted")
                 || !matches!(cleanup["kind"].as_str(), Some("not_requested" | "retained"))
@@ -409,8 +414,12 @@ impl Server {
     /// overlay and forecasts like any task there; an ended one's leave them.
     pub(super) fn copies_live(&mut self, task: &str, running: bool) -> Result<()> {
         for copy in crate::copies::of(&self.db.0, task)? {
-            // A copy cleaned up (left out of a resume) stays ended.
-            if running && copy.state == "running" {
+            // At Started the copies are still `preparing` (the mirror runs
+            // after); a copy cleaned up, failed or archived stays out.
+            let ended = matches!(copy.state.as_str(), "failed")
+                || copy.archived
+                || crate::workspace_cleanup_journal::fully_removed(&self.db.0, &copy.id)?;
+            if running && !ended {
                 self.live.start(
                     &copy.id,
                     &copy.project_id,

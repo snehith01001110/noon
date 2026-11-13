@@ -326,6 +326,35 @@ class TaskCopiesLifeTests(TaskCopiesTests):
         self.assertEqual(self.state(task['id'])['state'], 'stopped')
         self.assertEqual(self.sessions()[b['id']]['state'], 'stopped')
 
+    def test_a_copy_lives_on_its_projects_map_and_a_removed_project_stays_removed(self):
+        # A copy holds its project's live overlay from the task's first start (review major).
+        project = self.projects['b']
+        (self.repos['b'] / 'src').mkdir()
+        (self.repos['b'] / 'src/app.js').write_text('export const app = 1;\n')
+        self.run_git(self.repos['b'], 'add', '-A')
+        self.run_git(self.repos['b'], 'commit', '-qm', 'source')
+        target = self.client.call('project.architecture.refresh', {'id': project})['generation']
+        self.until(lambda: (j := self.client.call('project.architecture.read', {'id': project})['job'])['state'] == 'idle'
+                   and j['generation'] >= target, 'the map', 120)
+        self.until(lambda: (self.client.call('activity.read', {'limit': 1}).get('codegraph', {}).get(project) or {}).get('state')
+                   == 'complete', 'the code graph', 120)
+        running, _ = self.start(also=('b',))
+        self.wait_state(running['id'], {'running'})
+        live_copy = self.copies(running)[0]
+        (Path(live_copy['workspace']) / 'src/new.js').write_text('export const fresh = 2;\n')
+        self.until(lambda: live_copy['id'] in {s['session'] for s in self.client.call('project.map.live', {'id': project})['sessions']},
+                   'the copy on its project\'s live map', 30)
+        self.client.call('session.stop', {'id': running['id']})
+        self.wait_state(running['id'], {'stopped'})
+        task = self.claude(also=('b',))
+        copy = self.copies(task)[0]
+        # B removed while the task is stopped: resuming can't bring its copy back.
+        self.client.call('project.remove', {'id': self.projects['b']})
+        message = self.client.call('session.resume', {'id': task['id']}, error=True)
+        self.assertIn('Your copy of', message)
+        self.assertIn('removed from Noon', message)
+        self.assertEqual((self.state(task['id'])['state'], self.sessions()[copy['id']]['state']), ('stopped', 'stopped'))
+
     def test_a_task_is_deleted_with_its_copies_or_not_at_all(self):
         task = self.claude(also=('b',))
         copy = self.copies(task)[0]
