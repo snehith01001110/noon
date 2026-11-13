@@ -654,16 +654,61 @@ public enum ArchitectureMapPacking {
     /// Space above a project's scene for its header.
     public static let header = 44.0
 
-    public static func pack(_ blocks: [(projectID: String, size: GraphSize)]) -> [String: GraphRect] {
-        var y = 0.0
-        var frames: [String: GraphRect] = [:]
-        for block in blocks {
-            let height = header + block.size.height
-            frames[block.projectID] = GraphRect(origin: GraphPoint(x: 0, y: y), size: GraphSize(width: block.size.width, height: height))
-            y += height + GraphMetrics.projectGap
-        }
-        return frames
+    /// Height of a computer's name band above its projects (XP3).
+    public static let labelBand = 28.0
+
+    /// One computer's shown projects, in order: `id` is "" for this Mac, else the host.
+    public struct Group: Sendable {
+        public let id: String
+        public let blocks: [(projectID: String, size: GraphSize)]
+        public init(id: String, blocks: [(projectID: String, size: GraphSize)]) { self.id = id; self.blocks = blocks }
     }
+    public struct Packed: Equatable, Sendable {
+        public let frames: [String: GraphRect]
+        /// The computers' name bands; empty with one group.
+        public let labels: [ArchitectureMapGroupLabel]
+    }
+
+    /// Shelves, deterministic (XP3): a block's cell is its width by `header` plus its
+    /// height; the row width is the widest cell or the square root of `aspect` (0.5…3)
+    /// times the cells' area with gaps, whichever is larger. Each group, in order, gets a
+    /// label band when there are two or more, then its blocks left to right, a new shelf
+    /// when one doesn't fit; groups stack `2 × gap` apart. One block is at the origin.
+    public static func pack(_ groups: [Group], aspect: Double) -> Packed {
+        let gap = GraphMetrics.projectGap
+        let groups = groups.filter { !$0.blocks.isEmpty }
+        let cells = groups.flatMap { $0.blocks.map { (w: $0.size.width, h: header + $0.size.height) } }
+        let clamped = aspect.isFinite ? min(max(aspect, 0.5), 3) : 1
+        let area = cells.reduce(0.0) { $0 + ($1.w + gap) * ($1.h + gap) }
+        let width = max(cells.map(\.w).max() ?? 0, (clamped * area).squareRoot())
+        var frames: [String: GraphRect] = [:], labels: [ArchitectureMapGroupLabel] = []
+        var y = 0.0
+        for (index, group) in groups.enumerated() {
+            if index > 0 { y += 2 * gap }
+            let bandTop = y
+            if groups.count > 1 { y += labelBand }
+            var x = 0.0, shelf = 0.0, right = 0.0
+            for block in group.blocks {
+                let w = block.size.width, h = header + block.size.height
+                if x > 0, x + w > width { y += shelf + gap; x = 0; shelf = 0 }
+                frames[block.projectID] = GraphRect(origin: GraphPoint(x: x, y: y), size: GraphSize(width: w, height: h))
+                right = max(right, x + w); x += w + gap; shelf = max(shelf, h)
+            }
+            y += shelf
+            if groups.count > 1 {
+                labels.append(ArchitectureMapGroupLabel(id: group.id, frame: GraphRect(origin: GraphPoint(x: 0, y: bandTop),
+                                                                                       size: GraphSize(width: right, height: labelBand))))
+            }
+        }
+        return Packed(frames: frames, labels: labels)
+    }
+}
+
+/// A computer's name band on the map (XP3).
+public struct ArchitectureMapGroupLabel: Equatable, Sendable {
+    public let id: String
+    public let frame: GraphRect
+    public init(id: String, frame: GraphRect) { self.id = id; self.frame = frame }
 }
 
 // MARK: - Hit testing

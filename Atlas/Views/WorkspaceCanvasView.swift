@@ -103,10 +103,16 @@ struct WorkspaceCanvasView: View {
         store.liveSessions.filter { !$0.isArchived && ($0.state.isActive || $0.attention || $0.id == store.selectedLiveSessionID) }
     }
     /// Projects on this canvas, in sidebar order.
-    private var order: [String] {
-        scope.shown(in: store.projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() })
+    private var order: [String] { groups.flatMap(\.projectIDs) }
+    /// The shown projects by computer (XP3): this Mac's, then each host's.
+    private var groups: [(id: String, projectIDs: [String])] { MapGroupLabels.groups(store: store, scope: scope) }
+    /// XP3: the window's shape the blocks are packed to, kept until the scope changes,
+    /// a Fit, or the canvas's size comes to rest refitting, so a drag doesn't re-pack.
+    @State private var packAspect = 1.6
+    private var packed: (blocks: [ArchitectureMapBlock], labels: [ArchitectureMapGroupLabel]) {
+        map.blocks(groups: groups, collapsed: collapsed, aspect: packAspect)
     }
-    private var blocks: [ArchitectureMapBlock] { map.blocks(order: order, collapsed: collapsed) }
+    private var blocks: [ArchitectureMapBlock] { packed.blocks }
     /// LM9b: the tiles of each agent's newest touch while it is live, by frame:
     /// where its token stands on the whole map. The live check (`liveUntil`)
     /// redraws when the first of them ends.
@@ -315,7 +321,7 @@ struct WorkspaceCanvasView: View {
         return layout
     }
     private func worldBounds(_ blocks: [ArchitectureMapBlock]) -> GraphRect? {
-        (blocks.map(\.frame) + derived(blocks).agents.rects).reduce(nil) { $0?.union($1) ?? $1 }
+        (blocks.map(\.frame) + packed.labels.map(\.frame) + derived(blocks).agents.rects).reduce(nil) { $0?.union($1) ?? $1 }
     }
     /// UI7: each project's overlay sessions, overlays, glowing tiles and the agents'
     /// tokens, made once per store publication (or live tick, or collapse): a camera
@@ -341,43 +347,6 @@ struct WorkspaceCanvasView: View {
             }, uniquingKeysWith: { a, _ in a })
             let agents = MainThreadActivity.run("map agent tokens") { self.agentTokens(blocks, overlays) }
             return Derived(sessions: sessions, overlays: overlays, glowing: glowing, agents: agents)
-        }
-    }
-    struct CameraMove {
-        let scope: CanvasScope
-        let from: WorkspaceViewport
-        let to: WorkspaceViewport
-        let start: Date
-        let duration: Double
-        /// How fast the move starts (the eased fraction's slope at 0, at most 3): above 0,
-        /// it carries on the speed of the move it replaces instead of starting from rest.
-        var initialSlope = 0.0
-        let id = UUID()
-
-        private func time(_ date: Date) -> Double { min(1, max(0, date.timeIntervalSince(start) / duration)) }
-        /// The eased fraction: ease in and out from rest, or ease out from `initialSlope`.
-        func eased(at date: Date) -> Double {
-            let t = time(date)
-            if initialSlope > 0 { return initialSlope * (t - 2 * t * t + t * t * t) + 3 * t * t - 2 * t * t * t }
-            return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
-        }
-        /// The zoom speed now, in natural log of scale per second (positive zooming in).
-        func zoomRate(at date: Date) -> Double {
-            let t = time(date)
-            guard t < 1, from.scale > 0, to.scale > 0 else { return 0 }
-            let slope = initialSlope > 0 ? initialSlope * (1 - 4 * t + 3 * t * t) + 6 * t - 6 * t * t
-                : t < 0.5 ? 12 * t * t : 12 * (1 - t) * (1 - t)
-            return slope * log(to.scale / from.scale) / duration
-        }
-        /// Where the camera is at `date`.
-        func viewport(at date: Date, viewSize: GraphSize) -> WorkspaceViewport {
-            from.interpolated(to: to, fraction: eased(at: date), viewSize: viewSize)
-        }
-        /// Maps a view laid out for `to` to where the camera is at `date`.
-        func transform(at date: Date, viewSize: GraphSize) -> CGAffineTransform {
-            let now = viewport(at: date, viewSize: viewSize).normalized, end = to.normalized
-            let k = now.scale / end.scale
-            return CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: (end.x - now.x) * now.scale, ty: (end.y - now.y) * now.scale)
         }
     }
     /// The box a navigation starts from: opening, the card that becomes the next scene's
@@ -482,7 +451,7 @@ struct WorkspaceCanvasView: View {
     private var canvas: some View {
         GeometryReader { geometry in
             let _ = liveTick
-            let blocks = self.blocks
+            let packed = self.packed, blocks = packed.blocks
             let derived = self.derived(blocks)
             let overlays = derived.overlays, glowing = derived.glowing, agents = derived.agents
             // A camera move is laid out once, for its end (`layout`); each frame only
@@ -504,6 +473,7 @@ struct WorkspaceCanvasView: View {
                         drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil,
                                   glowing: glowing[block.projectID] ?? [:], moving: camera != nil, labels: &labels, in: &context)
                     }
+                    MapGroupLabels.draw(packed.labels, names: store.hostAliases, viewport: now, in: &context)
                     // UI8: names are laid out at rest only (a glide frame has no time for them).
                     if camera == nil { drawTileLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), context: &context) }
                 }
@@ -1782,7 +1752,11 @@ struct WorkspaceCanvasView: View {
         let fitted = WorkspaceViewport.fitting(worldBounds(blocks), in: GraphSize(width: size.width, height: size.height), padding: 56)
         return fitted.zoom(to: min(1, fitted.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
     }
-    private func applyFit(animated: Bool = false) { move(to: fitted, animated: animated) }
+    private func applyFit(animated: Bool = false) {
+        let aspect = size.height > 0 ? (size.width / size.height * 100).rounded() / 100 : packAspect
+        if aspect != packAspect { packAspect = aspect }
+        move(to: fitted, animated: animated)
+    }
     private func fitInitially() {
         guard worldBounds(blocks) != nil, size.width > 0 else { return }
         if !fittedScopes.contains(scope) {

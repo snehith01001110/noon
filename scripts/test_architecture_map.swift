@@ -128,10 +128,15 @@ struct ArchitectureMapFixtures {
         await map.settle()
 
         // Packing: sidebar order, header-only for collapsed and missing projects.
-        let blocks = map.blocks(order: ["p-atlas", "p-missing", "p-fastapi"], collapsed: ["p-atlas"])
+        // XP3: packed in order without overlap; two computers get name bands.
+        let blocks = map.blocks(groups: [("", ["p-atlas", "p-missing", "p-fastapi"])], collapsed: ["p-atlas"], aspect: 0.5).blocks
         try check(blocks.map(\.projectID) == ["p-atlas", "p-missing", "p-fastapi"], "blocks follow the given order")
         try check(blocks[0].laidOut == nil && blocks[1].laidOut == nil && blocks[2].laidOut != nil, "collapsed and unmapped projects are header-only")
-        try check(blocks[0].frame.maxY < blocks[1].frame.minY && blocks[1].frame.maxY < blocks[2].frame.minY, "blocks stack without overlap")
+        let apart = { (a: GraphRect, b: GraphRect) in a.maxX <= b.minX || b.maxX <= a.minX || a.maxY <= b.minY || b.maxY <= a.minY }
+        try check(apart(blocks[0].frame, blocks[1].frame) && apart(blocks[1].frame, blocks[2].frame) && apart(blocks[0].frame, blocks[2].frame), "no overlap")
+        let grouped = map.blocks(groups: [("", ["p-atlas", "p-missing"]), ("host", ["p-fastapi"])], aspect: 1.6)
+        try check(grouped.labels.map(\.id) == ["", "host"] && grouped.blocks.map(\.projectID) == ["p-atlas", "p-missing", "p-fastapi"],
+                   "each computer's projects are grouped under its name band")
 
         // A hit on a card becomes its entity's selection; empty space is nothing.
         let block = blocks[2], scene = try unwrap(block.laidOut, "laid out")
@@ -255,7 +260,7 @@ struct ArchitectureMapFixtures {
 
         // Hits: a card selects its file, the box's title row selects nothing here (the
         // folder's own hit), and the overflow card selects the folder.
-        let blocks = map.blocks(order: ["p-atlas"])
+        let blocks = map.blocks(groups: [("", ["p-atlas"])], aspect: 1.6).blocks
         let block = try unwrap(blocks.first, "block")
         let cell = grid.cells[2]
         let center = block.world(GraphPoint(x: cell.rect.x + cell.rect.width / 2, y: cell.rect.y + cell.rect.height / 2))
@@ -794,7 +799,7 @@ struct ArchitectureMapFixtures {
         // A tile's centre, big enough on screen, picks its file; too small, nothing.
         let node = laidOut.scene.frameByOwner[owners[1]]!
         let frame = tiles.frames[node]!
-        let blocks = map.blocks(order: [id])
+        let blocks = map.blocks(groups: [("", [id])], aspect: 1.6).blocks
         let block = try unwrap(blocks.first, "a block")
         let cell = frame.grid.cell(17)
         let center = block.world(GraphPoint(x: cell.x + cell.width / 2, y: cell.y + cell.height / 2))

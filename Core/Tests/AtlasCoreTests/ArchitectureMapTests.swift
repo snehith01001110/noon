@@ -307,9 +307,11 @@ private final class TestClock: @unchecked Sendable {
 }
 
 @Test func packingStacksProjectsAndHitTestingFindsCardsAndEdges() throws {
-    let frames = ArchitectureMapPacking.pack([("a", GraphSize(width: 300, height: 200)), ("b", GraphSize(width: 500, height: 100))])
+    // XP3: a tall window stacks them as one column, as before.
+    let frames = ArchitectureMapPacking.pack([.init(id: "", blocks: [("a", GraphSize(width: 300, height: 200)), ("b", GraphSize(width: 500, height: 100))])],
+                                             aspect: 0.5).frames
     #expect(frames["a"]?.origin == GraphPoint(x: 0, y: 0) && frames["a"]?.size.height == 244)
-    #expect(frames["b"]?.origin.y == 244 + GraphMetrics.projectGap)
+    #expect(frames["b"]?.origin == GraphPoint(x: 0, y: 244 + GraphMetrics.projectGap))
     let p = try fixture("fastapi-default.full")
     let scene = ArchitectureProjection(p).scene(.initialOverview(p))
     let laidOut = ArchitectureLaidOutScene(scene: scene, geometry: try NativeSceneLayout.layout(scene.input))

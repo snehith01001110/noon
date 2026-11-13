@@ -1185,16 +1185,16 @@ final class ArchitectureMapController: ObservableObject {
 
     // MARK: Canvas
 
-    /// Every project in canvas order, stacked as the all-projects canvas packs
-    /// groups. A collapsed or not-yet-laid-out project is its header alone, so its
-    /// status and actions stay visible. A project scope shows its block alone.
-    func blocks(order: [String], collapsed: Set<String> = []) -> [ArchitectureMapBlock] {
-        let shown = order.map { id in (id, collapsed.contains(id) ? nil : laidOut[id]) }
-        let frames = ArchitectureMapPacking.pack(shown.map { id, scene in
-            (id, scene.map { GraphSize(width: max($0.geometry.width, ArchitectureMapBlock.headerOnlyWidth), height: $0.geometry.height) }
-                ?? GraphSize(width: ArchitectureMapBlock.headerOnlyWidth, height: 0))
-        })
-        return shown.compactMap { id, scene in frames[id].map { ArchitectureMapBlock(projectID: id, laidOut: scene, frame: $0) } }
+    /// The shown projects, each computer's together (XP3), packed to `aspect`. A collapsed
+    /// or not-yet-laid-out project is its header alone, so its status and actions stay.
+    func blocks(groups: [(id: String, projectIDs: [String])], collapsed: Set<String> = [], aspect: Double)
+        -> (blocks: [ArchitectureMapBlock], labels: [ArchitectureMapGroupLabel]) {
+        let scenes = groups.map { group in (group.id, group.projectIDs.map { id in (id, collapsed.contains(id) ? nil : laidOut[id]) }) }
+        let packed = ArchitectureMapPacking.pack(scenes.map { id, shown in .init(id: id, blocks: shown.map { id, scene in
+            (id, GraphSize(width: max(scene?.geometry.width ?? 0, ArchitectureMapBlock.headerOnlyWidth), height: scene?.geometry.height ?? 0)) }) },
+            aspect: aspect)
+        let blocks = scenes.flatMap(\.1).compactMap { id, scene in packed.frames[id].map { ArchitectureMapBlock(projectID: id, laidOut: scene, frame: $0) } }
+        return (blocks, packed.labels)
     }
 
     /// What a world point falls on.

@@ -107,6 +107,13 @@ values (for `.env` files it reads the names only).
   are framed together, zooming out as far as needed; with none, the map
   fits. Panning, zooming, Fit, Locate on Map or navigating turns Follow off.
   Find (⌘F) searches systems and connections across projects.
+- **Several projects:** the map shows the projects you choose (the sidebar's
+  eyes, the toolbar's menu). Noon arranges them in rows to fit the window's
+  shape, in the sidebar's order, each computer's projects together under its
+  name ("This Mac", or the computer's name) when more than one computer is
+  shown. Noon arranges them again when you change what the map shows, press
+  Fit, or resize the window while the map is fitted; a collapsed project
+  keeps its place in the order as its header alone.
 - **The inspector:** select a system or connection to see what it is, what it
   contains and connects to, and the evidence: the files and lines Noon read.
   "Show source" shows those lines, with secret values redacted.

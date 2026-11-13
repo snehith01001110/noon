@@ -72,3 +72,44 @@ final class CanvasMemo {
         return value
     }
 }
+
+/// A camera move on the map: where it goes and how it eases.
+extension WorkspaceCanvasView {
+    struct CameraMove {
+        let scope: CanvasScope
+        let from: WorkspaceViewport
+        let to: WorkspaceViewport
+        let start: Date
+        let duration: Double
+        /// How fast the move starts (the eased fraction's slope at 0, at most 3): above 0,
+        /// it carries on the speed of the move it replaces instead of starting from rest.
+        var initialSlope = 0.0
+        let id = UUID()
+
+        private func time(_ date: Date) -> Double { min(1, max(0, date.timeIntervalSince(start) / duration)) }
+        /// The eased fraction: ease in and out from rest, or ease out from `initialSlope`.
+        func eased(at date: Date) -> Double {
+            let t = time(date)
+            if initialSlope > 0 { return initialSlope * (t - 2 * t * t + t * t * t) + 3 * t * t - 2 * t * t * t }
+            return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+        }
+        /// The zoom speed now, in natural log of scale per second (positive zooming in).
+        func zoomRate(at date: Date) -> Double {
+            let t = time(date)
+            guard t < 1, from.scale > 0, to.scale > 0 else { return 0 }
+            let slope = initialSlope > 0 ? initialSlope * (1 - 4 * t + 3 * t * t) + 6 * t - 6 * t * t
+                : t < 0.5 ? 12 * t * t : 12 * (1 - t) * (1 - t)
+            return slope * log(to.scale / from.scale) / duration
+        }
+        /// Where the camera is at `date`.
+        func viewport(at date: Date, viewSize: GraphSize) -> WorkspaceViewport {
+            from.interpolated(to: to, fraction: eased(at: date), viewSize: viewSize)
+        }
+        /// Maps a view laid out for `to` to where the camera is at `date`.
+        func transform(at date: Date, viewSize: GraphSize) -> CGAffineTransform {
+            let now = viewport(at: date, viewSize: viewSize).normalized, end = to.normalized
+            let k = now.scale / end.scale
+            return CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: (end.x - now.x) * now.scale, ty: (end.y - now.y) * now.scale)
+        }
+    }
+}
