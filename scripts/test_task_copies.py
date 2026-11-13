@@ -486,6 +486,31 @@ class TaskCopiesReachTests(TaskCopiesLifeTests):
         self.assertLess(resumed.index('--add-dir'), resumed.index('--resume'))
         self.client.call('session.stop', {'id': task['id']})
 
+    def test_a_copys_git_writes_and_saves_wait_for_its_tasks_turn(self):
+        import base64
+        import hashlib
+        task, argv, env, _ = self.stand_in_running()
+        copy = self.copies(task)[0]
+        workspace = Path(copy['workspace'])
+        original = (workspace / 'README.md').read_bytes()
+        (workspace / 'README.md').write_text('changed in the copy\n')
+        readme = base64.b64encode(b'README.md').decode()
+        self.hook(task, argv, env, {'hook_event_name': 'UserPromptSubmit', 'prompt': '', 'cwd': task['workspace']})
+        self.until(lambda: self.sessions()[task['id']].get('agent_state') == 'working', 'the working turn')
+        for reply in [self.client.call('session.git.stage', dict(id=copy['id'], paths=[readme], unstage=False)),
+                      self.client.call('session.git.discard', dict(id=copy['id'], confirmed=True, paths=[readme])),
+                      self.client.call('files.write', dict(root={'session': copy['id']}, id=readme,
+                                                           base64=base64.b64encode(b'mine\n').decode(),
+                                                           expected_digest=hashlib.sha256(b'changed in the copy\n').hexdigest()),
+                                       timeout=30)]:
+            self.assertEqual((reply.get('result'), reply.get('reason')), ('refused', 'agent_working'), reply)
+        self.assertEqual((workspace / 'README.md').read_text(), 'changed in the copy\n')
+        self.hook(task, argv, env, {'hook_event_name': 'Stop', 'cwd': task['workspace']})
+        self.until(lambda: self.sessions()[task['id']].get('agent_state') != 'working', 'the finished turn')
+        self.assertEqual(self.client.call('session.git.stage', dict(id=copy['id'], paths=[readme], unstage=False))['changed'], 1)
+        self.assertNotEqual(original, b'')
+        self.client.call('session.stop', {'id': task['id']})
+
     def test_a_task_without_copies_has_neither_the_folders_nor_the_variables(self):
         task, argv, env, _ = self.stand_in_running(also=())
         self.assertNotIn('--add-dir', argv)

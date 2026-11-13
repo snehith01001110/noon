@@ -919,7 +919,7 @@ impl Server {
         };
         let refused =
             |reason: &str, detail: &str| Ok(Some(crate::git_ops::refused(reason, detail)));
-        if let Some(detail) = agent_working(&session) {
+        if let Some(detail) = agent_working(&self.agent_record(&session)) {
             return refused("agent_working", detail);
         }
         if self.merging || self.reconciling.values().any(|pending| pending == &id) {
@@ -1053,7 +1053,7 @@ impl Server {
         };
         match &root {
             crate::files::Root::Session { session, .. } => {
-                if let Some(detail) = agent_working(session) {
+                if let Some(detail) = agent_working(&self.agent_record(session)) {
                     return Ok(Some(refused("agent_working", detail)));
                 }
                 if self.merging

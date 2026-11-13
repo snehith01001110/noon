@@ -22,6 +22,8 @@ struct SessionChangesContent: View {
     private var snapshot: SessionReviewSnapshot { review.snapshot(sessionID: sessionID) }
     private var changes: WorkspaceChanges? { snapshot.changes?.sessionID == sessionID ? snapshot.changes : nil }
     private var session: SessionRecord? { store.record(sessionID) }
+    /// Whose agent may be writing here: a copy's is its task's (XP9 review).
+    private var agentRecord: SessionRecord? { store.record(store.taskCopies.task(of: sessionID)) }
     private var file: ChangedFile? {
         let selected = store.workspace.state.selectedFileBySessionID[sessionID]
         return changes?.files.first { $0.id == selected } ?? changes?.files.first
@@ -57,7 +59,7 @@ struct SessionChangesContent: View {
             if let changes {
                 // First claim on the height (up to its 200 pt cap, then it scrolls), after
                 // the minimums of the file list and preview below.
-                CommitControls(sessionID: sessionID, session: session, changes: changes, model: commits)
+                CommitControls(sessionID: sessionID, session: agentRecord, changes: changes, model: commits)
                     .layoutPriority(2)
                 if changes.files.isEmpty {
                     Spacer()
@@ -88,7 +90,7 @@ struct SessionChangesContent: View {
     /// Stage, unstage and discard need `workspace_commit_v1`, an agent that isn't
     /// working, and no other write running in this task.
     private var writable: Bool {
-        commits.available && commits.activity(sessionID) == nil && session.map { !CommitPlan.blockedByAgent($0) } == true
+        commits.available && commits.activity(sessionID) == nil && agentRecord.map { !CommitPlan.blockedByAgent($0) } == true
     }
     private func requestDiscard(_ items: [ChangedFile]) {
         discarding = DiscardRequest(ids: items.map(\.id), paths: items.map(\.path),

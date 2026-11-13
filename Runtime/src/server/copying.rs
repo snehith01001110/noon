@@ -228,6 +228,16 @@ impl Server {
             .unwrap_or_else(|_| "another project".into())
     }
 
+    /// Whose agent may be writing in `session`'s workspace: a copy's is its
+    /// task's, so a Git write or save there waits for the task's turn too.
+    pub(super) fn agent_record(&self, session: &Session) -> Session {
+        session
+            .copy_of
+            .as_ref()
+            .and_then(|task| self.db.session(task).ok())
+            .unwrap_or_else(|| session.clone())
+    }
+
     /// Requests only a task's own process takes refuse a copy whose task still
     /// exists; a copy whose task's record is gone is an ordinary ended session.
     pub(super) fn refuse_copy(&self, id: &str) -> Result<()> {
