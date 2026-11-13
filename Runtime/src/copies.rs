@@ -143,6 +143,10 @@ pub fn mirror(tx: &Connection, task: &Session, resume: bool) -> Result<()> {
         return Ok(());
     }
     for mut copy in of(tx, &task.id)? {
+        // XP7: a copy cleaned up since stays ended when its task resumes.
+        if resume && crate::workspace_cleanup_journal::fully_removed(tx, &copy.id)? {
+            continue;
+        }
         let before = (copy.state.clone(), copy.archived, copy.attention);
         if copy.state != task.state {
             let allowed = if resume {

@@ -228,17 +228,123 @@ impl Server {
             .unwrap_or_else(|_| "another project".into())
     }
 
-    /// Requests only a task's own process takes refuse a copy.
+    /// Requests only a task's own process takes refuse a copy whose task still
+    /// exists; a copy whose task's record is gone is an ordinary ended session.
     pub(super) fn refuse_copy(&self, id: &str) -> Result<()> {
-        if self.copies.task_of(id).is_some()
-            || self
-                .db
-                .session(id)
-                .is_ok_and(|s| crate::copies::is_copy(&s))
-        {
+        let owned = |s: Session| s.copy_of.is_some_and(|task| self.db.session(&task).is_ok());
+        if self.copies.task_of(id).is_some() || self.db.session(id).is_ok_and(owned) {
             bail!("{}", crate::copies::NOT_THE_TASK);
         }
         Ok(())
+    }
+
+    /// XP7: before a task resumes, each copy not cleaned up since must pass the
+    /// task's own checks (an ended state, no cleanup pending, its recorded
+    /// identity agreeing, its lock and owner unchanged); otherwise the resume
+    /// is refused naming the project, and nothing changes. A cleaned-up copy is
+    /// left out.
+    pub(super) fn check_copies_for_resume(&self, task: &str) -> Result<()> {
+        for copy in crate::copies::of(&self.db.0, task)? {
+            if crate::workspace_cleanup_journal::fully_removed(&self.db.0, &copy.id)? {
+                continue;
+            }
+            let name = self.project_name(&copy.project_id);
+            let refused = |why: &str| {
+                anyhow::anyhow!("Your copy of {name} can't be resumed: {why}. Nothing changed.")
+            };
+            let cleanup = crate::workspace_cleanup_journal::status(&self.db.0, &copy.id)?;
+            if !matches!(copy.state.as_str(), "stopped" | "exited" | "interrupted")
+                || !matches!(cleanup["kind"].as_str(), Some("not_requested" | "retained"))
+                || self.git_writing(&copy.id)
+                || self.reconciling.values().any(|pending| pending == &copy.id)
+            {
+                return Err(refused("it is busy or its cleanup is pending"));
+            }
+            let base = copy
+                .base_commit
+                .clone()
+                .ok_or_else(|| refused("its workspace was never created"))?;
+            let identity = crate::repository_identity::load(&self.db.0, &copy.project_id)
+                .map_err(|e| refused(&format!("{e:#}")))?;
+            identity
+                .validate()
+                .map_err(|e| refused(&format!("{e:#}")))?;
+            let worktree = crate::workspace_lifecycle::binding(&self.db.0, &copy.id)?
+                .ok_or_else(|| refused("its workspace identity wasn't recorded"))?;
+            if !Path::new(&copy.workspace).is_dir()
+                || !worktree.agrees(
+                    Path::new(&copy.workspace),
+                    &format!("refs/heads/{}", copy.branch),
+                )
+            {
+                return Err(refused("its workspace is missing or contradicts the task"));
+            }
+            worktree
+                .validate_locked(&identity)
+                .map_err(|e| refused(&format!("{e:#}")))?;
+            let intent = iso_code::restricted::OwnerIntent::capture(
+                &copy.id,
+                &copy.project_id,
+                &self.dir,
+                identity.root(),
+                identity.common(),
+            )?;
+            let owner = iso_code::restricted::created_owner(&intent)
+                .map_err(|e| refused(&format!("{e:#}")))?;
+            if owner.base_commit != base {
+                return Err(refused("its workspace ownership contradicts it"));
+            }
+        }
+        Ok(())
+    }
+
+    /// `session.delete` (CL5): a task goes with its copies, each passing the
+    /// guards a session's delete has (not busy, its workspace fully cleaned
+    /// up), in one transaction, or nothing goes and the first project that
+    /// blocks is named. A copy can be deleted alone under the same guards.
+    pub(super) fn delete_task(&mut self, id: &str) -> Result<Value> {
+        let session = self.db.session(id)?;
+        let mut ids = vec![id.to_owned()];
+        if !crate::copies::is_copy(&session) {
+            ids.extend(crate::copies::of(&self.db.0, id)?.into_iter().map(|c| c.id));
+        }
+        for (index, each) in ids.iter().enumerate() {
+            let whose = || {
+                if index == 0 {
+                    String::new()
+                } else {
+                    let project = self
+                        .db
+                        .session(each)
+                        .map(|s| s.project_id)
+                        .unwrap_or_default();
+                    format!(" (its copy of {})", self.project_name(&project))
+                }
+            };
+            if self.runners.contains_key(each)
+                || self.copies.task_of(each).is_some()
+                || self.merging
+                || self.git_writing(each)
+                || self.reconciling.values().any(|pending| pending == each)
+            {
+                bail!("This task is busy{}; delete it after it finishes", whose());
+            }
+            if !crate::workspace_cleanup_journal::fully_removed(&self.db.0, each)? {
+                bail!(
+                    "Clean up this task's workspace{} before deleting it; its history is kept",
+                    whose()
+                );
+            }
+        }
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        self.db.delete_sessions(&refs)?;
+        for each in &ids {
+            crate::conversation::forget(&self.dir, each);
+            if let Some(project) = self.live.drop_session(each) {
+                self.codegraph.drop_session(&project, each);
+            }
+        }
+        Ok(json!({}))
     }
 
     /// `session.stop` of a task preparing its copies: the copy's worker is
@@ -303,7 +409,8 @@ impl Server {
     /// overlay and forecasts like any task there; an ended one's leave them.
     pub(super) fn copies_live(&mut self, task: &str, running: bool) -> Result<()> {
         for copy in crate::copies::of(&self.db.0, task)? {
-            if running {
+            // A copy cleaned up (left out of a resume) stays ended.
+            if running && copy.state == "running" {
                 self.live.start(
                     &copy.id,
                     &copy.project_id,
@@ -311,7 +418,7 @@ impl Server {
                     Instant::now(),
                     crate::protocol::now(),
                 );
-            } else {
+            } else if !running {
                 self.live.stop(&copy.id);
             }
         }

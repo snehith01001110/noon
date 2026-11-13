@@ -443,10 +443,8 @@ impl Server {
         if owner_record.base_commit != base_commit {
             bail!("Workspace ownership contradicts the task; workspace retained");
         }
-        // XP6: resuming a task's copies comes with their own checks (XP7).
-        if !crate::copies::of(&self.db.0, &id)?.is_empty() {
-            bail!("A task that works in several projects can't be resumed by this version of Noon yet");
-        }
+        // XP7: each copy still there passes the same checks, or nothing changes.
+        self.check_copies_for_resume(&id)?;
         // The old agent may have left the terminal in a full-screen or special
         // mode when it ended; reset those before its resumed output.
         self.db.append_output(&id, RESUME_MARKER.as_bytes())?;
@@ -465,6 +463,7 @@ impl Server {
             (session.integration.as_deref() != Some("codex_terminal")).then(|| "connecting".into());
         session.resumes = session.resumes.saturating_add(1);
         self.db.save_resumed_session(&session)?;
+        self.copies_live(&id, true)?;
         if let Err(error) = self.supervise(
             &session,
             identity,

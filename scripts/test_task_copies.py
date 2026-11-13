@@ -262,5 +262,120 @@ class TaskCopiesTests(unittest.TestCase):
         self.assertEqual(self.copies(task), [])
 
 
+
+class TaskCopiesLifeTests(TaskCopiesTests):
+    """XP7: resume, delete, archive, erase and removal treat a task and its
+    copies as one, and nothing is lost when they are interrupted."""
+
+    def claude(self, also=('b', 'c')):
+        folder = self.root / 'stand-in'
+        folder.mkdir(exist_ok=True)
+        program = folder / 'claude'
+        program.write_text('#!/bin/sh\n'
+                           'if [ "$1" = "--version" ]; then echo "2.1.325 (Claude Code)"; exit 0; fi\n'
+                           f'printf "%s\\n" "$@" >> "{folder}/args"\n'
+                           'exec sleep 600\n')
+        program.chmod(0o755)
+        args = dict(id=str(uuid.uuid4()), project_id=self.projects['a'], title='Work across projects', provider='Claude Code',
+                    program=str(program), args=[], integration='claude_hooks',
+                    also=[{'id': str(uuid.uuid4()), 'project_id': self.projects[p]} for p in also])
+        task = self.client.call('session.start', args, timeout=60)
+        self.wait_state(task['id'], {'running'})
+        self.client.call('session.stop', {'id': task['id']})
+        self.wait_state(task['id'], {'stopped'})
+        return task
+
+    def clean(self, session):
+        preview = self.client.call('session.workspace.cleanup.preview', {'id': session['id'], 'target_ref': 'refs/heads/main'})
+        self.assertTrue(preview['eligible'], preview)
+        session = self.sessions()[session['id']]
+        request = dict(version=2, request_id=str(uuid.uuid4()), confirmed=True, session_id=session['id'],
+                       workspace=session['workspace'], branch=session['branch'], base_commit=session['base_commit'],
+                       expected_head=preview['workspace_head'], target_ref=preview['target_ref'],
+                       expected_target=preview['target_commit'])
+        self.client.call('session.workspace.cleanup.commit', {'request': request, 'external_writers_closed': True}, timeout=35)
+
+    def test_resume_takes_every_copy_still_there(self):
+        task = self.claude()
+        b, c = self.copies(task)
+        self.client.call('session.resume', {'id': task['id']})
+        self.wait_state(task['id'], {'running'})
+        self.assertEqual([x['state'] for x in self.copies(task)], ['running', 'running'])
+        self.client.call('session.stop', {'id': task['id']})
+        self.wait_state(task['id'], {'stopped'})
+        # One copy cleaned up since: the task resumes with the rest.
+        self.clean(c)
+        self.client.call('session.resume', {'id': task['id']})
+        self.wait_state(task['id'], {'running'})
+        states = {x['id']: x['state'] for x in self.copies(task)}
+        self.assertEqual((states[b['id']], states[c['id']]), ('running', 'stopped'))
+        # Killed while resumed: every record still there interrupted, the cleaned one untouched.
+        self.restart()
+        states = {x['id']: x['state'] for x in self.copies(task)}
+        self.assertEqual((self.state(task['id'])['state'], states[b['id']], states[c['id']]), ('interrupted', 'interrupted', 'stopped'))
+        self.client.call('session.resume', {'id': task['id']})
+        self.wait_state(task['id'], {'running'})
+        self.client.call('session.stop', {'id': task['id']})
+        self.wait_state(task['id'], {'stopped'})
+        # A copy whose workspace folder was replaced: refused, naming it; nothing changed.
+        workspace = Path(b['workspace'])
+        subprocess.run(['/bin/mv', str(workspace), str(workspace) + '-moved'], check=True)
+        workspace.mkdir()
+        message = self.client.call('session.resume', {'id': task['id']}, error=True)
+        self.assertIn('Your copy of repo-b can', message)
+        self.assertEqual(self.state(task['id'])['state'], 'stopped')
+        self.assertEqual(self.sessions()[b['id']]['state'], 'stopped')
+
+    def test_a_task_is_deleted_with_its_copies_or_not_at_all(self):
+        task = self.claude(also=('b',))
+        copy = self.copies(task)[0]
+        # The copy has unmerged commits: the task's delete is refused, naming it.
+        workspace = Path(copy['workspace'])
+        (workspace / 'work.txt').write_text('unmerged\n')
+        self.run_git(workspace, 'add', 'work.txt')
+        self.run_git(workspace, 'commit', '-qm', 'work')
+        self.clean(task)
+        message = self.client.call('session.delete', {'id': task['id']}, error=True)
+        self.assertIn('its copy of repo-b', message)
+        self.assertEqual(set(self.sessions()) >= {task['id'], copy['id']}, True)
+        # Its work merged and cleaned: both go together.
+        check = self.client.call('session.integration.preflight', {'id': copy['id']})
+        params = dict(id=copy['id'], target_ref=check['target_ref'], expected_source=check['source_commit'],
+                      expected_target=check['target_commit'], request_id=str(uuid.uuid4()))
+        self.client.call('session.integration.merge', params)
+        self.until(lambda: self.client.call('session.integration.status', {'request_id': params['request_id']})['state']
+                   not in ('requested', 'merging'), 'the merge', 60)
+        self.clean(copy)
+        self.client.call('session.delete', {'id': task['id']})
+        self.assertFalse({task['id'], copy['id']} & set(self.sessions()))
+
+    def test_archive_erase_and_orphans(self):
+        task = self.claude(also=('b',))
+        copy = self.copies(task)[0]
+        self.client.call('session.archive', {'id': task['id'], 'archived': True})
+        self.assertTrue(self.sessions()[copy['id']]['archived'])
+        self.client.call('session.archive', {'id': task['id'], 'archived': False})
+        self.assertFalse(self.sessions()[copy['id']]['archived'])
+        # Erase lists the copies' workspaces with the task's.
+        pending = {p['id'] for p in self.client.call('atlas.erase', {'check': True})['pending']}
+        self.assertTrue({task['id'], copy['id']} <= pending)
+        # A copy whose task's record is gone (or whose copy_of an older runtime
+        # dropped) is an ordinary ended session.
+        self.client.process.kill(); self.client.process.wait(timeout=5); self.client.close()
+        with sqlite3.connect(self.directory / 'atlas.sqlite3') as db:
+            data = json.loads(db.execute('SELECT data FROM sessions WHERE id=?', (copy['id'],)).fetchone()[0])
+            data.pop('copy_of')
+            db.execute('UPDATE sessions SET data=? WHERE id=?', (json.dumps(data), copy['id']))
+        self.client = runtime.Client(self.directory)
+        self.client.call('session.output', {'id': copy['id']})
+        self.assertNotIn('copy_of', self.sessions()[copy['id']])
+        self.clean(copy)
+        self.client.call('session.delete', {'id': copy['id']})
+        self.assertIn(task['id'], self.sessions())
+
+# The XP6 cases run once, in TaskCopiesTests.
+for _name in [n for n in vars(TaskCopiesTests) if n.startswith('test_')]:
+    setattr(TaskCopiesLifeTests, _name, None)
+
 if __name__ == '__main__':
     unittest.main()

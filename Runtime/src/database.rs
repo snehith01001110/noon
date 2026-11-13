@@ -607,8 +607,19 @@ impl Database {
     /// Delete a finished task's record and history for good (CL5). The caller
     /// proves its workspace and Git bookkeeping were removed by cleanup. A
     /// removed project whose last task this was leaves the database too.
+    #[cfg(test)]
     pub fn delete_session(&self, id: &str) -> Result<()> {
+        self.delete_sessions(&[id])
+    }
+    /// XP7: a task and its copies in one transaction, all or nothing.
+    pub fn delete_sessions(&self, ids: &[&str]) -> Result<()> {
         let tx = self.0.unchecked_transaction()?;
+        for id in ids {
+            self.delete_one(&tx, id)?;
+        }
+        Ok(tx.commit()?)
+    }
+    fn delete_one(&self, tx: &rusqlite::Transaction, id: &str) -> Result<()> {
         let session = self.session(id)?;
         if !matches!(
             session.state.as_str(),
@@ -633,8 +644,8 @@ impl Database {
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [id])?;
         }
-        crate::presence::forget(&tx, id)?;
-        crate::outside::forget(&tx, id)?;
+        crate::presence::forget(tx, id)?;
+        crate::outside::forget(tx, id)?;
         for prefix in [
             "workspace_cleanup",
             "worktree_identity",
@@ -684,7 +695,6 @@ impl Database {
                 ],
             )?;
         }
-        tx.commit()?;
         Ok(())
     }
 

@@ -782,24 +782,10 @@ impl Server {
             }
             "session.delete" => {
                 // CL5: only after a full cleanup removed its workspace and Git
-                // bookkeeping; the record and its history then go for good.
-                let id = field(&request.params, "id")?;
-                if self.runners.contains_key(id)
-                    || self.merging
-                    || self.git_writing(id)
-                    || self.reconciling.values().any(|pending| pending == id)
-                {
-                    bail!("This task is busy; delete it after it finishes");
-                }
-                if !crate::workspace_cleanup_journal::fully_removed(&self.db.0, id)? {
-                    bail!("Clean up this task's workspace before deleting it; its history is kept");
-                }
-                self.db.delete_session(id)?;
-                crate::conversation::forget(&self.dir, id);
-                if let Some(project) = self.live.drop_session(id) {
-                    self.codegraph.drop_session(&project, id);
-                }
-                Ok(json!({}))
+                // bookkeeping; the record and its history then go for good
+                // (XP7: a task's copies with it).
+                let id = field(&request.params, "id")?.to_owned();
+                self.delete_task(&id)
             }
             "session.acknowledge" => {
                 if self
