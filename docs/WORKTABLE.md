@@ -27,6 +27,20 @@ below pass. No readiness percentage or date.
 
 ## State (November 13, 2026)
 
+- **The across-projects sprint is planned, not started** (the user's
+  request, November 13): [ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md),
+  XP0–XP11. Today the map shows everything or one project in one column, a
+  token never leaves its own project's block, and a file an agent touches
+  in another repository is never recorded. The plan: the map shows any set
+  of projects the user ticks, packed and grouped by computer (XP1–XP3); a
+  token follows its agent into any imported project, in whichever checkout
+  (XP0, XP4, XP5); a task started with "Also works in" gets its own copy of
+  each other project, each a task record of its own so ownership, review,
+  merge and cleanup are unchanged (XP6–XP11). The user's six answers and
+  four decisions taken under their delegation are in the file. Research and
+  tickets only: documentation, link and diff check, no build or review
+  needed. Written by Fable 5.2 at xhigh (session metadata).
+
 - **Folder-import wording is updated:** app pickers, setup/permission errors,
   README, bundled help and next-release guide explain eligible local/SSH folders,
   explicit setup consent, protected/access/size limits and main/Play versus
@@ -161,23 +175,30 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
-1. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
+1. **The across-projects sprint**
+   ([ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md): read "Settled
+   with the user" and "For the executor", then the ticket). Open for
+   agents: XP1 first (XP1 → XP2 → XP3 ship alone; XP0 can run beside
+   them; then XP4 → XP5; then XP6 → XP11). XP4–XP8 are tagged **[Opus
+   5.5, Fable 5.1 or Fable 5.2, high+]**: run the model check. The four
+   delegated decisions (Waiting on the user) can change XP6 onward only.
+2. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
    the standing override): SH3–SH8 implementation and reviews are complete.
    The user performs SSH visual/real-agent acceptance from Play (the checklist's
    Hosts over SSH rows). Agents do not repeat implementation or launch the app;
    RC15 / 0.4.0 is published; hands-on acceptance remains pending.
-2. **Folders and speed acceptance**
+3. **Folders and speed acceptance**
    ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
    SP0–SP7 are implemented on `main`. The user checks the folder setup
    sheet and supplies the Release reports from Play before performance
    targets or visual acceptance can be marked passed. Remaining review
    minors are in FOLLOW_UPS.md; do not repeat the implementation tickets.
-3. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
+4. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
    whether lines inside one frame show only on hover or selection (UI11
    item 4), and one trade-off from UI10 in FOLLOW_UPS.md (free collapsed
    projects' whole-map state; the other two, Changes polls off screen and
-   concurrent decoding, are SP4 and SP2 of item 2).
+   concurrent decoding, are SP4 and SP2 of item 3).
 
 App files sit at their size limits (N9): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
@@ -217,7 +238,14 @@ day.
 - **Model tags** (AGENTS.md's model check): tickets marked **[Opus 5.5 or
   Fable 5.1, high+]** need that model, reviewed by an opus-or-stronger
   subagent; the standing override above covers TICKETS.md and
-  SSH_SPRINT.md.
+  SSH_SPRINT.md. ACROSS_PROJECTS_SPRINT.md's tag also lists Fable 5.2 (its
+  author's suggestion; the user can narrow it).
+- **Across projects** (ACROSS_PROJECTS_SPRINT.md, November 13): the map's
+  scope is a set of projects; a touch is a place (project, which checkout,
+  file); a task's copy of another project is a task record of its own with
+  its own workspace and branch, declared when the task starts; `iso-code`
+  and the ownership checks don't change; Noon shows and tells, never
+  blocks, when an agent edits a project's own folder.
 
 **Future releases still need explicit instruction.** RC15 / 0.4.0 build 5
 is published. Raise the build for the next candidate (Sparkle compares it).
@@ -239,6 +267,22 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
+- **Across projects, four decisions taken for you** (you left "how tasks
+  get copies" to the research; ACROSS_PROJECTS_SPRINT.md, "Decisions taken
+  here"). Say so before XP6 starts if any should change; XP1–XP5 don't
+  depend on them:
+  1. the other projects a task works in are ticked when it starts ("Also
+     works in"), remembered per starting project;
+  2. a task's copies are separate folders, **not** arranged like the
+     originals, so `../backend` from the task's folder doesn't reach its
+     copy (the agent is given the copies as working folders and told
+     where they are). The question you answered said they would be
+     arranged like the originals; the research found that would mean
+     changing the workspace ownership checks, and nesting one copy inside
+     another, which no comparable tool does;
+  3. Claude Code loads the `CLAUDE.md` of a task's copies;
+  4. Noon tells an agent once when it edits a project's own folder, and
+     never blocks it.
 - **Folders and speed acceptance:** the folder-setup checklist and the
   Release performance reports from Play (FOLDERS_SPEED_SPRINT.md, the
   two-minute routine and bars). All FD/SP implementation is on `main`;
