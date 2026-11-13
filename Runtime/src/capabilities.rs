@@ -74,4 +74,7 @@ pub const ALL: &[&str] = &[
     "output_wait_v1",
     // FD1–FD2: `project.inspect`, `project.setup` and its operation.
     crate::project_setup::CAPABILITY,
+    // XP4: `outside` records and last touches name a file of another imported
+    // project with its `place`.
+    "activity_places_v1",
 ];

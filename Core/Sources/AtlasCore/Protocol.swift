@@ -544,13 +544,17 @@ public struct SessionOutside: Decodable, Equatable, Sendable {
 /// the rule `ArchitectureOverlaySession.observedFiles` applies to the records.
 public struct SessionLastTouch: Decodable, Equatable, Sendable {
     public let fileID: String; public let kind: String; public let at: Int64; public let seq: Int64
-    public init(fileID: String, kind: String, at: Int64, seq: Int64) {
-        self.fileID = fileID; self.kind = kind; self.at = at; self.seq = seq
+    /// XP4: a touch of a file in another imported project (`fileID` relative to that checkout).
+    public let place: ActivityPlace?
+    public init(fileID: String, kind: String, at: Int64, seq: Int64, place: ActivityPlace? = nil) {
+        self.fileID = fileID; self.kind = kind; self.at = at; self.seq = seq; self.place = place
     }
-    /// As the overlay's touch; nil for an unsafe file ID or an unknown kind.
+    /// As the overlay's touch; nil for an unsafe file ID or an unknown kind, and (until
+    /// the map places tokens across projects) for a touch in another project, so it is
+    /// never drawn on a same-named file of the task's own.
     public var touch: ArchitectureTouch? {
         let kinds: [String: ArchitectureTouchKind] = ["read": .read, "search": .search, "edit": .edit]
-        guard let kind = kinds[kind], let path = ArchitectureOverlaySession.path(fileID: fileID), seq > 0 else { return nil }
+        guard place == nil, let kind = kinds[kind], let path = ArchitectureOverlaySession.path(fileID: fileID), seq > 0 else { return nil }
         return ArchitectureTouch(path: path, seq: seq, at: at, kind: kind)
     }
     /// The snapshot's touches of the given tasks, as the overlay's.
@@ -559,7 +563,7 @@ public struct SessionLastTouch: Decodable, Equatable, Sendable {
             if sessions.contains(entry.key), let touch = entry.value.touch { result[entry.key] = touch }
         }
     }
-    enum CodingKeys: String, CodingKey { case kind, at, seq; case fileID = "file_id" }
+    enum CodingKeys: String, CodingKey { case kind, at, seq, place; case fileID = "file_id" }
 }
 
 /// One journaled `session.integration.merge` attempt. Merges run on the runtime's merge

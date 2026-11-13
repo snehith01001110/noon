@@ -22,6 +22,7 @@ fn packet(event: &str, actor: &str, call: Option<&str>) -> Packet {
         file: None,
         text: None,
         moved: None,
+        place: None,
     }
 }
 fn observer() -> (tempfile::TempDir, Observer) {
@@ -761,4 +762,38 @@ fn review_capability_stages_share_one_total_deadline() {
     let start = Instant::now();
     assert!(!supported(&fake));
     assert!(start.elapsed() < Duration::from_secs(3));
+}
+
+/// XP4: an `Outside` packet has a file and a place; its activity keeps both.
+#[test]
+fn outside_packets_name_a_file_and_its_place() {
+    let place = crate::place::PlaceRef {
+        project: "other".into(),
+        checkout: crate::place::Checkout::Folder,
+    };
+    let mut outside = packet("Outside", "", Some("call"));
+    outside.tool = "edit".into();
+    outside.root_start = false;
+    outside.file = Some("YS5ydw==".into());
+    outside.place = Some(place.clone());
+    assert!(outside.valid());
+    let mut fileless = outside.clone();
+    fileless.file = None;
+    assert!(!fileless.valid());
+    let mut placeless = outside.clone();
+    placeless.place = None;
+    assert!(!placeless.valid());
+    let mut stray = packet("PostToolUse", "", Some("call"));
+    stray.place = Some(place);
+    assert!(!stray.valid());
+    let (_dir, mut observer) = working();
+    let updates = observer.accept(outside);
+    let Some(Update::Activity(activity)) = updates.first() else {
+        panic!("no activity");
+    };
+    assert_eq!(
+        (activity.kind.as_str(), activity.value.as_str()),
+        ("outside", "edit")
+    );
+    assert!(activity.file_id.is_some() && activity.place.is_some());
 }

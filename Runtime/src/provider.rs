@@ -58,6 +58,9 @@ pub struct ClaudeActivity {
     /// AC2: an `advice` record's text (Noon's own words to the agent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// XP4: on an `outside` record with a file, the project and checkout holding it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<crate::place::PlaceRef>,
 }
 pub enum Update {
     State(String),
@@ -98,6 +101,10 @@ pub struct HookEvent {
     /// conversation's id, so Resume continues it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conversation: Option<String>,
+    /// XP4: on an `Outside` packet naming a file, the imported project and the
+    /// checkout holding it (`file_id` is then relative to that checkout).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    place: Option<crate::place::PlaceRef>,
 }
 fn is_zero(value: &u16) -> bool {
     *value == 0
@@ -335,6 +342,7 @@ impl ClaudeObserver {
                                 actor_id: None,
                                 call_id: None,
                                 text: None,
+                                place: None,
                             }));
                         }
                         if self.state != previous {
@@ -739,8 +747,16 @@ fn valid_packet(event: &HookEvent) -> bool {
         && (event.event != "PostToolBatch"
             || (event.call_id.is_some() && event.file_id.is_none() && !event.successful))
         && (!shell_event(event) || (event.file_id.is_some() && event.successful))
-        && (event.event != "Outside"
-            || (crate::outside::valid(&event.tool) && event.file_id.is_none() && event.successful))
+        // XP4: an `Outside` packet has a file exactly when it has a place, and a
+        // place appears on no other packet.
+        && (if event.event == "Outside" {
+            crate::outside::valid(&event.tool)
+                && event.successful
+                && event.file_id.is_some() == event.place.is_some()
+                && event.place.as_ref().is_none_or(crate::place::PlaceRef::valid)
+        } else {
+            event.place.is_none()
+        })
         && (event.actor.is_empty() || safe_id(&event.actor, 256))
         // N11: a conversation only on a root SessionStart that names its source.
         && (if event.event == "SessionStart" {
@@ -805,7 +821,10 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
         } else {
             event.tool.clone()
         },
-        file_id: if matches!(kind, "read" | "search" | "edit" | "advice" | "asked") {
+        file_id: if matches!(
+            kind,
+            "read" | "search" | "edit" | "advice" | "asked" | crate::outside::KIND
+        ) {
             event.file_id.clone()
         } else {
             None
@@ -813,6 +832,7 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
         actor_id: (!event.actor.is_empty()).then(|| event.actor.clone()),
         call_id: event.call_id.clone(),
         text: event.text.clone(),
+        place: event.place.clone(),
     })
 }
 

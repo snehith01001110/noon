@@ -277,8 +277,8 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
         self.assertEqual((note_record['value'], note_record['text'], base64.b64decode(note_record['file_id']).decode()),
                          ('note', note, 'src/b.js'))
         # N10: a Read and an Edit in another checkout of this repository (B's
-        # workspace) are counted as work outside the workspace, with no path;
-        # /etc/hosts above isn't.
+        # workspace) are counted as work outside the workspace; XP4: naming the
+        # file and its place (this project, another checkout); /etc/hosts isn't.
         elsewhere = Path(b['workspace']).resolve() / 'src/b.js'
         self.hook(record, endpoint, env, dict(read, tool_use_id='toolu_5', tool_input={'file_path': str(elsewhere)}))
         self.hook(record, endpoint, env, {'hook_event_name': 'PostToolUse', 'tool_name': 'Edit',
@@ -290,7 +290,8 @@ class AgentFactsTests(overlay.CodegraphOverlayTests):
         self.assertEqual((outside()['reads'], outside()['searches'], outside()['edits']), (1, 0, 1))
         records = [e for e in self.client.call('activity.read', {'limit': 128})['events']
                    if e.get('session_id') == record['id'] and e['kind'] == 'outside']
-        self.assertEqual([(e['value'], e.get('file_id')) for e in records], [('read', None), ('edit', None)])
+        self.assertEqual([(e['value'], base64.b64decode(e['file_id']).decode(), e['place']) for e in records],
+                         [(kind, 'src/b.js', {'project': self.project, 'checkout': 'other'}) for kind in ('read', 'edit')])
         # Notes off: nothing printed, nothing recorded.
         self.assertEqual(self.hook(record, endpoint, dict(env, ATLAS_AGENT_NOTES='0'),
                                    {'hook_event_name': 'SessionStart', 'source': 'startup', 'cwd': str(workspace)}), '')

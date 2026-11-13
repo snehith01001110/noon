@@ -93,41 +93,48 @@ pub fn forward_hook() -> Result<()> {
         },
         text: None,
         conversation: moved.map(|(_, id)| id),
+        place: None,
     };
-    // N10: a file tool's path in another checkout of this repository.
+    // N10: a file tool's path in another checkout of this repository; XP4:
+    // a file of any imported project, with its place. The projects are read
+    // only for a path outside the workspace.
     let kind = match tool {
         "Read" => "read",
         "Edit" | "Write" => "edit",
         _ => "search",
     };
-    let outside = path.filter(|_| packet.file_id.is_none()).and_then(|p| {
-        crate::outside::elsewhere_in_repository(
-            Path::new(&args[4]),
-            value["cwd"].as_str().map(Path::new),
-            p,
-        )
-        .then_some(kind)
-    });
+    let workspace = Path::new(&args[4]);
+    let cwd = value["cwd"].as_str().map(Path::new);
+    let projects = crate::place::Lazy::default();
+    let unscoped = path.filter(|_| packet.file_id.is_none());
+    let place = unscoped.and_then(|p| crate::place::file_tool(&projects, workspace, cwd, p));
+    let outside = unscoped
+        .filter(|_| place.is_none())
+        .and_then(|p| crate::outside::elsewhere_in_repository(workspace, cwd, p).then_some(kind));
+    let elsewhere = |kind: &str, place: Option<crate::place::Place>| HookEvent {
+        session_id: args[3].clone(),
+        event: "Outside".into(),
+        tool: kind.into(),
+        actor: agent.into(),
+        call_id: call_id.map(str::to_owned),
+        successful: true,
+        file_id: place.as_ref().map(|p| p.file_id.clone()),
+        background: 0,
+        commands: 0,
+        text: None,
+        conversation: None,
+        place: place.map(|p| p.at),
+    };
     let mut packets = vec![packet];
-    if let Some(kind) = outside {
-        packets.push(HookEvent {
-            session_id: args[3].clone(),
-            event: "Outside".into(),
-            tool: kind.into(),
-            actor: agent.into(),
-            call_id: call_id.map(str::to_owned),
-            successful: true,
-            file_id: None,
-            background: 0,
-            commands: 0,
-            text: None,
-            conversation: None,
-        });
+    if let Some(place) = place {
+        packets.push(elsewhere(kind, Some(place)));
+    } else if let Some(kind) = outside {
+        packets.push(elsewhere(kind, None));
     }
     if successful && tool == "Bash" {
         if let Some(command) = value["tool_input"]["command"].as_str() {
-            let cwd = value["cwd"].as_str().map(Path::new);
-            for (access, file) in crate::shell_reads::files(command, cwd, Path::new(&args[4])) {
+            let (inside, places) = crate::place::shell_reads(&projects, command, cwd, workspace);
+            for (access, file) in inside {
                 packets.push(HookEvent {
                     session_id: args[3].clone(),
                     event: match access {
@@ -144,7 +151,18 @@ pub fn forward_hook() -> Result<()> {
                     commands: 0,
                     text: None,
                     conversation: None,
+                    place: None,
                 });
+            }
+            for (access, place) in places {
+                let kind = match access {
+                    crate::shell_reads::Access::Read => "read",
+                    crate::shell_reads::Access::Search => "search",
+                };
+                packets.push(elsewhere(kind, Some(place)));
+            }
+            for place in crate::place::shell_writes(&projects, command, cwd, workspace) {
+                packets.push(elsewhere("edit", Some(place)));
             }
         }
     }
@@ -202,6 +220,7 @@ pub(super) fn tell(
             commands: 0,
             text: Some(crate::agents::hooks::packet_text(&advice.text)),
             conversation: None,
+            place: None,
         })
         .collect();
     use std::io::Write as _;
@@ -235,6 +254,7 @@ pub(super) fn batch_packets(value: &Value, session_id: &str, actor: &str) -> Vec
                 commands: 0,
                 text: None,
                 conversation: None,
+                place: None,
             };
             valid_packet(&packet).then_some(packet)
         })

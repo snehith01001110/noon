@@ -2934,6 +2934,7 @@ impl Server {
                         actor_id: None,
                         call_id: None,
                         text: None,
+                        place: None,
                     },
                 )?;
                 return Ok(tx.commit()?);
@@ -2947,12 +2948,14 @@ impl Server {
                 {
                     return Ok(());
                 }
+                // XP4: a place in a project that isn't registered keeps only N10's count.
+                let (file_id, place) = crate::place::checked(&self.db, &observation);
                 self.live.observe(
                     id,
                     session.integration.as_deref().unwrap_or_default(),
                     &observation.kind,
                     &observation.value,
-                    observation.file_id.as_deref(),
+                    file_id.as_deref(),
                     Instant::now(),
                     crate::protocol::now(),
                 );
@@ -2966,10 +2969,11 @@ impl Server {
                         source: session.integration.unwrap(),
                         kind: observation.kind,
                         value: observation.value,
-                        file_id: observation.file_id,
+                        file_id,
                         actor_id: observation.actor_id,
                         call_id: observation.call_id,
                         text: observation.text,
+                        place,
                     },
                 )?;
                 return Ok(tx.commit()?);

@@ -58,6 +58,8 @@ mod lfs;
 mod login_env;
 mod merge;
 mod outside;
+// XP4: where a file outside the task's workspace is.
+mod place;
 // SH0: what differs between macOS and Linux.
 mod platform;
 mod project_setup;

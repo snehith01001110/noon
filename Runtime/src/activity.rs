@@ -28,6 +28,10 @@ pub struct Observation {
     /// AC2: an `advice` record's text: what Noon told the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// XP4: on an `outside` record with a file, the imported project and the
+    /// checkout holding it; the record's `project_id` stays its task's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<crate::place::PlaceRef>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -145,9 +149,15 @@ fn validate(event: &Observation) -> Result<()> {
                 && (event.value == "note") == event.file_id.is_some()
         }
         ("codex_hooks", "read" | "search") => true,
-        // N10: a read, search or edit in another checkout of the repository.
-        ("claude_hooks", crate::outside::KIND) => {
-            crate::outside::valid(&event.value) && event.file_id.is_none()
+        // N10: a read, search or edit in another checkout of the repository;
+        // XP4: with the file and its place in an imported project, both agents.
+        ("claude_hooks" | "codex_hooks", crate::outside::KIND) => {
+            crate::outside::valid(&event.value)
+                && event.file_id.is_some() == event.place.is_some()
+                && event
+                    .place
+                    .as_ref()
+                    .is_none_or(crate::place::PlaceRef::valid)
         }
         // N11: the agent's terminal started another conversation.
         ("claude_hooks" | "codex_hooks", crate::conversation::KIND) => {
@@ -166,7 +176,11 @@ fn validate(event: &Observation) -> Result<()> {
         }
         _ => false,
     };
-    if !valid || event.at < 0 || (event.text.is_some() && event.kind != "advice") {
+    if !valid
+        || event.at < 0
+        || (event.text.is_some() && event.kind != "advice")
+        || (event.place.is_some() && event.kind != crate::outside::KIND)
+    {
         bail!("invalid activity observation");
     }
     for (field, limit) in [(&event.actor_id, 256), (&event.call_id, 512)] {
@@ -181,7 +195,7 @@ fn validate(event: &Observation) -> Result<()> {
     if let Some(file) = &event.file_id {
         if !matches!(
             event.kind.as_str(),
-            "read" | "search" | "edit" | "file_state" | "advice" | "asked"
+            "read" | "search" | "edit" | "file_state" | "advice" | "asked" | crate::outside::KIND
         ) {
             bail!("activity kind cannot own a file");
         }
@@ -340,6 +354,7 @@ mod tests {
             actor_id: None,
             call_id: None,
             text: None,
+            place: None,
         }
     }
     #[test]
@@ -469,6 +484,7 @@ mod tests {
             actor_id: None,
             call_id: None,
             text: None,
+            place: None,
         };
         db.0.execute(
             "UPDATE activity SET data=?1",
@@ -638,5 +654,40 @@ mod tests {
         // Rollback includes retention/cursor state, too.
         drop(tx);
         assert_eq!(page(&db, None, 128)["events"].as_array().unwrap().len(), 1);
+    }
+
+    /// XP4: an `outside` record names a file exactly when it names a place,
+    /// from either agent; a place on any other kind is refused.
+    #[test]
+    fn outside_records_carry_a_file_exactly_with_a_place() {
+        let place = crate::place::PlaceRef {
+            project: "other".into(),
+            checkout: crate::place::Checkout::Other,
+        };
+        for source in ["claude_hooks", "codex_hooks"] {
+            let mut event = observation();
+            event.source = source.into();
+            event.kind = "outside".into();
+            event.value = "edit".into();
+            event.place = Some(place.clone());
+            assert!(validate(&event).is_ok(), "{source}");
+            let mut fileless = event.clone();
+            fileless.file_id = None;
+            assert!(validate(&fileless).is_err());
+            fileless.place = None;
+            assert!(validate(&fileless).is_ok());
+            let mut placeless = event.clone();
+            placeless.place = None;
+            assert!(validate(&placeless).is_err());
+            let mut bad = event.clone();
+            bad.place = Some(crate::place::PlaceRef {
+                project: String::new(),
+                checkout: crate::place::Checkout::Folder,
+            });
+            assert!(validate(&bad).is_err());
+        }
+        let mut read = observation();
+        read.place = Some(place);
+        assert!(validate(&read).is_err());
     }
 }

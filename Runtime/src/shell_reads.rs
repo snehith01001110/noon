@@ -70,13 +70,42 @@ enum Target {
 
 /// The files `command`, run in `cwd`, read or searched, as workspace file identities,
 /// at most `FILE_LIMIT`, in order of first appearance.
+#[cfg(test)]
 pub fn files(command: &str, cwd: Option<&Path>, workspace: &Path) -> Vec<(Access, String)> {
-    let mut result: Vec<(Access, String)> = Vec::new();
-    // Nothing outside the workspace is looked at (it may be a slow volume), so a
-    // `cd` or read there is never a certain success.
+    files_in(command, cwd, workspace, &|_| false)
+        .into_iter()
+        .filter_map(|found| match found {
+            Found::Workspace(access, id) => Some((access, id)),
+            Found::Elsewhere(..) => None,
+        })
+        .collect()
+}
+
+/// A file a command read or searched (XP4): in the task's workspace (its file
+/// identity) or in a folder `may_look` accepted (its path, for `place::locate`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    Workspace(Access, String),
+    Elsewhere(Access, PathBuf),
+}
+
+/// `files`, also looking where `may_look` says (an imported project's folder, a
+/// task's workspace): asked only for paths outside the workspace, at most
+/// `FILE_LIMIT` results in all.
+pub fn files_in(
+    command: &str,
+    cwd: Option<&Path>,
+    workspace: &Path,
+    may_look: &dyn Fn(&Path) -> bool,
+) -> Vec<Found> {
+    let mut result: Vec<Found> = Vec::new();
+    // Nothing outside the workspace (or where `may_look` allows) is looked at (it
+    // may be a slow volume), so a `cd` or read there is never a certain success.
     let root = workspace.canonicalize().ok();
+    let in_workspace =
+        |p: &Path| p.starts_with(workspace) || root.as_deref().is_some_and(|r| p.starts_with(r));
     let inside = |p: &Path| {
-        if p.starts_with(workspace) || root.as_deref().is_some_and(|r| p.starts_with(r)) {
+        if in_workspace(p) || may_look(p) {
             kind(p)
         } else {
             Kind::Other
@@ -90,10 +119,17 @@ pub fn files(command: &str, cwd: Option<&Path>, workspace: &Path) -> Vec<(Access
         if result.len() == FILE_LIMIT {
             break;
         }
-        if let Some(id) = crate::provider::file_identity(workspace, &path) {
-            if !result.iter().any(|(a, known)| *a == access && *known == id) {
-                result.push((access, id));
-            }
+        // Elsewhere, a path is taken as spelled with `..` resolved (`../other/a`).
+        let spelled = || crate::place::lexical(&path).filter(|p| !in_workspace(p) && may_look(p));
+        let found = if let Some(id) = crate::provider::file_identity(workspace, &path) {
+            Found::Workspace(access, id)
+        } else if let Some(elsewhere) = spelled().filter(|p| kind(p) == Kind::File) {
+            Found::Elsewhere(access, elsewhere)
+        } else {
+            continue;
+        };
+        if !result.contains(&found) {
+            result.push(found);
         }
     }
     result

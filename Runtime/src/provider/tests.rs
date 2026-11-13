@@ -17,6 +17,7 @@ fn outside_packets_are_records_without_files() {
         commands: 0,
         text: None,
         conversation: None,
+        place: None,
     };
     for kind in ["read", "search", "edit"] {
         assert!(valid_packet(&outside(kind)));
@@ -232,6 +233,7 @@ fn shell_reads_reach_the_observer_as_files_without_changing_state() {
         commands: 0,
         text: None,
         conversation: None,
+        place: None,
     };
     // The command's own return, then a file per packet: more than the socket's
     // 4 KiB buffer holds, drained while the sender waits. The supervisor
@@ -497,6 +499,7 @@ fn event(name: &str, key: &str) -> HookEvent {
         commands: 0,
         text: None,
         conversation: None,
+        place: None,
     }
 }
 #[test]
@@ -530,6 +533,7 @@ fn tool_event(name: &str, tool: &str, id: Option<&str>, actor: &str) -> HookEven
         commands: 0,
         text: None,
         conversation: None,
+        place: None,
     }
 }
 
@@ -994,4 +998,48 @@ fn permission_without_call_id_tracks_candidates_and_actor() {
     assert_eq!(observer.state, "approval");
     observer.reduce(tool_event("PostToolUseFailure", "Bash", Some("one"), ""));
     assert_eq!(observer.state, "working");
+}
+
+/// XP4: an `Outside` packet names a file exactly when it names a place in an
+/// imported project; a place on any other packet is refused; the activity keeps
+/// both.
+#[test]
+fn outside_packets_with_a_place_name_its_file() {
+    let place = crate::place::PlaceRef {
+        project: "other".into(),
+        checkout: crate::place::Checkout::Other,
+    };
+    let outside = |file: Option<&str>, place: Option<crate::place::PlaceRef>| HookEvent {
+        session_id: "fixture".into(),
+        event: "Outside".into(),
+        tool: "edit".into(),
+        actor: String::new(),
+        call_id: Some("call".into()),
+        successful: true,
+        file_id: file.map(str::to_owned),
+        background: 0,
+        commands: 0,
+        text: None,
+        conversation: None,
+        place,
+    };
+    let event = outside(Some("YS5ydw=="), Some(place.clone()));
+    assert!(valid_packet(&event));
+    let activity = activity_for(&event).unwrap();
+    assert_eq!(activity.kind, "outside");
+    assert_eq!(activity.file_id.as_deref(), Some("YS5ydw=="));
+    assert_eq!(activity.place, Some(place.clone()));
+    assert!(!valid_packet(&outside(None, Some(place.clone()))));
+    assert!(!valid_packet(&outside(Some("YS5ydw=="), None)));
+    assert!(!valid_packet(&outside(
+        Some("YS5ydw=="),
+        Some(crate::place::PlaceRef {
+            project: "bad\nid".into(),
+            checkout: crate::place::Checkout::Folder
+        })
+    )));
+    let mut read = outside(Some("YS5ydw=="), Some(place));
+    read.event = "PostToolUse".into();
+    read.tool = "Read".into();
+    assert!(!valid_packet(&read));
 }

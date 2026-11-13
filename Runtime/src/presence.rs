@@ -44,6 +44,10 @@ pub struct Touch {
     pub at: i64,
     /// The record's journal position.
     pub seq: i64,
+    /// XP4: where the file is when it isn't in the task's workspace (an
+    /// `outside` record): `file_id` is then relative to that checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<crate::place::PlaceRef>,
 }
 
 impl Touch {
@@ -71,14 +75,20 @@ impl State {
         let Some(file) = event.file_id.as_deref() else {
             return false;
         };
-        if !matches!(event.kind.as_str(), "read" | "search" | "edit") || seq <= self.through {
+        // XP4: an `outside` record with a file is a touch of kind `value`, in its place.
+        let outside = event.kind == crate::outside::KIND;
+        if !(matches!(event.kind.as_str(), "read" | "search" | "edit")
+            || outside && event.place.is_some())
+            || seq <= self.through
+        {
             return false;
         }
         self.through = seq;
         // An older hook edit can't make this record, or a later one, an echo.
         self.hook_edits
             .retain(|(_, at)| event.at.saturating_sub(*at) <= HOOK_ECHO_MS);
-        if event.kind == "edit" {
+        // The echo rule is for the task's own workspace only.
+        if event.kind == "edit" && !outside {
             if event.source == crate::workspace_watch::SOURCE {
                 let echo = self
                     .hook_edits
@@ -97,9 +107,14 @@ impl State {
         }
         let touch = Touch {
             file_id: file.to_owned(),
-            kind: event.kind.clone(),
+            kind: if outside {
+                event.value.clone()
+            } else {
+                event.kind.clone()
+            },
             at: event.at,
             seq,
+            place: if outside { event.place.clone() } else { None },
         };
         if self
             .touch
@@ -262,6 +277,7 @@ mod tests {
             actor_id: None,
             call_id: None,
             text: None,
+            place: None,
         }
     }
     fn append(db: &Database, events: &[Observation]) {
@@ -521,5 +537,43 @@ mod tests {
             .as_object()
             .unwrap()
             .is_empty());
+    }
+
+    /// XP4: an `outside` record with a file is a touch in its place; it never
+    /// makes the watcher's edit of the same path in the workspace an echo.
+    #[test]
+    fn an_outside_touch_names_its_place_and_never_echoes() {
+        let (_dir, db) = fixture();
+        let mut outside = event("quiet", "claude_hooks", "outside", "src/a.rs", 10);
+        outside.value = "edit".into();
+        outside.place = Some(crate::place::PlaceRef {
+            project: "other".into(),
+            checkout: crate::place::Checkout::Folder,
+        });
+        append(&db, &[outside]);
+        let snapshot = db.snapshot().unwrap();
+        let touch = &snapshot["last_touches"]["quiet"];
+        assert_eq!(touch["kind"], "edit");
+        assert_eq!(
+            touch["place"],
+            json!({"project": "other", "checkout": "folder"})
+        );
+        let counted = crate::outside::all(&db.0).unwrap();
+        assert_eq!(counted["quiet"].edits, 1);
+        assert_eq!(counted["quiet"].project.as_deref(), Some("other"));
+        // The task's own file of the same name, a moment later, is the newest touch.
+        append(
+            &db,
+            &[event("quiet", "workspace_watch", "edit", "src/a.rs", 11)],
+        );
+        let snapshot = db.snapshot().unwrap();
+        let touch = &snapshot["last_touches"]["quiet"];
+        assert_eq!((touch["at"].as_i64(), touch.get("place")), (Some(11), None));
+        // N10's file-less record moves nothing.
+        let mut count = event("quiet", "claude_hooks", "outside", "src/b.rs", 12);
+        count.file_id = None;
+        count.value = "read".into();
+        append(&db, &[count]);
+        assert_eq!(last(&db, "quiet").unwrap().2, 11);
     }
 }

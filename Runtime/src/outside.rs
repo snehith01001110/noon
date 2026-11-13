@@ -5,7 +5,8 @@
 //!
 //! A hook's read, search or edit of an existing path in another checkout of
 //! the task's repository is journaled as `outside` (value `read`, `search`
-//! or `edit`, no file). Like `presence`, each task's count and newest time
+//! or `edit`, no file; XP4: with a file and its `place` when the path is in an
+//! imported project). Like `presence`, each task's count and newest time
 //! are kept beside the journal, in the same transaction (`outside:<session>`
 //! in `metadata`), and the snapshot sends them (`outside`). No path is kept.
 use crate::activity::Observation;
@@ -13,7 +14,7 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const PREFIX: &str = "outside:";
 const PREFIX_END: &str = "outside;";
@@ -31,6 +32,11 @@ pub struct Outside {
     /// The newest (Unix ms).
     #[serde(default)]
     pub at: i64,
+    /// XP4: the project and checkout of the newest record that names a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<crate::place::Checkout>,
 }
 
 fn key(session: &str) -> String {
@@ -62,6 +68,12 @@ pub fn observe(conn: &Connection, event: &Observation) -> Result<()> {
         "read" => outside.reads += 1,
         "search" => outside.searches += 1,
         _ => outside.edits += 1,
+    }
+    if let Some(place) = &event.place {
+        if event.at >= outside.at {
+            outside.project = Some(place.project.clone());
+            outside.checkout = Some(place.checkout);
+        }
     }
     outside.at = outside.at.max(event.at);
     conn.execute(
@@ -95,33 +107,6 @@ pub fn forget(conn: &Connection, session: &str) -> Result<()> {
     Ok(())
 }
 
-/// The repository's common Git folder for the checkout holding `path`: the
-/// nearest `.git` above it, a folder or a worktree's `gitdir:` file (its
-/// `commondir`). `None` outside any checkout.
-fn common_dir(path: &Path) -> Option<PathBuf> {
-    let mut folder = Some(path);
-    while let Some(here) = folder {
-        let git = here.join(".git");
-        if let Ok(metadata) = std::fs::symlink_metadata(&git) {
-            if metadata.is_dir() {
-                return git.canonicalize().ok();
-            }
-            if metadata.is_file() && metadata.len() < 4096 {
-                let text = std::fs::read_to_string(&git).ok()?;
-                let gitdir = here.join(text.strip_prefix("gitdir:")?.trim());
-                let common = match std::fs::read_to_string(gitdir.join("commondir")) {
-                    Ok(relative) => gitdir.join(relative.trim()),
-                    Err(_) => gitdir,
-                };
-                return common.canonicalize().ok();
-            }
-            return None;
-        }
-        folder = here.parent();
-    }
-    None
-}
-
 /// N10: whether a hook's `path` (relative ones against `cwd`) is an existing
 /// file or folder in another checkout of the repository `workspace` belongs
 /// to. The agent's own files elsewhere (its settings, a scratch folder) don't
@@ -153,8 +138,11 @@ pub fn elsewhere_in_repository(workspace: &Path, cwd: Option<&Path>, path: &str)
             None => return false,
         }
     };
-    match (common_dir(start), common_dir(&root)) {
-        (Some(theirs), Some(ours)) => theirs == ours,
+    match (
+        crate::place::checkout_of(start),
+        crate::place::checkout_of(&root),
+    ) {
+        (Some((_, theirs)), Some((_, ours))) => theirs == ours,
         _ => false,
     }
 }
@@ -238,6 +226,7 @@ mod tests {
             actor_id: None,
             call_id: None,
             text: None,
+            place: None,
         };
         for event in [
             record("s", KIND, "edit", 30),
@@ -255,7 +244,8 @@ mod tests {
                 reads: 1,
                 searches: 0,
                 edits: 2,
-                at: 30
+                at: 30,
+                ..Outside::default()
             }
         );
         assert_eq!(found["t"].searches, 1);

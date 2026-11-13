@@ -1022,4 +1022,41 @@ mod tests {
         live.done("s", Finished::Done, t + Duration::from_secs(200), 1);
         assert!(live.due(t + Duration::from_secs(300)).is_empty());
     }
+
+    /// XP4: an `outside` edit names a file of another project: never the
+    /// task's own overlay.
+    #[test]
+    fn an_outside_edit_never_reaches_the_tasks_overlay() {
+        let now = Instant::now();
+        let mut live = started(now);
+        live.observe(
+            "s",
+            "claude_hooks",
+            "outside",
+            "edit",
+            Some(&id("src/a.rs")),
+            now,
+            1,
+        );
+        live.observe(
+            "s",
+            "codex_hooks",
+            "outside",
+            "edit",
+            Some(&id("src/a.rs")),
+            now,
+            1,
+        );
+        assert!(live.sessions["s"].dirty.is_empty());
+        live.observe(
+            "s",
+            "claude_hooks",
+            "edit",
+            "Edit",
+            Some(&id("src/a.rs")),
+            now,
+            1,
+        );
+        assert_eq!(live.sessions["s"].dirty.len(), 1);
+    }
 }

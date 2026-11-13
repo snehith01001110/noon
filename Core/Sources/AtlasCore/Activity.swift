@@ -6,6 +6,20 @@ private func activityWireSize<T: Encodable>(_ value: T) throws -> Int {
     return try encoder.encode(value).count
 }
 
+/// XP4: where a file outside the task's workspace is: an imported project, and
+/// which checkout of it (`folder`, the project's own; `other`, any other). A word
+/// this app doesn't know is kept and shown as another checkout.
+public struct ActivityPlace: Codable, Equatable, Hashable, Sendable {
+    public let project: String
+    public let checkout: String
+    public init(project: String, checkout: String) { self.project = project; self.checkout = checkout }
+    public var isOwnFolder: Bool { checkout == "folder" }
+    var isValid: Bool {
+        !project.isEmpty && project.utf8.count <= 128 && !project.contains("\0")
+            && !checkout.isEmpty && checkout.utf8.count <= 16 && checkout.utf8.allSatisfy { (97...122).contains($0) || $0 == 95 }
+    }
+}
+
 public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
     public var id: Int64 { seq }
     public let seq: Int64
@@ -20,8 +34,10 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
     public let callID: String?
     /// AC2: an `advice` record's text, what Noon told the agent.
     public let text: String?
+    /// XP4: on an `outside` record with a file, the project and checkout holding it.
+    public let place: ActivityPlace?
     enum CodingKeys: String, CodingKey {
-        case seq, at, source, kind, value, text
+        case seq, at, source, kind, value, text, place
         case sessionID = "session_id", projectID = "project_id", fileID = "file_id", actorID = "actor_id", callID = "call_id"
     }
     /// AC2–AC3: Noon's own tools, the values of `asked` records.
@@ -69,13 +85,16 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
         // AC3: one of Noon's tools the agent asked (a file for noon_file).
         case ("claude_hooks", "asked"), ("codex_hooks", "asked"):
             valid = Self.noonTools.contains(value) && (value == "noon_file" || fileID == nil)
-        // N10: a read, search or edit in another checkout of the repository, no file.
-        case ("claude_hooks", "outside"): valid = ["read", "search", "edit"].contains(value) && fileID == nil
+        // N10: a read, search or edit in another checkout of the repository, no file;
+        // XP4: from either agent, with a file exactly when it has a place.
+        case ("claude_hooks", "outside"), ("codex_hooks", "outside"):
+            valid = ["read", "search", "edit"].contains(value) && (fileID == nil) == (place == nil) && (place?.isValid ?? true)
         // N11: the agent's terminal started another conversation (`/clear`, `/resume`).
         case ("claude_hooks", "conversation"), ("codex_hooks", "conversation"): valid = ["clear", "resume"].contains(value) && fileID == nil
         default: valid = false
         }
         guard text == nil || kind == "advice" else { throw RuntimeFailure("Activity text belongs to advice only") }
+        guard place == nil || kind == "outside" else { throw RuntimeFailure("Activity place belongs to outside only") }
         guard valid else { throw RuntimeFailure("Unsupported activity source or kind") }
         for (id, limit) in [(actorID, 256), (callID, 512)] {
             if let id {
@@ -85,7 +104,7 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
             }
         }
         if let fileID {
-            guard ["read", "search", "edit", "file_state", "advice", "asked"].contains(kind),
+            guard ["read", "search", "edit", "file_state", "advice", "asked", "outside"].contains(kind),
                   WorkspaceFileIdentity.isSafeRelativeFileID(fileID) else {
                 throw RuntimeFailure("Invalid activity file identity")
             }

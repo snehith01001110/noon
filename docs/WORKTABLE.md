@@ -43,8 +43,8 @@ below pass. No readiness percentage or date.
   acceptance of XP2/XP3 is pending (checklist rows). Next: XP4 → XP11.
   **Incident (XP0, November 13):** a measurement run accepted Codex's own
   "Update now" prompt and upgraded the globally installed Codex from
-  0.167.0 to 0.169.0 (`npm install -g`); not reverted (`npm install -g
-  @openai/codex@0.169.0`… `@0.167.0` restores it). The script now turns
+  0.167.0 to 0.169.0 (`npm install -g`); not reverted
+  (`npm install -g @openai/codex@0.167.0` restores it). The script now turns
   Codex's update check off and puts refusing package managers first on
   the agents' PATH. `check_codex_hooks_installed.py` passes on 0.169.0
   (`build/Codex-0.169/`); the upstream review from 0.162.1 is still to do.
@@ -387,6 +387,16 @@ In the order that unblocks the most:
   a fix that preserves configuration-race, content and deletion safeguards,
   with native Git 2.39 regression and fresh review. Evidence:
   `build/RC15/linux-validation-review.md` and `linux-before-git-2.54/`.
+- **Work in other projects (XP4, November 13):** a runtime or app from
+  before XP4 can't read the activity of a runtime that recorded work in
+  another imported project (an `outside` record now names a file), as with
+  N10 and N11: run older builds on their own data folder. Outside the task's
+  workspace only what a hook names is seen (Claude Code's file tools, both
+  agents' plainly written shell reads and redirects, Codex's patches), only
+  in imported projects, and a shell command only in projects' own folders
+  and Noon's task workspaces; terminal providers aren't seen there. Until
+  XP5, the map doesn't draw such a touch (the token stays on the task's own
+  project).
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

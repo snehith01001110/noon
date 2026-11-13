@@ -394,6 +394,39 @@ private func member(_ path: Data) throws -> GraphFile {
     }
 }
 
+@Test func workInAnotherProjectDecodesWithItsPlace() throws {
+    // XP4: an `outside` record with a file names its place, from either agent.
+    func record(_ seq: Int, source: String = "claude_hooks", kind: String = "outside", value: String = "edit",
+                file: String? = "src/api.ts", place: (String, String)? = ("backend", "folder")) -> JSONValue {
+        var fields: [String: JSONValue] = ["seq": .number(Double(seq)), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string(source), "kind": .string(kind), "value": .string(value)]
+        if let file { fields["file_id"] = .string(Data(file.utf8).base64EncodedString()) }
+        if let place { fields["place"] = .object(["project": .string(place.0), "checkout": .string(place.1)]) }
+        return .object(fields)
+    }
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage([record(1), record(2, source: "codex_hooks", value: "read", place: ("backend", "other")),
+                                     record(3, file: nil, place: nil), record(4, place: ("backend", "sandbox"))],
+                                    position: 4), requestedCursor: nil)
+    #expect(timeline.observations.map(\.place) == [ActivityPlace(project: "backend", checkout: "folder"),
+                                                   ActivityPlace(project: "backend", checkout: "other"), nil,
+                                                   ActivityPlace(project: "backend", checkout: "sandbox")])
+    #expect(timeline.observations[0].place?.isOwnFolder == true && timeline.observations[3].place?.isOwnFolder == false)
+    // Never a touch of the task's own project.
+    #expect(ArchitectureOverlaySession.observedFiles(timeline.observations, of: try owner()).touches.isEmpty)
+    for bad in [record(1, file: nil), record(1, place: nil), record(1, kind: "read", value: "Read"),
+                record(1, place: ("", "folder")), record(1, place: ("backend", "Folder"))] {
+        var refused = ActivityTimeline()
+        #expect(throws: RuntimeFailure.self) { try refused.apply(activityPage([bad], position: 1), requestedCursor: nil) }
+    }
+    // A last touch in another project isn't drawn in the task's own (until XP5 places it).
+    let placed = SessionLastTouch(fileID: Data("src/api.ts".utf8).base64EncodedString(), kind: "edit", at: 1, seq: 1,
+                                  place: ActivityPlace(project: "backend", checkout: "folder"))
+    #expect(placed.touch == nil)
+    let decoded = try JSONDecoder().decode(SessionLastTouch.self, from: Data(#"{"file_id":"YS50cw==","kind":"read","at":1,"seq":2,"place":{"project":"b","checkout":"other"}}"#.utf8))
+    #expect(decoded.place == ActivityPlace(project: "b", checkout: "other") && decoded.touch == nil)
+}
+
 @Test func aNewConversationDecodesWithoutStoppingTheFeed() throws {
     // N11: `/clear` or `/resume` in the task's terminal, from either agent.
     func record(_ seq: Int, _ source: String, _ value: String, file: String? = nil) -> JSONValue {

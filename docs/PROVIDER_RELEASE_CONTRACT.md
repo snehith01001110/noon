@@ -99,6 +99,28 @@ searched (`grep`, `rg`). This is
   Remote executor paths are not covered by this local-hook guarantee.
 - The command itself is never sent or stored, only the files' workspace
   paths.
+- **Files in other imported projects (XP4, `activity_places_v1`):** a file
+  tool's path, a plainly read or searched file, a plainly written target
+  (AF1's forms) and, for Codex, a path an `apply_patch` names, that is a
+  regular file of an imported project outside the task's workspace is
+  recorded as `outside` with the file (relative to the checkout holding it)
+  and its place: the project, and `folder` (the project's own folder) or
+  `other` (any other checkout). The nearest `.git` above the path decides
+  the project, so a repository nested in another counts only when it is
+  imported itself. The hook reads the projects (read-only, from
+  `atlas.sqlite3`) only for a path outside the workspace. Rules and gaps:
+  - plain literal shell forms only, as above; a shell command looks only in
+    projects' own folders and Noon's task workspaces, never in another
+    worktree elsewhere (a file tool's path can be anywhere);
+  - imported projects only: a path in a folder Noon doesn't hold is never
+    recorded;
+  - a program's own write outside the task's workspace is seen only when a
+    hook names it (a build script's output isn't);
+  - terminal providers (Gemini CLI, OpenCode, custom commands) are never
+    seen outside their workspace;
+  - Codex's `apply_patch` paths come as the model wrote them; relative ones
+    join the payload's `cwd` (XP0: the task's workspace). A patch over
+    16 KiB isn't read.
 - On the map, only activity recorded in the last 5 seconds lights up.
   History replayed at launch, or a finished task's reads when it is selected,
   never does.
