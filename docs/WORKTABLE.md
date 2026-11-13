@@ -27,6 +27,18 @@ below pass. No readiness percentage or date.
 
 ## State (November 13, 2026)
 
+- **SSH plain-folder setup fix is ready to land:** task/ssh-folder-setup,
+  implementation `0c7b14a2`. The remote picker now uses remote inspect/setup
+  and the shared consent form for plain folders/unborn repositories; paths and
+  mutations stay on that host. Cancel returns to browsing; failed browsing
+  clears the previous selection. Private Debug and expanded headless host/store
+  integration exit 0; backend setup reports 13 cases, 12 executed and one
+  optional 300,000-file stress skip, exit 0. Observer/size/diff checks exit 0;
+  fresh review finds no blockers/majors (`build/SSHFolder/review.md`). Manual
+  UI acceptance remains pending. No real user host/repository/data/session or
+  production app was used. Untagged corrective work; model/effort unverified,
+  existing Codex continuation override honored. This is not a new release.
+
 - **Noon 0.4.0 / build 5 / RC15 is published**, November 13, at the user's
   release instruction; frozen product `732fc75c`. SH3–SH8 SSH UI/routing/recovery
   ships. Apple accepted `c95c4c51-01e0-4f37-a325-e2fb95f1413a` after the agreement

@@ -78,9 +78,13 @@ configuration. Its connection terminal shows SSH's own host-key, passphrase
 and password prompts; Noon never stores a password or forwards your SSH agent.
 Check a new computer's fingerprint before accepting it.
 
-Noon puts its helper in `~/.noon` on that computer. Choose a folder marked as a
-Git repository in the browser, or enter its absolute path, then click **Add
-Project**. Agents and their separate workspaces run on that computer. Its
+Noon puts its helper in `~/.noon` on that computer. Choose a folder in the
+browser, or enter its absolute path, then click **Add Project**. A folder without
+Git, or a repository with no commits, opens **Set up version control** first.
+Review the files, exclusions and Git identity, then choose **Set Up and Add**;
+setup and its first commit happen on that computer only after confirmation.
+Cancel returns to the host's folder browser. Agents and their separate
+workspaces run on that computer. Its
 projects appear under the computer's alias, with a connection dot; its tasks
 say **on <alias>**. Changes, files, maps and Git actions work through the
 connection. Install Git and agents on that computer, then use **Rescan**.
