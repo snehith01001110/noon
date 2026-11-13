@@ -45,7 +45,8 @@ below pass. No readiness percentage or date.
   by the user (Known limits). Packaged-runtime realistic soak exits 0 (20,000 files, three agents,
   15 minutes): worst-task overlay p95 4.257 s, zero errors/timeouts/indexer
   restarts, convergence 0.3 s. Owned test services are stopped. **Apple notarization is blocked by HTTP403: missing/
-  expired team agreement; account holder must accept it.** No submission ID,
+  expired team agreement per Apple API. User reports acceptance, but
+  API still returns403 after waiting and retrying; account-state check needed.** No submission ID,
   final stapled ZIP or publication exists; public 0.3.0 remains current. Next:
   after the account holder accepts the agreement, retry notarization/stapling,
   then final artifact/feed review,
@@ -245,8 +246,11 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 - **RC15 publication:** Apple Developer team `68YAY3V65J` account holder must
   accept the missing/expired agreement at [Apple Developer](https://developer.apple.com/account/)
-  (or App Store Connect if directed). Two notarization attempts returned HTTP403,
-  no submission ID; stop retries until the agreement changes. All automated
+  (or App Store Connect if directed). The user reported agreement acceptance November 13, but two further
+  submission attempts after a propagation wait, plus account-history lookup,
+  still return HTTP403 (four submission attempts total). No submission ID.
+  Provider versions remain unchanged. Check team/account agreement state;
+  stop retries until another account-state change. All automated
   validation and soak are complete. No final stapled ZIP/feed or new public
   release exists; 0.3.0 remains current.
 
