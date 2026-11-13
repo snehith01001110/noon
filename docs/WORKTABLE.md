@@ -27,12 +27,17 @@ below pass. No readiness percentage or date.
 
 ## State (November 13, 2026)
 
-- **Folder-import wording update in progress:** clarify eligible project folders
-  on Mac/SSH, consent before setup, protected/access/size limits and the boundary
-  between main/Play and published 0.4.0. Correct Mac-only setup/permission text
-  shared with SSH. Website FAQ/start wording is being updated at the user's
-  explicit request; current version/checksum/requirements remain unchanged.
-  Untagged copy task; model/effort unverified, existing Codex override honored.
+- **Folder-import wording is updated:** app pickers, setup/permission errors,
+  README, bundled help and next-release guide explain eligible local/SSH folders,
+  explicit setup consent, protected/access/size limits and main/Play versus
+  published 0.4.0. Mac-only shared text is corrected for host ownership, recovery
+  and undo. Website FAQ/start/merge wording is live at `e61263b`; Pages and exact
+  live HTML verified, with release version/checksum/requirements/links unchanged.
+  App/docs implementation `8eda9809`, docs clarification `51ae1cd6`; final private
+  Debug and 16 affected Core tests exit 0. Links/diff/size checks pass, fresh
+  review confirms no blockers/majors (`build/FolderCopy/`). Manual UI acceptance
+  remains pending. Untagged copy task; model/effort unverified, existing Codex
+  override honored. No new app release or production launch was performed.
 
 - **SSH plain-folder setup fix is complete:** implementation `0c7b14a2`. The remote picker now uses remote inspect/setup
   and the shared consent form for plain folders/unborn repositories; paths and
