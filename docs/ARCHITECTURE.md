@@ -740,6 +740,19 @@ layout helper places them (results are cached in
 sit on the system that owns the file each agent last touched. Limits and
 coverage are in the [support matrix](MAP_SUPPORT_MATRIX.md).
 
+**What the map shows (XP1).** `CanvasScope` is All projects, one project, or
+a set of two or more (`.projects`, made only by `CanvasScope.showing`, which
+turns an empty, single or complete set into the other two). Readers ask
+`shows(id)` (which blocks are drawn and which whole maps are read) or
+`only` (the one project the Explorer, Go to File, Back and the new task
+default to). A set loses projects the snapshot no longer has; while a
+computer is still reporting after launch it keeps that computer's projects.
+`graph-layout-v1.json` saves a set in `shownProjectIDs` (sorted) with its
+camera in `shownViewport`, never in `viewports`, whose loader before XP1
+refuses a second viewport without a project; those builds ignore the two
+keys and open All projects. `focusedProjectID` wins when both are present;
+only the current set's camera is kept.
+
 The older `project.graph` methods and their area configuration still exist
 for compatibility; the app reads them only on demand (the legacy area
 inspector, a task's requested areas, the new-task sheet's area picker when

@@ -99,7 +99,7 @@ struct ContentView: View {
             if let id = agentProjectID, !projects.contains(id) { agentProjectID = nil }
         }
         .onAppear {
-            if case .project(let id) = store.workspace.state.canvasScope { expandedNavigator.insert(id) }
+            if let id = store.workspace.state.canvasScope.only { expandedNavigator.insert(id) }
         }
         .alert("Couldn’t complete the request", isPresented: Binding(get: { store.runtimeError != nil && !store.showNewTask && launchDraft == nil }, set: { if !$0 { store.runtimeError = nil } })) {
             Button("OK") { store.runtimeError = nil }
@@ -163,10 +163,9 @@ struct ContentView: View {
     }
 
     private var projectScopeTitle: String {
-        if case .project(let id) = store.workspace.state.canvasScope {
-            return realProjects.first { $0.id.uuidString.lowercased() == id }?.name ?? "All projects"
-        }
-        return "All projects"
+        MapScopeText.title(store.workspace.state.canvasScope,
+                           name: { id in realProjects.first { $0.id.uuidString.lowercased() == id }?.name },
+                           order: realProjects.map { $0.id.uuidString.lowercased() })
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -337,7 +336,7 @@ struct ContentView: View {
     private var quickProjectID: UUID? {
         if let project = taskProject { return project.id }
         if let id = quickProjectSelection, realProjects.contains(where: { $0.id == id }) { return id }
-        if case .project(let id) = store.workspace.state.canvasScope, let project = realProjects.first(where: { $0.id.uuidString.lowercased() == id }) { return project.id }
+        if let id = store.workspace.state.canvasScope.only, let project = realProjects.first(where: { $0.id.uuidString.lowercased() == id }) { return project.id }
         return realProjects.count == 1 ? realProjects.first?.id : nil
     }
     private var projectRail: some View {
@@ -351,7 +350,7 @@ struct ContentView: View {
         let candidates: [String?] = [
             { if case .project(let id) = store.workspace.state.selection { return id }; return nil }(),
             store.workspace.selectedSession?.projectID,
-            { if case .project(let id) = store.workspace.state.canvasScope { return id }; return nil }(),
+            store.workspace.state.canvasScope.only,
             known.count == 1 ? known.first : nil,
         ]
         return candidates.compactMap { $0 }.first { known.contains($0) }

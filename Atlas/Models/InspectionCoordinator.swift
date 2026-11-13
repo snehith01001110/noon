@@ -565,7 +565,7 @@ final class InspectionCoordinator: ObservableObject {
            !changes.files.contains(where: { $0.id == workspace.state.selectedFileBySessionID[id] }) {
             workspace.setSelectedFile(changes.files.first?.id, sessionID: id)
         }
-        if case .project(let id) = workspace.state.canvasScope, projectIDs.contains(id) { focusedProjectID = id }
+        if let id = workspace.state.canvasScope.only, projectIDs.contains(id) { focusedProjectID = id }
         else { focusedProjectID = nil }
         let nextDiff: ReviewFileKey?
         if let id = selectedSessionID, workspace.state.detailTabBySessionID[id] == .changes,

@@ -1,8 +1,54 @@
 import Foundation
 
+/// What the map shows (XP1): every project, one project, or a set of projects.
 public enum CanvasScope: Hashable, Sendable {
     case allProjects
     case project(String)
+    /// Two or more chosen projects, never all of them: made only by `showing`.
+    case projects(Set<String>)
+
+    /// The scope that shows `ids` among `all` (the projects that exist): no known id
+    /// shows everything, one shows that project, every project (two or more) is All
+    /// projects, else the set.
+    public static func showing(_ ids: Set<String>, of all: [String]) -> CanvasScope {
+        let known = Set(all)
+        let kept = ids.intersection(known)
+        if kept.isEmpty { return .allProjects }
+        if kept.count == 1, let id = kept.first { return .project(id) }
+        if kept == known { return .allProjects }
+        return .projects(kept)
+    }
+
+    /// Whether the map shows the project.
+    public func shows(_ id: String) -> Bool {
+        switch self {
+        case .allProjects: true
+        case .project(let shown): shown == id
+        case .projects(let shown): shown.contains(id)
+        }
+    }
+
+    /// The one project shown, else nil (All projects, or a set).
+    public var only: String? {
+        if case .project(let id) = self { return id }
+        return nil
+    }
+
+    /// The shown projects among `order`, in that order.
+    public func shown(in order: [String]) -> [String] { order.filter(shows) }
+
+    /// This scope with `id` shown too.
+    public func adding(_ id: String, of all: [String]) -> CanvasScope {
+        guard all.contains(id), !shows(id) else { return self }
+        return Self.showing(Set(shown(in: all)).union([id]), of: all)
+    }
+
+    /// This scope without `id`; the last shown project stays (the map never shows nothing).
+    public func removing(_ id: String, of all: [String]) -> CanvasScope {
+        let remaining = Set(shown(in: all)).subtracting([id])
+        guard shows(id), !remaining.isEmpty else { return self }
+        return Self.showing(remaining, of: all)
+    }
 }
 
 public enum WorkspaceSelection: Hashable, Sendable {
@@ -98,7 +144,7 @@ public struct WorkspaceState: Equatable, Sendable {
         case .none, .declaredRelationship: break
         }
         guard repositoryAvailable else { return nil }
-        if case .project(let id) = canvasScope, projectIDs.contains(id) { return .repository(projectID: id) }
+        if let id = canvasScope.only, projectIDs.contains(id) { return .repository(projectID: id) }
         if projectIDs.count == 1, let id = projectIDs.first { return .repository(projectID: id) }
         return nil
     }
@@ -119,9 +165,16 @@ public struct WorkspaceState: Equatable, Sendable {
 
     /// An authoritative runtime snapshot can remove an identity, never substitute one.
     /// Graph selections remain until graph data can validate their local identities.
-    public mutating func reconcile(projectIDs: Set<String>, sessionIDs: Set<String>) {
-        if case .project(let id) = canvasScope, !projectIDs.contains(id) {
-            canvasScope = .allProjects
+    /// `complete`: every computer has reported its projects; until then a set keeps the
+    /// projects not yet reported (a host still connecting after launch, XP1).
+    public mutating func reconcile(projectIDs: Set<String>, sessionIDs: Set<String>, complete: Bool = true) {
+        switch canvasScope {
+        case .project(let id): if !projectIDs.contains(id) { canvasScope = .allProjects }
+        case .projects(let ids):
+            // While a computer is still reporting, a set that shows at least one
+            // reported project waits for the rest; the map never shows nothing.
+            if complete || ids.isDisjoint(with: projectIDs) { canvasScope = .showing(ids, of: Array(projectIDs)) }
+        case .allProjects: break
         }
         switch selection {
         case .session(let id):
@@ -138,10 +191,20 @@ public struct WorkspaceState: Equatable, Sendable {
         selectedFileBySessionID = selectedFileBySessionID.filter { sessionIDs.contains($0.key) }
         selectedPathBySessionID = selectedPathBySessionID.filter { sessionIDs.contains($0.key) }
         selectedPathByProjectID = selectedPathByProjectID.filter { projectIDs.contains($0.key) }
+        let current = canvasScope
         viewportByScope = viewportByScope.filter {
-            if case .project(let id) = $0.key { return projectIDs.contains(id) }
-            return true
+            switch $0.key {
+            case .project(let id): projectIDs.contains(id)
+            case .projects: $0.key == current
+            case .allProjects: true
+            }
         }
+    }
+
+    /// Keeps at most one set's camera: the current scope's (XP1).
+    public mutating func dropOtherSetViewports() {
+        let current = canvasScope
+        viewportByScope = viewportByScope.filter { if case .projects = $0.key { return $0.key == current }; return true }
     }
 }
 

@@ -29,12 +29,19 @@ public struct WorkspaceLayoutStorage: Sendable {
     private static let byteLimit = 16 * 1024 * 1024
     private struct Placement: Codable { let id: GraphNodeID; let point: GraphPoint }
     private struct Viewport: Codable { let projectID: String?; let value: WorkspaceViewport }
+    /// XP1: a set of shown projects is saved in `shownProjectIDs` with its camera in
+    /// `shownViewport`, never in `viewports` (a second viewport without a project makes
+    /// builds before XP1 reject the whole file). Those builds ignore both keys and open
+    /// All projects.
     private struct Document: Codable {
         let schemaVersion: Int
         let focusedProjectID: String?
         let placements: [Placement]
         let viewports: [Viewport]
+        var shownProjectIDs: [String]? = nil
+        var shownViewport: WorkspaceViewport? = nil
     }
+    private static let shownLimit = 1_000
     public init(dataDirectory: URL) { fileURL = dataDirectory.appendingPathComponent("graph-layout-v1.json") }
 
     public func load() throws -> WorkspaceLayoutPreferences {
@@ -49,7 +56,8 @@ public struct WorkspaceLayoutStorage: Sendable {
         do { document = try JSONDecoder().decode(Document.self, from: bytes) }
         catch { throw WorkspaceLayoutStorageError.invalidPreferences }
         guard document.schemaVersion == 1, document.placements.count <= 100_000,
-              document.viewports.count <= 10_000, document.focusedProjectID.map(Self.validID) ?? true else {
+              document.viewports.count <= 10_000, document.focusedProjectID.map(Self.validID) ?? true,
+              document.shownProjectIDs.map(Self.validShown) ?? true, document.shownViewport.map(Self.validViewport) ?? true else {
             throw WorkspaceLayoutStorageError.invalidPreferences
         }
         var positions: [GraphNodeID: GraphPoint] = [:]
@@ -68,15 +76,23 @@ public struct WorkspaceLayoutStorage: Sendable {
             }
             viewports[scope] = viewport.value
         }
-        return WorkspaceLayoutPreferences(focus: document.focusedProjectID.map(CanvasScope.project) ?? .allProjects,
-                                          viewports: viewports, layout: GraphLayout(positions: positions))
+        // The single project wins when both are present.
+        var focus = document.focusedProjectID.map(CanvasScope.project) ?? .allProjects
+        if document.focusedProjectID == nil, let shown = document.shownProjectIDs {
+            focus = .projects(Set(shown))
+            if let camera = document.shownViewport { viewports[focus] = camera }
+        }
+        return WorkspaceLayoutPreferences(focus: focus, viewports: viewports, layout: GraphLayout(positions: positions))
     }
 
     public func save(_ preferences: WorkspaceLayoutPreferences) throws {
-        let focusedProjectID: String?
-        if case .project(let id) = preferences.focus { focusedProjectID = id } else { focusedProjectID = nil }
+        let focusedProjectID = preferences.focus.only
+        var shownProjectIDs: [String]?
+        if case .projects(let ids) = preferences.focus { shownProjectIDs = ids.sorted() }
         guard preferences.layout.positions.count <= 100_000, preferences.viewports.count <= 10_000,
-              focusedProjectID.map(Self.validID) ?? true else { throw WorkspaceLayoutStorageError.invalidPreferences }
+              focusedProjectID.map(Self.validID) ?? true, shownProjectIDs.map(Self.validShown) ?? true else {
+            throw WorkspaceLayoutStorageError.invalidPreferences
+        }
         let placements = try preferences.layout.positions.keys.sorted().map { id in
             let point = preferences.layout.positions[id]!
             guard Self.validID(id.projectID), Self.validID(id.areaID), WorkspaceLayoutPreferences.validPosition(point) else {
@@ -84,15 +100,27 @@ public struct WorkspaceLayoutStorage: Sendable {
             }
             return Placement(id: id, point: point)
         }
-        let viewports = try preferences.viewports.map { scope, value in
+        var shownViewport: WorkspaceViewport?
+        let viewports = try preferences.viewports.compactMap { scope, value -> Viewport? in
             let projectID: String?
-            if case .project(let id) = scope { projectID = id } else { projectID = nil }
+            switch scope {
+            case .project(let id): projectID = id
+            case .allProjects: projectID = nil
+            case .projects:
+                // Only the saved set's camera is kept, outside `viewports`.
+                if scope == preferences.focus {
+                    guard Self.validViewport(value) else { throw WorkspaceLayoutStorageError.invalidPreferences }
+                    shownViewport = value
+                }
+                return nil
+            }
             guard projectID.map(Self.validID) ?? true, Self.validViewport(value) else { throw WorkspaceLayoutStorageError.invalidPreferences }
             return Viewport(projectID: projectID, value: value)
         }.sorted { ($0.projectID ?? "") < ($1.projectID ?? "") }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let bytes = try encoder.encode(Document(schemaVersion: 1, focusedProjectID: focusedProjectID, placements: placements, viewports: viewports))
+        let bytes = try encoder.encode(Document(schemaVersion: 1, focusedProjectID: focusedProjectID, placements: placements,
+                                                viewports: viewports, shownProjectIDs: shownProjectIDs, shownViewport: shownViewport))
         guard bytes.count <= Self.byteLimit else { throw WorkspaceLayoutStorageError.invalidPreferences }
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
@@ -100,6 +128,9 @@ public struct WorkspaceLayoutStorage: Sendable {
     }
 
     private static func validID(_ id: String) -> Bool { !id.isEmpty && id.utf8.count <= 16_384 }
+    private static func validShown(_ ids: [String]) -> Bool {
+        (2...shownLimit).contains(ids.count) && Set(ids).count == ids.count && ids.allSatisfy(validID)
+    }
     private static func validViewport(_ viewport: WorkspaceViewport) -> Bool {
         WorkspaceLayoutPreferences.validPosition(GraphPoint(x: viewport.x, y: viewport.y)) &&
             viewport.scale.isFinite && WorkspaceViewport.scaleRange.contains(viewport.scale)

@@ -22,8 +22,9 @@ public enum ExplorerSections {
     public static let maximumRead = 6
 
     /// The sections in order: projects (the scoped one; with All projects every project,
-    /// in the navigator's order), then tasks (running ones, oldest first, and the
-    /// selected one; with a project scope only that project's running tasks), then a
+    /// with a set the shown ones, in the navigator's order), then tasks (running ones,
+    /// oldest first, and the selected one; with a project scope or a set only the shown
+    /// projects' running tasks), then a
     /// revealed root not already listed. Archived tasks and workspaces removed by
     /// Workspace Cleanup are never listed (a running task's can't be removed).
     public static func roots(scope: CanvasScope, projectIDs: [String], sessions: [SessionRecord], selectedSessionID: String?,
@@ -35,15 +36,19 @@ public enum ExplorerSections {
             guard seen.insert(root).inserted else { return }
             result.append(ExplorerRoot(root: root, defaultOpen: open))
         }
-        let scoped: String? = { if case .project(let id) = scope, known.contains(id.lowercased()) { return id.lowercased() }; return nil }()
+        let scoped: String? = scope.only.map { $0.lowercased() }.flatMap { known.contains($0) ? $0 : nil }
+        // A set lists its shown projects as All projects lists all (XP1).
+        let shown: [String] = { if case .projects = scope { return projectIDs.filter(scope.shows) }; return projectIDs }()
         if let scoped {
             add(.project(scoped), open: true)
         } else {
-            for id in projectIDs { add(.project(id.lowercased()), open: projectIDs.count == 1) }
+            for id in shown { add(.project(id.lowercased()), open: shown.count == 1) }
         }
         let listed = sessions.filter { !$0.isArchived && !cleaned.contains($0.id) }
+        let shownIDs = Set(shown.map { $0.lowercased() })
         let running = listed.filter { session in
-            session.state.isActive && (scoped == nil || session.projectID.lowercased() == scoped)
+            let project = session.projectID.lowercased()
+            return session.state.isActive && (scoped.map { project == $0 } ?? shownIDs.contains(project))
         }.sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt < $1.createdAt }
         for session in running { add(.session(session.id), open: session.id == selectedSessionID) }
         if let selectedSessionID, listed.contains(where: { $0.id == selectedSessionID }) {

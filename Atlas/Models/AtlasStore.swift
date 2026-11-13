@@ -112,9 +112,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         if !workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent) { workspace.restoreWorkspace() }
         workspace.workbench.activate(.map)
         let serial = (mapLocateRequest?.serial ?? 0) + 1
-        if case .project(let shown) = workspace.state.canvasScope, shown != session.projectID {
-            workspace.focus(.project(session.projectID))
-        }
+        let scope = workspace.state.canvasScope
+        if !scope.shows(session.projectID) { workspace.focus(scope.adding(session.projectID, of: workspace.projectOrder)) }
         mapLocateRequest = LocateRequest(serial: serial, sessionID: session.id)
     }
     /// Set once when the saved names couldn't be read or saved.
@@ -262,8 +261,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         // MS8 review: whole-map reads only for the projects on the canvas.
         architectureMap.isShown = { [weak self] id in
             guard let self else { return true }
-            if case .project(let shown) = self.workspace.state.canvasScope { return shown == id }
-            return true
+            return self.workspace.state.canvasScope.shows(id)
         }
         workspace.onPresentationChange = { [weak self] in
             self?.architectureMap.shownChanged()
@@ -596,11 +594,15 @@ final class AtlasStore: ObservableObject, TickPublishing {
     func forgetDefaultedViewports() {
         let defaulted = architectureMap.takeDefaulted()
         guard !defaulted.isEmpty else { return }
-        workspace.forgetViewports([.allProjects] + defaulted.sorted().map { CanvasScope.project($0) })
+        var scopes = [CanvasScope.allProjects] + defaulted.sorted().map { CanvasScope.project($0) }
+        if case .projects(let shown) = workspace.state.canvasScope, !shown.isDisjoint(with: defaulted) {
+            scopes.append(workspace.state.canvasScope)
+        }
+        workspace.forgetViewports(scopes)
     }
 
     func architectureChanged(_ states: [String: ArchitectureProjectState]) {
-        let visible: String? = if case .project(let id) = workspace.state.canvasScope { id } else { nil }
+        let visible = workspace.state.canvasScope.only
         architectureMap.update(publications: states.compactMapValues(\.publication), visible: visible)
         forgetDefaultedViewports()
         let current = Set(projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() })

@@ -144,3 +144,20 @@ public struct WorkspacePresentationStorage: Sendable {
         try WorkspacePreferenceFile.write(bytes, to: fileURL)
     }
 }
+
+/// What the toolbar says the map shows (XP1; XP2 adds a computer's name).
+public enum MapScopeText {
+    public static let allProjects = "All projects"
+    /// "All projects", the one project's name, or "N projects" (the shown projects
+    /// among `order`).
+    public static func title(_ scope: CanvasScope, name: (String) -> String?, order: [String]) -> String {
+        switch scope {
+        case .allProjects: return allProjects
+        case .project(let id): return name(id) ?? allProjects
+        case .projects:
+            let shown = scope.shown(in: order)
+            if shown.count == 1, let only = name(shown[0]) { return only }
+            return shown.isEmpty ? allProjects : "\(shown.count) projects" // plural-ok: a set shows two or more
+        }
+    }
+}

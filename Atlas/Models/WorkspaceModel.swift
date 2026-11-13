@@ -150,6 +150,7 @@ final class WorkspaceModel: ObservableObject {
         case .session, .project, .none: break
         }
         state.canvasScope = scope
+        state.dropOtherSetViewports()
         focusRevision &+= 1
         persistLayout(); onPresentationChange?()
     }
@@ -462,7 +463,9 @@ final class WorkspaceModel: ObservableObject {
 
     /// `projectOrder`: the projects as the navigator lists them (the Explorer's order);
     /// by ID when not given.
-    func update(projectIDs: Set<String>, sessions: [SessionRecord], projectOrder: [String]? = nil) {
+    /// `complete`: every computer has reported its projects (XP1: a restored set keeps
+    /// a host's projects while it connects).
+    func update(projectIDs: Set<String>, sessions: [SessionRecord], projectOrder: [String]? = nil, complete: Bool = true) {
         if self.sessions != sessions { self.sessions = sessions }
         let order = projectOrder?.filter { projectIDs.contains($0) } ?? projectIDs.sorted()
         if self.projectOrder != order { self.projectOrder = order }
@@ -472,7 +475,7 @@ final class WorkspaceModel: ObservableObject {
         let previous = state
         var nextState = state
         let sessionIDs = Set(sessions.filter { !$0.isArchived }.map(\.id))
-        nextState.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs)
+        nextState.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs, complete: complete)
         if nextState != state { state = nextState }
         workbench.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs)
         let kept: (FilesRoot) -> Bool = {

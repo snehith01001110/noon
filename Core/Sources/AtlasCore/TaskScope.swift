@@ -62,7 +62,7 @@ public struct TaskCreationContext: Equatable, Sendable {
         case .mapEdge(let project, _), .project(let project): return Self(projectID: project)
         default: break
         }
-        if case .project(let project) = canvasScope { return Self(projectID: project) }
+        if let project = canvasScope.only { return Self(projectID: project) }
         return Self(projectID: nil)
     }
 }

@@ -104,9 +104,7 @@ struct WorkspaceCanvasView: View {
     }
     /// Projects on this canvas, in sidebar order.
     private var order: [String] {
-        let ids = store.projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() }
-        if case .project(let id) = scope { return ids.filter { $0 == id } }
-        return ids
+        scope.shown(in: store.projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() })
     }
     private var blocks: [ArchitectureMapBlock] { map.blocks(order: order, collapsed: collapsed) }
     /// LM9b: the tiles of each agent's newest touch while it is live, by frame:
@@ -1559,7 +1557,7 @@ struct WorkspaceCanvasView: View {
 
     private func back() {
         let project: String?
-        if case .project(let id) = scope { project = id }
+        if let id = scope.only { project = id }
         else if let id = store.workspace.state.selection.mapProjectID { project = id }
         else {
             // All projects with nothing selected: the one project that can go back.
@@ -1660,10 +1658,7 @@ struct WorkspaceCanvasView: View {
     }
 
     /// The project this canvas is focused on, if any.
-    private var scopeProject: String? {
-        if case .project(let id) = scope { return id }
-        return nil
-    }
+    private var scopeProject: String? { scope.only }
 
     // MARK: Agents
 

@@ -40,7 +40,7 @@ struct WorkspaceActionsPublisher: View {
     }
     /// The project whose map Back applies to, as the canvas decides it.
     private var mapProjectForBack: String? {
-        if case .project(let id) = scope { return id }
+        if let id = scope.only { return id }
         if let id = selection.mapProjectID { return id }
         // All projects with nothing selected: the one project that can go back.
         let back = observedMap.navigation.filter { $0.value.canGoBack }.map(\.key)
@@ -226,7 +226,8 @@ struct ProjectRail: View {
                 }.buttonStyle(.plain).help(project.path).accessibilityLabel("Focus \(project.name)")
                     .accessibilityAddTraits(store.workspace.state.selection == .project(id) ? .isSelected : [])
             }
-                .background(store.workspace.state.canvasScope == .project(id) ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(store.workspace.state.canvasScope != .allProjects && store.workspace.state.canvasScope.shows(id) ? AtlasTheme.raised : .clear,
+                            in: RoundedRectangle(cornerRadius: 6))
                 .overlay {
                     if store.workspace.state.selection == .project(id) {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(AtlasTheme.accent.opacity(0.6), lineWidth: 1)

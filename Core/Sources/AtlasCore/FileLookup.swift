@@ -147,7 +147,7 @@ public enum GoToFileScopes {
         let preferred: FilesRoot?
         if let selectedSessionID, roots.contains(.session(selectedSessionID)) {
             preferred = .session(selectedSessionID)
-        } else if case .project(let id) = scope, roots.contains(.project(id.lowercased())) {
+        } else if let id = scope.only, roots.contains(.project(id.lowercased())) {
             preferred = .project(id.lowercased())
         } else {
             preferred = roots.first { $0.projectID != nil }
