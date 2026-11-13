@@ -14,6 +14,13 @@ map tickets.
   change (`setup.objectWillChange.sink { … objectWillChange.send() }`),
   which the harness's structural rule forbids. Have the picker's view
   observe `setup` directly, then rerun the harness.
+- From XP2's review (November 13): ticking a project (eye, toolbar) goes
+  through `WorkspaceModel.focus`, so it clears a selected system or file
+  and refits the map, as every scope change does; a host with no projects
+  leaves an empty section under its name in the toolbar's menu; the Tasks
+  list's "Show Project on Map" now adds the project, like the project's
+  own "Show on Map". From Play, check that the toolbar's menu opens (its
+  items are the first toolbar menu reading the window's models).
 - From XP1's review (November 13): while a computer is still reporting
   after launch, a kept set can show only one reported project; `only` is
   then nil, so Back, the new task's default and Go to File act as for All
