@@ -20,7 +20,6 @@ import Foundation
     @Published private(set) var adding = false
     let setup = ProjectSetupModel()
     let store: AtlasStore
-    private var setupChanges: AnyCancellable?
     var onAdded: (() -> Void)?
     private var changes: AnyCancellable?
     private var operation: Task<Void, Never>?
@@ -33,7 +32,6 @@ import Foundation
         await Task.detached(priority: .utility) { SSHConfigReader.hosts() }.value
     }) {
         self.store = store
-        setupChanges = setup.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         setup.onDismiss = { [weak self] in
             if self?.step == .setup { self?.step = .folders }
         }

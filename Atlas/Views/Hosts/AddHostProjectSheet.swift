@@ -7,11 +7,16 @@ struct AddHostProjectSheet: View {
     @Environment(\.dismiss) private var dismiss
     init(store: AtlasStore) { _model = StateObject(wrappedValue: HostPickerModel(store: store)) }
     var body: some View {
+        // The setup step's progress is observed here, not forwarded through the
+        // picker's model (SP4b's rule: no model forwards a sub-model's change).
+        SetupProgressObserver(setup: model.setup) { setupRunning in content(setupRunning: setupRunning) }
+    }
+    @ViewBuilder private func content(setupRunning: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Add Project over SSH").font(.title2)
                 Spacer()
-                Button("Cancel") { model.cancel(); dismiss() }.keyboardShortcut(.cancelAction).disabled(model.adding || model.setup.isRunning)
+                Button("Cancel") { model.cancel(); dismiss() }.keyboardShortcut(.cancelAction).disabled(model.adding || setupRunning)
             }
             switch model.step {
             case .computer: computers
@@ -23,7 +28,7 @@ struct AddHostProjectSheet: View {
         }
         .padding(24).frame(width: 760, height: model.step == .computer ? 480 : 560)
         .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
-        .interactiveDismissDisabled(model.adding || model.setup.isRunning)
+        .interactiveDismissDisabled(model.adding || setupRunning)
         .onAppear {
             model.onAdded = { dismiss() }
             if !model.address.isEmpty { model.connect() }
@@ -113,4 +118,11 @@ struct AddHostProjectSheet: View {
             }
         }.frame(width: 225, height: 300)
     }
+}
+
+/// Re-renders its content when the setup step's model changes.
+private struct SetupProgressObserver<Content: View>: View {
+    @ObservedObject var setup: ProjectSetupModel
+    @ViewBuilder let content: (Bool) -> Content
+    var body: some View { content(setup.isRunning) }
 }

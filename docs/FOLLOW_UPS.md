@@ -9,11 +9,9 @@ map tickets.
 
 ## Open follow-ups
 
-- From XP1 (November 13): `scripts/test_store_idle.sh` fails on `main`
-  since `0c7b14a2`: `HostPickerModel.swift:36` forwards its setup model's
-  change (`setup.objectWillChange.sink { … objectWillChange.send() }`),
-  which the harness's structural rule forbids. Have the picker's view
-  observe `setup` directly, then rerun the harness.
+- From the SSH picker fix's review (November 13): on Add Project over
+  SSH, `setup.notice` (set when a chosen subfolder resolves to its
+  repository) isn't shown anywhere in the picker's sheet (as before).
 - From XP2's review (November 13): ticking a project (eye, toolbar) goes
   through `WorkspaceModel.focus`, so it clears a selected system or file
   and refits the map, as every scope change does; a host with no projects
