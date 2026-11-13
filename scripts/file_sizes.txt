@@ -39,7 +39,7 @@
 1063 Runtime/src/graph_index.rs
 2432 Runtime/src/merge.rs
 1638 Runtime/src/review.rs
-3626 Runtime/src/server.rs
+3310 Runtime/src/server.rs
 1413 Runtime/src/workspace_cleanup_files.rs
 3364 Runtime/src/workspace_cleanup_journal.rs
 1292 Runtime/src/workspace_cleanup_preview.rs
