@@ -231,6 +231,22 @@ up, and does nothing until you click **Set Up and Add**:
     those finish as usual.
   - A finished response doesn't mean the tests passed.
 
+### A task that works in several projects
+
+When a change spans projects (an API and the app that calls it), choose the
+other projects under **Also works in** when you start the task. The agent
+gets its own copy of each, beside its main one, and is told where they are.
+Noon remembers the choice for each project; in the composer the remembered
+projects show as a chip ("+ backend, ui") you can click to leave off for
+one task.
+
+It stays one task: one row ("also in backend, ui"), one agent on the map,
+moving into the other projects as it works there. Its Changes has a switch
+for each project, and each project's copy is reviewed, merged and cleaned
+up on its own, like any task's workspace. Stop, Resume, Archive and Delete
+act on the whole task. A copy is a separate folder: a relative path such as
+`../backend` from the task's folder doesn't reach it.
+
 ## Notifications
 
 Noon sends macOS notifications when an agent finishes a response, needs input or

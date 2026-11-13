@@ -10,6 +10,8 @@ struct NewTaskView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var projectID: UUID?
+    /// XP9: the other projects of its computer the task also works in.
+    @State private var also: [String] = []
     @State private var selectedAreas: Set<String> = []
     @State private var areaQuery = ""
     /// Systems selected on the map (SM12), by entity ID in selection order.
@@ -84,7 +86,41 @@ struct NewTaskView: View {
     }
     private func submitTask() {
         guard canSubmit else { return }
-        store.runTask(agent: taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext)
+        if let key = projectKey { UserDefaults.standard.set(also, forKey: AlsoWorksIn.key(project: key)) }
+        store.runTask(agent: taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext,
+                      also: alsoShown ? also : [])
+    }
+    /// XP9: the other projects of the starting project's computer, in sidebar order.
+    private var alsoCandidates: [MapScopeProject] {
+        guard let key = projectKey, let own = store.mapScopeProjects.first(where: { $0.id == key }) else { return [] }
+        return store.mapScopeProjects.filter { $0.computer == own.computer && $0.id != key }
+    }
+    private var alsoShown: Bool { connection.taskCopiesAvailable && !alsoCandidates.isEmpty }
+    private func loadAlso() {
+        guard let key = projectKey else { also = []; return }
+        also = AlsoWorksIn.remembered(UserDefaults.standard.stringArray(forKey: AlsoWorksIn.key(project: key)), starting: key,
+                                      available: alsoCandidates.map(\.id))
+    }
+    @ViewBuilder private var alsoWorksIn: some View {
+        if alsoShown {
+            VStack(alignment: .leading, spacing: 4) {
+                Menu {
+                    ForEach(alsoCandidates, id: \.id) { project in
+                        Toggle(project.name, isOn: Binding(get: { also.contains(project.id) }, set: { on in
+                            if on, !also.contains(project.id), also.count < AlsoWorksIn.limit { also.append(project.id) }
+                            if !on { also.removeAll { $0 == project.id } }
+                        }))
+                        .disabled(!also.contains(project.id) && also.count >= AlsoWorksIn.limit)
+                    }
+                } label: {
+                    LabeledContent(TaskCopiesText.alsoWorksIn) {
+                        Text(AlsoWorksIn.label(alsoCandidates.filter { also.contains($0.id) }.map(\.name))).lineLimit(1).truncationMode(.tail)
+                    }
+                }
+                .accessibilityLabel(TaskCopiesText.alsoWorksIn)
+                Text(TaskCopiesText.help).font(.caption).foregroundStyle(AtlasTheme.muted)
+            }
+        }
     }
     private var projects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
 
@@ -115,6 +151,7 @@ struct NewTaskView: View {
                 adoptAreas()
             }
             .onChange(of: usesSystems) { _, _ in adoptAreas() }
+            .onChange(of: projectID, initial: true) { _, _ in loadAlso() }
             // The legacy area picker reads its project's area graph only while it shows.
             .task(id: usesSystems ? nil : projectKey) {
                 guard !usesSystems, let key = projectKey else { return }
@@ -132,6 +169,7 @@ struct NewTaskView: View {
                 ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
             }
             if let projectID, store.projectsNeedingConfirmation.contains(projectID) { ProjectFolderConfirmation(projectID: projectID) }
+            alsoWorksIn
             Picker("Agent", selection: $store.preferredAgent) {
                 ForEach(agentChoices) { choice in
                     Text(choice.available ? choice.name : "\(choice.name) (not available)").tag(choice.name)

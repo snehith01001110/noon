@@ -141,6 +141,8 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     /// The snapshot carries the first 4 KiB of longer instructions, without the
     /// effective prompt that repeats them (RG2); the agent received them whole.
     public var instructionsTruncated: Bool? = nil
+    /// XP6: the task this record is a copy for (its own copy of another project).
+    public var copyOf: String? = nil
     public var isArchived: Bool { archived == true }
     /// The name the task goes by: the first line of its instructions.
     public var headline: String { TaskInstructions.headline(title) }
@@ -169,7 +171,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
             ? "Noon isn't hearing from Codex's hooks now. See its terminal: Codex may ask to trust the folder or Noon's hooks, or wait for your next prompt (Codex reports again from it)."
             : "Noon isn't hearing from \(provider)'s hooks now. See its terminal: \(provider) may ask whether you trust the folder."
     }
-    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated" }
+    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated", copyOf = "copy_of" }
 }
 extension SessionRecord {
     /// SK2b: what a task whose workspace waits its turn for the project's lock

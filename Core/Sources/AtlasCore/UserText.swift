@@ -717,3 +717,16 @@ public enum TaskWhereText {
         return "\(agent) \(did) \(file) in \(project)"
     }
 }
+
+/// XP9: a task that works in several projects, in the app's words.
+public enum TaskCopiesText {
+    public static let alsoWorksIn = "Also works in"
+    public static let none = "None"
+    public static let help = "The agent gets its own copy of each, to review and merge like its main one."
+    /// The quick composer's chip for the remembered projects ("+ backend, ui").
+    public static func chip(_ names: [String]) -> String { "+ " + names.joined(separator: ", ") }
+    /// A task row's meta part ("also in backend, ui").
+    public static func alsoIn(_ names: [String]) -> String { "also in " + names.joined(separator: ", ") }
+    /// A resumed task whose copy was cleaned up, on its card.
+    public static func copyRemoved(_ name: String) -> String { "Its copy of \(name) was removed; this task no longer works there." }
+}

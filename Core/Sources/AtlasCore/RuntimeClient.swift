@@ -47,6 +47,7 @@ public final class RuntimeClient: @unchecked Sendable {
     /// The task service's version from its handshake (for diagnostics, P0.9).
     private var connectedRuntimeVersion: String?
     private var taskContextAvailable = false
+    private var taskCopiesAvailable = false
     private var toolsCheckAvailable = false
     private var filesAvailable = false
     private var filesFindAvailable = false
@@ -586,7 +587,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     return
                 }
                 graphVersion = version
-                taskContextAvailable = false
+                taskContextAvailable = false; taskCopiesAvailable = false
                 toolsCheckAvailable = false
                 filesAvailable = false
                 filesFindAvailable = false
@@ -640,6 +641,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     coordinationAvailable = capabilities.contains(.string(RuntimeCapability.coordinationV1.rawValue))
                     footprintAvailable = capabilities.contains(.string(RuntimeCapability.sessionFootprintV1.rawValue))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
+                    taskCopiesAvailable = capabilities.contains(.string(RuntimeCapability.taskCopiesV1.rawValue))
                     toolsCheckAvailable = capabilities.contains(.string(RuntimeCapability.toolsCheckV1.rawValue))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string(RuntimeCapability.projectGraphScopeCoverageV1.rawValue))
                 }
@@ -774,6 +776,10 @@ public final class RuntimeClient: @unchecked Sendable {
     }
     /// Whether the runtime accepts selected systems with a task (SM12). Without
     /// it a task carries no systems; they are never turned into a scope.
+    /// XP6: `session.start` takes `also` (a task's copies of other projects).
+    public func supportsTaskCopies() async -> Bool {
+        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: taskCopiesAvailable) } }
+    }
     public func supportsTaskContext() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: taskContextAvailable) }

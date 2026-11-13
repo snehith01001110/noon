@@ -19,7 +19,8 @@ public enum ArchitectureTouchKind: Int, Comparable, Sendable {
 /// XP5: the project a touch's file is in when it isn't the task's own workspace, and
 /// whether it is that project's own folder or another checkout of it.
 public struct TouchPlace: Equatable, Hashable, Sendable {
-    public enum Checkout: Equatable, Hashable, Sendable { case folder, other }
+    /// `own`: the task's own copy of that project (XP9).
+    public enum Checkout: Equatable, Hashable, Sendable { case folder, other, own }
     public let projectID: String
     public let checkout: Checkout
     public init(projectID: String, checkout: Checkout) { self.projectID = projectID; self.checkout = checkout }

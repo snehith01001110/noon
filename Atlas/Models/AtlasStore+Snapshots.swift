@@ -42,13 +42,17 @@ import Foundation
         }
         let started = Set(sessions.map(\.id)); launchIDs = launchIDs.filter { !started.contains($0.value.1) }
         if projectsNeedingConfirmation != confirming { projectsNeedingConfirmation = confirming }
+        // XP9: copies are their task's: never rows, notifications or agents of their own.
+        let split = TaskCopies.split(sessions)
+        if split != taskCopies { taskCopies = split }
+        sessions = split.tasks
         if projects != [.demo] + records { projects = [.demo] + records }
         if !projectsLoaded { projectsLoaded = true }
         let projectIDs = Set(records.map { $0.id.uuidString.lowercased() })
         architectureMap.pruneStoredGeometry(keeping: projectIDs)
         if drafts != savedDrafts { drafts = savedDrafts }
         workspace.update(projectIDs: projectIDs, sessions: sessions, projectOrder: records.map { $0.id.uuidString.lowercased() },
-                         complete: connections.allSatisfy { $0.snapshot != nil })
+                         complete: connections.allSatisfy { $0.snapshot != nil }, copies: split.copies)
         fileLookup.retain { root in
             switch root { case .project(let id): projectIDs.contains(id); case .session(let id): started.contains(id) }
         }

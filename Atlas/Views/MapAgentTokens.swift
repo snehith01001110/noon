@@ -13,6 +13,13 @@ extension WorkspaceCanvasView {
         var found = ArchitectureOverlaySession.observedFiles(observations[session.id] ?? [], of: session,
                                                              lastTouch: store.agentLastTouches.touches[session.id])
         if let change = store.agentChangeTouches[session.id] { found.touches.append(change) }
+        // XP9: its copies' touches are its own work in their projects.
+        for copy in store.taskCopies.copies[session.id] ?? [] {
+            let there = ArchitectureOverlaySession.observedFiles(observations[copy.id] ?? [], of: copy,
+                                                                 lastTouch: store.agentLastTouches.touches[copy.id])
+            let place = TouchPlace(projectID: copy.projectID, checkout: .own)
+            found.touches += there.touches.map { ArchitectureTouch(path: $0.path, seq: $0.seq, at: $0.at, kind: $0.kind, place: $0.place ?? place) }
+        }
         return found
     }
     /// Where each shown task is (XP5): the project of its newest touch.
@@ -32,8 +39,11 @@ extension WorkspaceCanvasView {
             let (read, edited, all) = agentTouches(session, observations)
             let here = TaskWhereaboutsResolver.byProject(ownProject: session.projectID, touches: all)[projectID] ?? []
             guard session.projectID == projectID else {
-                guard !here.isEmpty else { return nil }
-                return ArchitectureOverlaySession(sessionID: session.id, changedFiles: [], readFiles: here.filter { $0.kind == .read }.map(\.path),
+                // XP9: its own copy here lights its changed files, under the task's token.
+                let copy = store.taskCopies.copies[session.id]?.first { $0.projectID == projectID }
+                let changed = copy.flatMap { store.connection(forSession: $0.id)?.reviews.snapshot(sessionID: $0.id).changedPaths } ?? []
+                guard !here.isEmpty || !changed.isEmpty else { return nil }
+                return ArchitectureOverlaySession(sessionID: session.id, changedFiles: changed, readFiles: here.filter { $0.kind == .read }.map(\.path),
                                                   editedFiles: here.filter { $0.kind == .edit }.map(\.path), touches: here,
                                                   requestedAreaKeys: [], requestedEntityIDs: [], attention: session.attention)
             }

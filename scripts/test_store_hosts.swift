@@ -38,6 +38,11 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try await wait { store.local.ready && store.hosts[host.id]?.ready == true }
         try require(store.projects.filter { !$0.isDemo }.count == 2, "A host snapshot pruned another computer's projects")
         try require(store.liveSessions.count == 2, "A host snapshot pruned another computer's tasks")
+        // XP9: a host's task with a copy: one row; the copy beside its task, routed to the host.
+        let copyID = "00000000-0000-0000-0000-0000000000c0"
+        try require(!store.liveSessions.contains { $0.id == copyID } && store.taskCopies.copies[remoteID]?.map(\.id) == [copyID],
+                    "A copy was listed as a task of its own")
+        try require(store.connection(forSession: copyID)?.endpoint == .host(host.id), "A copy's requests didn't route to its host")
         // XP2: a host's projects and this Mac's are listed apart, and the map's scope controls use them.
         try require(store.projectIDs(onComputer: nil) == [localID] && store.projectIDs(onComputer: host.id) == [remoteID],
                     "A computer's projects were listed with another's")

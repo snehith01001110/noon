@@ -35,7 +35,8 @@ public enum TaskWhereaboutsResolver {
             best.map { touch.isNewer(than: $0) ? touch : $0 } ?? touch
         }) else { return nil }
         guard let place = newest.place else { return TaskWhereabouts(projectID: ownProject, checkout: .own, touch: newest) }
-        return TaskWhereabouts(projectID: place.projectID, checkout: place.checkout == .folder ? .folder : .other, touch: newest)
+        let checkout: TaskCheckout = switch place.checkout { case .folder: .folder; case .other: .other; case .own: .own }
+        return TaskWhereabouts(projectID: place.projectID, checkout: checkout, touch: newest)
     }
 }
 

@@ -145,13 +145,15 @@ struct ContentView: View {
         let workspace = store.workspace
         let found = GoToFileScopes.roots(scope: workspace.state.canvasScope, projectIDs: realProjects.map { $0.id.uuidString.lowercased() },
                                          sessions: store.liveSessions, selectedSessionID: workspace.state.selection.sessionID,
-                                         cleaned: workspace.cleanedWorkspaces)
+                                         cleaned: workspace.cleanedWorkspaces, copies: store.taskCopies.copies)
         let scopes = found.roots.map { root -> GoToFileScope in
             switch root {
             case .project(let id):
                 return GoToFileScope(root: root, title: "Project · \(realProjects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Project")")
             case .session(let id):
-                return GoToFileScope(root: root, title: "Task · \(store.agent(id)?.displayName ?? "Task")")
+                let task = store.taskCopies.task(of: id)
+                let copyProject = store.taskCopies.copies[task]?.first { $0.id == id }.map { store.projectName(projectID: $0.projectID) }
+                return GoToFileScope(root: root, title: "Task · \(store.agent(task)?.displayName ?? "Task")" + (copyProject.map { " · \($0)" } ?? ""))
             }
         }
         return (scopes, found.preferred)
@@ -393,8 +395,33 @@ private struct QuickTaskComposer: View {
     let selectProject: (UUID?) -> Void
     @State private var editorHeight: CGFloat = 40
     @State private var focused = false
+    /// XP9: the remembered "Also works in" turned off for this task (a click on its chip).
+    @State private var alsoOff = false
 
     private var project: AtlasProject? { projects.first { $0.id == projectID } }
+    /// XP9: the projects this one's tasks also work in, remembered from the New Task sheet.
+    private var also: [MapScopeProject] {
+        guard let key = projectID?.uuidString.lowercased(), store.connection(forProject: key)?.taskCopiesAvailable == true,
+              let own = store.mapScopeProjects.first(where: { $0.id == key }) else { return [] }
+        let others = store.mapScopeProjects.filter { $0.computer == own.computer && $0.id != key }
+        let kept = AlsoWorksIn.remembered(UserDefaults.standard.stringArray(forKey: AlsoWorksIn.key(project: key)), starting: key,
+                                          available: others.map(\.id))
+        return others.filter { kept.contains($0.id) }
+    }
+    @ViewBuilder private var alsoChip: some View {
+        let names = also.map(\.name)
+        if !names.isEmpty {
+            Button { alsoOff.toggle() } label: {
+                Text(TaskCopiesText.chip(names)).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+                    .strikethrough(alsoOff).foregroundStyle(alsoOff ? AtlasTheme.muted : AtlasTheme.text)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(AtlasTheme.raised, in: Capsule())
+            }
+            .buttonStyle(.plain).frame(maxWidth: 140, alignment: .leading)
+            .help(alsoOff ? "Click to have this task also work in \(names.joined(separator: ", "))" : TaskCopiesText.help)
+            .accessibilityLabel("\(TaskCopiesText.alsoWorksIn) \(names.joined(separator: ", "))\(alsoOff ? ", off for this task" : "")")
+        }
+    }
     private var canSendQuickTask: Bool {
         projectID != nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && instructionsProblem == nil
             && !store.busy && store.runtimeReady && store.taskAgent.available
@@ -404,9 +431,10 @@ private struct QuickTaskComposer: View {
     private func sendQuickTask() {
         guard canSendQuickTask else { return }
         let submitted = draft.text
-        store.runTask(agent: store.taskAgent, title: submitted, projectID: projectID) {
+        store.runTask(agent: store.taskAgent, title: submitted, projectID: projectID, also: alsoOff ? [] : also.map(\.id)) {
             if draft.text == submitted { draft.text = "" }
         }
+        alsoOff = false
     }
     private var placeholder: String {
         if projects.isEmpty { return "Add a project to start a task" }
@@ -426,7 +454,8 @@ private struct QuickTaskComposer: View {
                     // project name truncates. Fixed-size chips made the row wider than
                     // the sidebar, which shifted and clipped the whole Tasks list.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { projectChip; agentChip(showsName: true) }
+                        HStack(spacing: 6) { projectChip; agentChip(showsName: true); alsoChip }
+                        HStack(spacing: 6) { projectChip; agentChip(showsName: false); alsoChip }
                         HStack(spacing: 6) { projectChip; agentChip(showsName: false) }
                     }
                     Spacer(minLength: 4)

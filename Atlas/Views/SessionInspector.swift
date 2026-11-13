@@ -18,7 +18,15 @@ struct SessionInspector: View {
     /// Terminal or Changes; the retired Files tab (WB2: the Explorer has the files)
     /// shows the terminal.
     private var tab: SessionDetailTab { (store.workspace.state.detailTabBySessionID[sessionID] ?? .terminal).shownTab }
-    private var changedCount: Int? { store.reviews(forSession: sessionID).snapshot(sessionID: sessionID).changes?.listedCount }
+    private var changedCount: Int? {
+        // XP9: with copies, the task's changes in every project.
+        let counts = ([sessionID] + copies.map(\.id)).map { store.reviews(forSession: $0).snapshot(sessionID: $0).changes?.listedCount }
+        return counts.contains { $0 != nil } ? counts.reduce(0) { $0 + ($1 ?? 0) } : nil
+    }
+    /// XP9: the task's copies of other projects, and which project's changes show.
+    private var copies: [SessionRecord] { store.taskCopies.copies[sessionID] ?? [] }
+    @State private var changesRecord: String?
+    private var shownChanges: String { changesRecord.flatMap { id in copies.contains { $0.id == id } ? id : nil } ?? sessionID }
 
     /// UI6: the width Claude Code's and Codex's screens are drawn for; narrower, their
     /// boxes and status lines wrap.
@@ -31,6 +39,19 @@ struct SessionInspector: View {
             .font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
             .padding(.horizontal, 12).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
             .background(AtlasTheme.background)
+    }
+
+    /// XP9: which project's changes show: the task's own, or one of its copies'.
+    private func changesSwitcher(_ session: SessionRecord) -> some View {
+        let records = [session] + copies
+        return Picker("Project", selection: Binding(get: { shownChanges }, set: { changesRecord = $0 })) {
+            ForEach(records, id: \.id) { record in
+                let count = store.reviews(forSession: record.id).snapshot(sessionID: record.id).changes?.listedCount
+                Text(store.projectName(projectID: record.projectID) + (count.map { " (\($0))" } ?? "")).tag(record.id)
+            }
+        }
+        .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12).padding(.vertical, 6)
+        .accessibilityLabel("Which project's changes")
     }
 
     var body: some View {
@@ -57,7 +78,9 @@ struct SessionInspector: View {
                 } else {
                     // Rebuilt per task (SP5's decision): its confirmations (Discard…, Merge…)
                     // name one task's files and must never carry over to another task.
-                    SessionChangesContent(sessionID: sessionID, review: store.reviews(forSession: sessionID), commits: (store.connection(forSession: sessionID) ?? store.unavailable).commits).id(sessionID)
+                    if !copies.isEmpty { changesSwitcher(session) }
+                    let shown = shownChanges
+                    SessionChangesContent(sessionID: shown, review: store.reviews(forSession: shown), commits: (store.connection(forSession: shown) ?? store.unavailable).commits).id(shown)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)

@@ -126,6 +126,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// busy, and the roster changes inside the refresh that adds or removes a task.
     let agentSaves = CoalescingWriter(label: "dev.thenoonlight.atlas.agents")
     let agentLastTouches = AgentLastTouches()
+    /// XP9: the snapshot's tasks and each task's copies of other projects.
+    var taskCopies = TaskCopies()
     /// XP5: the project each task last stood in, for adding a project an agent moves into.
     var agentProjects: [String: String] = [:]
     private var agentChanges = AgentChangeLedger()
@@ -528,6 +530,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         installer.arguments = ["--install"]
         do { try installer.run() } catch { runtimeError = "Couldn’t open Apple’s installer: \(error.localizedDescription)" }
     }
+    /// XP9: a pending launch's copies' ids, by its session id (see `runTask`).
+    var launchCopies: [String: [String]] = [:]
     /// Draft and session IDs per pending submission (see `runTask`).
     var launchIDs: [String: (String, String)] = [:]
     static func canonical<T: Encodable>(_ value: T?) -> String {

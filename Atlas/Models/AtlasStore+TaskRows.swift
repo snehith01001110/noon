@@ -37,7 +37,7 @@ import Foundation
     func taskRowContent(_ id: String) -> TaskRowContent? {
         guard let session = listedSession(id), !session.isArchived else { return nil }
         let note = coordinationNote(session)
-        return TaskRowContent.make(
+        var content = TaskRowContent.make(
             session: session, agent: agent(id), project: projectName(for: session), selected: selectedLiveSessionID == id,
             busy: isBusy(session), activity: agentBoard.activity[id], changed: reviews(forSession: id).snapshot(sessionID: id).changes?.listedCount,
             told: ActivityObservation.noonToldCount(inspections(forSession: id).activity.observations, of: session), outside: agentBoard.outside[id],
@@ -45,6 +45,10 @@ import Foundation
             canRemove: !busy && connection(forSession: id)?.ready == true,
             hostAlias: connection(forSession: id)?.endpoint.hostID.map { hostAliases[$0] ?? $0 },
             whereabouts: session.state.isActive ? agentWhereLine(session) : nil)
+        // XP9: the other projects it also works in.
+        let also = (taskCopies.copies[id] ?? []).map { projectName(projectID: $0.projectID) }
+        if !also.isEmpty { content.metaParts.append(TaskCopiesText.alsoIn(also)) }
+        return content
     }
     /// XP5: where a task's agent is, from the runtime's last touch (both agents).
     func agentWhereLine(_ session: SessionRecord) -> (text: String, warns: Bool)? {

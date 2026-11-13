@@ -8,6 +8,8 @@ final class WorkspaceModel: ObservableObject {
     /// so the map can reveal a selection made again from elsewhere.
     @Published private(set) var selectionRevision = 0
     @Published private(set) var sessions: [SessionRecord] = [] { didSet { sessionsRevision &+= 1 } }
+    /// XP9: each task's copies of other projects (never in `sessions`).
+    @Published private(set) var taskCopies: [String: [SessionRecord]] = [:]
     /// SP4a: bumped by every change of `sessions`; keys the Tasks list's order.
     private(set) var sessionsRevision = 0
     private var taskOrderCache: (revision: Int, projectID: String?, slots: [String: Int], order: TaskListOrder)?
@@ -204,7 +206,8 @@ final class WorkspaceModel: ObservableObject {
     var explorerVisible: Bool { panes.navigatorVisible && panes.preferences.navigatorTab == .explorer }
     var explorerSections: [ExplorerRoot] {
         ExplorerSections.roots(scope: state.canvasScope, projectIDs: projectOrder, sessions: sessions,
-                               selectedSessionID: state.selection.sessionID, revealed: explorerRevealed, cleaned: cleanedWorkspaces)
+                               selectedSessionID: state.selection.sessionID, revealed: explorerRevealed, cleaned: cleanedWorkspaces,
+                               copies: taskCopies)
     }
     func isExplorerSectionOpen(_ section: ExplorerRoot) -> Bool { ExplorerSections.isOpen(section, overrides: explorerOverrides) }
     /// The open sections whose folders are read (at most `ExplorerSections.maximumRead`).
@@ -487,8 +490,10 @@ final class WorkspaceModel: ObservableObject {
     /// by ID when not given.
     /// `complete`: every computer has reported its projects (XP1: a restored set keeps
     /// a host's projects while it connects).
-    func update(projectIDs: Set<String>, sessions: [SessionRecord], projectOrder: [String]? = nil, complete: Bool = true) {
+    func update(projectIDs: Set<String>, sessions: [SessionRecord], projectOrder: [String]? = nil, complete: Bool = true,
+                copies: [String: [SessionRecord]] = [:]) {
         if self.sessions != sessions { self.sessions = sessions }
+        if taskCopies != copies { taskCopies = copies }
         let order = projectOrder?.filter { projectIDs.contains($0) } ?? projectIDs.sorted()
         if self.projectOrder != order { self.projectOrder = order }
         let removedProjects = !knownProjectIDs.subtracting(projectIDs).isEmpty
@@ -497,12 +502,13 @@ final class WorkspaceModel: ObservableObject {
         let previous = state
         var nextState = state
         let sessionIDs = Set(sessions.filter { !$0.isArchived }.map(\.id))
-        nextState.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs, complete: complete)
+        let copyIDs = Set(copies.values.flatMap { $0 }.filter { !$0.isArchived }.map(\.id))
+        nextState.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs.union(copyIDs), complete: complete)
         if nextState != state { state = nextState }
-        workbench.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs)
+        workbench.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs.union(copyIDs))
         let kept: (FilesRoot) -> Bool = {
             switch $0 {
-            case .session(let id): sessionIDs.contains(id)
+            case .session(let id): sessionIDs.contains(id) || copyIDs.contains(id)
             case .project(let id): projectIDs.contains(id)
             }
         }

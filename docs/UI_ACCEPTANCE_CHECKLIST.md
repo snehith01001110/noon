@@ -738,6 +738,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - quit and reopen: the same ticks (a host's projects come back once it
     connects);
   - remove a shown project from Noon: the others stay shown.
+- [ ] **A task in several projects (XP9):** start a task in A that also
+  works in B (New Task, "Also works in"); one row ("also in B") and one
+  token; the token moves to B's tiles without the amber flag; B's changed
+  files light; Changes switches between A and B; merge B then A; clean B's
+  copy in Workspace Cleanup; resume the task (its card says B's copy was
+  removed); delete the task. The composer's chip shows the remembered
+  projects and a click leaves them off for one task.
 - [ ] **A token in another project (XP5):** a Claude Code task in project A
   reads, then edits, a file of imported project B by its absolute path: the
   token crosses to B's tile with a trail and the row reads "in B's own

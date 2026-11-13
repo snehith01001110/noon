@@ -15,7 +15,14 @@ import Foundation
         notifications.clear(sessionID: id)
     }
 
-    func agent(_ sessionID: String) -> AgentIdentity? { agents[sessionID] }
+    /// XP9: a task's copy goes by its task's agent.
+    func agent(_ sessionID: String) -> AgentIdentity? { agents[sessionID] ?? agents[taskCopies.task(of: sessionID)] }
+    /// XP9: the projects whose copy a running task no longer has (cleaned up, left
+    /// out of a resume).
+    func removedCopies(of session: SessionRecord) -> [String] {
+        guard session.state.isActive else { return [] }
+        return (taskCopies.copies[session.id] ?? []).filter { !$0.state.isActive }.map { projectName(projectID: $0.projectID) }
+    }
     /// Whether a task's agent looks busy: working on a turn, or, for a terminal task,
     /// writing files right now (the map's live touches, AM5).
     func isBusy(_ session: SessionRecord) -> Bool {

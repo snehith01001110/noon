@@ -27,8 +27,9 @@ public enum ExplorerSections {
     /// projects' running tasks), then a
     /// revealed root not already listed. Archived tasks and workspaces removed by
     /// Workspace Cleanup are never listed (a running task's can't be removed).
+    /// XP9: `copies`, each running task's copies of other projects, listed after it.
     public static func roots(scope: CanvasScope, projectIDs: [String], sessions: [SessionRecord], selectedSessionID: String?,
-                             revealed: FilesRoot?, cleaned: Set<String>) -> [ExplorerRoot] {
+                             revealed: FilesRoot?, cleaned: Set<String>, copies: [String: [SessionRecord]] = [:]) -> [ExplorerRoot] {
         let known = Set(projectIDs.map { $0.lowercased() })
         var result: [ExplorerRoot] = []
         var seen: Set<FilesRoot> = []
@@ -50,7 +51,10 @@ public enum ExplorerSections {
             let project = session.projectID.lowercased()
             return session.state.isActive && (scoped.map { project == $0 } ?? shownIDs.contains(project))
         }.sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt < $1.createdAt }
-        for session in running { add(.session(session.id), open: session.id == selectedSessionID) }
+        for session in running {
+            add(.session(session.id), open: session.id == selectedSessionID)
+            for copy in copies[session.id] ?? [] where !cleaned.contains(copy.id) { add(.session(copy.id), open: false) }
+        }
         if let selectedSessionID, listed.contains(where: { $0.id == selectedSessionID }) {
             add(.session(selectedSessionID), open: true)
         }

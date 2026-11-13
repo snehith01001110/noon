@@ -134,13 +134,17 @@ public struct FileFindRequest: Hashable, Sendable {
 /// first) and the selected task's. Tasks still preparing, archived, or whose
 /// workspace Workspace Cleanup removed, aren't scopes.
 public enum GoToFileScopes {
+    /// XP9: `copies`, each running task's copies of other projects, listed after it.
     public static func roots(scope: CanvasScope, projectIDs: [String], sessions: [SessionRecord], selectedSessionID: String?,
-                             cleaned: Set<String>) -> (roots: [FilesRoot], preferred: FilesRoot?) {
+                             cleaned: Set<String>, copies: [String: [SessionRecord]] = [:]) -> (roots: [FilesRoot], preferred: FilesRoot?) {
         let usable = sessions.filter { !$0.isArchived && !cleaned.contains($0.id) && $0.state != .preparing }
         var roots: [FilesRoot] = projectIDs.map { .project($0.lowercased()) }
         let running = usable.filter { $0.state.isActive }
             .sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt < $1.createdAt }
-        for session in running { roots.append(.session(session.id)) }
+        for session in running {
+            roots.append(.session(session.id))
+            for copy in copies[session.id] ?? [] where !cleaned.contains(copy.id) && copy.state != .preparing { roots.append(.session(copy.id)) }
+        }
         if let selectedSessionID, usable.contains(where: { $0.id == selectedSessionID }), !roots.contains(.session(selectedSessionID)) {
             roots.append(.session(selectedSessionID))
         }

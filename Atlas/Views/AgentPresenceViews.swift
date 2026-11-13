@@ -260,6 +260,10 @@ struct AgentHoverCard: View {
                     }
                 }
             } icon: { Image(systemName: touch?.kind.symbol ?? "mappin") }
+            // XP9: a copy it no longer has (cleaned up before a resume).
+            ForEach(store.removedCopies(of: session), id: \.self) { name in
+                Label(TaskCopiesText.copyRemoved(name), systemImage: "minus.circle").foregroundStyle(AtlasTheme.muted)
+            }
             // XP5: where it is when not in its own workspace (amber in a project's own folder).
             if let here = store.agentWhereLine(session) {
                 Label(here.text.prefix(1).capitalized + here.text.dropFirst(), systemImage: "arrow.up.right.square")

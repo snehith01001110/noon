@@ -28,6 +28,8 @@ import Foundation
     @Published private(set) var toolsRecheck = ToolsRecheck()
     private(set) var mergeAvailable = false
     private(set) var taskContextAvailable = false
+    /// XP9: the runtime makes a task's copies of other projects (`task_copies_v1`).
+    private(set) var taskCopiesAvailable = false
     private(set) var filesWritable = false
     private(set) var workspaceCommitsAvailable = false
     private(set) var repositoryOperationsAvailable = false
@@ -63,6 +65,7 @@ import Foundation
                 guard await directory.register(client, for: endpoint, generation: epoch), current(epoch, client: client) else { return }
                 mergeAvailable = await client.supportsIntegrationMerge()
                 taskContextAvailable = await client.supportsTaskContext()
+                taskCopiesAvailable = await client.supportsTaskCopies()
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()
                 repositoryOperationsAvailable = await client.supportsRepositoryOperations()

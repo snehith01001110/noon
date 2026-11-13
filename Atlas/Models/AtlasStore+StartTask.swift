@@ -6,7 +6,7 @@ import Foundation
     /// Starts a task with a supported agent (Claude Code or Codex): saves its draft,
     /// then launches it in an isolated workspace with the agent's launch mode.
     func runTask(agent: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
-                 requestedContext: ArchitectureTaskContext? = nil, onStarted: (() -> Void)? = nil) {
+                 requestedContext: ArchitectureTaskContext? = nil, also: [String] = [], onStarted: (() -> Void)? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo,
               agent.available, let program = agent.program, let mode = agent.mode else { return }
@@ -19,7 +19,8 @@ import Foundation
         // The same submission keeps its IDs until it starts or definitively fails, so
         // repeating it while a slow launch is pending cannot start a second agent: the
         // client refuses it, and once the launch lands the runtime returns that session.
-        let submission = [projectID, agent.name, title, Self.canonical(requestedScope), Self.canonical(requestedContext)].joined(separator: "\u{1F}")
+        let submission = [projectID, agent.name, title, Self.canonical(requestedScope), Self.canonical(requestedContext),
+                          also.joined(separator: ",")].joined(separator: "\u{1F}")
         let ids = launchIDs[submission] ?? (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
         launchIDs[submission] = ids
         let (draftID, sessionID) = ids
@@ -39,9 +40,17 @@ import Foundation
             if let context = draft["requested_context"] { start["requested_context"] = context }
             // AC4: sent only when off, so a default launch is what it was.
             if !AtlasSettingsView.agentToolsOn { start["agent_tools"] = .bool(false) }
+            // XP9: sent only when it isn't empty (`task_copies_v1`); the copies' ids are
+            // minted with the task's and kept with them while the launch is pending.
+            if !also.isEmpty {
+                let copies = self.launchCopies[sessionID] ?? also.map { _ in UUID().uuidString.lowercased() }
+                self.launchCopies[sessionID] = copies
+                start["also"] = .array(zip(copies, also).map { .object(["id": .string($0), "project_id": .string($1)]) })
+            }
             let result = try await client.request("session.start", params: .object(start))
             self.launchIDs[submission] = nil
             self.launchModes[sessionID] = nil
+            self.launchCopies[sessionID] = nil
             self.startedTask = StartedTask(serial: self.startedTask.serial + 1, title: title)
             self.showNewTask = false; self.workspace.showTasks()
             self.selectedLiveSessionID = result["id"].string
@@ -50,6 +59,7 @@ import Foundation
             if !RuntimeClient.isAwaitingReply(error) {
                 self.launchIDs[submission] = nil
                 self.launchModes[sessionID] = nil
+                self.launchCopies[sessionID] = nil
             }
             throw Self.explainingSize(error)
           }
