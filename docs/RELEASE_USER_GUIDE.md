@@ -6,6 +6,19 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## Next release — folder setup over SSH
+
+The latest main/Play build accepts a plain project folder or a repository with no
+commits on a connected Linux host. The SSH picker offers **Set up version control**,
+using the same review of exclusions and Git identity as local folders. Nothing is
+initialized or committed until **Set Up and Add**; all setup runs on the host.
+Cancel returns to the host browser. Published 0.4.0 does not yet include this fix.
+
+This accepts eligible project folders, not every folder: setup requires Git and
+read/write access, refuses home folders, disk roots and protected system/account
+folders, and rejects more than 1,000,000 files and folders. Existing repositories
+with commits are added directly; choosing a folder inside one adds its repository.
+
 ## 0.4.0 release notes
 
 Noon 0.4.0 adds Linux projects over SSH alongside projects on your Mac.

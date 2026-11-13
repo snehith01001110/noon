@@ -2,7 +2,7 @@
 
 Noon (codename Atlas, the name this repository's code and docs still
 use) is a native macOS app for running coding agents (Claude Code and Codex) on your
-local projects. Each task runs in its own Git workspace with a live terminal.
+Mac projects or Linux projects over SSH. Each task runs in its own Git workspace with a live terminal.
 A map of each project's systems shows where every agent is reading and editing.
 You review a task's changes and merge them when you're ready.
 
@@ -12,6 +12,14 @@ macOS 14, but macOS 14/15 acceptance remains pending on a second Mac. Intel
 support is deferred; future macOS versions are checked as they become available.
 
 ## What it does
+
+- **Start with a project folder.** Local folders can be existing Git repositories,
+  repositories with no commits, or plain folders. Noon reviews version-control
+  setup before making the first commit. The latest main/Play build brings that
+  setup flow to SSH folders too; published 0.4.0 still requires Git repositories
+  in its SSH picker. Setup stays on the folder's computer, adds no Git remote and
+  pushes nothing. Access and protected-folder/size limits apply; see
+  [folder setup](docs/NOON_HELP.md#folders-without-git).
 
 - **Tasks in isolated workspaces.** Every task gets its own Git worktree and
   `atlas/<uuid>` branch, created through the ISO library (`iso-code`). Your

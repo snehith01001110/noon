@@ -55,10 +55,10 @@ public struct AtlasIssue: Sendable {
         }
         // Adding a folder; a broken task workspace says "not a git repository: <path>".
         if detail.contains("not a git repository (or any of the parent directories)") {
-            return "That folder isn’t a Git repository. Choose a folder that is one (with at least one commit), or run “git init” there and commit once."
+            return "That folder isn’t a Git repository. Add the folder to review version-control setup, or run “git init” there and commit once."
         }
         if detail.contains("needs an initial Git commit") {
-            return "That repository has no commits yet. Commit once (for example, “git commit --allow-empty -m Start”), then add it again."
+            return "That repository has no commits yet. Add the folder to review its first-commit setup, or make the initial commit yourself."
         }
         // Any repository read (changes, diffs, merge checks, map evidence) past its local deadline.
         if detail.contains("Repository inspection"), detail.contains("timed out") {
@@ -859,8 +859,8 @@ public struct RepositoryBanner: Equatable, Sendable {
 /// `project.inspect` refusal and `project.setup` failure reason, with the way out.
 public enum ProjectSetupText {
     public static let panelTitle = "Add a project to Noon"
-    public static let panelMessage = "Choose the folder that holds your code."
-    public static let explanation = "Noon keeps each agent’s work in its own copy of your project and merges it back with Git. This folder doesn’t use Git yet. Noon can set it up: it creates a hidden .git folder here and records the current files as the first commit. Nothing leaves your Mac."
+    public static let panelMessage = "Choose your project folder. It does not need to use Git yet."
+    public static let explanation = "Noon keeps each agent’s work in its own copy of your project and merges it back with Git. This folder doesn’t use Git yet. Noon can set it up: it creates a hidden .git folder here and records the current files as the first commit. Setup happens on the computer that holds this folder. No Git remote is added and nothing is pushed."
     public static let unbornExplanation = "This repository has no commits yet. Noon can record the current files as the first one."
     public static let hooksNote = "Your repository’s Git hooks run, as they would for your own first commit."
     public static let leaveOut = "Leave out of version control:"
@@ -932,18 +932,18 @@ public enum ProjectSetupText {
     public static func gitUnavailable(_ reason: String?) -> String {
         reason == "command_line_tools_missing"
             ? "Noon needs Git from Apple’s Command Line Tools to set up and use a project. Install them (Noon’s first screen has the button), then add the folder again."
-            : "Apple’s Git didn’t run. If Xcode is installed, open it once to finish its setup, then add the folder again."
+            : "Git didn’t run on the computer that holds this folder. Install or repair Git there, then add the folder again."
     }
 
     /// Each refusal and failure reason (`docs/PROTOCOL.md`); an unknown one shows its detail.
     public static func reasonText(_ reason: String?, detail: String?) -> String {
         switch reason {
         case "not_a_folder": return "That isn’t a folder Noon can open." + pick
-        case "unreadable": return "Noon can’t read that folder. Check its permissions in Finder (File → Get Info), then try again."
+        case "unreadable": return "Noon can’t read that folder. Check its permissions on the computer that holds it, then try again."
         case "home": return "That’s your home folder." + pick
         case "volume_root": return "That’s a whole disk." + pick
-        case "system_folder": return "That’s a folder macOS keeps for you (such as Desktop, Documents or Downloads), not a project." + pick
-        case "unwritable": return "Noon can’t write in that folder, so it can’t set up version control there. Check its permissions in Finder (File → Get Info), or copy the folder somewhere you can write."
+        case "system_folder": return "That’s a protected system or account folder (such as Desktop, Documents or Downloads), not a project." + pick
+        case "unwritable": return "Noon can’t write in that folder, so it can’t set up version control there. Check its permissions on that computer, or copy it somewhere you can write."
         case "too_many_entries", "too_large": return "That folder holds over 1,000,000 files and folders, more than Noon can set up." + pick
         case "git_error": return "Git can’t read that folder" + (detail.map { ": \($0)" } ?? ".") + pick
         case "git_unavailable": return gitUnavailable(detail)

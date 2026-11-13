@@ -143,14 +143,22 @@ what remains.
 
 ## Folders without Git
 
+You can add an accessible project folder on your Mac or a connected Linux host,
+including one that does not use Git yet. This does not mean every folder is
+eligible: Git must be available on that computer, and the setup safety limits
+below still apply. For your Mac, use **File → Add Project…**; for a host, use
+**File → Add Project over SSH…**. The remote plain-folder setup flow is available
+in the latest development/Play build and will ship in the next release; published
+0.4.0 still requires an existing Git repository in its SSH picker.
+
 Noon keeps each agent's work apart and merges it back with Git, so a project
 is a Git repository. When the folder you add isn't one, Noon offers to set it
 up, and does nothing until you click **Set Up and Add**:
 
 - **What Noon creates:** a hidden `.git` folder in your folder (a Git
   repository on branch `main`) and a first commit, "Initial commit", of the
-  files there. Nothing leaves your Mac: no remote is added and nothing is
-  pushed. Your files are not changed, moved or deleted.
+  files there. Setup runs on the computer that holds the folder; no Git
+  remote is added and nothing is pushed. Your files are not changed, moved or deleted.
 - **What it leaves out:** build output and dependency folders it finds, such
   as `node_modules`, `.venv`, `target` beside a `Cargo.toml`, `build` or
   `dist` beside a `package.json`, `Pods` or `DerivedData`, and `.DS_Store`
@@ -168,12 +176,12 @@ up, and does nothing until you click **Set Up and Add**:
   most 250,000 files; a folder in iCloud Drive, Dropbox or another synced
   location gets a warning (Git and syncing clients don't mix well; a copy
   outside it is safer). Noon refuses your home folder, a whole disk, Desktop,
-  Documents, Downloads and other folders macOS keeps, a folder it can't write,
+  Documents, Downloads and other protected system or account folders, a folder it can't write,
   and one with over 1,000,000 files and folders.
 - **Cancel:** before the first commit starts, Cancel removes what Noon
   created (the `.git` folder and the `.gitignore` it wrote) and nothing else.
   Once the commit starts it finishes. If Noon quits during the setup, it
-  finishes or takes it back the next time it starts.
+  finishes or takes it back the next time its task service starts.
 - **To undo afterwards:** remove the project from Noon, then delete the
   `.git` folder (and `.gitignore`, if Noon wrote it) in Finder (press ⌘⇧. to
   see hidden files). If you delete `.git` while the project is still in Noon,

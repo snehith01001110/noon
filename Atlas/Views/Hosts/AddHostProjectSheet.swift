@@ -67,7 +67,7 @@ struct AddHostProjectSheet: View {
     }
     private var folders: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Choose a folder on \(model.host?.alias ?? "this computer").").foregroundStyle(AtlasTheme.muted)
+            Text("Choose a project folder on \(model.host?.alias ?? "this computer"). It does not need to use Git yet.").foregroundStyle(AtlasTheme.muted)
             HStack {
                 TextField("Absolute folder path", text: $model.path).textFieldStyle(.roundedBorder).onSubmit { model.goToPath() }
                 Button("Go") { model.goToPath() }.disabled(model.loading)

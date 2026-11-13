@@ -27,6 +27,13 @@ below pass. No readiness percentage or date.
 
 ## State (November 13, 2026)
 
+- **Folder-import wording update in progress:** clarify eligible project folders
+  on Mac/SSH, consent before setup, protected/access/size limits and the boundary
+  between main/Play and published 0.4.0. Correct Mac-only setup/permission text
+  shared with SSH. Website FAQ/start wording is being updated at the user's
+  explicit request; current version/checksum/requirements remain unchanged.
+  Untagged copy task; model/effort unverified, existing Codex override honored.
+
 - **SSH plain-folder setup fix is complete:** implementation `0c7b14a2`. The remote picker now uses remote inspect/setup
   and the shared consent form for plain folders/unborn repositories; paths and
   mutations stay on that host. Cancel returns to browsing; failed browsing
