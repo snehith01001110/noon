@@ -324,8 +324,17 @@ class ArchitectureDeterminismTests(unittest.TestCase):
 
         def check_kept(label):
             now = self.client.call('snapshot')
-            for key in ('projects', 'drafts'):
-                self.assertEqual(sorted(now[key], key=lambda r: r['id']), sorted(before[key], key=lambda r: r['id']), f'{label}: {key}')
+            # SH4 adds live folder availability to project snapshots. It is
+            # computed, not persisted identity; every older field must remain.
+            projects = []
+            for current in now['projects']:
+                current = dict(current)
+                self.assertIs(current.pop('folder_present'), True, f'{label}: project folder')
+                projects.append(current)
+            self.assertEqual(sorted(projects, key=lambda r: r['id']),
+                             sorted(before['projects'], key=lambda r: r['id']), f'{label}: projects')
+            self.assertEqual(sorted(now['drafts'], key=lambda r: r['id']),
+                             sorted(before['drafts'], key=lambda r: r['id']), f'{label}: drafts')
             old_session, new_session = before['sessions'][0], now['sessions'][0]
             for key in ('id', 'project_id', 'base_commit', 'branch', 'workspace', 'state', 'requested_scope', 'exit_code'):
                 self.assertEqual(new_session.get(key), old_session.get(key), f'{label}: session {key}')
