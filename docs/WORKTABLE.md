@@ -35,8 +35,20 @@ below pass. No readiness percentage or date.
   pass with official Codex 0.169.0 and Claude Code 2.1.323; independent Codex
   upstream review and independent signed-artifact review find no blockers or
   majors. All seven embedded stages, including real OpenSSH/Linux, pass. Mac
-  and Linux frozen-source regressions are running; Linux Rust passes after
-  supplying the documented empty /Applications container fixture precondition; evidence `build/RC15/`.
+  and Linux regressions are running; evidence `build/RC15/`. The original Mac
+  run exits1 after 2,158 s on a stale upgrade-fixture comparison of SH4's additive
+  computed `folder_present`. Reviewed test-only repair `628d1569` is on main/
+  Play; all five determinism cases pass against the same frozen runtime. Preserved
+  passing prefix + byte-identical remaining `verify.sh` stages continue in
+  `verify-remainder.log`; reuse/provenance is independently reviewed in
+  `upgrade-fixture-review.md` and `regression-resume.json`. No aggregate pass
+  is claimed yet. Production source/artifact remain frozen at `732fc75c`.
+  Linux uses the documented empty /Applications fixture and optimized Debug
+  (`CARGO_PROFILE_DEV_OPT_LEVEL=1`, `CARGO_PROFILE_TEST_OPT_LEVEL=1`), with
+  original assertions/debug hooks intact. Unoptimized reconciliation took
+  10.79s against a 10 s assertion; optimized unchanged test passes in 5.642 s,
+  and the entire architecture-refresh suite now passes. Original failures
+  and diagnostics are retained; the complete optimized tier is still running.
   Next: complete those gates, realistic packaged-runtime soak, notarization,
   signed appcast, publication and matching site/tap updates. Notarization was attempted but Apple refused HTTP403: a team agreement
   is missing/expired; the account holder must accept it, then retry. No
@@ -145,6 +157,13 @@ below pass. No readiness percentage or date.
 - **Pushed as we go** (AGENTS.md): `origin/main` equals `main`.
 
 ## Next
+
+**Release decision, November 13:** the user explicitly deferred Git 2.39
+cleanup compatibility and requested shipping without it. Complete RC15 gates
+and release under the existing authorization; Apple agreement remains a human
+notarization blocker. **After release:** fix Git 2.39 Workspace Cleanup (above).
+A unified release CI pipeline was discussed, but implementation was not requested.
+
 
 Opus 5.5 at high effort is the standing executor/reviewer selection
 (November 6). The user explicitly overrode it for this Codex continuation
@@ -318,6 +337,15 @@ In the order that unblocks the most:
   edits).
 
 ## Known limits
+
+- **Git 2.39 cleanup — explicitly deferred by the user November 13.** SSH
+  tasks work, but Workspace Cleanup safely refuses even clean workspaces because
+  Git 2.39 lacks configuration/attribute-path inspection commands. No files are
+  deleted on refusal. The user explicitly accepted releasing 0.4.0 without
+  this compatibility fix; do not raise the Linux Git minimum silently. Track
+  a fix that preserves configuration-race, content and deletion safeguards,
+  with native Git 2.39 regression and fresh review. Evidence:
+  `build/RC15/linux-validation-review.md` and `linux-before-git-2.54/`.
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

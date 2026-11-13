@@ -153,6 +153,14 @@ fixture precondition, not a test skip or a reason to create it on a real host.
 RC15 records the initial missing-path failure and unchanged-suite rerun in
 `build/RC15/linux-fixture-precondition.txt` and the Linux logs.
 
+RC15's Apple-container Linux regression uses optimized Debug:
+`CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_TEST_OPT_LEVEL=1`, with a separate
+Cargo target directory. Debug assertions and test-only interval overrides stay
+enabled, and test assertions are unchanged. Unoptimized analysis plus the
+configured reconciliation delay took 10.79 s against a 10 s fixture assertion;
+the unchanged optimized-Debug test passes in 5.642 s. Record these conditions
+and preserve the original failure/diagnostic logs when reusing the evidence.
+
 Host requirements are Linux x86_64 or aarch64, working OpenSSH access, Git, desired
 agents and about200MiB free in HOME. macOS and Windows hosts are unsupported.
 SH3–SH8 add the app UI, routing, resilience, measured latency and idle-only helper
