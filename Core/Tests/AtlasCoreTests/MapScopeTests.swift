@@ -73,10 +73,27 @@ private let all = ["a", "b", "c", "d"]
     #expect(state.viewportByScope[.projects(["a", "h"])] != nil)
     state.reconcile(projectIDs: ["a", "b", "h"], sessionIDs: [], complete: true)
     #expect(state.canvasScope == .projects(["a", "h"]))
-    // Nothing shown is reported yet: the map shows everything rather than nothing.
+    // Nothing shown is reported yet: the map shows everything rather than nothing,
+    // and the set is still the one saved until its computer reports.
     state.canvasScope = .projects(["h", "i"])
+    state.viewportByScope[.projects(["h", "i"])] = WorkspaceViewport(x: 5, y: 5, scale: 1)
     state.reconcile(projectIDs: ["a"], sessionIDs: [], complete: false)
-    #expect(state.canvasScope == .allProjects)
+    #expect(state.canvasScope == .allProjects && state.savedScope == .projects(["h", "i"]))
+    #expect(state.viewportByScope[.projects(["h", "i"])] != nil)
+    state.reconcile(projectIDs: ["a"], sessionIDs: [], complete: false)
+    #expect(state.canvasScope == .allProjects && state.savedScope == .projects(["h", "i"]))
+    state.reconcile(projectIDs: ["a", "h", "i"], sessionIDs: [], complete: true)
+    #expect(state.canvasScope == .projects(["h", "i"]) && state.awaitedSet == nil)
+    // A host that reports only some of them: the rest of the set.
+    state.canvasScope = .projects(["h", "i", "j"]); state.awaitedSet = nil
+    state.reconcile(projectIDs: ["a"], sessionIDs: [], complete: false)
+    state.reconcile(projectIDs: ["a", "h", "i", "k"], sessionIDs: [], complete: true)
+    #expect(state.canvasScope == .projects(["h", "i"]))
+    // Its projects are gone for good: All projects, nothing awaited.
+    state.canvasScope = .projects(["x", "y"]); state.awaitedSet = nil
+    state.reconcile(projectIDs: ["a"], sessionIDs: [], complete: false)
+    state.reconcile(projectIDs: ["a", "b"], sessionIDs: [], complete: true)
+    #expect(state.canvasScope == .allProjects && state.awaitedSet == nil && state.savedScope == .allProjects)
 }
 
 @Test func onlyTheCurrentSetKeepsACamera() {

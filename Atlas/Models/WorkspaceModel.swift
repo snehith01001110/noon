@@ -150,6 +150,7 @@ final class WorkspaceModel: ObservableObject {
         case .session, .project, .none: break
         }
         state.canvasScope = scope
+        state.awaitedSet = nil
         state.dropOtherSetViewports()
         focusRevision &+= 1
         persistLayout(); onPresentationChange?()
@@ -434,7 +435,7 @@ final class WorkspaceModel: ObservableObject {
     func persistLayout() {
         pendingSave?.cancel(); pendingSave = nil
         guard let storage, !layoutWritesBlocked else { return }
-        let preferences = WorkspaceLayoutPreferences(focus: state.canvasScope, viewports: state.viewportByScope, layout: savedPlacements)
+        let preferences = WorkspaceLayoutPreferences(focus: state.savedScope, viewports: state.viewportByScope, layout: savedPlacements)
         guard preferences != savedLayout else { return }
         savedLayout = preferences
         if layoutError != nil { layoutError = nil }

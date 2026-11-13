@@ -132,6 +132,12 @@ public struct WorkspaceState: Equatable, Sendable {
     /// The same for a project's checkout (FV3), by project ID.
     public var selectedPathByProjectID: [String: String] = [:]
     public var viewportByScope: [CanvasScope: WorkspaceViewport] = [:]
+    /// A restored set none of whose projects is reported yet (its computers still
+    /// connecting after launch): the map shows All projects meanwhile, and the set
+    /// comes back once a shown project is reported. `savedScope` keeps it saved.
+    public var awaitedSet: Set<String>?
+    /// The scope to save: the awaited set while there is one.
+    public var savedScope: CanvasScope { awaitedSet.map(CanvasScope.projects) ?? canvasScope }
 
     public init() { }
 
@@ -168,12 +174,17 @@ public struct WorkspaceState: Equatable, Sendable {
     /// `complete`: every computer has reported its projects; until then a set keeps the
     /// projects not yet reported (a host still connecting after launch, XP1).
     public mutating func reconcile(projectIDs: Set<String>, sessionIDs: Set<String>, complete: Bool = true) {
+        if let awaited = awaitedSet, canvasScope == .allProjects {
+            canvasScope = .projects(awaited); awaitedSet = nil
+        }
         switch canvasScope {
         case .project(let id): if !projectIDs.contains(id) { canvasScope = .allProjects }
         case .projects(let ids):
             // While a computer is still reporting, a set that shows at least one
-            // reported project waits for the rest; the map never shows nothing.
-            if complete || ids.isDisjoint(with: projectIDs) { canvasScope = .showing(ids, of: Array(projectIDs)) }
+            // reported project waits for the rest; one that shows none waits too, with
+            // All projects on the map meanwhile (it never shows nothing).
+            if complete { canvasScope = .showing(ids, of: Array(projectIDs)) }
+            else if ids.isDisjoint(with: projectIDs) { awaitedSet = ids; canvasScope = .allProjects }
         case .allProjects: break
         }
         switch selection {
@@ -191,7 +202,7 @@ public struct WorkspaceState: Equatable, Sendable {
         selectedFileBySessionID = selectedFileBySessionID.filter { sessionIDs.contains($0.key) }
         selectedPathBySessionID = selectedPathBySessionID.filter { sessionIDs.contains($0.key) }
         selectedPathByProjectID = selectedPathByProjectID.filter { projectIDs.contains($0.key) }
-        let current = canvasScope
+        let current = savedScope
         viewportByScope = viewportByScope.filter {
             switch $0.key {
             case .project(let id): projectIDs.contains(id)
@@ -203,7 +214,7 @@ public struct WorkspaceState: Equatable, Sendable {
 
     /// Keeps at most one set's camera: the current scope's (XP1).
     public mutating func dropOtherSetViewports() {
-        let current = canvasScope
+        let current = savedScope
         viewportByScope = viewportByScope.filter { if case .projects = $0.key { return $0.key == current }; return true }
     }
 }
