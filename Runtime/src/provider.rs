@@ -61,6 +61,9 @@ pub struct ClaudeActivity {
     /// XP4: on an `outside` record with a file, the project and checkout holding it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<crate::place::PlaceRef>,
+    /// XP8: the task's copy whose workspace holds the file (its session id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<String>,
 }
 pub enum Update {
     State(String),
@@ -105,6 +108,10 @@ pub struct HookEvent {
     /// checkout holding it (`file_id` is then relative to that checkout).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     place: Option<crate::place::PlaceRef>,
+    /// XP8: a read, search or edit of a file in one of the task's copies (its
+    /// session id; `file_id` is then relative to that copy's workspace).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copy: Option<String>,
 }
 fn is_zero(value: &u16) -> bool {
     *value == 0
@@ -151,6 +158,8 @@ pub struct ClaudeObserver {
     unsettled: Option<u16>,
     /// N11: the conversation the task moved to (`/clear`, `/resume`).
     conversation: crate::conversation::Followed,
+    /// XP8: the task's copies, given to the agent as working folders.
+    add_dirs: Vec<std::path::PathBuf>,
 }
 impl ClaudeObserver {
     pub fn new(id: &str, workspace: &Path, observe_batches: bool) -> Result<Self> {
@@ -206,6 +215,7 @@ impl ClaudeObserver {
             serde_json::to_vec(&json!({"hooks":hooks}))?,
         )?;
         Ok(Self {
+            add_dirs: Vec::new(),
             directory,
             mcp_config: None,
             socket,
@@ -265,6 +275,24 @@ impl ClaudeObserver {
             None => Vec::new(),
         }
     }
+    /// XP8: the task's copies as working folders.
+    pub fn add_dirs(&mut self, folders: Vec<std::path::PathBuf>) {
+        self.add_dirs = folders;
+    }
+    /// `--add-dir W1 W2 …`: the option takes several folders, so another option
+    /// (`--`, `--resume`) always follows it.
+    fn added(&self) -> Vec<String> {
+        if self.add_dirs.is_empty() {
+            return Vec::new();
+        }
+        std::iter::once("--add-dir".into())
+            .chain(
+                self.add_dirs
+                    .iter()
+                    .map(|f| f.to_string_lossy().into_owned()),
+            )
+            .collect()
+    }
     pub fn args(&self, prompt: &str) -> Vec<String> {
         let mut args = vec![
             "--plugin-dir".into(),
@@ -273,6 +301,7 @@ impl ClaudeObserver {
             self.id.clone(),
         ];
         args.extend(self.declared());
+        args.extend(self.added());
         args.extend(["--".into(), prompt.into()]);
         args
     }
@@ -283,6 +312,7 @@ impl ClaudeObserver {
             self.directory.path().to_string_lossy().into_owned(),
         ];
         args.extend(self.declared());
+        args.extend(self.added());
         args.extend([
             "--resume".into(),
             self.conversation
@@ -343,6 +373,7 @@ impl ClaudeObserver {
                                 call_id: None,
                                 text: None,
                                 place: None,
+                                copy: None,
                             }));
                         }
                         if self.state != previous {
@@ -757,6 +788,12 @@ fn valid_packet(event: &HookEvent) -> bool {
         } else {
             event.place.is_none()
         })
+        // XP8: a copy only on a file the task's tools or shell read, searched or edited.
+        && event.copy.as_ref().is_none_or(|copy| {
+            safe_id(copy, 128)
+                && event.file_id.is_some()
+                && matches!(event.event.as_str(), "PostToolUse" | "ShellRead" | "ShellSearch")
+        })
         && (event.actor.is_empty() || safe_id(&event.actor, 256))
         // N11: a conversation only on a root SessionStart that names its source.
         && (if event.event == "SessionStart" {
@@ -833,6 +870,7 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
         call_id: event.call_id.clone(),
         text: event.text.clone(),
         place: event.place.clone(),
+        copy: event.copy.clone(),
     })
 }
 

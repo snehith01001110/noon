@@ -73,7 +73,7 @@ pub fn forward_hook() -> Result<()> {
     } else {
         None
     };
-    let packet = HookEvent {
+    let mut packet = HookEvent {
         session_id: args[3].clone(),
         event: name.into(),
         tool: tool.into(),
@@ -94,6 +94,7 @@ pub fn forward_hook() -> Result<()> {
         text: None,
         conversation: moved.map(|(_, id)| id),
         place: None,
+        copy: None,
     };
     // N10: a file tool's path in another checkout of this repository; XP4:
     // a file of any imported project, with its place. The projects are read
@@ -105,7 +106,15 @@ pub fn forward_hook() -> Result<()> {
     };
     let workspace = Path::new(&args[4]);
     let cwd = value["cwd"].as_str().map(Path::new);
-    let projects = crate::place::Lazy::default();
+    // XP8: a file in one of the task's own copies is an ordinary read, search
+    // or edit there, under the copy (no database read).
+    let projects = crate::place::Lazy::with_copies(crate::place::copies_from_env());
+    if packet.file_id.is_none() {
+        if let Some((copy, id)) = path.and_then(|p| crate::place::in_copy(&projects.1, cwd, p)) {
+            packet.file_id = Some(id);
+            packet.copy = Some(copy);
+        }
+    }
     let unscoped = path.filter(|_| packet.file_id.is_none());
     let place = unscoped.and_then(|p| crate::place::file_tool(&projects, workspace, cwd, p));
     let outside = unscoped
@@ -124,6 +133,7 @@ pub fn forward_hook() -> Result<()> {
         text: None,
         conversation: None,
         place: place.map(|p| p.at),
+        copy: None,
     };
     let mut packets = vec![packet];
     if let Some(place) = place {
@@ -134,7 +144,7 @@ pub fn forward_hook() -> Result<()> {
     if successful && tool == "Bash" {
         if let Some(command) = value["tool_input"]["command"].as_str() {
             let (inside, places) = crate::place::shell_reads(&projects, command, cwd, workspace);
-            for (access, file) in inside {
+            for (access, file, copy) in inside {
                 packets.push(HookEvent {
                     session_id: args[3].clone(),
                     event: match access {
@@ -152,6 +162,7 @@ pub fn forward_hook() -> Result<()> {
                     text: None,
                     conversation: None,
                     place: None,
+                    copy,
                 });
             }
             for (access, place) in places {
@@ -221,6 +232,7 @@ pub(super) fn tell(
             text: Some(crate::agents::hooks::packet_text(&advice.text)),
             conversation: None,
             place: None,
+            copy: None,
         })
         .collect();
     use std::io::Write as _;
@@ -255,6 +267,7 @@ pub(super) fn batch_packets(value: &Value, session_id: &str, actor: &str) -> Vec
                 text: None,
                 conversation: None,
                 place: None,
+                copy: None,
             };
             valid_packet(&packet).then_some(packet)
         })

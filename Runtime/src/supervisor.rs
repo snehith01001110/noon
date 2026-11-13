@@ -59,9 +59,12 @@ pub enum Event {
     Git {
         observation: crate::git_activity::Metadata,
     },
-    /// A workspace write observation (AM4), stored like Git's.
+    /// A workspace write observation (AM4), stored like Git's; XP8: with the
+    /// copy whose workspace it was written in.
     Workspace {
         observation: crate::git_activity::Metadata,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy: Option<String>,
     },
 }
 
@@ -413,6 +416,21 @@ fn run_owned() -> Result<()> {
         )
         .ok()
     });
+    // XP8: the task's copies of other projects: a watcher each, and the agent
+    // given them as working folders.
+    let copies: Vec<crate::place::CopySpec> =
+        serde_json::from_value(spec["copies"].clone()).unwrap_or_default();
+    let mut copy_watches: Vec<(String, crate::workspace_watch::Watcher)> = copies
+        .iter()
+        .filter_map(|copy| {
+            crate::workspace_watch::Watcher::new(
+                std::path::Path::new(&copy.workspace),
+                std::path::Path::new(&copy.git_common_dir),
+            )
+            .ok()
+            .map(|watcher| (copy.session_id.clone(), watcher))
+        })
+        .collect();
     let mut observer = if session.integration.as_deref() == Some("claude_hooks") {
         Some(Observer::Claude(crate::provider::ClaudeObserver::new(
             &session.id,
@@ -426,6 +444,13 @@ fn run_owned() -> Result<()> {
     } else {
         None
     };
+    let folders: Vec<std::path::PathBuf> =
+        copies.iter().map(|c| c.workspace.clone().into()).collect();
+    match &mut observer {
+        Some(Observer::Claude(o)) => o.add_dirs(folders.clone()),
+        Some(Observer::Codex(o)) => o.add_dirs(folders.clone()),
+        None => {}
+    }
     // AC4: Noon's read-only MCP server for the agent, its tools pre-approved,
     // unless the task was started with them off (never for a terminal task).
     let declared = match (
@@ -520,6 +545,13 @@ fn run_owned() -> Result<()> {
             if declared { "1" } else { "0" },
         );
     }
+    // XP8: the copies, for every provider's hook commands (no database read).
+    if !copies.is_empty() {
+        command.env(crate::place::COPIES_ENV, serde_json::to_string(&copies)?);
+        if matches!(observer, Some(Observer::Claude(_))) {
+            command.env("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1");
+        }
+    }
     command.cwd(&session.workspace);
     command.env("TERM", "xterm-256color");
     command.env("ATLAS_SESSION_ID", &session.id);
@@ -606,6 +638,7 @@ fn run_owned() -> Result<()> {
     emit(Event::Started)?;
     if workspace_watch.is_none() {
         emit(Event::Workspace {
+            copy: None,
             observation: crate::git_activity::Metadata {
                 source: crate::workspace_watch::SOURCE.into(),
                 kind: "observer_state".into(),
@@ -650,9 +683,20 @@ fn run_owned() -> Result<()> {
                     emit(Event::Git { observation })?;
                 }
             }
+            for (copy, watcher) in &mut copy_watches {
+                for observation in watcher.poll() {
+                    emit(Event::Workspace {
+                        observation,
+                        copy: Some(copy.clone()),
+                    })?;
+                }
+            }
             if let Some(watcher) = &mut workspace_watch {
                 for observation in watcher.poll() {
-                    emit(Event::Workspace { observation })?;
+                    emit(Event::Workspace {
+                        observation,
+                        copy: None,
+                    })?;
                 }
             }
         }

@@ -294,4 +294,40 @@ mod tests {
         // A repeated intent is refused.
         assert!(save_intent(&db, &task, &copies).is_err());
     }
+
+    /// XP8: the copies are working folders on both agents' command lines,
+    /// never where they would swallow the prompt.
+    #[test]
+    fn copies_are_working_folders_on_both_command_lines() {
+        let folders = vec![
+            std::path::PathBuf::from("/w/one"),
+            std::path::PathBuf::from("/w/two"),
+        ];
+        let mut claude =
+            crate::provider::ClaudeObserver::new("t", std::path::Path::new("/tmp"), false).unwrap();
+        assert!(!claude.args("p").contains(&"--add-dir".to_string()));
+        claude.add_dirs(folders.clone());
+        let args = claude.args("do it");
+        let at = args.iter().position(|a| a == "--add-dir").unwrap();
+        assert_eq!(&args[at + 1..at + 4], ["/w/one", "/w/two", "--"]);
+        assert_eq!(args.last().unwrap(), "do it");
+        let resume = claude.resume_args();
+        let at = resume.iter().position(|a| a == "--add-dir").unwrap();
+        assert_eq!(&resume[at + 1..at + 4], ["/w/one", "/w/two", "--resume"]);
+        let workspace = tempfile::tempdir().unwrap();
+        let mut codex = crate::codex::Observer::new("t", workspace.path()).unwrap();
+        assert!(!codex
+            .hook_args()
+            .unwrap()
+            .contains(&"--add-dir".to_string()));
+        codex.add_dirs(folders);
+        let args = codex.args("do it").unwrap();
+        let added: Vec<_> = args
+            .windows(2)
+            .filter(|w| w[0] == "--add-dir")
+            .map(|w| w[1].clone())
+            .collect();
+        assert_eq!(added, ["/w/one", "/w/two"]);
+        assert_eq!(&args[args.len() - 2..], ["--", "do it"]);
+    }
 }

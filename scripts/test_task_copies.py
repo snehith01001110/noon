@@ -402,9 +402,104 @@ class TaskCopiesLifeTests(TaskCopiesTests):
         self.client.call('session.delete', {'id': copy['id']})
         self.assertIn(task['id'], self.sessions())
 
-# The XP6 cases run once, in TaskCopiesTests.
+
+class TaskCopiesReachTests(TaskCopiesLifeTests):
+    """XP8: the agent reaches its copies (working folders, the copies in its
+    environment) and every touch and write there is recorded under the copy."""
+
+    def stand_in_running(self, also=('b',)):
+        folder = self.root / 'stand-in'
+        folder.mkdir(exist_ok=True)
+        program = folder / 'claude'
+        program.write_text('#!/bin/sh\n'
+                           'if [ "$1" = "--version" ]; then echo "2.1.325 (Claude Code)"; exit 0; fi\n'
+                           f'printf "%s\\n" "$@" > "{folder}/args"\n'
+                           f'env > "{folder}/env"\n'
+                           'exec sleep 600\n')
+        program.chmod(0o755)
+        args = dict(id=str(uuid.uuid4()), project_id=self.projects['a'], title='Work across projects', provider='Claude Code',
+                    program=str(program), args=[], integration='claude_hooks',
+                    also=[{'id': str(uuid.uuid4()), 'project_id': self.projects[p]} for p in also] if also else [])
+        if not also:
+            args.pop('also')
+        task = self.client.call('session.start', args, timeout=60)
+        self.wait_state(task['id'], {'running'})
+        self.until(lambda: (folder / 'env').exists() and (folder / 'args').exists(), 'the stand-in')
+        argv = (folder / 'args').read_text().splitlines()
+        env = dict(line.split('=', 1) for line in (folder / 'env').read_text().splitlines() if '=' in line)
+        return task, argv, env, folder
+
+    def hook(self, task, argv, env, payload):
+        variables = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}
+        variables.update({k: env[k] for k in env if k.startswith('ATLAS_')})
+        endpoint = Path(argv[argv.index('--plugin-dir') + 1]) / 'events.sock'
+        out = subprocess.run([str(runtime.BINARY), 'claude-event', str(endpoint), task['id'], task['workspace']],
+                             input=json.dumps(dict(payload, session_id=task['id'])), capture_output=True, text=True,
+                             timeout=10, env=variables)
+        self.assertEqual((out.returncode, out.stderr), (0, ''))
+
+    def records(self, session_id):
+        return [e for e in self.client.call('activity.read', {'limit': 128})['events'] if e['session_id'] == session_id]
+
+    def test_the_agent_gets_its_copies_and_its_work_there_is_the_copys(self):
+        task, argv, env, folder = self.stand_in_running()
+        copy = self.copies(task)[0]
+        workspace = Path(copy['workspace']).resolve()
+        # Working folders before `--` (the option takes several, so `--` ends it).
+        self.assertEqual(argv[argv.index('--add-dir') + 1], copy['workspace'])
+        self.assertLess(argv.index('--add-dir'), argv.index('--'))
+        copies = json.loads(env['ATLAS_TASK_COPIES'])
+        self.assertEqual([(c['session_id'], c['project_id'], c['name'], c['folder']) for c in copies],
+                         [(copy['id'], self.projects['b'], 'repo-b', str(self.repos['b'].resolve()))])
+        self.assertEqual(env.get('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD'), '1')
+        own = Path(task['workspace']).resolve()
+        tool = lambda name, call, tool_input: {'hook_event_name': 'PostToolUse', 'tool_name': name, 'tool_use_id': call,
+                                               'tool_input': tool_input, 'tool_response': {'success': True}, 'cwd': str(own)}
+        self.hook(task, argv, env, tool('Read', 'r1', {'file_path': str(workspace / 'README.md')}))
+        self.hook(task, argv, env, tool('Edit', 'e1', {'file_path': str(workspace / 'README.md')}))
+        self.hook(task, argv, env, tool('Bash', 's1', {'command': f'cat {workspace}/README.md'}))
+        # B's own folder is still XP4's `outside`.
+        self.hook(task, argv, env, tool('Read', 'o1', {'file_path': str(self.repos['b'] / 'README.md')}))
+        readme = __import__('base64').b64encode(b'README.md').decode()
+        self.until(lambda: len([e for e in self.records(copy['id']) if e['source'] == 'claude_hooks']) >= 3, 'the copy records')
+        kinds = [(e['kind'], e.get('file_id')) for e in self.records(copy['id']) if e['source'] == 'claude_hooks']
+        self.assertEqual(kinds, [('read', readme), ('edit', readme), ('read', readme)])
+        self.assertTrue(all(e['project_id'] == self.projects['b'] for e in self.records(copy['id'])))
+        outside = [e for e in self.records(task['id']) if e['kind'] == 'outside']
+        self.assertEqual([e['place'] for e in outside], [{'project': self.projects['b'], 'checkout': 'folder'}])
+        self.assertEqual(self.client.call('snapshot')['last_touches'][copy['id']]['file_id'], readme)
+        # Any program's write in the copy's workspace is the copy's.
+        (workspace / 'written.txt').write_text('by a program\n')
+        written = __import__('base64').b64encode(b'written.txt').decode()
+        self.until(lambda: any(e['source'] == 'workspace_watch' and e.get('file_id') == written for e in self.records(copy['id'])),
+                   'the copy\'s write')
+        self.assertFalse(any(e.get('file_id') == written for e in self.records(task['id'])))
+        # Resume passes the copies again, before `--resume`.
+        self.client.call('session.stop', {'id': task['id']})
+        self.wait_state(task['id'], {'stopped'})
+        self.client.call('session.resume', {'id': task['id']})
+        self.wait_state(task['id'], {'running'})
+        self.until(lambda: '--resume' in (folder / 'args').read_text().splitlines(), 'the resumed stand-in')
+        resumed = (folder / 'args').read_text().splitlines()
+        self.assertEqual(resumed[resumed.index('--add-dir') + 1], copy['workspace'])
+        self.assertLess(resumed.index('--add-dir'), resumed.index('--resume'))
+        self.client.call('session.stop', {'id': task['id']})
+
+    def test_a_task_without_copies_has_neither_the_folders_nor_the_variables(self):
+        task, argv, env, _ = self.stand_in_running(also=())
+        self.assertNotIn('--add-dir', argv)
+        self.assertNotIn('ATLAS_TASK_COPIES', env)
+        self.assertNotIn('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', env)
+        self.client.call('session.stop', {'id': task['id']})
+
+
+for _name in [n for n in vars(TaskCopiesLifeTests) if n.startswith('test_')]:
+    setattr(TaskCopiesReachTests, _name, None)
+
+# Each class's own cases run once.
 for _name in [n for n in vars(TaskCopiesTests) if n.startswith('test_')]:
     setattr(TaskCopiesLifeTests, _name, None)
+    setattr(TaskCopiesReachTests, _name, None)
 
 if __name__ == '__main__':
     unittest.main()

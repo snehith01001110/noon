@@ -19,6 +19,7 @@ fn outside_packets_are_records_without_files() {
         text: None,
         conversation: None,
         place: None,
+        copy: None,
     };
     for kind in ["read", "search", "edit"] {
         assert!(valid_packet(&outside(kind)));
@@ -79,6 +80,7 @@ fn outside_packets_with_a_place_name_its_file() {
         text: None,
         conversation: None,
         place,
+        copy: None,
     };
     let event = outside(Some("YS5ydw=="), Some(place.clone()));
     assert!(valid_packet(&event));

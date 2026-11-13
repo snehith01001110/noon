@@ -59,7 +59,8 @@ pub fn forward_hook() -> Result<()> {
     if !send(&hook.packet)? {
         return Ok(());
     }
-    let (reads, elsewhere) = hook.packets(&workspace, &crate::place::Lazy::default());
+    let projects = crate::place::Lazy::with_copies(crate::place::copies_from_env());
+    let (reads, elsewhere) = hook.packets(&workspace, &projects);
     for packet in reads.iter().chain(&elsewhere) {
         if !send(packet)? {
             break;
@@ -125,6 +126,7 @@ pub fn forward_hook() -> Result<()> {
             text: Some(crate::agents::hooks::packet_text(&advice.text)),
             moved: None,
             place: None,
+            copy: None,
         };
         if !send(&packet)? {
             break;
@@ -183,6 +185,7 @@ impl Hook {
                 text: None,
                 moved: None,
                 place,
+                copy: None,
             };
         let kind = |access| match access {
             crate::shell_reads::Access::Read => "read",
@@ -192,12 +195,14 @@ impl Hook {
         match p.tool.as_str() {
             "Bash" => {
                 let (inside, places) = crate::place::shell_reads(projects, command, cwd, workspace);
-                for (access, file) in inside {
+                for (access, file, copy) in inside {
                     let event = match access {
                         crate::shell_reads::Access::Read => "ShellRead",
                         crate::shell_reads::Access::Search => "ShellSearch",
                     };
-                    reads.push(packet(event, &p.tool, file, None));
+                    let mut read = packet(event, &p.tool, file, None);
+                    read.copy = copy;
+                    reads.push(read);
                 }
                 for (access, place) in places {
                     elsewhere.push(packet(
@@ -594,6 +599,7 @@ pub(super) fn read_hook(
         text: None,
         moved: moved.map(str::to_owned),
         place: None,
+        copy: None,
     };
     packet.valid().then(|| Hook {
         packet,

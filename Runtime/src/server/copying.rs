@@ -433,4 +433,135 @@ impl Server {
         }
         Ok(())
     }
+
+    /// XP8: the running copy `copy` of the running task `task`, or nothing (an
+    /// event naming another task's copy, or a copy no longer running, is dropped).
+    fn running_copy(&self, task: &Session, copy: &str) -> Option<Session> {
+        if task.state != "running" {
+            return None;
+        }
+        self.db
+            .session(copy)
+            .ok()
+            .filter(|c| c.copy_of.as_deref() == Some(task.id.as_str()) && c.state == "running")
+    }
+
+    /// A program's write in a copy's workspace (the copy's watcher): the copy's
+    /// overlay and journal, under its own id and project; the task looks busy.
+    pub(super) fn copy_written(
+        &mut self,
+        task: &Session,
+        copy: &str,
+        observation: crate::git_activity::Metadata,
+    ) -> Result<()> {
+        let Some(copy) = self.running_copy(task, copy) else {
+            return Ok(());
+        };
+        let removal =
+            observation.kind == "edit" && observation.value == crate::workspace_watch::REMOVE;
+        if observation.source == crate::workspace_watch::SOURCE
+            && observation.kind == "edit"
+            && !removal
+        {
+            self.busy.wrote(&task.id, Instant::now());
+        }
+        self.live.observe(
+            &copy.id,
+            &observation.source,
+            &observation.kind,
+            &observation.value,
+            observation.file_id.as_deref(),
+            Instant::now(),
+            crate::protocol::now(),
+        );
+        if removal {
+            return Ok(());
+        }
+        let tx = self.db.0.unchecked_transaction()?;
+        crate::activity::append(
+            &tx,
+            &crate::activity::Observation {
+                session_id: copy.id,
+                project_id: copy.project_id,
+                at: crate::protocol::now(),
+                source: observation.source,
+                kind: observation.kind,
+                value: observation.value,
+                file_id: observation.file_id,
+                ..Default::default()
+            },
+        )?;
+        Ok(tx.commit()?)
+    }
+
+    /// A hook's read, search or edit of a file in a copy: the copy's record
+    /// (its overlay, journal and last touch), with the task's integration.
+    pub(super) fn copy_activity(
+        &mut self,
+        task: &Session,
+        observation: crate::provider::ClaudeActivity,
+    ) -> Result<()> {
+        let Some(integration) = task.integration.clone() else {
+            return Ok(());
+        };
+        let Some(copy) = observation
+            .copy
+            .as_deref()
+            .and_then(|c| self.running_copy(task, c))
+        else {
+            return Ok(());
+        };
+        if observation.place.is_some()
+            || !matches!(observation.kind.as_str(), "read" | "search" | "edit")
+        {
+            return Ok(());
+        }
+        self.live.observe(
+            &copy.id,
+            &integration,
+            &observation.kind,
+            &observation.value,
+            observation.file_id.as_deref(),
+            Instant::now(),
+            crate::protocol::now(),
+        );
+        let tx = self.db.0.unchecked_transaction()?;
+        crate::activity::append(
+            &tx,
+            &crate::activity::Observation {
+                session_id: copy.id,
+                project_id: copy.project_id,
+                at: crate::protocol::now(),
+                source: integration,
+                kind: observation.kind,
+                value: observation.value,
+                file_id: observation.file_id,
+                actor_id: observation.actor_id,
+                call_id: observation.call_id,
+                ..Default::default()
+            },
+        )?;
+        Ok(tx.commit()?)
+    }
+
+    /// XP8: the supervisor's `copies`: each copy still part of the task (not
+    /// cleaned up), with its project's own folder and common Git folder.
+    pub(super) fn copy_specs(&self, task: &str) -> Result<Vec<crate::place::CopySpec>> {
+        let mut specs = Vec::new();
+        for copy in crate::copies::of(&self.db.0, task)? {
+            if crate::workspace_cleanup_journal::fully_removed(&self.db.0, &copy.id)? {
+                continue;
+            }
+            let identity = crate::repository_identity::load(&self.db.0, &copy.project_id)?;
+            specs.push(crate::place::CopySpec {
+                name: self.project_name(&copy.project_id),
+                folder: identity.root().to_string_lossy().into_owned(),
+                git_common_dir: identity.common().to_string_lossy().into_owned(),
+                session_id: copy.id,
+                project_id: copy.project_id,
+                workspace: copy.workspace,
+            });
+        }
+        Ok(specs)
+    }
 }

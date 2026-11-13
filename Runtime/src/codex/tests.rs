@@ -23,6 +23,7 @@ fn packet(event: &str, actor: &str, call: Option<&str>) -> Packet {
         text: None,
         moved: None,
         place: None,
+        copy: None,
     }
 }
 fn observer() -> (tempfile::TempDir, Observer) {

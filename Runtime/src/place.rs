@@ -237,12 +237,60 @@ pub fn locate(
     })
 }
 
+/// XP8: one of the task's copies of other projects, as the supervisor's
+/// specification and the hook commands' environment (`ATLAS_TASK_COPIES`) give
+/// them: no database read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopySpec {
+    pub session_id: String,
+    pub project_id: String,
+    pub name: String,
+    pub workspace: String,
+    /// The project's own folder.
+    pub folder: String,
+    pub git_common_dir: String,
+}
+
+/// The variable holding the task's copies (JSON), for every provider.
+pub const COPIES_ENV: &str = "ATLAS_TASK_COPIES";
+
+/// The task's copies from the hook's environment; none when absent or unreadable.
+pub fn copies_from_env() -> Vec<CopySpec> {
+    std::env::var(COPIES_ENV)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// A hook's `path` in one of the task's copies: the copy's session and the
+/// file's identity in that workspace (a regular file, no link, nothing under
+/// `.git`, as in the task's own workspace).
+pub fn in_copy(copies: &[CopySpec], cwd: Option<&Path>, path: &str) -> Option<(String, String)> {
+    if copies.is_empty() {
+        return None;
+    }
+    let full = lexical(&absolute(cwd, path)?)?;
+    copies.iter().find_map(|copy| {
+        let workspace = Path::new(&copy.workspace);
+        in_workspace(workspace, &full)
+            .then(|| {
+                crate::provider::file_identity(workspace, &full)
+                    .map(|id| (copy.session_id.clone(), id))
+            })
+            .flatten()
+    })
+}
+
 /// A hook call's projects, read from the database the first time a path
 /// outside the task's workspace needs them, and never otherwise.
 #[derive(Default)]
-pub struct Lazy(std::cell::OnceCell<Option<Projects>>);
+pub struct Lazy(std::cell::OnceCell<Option<Projects>>, pub Vec<CopySpec>);
 
 impl Lazy {
+    /// With the task's copies (XP8), which are never places.
+    pub fn with_copies(copies: Vec<CopySpec>) -> Lazy {
+        Lazy(Default::default(), copies)
+    }
     pub fn get(&self) -> Option<&Projects> {
         self.0.get_or_init(Projects::from_env).as_ref()
     }
@@ -274,29 +322,39 @@ fn in_workspace(workspace: &Path, path: &Path) -> bool {
 /// of an imported project outside the workspace.
 pub fn file_tool(lazy: &Lazy, workspace: &Path, cwd: Option<&Path>, path: &str) -> Option<Place> {
     let full = lexical(&absolute(cwd, path)?)?;
-    if in_workspace(workspace, &full) {
+    if in_workspace(workspace, &full)
+        || lazy
+            .1
+            .iter()
+            .any(|c| in_workspace(Path::new(&c.workspace), &full))
+    {
         return None;
     }
     locate(lazy.get()?, workspace, cwd, path)
 }
 
 /// A shell command's reads in the workspace (file ids) and in imported projects.
+/// (XP8: the reads in the task's copies are reads too, with the copy's session.)
 pub type ShellReads = (
-    Vec<(crate::shell_reads::Access, String)>,
+    Vec<(crate::shell_reads::Access, String, Option<String>)>,
     Vec<(crate::shell_reads::Access, Place)>,
 );
 
 /// A shell command's plainly read or searched files: the workspace's (as
 /// `shell_reads::files` gives them) and, after them, those in imported projects.
 pub fn shell_reads(lazy: &Lazy, command: &str, cwd: Option<&Path>, workspace: &Path) -> ShellReads {
-    let may_look = |p: &Path| lazy.get().is_some_and(|projects| projects.may_hold(p));
+    let in_copies = |p: &Path| lazy.1.iter().any(|c| p.starts_with(&c.workspace));
+    let may_look =
+        |p: &Path| in_copies(p) || lazy.get().is_some_and(|projects| projects.may_hold(p));
     let mut inside = Vec::new();
     let mut elsewhere = Vec::new();
     for found in crate::shell_reads::files_in(command, cwd, workspace, &may_look) {
         match found {
-            crate::shell_reads::Found::Workspace(access, id) => inside.push((access, id)),
+            crate::shell_reads::Found::Workspace(access, id) => inside.push((access, id, None)),
             crate::shell_reads::Found::Elsewhere(access, path) => {
-                if let Some(place) = path
+                if let Some((copy, id)) = path.to_str().and_then(|p| in_copy(&lazy.1, None, p)) {
+                    inside.push((access, id, Some(copy)));
+                } else if let Some(place) = path
                     .to_str()
                     .and_then(|p| locate(lazy.get()?, workspace, None, p))
                 {

@@ -1472,6 +1472,10 @@ impl Server {
         // AC2: the hook commands read the agents' facts from here.
         specification["data_dir"] = json!(self.dir);
         specification["git_common_dir"] = json!(identity.common());
+        let copies = self.copy_specs(id)?;
+        if !copies.is_empty() {
+            specification["copies"] = json!(copies);
+        }
         specification["repository_identity"] = serde_json::to_value(identity)?;
         specification["worktree_identity"] = serde_json::to_value(worktree)?;
         specification["atlas_owner_record"] = serde_json::to_value(owner_record)?;
@@ -2445,7 +2449,19 @@ impl Server {
                 ) || session.error.is_some();
                 session.agent_state = Some(state);
             }
-            Event::Git { observation } | Event::Workspace { observation } => {
+            // XP8: an event in one of the task's copies is that copy's record's.
+            Event::Workspace {
+                observation,
+                copy: Some(copy),
+            } => return self.copy_written(&session, &copy, observation),
+            Event::Activity { observation } if observation.copy.is_some() => {
+                return self.copy_activity(&session, observation);
+            }
+            Event::Git { observation }
+            | Event::Workspace {
+                observation,
+                copy: None,
+            } => {
                 if session.state != "running" {
                     return Ok(());
                 }

@@ -179,6 +179,7 @@ fn shell_reads_reach_the_observer_as_files_without_changing_state() {
         text: None,
         conversation: None,
         place: None,
+        copy: None,
     };
     // The command's own return, then a file per packet: more than the socket's
     // 4 KiB buffer holds, drained while the sender waits. The supervisor
@@ -445,6 +446,7 @@ fn event(name: &str, key: &str) -> HookEvent {
         text: None,
         conversation: None,
         place: None,
+        copy: None,
     }
 }
 #[test]
@@ -479,6 +481,7 @@ pub(super) fn tool_event(name: &str, tool: &str, id: Option<&str>, actor: &str) 
         text: None,
         conversation: None,
         place: None,
+        copy: None,
     }
 }
 

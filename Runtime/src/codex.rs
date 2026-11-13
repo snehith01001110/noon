@@ -308,6 +308,9 @@ struct Packet {
     /// its file (`file` is then relative to that checkout).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     place: Option<crate::place::PlaceRef>,
+    /// XP8: a shell read or search of a file in one of the task's copies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copy: Option<String>,
 }
 impl Packet {
     /// Carries only the owner and, when readable, the thread.
@@ -331,6 +334,7 @@ impl Packet {
             text: None,
             moved: None,
             place: None,
+            copy: None,
         }
     }
     fn valid(&self) -> bool {
@@ -357,7 +361,11 @@ impl Packet {
                 && self.text.is_none()
                 && self.moved.is_none();
         }
-        if self.place.is_some() {
+        if self.place.is_some()
+            || self.copy.as_ref().is_some_and(|copy| {
+                !safe_id(copy, 128) || !SHELL_EVENTS.contains(&self.event.as_str())
+            })
+        {
             return false;
         }
         if self.moved.as_deref().is_some_and(|source| {
@@ -476,6 +484,8 @@ pub struct Observer {
     gap_reported: bool,
     /// AC4: Noon's MCP server, declared to Codex in `hook_args`.
     server: Option<toml::Value>,
+    /// XP8: the task's copies, each a writable working folder (`--add-dir`).
+    add_dirs: Vec<std::path::PathBuf>,
 }
 impl Observer {
     pub fn new(owner: &str, workspace: &Path) -> Result<Self> {
@@ -483,6 +493,7 @@ impl Observer {
         let socket = UnixDatagram::bind(directory.path().join("events.sock"))?;
         socket.set_nonblocking(true)?;
         Ok(Self {
+            add_dirs: Vec::new(),
             directory,
             socket,
             owner: owner.into(),
@@ -522,9 +533,17 @@ impl Observer {
     }
     /// `--no-daemon` and the hook configuration, without a prompt (for `codex
     /// resume`, which takes the same options), and Noon's server once declared.
+    /// XP8: the task's copies as working folders.
+    pub fn add_dirs(&mut self, folders: Vec<std::path::PathBuf>) {
+        self.add_dirs = folders;
+    }
     pub fn hook_args(&self) -> Result<Vec<String>> {
         let command = toml::Value::String(HOOK_COMMAND.into()).to_string();
         let mut args = vec!["--no-daemon".into()];
+        // XP8: `--add-dir` once per copy (`codex resume` takes it after `resume`).
+        for folder in &self.add_dirs {
+            args.extend(["--add-dir".into(), folder.to_string_lossy().into_owned()]);
+        }
         if let Some(server) = &self.server {
             // Each a `-c` of Codex's `mcp_servers.noon` (not hooks: no trust prompt).
             args.extend([
@@ -612,6 +631,7 @@ impl Observer {
                 call_id: None,
                 text: None,
                 place: None,
+                copy: None,
             }));
         }
         out
@@ -638,6 +658,7 @@ impl Observer {
             call_id: None,
             text: None,
             place: None,
+            copy: None,
         })];
         if self.state != "ready" {
             self.state = "ready".into();
@@ -667,6 +688,7 @@ impl Observer {
                 call_id: None,
                 text: p.text,
                 place: None,
+                copy: None,
             })];
         }
         if self.thread.is_none() && p.unreadable {
@@ -725,6 +747,7 @@ impl Observer {
                         call_id: None,
                         text: None,
                         place: None,
+                        copy: None,
                     })];
                 }
                 return vec![];
@@ -753,6 +776,7 @@ impl Observer {
                 call_id: p.call,
                 text: None,
                 place: p.place,
+                copy: None,
             })];
         }
         if let Some(file) = p.file {
@@ -770,6 +794,7 @@ impl Observer {
                 call_id: p.call,
                 text: None,
                 place: None,
+                copy: p.copy,
             })];
         }
         let mut out = Vec::new();
@@ -896,6 +921,7 @@ impl Observer {
                 call_id: p.call,
                 text: None,
                 place: None,
+                copy: None,
             }));
         }
         if self.gap && !self.gap_reported {
@@ -908,6 +934,7 @@ impl Observer {
                 call_id: None,
                 text: None,
                 place: None,
+                copy: None,
             }));
         }
         if self.state != previous {

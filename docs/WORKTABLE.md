@@ -387,6 +387,11 @@ In the order that unblocks the most:
   a fix that preserves configuration-race, content and deletion safeguards,
   with native Git 2.39 regression and fresh review. Evidence:
   `build/RC15/linux-validation-review.md` and `linux-before-git-2.54/`.
+- **A task's copies (XP6–XP8, November 13):** a copy's Git activity (the
+  status sampler, Trace2) isn't observed, only its writes and the agent's
+  hook-reported reads and edits; copies are prepared one after another, so
+  a task with several large projects starts later; a copy has no process
+  of its own (requests only a process takes are refused for it).
 - **Work in other projects (XP4, November 13):** a runtime or app from
   before XP4 can't read the activity of a runtime that recorded work in
   another imported project (an `outside` record now names a file), as with

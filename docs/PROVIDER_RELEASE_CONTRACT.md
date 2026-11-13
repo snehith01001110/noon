@@ -99,6 +99,13 @@ searched (`grep`, `rg`). This is
   Remote executor paths are not covered by this local-hook guarantee.
 - The command itself is never sent or stored, only the files' workspace
   paths.
+- **A task's copies (XP8):** the agent is given its copies as working
+  folders (`--add-dir`, both agents, on start and resume; as XP0
+  measured, both name them to the model, and Claude Code still asks for an
+  edit or shell write there as in its own workspace). Its file tools and
+  plainly written shell reads there are the copy's reads, searches and
+  edits; any program's writes there are seen by the copy's own watcher.
+  Codex's patches in a copy are seen by that watcher, as in the workspace.
 - **Files in other imported projects (XP4, `activity_places_v1`):** a file
   tool's path, a plainly read or searched file, a plainly written target
   (AF1's forms) and, for Codex, a path an `apply_patch` names, that is a
