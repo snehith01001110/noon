@@ -63,6 +63,11 @@ separately confirmed, non-destructive operations. Missing or contradictory
 evidence means "unknown": the files are kept and the reason is shown.
 Navigation, polling and startup never perform them.
 
+**A task's copies of other projects (XP6)** are session records of their
+own, each with its own id, so `OwnerIntent`, the workspace path and branch,
+and every check re-deriving them hold unchanged; nothing in iso-code knows
+about copies.
+
 ## Cleanup
 
 Cleanup removes only an eligible workspace: one whose task is stopped,

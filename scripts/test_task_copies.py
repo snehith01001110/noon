@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""XP6: a task started with `also` gets one record, one workspace, one branch and
+one baseline per extra project, all prepared before its agent starts and sharing
+its state; a task without `also` is unchanged. Real runtime, disposable
+repositories, private app data; failures, kills and restarts keep every
+workspace."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import time
+import unittest
+import uuid
+
+import test_runtime as runtime
+
+NOT_THE_TASK = 'This workspace belongs to another task'
+
+
+class TaskCopiesTests(unittest.TestCase):
+    tearDown = runtime.RuntimeTests.tearDown
+    git = runtime.RuntimeTests.git
+    state = runtime.RuntimeTests.state
+    wait_state = runtime.RuntimeTests.wait_state
+
+    def setUp(self):
+        runtime.RuntimeTests.setUp(self)
+        self.projects = {'a': self.project}
+        self.repos = {'a': self.repo}
+        for name in ('b', 'c', 'd'):
+            repo = self.root / f'repo-{name}'
+            repo.mkdir()
+            self.run_git(repo, 'init', '-q', '-b', 'main')
+            (repo / 'README.md').write_text(f'{name}\n')
+            self.run_git(repo, 'add', '.')
+            self.run_git(repo, 'commit', '-qm', name)
+            self.repos[name] = repo
+            self.projects[name] = self.client.call('project.add', {'path': str(repo)})['id']
+        self.marker = self.root / 'started'
+
+    def run_git(self, repo, *args):
+        return subprocess.check_output(['/usr/bin/git', '-C', str(repo), '-c', 'user.email=t@example.invalid',
+                                        '-c', 'user.name=t', *args], stderr=subprocess.STDOUT).decode().strip()
+
+    def until(self, condition, what, seconds=20):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if condition():
+                return
+            time.sleep(.05)
+        self.fail('timed out waiting for ' + what)
+
+    def start(self, project='a', also=(), seconds=60, task_id=None, error=False):
+        args = dict(id=task_id or str(uuid.uuid4()), project_id=self.projects[project], title='Work across\nprojects',
+                    provider='Shell', program='/bin/sh',
+                    args=['-c', f'pwd >> {self.marker}; sleep {seconds}'])
+        if also:
+            args['also'] = [{'id': str(uuid.uuid4()), 'project_id': self.projects[p]} for p in also]
+        return self.client.call('session.start', args, error=error, timeout=60), args
+
+    def sessions(self):
+        return {s['id']: s for s in self.client.call('snapshot')['sessions']}
+
+    def copies(self, task):
+        """In the order the copies were made."""
+        with sqlite3.connect(self.directory / 'atlas.sqlite3') as db:
+            order = [r[0] for r in db.execute('SELECT id FROM sessions ORDER BY rowid')]
+        found = [s for s in self.sessions().values() if s.get('copy_of') == task['id']]
+        return sorted(found, key=lambda s: order.index(s['id']))
+
+    def started_in(self):
+        return self.marker.read_text().splitlines() if self.marker.exists() else []
+
+    def test_a_task_and_its_copies_are_prepared_then_its_agent_starts_once(self):
+        self.assertIn('task_copies_v1', self.client.call('hello')['capabilities'])
+        task, args = self.start(also=('b', 'c'))
+        self.wait_state(task['id'], {'running'})
+        copies = self.copies(task)
+        self.assertEqual([c['project_id'] for c in copies], [self.projects['b'], self.projects['c']])
+        self.assertEqual([c['id'] for c in copies], [a['id'] for a in args['also']])
+        for copy, name in zip(copies, ('b', 'c')):
+            workspace = Path(copy['workspace'])
+            self.assertEqual(workspace, self.directory / 'workspaces' / copy['id'])
+            self.assertEqual(copy['branch'], f"atlas/{copy['id']}")
+            self.assertEqual(self.run_git(workspace, 'rev-parse', '--abbrev-ref', 'HEAD'), copy['branch'])
+            self.assertEqual(copy['base_commit'], self.run_git(self.repos[name], 'rev-parse', 'HEAD'))
+            self.assertEqual((copy['state'], copy['title'], copy['args']), ('running', 'Work across', []))
+            self.assertNotIn('effective_prompt', copy)
+            inspected = self.client.call('session.workspace.inspect', {'id': copy['id']})
+            self.assertEqual(inspected['kind'], 'retained', inspected)  # owned and verified; no process of its own
+            self.assertIn('Stop the session', self.client.call('session.workspace.cleanup.preview', {'id': copy['id']}, error=True))
+        # The agent's process started once, in A's workspace, after C was prepared.
+        self.until(lambda: self.started_in(), 'the agent')
+        self.assertEqual(self.started_in(), [str(Path(task['workspace']).resolve())])
+        # Requests only a task's process takes refuse a copy.
+        for method, params in [('session.input', {'data': 'eA=='}), ('session.stop', {}), ('session.resize', {'rows': 10, 'cols': 10}),
+                               ('session.interrupt', {}), ('session.output', {}), ('session.resume', {})]:
+            self.assertIn(NOT_THE_TASK, self.client.call(method, dict(params, id=copies[0]['id']), error=True), method)
+        # Its project can't be removed while the copy runs.
+        self.assertIn('running', self.client.call('project.remove', {'id': self.projects['b']}, error=True).lower())
+        # Stop: the task and its copies stop together.
+        self.client.call('session.stop', {'id': task['id']})
+        self.wait_state(task['id'], {'stopped'})
+        self.until(lambda: all(c['state'] == 'stopped' for c in self.copies(task)), 'the copies stopped')
+        self.assertTrue(all(not c['attention'] for c in self.copies(task)))
+        # Only the task's process state is journaled.
+        events = self.client.call('activity.read', {'limit': 128})['events']
+        self.assertFalse([e for e in events if e['session_id'] in {c['id'] for c in copies} and e['kind'] == 'process_state'])
+        # Idempotent with the same copies; another set is another launch.
+        self.assertEqual(self.client.call('session.start', args)['id'], task['id'])
+        self.assertIn('different launch', self.client.call('session.start', dict(args, also=args['also'][:1]), error=True))
+
+    def test_a_launch_is_validated_before_anything_is_saved(self):
+        def refused(also, message, **change):
+            before = set(self.sessions())
+            args = dict(id=str(uuid.uuid4()), project_id=self.projects['a'], title='x', provider='Shell', program='/bin/sh',
+                        args=['-c', 'true'], also=also, **change)
+            self.assertIn(message, self.client.call('session.start', args, error=True))
+            self.assertEqual(set(self.sessions()), before)
+            self.assertFalse((self.directory / 'workspaces').exists() and any((self.directory / 'workspaces').iterdir()))
+        one = lambda p: {'id': str(uuid.uuid4()), 'project_id': self.projects[p]}
+        refused([one('b')] * 9, 'at most 8')
+        refused([one('b'), one('b')], 'named once')
+        refused([one('a')], 'named once')
+        refused([{'id': str(uuid.uuid4()), 'project_id': str(uuid.uuid4())}], 'Add this project')
+        # B's repository replaced before the start: refused, nothing created.
+        self.run_git(self.repos['b'], 'init', '-q', '--separate-git-dir', str(self.root / 'elsewhere.git'))
+        subprocess.run(['/bin/rm', '-rf', str(self.repos['b'] / '.git')])
+        self.run_git(self.repos['b'], 'init', '-q', '-b', 'main')
+        before = set(self.sessions())
+        args = dict(id=str(uuid.uuid4()), project_id=self.projects['a'], title='x', provider='Shell', program='/bin/sh',
+                    args=['-c', 'true'], also=[one('b')])
+        self.client.call('session.start', args, error=True)
+        self.assertEqual(set(self.sessions()), before)
+
+    def test_a_copy_that_fails_fails_its_task_and_keeps_every_workspace(self):
+        task_id, b_id, c_id = (str(uuid.uuid4()) for _ in range(3))
+        # C's workspace folder is taken: its creation fails after A's and B's.
+        (self.directory / 'workspaces').mkdir(parents=True, exist_ok=True)
+        (self.directory / 'workspaces' / c_id).write_text('in the way\n')
+        args = dict(id=task_id, project_id=self.projects['a'], title='x', provider='Shell', program='/bin/sh',
+                    args=['-c', f'pwd >> {self.marker}; sleep 30'],
+                    also=[{'id': b_id, 'project_id': self.projects['b']}, {'id': c_id, 'project_id': self.projects['c']}])
+        self.client.call('session.start', args)
+        self.wait_state(task_id, {'failed'})
+        task = self.state(task_id)
+        self.assertTrue(task['error'].startswith('Couldn\'t prepare repo-c: '), task['error'])
+        sessions = self.sessions()
+        self.assertEqual((sessions[b_id]['state'], sessions[c_id]['state']), ('failed', 'failed'))
+        self.assertTrue(Path(task['workspace']).is_dir() and Path(sessions[b_id]['workspace']).is_dir())
+        for kept in (task_id, b_id):
+            self.assertIn(self.client.call('session.workspace.inspect', {'id': kept})['kind'], {'retained', 'active'})
+        self.assertEqual(self.started_in(), [], 'no agent started')
+        self.assertEqual((self.directory / 'workspaces' / c_id).read_text(), 'in the way\n')
+
+    def test_tasks_with_copies_in_opposite_orders_both_start(self):
+        one, _ = self.start(also=('b', 'c'))
+        two, _ = self.start(project='d', also=('c', 'b'))
+        for task in (one, two):
+            self.wait_state(task['id'], {'running'})
+            self.assertTrue(all(c['state'] == 'running' for c in self.copies(task)))
+
+    def test_copies_are_not_counted_as_running_tasks(self):
+        # Eight tasks with two copies each, then plain tasks up to the 20 running.
+        tasks = [self.start(also=('b', 'c'))[0] for _ in range(8)]
+        tasks += [self.start(project='d')[0] for _ in range(12)]
+        for task in tasks:
+            self.wait_state(task['id'], {'running'})
+        self.assertEqual(sum(1 for s in self.sessions().values() if s.get('copy_of')), 16)
+        self.assertIn('20', self.start(project='d', error=True)[0])
+        for task in tasks:
+            self.client.call('session.stop', {'id': task['id']})
+
+    def restart(self):
+        self.client.process.kill()
+        self.client.process.wait(timeout=5)
+        self.client.close()
+        self.client = runtime.Client(self.directory)
+
+    def test_a_runtime_killed_at_any_point_keeps_every_record_and_workspace(self):
+        # During a copy's preparation: C's lock held, so its creation waits.
+        warm, _ = self.start(project='c', seconds=0)
+        self.wait_state(warm['id'], {'exited'})
+        lock_path = Path(self.run_git(self.repos['c'], 'rev-parse', '--path-format=absolute', '--git-common-dir')) / 'atlas-operation.lock'
+        self.assertTrue(lock_path.exists())
+        with open(lock_path, 'rb') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            task, _ = self.start(also=('b', 'c'))
+            self.until(lambda: task['id'] in (self.client.call('snapshot').get('queued') or []), 'the copy waiting for C')
+            self.restart()
+        records = [self.sessions()[task['id']]] + self.copies(task)
+        self.assertEqual([r['state'] for r in records], ['interrupted'] * 3)
+        self.assertTrue(Path(records[0]['workspace']).is_dir() and Path(records[1]['workspace']).is_dir())
+        for record in records[:2]:
+            self.client.call('session.workspace.inspect', {'id': record['id']})
+        # After the launch: every record interrupted, workspaces kept.
+        running, _ = self.start(project='d', also=('b',))
+        self.wait_state(running['id'], {'running'})
+        self.restart()
+        states = {s['id']: s['state'] for s in self.sessions().values() if s['id'] == running['id'] or s.get('copy_of') == running['id']}
+        self.assertEqual(set(states.values()), {'interrupted'})
+        self.assertEqual(len(states), 2)
+
+    def test_a_copy_merges_and_is_cleaned_up_as_a_workspace(self):
+        task, _ = self.start(also=('b',), seconds=0)
+        self.wait_state(task['id'], {'exited'})
+        copy = self.copies(task)[0]
+        workspace = Path(copy['workspace'])
+        (workspace / 'feature.txt').write_text('from the copy\n')
+        self.run_git(workspace, 'add', 'feature.txt')
+        self.run_git(workspace, 'commit', '-qm', 'work in b')
+        check = self.client.call('session.integration.preflight', {'id': copy['id']})
+        params = dict(id=copy['id'], target_ref=check['target_ref'], expected_source=check['source_commit'],
+                      expected_target=check['target_commit'], request_id=str(uuid.uuid4()))
+        self.client.call('session.integration.merge', params)
+        self.until(lambda: self.client.call('session.integration.status', {'request_id': params['request_id']})['state']
+                   not in ('requested', 'merging'), 'the merge', 60)
+        self.assertEqual(self.client.call('session.integration.status', {'request_id': params['request_id']})['state'], 'completed')
+        self.assertEqual((self.repos['b'] / 'feature.txt').read_text(), 'from the copy\n')
+        preview = self.client.call('session.workspace.cleanup.preview', {'id': copy['id'], 'target_ref': 'refs/heads/main'})
+        self.assertTrue(preview['eligible'], preview)
+        copy = self.sessions()[copy['id']]
+        request = dict(version=2, request_id=str(uuid.uuid4()), confirmed=True, session_id=copy['id'], workspace=copy['workspace'],
+                       branch=copy['branch'], base_commit=copy['base_commit'], expected_head=preview['workspace_head'],
+                       target_ref=preview['target_ref'], expected_target=preview['target_commit'])
+        self.client.call('session.workspace.cleanup.commit', {'request': request, 'external_writers_closed': True}, timeout=35)
+        self.assertFalse(workspace.exists())
+        self.assertNotIn(copy['branch'], self.run_git(self.repos['b'], 'branch', '--list'))
+        self.assertTrue(Path(task['workspace']).is_dir())
+
+    def test_a_task_without_copies_is_unchanged(self):
+        task, args = self.start(seconds=0)
+        self.wait_state(task['id'], {'exited'})
+        with sqlite3.connect(self.directory / 'atlas.sqlite3') as db:
+            stored = json.loads(db.execute('SELECT data FROM sessions WHERE id=?', (task['id'],)).fetchone()[0])
+        self.assertNotIn('copy_of', stored)
+        self.assertEqual(set(stored) - {'base_commit', 'exit_code', 'error', 'attention'},
+                         {'id', 'project_id', 'title', 'provider', 'program', 'args', 'workspace', 'branch', 'state',
+                          'created_at', 'archived', 'draft_id', 'integration', 'agent_state'})
+        self.assertEqual(self.copies(task), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

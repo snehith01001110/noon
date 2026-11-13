@@ -77,4 +77,6 @@ pub const ALL: &[&str] = &[
     // XP4: `outside` records and last touches name a file of another imported
     // project with its `place`.
     "activity_places_v1",
+    // XP6: `session.start` with `also`; copies' records (`copy_of`).
+    "task_copies_v1",
 ];

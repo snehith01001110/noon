@@ -83,6 +83,8 @@ mod setup;
 mod startup;
 // The task-start path: `session.start`, its workspace and its launch.
 mod start;
+// XP6: preparing a task's copies of other projects.
+mod copying;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -231,6 +233,8 @@ struct Server {
     output_waiters: Vec<output::Waiter>,
     output_stored: std::collections::HashSet<String>,
     output_last_stored: HashMap<String, Instant>,
+    /// XP6: tasks preparing their copies, and those copies.
+    copies: copying::Copies,
 }
 /// How long terminal output may wait to be stored with what follows it. A
 /// busy agent's many small redraws become a few writes a second, so several
@@ -596,6 +600,15 @@ impl Server {
             "session.resume" => self.resume(request.params.clone()),
             "session.input" | "session.resize" | "session.interrupt" | "session.stop" => {
                 let id = field(&request.params, "id")?;
+                self.refuse_copy(id)?;
+                if request.method == "session.stop"
+                    && self.cancel_copies(
+                        id,
+                        "Workspace preparation cancelled; any created checkout is retained.",
+                    )?
+                {
+                    return Ok(json!({"accepted":true}));
+                }
                 let runner = self
                     .runners
                     .get_mut(id)
@@ -656,7 +669,10 @@ impl Server {
                 Ok(json!({"accepted":true}))
             }
             "session.output" => self.db.output(
-                field(&request.params, "id")?,
+                {
+                    self.refuse_copy(field(&request.params, "id")?)?;
+                    field(&request.params, "id")?
+                },
                 request.params["after"].as_i64().unwrap_or(0).max(0),
             ),
             "session.archive" => {
@@ -1431,142 +1447,6 @@ impl Server {
                 let _ = operation.thread.take().map(|t| t.join());
             }
         }
-    }
-    /// Starts an ended Claude Code or Codex task's agent again in its retained
-    /// workspace, continuing its conversation (`claude --resume`, `codex resume
-    /// --last` in the task's own folder). The same task, branch and history; its
-    /// workspace must still be the one Atlas created and still own.
-    fn resume(&mut self, value: Value) -> Result<Value> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Resume {
-            id: String,
-        }
-        let p: Resume = serde_json::from_value(value)?;
-        let id = uuid::Uuid::parse_str(&p.id)?.to_string();
-        let mut session = self.db.session(&id)?;
-        if self.runners.contains_key(&id) || session.state == "running" {
-            // A repeated request after a late reply: the agent is already back.
-            if self.runners.contains_key(&id) && session.state == "running" {
-                return Ok(serde_json::to_value(session)?);
-            }
-            bail!("This task is still running");
-        }
-        if !matches!(session.state.as_str(), "stopped" | "exited" | "interrupted") {
-            bail!("Only a stopped or interrupted task can be resumed");
-        }
-        if session.archived {
-            bail!("This task was removed");
-        }
-        self.db.require_visible_project(&session.project_id)?;
-        let supported = match session.integration.as_deref() {
-            Some("claude_hooks") => session.provider == "Claude Code",
-            Some("codex_hooks" | "codex_terminal") => session.provider == "Codex",
-            _ => false,
-        };
-        if !supported || !session.args.is_empty() {
-            bail!("Only Claude Code and Codex tasks can be resumed");
-        }
-        let Some(base_commit) = session.base_commit.clone() else {
-            bail!("This task's workspace was never created; start a new task");
-        };
-        if self.runners.len() >= MAX_RUNNING {
-            bail!("{RUNNING_LIMIT}");
-        }
-        if self.merging
-            || self.git_writing(&id)
-            || self.reconciling.values().any(|pending| pending == &id)
-        {
-            bail!("A merge or workspace operation is in progress; resume after it finishes");
-        }
-        let cleanup = crate::workspace_cleanup_journal::status(&self.db.0, &id)?;
-        if !matches!(cleanup["kind"].as_str(), Some("not_requested" | "retained")) {
-            bail!("This task's workspace was cleaned up or has a cleanup pending; it can't be resumed");
-        }
-        let program = Path::new(&session.program);
-        if !program.is_absolute() || !executable(program) {
-            bail!(
-                "{} is no longer installed at {}; start a new task",
-                session.provider,
-                session.program
-            );
-        }
-        let identity = crate::repository_identity::load(&self.db.0, &session.project_id)?;
-        crate::login_env::environment();
-        match session.integration.as_deref() {
-            Some("codex_hooks") | Some("codex_terminal")
-                if !crate::codex::terminal_supported_checked(program, || {
-                    identity.validate_directories().is_ok()
-                }) =>
-            {
-                bail!("This version of Codex can't be resumed by Noon; update Codex and try again")
-            }
-            _ => {}
-        }
-        identity.validate()?;
-        let worktree = crate::workspace_lifecycle::binding(&self.db.0, &id)?
-            .context("This task's workspace identity wasn't recorded; start a new task")?;
-        if !worktree.agrees(
-            Path::new(&session.workspace),
-            &format!("refs/heads/{}", session.branch),
-        ) {
-            bail!("Workspace identity contradicts the task; workspace retained");
-        }
-        worktree.validate_locked(&identity)?;
-        let owner_intent = iso_code::restricted::OwnerIntent::capture(
-            &id,
-            &session.project_id,
-            &self.dir,
-            identity.root(),
-            identity.common(),
-        )?;
-        let owner_record = iso_code::restricted::created_owner(&owner_intent)?;
-        if owner_record.base_commit != base_commit {
-            bail!("Workspace ownership contradicts the task; workspace retained");
-        }
-        // The old agent may have left the terminal in a full-screen or special
-        // mode when it ended; reset those before its resumed output.
-        self.db.append_output(&id, RESUME_MARKER.as_bytes())?;
-        session.state = "running".into();
-        self.live.start(
-            &id,
-            &session.project_id,
-            PathBuf::from(&session.workspace),
-            Instant::now(),
-            crate::protocol::now(),
-        );
-        session.exit_code = None;
-        session.error = None;
-        session.attention = false;
-        session.agent_state =
-            (session.integration.as_deref() != Some("codex_terminal")).then(|| "connecting".into());
-        session.resumes = session.resumes.saturating_add(1);
-        self.db.save_resumed_session(&session)?;
-        if let Err(error) = self.supervise(
-            &session,
-            identity,
-            worktree,
-            owner_intent,
-            owner_record,
-            true,
-        ) {
-            // Never left registered as running because a write failed.
-            let _ = self.flush_output(&id);
-            self.runners.remove(&id);
-            // Interrupted, not failed, so Resume can be tried again.
-            diag!("session {id}: couldn't resume: {error:#}");
-            let mut ended = self.db.session(&id)?;
-            ended.state = "interrupted".into();
-            ended.agent_state = None;
-            ended.error = Some(format!(
-                "Couldn't resume the agent: {error:#}. Workspace retained."
-            ));
-            ended.attention = true;
-            self.db.save_session(&ended)?;
-            return Err(error);
-        }
-        diag!("session {id}: resumed ({})", session.provider);
-        Ok(serde_json::to_value(session)?)
     }
     /// Starts the terminal supervisor for a session whose workspace is proven.
     fn supervise(
@@ -2501,6 +2381,7 @@ impl Server {
                 if session.state == "preparing" {
                     diag!("session {id}: started ({})", session.provider);
                     session.state = "running".into();
+                    self.copies_live(id, true)?;
                     // LM4: its worktree's changes go to the code graph.
                     self.live.start(
                         id,
@@ -2531,6 +2412,7 @@ impl Server {
             }
             Event::Exited { code } => {
                 self.live.stop(id);
+                self.copies_live(id, false)?;
                 let stopped = session.state == "stopping";
                 session.state = if stopped { "stopped" } else { "exited" }.into();
                 diag!("session {id}: {} with exit code {code}", session.state);
@@ -2796,6 +2678,7 @@ impl Server {
         diag!("session {id}: failed: {error}");
         self.flush_output(id)?;
         self.reap(id);
+        self.copies_live(id, false)?;
         let mut session = self.db.session(id)?;
         session.state = "failed".into();
         session.error = Some(error);
@@ -2808,6 +2691,7 @@ impl Server {
         for job in self.inspections.values() {
             job.cancel();
         }
+        self.interrupt_copies()?;
         let ids: Vec<_> = self.runners.keys().cloned().collect();
         for id in ids {
             let runner = self.runners.get_mut(&id).unwrap();
@@ -3043,6 +2927,7 @@ pub fn run() -> Result<()> {
         graph_index: Arc::new(crate::graph_index::GraphIndex::new(&dir)),
         dir,
         runners: HashMap::new(),
+        copies: Default::default(),
         reaping: Vec::new(),
         tx,
         inspections: HashMap::new(),
@@ -3218,12 +3103,12 @@ pub fn run() -> Result<()> {
                     server.runners.remove(&id);
                     if status.success() {
                         if let Err(error) = diagnostic.and_then(|worktree| {
-                            server.launch(&id, identity, worktree, owner_intent)
+                            server.workspace_prepared(&id, identity, worktree, owner_intent)
                         }) {
-                            server.fail(&id, format!("{error:#}"))?;
+                            server.preparation_failed(&id, format!("{error:#}"))?;
                         }
                     } else {
-                        server.fail(
+                        server.preparation_failed(
                             &id,
                             diagnostic
                                 .err()
@@ -3287,7 +3172,7 @@ pub fn run() -> Result<()> {
             .map(|(id, r)| (id.clone(), r.locked))
             .collect();
         for (id, locked) in timed_out {
-            server.fail(
+            server.preparation_failed(
                 &id,
                 if locked {
                     "Workspace preparation exceeded 45 seconds. Any created checkout is retained."

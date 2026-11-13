@@ -288,6 +288,22 @@ confirmed cleanup removes them (see [ISO](ISO.md) for the guards). A
 workspace shares the repository's object store; it doesn't isolate
 credentials or OS privileges.
 
+**A task's copies (XP6).** A task started with `also` (other projects of
+the same computer, at most 8) gets one more session record per project:
+its own id, so its workspace is `<data>/workspaces/<id>` on `atlas/<id>`
+and every ownership check holds unchanged; `copy_of` names the task. The
+task and its copies are saved in one transaction before any side effect;
+the task's workspace is prepared first, then each copy in order through the
+same worker, each under its own project's lock (never two at once), each
+proven and saved as it finishes; the agent starts after the last. A copy
+that fails fails the task naming the project, keeps every workspace and
+starts nothing. A copy has no process: `copies::mirror`, in the
+transaction that saves the task, gives each copy the task's state and
+archive (never a `process_state` record); running copies hold their
+projects' code graph overlay and forecasts like any task there. Review,
+merge, cleanup, reconciliation and files take a copy's id as any
+session's; requests only a process takes refuse it.
+
 ## Window layout
 
 The window has no split view: `WorkspacePanesView` lays out the navigator,

@@ -1,3 +1,4 @@
+pub(crate) use crate::copies::validate_transition;
 use crate::protocol::{now, OUTPUT_LIMIT};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -51,6 +52,9 @@ pub struct Session {
     /// Settings switch); absent means on. Notes are given either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_tools: Option<bool>,
+    /// XP6: the task this record is a copy for (`copies`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
 }
 fn is_zero(value: &u32) -> bool {
     *value == 0
@@ -548,6 +552,7 @@ impl Database {
         }
         tx.execute("INSERT INTO sessions(id,project_id,data) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
             params![session.id,session.project_id,serde_json::to_string(session)?])?;
+        crate::copies::mirror(&tx, session, resume)?;
         tx.execute(
             "INSERT INTO events(session_id,at,state,detail) VALUES(?1,?2,?3,?4)",
             params![session.id, now(), session.state, session.error],
@@ -561,7 +566,10 @@ impl Database {
             value: value.into(),
             ..Default::default()
         };
-        if old.as_ref().map(|s| &s.state) != Some(&session.state) {
+        // XP6: a copy has no process; only its task's state is journaled.
+        if old.as_ref().map(|s| &s.state) != Some(&session.state)
+            && !crate::copies::is_copy(session)
+        {
             crate::activity::append(
                 &tx,
                 &observation("process_state", "runtime", &session.state),
@@ -937,29 +945,6 @@ impl Database {
 }
 
 /// Lifecycle changes are validated inside the same transaction as the journal entry.
-fn validate_transition(old: Option<&str>, new: &str) -> Result<()> {
-    let valid = match old {
-        None => new == "preparing",
-        Some("preparing") => matches!(
-            new,
-            "preparing" | "running" | "stopping" | "failed" | "interrupted"
-        ),
-        Some("running") => matches!(
-            new,
-            "running" | "stopping" | "stopped" | "exited" | "failed" | "interrupted"
-        ),
-        Some("stopping") => matches!(
-            new,
-            "stopping" | "stopped" | "exited" | "failed" | "interrupted"
-        ),
-        Some("exited" | "stopped" | "failed" | "interrupted") => old == Some(new),
-        _ => false,
-    };
-    if !valid {
-        bail!("invalid session transition: {old:?} -> {new}");
-    }
-    Ok(())
-}
 #[cfg(test)]
 mod tests {
     use super::*;

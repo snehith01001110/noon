@@ -1,5 +1,6 @@
-//! `session.start`: validating a launch, saving its intent, preparing its
-//! workspace and launching its agent (moved out of server.rs whole for XP6).
+//! `session.start` and `session.resume`: validating a launch, saving its intent,
+//! preparing its workspace and launching its agent (moved out of server.rs whole
+//! for XP6).
 use super::*;
 
 impl Server {
@@ -25,6 +26,9 @@ impl Server {
             /// AC4: Noon's MCP tools for the agent (default true).
             #[serde(default)]
             agent_tools: Option<bool>,
+            /// XP6: the other projects it also works in, each its own copy.
+            #[serde(default)]
+            also: Vec<crate::copies::Also>,
         }
         let p: Start = serde_json::from_value(value)?;
         self.db.require_visible_project(&p.project_id)?;
@@ -62,12 +66,14 @@ impl Server {
                 || existing.requested_context != p.requested_context
                 || existing.effective_prompt != effective_prompt
                 || existing.agent_tools != (p.agent_tools == Some(false)).then_some(false)
+                || crate::copies::is_copy(&existing)
+                || !self.same_copies(&id, &p.also)?
             {
                 bail!("session id already belongs to a different launch");
             }
             return Ok(serde_json::to_value(existing)?);
         }
-        if self.runners.len() >= MAX_RUNNING {
+        if self.running_tasks() >= MAX_RUNNING {
             bail!("{RUNNING_LIMIT}");
         }
         protocol::nonempty(&p.title, "task instructions", protocol::INSTRUCTIONS_LIMIT)?;
@@ -167,15 +173,25 @@ impl Server {
             resumes: 0,
             // Stored only when off, so a default launch's record is as before.
             agent_tools: (p.agent_tools == Some(false)).then_some(false),
+            copy_of: None,
         };
         if serde_json::to_vec(&session)?.len() > crate::database::SESSION_START_LIMIT {
             bail!("These task instructions are too large to store; shorten them");
         }
-        // Durable intent precedes any filesystem or process side effect.
-        self.db.save_session(&session)?;
+        // XP6: every other project validated before anything is saved.
+        let copies = self.copy_records(&session, &p.also)?;
+        // Durable intent precedes any filesystem or process side effect: the
+        // task and its copies in one transaction.
+        if copies.is_empty() {
+            self.db.save_session(&session)?;
+        } else {
+            let records: Vec<Session> = copies.iter().map(|(copy, _)| copy.clone()).collect();
+            crate::copies::save_intent(&self.db, &session, &records)?;
+        }
         match self.prepare(&session, &identity) {
             Ok(runner) => {
-                self.runners.insert(id, runner);
+                self.runners.insert(id.clone(), runner);
+                self.await_copies(&id, copies);
             }
             Err(error) => {
                 // The runtime's stderr is the app's log (RG3); never instructions.
@@ -293,13 +309,15 @@ impl Server {
         result?;
         Ok(runner)
     }
-    pub(super) fn launch(
+    /// A worker's workspace proven (its identity, its lock, its owner record) and
+    /// saved with its baseline and identity binding, ready for an agent.
+    pub(super) fn prove_prepared(
         &mut self,
         id: &str,
-        identity: crate::repository_identity::Repository,
-        worktree: crate::repository_identity::Worktree,
-        owner_intent: iso_code::restricted::OwnerIntent,
-    ) -> Result<()> {
+        identity: &crate::repository_identity::Repository,
+        worktree: &crate::repository_identity::Worktree,
+        owner_intent: &iso_code::restricted::OwnerIntent,
+    ) -> Result<(Session, iso_code::restricted::OwnerRecord)> {
         let mut session = self.db.session(id)?;
         identity.validate()?;
         if !worktree.agrees(
@@ -308,10 +326,21 @@ impl Server {
         ) {
             bail!("Worker identity contradicts session workspace");
         }
-        worktree.validate_locked(&identity)?;
-        let owner_record = iso_code::restricted::created_owner(&owner_intent)?;
+        worktree.validate_locked(identity)?;
+        let owner_record = iso_code::restricted::created_owner(owner_intent)?;
         session.base_commit = Some(owner_record.base_commit.clone());
-        self.db.save_prepared_session(&session, &worktree)?;
+        self.db.save_prepared_session(&session, worktree)?;
+        Ok((session, owner_record))
+    }
+    pub(super) fn launch(
+        &mut self,
+        id: &str,
+        identity: crate::repository_identity::Repository,
+        worktree: crate::repository_identity::Worktree,
+        owner_intent: iso_code::restricted::OwnerIntent,
+    ) -> Result<()> {
+        let (session, owner_record) =
+            self.prove_prepared(id, &identity, &worktree, &owner_intent)?;
         self.supervise(
             &session,
             identity,
@@ -320,5 +349,142 @@ impl Server {
             owner_record,
             false,
         )
+    }
+    /// Starts an ended Claude Code or Codex task's agent again in its retained
+    /// workspace, continuing its conversation (`claude --resume`, `codex resume
+    /// --last` in the task's own folder). The same task, branch and history; its
+    /// workspace must still be the one Atlas created and still own.
+    pub(super) fn resume(&mut self, value: Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Resume {
+            id: String,
+        }
+        let p: Resume = serde_json::from_value(value)?;
+        let id = uuid::Uuid::parse_str(&p.id)?.to_string();
+        self.refuse_copy(&id)?;
+        let mut session = self.db.session(&id)?;
+        if self.runners.contains_key(&id) || session.state == "running" {
+            // A repeated request after a late reply: the agent is already back.
+            if self.runners.contains_key(&id) && session.state == "running" {
+                return Ok(serde_json::to_value(session)?);
+            }
+            bail!("This task is still running");
+        }
+        if !matches!(session.state.as_str(), "stopped" | "exited" | "interrupted") {
+            bail!("Only a stopped or interrupted task can be resumed");
+        }
+        if session.archived {
+            bail!("This task was removed");
+        }
+        self.db.require_visible_project(&session.project_id)?;
+        let supported = match session.integration.as_deref() {
+            Some("claude_hooks") => session.provider == "Claude Code",
+            Some("codex_hooks" | "codex_terminal") => session.provider == "Codex",
+            _ => false,
+        };
+        if !supported || !session.args.is_empty() {
+            bail!("Only Claude Code and Codex tasks can be resumed");
+        }
+        let Some(base_commit) = session.base_commit.clone() else {
+            bail!("This task's workspace was never created; start a new task");
+        };
+        if self.runners.len() >= MAX_RUNNING {
+            bail!("{RUNNING_LIMIT}");
+        }
+        if self.merging
+            || self.git_writing(&id)
+            || self.reconciling.values().any(|pending| pending == &id)
+        {
+            bail!("A merge or workspace operation is in progress; resume after it finishes");
+        }
+        let cleanup = crate::workspace_cleanup_journal::status(&self.db.0, &id)?;
+        if !matches!(cleanup["kind"].as_str(), Some("not_requested" | "retained")) {
+            bail!("This task's workspace was cleaned up or has a cleanup pending; it can't be resumed");
+        }
+        let program = Path::new(&session.program);
+        if !program.is_absolute() || !executable(program) {
+            bail!(
+                "{} is no longer installed at {}; start a new task",
+                session.provider,
+                session.program
+            );
+        }
+        let identity = crate::repository_identity::load(&self.db.0, &session.project_id)?;
+        crate::login_env::environment();
+        match session.integration.as_deref() {
+            Some("codex_hooks") | Some("codex_terminal")
+                if !crate::codex::terminal_supported_checked(program, || {
+                    identity.validate_directories().is_ok()
+                }) =>
+            {
+                bail!("This version of Codex can't be resumed by Noon; update Codex and try again")
+            }
+            _ => {}
+        }
+        identity.validate()?;
+        let worktree = crate::workspace_lifecycle::binding(&self.db.0, &id)?
+            .context("This task's workspace identity wasn't recorded; start a new task")?;
+        if !worktree.agrees(
+            Path::new(&session.workspace),
+            &format!("refs/heads/{}", session.branch),
+        ) {
+            bail!("Workspace identity contradicts the task; workspace retained");
+        }
+        worktree.validate_locked(&identity)?;
+        let owner_intent = iso_code::restricted::OwnerIntent::capture(
+            &id,
+            &session.project_id,
+            &self.dir,
+            identity.root(),
+            identity.common(),
+        )?;
+        let owner_record = iso_code::restricted::created_owner(&owner_intent)?;
+        if owner_record.base_commit != base_commit {
+            bail!("Workspace ownership contradicts the task; workspace retained");
+        }
+        // The old agent may have left the terminal in a full-screen or special
+        // mode when it ended; reset those before its resumed output.
+        self.db.append_output(&id, RESUME_MARKER.as_bytes())?;
+        session.state = "running".into();
+        self.live.start(
+            &id,
+            &session.project_id,
+            PathBuf::from(&session.workspace),
+            Instant::now(),
+            crate::protocol::now(),
+        );
+        session.exit_code = None;
+        session.error = None;
+        session.attention = false;
+        session.agent_state =
+            (session.integration.as_deref() != Some("codex_terminal")).then(|| "connecting".into());
+        session.resumes = session.resumes.saturating_add(1);
+        self.db.save_resumed_session(&session)?;
+        if let Err(error) = self.supervise(
+            &session,
+            identity,
+            worktree,
+            owner_intent,
+            owner_record,
+            true,
+        ) {
+            // Never left registered as running because a write failed.
+            let _ = self.flush_output(&id);
+            self.runners.remove(&id);
+            // Interrupted, not failed, so Resume can be tried again.
+            diag!("session {id}: couldn't resume: {error:#}");
+            let mut ended = self.db.session(&id)?;
+            ended.state = "interrupted".into();
+            ended.agent_state = None;
+            ended.error = Some(format!(
+                "Couldn't resume the agent: {error:#}. Workspace retained."
+            ));
+            ended.attention = true;
+            self.db.save_session(&ended)?;
+            return Err(error);
+        }
+        diag!("session {id}: resumed ({})", session.provider);
+        Ok(serde_json::to_value(session)?)
     }
 }

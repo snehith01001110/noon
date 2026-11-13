@@ -22,11 +22,12 @@ impl Server {
         snapshot["busy"] = json!(busy);
         // SK2b: the tasks whose workspace waits its turn for the
         // project's lock, behind other tasks' checkouts.
+        // XP6: a copy waiting its turn names its task.
         let queued: Vec<&String> = self
             .runners
             .iter()
             .filter(|(_, r)| r.preparing && r.waiting && !r.locked)
-            .map(|(id, _)| id)
+            .map(|(id, _)| self.copies.task_of(id).unwrap_or(id))
             .collect();
         snapshot["queued"] = json!(queued);
         snapshot["login_environment_ready"] = json!(crate::login_env::ready());
