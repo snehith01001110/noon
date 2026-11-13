@@ -1,0 +1,202 @@
+import AtlasCore
+import SwiftUI
+
+// The map's agent tokens (moved whole out of WorkspaceCanvasView.swift for XP5):
+// each task's overlay sessions, where its token stands, and its trail.
+extension WorkspaceCanvasView {
+    /// Each shown session's changed and observed files, its touches (history
+    /// included; the overlay decides what is live) and requested context.
+    func overlaySessions(_ projectID: String) -> [ArchitectureOverlaySession] {
+        let observations = Dictionary(grouping: store.connections.flatMap { $0.inspections.activity.observations }, by: \.sessionID)
+        return mapSessions.filter { $0.projectID == projectID }.map { session in
+            // Hook reads, searches and edits, and the workspace watcher's writes (AM5);
+            // a file newly in the change set stays the fallback.
+            let (read, edited, observed) = ArchitectureOverlaySession.observedFiles(observations[session.id] ?? [], of: session,
+                                                                                    lastTouch: store.agentLastTouches.touches[session.id])
+            var touches = observed
+            if let change = store.agentChangeTouches[session.id] { touches.append(change) }
+            let changed = store.connection(forSession: session.id)?.reviews.snapshot(sessionID: session.id).changedPaths ?? []
+            let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
+            let systems = session.requestedContext?.systems.map(\.id) ?? []
+            return ArchitectureOverlaySession(sessionID: session.id, changedFiles: changed, readFiles: read, editedFiles: edited,
+                                              touches: touches, requestedAreaKeys: keys, requestedEntityIDs: systems, attention: session.attention)
+        }
+    }
+
+    /// One agent token: the session, where it stands and what it last touched.
+    struct AgentToken: Identifiable {
+        let session: SessionRecord
+        let placed: ArchitectureTokenPlacement.Placed
+        /// Set while the agent stands where its newest touch's file is.
+        let presence: ArchitecturePresence?
+        /// The system's title, or nil beside the project.
+        let place: String?
+        /// The project's scene (`sceneKey`): a new scene draws a new token instead of
+        /// animating the old one across it.
+        let scene: String
+        /// N3: on a whole-map tile, its frame's tile pitch (world points): while
+        /// those tiles can be picked the token takes clicks only on its dot. Nil
+        /// elsewhere (the whole capsule).
+        var tilePitch: Double? = nil
+        var id: String { "\(session.id)|\(scene)" }
+    }
+    struct AgentTokens {
+        var tokens: [AgentToken] = []
+        /// Each agent's host, and its token's leading point, for trails.
+        var spots: [String: AgentSpot] = [:]
+        /// Every agent's own token on this canvas: where Locate goes.
+        var located: [String: GraphRect] = [:]
+        /// What each agent that has touched a file last did, for the Tasks list.
+        var activity: [String: String] = [:]
+        /// Each agent's newest touched file, for a file card's inspector (FC1).
+        var lastFiles: [String: [UInt8]] = [:]
+        /// Agents whose newest touch is live, and when (Unix ms) the first of those
+        /// touches stops being live.
+        var live: Set<String> = []
+        var liveUntil: Int64?
+        /// What each agent works in, for Follow: the system, file card or whole-map
+        /// frame it stands on (its token when parked beside its project).
+        var areas: [String: GraphRect] = [:]
+        var rects: [GraphRect] { tokens.map(\.placed.rect) }
+        /// Every agent's token and area, in a fixed order.
+        var followed: [MapFollow.Agent] {
+            located.keys.sorted().compactMap { id in located[id].map { MapFollow.Agent(token: $0, area: areas[id] ?? $0) } }
+        }
+    }
+    struct AgentSpot: Equatable {
+        let host: String
+        let point: GraphPoint
+        let scene: String
+        /// Whether a live touch put it there: only then is a move shown as one.
+        let live: Bool
+    }
+    /// Identifies what a project shows: its scene's layout. Opening a system, Back or
+    /// a relayout change it. UI9: not where the block sits, so another project's block
+    /// growing moves this one's tokens (animated while live) instead of replacing them,
+    /// which closed their open cards and dropped their trails.
+    func sceneKey(_ block: ArchitectureMapBlock) -> String {
+        "\(block.projectID)|\(block.laidOut.map { String(describing: $0.geometry.viewKey) } ?? "none")"
+    }
+    /// Agents on the map (`ArchitectureTokenPlacement`): each stands on the drawn
+    /// system owning the file it last touched; before any activity, on its task's
+    /// selected system; otherwise in a column right of its project ("outside this
+    /// view").
+    func agentTokens(_ blocks: [ArchitectureMapBlock], _ overlays: [String: ArchitectureOverlay]) -> AgentTokens {
+        var tokens = [ArchitectureTokenPlacement.Token](), hosts = [String: ArchitectureTokenPlacement.Host]()
+        var titles = [String: String](), presences = [String: ArchitecturePresence](), sessions = [String: SessionRecord]()
+        var scenes = [String: String](), areas = [String: GraphRect](), tilePitches = [String: Double]()
+        let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+        for block in blocks {
+            let shown = mapSessions.filter { $0.projectID == block.projectID }
+            guard !shown.isEmpty else { continue }
+            let scene = sceneKey(block)
+            // A collapsed or not yet laid out project has no overlay: its agents park,
+            // and still say what they last touched.
+            let unplaced = overlays[block.projectID] == nil
+                ? Dictionary(uniqueKeysWithValues: overlaySessions(block.projectID).compactMap { session in
+                    session.touches.reduce(nil as ArchitectureTouch?) { newest, touch in newest.map { touch.isNewer(than: $0) ? touch : $0 } ?? touch }
+                        .map { (session.sessionID, ArchitecturePresence(node: nil, touch: $0, live: ArchitectureTouch.isLive(at: $0.at, now: now))) }
+                }) : [:]
+            let parking = "\(block.projectID)|parking"
+            hosts[parking] = .init(rect: GraphRect(origin: GraphPoint(x: block.frame.maxX + 16, y: block.sceneOrigin.y), size: GraphSize(width: 0, height: 0)),
+                                   kind: .parking)
+            let overlay = overlays[block.projectID], laidOut = block.laidOut
+            // In an opened folder, an agent stands on the card of the file it last touched (FC1).
+            let grid = map.fileGrids[block.projectID]
+            func fileHost(_ presence: ArchitecturePresence?) -> String? {
+                guard let grid, let cell = presence.flatMap({ grid.cell(forPath: $0.touch.path) }) else { return nil }
+                let key = "\(block.projectID)|file|\(cell.file.id)"
+                if hosts[key] == nil {
+                    hosts[key] = .init(rect: block.world(cell.rect), kind: .system)
+                    titles[key] = cell.file.name
+                }
+                return key
+            }
+            // LM9b: on the whole map, on the tile of that file.
+            let tiles = map.tiles[block.projectID], tileSet = map.tileFiles[block.projectID], locator = map.tileLocators[block.projectID]
+            func tileHost(_ presence: ArchitecturePresence?) -> String? {
+                guard let presence, let tiles, let tileSet, let locator, let path = String(bytes: presence.touch.path, encoding: .utf8),
+                      let place = tiles.place(ofPath: path, in: tileSet, locator: locator),
+                      laidOut?.frames[place.frame] != nil else { return nil }
+                let key = "\(block.projectID)|tile|\(place.file)"
+                tilePitches[key] = tiles.frames[place.frame]?.grid.side
+                if hosts[key] == nil {
+                    hosts[key] = .init(rect: block.world(place.rect), kind: .system)
+                    // Follow zooms onto the tile's frame: the system the file is in.
+                    areas[key] = laidOut?.frames[place.frame].map { block.world($0) }
+                    // Named for its system, as the frame it stands in: "Edited a.swift in App"
+                    // ("in App › Views" in a frame that isn't one system's own, N3).
+                    titles[key] = map.tilePlace(projectID: block.projectID, frameNode: place.frame, file: place.file)
+                        ?? tileSet.files[place.file].name
+                }
+                return key
+            }
+            func host(_ node: String?) -> String? {
+                guard let node, let laidOut, let frame = laidOut.frames[node] else { return nil }
+                let key = "\(block.projectID)|\(node)"
+                if hosts[key] == nil {
+                    hosts[key] = .init(rect: block.world(frame), kind: .system)
+                    titles[key] = laidOut.scene.cards.first { $0.nodeID == node }?.title
+                        ?? laidOut.scene.ports.first { $0.nodeID == node }?.title
+                        ?? laidOut.scene.group.flatMap { $0.nodeID == node ? $0.title : nil }
+                        ?? laidOut.scene.frames.first { $0.nodeID == node }?.title
+                }
+                return key
+            }
+            for session in shown {
+                sessions[session.id] = session
+                scenes[session.id] = scene
+                let slot = store.agent(session.id)?.slot ?? Int.max
+                let presence = overlay?.presence[session.id] ?? unplaced[session.id]
+                if let presence, let key = fileHost(presence) ?? tileHost(presence) ?? host(presence.node) {
+                    presences[session.id] = presence
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: key))
+                } else if presence == nil, let key = host(overlay?.anchors[session.id]) {
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: key))
+                } else {
+                    // Outside this view: keep the newest touch to say what and where.
+                    if let presence { presences[session.id] = presence }
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: parking))
+                }
+            }
+        }
+        let result = ArchitectureTokenPlacement.place(tokens, hosts: hosts)
+        var layout = AgentTokens()
+        for (id, placed) in result.tokens.sorted(by: { SceneOrder.precedes($0.key, $1.key) }) {
+            guard let session = sessions[id] else { continue }
+            let scene = scenes[id] ?? ""
+            // N3: on a whole-map tile the capsule covers its neighbours; while they
+            // can be picked it takes clicks only on its dot (the view decides by zoom).
+            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host], scene: scene,
+                                            tilePitch: tilePitches[placed.host]))
+            layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
+                                         scene: scene, live: presences[id]?.live ?? false)
+            layout.located[id] = placed.rect
+            if let host = hosts[placed.host] { layout.areas[id] = areas[placed.host] ?? (host.kind == .system ? host.rect : placed.rect) }
+            if let touch = presences[id]?.touch {
+                layout.activity[id] = agentActivity(touch: touch, place: titles[placed.host])
+                layout.lastFiles[id] = touch.path
+            }
+            if let presence = presences[id], presence.live {
+                layout.live.insert(id)
+                let until = presence.touch.at + ArchitectureTouch.liveWindow
+                layout.liveUntil = min(layout.liveUntil ?? until, until)
+            }
+        }
+        return layout
+    }
+
+    /// Starts a trail for each agent that a live touch moved to another system in the
+    /// same scene, and fades it out. A new scene, or history arriving, is no move.
+    func trace(from old: [String: AgentSpot], to new: [String: AgentSpot]) {
+        let now = PulseClock.now()
+        if trails.values.contains(where: { now - $0.start >= AgentTrailLine.lifetime }) { trails = trails.filter { now - $0.value.start < AgentTrailLine.lifetime } }
+        for (id, spot) in new {
+            // A trail belongs to its scene: drop it when the agent's scene changes.
+            if let before = old[id], before.scene != spot.scene { trails[id] = nil }
+            guard let before = old[id], before.host != spot.host, before.scene == spot.scene, spot.live else { continue }
+            trails[id] = AgentTrail(from: before.point, to: spot.point, slot: store.agent(id)?.slot, start: now)
+            PulseClock.shared.hold(until: now + AgentTrailLine.lifetime)
+        }
+    }
+}
