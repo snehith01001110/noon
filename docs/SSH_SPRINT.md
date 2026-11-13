@@ -100,11 +100,12 @@ and each step names its file.
   runtime/UI cases were skipped in its 56-case report; one CLI-only control case
   passes separately. Four UI/component cases were not rerun.
 - **All SH3–SH8 coding/review work is complete; hands-on acceptance remains.**
-  Public Noon 0.3.0 has no SSH project UI. RC14's signed/notarized ELF packaging
-  evidence remains valid for that artifact; no new candidate/notarization/full
-  release regression or publish was authorized/performed. The new release
-  automation checks built/extracted Linux resources and actual SSH execution.
-  All fixture containers and the owned Apple-container builder/services are stopped.
+  Public Noon 0.4.0 / RC15 now ships the SSH project UI (November 13).
+  Its signed/notarized packaged helpers, reviewed qualified regression and
+  realistic soak pass; exact evidence/limitations are in WORKTABLE.md and
+  `build/RC15/`. Git 2.39 cleanup is explicitly deferred by the user and disclosed.
+  Hands-on acceptance remains pending. Fixture containers and owned services stop
+  after checks; no production app or user host/session was operated on.
 - **What the implementation changed from the plan below** (the tickets'
   text is corrected where it matters):
   1. `fast`'s Linux check builds all targets with `cargo zigbuild --target

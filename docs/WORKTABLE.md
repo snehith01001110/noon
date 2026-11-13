@@ -27,59 +27,29 @@ below pass. No readiness percentage or date.
 
 ## State (November 13, 2026)
 
-- **RC15 / Noon 0.4.0 build 5: automated validation complete; publication blocked.**
-  Frozen product source/artifact `732fc75c`; latest main/Play includes reviewed
-  Python-only fixture repair `628d1569` and accepted Git 2.39 deferral `a8e98a9d`.
-  Signed Release/private Debug, strict signatures/minimum OS/exact inventories,
-  14 older-runtime upgrades, seven embedded/actual OpenSSH stages and official
-  Codex 0.169.0/Claude 2.1.323 stand-ins pass. Fresh reviews approve metadata,
-  artifact, provider compatibility and validation repairs. Original Mac full
-  run exits 1 at 2,158 s on the stale additive-field fixture; all five repaired cases
-  pass, and unchanged remainder exits 0 at 2,408 s (18 layout, 596 Core, 56 Terminal).
-  Prefix reuse and exact continuation are independently reviewed; original
-  failure remains recorded. Linux 44 suites complete: 42 main passes plus two
-  full lifecycle reruns with reaping init, both 0; one historical pre-Linux
-  migration case is explicitly skipped. Git 2.54/optimized Debug conditions and
-  retained diagnostics are in `regression-aggregate.json`, `linux-aggregate.json`
-  and review reports under `build/RC15/`. Git 2.39 cleanup is explicitly deferred
-  by the user (Known limits). Packaged-runtime realistic soak exits 0 (20,000 files, three agents,
-  15 minutes): worst-task overlay p95 4.257 s, zero errors/timeouts/indexer
-  restarts, convergence 0.3 s. Owned test services are stopped. **Apple notarization is blocked by HTTP403: missing/
-  expired team agreement per Apple API. User reports acceptance, but
-  API still returns403 after waiting and retrying; account-state check needed.** No submission ID,
-  final stapled ZIP or publication exists; public 0.3.0 remains current. Next:
-  after the account holder accepts the agreement, retry notarization/stapling,
-  then final artifact/feed review,
-  publication and site/tap updates under existing authorization. All manual
-  acceptance remains unpassed; public minimum stays Apple silicon/macOS 27.
-  Existing Codex override applies; exact model/effort unverified. No production
-  app/user session was launched or interrupted; owned container services stopped.
-- **Noon 0.3.0 / build 4 / RC14 is published**, at the user's
-  November 10 release instruction. Frozen source `4bc1f6f385`; evidence in
-  `build/RC14/`. Developer ID Release
-  and isolated Debug builds pass. Apple accepted notarization
-  `6038c7d3-90ba-4fd9-a4a3-49ded64a604a`; strict signatures, stapling,
-  Gatekeeper, exact ZIP inventory, minimum OS and signed Sparkle feed pass.
-  ZIP SHA-256 `3a2670d18b28d5f8d26b8778242371aecaf2a9a8039fd5f5f869689bf265278c`
-  (37,523,953 bytes). All 13 older-runtime preservation probes and all five
-  embedded stages exit 0. Codex 0.167.1 and Claude Code 2.1.321 stand-in
-  probes pass; the upstream Codex warning was independently reviewed as
-  compatible. Fresh reviews confirm the metadata, Linux build-command and
-  Linux notices repairs; final artifact and website/tap reviews find no
-  blockers or majors. Full frozen-source regression exits 0 (4,385 s).
-  The packaged-runtime
-  realistic soak exits 0 (20,000 files, three agents, 15 minutes): worst-task
-  overlay p95 4.75 s, zero errors/timeouts/restarts, convergence 0.3 s.
-  The user's subsequent "publish now" explicitly authorized shipping with
-  manual UI, install/update and Release performance checks pending; they
-  remain unpassed. GitHub v0.3.0 is latest, with ZIP and signed appcast.
-  Anonymous downloads match the final bytes and Ed25519 signature; the
-  downloaded app passes inventory, strict signature, stapler and Gatekeeper.
-  Website `3ad36338` and independent tap `4ec0ec6e` are pushed without force;
-  Pages deployment and exact live homepage/Cask bytes are verified. Public requirements stay Apple silicon/macOS 27, tested
-  27.0.1; no remote-project UI or macOS 14/15 acceptance claimed. No app
-  launch or user-session interruption. Existing Codex-session model override
-  honored; exact model/effort unverified.
+- **Noon 0.4.0 / build 5 / RC15 is published**, November 13, at the user's
+  release instruction; frozen product `732fc75c`. SH3–SH8 SSH UI/routing/recovery
+  ships. Apple accepted `c95c4c51-01e0-4f37-a325-e2fb95f1413a` after the agreement
+  was resolved. Final stapled ZIP, signatures, Gatekeeper and signed updater
+  feed pass fresh review. Anonymous ZIP/feed downloads match final bytes and
+  Ed25519 signature; fresh extraction passes inventory/signature/staple/Gatekeeper.
+  ZIP SHA-256 `a3034f04914216e17929fb89f2fb0ba79034ef4b53efc681aef1946b9cdf1d8f`
+  (38,231,841 bytes). Website `7550e66` and independent tap `2ae1c0e` are pushed;
+  Pages build and exact live homepage/cask bytes are verified. Release/private
+  Debug, 14 upgrades, seven embedded stages, latest provider probes, reviewed
+  qualified Mac/Linux regression and realistic packaged-runtime soak pass.
+  Soak: 20,000 files/three agents/15 minutes; worst-task overlay p95 4.257 s,
+  zero errors/timeouts/restarts; convergence 0.3 s. Original failures, reviewed
+  test-only fixture repair/prefix reuse/init reruns/platform skips remain explicit
+  in `build/RC15/` aggregates and [HISTORY.md](HISTORY.md). Git 2.39 cleanup is
+  explicitly deferred by the user (Known limits), disclosed in release notes.
+  Manual UI/real-agent/install/update/performance and macOS14/15 acceptance remain
+  pending; public scope remains Apple silicon/macOS27. No production app/user
+  session was launched/interrupted. Owned fixture services stopped. Existing
+  Codex override honored; exact model/effort unverified.
+- **Previous release:** Noon 0.3.0 / build 4 / RC14, frozen `4bc1f6f385`,
+  November 10 release instruction; accepted notarization and validation in
+  `build/RC14/` and HISTORY.md. Its artifacts remain unchanged.
 - **Claude's folders and speed implementation is on `main` through
   `7b429a36`:** FD1–FD3, SP0–SP7 and their repair commits. The old
   "planned" entry was stale. Folder setup, terminal typing and decoding,
@@ -114,14 +84,14 @@ below pass. No readiness percentage or date.
   `final-gates.json`, `integration-gates.json` and `review-confirmation.md`.
   Terminal reports 56 cases with five gated runtime/UI cases skipped; one CLI
   control case then passes separately. Four UI/component cases and all visual/
-  real-agent acceptance remain unperformed. RC15 automated gates are complete; publication waits on Apple agreement; public 0.3.0 still has no SSH project UI.
+  real-agent acceptance remain unperformed. RC15 / public 0.4.0 now ships SSH; automated evidence is above.
   No production app or user host/key/repository/data/session was operated on.
   Fixture containers and the owned builder/services are stopped. The existing
   Codex override was honored; exact model/effort unverified.
-- **Published:** [Noon 0.3.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.3.0)
-  (RC14, from `4bc1f6f385`, November 10), notarized, with the signed updater
-  feed, Homebrew tap and public website; evidence in `build/RC14/` and
-  HISTORY.md. Previous public releases: 0.2.0 (RC13, from `05436ed`,
+- **Published:** [Noon 0.4.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.4.0)
+  (RC15, from `732fc75c`, November 13), notarized, with the signed updater
+  feed, Homebrew tap and public website; evidence in `build/RC15/` and
+  HISTORY.md. Previous public releases: 0.3.0 (RC14, from `4bc1f6f385`), 0.2.0 (RC13, from `05436ed`,
   November 8) and 0.1.0 (RC10, from `d054465`, October 29). Superseded:
   0.1.1 (RC11) and RC12 (`~/Developer/atlas-rc` still holds RC12's source).
 - **On `main`** (each ticket's result, checks and review are in
@@ -156,10 +126,9 @@ below pass. No readiness percentage or date.
 ## Next
 
 **Release decision, November 13:** the user explicitly deferred Git 2.39
-cleanup compatibility and requested shipping without it. Automated RC15 gates are complete; resume notarization and
-release under the existing authorization once the Apple agreement is accepted. **After release:** fix Git 2.39 Workspace Cleanup (above).
-A unified release CI pipeline was discussed, but implementation was not requested.
-
+cleanup compatibility; 0.4.0 is now published with that limitation disclosed.
+**Follow-up:** fix Git 2.39 Workspace Cleanup (Known limits). A unified release
+CI pipeline was discussed; implementation was not requested.
 
 Opus 5.5 at high effort is the standing executor/reviewer selection
 (November 6). The user explicitly overrode it for this Codex continuation
@@ -174,7 +143,7 @@ override), merge, push, then update the Play checkout without launching it.
    the standing override): SH3–SH8 implementation and reviews are complete.
    The user performs SSH visual/real-agent acceptance from Play (the checklist's
    Hosts over SSH rows). Agents do not repeat implementation or launch the app;
-   RC15 is authorized; automated gates are complete and Apple agreement blocks publication.
+   RC15 / 0.4.0 is published; hands-on acceptance remains pending.
 2. **Folders and speed acceptance**
    ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
    SP0–SP7 are implemented on `main`. The user checks the folder setup
@@ -227,7 +196,7 @@ day.
   subagent; the standing override above covers TICKETS.md and
   SSH_SPRINT.md.
 
-**Future releases still need explicit instruction.** RC14 / 0.3.0 build 4
+**Future releases still need explicit instruction.** RC15 / 0.4.0 build 5
 is published. Raise the build for the next candidate (Sparkle compares it).
 Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the old
 runtime upgrade probes, freeze/check/notarize, publish ZIP and signed feed
@@ -244,15 +213,6 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 ## Waiting on the user
 
-- **RC15 publication:** Apple Developer team `68YAY3V65J` account holder must
-  accept the missing/expired agreement at [Apple Developer](https://developer.apple.com/account/)
-  (or App Store Connect if directed). The user reported agreement acceptance November 13, but two further
-  submission attempts after a propagation wait, plus account-history lookup,
-  still return HTTP403 (four submission attempts total). No submission ID.
-  Provider versions remain unchanged. Check team/account agreement state;
-  stop retries until another account-state change. All automated
-  validation and soak are complete. No final stapled ZIP/feed or new public
-  release exists; 0.3.0 remains current.
 
 In the order that unblocks the most:
 
@@ -310,7 +270,7 @@ In the order that unblocks the most:
      Line Tools: Install Command Line Tools and Rescan; no agents
      installed), then add a project and run a task; install and upgrade
      keeping project and task history; the first real Sparkle update from
-     0.1.0 or 0.2.0 to the now-published 0.3.0. Remove an old Atlas.app first (one bundle id).
+     0.1.0 or 0.2.0 to the now-published 0.4.0. Remove an old Atlas.app first (one bundle id).
   6. **macOS 14 and 15 (OS1):** a Developer ID Release build on the second
      Mac (the latest 14.x or 15.x), the checklist's "Older macOS (14 and
      15)" with its `git --version`, and the Git row's LFS and sparse cases
@@ -374,7 +334,7 @@ sample the process (`sample <pid> 2`) before quitting it.
 
 - **Hosts over SSH:** Linux x86_64/aarch64 support is implemented in main, with
   real aarch64/OpenSSH fixtures and both cross-built payloads checked. Manual
-  UI/real-agent acceptance and a new authorized release remain pending. Owned
+  UI/real-agent acceptance remains pending; 0.4.0 is published. Owned
   Apple-container test services are stopped; restart them for future SSH fixtures.
   Debug without zig/cargo-zigbuild warns and carries an empty host manifest;
   a signed Release requires both tools. The 13 Linux-suite skips in

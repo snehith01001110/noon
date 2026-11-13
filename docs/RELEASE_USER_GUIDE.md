@@ -25,6 +25,8 @@ Noon 0.4.0 adds Linux projects over SSH alongside projects on your Mac.
 
 **Acceptance:** Automated checks use disposable Linux hosts and shell/provider stand-ins. Manual UI, real-agent SSH, downloaded install/update and Release performance acceptance remain pending.
 
+**Known limitation:** Git 2.39 on Linux cannot use Workspace Cleanup; cleanup safely refuses and retains the workspace. Compatibility is deferred.
+
 ## 0.3.0 release notes
 
 Noon 0.3.0 makes it easier to start with a folder of code and keeps the workspace responsive as you work.

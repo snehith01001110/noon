@@ -6,6 +6,49 @@ on November 6 and on November 9, word for word: finished tickets with their chec
 commit. Older handoffs, reviews and logs were removed on October 16, 2026
 (`fe706e8`); read them with `git show fe706e8^:docs/<file>`.
 
+## Noon 0.4.0 / RC15 published, November 13, 2026
+
+At the user's explicit release instruction, frozen product `732fc75c33795e208c7eed5a1375d0ed5b2be4e2`
+ships SH3–SH8 SSH projects. Release/private Debug, exact source/resource/ELF inventory,
+strict signatures/minimum OS, 14 old-runtime upgrades, seven embedded stages including
+actual packaged OpenSSH/Linux, official Codex 0.169.0 and Claude Code 2.1.323 probes
+pass. Fresh metadata/provider/artifact/fixture/Linux/final-publish reviews find no
+unaccepted blockers/majors. Evidence is retained under `build/RC15/`.
+
+Regression is a qualified aggregate, not a claimed single clean `verify.sh` run:
+the initial run exits 1 after 2,158 s because a pre-SM12 snapshot lacks SH4's computed
+`folder_present`. Reviewed Python-only repair `628d1569` checks that value is true
+and preserves all prior project/draft/session/baseline/workspace/database assertions;
+all five determinism cases pass. Production source is unchanged. The passing prefix
+is reused and the byte-identical remaining verifier tail exits 0 after 2,408 s,
+including 18 layout, 596 Core and 56 Terminal cases. Original failure, exact tail
+hashes and review are retained. Linux 44-suite aggregate has 42 main passes plus two
+full lifecycle reruns passing with a reaping init (same binary/Git); the original
+sleep-as-PID1 failures remain recorded. Optimized Debug opt-level 1 preserves debug
+assertions/test hooks, and an empty /Applications supplies a Mac-path test precondition.
+The pre-SM12 migration case explicitly skips on Linux because its archive predates
+Linux support; actual Mac migration passes. Native container static rebuild is
+unperformed without cargo-zigbuild; both signed static payloads are cross-built,
+checked and the actual packaged aarch64 helper runs over SSH. Git 2.39 cleanup safely
+refuses all workspaces: the user explicitly accepted deferring that finding, tracked
+in WORKTABLE.md and disclosed in public notes, without silently raising requirements.
+
+The realistic signed-package soak passes (20,000 files, three agents, 15 minutes):
+worst-task overlay p95 4.2568 s, no errors/timeouts/indexer restarts; convergence 0.3 s.
+Apple initially rejected agreement state; after the user resolved it, notarization
+`c95c4c51-01e0-4f37-a325-e2fb95f1413a` is Accepted. Stapling, Gatekeeper, final fresh
+extraction/inventory and Ed25519 feed verification pass independent final review.
+Final Noon.zip is 38,231,841 bytes, SHA-256
+`a3034f04914216e17929fb89f2fb0ba79034ef4b53efc681aef1946b9cdf1d8f`.
+GitHub v0.4.0 is latest; anonymous ZIP/feed exactly match final bytes and the
+downloaded app passes strict signature/stapler/Gatekeeper. Website `7550e66` and
+independent tap `2ae1c0e` preserve history; Pages and exact live homepage/cask bytes
+are verified. Manual UI/real-agent SSH/install/update/performance and macOS14/15
+acceptance remain pending, never counted as passed. Public Mac requirements stay
+Apple silicon/macOS27 tested27.0.1. No production app/user session was launched or
+interrupted; owned test containers/services stopped. Existing Codex-session override
+honored, exact model/effort unverified.
+
 ## SH3: the SSH host connection, November 11, 2026
 
 At the user's instruction to complete SSH, `c4ee91b` added validated host/config
