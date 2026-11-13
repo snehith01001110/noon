@@ -113,8 +113,10 @@ impl Server {
     }
 
     /// A worker finished a workspace: a copy's is proven and saved and the next
-    /// copy (or the task's agent) follows; a task with copies prepares them
-    /// first; any other task launches as before.
+    /// copy (or the task's agent) follows; a task with copies proves and saves
+    /// its own and prepares them; any other task launches as before. Every error
+    /// on the way is the task's (`copy_failed`, `task_failed`), never left for
+    /// the caller to charge to a copy.
     pub(super) fn workspace_prepared(
         &mut self,
         id: &str,
@@ -123,71 +125,98 @@ impl Server {
         owner_intent: iso_code::restricted::OwnerIntent,
     ) -> Result<()> {
         if let Some(task) = self.copies.task_of.remove(id) {
-            self.prove_prepared(id, &identity, &worktree, &owner_intent)?;
-            return self.next_copy(&task);
+            return match self.prove_prepared(id, &identity, &worktree, &owner_intent) {
+                Ok(_) => self.next_copy(&task),
+                Err(error) => self.copy_failed(&task, id, format!("{error:#}")),
+            };
         }
         if self.copies.pending.contains_key(id) {
             // Bound and saved now, so a copy that fails leaves it inspectable.
-            let (session, owner_record) =
-                self.prove_prepared(id, &identity, &worktree, &owner_intent)?;
-            if let Some(pending) = self.copies.pending.get_mut(id) {
-                pending.launch = Some((session, identity, worktree, owner_intent, owner_record));
-            }
-            return self.next_copy(id);
+            return match self.prove_prepared(id, &identity, &worktree, &owner_intent) {
+                Ok((session, owner_record)) => {
+                    if let Some(pending) = self.copies.pending.get_mut(id) {
+                        pending.launch =
+                            Some((session, identity, worktree, owner_intent, owner_record));
+                    }
+                    self.next_copy(id)
+                }
+                Err(error) => self.task_failed(id, format!("{error:#}")),
+            };
         }
         self.launch(id, identity, worktree, owner_intent)
     }
 
-    /// Prepares the task's next copy, or launches the task after the last.
+    /// Prepares the task's next copy, or starts the task's agent after the last.
     fn next_copy(&mut self, task: &str) -> Result<()> {
-        let pending = self
-            .copies
-            .pending
-            .get_mut(task)
-            .context("A task's copies are no longer being prepared")?;
+        let Some(pending) = self.copies.pending.get_mut(task) else {
+            return Ok(());
+        };
         if let Some((copy, identity)) = pending.queue.pop_front() {
             self.copies.task_of.insert(copy.id.clone(), task.to_owned());
-            let runner = match self.prepare(&copy, &identity) {
-                Ok(runner) => runner,
-                Err(error) => return self.preparation_failed(&copy.id, format!("{error:#}")),
+            return match self.prepare(&copy, &identity) {
+                Ok(runner) => {
+                    self.runners.insert(copy.id.clone(), runner);
+                    Ok(())
+                }
+                Err(error) => {
+                    self.copies.task_of.remove(&copy.id);
+                    self.copy_failed(task, &copy.id, format!("{error:#}"))
+                }
             };
-            self.runners.insert(copy.id.clone(), runner);
-            return Ok(());
         }
         let pending = self.copies.pending.remove(task).expect("pending");
-        let (_, identity, worktree, owner_intent, owner_record) = pending
-            .launch
-            .context("The task's own workspace wasn't prepared")?;
+        let Some((_, identity, worktree, owner_intent, owner_record)) = pending.launch else {
+            return self.task_failed(task, "The task's own workspace wasn't prepared".into());
+        };
         // The task's record now (its copies saved their own meanwhile).
         let session = self.db.session(task)?;
-        self.supervise(
+        if let Err(error) = self.supervise(
             &session,
             identity,
             worktree,
             owner_intent,
             owner_record,
             false,
-        )
+        ) {
+            return self.task_failed(task, format!("{error:#}"));
+        }
+        Ok(())
     }
 
-    /// A workspace's preparation failed (or timed out): a copy's fails its task,
-    /// naming the project ("Couldn't prepare backend: …"); every workspace
-    /// already created is kept and no agent starts.
+    /// A workspace's preparation failed (or timed out), as the worker or the
+    /// deadline reports it: a copy's fails its task naming the project.
     pub(super) fn preparation_failed(&mut self, id: &str, error: String) -> Result<()> {
         if let Some(task) = self.copies.task_of.remove(id) {
-            self.reap(id);
-            let mut copy = self.db.session(id)?;
-            if copy.state == "preparing" {
-                copy.state = "failed".into();
-                copy.error = Some(error.clone());
-                self.db.save_session(&copy)?;
-            }
-            self.copies.pending.remove(&task);
-            let name = self.project_name(&copy.project_id);
-            return self.fail(&task, format!("Couldn't prepare {name}: {error}"));
+            return self.copy_failed(&task, id, error);
         }
-        self.copies.pending.remove(id);
-        self.fail(id, error)
+        self.task_failed(id, error)
+    }
+
+    /// A copy couldn't be prepared: it is failed with its reason and its task
+    /// with "Couldn't prepare NAME: REASON"; every workspace is kept.
+    fn copy_failed(&mut self, task: &str, copy: &str, error: String) -> Result<()> {
+        self.reap(copy);
+        let mut record = self.db.session(copy)?;
+        if record.state == "preparing" {
+            record.state = "failed".into();
+            record.error = Some(error.clone());
+            self.db.save_session(&record)?;
+        }
+        let name = self.project_name(&record.project_id);
+        self.task_failed(task, format!("Couldn't prepare {name}: {error}"))
+    }
+
+    /// The task fails (and with it its copies), unless it already ended (a stop
+    /// or shutdown interrupted it meanwhile): no agent starts, nothing is
+    /// deleted, and no invalid transition can stop the runtime.
+    fn task_failed(&mut self, task: &str, error: String) -> Result<()> {
+        self.copies.pending.remove(task);
+        if self.db.session(task)?.state != "preparing" {
+            self.reap(task);
+            diag!("session {task}: preparation ended after it was interrupted: {error}");
+            return Ok(());
+        }
+        self.fail(task, error)
     }
 
     fn project_name(&self, project: &str) -> String {
@@ -219,6 +248,10 @@ impl Server {
         if self.copies.pending.remove(task).is_none() {
             return Ok(false);
         }
+        // Its own checkout may still be preparing (waiting for its lock).
+        if self.runners.get(task).is_some_and(|r| r.preparing) {
+            self.runners.remove(task);
+        }
         let preparing: Vec<String> = self
             .copies
             .task_of
@@ -239,6 +272,19 @@ impl Server {
         session.attention = true;
         self.db.save_session(&session)?;
         Ok(true)
+    }
+
+    /// Archive and resume act on a task's copies too: refused while any of them
+    /// has a cleanup, reconciliation or Git write in flight.
+    pub(super) fn copies_idle(&self, task: &str) -> Result<()> {
+        for copy in crate::copies::of(&self.db.0, task)? {
+            if self.git_writing(&copy.id)
+                || self.reconciling.values().any(|pending| *pending == copy.id)
+            {
+                bail!("A workspace operation on this task's copy is in progress; try again after it finishes");
+            }
+        }
+        Ok(())
     }
 
     /// At shutdown, every task still preparing its copies is interrupted.

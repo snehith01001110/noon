@@ -688,6 +688,7 @@ impl Server {
                         "Workspace operation in progress; change chat visibility after it finishes"
                     );
                 }
+                self.copies_idle(&params.id)?;
                 let mut session = self.db.session(&params.id)?;
                 if params.archived
                     && (matches!(session.state.as_str(), "preparing" | "running" | "stopping")

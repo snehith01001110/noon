@@ -203,6 +203,26 @@ class TaskCopiesTests(unittest.TestCase):
         self.assertEqual(set(states.values()), {'interrupted'})
         self.assertEqual(len(states), 2)
 
+    def test_stopping_a_task_whose_own_checkout_waits_keeps_the_runtime(self):
+        # Review blocker: Stop while the task's own checkout waits for its lock.
+        warm, _ = self.start(seconds=0)
+        self.wait_state(warm['id'], {'exited'})
+        lock_path = Path(self.run_git(self.repos['a'], 'rev-parse', '--path-format=absolute', '--git-common-dir')) / 'atlas-operation.lock'
+        with open(lock_path, 'rb') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            task, _ = self.start(also=('b',))
+            self.until(lambda: task['id'] in (self.client.call('snapshot').get('queued') or []), 'the task waiting for A')
+            self.client.call('session.stop', {'id': task['id']})
+            self.assertEqual(self.state(task['id'])['state'], 'interrupted')
+        time.sleep(1.5)
+        self.assertIsNone(self.client.process.poll(), 'the runtime is still running')
+        self.assertEqual(self.state(task['id'])['state'], 'interrupted')
+        self.assertEqual([c['state'] for c in self.copies(task)], ['interrupted'])
+        self.assertEqual(self.started_in(), [str(Path(warm['workspace']).resolve())], 'only the warm-up task ran')
+        # Its slot is free again: another task starts and runs.
+        other, _ = self.start(project='d')
+        self.wait_state(other['id'], {'running'})
+
     def test_a_copy_merges_and_is_cleaned_up_as_a_workspace(self):
         task, _ = self.start(also=('b',), seconds=0)
         self.wait_state(task['id'], {'exited'})

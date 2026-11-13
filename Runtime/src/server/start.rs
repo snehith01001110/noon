@@ -389,7 +389,7 @@ impl Server {
         let Some(base_commit) = session.base_commit.clone() else {
             bail!("This task's workspace was never created; start a new task");
         };
-        if self.runners.len() >= MAX_RUNNING {
+        if self.running_tasks() >= MAX_RUNNING {
             bail!("{RUNNING_LIMIT}");
         }
         if self.merging
@@ -442,6 +442,10 @@ impl Server {
         let owner_record = iso_code::restricted::created_owner(&owner_intent)?;
         if owner_record.base_commit != base_commit {
             bail!("Workspace ownership contradicts the task; workspace retained");
+        }
+        // XP6: resuming a task's copies comes with their own checks (XP7).
+        if !crate::copies::of(&self.db.0, &id)?.is_empty() {
+            bail!("A task that works in several projects can't be resumed by this version of Noon yet");
         }
         // The old agent may have left the terminal in a full-screen or special
         // mode when it ended; reset those before its resumed output.
