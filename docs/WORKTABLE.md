@@ -27,11 +27,10 @@ below pass. No readiness percentage or date.
 
 ## State (November 13, 2026)
 
-- **SSH plain-folder setup fix is ready to land:** task/ssh-folder-setup,
-  implementation `0c7b14a2`. The remote picker now uses remote inspect/setup
+- **SSH plain-folder setup fix is complete:** implementation `0c7b14a2`. The remote picker now uses remote inspect/setup
   and the shared consent form for plain folders/unborn repositories; paths and
   mutations stay on that host. Cancel returns to browsing; failed browsing
-  clears the previous selection. Private Debug and expanded headless host/store
+  clears the previous selection. Final private Debug and expanded headless host/store
   integration exit 0; backend setup reports 13 cases, 12 executed and one
   optional 300,000-file stress skip, exit 0. Observer/size/diff checks exit 0;
   fresh review finds no blockers/majors (`build/SSHFolder/review.md`). Manual
