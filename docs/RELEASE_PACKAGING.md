@@ -145,6 +145,14 @@ packaging format; a future release still requires its own authorized frozen
 candidate, signature, extraction and notarization checks. Private Debug/component
 validation is not a new release and claims no new notarization.
 
+For the frozen-source Linux regression in a disposable Debian container, create
+an empty `/Applications` directory inside that container before running
+`scripts/linux/run.sh`. The folder-protection unit test canonicalizes that
+protected path, which exists on the Mac but is absent from Debian. This is a
+fixture precondition, not a test skip or a reason to create it on a real host.
+RC15 records the initial missing-path failure and unchanged-suite rerun in
+`build/RC15/linux-fixture-precondition.txt` and the Linux logs.
+
 Host requirements are Linux x86_64 or aarch64, working OpenSSH access, Git, desired
 agents and about200MiB free in HOME. macOS and Windows hosts are unsupported.
 SH3–SH8 add the app UI, routing, resilience, measured latency and idle-only helper

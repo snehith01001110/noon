@@ -25,19 +25,26 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (November 12, 2026)
+## State (November 13, 2026)
 
-- **RC15 / Noon 0.4.0 build 5 is being prepared**, at the user's November 12
-  instruction to push main and create a new release after SSH completion and its
-  pending manual acceptance were reported. Worktree `~/Developer/atlas-rc15`,
-  branch `task/rc15`; evidence `build/RC15/`. Scope: SSH SH3–SH8. Next: review
-  version/notes, freeze, build/sign, full regression and migration/embedded/SSH
-  checks, realistic packaged-runtime soak, notarize, publish signed ZIP/appcast,
-  then matching site/tap updates. Manual UI/real-agent/install/update/performance
-  and macOS14/15 acceptance stay unpassed; public minimum remains macOS27.
-  Existing Codex-session override applies; exact model/effort unverified. This
-  release instruction authorizes its candidate, notarization and publication;
-  it does not authorize launching/stopping the user's app or sessions.
+- **RC15 / Noon 0.4.0 build 5 is in release validation**, resumed by the user
+  November 13 after their pause. Frozen source `732fc75c` is reviewed, merged,
+  pushed to `origin/main` and synced to Play. Signed Release/private Debug,
+  Linux resource/signature/minimum-OS/exact ZIP inventory checks and all 14
+  older-runtime upgrade probes exit 0. Extracted-candidate stand-in probes
+  pass with official Codex 0.169.0 and Claude Code 2.1.323; independent Codex
+  upstream review and independent signed-artifact review find no blockers or
+  majors. All seven embedded stages, including real OpenSSH/Linux, pass. Mac
+  and Linux frozen-source regressions are running; Linux Rust passes after
+  supplying the documented empty /Applications container fixture precondition; evidence `build/RC15/`.
+  Next: complete those gates, realistic packaged-runtime soak, notarization,
+  signed appcast, publication and matching site/tap updates. Notarization was attempted but Apple refused HTTP403: a team agreement
+  is missing/expired; the account holder must accept it, then retry. No
+  submission ID was issued. Publication has not started; public 0.3.0 is current. Manual UI,
+  real-agent SSH, install/update/performance and macOS14/15 acceptance stay
+  unpassed; public minimum remains macOS27. Existing release authorization
+  and Codex override apply; exact model/effort unverified. No production app
+  or user session is launched/interrupted. Frozen worktree `~/Developer/atlas-rc15`.
 - **Noon 0.3.0 / build 4 / RC14 is published**, at the user's
   November 10 release instruction. Frozen source `4bc1f6f385`; evidence in
   `build/RC14/`. Developer ID Release
@@ -98,8 +105,7 @@ below pass. No readiness percentage or date.
   `final-gates.json`, `integration-gates.json` and `review-confirmation.md`.
   Terminal reports 56 cases with five gated runtime/UI cases skipped; one CLI
   control case then passes separately. Four UI/component cases and all visual/
-  real-agent acceptance remain unperformed. No new candidate, full release
-  regression or notarization was run; public 0.3.0 still has no SSH project UI.
+  real-agent acceptance remain unperformed. RC15 gates are running as above; public 0.3.0 still has no SSH project UI.
   No production app or user host/key/repository/data/session was operated on.
   Fixture containers and the owned builder/services are stopped. The existing
   Codex override was honored; exact model/effort unverified.
@@ -153,7 +159,7 @@ override), merge, push, then update the Play checkout without launching it.
    the standing override): SH3–SH8 implementation and reviews are complete.
    The user performs SSH visual/real-agent acceptance from Play (the checklist's
    Hosts over SSH rows). Agents do not repeat implementation or launch the app;
-   a new candidate/release requires the user's explicit instruction.
+   RC15 is authorized and running as above.
 2. **Folders and speed acceptance**
    ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
    SP0–SP7 are implemented on `main`. The user checks the folder setup
