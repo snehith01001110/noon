@@ -41,6 +41,9 @@ struct TaskRowContent: Equatable {
     var metaParts: [String] = []
     /// N10: when it last worked in another checkout of its repository (Unix ms).
     var outsideAt: Int64?
+    /// XP5: where its agent is when not in its own workspace, and whether that warns.
+    var whereabouts: String?
+    var whereaboutsWarns = false
     /// CO4: the most serious coordination line ("… · +2"), and whether it warns.
     var coordination: String?
     var coordinationWarns = false
@@ -53,7 +56,8 @@ struct TaskRowContent: Equatable {
     /// about the others recently (AC5), `coordination` the CO4 lines.
     static func make(session: SessionRecord, agent: AgentIdentity?, project: String, selected: Bool, busy: Bool,
                      activity mapActivity: String?, changed: Int?, told: Int, outside: SessionOutside?,
-                     coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool, hostAlias: String? = nil) -> TaskRowContent {
+                     coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool, hostAlias: String? = nil,
+                     whereabouts: (text: String, warns: Bool)? = nil) -> TaskRowContent {
         let name = agent?.displayName ?? "Agent", status = agentStatus(session, busy: busy)
         let activity = session.isWorking || (session.state == .running && session.agentState == nil) ? mapActivity : nil
         let statusHelp = session.statusHelp.map { [$0] } ?? []
@@ -71,6 +75,7 @@ struct TaskRowContent: Equatable {
         content.metaParts = (hostAlias.map { ["on " + $0] } ?? []) + [session.provider] + (changed.map { $0 == 0 ? [] : [Plural.count($0, "file") + " changed"] } ?? [])
             + (told > 0 ? ["Noon told it \(told)× recently"] : [])
         content.outsideAt = outside?.at
+        content.whereabouts = whereabouts?.text; content.whereaboutsWarns = whereabouts?.warns ?? false
         if let first = coordination.first {
             content.coordination = first + (coordination.count > 1 ? " · +\(coordination.count - 1)" : "")
         }
@@ -91,7 +96,8 @@ struct TaskRowContent: Equatable {
     /// redraws this line every 30 s).
     func meta(showsProject: Bool, now: Date) -> String {
         let outside = outsideAt.map { SessionOutside(reads: 0, searches: 0, edits: 0, at: $0).isRecent(now: Int64(now.timeIntervalSince1970 * 1000)) } == true
-        return ((showsProject ? [project] : []) + metaParts + (outside ? ["working outside its workspace"] : [])).joined(separator: " · ")
+        let place = whereabouts.map { [$0] } ?? (outside ? ["working outside its workspace"] : [])
+        return ((showsProject ? [project] : []) + metaParts + place).joined(separator: " · ")
     }
 }
 

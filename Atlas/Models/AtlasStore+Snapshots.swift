@@ -57,6 +57,7 @@ import Foundation
                               projects: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, projectName(for: $0)) }))
         openPendingNotification()
         if touches != agentLastTouches.touches { agentLastTouches.touches = touches }
+        followAgentsIntoProjects(sessions)
         let busy = hasBusy ? busyIDs : nil
         if busy != agentBoard.terminalBusy { agentBoard.terminalBusy = busy }
         if queued != agentBoard.queued { agentBoard.queued = queued }

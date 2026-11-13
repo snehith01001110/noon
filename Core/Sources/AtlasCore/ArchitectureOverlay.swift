@@ -16,13 +16,29 @@ public enum ArchitectureTouchKind: Int, Comparable, Sendable {
 /// number), or a file that newly appeared in its change set (`seq` 0). `at` is Unix
 /// ms: the runtime's clock for observations and the app's for change sets, both on
 /// this Mac.
+/// XP5: the project a touch's file is in when it isn't the task's own workspace, and
+/// whether it is that project's own folder or another checkout of it.
+public struct TouchPlace: Equatable, Hashable, Sendable {
+    public enum Checkout: Equatable, Hashable, Sendable { case folder, other }
+    public let projectID: String
+    public let checkout: Checkout
+    public init(projectID: String, checkout: Checkout) { self.projectID = projectID; self.checkout = checkout }
+    /// A journal place; a checkout word this app doesn't know is another checkout.
+    public init(_ place: ActivityPlace) {
+        self.init(projectID: place.project, checkout: place.isOwnFolder ? .folder : .other)
+    }
+}
+
 public struct ArchitectureTouch: Equatable, Sendable {
     public let path: [UInt8]
     public let seq: Int64
     public let at: Int64
     public let kind: ArchitectureTouchKind
-    public init(path: [UInt8], seq: Int64, at: Int64, kind: ArchitectureTouchKind) {
-        self.path = path; self.seq = seq; self.at = at; self.kind = kind
+    /// XP5: where the file is when not in the task's own workspace (`path` is then
+    /// relative to that checkout).
+    public let place: TouchPlace?
+    public init(path: [UInt8], seq: Int64, at: Int64, kind: ArchitectureTouchKind, place: TouchPlace? = nil) {
+        self.path = path; self.seq = seq; self.at = at; self.kind = kind; self.place = place
     }
 
     /// Whether `self` happened after `other`: by time, then sequence (an observation
@@ -110,12 +126,19 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
                 kind = .edit; edited.append(path)
             case "edit": kind = .edit; edited.append(path); hookEdits[path] = event.at
             case "search": kind = .search
+            // XP5: a file of another project (or another checkout): a touch in its place,
+            // never a read or edit of the task's own project.
+            case "outside":
+                guard let place = event.place, let touched = ["read": ArchitectureTouchKind.read, "search": .search,
+                                                              "edit": .edit][event.value] else { continue }
+                touches.append(ArchitectureTouch(path: path, seq: event.seq, at: event.at, kind: touched, place: TouchPlace(place)))
+                continue
             default: continue
             }
             touches.append(ArchitectureTouch(path: path, seq: event.seq, at: event.at, kind: kind))
         }
         if let lastTouch, !touches.contains(lastTouch) {
-            switch lastTouch.kind {
+            switch lastTouch.place == nil ? lastTouch.kind : .changed {
             case .read: read.append(lastTouch.path)
             case .edit: edited.append(lastTouch.path)
             case .search, .changed: break

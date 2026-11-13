@@ -43,7 +43,15 @@ import Foundation
             told: ActivityObservation.noonToldCount(inspections(forSession: id).activity.observations, of: session), outside: agentBoard.outside[id],
             coordination: note.lines(names: agentNames), coordinationWarns: note.warns, integrated: integratedTargets[id],
             canRemove: !busy && connection(forSession: id)?.ready == true,
-            hostAlias: connection(forSession: id)?.endpoint.hostID.map { hostAliases[$0] ?? $0 })
+            hostAlias: connection(forSession: id)?.endpoint.hostID.map { hostAliases[$0] ?? $0 },
+            whereabouts: session.state.isActive ? agentWhereLine(session) : nil)
+    }
+    /// XP5: where a task's agent is, from the runtime's last touch (both agents).
+    func agentWhereLine(_ session: SessionRecord) -> (text: String, warns: Bool)? {
+        let whereabouts = agentLastTouches.touches[session.id].map {
+            TaskWhereaboutsResolver.resolve(ownProject: session.projectID, touches: [$0])
+        } ?? nil
+        return TaskWhereText.line(whereabouts, ownProject: session.projectID, name: { projectName(projectID: $0) })
     }
 
     /// The Tasks list's order for its project filter (nil: every project).

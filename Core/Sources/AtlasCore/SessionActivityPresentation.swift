@@ -25,7 +25,8 @@ public struct SessionActivityPresentation: Equatable, Sendable {
     public let rows: [Row]
 
     public init(session: SessionRecord, observations: [ActivityObservation],
-                historyTruncated: Bool = false, hasMore: Bool = false, feedError: String? = nil) {
+                historyTruncated: Bool = false, hasMore: Bool = false, feedError: String? = nil,
+                projectNames: [String: String] = [:]) {
         // The timeline retains at most 512 records. Bound direct callers too, before
         // sorting; reject malformed records and never join providers by display name.
         let events = observations.suffix(512).filter {
@@ -40,17 +41,17 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         fileActivityObserved = files.latest != nil
         fileActivityNote = hooks ? nil : "Edits are observed from the workspace; reads need hooks"
         let latestTool = provider.last { ["tool_started", "tool_finished", "tool_failed", "approval_requested", "input_requested", "turn_failed"].contains($0.kind) }
-        providerSummary = latestTool.map { "Observed: " + Self.title($0) } ?? fileSummary
+        providerSummary = latestTool.map { "Observed: " + Self.title($0, projectNames) } ?? fileSummary
 
         let status = events.last { $0.source == "git_status" && $0.kind == "observer_state" }
         gitStatusSummary = status.map { $0.value == "available" ? "Git status sampled" : "Last Git status unavailable" }
             ?? "No Git status sample retained"
         let operation = events.last { $0.source == "git_trace2" && $0.kind == "git_operation" }
         let traceState = events.last { $0.source == "git_trace2" && $0.kind == "observer_state" }
-        gitCommandSummary = operation.map { "Observed: " + Self.title($0) }
-            ?? traceState.map { Self.title($0) } ?? "No Git command observed"
+        gitCommandSummary = operation.map { "Observed: " + Self.title($0, projectNames) }
+            ?? traceState.map { Self.title($0, projectNames) } ?? "No Git command observed"
         gitSummary = status?.value == "unavailable" ? "Git status unavailable"
-            : operation.map { "Observed: " + Self.title($0) } ?? gitStatusSummary
+            : operation.map { "Observed: " + Self.title($0, projectNames) } ?? gitStatusSummary
 
         var messages: [String] = []
         if feedError != nil { messages.append("Activity refresh unavailable; showing retained observations.") }
@@ -63,11 +64,11 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         // A start is deliberately rendered in the past tense; a missing finish
         // cannot establish a currently running tool or Git command.
         rows = events.reversed().filter { $0.source != "runtime" }.prefix(20).map {
-            Row(id: $0.seq, at: $0.at, title: Self.title($0), detail: Self.detail($0))
+            Row(id: $0.seq, at: $0.at, title: Self.title($0, projectNames), detail: Self.detail($0))
         }
     }
 
-    private static func title(_ event: ActivityObservation) -> String {
+    private static func title(_ event: ActivityObservation, _ projectNames: [String: String]) -> String {
         if event.kind == "git_operation" {
             let parts = event.value.split(separator: ":")
             return "git \(parts[0]) \(parts[1])"
@@ -109,6 +110,12 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         case "search": return "\(name) searched"
         // N10: in another checkout of the repository; the map can't place it.
         case "outside":
+            // XP5: one that names its file is in an imported project ("… in backend").
+            if let place = event.place, let file = event.fileID.flatMap({ Data(base64Encoded: $0) }) {
+                let path = String(decoding: file, as: UTF8.self)
+                return TaskWhereText.timeline(agent: name, value: event.value, file: String(path.split(separator: "/").last ?? Substring(path)),
+                                              project: projectNames[place.project] ?? "another project")
+            }
             let did = ["read": "read a file", "search": "searched", "edit": "edited a file"][event.value] ?? event.value
             return "\(name) \(did) outside its workspace"
         // N11: the map follows the agent into its new conversation.

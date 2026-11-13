@@ -561,6 +561,11 @@ other.
   Click a tile to select its file: the files it imports and the files
   importing it, each one a click away. Double-click a tile to open the file.
   The project's details list its most imported files.
+- **An agent in another project:** when an agent reads or edits a file of
+  another project you added to Noon, its token moves there (Noon adds that
+  project to the map if it isn't shown). The task's row says where it is; in
+  amber when it is in a project's own folder rather than a copy, since those
+  changes aren't part of the task's review.
 - **Agents:** each task's token stands on the tile of the file it last
   touched, glowing in the agent's colour while it works there; the files a
   task changed are lit in its colour (a deleted one dashed), a file two

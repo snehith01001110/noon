@@ -519,8 +519,11 @@ struct Lenient<Value: Decodable>: Decodable {
 /// the newest one's time (Unix ms). The map can't place them; the card says so.
 public struct SessionOutside: Decodable, Equatable, Sendable {
     public let reads: Int; public let searches: Int; public let edits: Int; public let at: Int64
-    public init(reads: Int, searches: Int, edits: Int, at: Int64) {
+    /// XP4: the project and checkout of the newest record that named a file (optional).
+    public let project: String?; public let checkout: String?
+    public init(reads: Int, searches: Int, edits: Int, at: Int64, project: String? = nil, checkout: String? = nil) {
         self.reads = reads; self.searches = searches; self.edits = edits; self.at = at
+        self.project = project; self.checkout = checkout
     }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -528,6 +531,8 @@ public struct SessionOutside: Decodable, Equatable, Sendable {
         searches = try c.decodeIfPresent(Int.self, forKey: .searches) ?? 0
         edits = try c.decodeIfPresent(Int.self, forKey: .edits) ?? 0
         at = try c.decode(Int64.self, forKey: .at)
+        project = try? c.decodeIfPresent(String.self, forKey: .project)
+        checkout = try? c.decodeIfPresent(String.self, forKey: .checkout)
     }
     /// Recent enough to say: within `window` of `now` (both Unix ms).
     public func isRecent(now: Int64, window: Int64 = 10 * 60 * 1000) -> Bool { at > 0 && now - at <= window }
@@ -537,7 +542,7 @@ public struct SessionOutside: Decodable, Equatable, Sendable {
             .filter { $0.0 > 0 }.map { "\($0.0) \($0.0 == 1 ? $0.1 : $0.2)" }
         return "Working outside its workspace (" + (parts + [ago]).joined(separator: ", ") + ")"
     }
-    enum CodingKeys: String, CodingKey { case reads, searches, edits, at }
+    enum CodingKeys: String, CodingKey { case reads, searches, edits, at, project, checkout }
 }
 
 /// A task's newest read, search or edit of a file, as the runtime keeps it (AG-R2), by
@@ -549,13 +554,12 @@ public struct SessionLastTouch: Decodable, Equatable, Sendable {
     public init(fileID: String, kind: String, at: Int64, seq: Int64, place: ActivityPlace? = nil) {
         self.fileID = fileID; self.kind = kind; self.at = at; self.seq = seq; self.place = place
     }
-    /// As the overlay's touch; nil for an unsafe file ID or an unknown kind, and (until
-    /// the map places tokens across projects) for a touch in another project, so it is
-    /// never drawn on a same-named file of the task's own.
+    /// As the overlay's touch, in its place (XP5); nil for an unsafe file ID or an
+    /// unknown kind.
     public var touch: ArchitectureTouch? {
         let kinds: [String: ArchitectureTouchKind] = ["read": .read, "search": .search, "edit": .edit]
-        guard place == nil, let kind = kinds[kind], let path = ArchitectureOverlaySession.path(fileID: fileID), seq > 0 else { return nil }
-        return ArchitectureTouch(path: path, seq: seq, at: at, kind: kind)
+        guard let kind = kinds[kind], let path = ArchitectureOverlaySession.path(fileID: fileID), seq > 0 else { return nil }
+        return ArchitectureTouch(path: path, seq: seq, at: at, kind: kind, place: place.map(TouchPlace.init))
     }
     /// The snapshot's touches of the given tasks, as the overlay's.
     public static func touches(_ wire: [String: SessionLastTouch]?, of sessions: Set<String>) -> [String: ArchitectureTouch] {

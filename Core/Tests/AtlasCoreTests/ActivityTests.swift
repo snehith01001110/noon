@@ -412,19 +412,20 @@ private func member(_ path: Data) throws -> GraphFile {
                                                    ActivityPlace(project: "backend", checkout: "other"), nil,
                                                    ActivityPlace(project: "backend", checkout: "sandbox")])
     #expect(timeline.observations[0].place?.isOwnFolder == true && timeline.observations[3].place?.isOwnFolder == false)
-    // Never a touch of the task's own project.
-    #expect(ArchitectureOverlaySession.observedFiles(timeline.observations, of: try owner()).touches.isEmpty)
+    // Never a read or edit of the task's own project; each a touch in its place (XP5).
+    let found = ArchitectureOverlaySession.observedFiles(timeline.observations, of: try owner())
+    #expect(found.read.isEmpty && found.edited.isEmpty && found.touches.allSatisfy { $0.place != nil } && found.touches.count == 2) // the Codex record isn't this Claude task's
     for bad in [record(1, file: nil), record(1, place: nil), record(1, kind: "read", value: "Read"),
                 record(1, place: ("", "folder")), record(1, place: ("backend", "Folder"))] {
         var refused = ActivityTimeline()
         #expect(throws: RuntimeFailure.self) { try refused.apply(activityPage([bad], position: 1), requestedCursor: nil) }
     }
-    // A last touch in another project isn't drawn in the task's own (until XP5 places it).
+    // A last touch in another project keeps its place (XP5 draws it there).
     let placed = SessionLastTouch(fileID: Data("src/api.ts".utf8).base64EncodedString(), kind: "edit", at: 1, seq: 1,
                                   place: ActivityPlace(project: "backend", checkout: "folder"))
-    #expect(placed.touch == nil)
+    #expect(placed.touch?.place == TouchPlace(projectID: "backend", checkout: .folder))
     let decoded = try JSONDecoder().decode(SessionLastTouch.self, from: Data(#"{"file_id":"YS50cw==","kind":"read","at":1,"seq":2,"place":{"project":"b","checkout":"other"}}"#.utf8))
-    #expect(decoded.place == ActivityPlace(project: "b", checkout: "other") && decoded.touch == nil)
+    #expect(decoded.place == ActivityPlace(project: "b", checkout: "other") && decoded.touch?.place?.checkout == .other)
 }
 
 @Test func aNewConversationDecodesWithoutStoppingTheFeed() throws {

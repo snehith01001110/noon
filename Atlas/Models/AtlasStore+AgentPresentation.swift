@@ -49,4 +49,26 @@ import Foundation
         Array(Set((inspections(forSession: sessionID).overlapPartners[sessionID] ?? [:]).values.joined()))
     }
 
+
+    /// XP5: a project a running agent just moved into is added to what the map shows
+    /// (`MapScopeFollow`): only for a live touch, so history replayed at launch adds
+    /// nothing, and a project hidden again stays hidden until an agent next moves there.
+    func followAgentsIntoProjects(_ sessions: [SessionRecord]) {
+        let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+        var current: [String: String] = [:], live: Set<String> = []
+        for session in sessions where session.state.isActive && !session.isArchived {
+            let touch = agentLastTouches.touches[session.id]
+            current[session.id] = touch?.place?.projectID ?? session.projectID
+            if let touch, ArchitectureTouch.isLive(at: touch.at, now: now) { live.insert(session.id) }
+        }
+        let scope = workspace.state.canvasScope, all = mapScopeProjects.map(\.id)
+        // A task first seen moves from its own project.
+        var previous = agentProjects
+        for session in sessions where previous[session.id] == nil { previous[session.id] = session.projectID }
+        let added = MapScopeFollow.additions(previous: previous, current: current, live: live, shows: scope.shows)
+            .filter(all.contains)
+        agentProjects = current
+        guard !added.isEmpty else { return }
+        workspace.widen(to: CanvasScope.showing(Set(scope.shown(in: all)).union(added), of: all))
+    }
 }

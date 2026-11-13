@@ -738,6 +738,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - quit and reopen: the same ticks (a host's projects come back once it
     connects);
   - remove a shown project from Noon: the others stay shown.
+- [ ] **A token in another project (XP5):** a Claude Code task in project A
+  reads, then edits, a file of imported project B by its absolute path: the
+  token crosses to B's tile with a trail and the row reads "in B's own
+  folder, not a copy" in amber; with only A shown, B is added and the
+  camera stays; hide B: the token waits beside A naming B; the same with
+  Codex's `apply_patch` and with `cat`; a file in a folder Noon doesn't hold
+  moves nothing.
 - [ ] **Several projects packed (XP3):** four projects of two computers at
   Fit: two groups, the first title of each naming its computer, filling the window's
   shape, nothing overlapping; collapse one: it stays in its place as a

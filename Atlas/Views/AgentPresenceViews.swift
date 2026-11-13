@@ -260,9 +260,14 @@ struct AgentHoverCard: View {
                     }
                 }
             } icon: { Image(systemName: touch?.kind.symbol ?? "mappin") }
+            // XP5: where it is when not in its own workspace (amber in a project's own folder).
+            if let here = store.agentWhereLine(session) {
+                Label(here.text.prefix(1).capitalized + here.text.dropFirst(), systemImage: "arrow.up.right.square")
+                    .foregroundStyle(here.warns ? AtlasTheme.amber : AtlasTheme.muted)
+            }
             // N10: work the map can't place, in another checkout of the repository.
             TimelineView(.periodic(from: .now, by: 30)) { context in // UI5: "1 min ago" ticks, and the line ends
-                if let line = outsideLine(store.agentBoard.outside[session.id], now: context.date) {
+                if store.agentWhereLine(session) == nil, let line = outsideLine(store.agentBoard.outside[session.id], now: context.date) {
                     Label(line, systemImage: "arrow.up.right.square").foregroundStyle(AtlasTheme.amber)
                 }
             }

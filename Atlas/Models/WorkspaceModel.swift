@@ -142,6 +142,19 @@ final class WorkspaceModel: ObservableObject {
     }
 
     @Published private(set) var focusRevision = 0
+    /// XP5: shows `scope` without moving the camera: the current camera and row width
+    /// carry to the new scope, and `focusRevision` is unchanged (the map doesn't jump;
+    /// Follow moves the camera when it is on).
+    func widen(to scope: CanvasScope) {
+        guard scope != state.canvasScope else { return }
+        let current = state.canvasScope
+        if let camera = state.viewportByScope[current] { state.viewportByScope[scope] = camera }
+        if let width = state.packWidthByScope[current] { state.packWidthByScope[scope] = width }
+        state.canvasScope = scope
+        state.awaitedSet = nil
+        state.dropOtherSetViewports()
+        persistLayout(); onPresentationChange?()
+    }
     func focus(_ scope: CanvasScope) {
         // Scope navigation is an explicit request to frame that project/overview.
         // A graph selection from the previous scope must not steal the camera.

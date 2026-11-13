@@ -694,3 +694,26 @@ public enum MapScopeText {
     public static let lastShown = "The map always shows at least one project."
     public static let pickerHelp = "Choose which projects to show on the map"
 }
+
+/// XP5: where a task's agent is when not in its own workspace, for its row and card.
+public enum TaskWhereText {
+    /// The line and whether it warns (a project's own folder, not a copy); nil in the
+    /// task's own workspace or before any touch. `name` gives a project's name.
+    public static func line(_ whereabouts: TaskWhereabouts?, ownProject: String, name: (String) -> String) -> (text: String, warns: Bool)? {
+        guard let whereabouts else { return nil }
+        let other = whereabouts.projectID != ownProject, project = name(whereabouts.projectID)
+        switch (whereabouts.checkout, other) {
+        case (.own, false): return nil
+        case (.own, true): return ("in \(project)", false)
+        case (.folder, true): return ("in \(project)’s own folder, not a copy", true)
+        case (.other, true): return ("in another task’s copy of \(project)", false)
+        case (.folder, false): return ("in this project’s own folder, not its copy", true)
+        case (.other, false): return ("in another task’s copy", false)
+        }
+    }
+    /// The timeline's line for an `outside` record that names its file and project.
+    public static func timeline(agent: String, value: String, file: String, project: String) -> String {
+        let did = ["read": "read", "search": "searched", "edit": "edited"][value] ?? value
+        return "\(agent) \(did) \(file) in \(project)"
+    }
+}

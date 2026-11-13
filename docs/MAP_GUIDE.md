@@ -121,6 +121,16 @@ values (for `.env` files it reads the names only).
   "Show source" shows those lines, with secret values redacted.
 - **Map coverage (ⓘ):** what Noon mapped for each technology, and every
   place it chose not to guess, with the reason.
+- **An agent in another project:** when a task's agent reads or edits a
+  file of another project in Noon, its token moves to that file in that
+  project, with a trail; if the map doesn't show that project, Noon adds it
+  (the camera stays). Its row and card say where it is: "in backend", "in
+  another task's copy of backend", or, in amber, "in backend's own folder,
+  not a copy" (an edit there isn't reviewed or merged with the task). Hide
+  the project again and the token waits beside the task's own project,
+  saying where it is. Only projects in Noon count, and only what the
+  agents' hooks report (their file tools, plain shell reads and writes,
+  Codex's patches).
 - **Agents on the map:** each task is an agent with a number and a color,
   "Agent 1", "Agent 2" and so on, in the order they start. Its small token
   stands on the system holding the file it last read, searched, edited or

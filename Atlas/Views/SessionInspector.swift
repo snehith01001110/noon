@@ -396,7 +396,8 @@ private struct SessionActivityButton: View {
     private var activity: SessionActivityPresentation {
         SessionActivityPresentation(session: session, observations: store.inspections(forSession: session.id).activity.observations,
             historyTruncated: store.inspections(forSession: session.id).activity.historyTruncated, hasMore: store.inspections(forSession: session.id).activity.hasMore,
-            feedError: store.inspections(forSession: session.id).activityError)
+            feedError: store.inspections(forSession: session.id).activityError,
+            projectNames: Dictionary(store.mapScopeProjects.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }))
     }
 
     var body: some View {

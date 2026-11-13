@@ -104,7 +104,7 @@ struct TaskRowMetaLine: View {
     let showsProject: Bool
     var body: some View {
         Text(row.meta(showsProject: showsProject, now: PulseClock.shared.relativeNow))
-            .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+            .font(.system(size: 10)).foregroundStyle(row.whereaboutsWarns ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(1)
     }
 }
 

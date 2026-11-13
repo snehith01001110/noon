@@ -4,22 +4,44 @@ import SwiftUI
 // The map's agent tokens (moved whole out of WorkspaceCanvasView.swift for XP5):
 // each task's overlay sessions, where its token stands, and its trail.
 extension WorkspaceCanvasView {
-    /// Each shown session's changed and observed files, its touches (history
-    /// included; the overlay decides what is live) and requested context.
+    /// A task's reads, edits and touches (hook records, the watcher's writes, the change
+    /// set's fallback, and the runtime's last touch), in every project it touched.
+    func agentTouches(_ session: SessionRecord, _ observations: [String: [ActivityObservation]])
+        -> (read: [[UInt8]], edited: [[UInt8]], touches: [ArchitectureTouch]) {
+        // Hook reads, searches and edits, and the workspace watcher's writes (AM5);
+        // a file newly in the change set stays the fallback.
+        var found = ArchitectureOverlaySession.observedFiles(observations[session.id] ?? [], of: session,
+                                                             lastTouch: store.agentLastTouches.touches[session.id])
+        if let change = store.agentChangeTouches[session.id] { found.touches.append(change) }
+        return found
+    }
+    /// Where each shown task is (XP5): the project of its newest touch.
+    func agentWhereabouts() -> [String: TaskWhereabouts] {
+        let observations = Dictionary(grouping: store.connections.flatMap { $0.inspections.activity.observations }, by: \.sessionID)
+        return mapSessions.reduce(into: [:]) { result, session in
+            result[session.id] = TaskWhereaboutsResolver.resolve(ownProject: session.projectID, touches: agentTouches(session, observations).touches)
+        }
+    }
+    /// Each shown session's changed and observed files in a project, its touches there
+    /// (history included; the overlay decides what is live) and requested context: the
+    /// project's own tasks, and (XP5) every task with touches placed in it, with only
+    /// those touches (its tiles light from them).
     func overlaySessions(_ projectID: String) -> [ArchitectureOverlaySession] {
         let observations = Dictionary(grouping: store.connections.flatMap { $0.inspections.activity.observations }, by: \.sessionID)
-        return mapSessions.filter { $0.projectID == projectID }.map { session in
-            // Hook reads, searches and edits, and the workspace watcher's writes (AM5);
-            // a file newly in the change set stays the fallback.
-            let (read, edited, observed) = ArchitectureOverlaySession.observedFiles(observations[session.id] ?? [], of: session,
-                                                                                    lastTouch: store.agentLastTouches.touches[session.id])
-            var touches = observed
-            if let change = store.agentChangeTouches[session.id] { touches.append(change) }
+        return mapSessions.compactMap { session in
+            let (read, edited, all) = agentTouches(session, observations)
+            let here = TaskWhereaboutsResolver.byProject(ownProject: session.projectID, touches: all)[projectID] ?? []
+            guard session.projectID == projectID else {
+                guard !here.isEmpty else { return nil }
+                return ArchitectureOverlaySession(sessionID: session.id, changedFiles: [], readFiles: here.filter { $0.kind == .read }.map(\.path),
+                                                  editedFiles: here.filter { $0.kind == .edit }.map(\.path), touches: here,
+                                                  requestedAreaKeys: [], requestedEntityIDs: [], attention: session.attention)
+            }
             let changed = store.connection(forSession: session.id)?.reviews.snapshot(sessionID: session.id).changedPaths ?? []
             let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
             let systems = session.requestedContext?.systems.map(\.id) ?? []
             return ArchitectureOverlaySession(sessionID: session.id, changedFiles: changed, readFiles: read, editedFiles: edited,
-                                              touches: touches, requestedAreaKeys: keys, requestedEntityIDs: systems, attention: session.attention)
+                                              touches: here, requestedAreaKeys: keys, requestedEntityIDs: systems, attention: session.attention)
         }
     }
 
@@ -85,9 +107,22 @@ extension WorkspaceCanvasView {
         var tokens = [ArchitectureTokenPlacement.Token](), hosts = [String: ArchitectureTokenPlacement.Host]()
         var titles = [String: String](), presences = [String: ArchitecturePresence](), sessions = [String: SessionRecord]()
         var scenes = [String: String](), areas = [String: GraphRect](), tilePitches = [String: Double]()
+        var projectNames = [String: String]()
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+        // XP5: each task once, in the block of the project its newest touch is in; one
+        // the map doesn't show parks beside the task's own project's block. A token keeps
+        // its identity (its own project's scene) when it moves to another project, so the
+        // move is drawn; a relayout of its own project still replaces it (UI9).
+        let whereabouts = agentWhereabouts(), shownProjects = Set(blocks.map(\.projectID))
+        let ownScenes = Dictionary(blocks.map { ($0.projectID, sceneKey($0)) }, uniquingKeysWith: { a, _ in a })
+        var assigned = [String: (project: String, parked: Bool)]()
+        for session in mapSessions {
+            let target = whereabouts[session.id]?.projectID ?? session.projectID
+            if shownProjects.contains(target) { assigned[session.id] = (target, false) }
+            else if shownProjects.contains(session.projectID) { assigned[session.id] = (session.projectID, true) }
+        }
         for block in blocks {
-            let shown = mapSessions.filter { $0.projectID == block.projectID }
+            let shown = mapSessions.filter { assigned[$0.id]?.project == block.projectID }
             guard !shown.isEmpty else { continue }
             let scene = sceneKey(block)
             // A collapsed or not yet laid out project has no overlay: its agents park,
@@ -145,8 +180,16 @@ extension WorkspaceCanvasView {
             }
             for session in shown {
                 sessions[session.id] = session
-                scenes[session.id] = scene
+                scenes[session.id] = ownScenes[session.projectID] ?? scene
                 let slot = store.agent(session.id)?.slot ?? Int.max
+                if assigned[session.id]?.parked == true, let found = whereabouts[session.id] {
+                    // In a project the map doesn't show: beside its own, saying where.
+                    presences[session.id] = ArchitecturePresence(node: nil, touch: found.touch, live: ArchitectureTouch.isLive(at: found.touch.at, now: now))
+                    projectNames[session.id] = store.projectName(projectID: found.projectID)
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: parking))
+                    continue
+                }
+                if block.projectID != session.projectID { projectNames[session.id] = store.projectName(projectID: block.projectID) }
                 let presence = overlay?.presence[session.id] ?? unplaced[session.id]
                 if let presence, let key = fileHost(presence) ?? tileHost(presence) ?? host(presence.node) {
                     presences[session.id] = presence
@@ -167,14 +210,16 @@ extension WorkspaceCanvasView {
             let scene = scenes[id] ?? ""
             // N3: on a whole-map tile the capsule covers its neighbours; while they
             // can be picked it takes clicks only on its dot (the view decides by zoom).
-            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host], scene: scene,
+            // XP5: in another project, its name first ("in backend › routes").
+            let place = projectNames[id].map { name in titles[placed.host].map { "\(name) › \($0)" } ?? name } ?? titles[placed.host]
+            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: place, scene: scene,
                                             tilePitch: tilePitches[placed.host]))
             layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
             if let host = hosts[placed.host] { layout.areas[id] = areas[placed.host] ?? (host.kind == .system ? host.rect : placed.rect) }
             if let touch = presences[id]?.touch {
-                layout.activity[id] = agentActivity(touch: touch, place: titles[placed.host])
+                layout.activity[id] = agentActivity(touch: touch, place: place)
                 layout.lastFiles[id] = touch.path
             }
             if let presence = presences[id], presence.live {

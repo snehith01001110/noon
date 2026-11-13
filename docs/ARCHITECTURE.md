@@ -753,6 +753,21 @@ refuses a second viewport without a project; those builds ignore the two
 keys and open All projects. `focusedProjectID` wins when both are present;
 only the current set's camera is kept.
 
+**Tokens across projects (XP4, XP5).** A touch is a place: (project, which
+checkout, file). The runtime's hooks record a file of another imported
+project as an `outside` record with its `place` ([PROTOCOL](PROTOCOL.md));
+`ArchitectureTouch.place` carries it in the app. `TaskWhereaboutsResolver`
+puts a task where its newest touch is; `overlaySessions(project)` gives each
+project's block its own tasks and every task with touches placed in it (only
+those touches), so the token stands on the file in that project's block, and
+a project the map doesn't show parks the token beside the task's own block.
+A token's identity is its own project's scene, so a move between projects
+springs it along a trail and a relayout of its own project replaces it
+(UI9). `MapScopeFollow` adds a project a running agent moves into, from a
+live touch only, with `WorkspaceModel.widen` (the camera and row width carry
+over; the map doesn't jump). The row and card say where it is
+(`TaskWhereText`), amber in a project's own folder.
+
 The older `project.graph` methods and their area configuration still exist
 for compatibility; the app reads them only on demand (the legacy area
 inspector, a task's requested areas, the new-task sheet's area picker when

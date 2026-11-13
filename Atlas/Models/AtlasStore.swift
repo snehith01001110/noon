@@ -113,7 +113,9 @@ final class AtlasStore: ObservableObject, TickPublishing {
         workspace.workbench.activate(.map)
         let serial = (mapLocateRequest?.serial ?? 0) + 1
         let scope = workspace.state.canvasScope
-        if !scope.shows(session.projectID) { workspace.focus(scope.adding(session.projectID, of: workspace.projectOrder)) }
+        // XP5: the project its token is in (its newest touch's).
+        let project = agentLastTouches.touches[session.id]?.place?.projectID ?? session.projectID
+        if !scope.shows(project) { workspace.focus(scope.adding(project, of: workspace.projectOrder)) }
         mapLocateRequest = LocateRequest(serial: serial, sessionID: session.id)
     }
     /// Set once when the saved names couldn't be read or saved.
@@ -124,6 +126,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// busy, and the roster changes inside the refresh that adds or removes a task.
     let agentSaves = CoalescingWriter(label: "dev.thenoonlight.atlas.agents")
     let agentLastTouches = AgentLastTouches()
+    /// XP5: the project each task last stood in, for adding a project an agent moves into.
+    var agentProjects: [String: String] = [:]
     private var agentChanges = AgentChangeLedger()
     /// The change-set observation last given to the ledger, per task.
     private var agentChangeMarks: [String: Int64] = [:]
