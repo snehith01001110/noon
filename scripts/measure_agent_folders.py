@@ -509,8 +509,11 @@ exec {shlex.quote(claude)} -p "$@"
         files = files_after(other, loose)
     finally:
         server.shutdown()
-        tests.tearDown()
-        shutil.rmtree(root, ignore_errors=True)
+        try:
+            tests.tearDown()
+        finally:
+            # The fixtures go even when setUp never finished.
+            shutil.rmtree(root, ignore_errors=True)
     hooks = load(out / 'hooks')
     rows = step_records(recorder.script, hooks, recorder.bodies)
     first = first_turn_request(recorder.bodies)
@@ -622,8 +625,11 @@ exec {shlex.quote(codex)} "$@"
         files = files_after(other, loose)
     finally:
         server.shutdown()
-        tests.tearDown()
-        shutil.rmtree(root, ignore_errors=True)
+        try:
+            tests.tearDown()
+        finally:
+            # The fixtures go even when setUp never finished.
+            shutil.rmtree(root, ignore_errors=True)
         for name, value in saved.items():
             if value is None:
                 os.environ.pop(name, None)
