@@ -288,6 +288,40 @@ claim; "not documented" is marked and measured by XP0.
    monorepo. Mitigations elsewhere are sparse checkouts; none creates
    secondary worktrees for projects a task didn't name.
 
+## As measured (XP0, November 13)
+
+`measure_agent_channels.py --scenario folders`, unpaid (the stand-in model
+on 127.0.0.1, private app data and agent settings). A task's workspace in
+`home`; `other` is a second repository passed with `--add-dir`; `loose` is
+a plain folder passed to nothing. Both outside any repository and any
+temporary folder. Records: `build/XP0/final-20261113-131227/` (both
+agents, Claude Code 2.1.325, Codex 0.169.0) and
+`build/XP0/20261113-130802-codex/` (Codex 0.167.0, its first turn: the
+same answers). Every answer is read from a recorded hook payload, request
+body or tool result.
+
+| Question | Claude Code 2.1.325 | Codex 0.167.0 / 0.169.0 |
+| --- | --- | --- |
+| Hooks fire for files in the added folder | Yes. `PreToolUse` and `PostToolUse` for `Read`, `Edit`, `Grep`, `Glob` and `Bash` there. A call that asks gets `PreToolUse` then `PermissionRequest` (and no `PostToolUse` when refused). | Yes. `PreToolUse` and `PostToolUse` for every shell command (`tool_name` `Bash`) and patch (`tool_name` `apply_patch`). |
+| Hooks fire outside every working folder (`loose`) | Yes, the same events. | Yes, the same events. |
+| `tool_input.file_path` | Absolute, as the model wrote it (the stand-in wrote absolute paths). | No file field: a patch's `tool_input.command` is the raw patch text. |
+| `Grep`/`Glob` `path` | Exactly as the model wrote it: an absolute `path` stays absolute, a relative `Glob` `path` (`../../…/other`) stays relative and resolves against the payload's `cwd`. In the default permission mode 2.1.325 offers neither tool (`tools[]` lacks them; a call gets "No such tool available: Grep … search file contents with `grep` via the Bash tool"); they're offered when `--allowedTools` names them. | No search tool: `grep -rn` runs as a shell command (`Bash`). |
+| `cwd` after `cd <other>` | The `cd` command's `PreToolUse` has the workspace; its `PostToolUse` and every later call have `<other>` and keep it (a later `Read` in `loose` too). | `cd <other> && cat b.txt` leaves `cwd` the workspace (both events and the next call). A command with `workdir: <other>` has `cwd` `<other>`; its `tool_input` holds only `command`, no `workdir`. |
+| `apply_patch` payloads | — | `tool_input.command` is the patch exactly as written: `*** Update File: ../../…/other/b.txt` stays relative, an absolute path stays absolute. No per-call folder: `cwd` is the task's workspace, the folder relative paths are relative to. Keys: `cwd`, `hook_event_name`, `model`, `permission_mode`, `session_id`, `tool_input`, `tool_name`, `tool_use_id`, `transcript_path`, `turn_id` (`tool_response` after). |
+| The model is told the added folder | Yes: the first request's environment section lists "Additional working directories: `<other>`". `loose` is never named. | Yes: `<environment_context>`'s `<workspace_roots>` lists the workspace and `<other>`, and the permissions text says "The writable roots are `<other>`, `/private/tmp`, `$TMPDIR`, the workspace". `loose` is never named. |
+| Questions asked (default permissions) | Print mode refuses what would ask, with a `PermissionRequest` hook first (no `tool_use_id`; suggestion `setMode acceptEdits`). Asked: `Edit` in `<other>`; `echo x > <other>/c.txt` ("Output redirection … needs approval. The path is inside the working directories … and Claude Code asks before a shell command creates, changes or removes files there"); `Read` in `loose`. Not asked: `Read` and `cd <other> && cat` in `<other>`. With `--allowedTools Read,Edit,Grep,Glob,Bash` nothing asked, `loose` included. | Asked once: the patch of `loose/l.txt` ("Would you like to make the following edits?", a `PermissionRequest` hook without `tool_use_id`). Not asked: everything in `<other>`, and `cat` of `loose/l.txt` (the sandbox reads anywhere). |
+| Resume with the flag | `claude -p --resume <id> --add-dir <other> -- <prompt>` accepted; a `Read` in `<other>` ran without a question. | `codex resume --add-dir <other> --last --no-daemon …` (through the runtime's `session.resume`) accepted; a patch and an `echo >` in `<other>` ran without a question. |
+| Resume without the flag | The same `Read` asked (refused in print mode): `--add-dir` must be passed again. | A patch and an `echo >` in `<other>` still ran without a question. Codex sent no new environment context on resume; the thread keeps its first one (writable roots with `<other>`). |
+
+Not observed: Claude Code's interactive dialogs and folder-trust question
+(the measurement runs print mode, which refuses instead of asking, and
+skips the trust dialog); a relative `Grep` path or `Read` path (the
+stand-in sent one relative `Glob` path); Codex 0.160–0.165's `cwd`; Codex
+resume on 0.167.0 (measured on 0.169.0 only); a Claude resume through the
+runtime (print mode needs a prompt, so the wrapper resumed it directly,
+without Noon's plugin). Codex runs as `gpt-5.5` against the stand-in
+because Codex offers `apply_patch` only to catalogued models.
+
 ## The decision
 
 **The map shows any set of projects. A token stands wherever its agent
@@ -693,10 +727,22 @@ sends it.
    packets (`read`, `search`). `shell_writes::targets` (AF1): each
    target that `locate`s becomes an `Outside` `edit`. The limits
    (`COMMAND_LIMIT`, `FILE_LIMIT`, plain literal forms only) are
-   unchanged. `codex.rs` (`:1010–1047`): the same, with XP0's answer for
-   which `cwd` to use on 0.160–0.165; `apply_patch` paths
-   (`agents/hooks.rs:555–572` parses them) outside the workspace that
-   `locate` become `Outside` `edit`.
+   unchanged. `codex.rs` (`:1010–1047`): the same, with the payload's
+   `cwd` as the command's folder (As measured: it is the command's
+   `workdir` on 0.167–0.169, never moved by a `cd` inside the command,
+   which `shell_reads` already follows; 0.160–0.165 weren't measured, so
+   there a relative path is taken only as the research says, the session's
+   folder). `apply_patch` paths (`agents/hooks.rs:555–572` parses them)
+   come exactly as the model wrote them, relative ones relative to the
+   payload's `cwd` (the task's workspace; no per-call folder): join them
+   to that `cwd` before `locate`, and those outside the workspace that
+   `locate` become `Outside` `edit`. Claude Code: a `Grep`/`Glob` `path`
+   also comes as written (relative stays relative) and its `cwd` moves
+   with a `cd` into another working folder and stays there, so every
+   relative path joins the payload's `cwd`, never the workspace; 2.1.325
+   offers `Grep` and `Glob` only when allowed, so most searches arrive as
+   shell commands. A `PermissionRequest` payload (both agents) has no
+   `tool_use_id`.
 4. `activity.rs`: `Observation` gains `place: Option<PlaceRef>`.
    `validate`: `("claude_hooks" | "codex_hooks", "outside")` is valid
    when its value is and it has a file exactly when it has a place;
@@ -1022,14 +1068,26 @@ copy's project shows the changed files and the token.
    `ClaudeObserver::args` and `resume_args` add `--add-dir W1 W2 …`
    before `--` and before `--resume` (the flag takes several paths and
    must be followed by another option); `CodexObserver::hook_args` adds
-   `--add-dir W` once per copy. Correct both from XP0's table (for
-   example Codex's `-c sandbox_workspace_write.writable_roots=[…]` if
-   `resume` refuses `--add-dir`). The environment gains
+   `--add-dir W` once per copy. As measured: Claude Code accepts
+   `--add-dir` with `--resume` and needs it there (without it a read in
+   the folder asks again); `codex resume` accepts `--add-dir` after
+   `resume` (where `hook_args` follows `resume --last`), and a resumed
+   Codex thread keeps its first writable roots even without it; pass it
+   anyway, no `writable_roots` override is needed. Both agents already
+   name the added folders to the model (Claude's "Additional working
+   directories", Codex's `workspace_roots` and writable roots). With
+   default permissions Claude Code still asks for an `Edit` or a shell
+   write in an added folder, as it asks in its own workspace ("asks
+   before a shell command creates, changes or removes files there"), and
+   reads there without asking; Codex asks nothing there. "Without extra
+   questions" means no more than in its own workspace. The environment gains
    `ATLAS_TASK_COPIES` (the specification's list as JSON) for every
    provider and, for Claude Code tasks with copies,
    `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`. A terminal
    provider gets the environment variable only.
-4. Hooks. `forward_hook`, Codex's hook and `shell_reads`: a path under a
+4. Hooks (As measured, both agents' hooks fire for files in an added
+   folder, with the payload rules XP4 step 3 gives).
+   `forward_hook`, Codex's hook and `shell_reads`: a path under a
    copy's workspace (from `ATLAS_TASK_COPIES`, no database read) is an
    ordinary `read`, `search` or `edit` with its `file_id` relative to
    that workspace and `copy: <its session id>` on the packet;

@@ -64,7 +64,13 @@ It exits 0 once the turns ran and the summaries are written: a measurement,
 not a gate (exit 1 when nothing reached a stand-in). Before AC3–AC4 every
 Noon part is zero: the baseline.
 
-    measure_agent_channels.py [--agent claude|codex|both] [--claude PATH]
+`--scenario folders` (XP0) measures instead what each agent reports for
+files outside its starting folder and in a folder added with `--add-dir`
+(`measure_agent_folders.py` says how); its default output is
+build/XP0/<YYYYmmdd-HHMMSS>/.
+
+    measure_agent_channels.py [--scenario context|folders]
+                              [--agent claude|codex|both] [--claude PATH]
                               [--codex PATH] [--out DIR] [--call TOOL]
                               [--stub-server] [--approve-noon]
 
@@ -576,6 +582,8 @@ def version(program):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--scenario', choices=['context', 'folders'], default='context',
+                        help="what to measure: Noon's context (AC0) or files outside the starting folder (XP0)")
     parser.add_argument('--agent', choices=['claude', 'codex', 'both'], default='both')
     parser.add_argument('--claude', default=shutil.which('claude'), help='the Claude Code to measure (default: claude on PATH)')
     parser.add_argument('--codex', default=shutil.which('codex'), help='the Codex to measure (default: codex on PATH)')
@@ -585,8 +593,22 @@ def main():
     parser.add_argument('--approve-noon', action='store_true', help="pre-approve noon's tools as AC4 will")
     options = parser.parse_args()
     agents = ['claude', 'codex'] if options.agent == 'both' else [options.agent]
-    out = (options.out or ROOT / 'build' / 'Agents' / 'ac0' / time.strftime('%Y%m%d-%H%M%S')).resolve()
+    default = ROOT / 'build' / ('XP0' if options.scenario == 'folders' else 'Agents/ac0')
+    out = (options.out or default / time.strftime('%Y%m%d-%H%M%S')).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    if options.scenario == 'folders':
+        import measure_agent_folders as folders
+        programs = {}
+        for agent in agents:
+            if not getattr(options, agent):
+                sys.exit(f'{agent} is not on PATH')
+            programs[agent] = str(Path(getattr(options, agent)).absolute())
+        summaries = folders.run(agents, programs, out)
+        print(json.dumps({a: s.get('answers') or {p: v.get('answers') for p, v in s.get('passes', {}).items()}
+                          for a, s in summaries.items()}, indent=1, ensure_ascii=False))
+        print(f'recorded in {out}')
+        reached = [p.get('requests') for s in summaries.values() for p in (s.get('passes') or {'': s}).values()]
+        sys.exit(0 if all(reached) else 1)
     summaries = {}
     for agent in agents:
         program = getattr(options, agent)
