@@ -12,6 +12,12 @@ map tickets.
 - From the SSH picker fix's review (November 13): on Add Project over
   SSH, `setup.notice` (set when a chosen subfolder resolves to its
   repository) isn't shown anywhere in the picker's sheet (as before).
+- From XP5's review (November 13): a token whose agent moves into a
+  project the map doesn't show parks beside the task's own project's
+  block, not beside the block it was last on (so if the task's own project
+  isn't shown either, the token leaves the map); overlay sessions are now
+  computed per shown project for every task (a few ms per store
+  publication at 20 projects × 20 tasks, never per frame).
 - From XP3's review (November 13): a scope's row width reaches the disk
   only with its camera's next save; a scope of several projects with no
   width yet packs to the window's shape until its first fit (a resize
