@@ -10,7 +10,7 @@ import Foundation
             return FilesSelection(root: root, dirIDs: Set([""]).union(workspace.workbench.expandedDirs(root)), fileID: nil,
                                   includeIgnored: files.showsIgnored)
         }
-        if let id = selectedSessionID, workspace.state.detailTabBySessionID[id] == .changes, reviews.previewMode == .file,
+        if let id = selectedSessionID, let task = selectedTaskID, workspace.state.detailTabBySessionID[task] == .changes, reviews.previewMode == .file,
            let changesID = workspace.state.selectedFileBySessionID[id],
            let file = reviews.snapshot(sessionID: id).changes?.files.first(where: { $0.id == changesID }),
            FilesNavigation.existsInWorkingTree(file) {

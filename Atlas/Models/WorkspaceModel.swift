@@ -10,6 +10,18 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var sessions: [SessionRecord] = [] { didSet { sessionsRevision &+= 1 } }
     /// XP9: each task's copies of other projects (never in `sessions`).
     @Published private(set) var taskCopies: [String: [SessionRecord]] = [:]
+    /// XP9 review: which record's Changes each task shows (a copy's, else its own);
+    /// the inspection queue's selected priority and merge check follow it.
+    @Published private(set) var changesRecordByTask: [String: String] = [:]
+    func shownChanges(task: String) -> String {
+        changesRecordByTask[task].flatMap { id in (taskCopies[task] ?? []).contains { $0.id == id } ? id : nil } ?? task
+    }
+    func showChanges(task: String, record: String) {
+        let next = record == task ? nil : record
+        guard changesRecordByTask[task] != next else { return }
+        changesRecordByTask[task] = next
+        onPresentationChange?()
+    }
     /// SP4a: bumped by every change of `sessions`; keys the Tasks list's order.
     private(set) var sessionsRevision = 0
     private var taskOrderCache: (revision: Int, projectID: String?, slots: [String: Int], order: TaskListOrder)?
@@ -278,6 +290,11 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func select(_ selection: WorkspaceSelection) {
+        // XP9 review: a copy is selected as its task, showing the copy's Changes.
+        if case .session(let id) = selection, let task = taskCopies.first(where: { $0.value.contains { $0.id == id } })?.key {
+            showChanges(task: task, record: id)
+            return select(.session(task))
+        }
         // SP0: a task's selection starts the switch its terminal's first draw closes.
         if let id = selection.sessionID, id != state.selection.sessionID { PerformanceLog.shared.beginSwitch(to: id) }
         state.selection = selection

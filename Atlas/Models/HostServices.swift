@@ -218,7 +218,7 @@ import Foundation
         if let connection = store.hosts[id], connection.ready { try await connection.refresh() }
         let snapshot = store.hosts[id]?.snapshot
         guard snapshot?.projects.isEmpty != false, snapshot?.sessions.contains(where: { $0.state.isActive }) != true else {
-            let count = snapshot?.sessions.filter { $0.state.isActive }.count ?? 0
+            let count = snapshot?.sessions.activeTaskCount ?? 0
             throw RuntimeFailure("Remove this computer's projects and finish its \(count) active task\(count == 1 ? "" : "s") first.")
         }
         let previous = store.hosts[id]?.client

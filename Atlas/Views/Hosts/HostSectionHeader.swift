@@ -18,7 +18,7 @@ struct HostSectionHeader: View {
     }
     private var connected: Bool { if case .connected = state { return true }; return false }
     private var connecting: Bool { if case .connecting = state { return true }; return false }
-    private var running: Int { store.hosts[host.id]?.sessions.filter { $0.state.isActive }.count ?? 0 }
+    private var running: Int { store.hosts[host.id]?.sessions.activeTaskCount ?? 0 }
     var body: some View {
         HStack(spacing: 7) {
             Circle().fill(colour).frame(width: 6, height: 6).accessibilityHidden(true)

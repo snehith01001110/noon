@@ -73,7 +73,7 @@ struct WorkbenchDocumentArea: View {
         let path = document.displayPath ?? ""
         switch root {
         case .session(let id):
-            let session = store.liveSessions.first { $0.id == id }
+            let session = store.record(id)
             let task = [store.agent(id)?.displayName, session?.headline].compactMap { $0 }.joined(separator: " · ")
             return "\(path)\nTask: \(task.isEmpty ? "a task" : task)"
         case .project:
@@ -93,7 +93,7 @@ struct DocumentView: View {
     let fileID: String
     @ObservedObject var files: FilesModel
 
-    private var session: SessionRecord? { root.sessionID.flatMap { id in store.liveSessions.first { $0.id == id } } }
+    private var session: SessionRecord? { root.sessionID.flatMap { id in store.record(id) } }
     private var record: DocumentContent { files.document(FilesKey(root: root, id: fileID)) }
 
     var body: some View {
@@ -132,7 +132,7 @@ struct FileViewerPane: View {
     private var rootPath: String? {
         if let path = files.snapshot(root).rootPath { return path }
         switch root {
-        case .session(let id): return store.liveSessions.first { $0.id == id }?.workspace
+        case .session(let id): return store.record(id)?.workspace
         case .project(let id): return store.projects.first { $0.id.uuidString.lowercased() == id }?.path
         }
     }
@@ -215,10 +215,12 @@ struct FileViewerPane: View {
             Spacer(minLength: 0)
             if let sessionID, let changesFileID {
                 Button("Show Changes") {
-                    // The task's Changes at this file, in the details pane.
+                    // The task's Changes at this file, in the details pane (a copy's: its task's, XP9).
+                    let task = store.taskCopies.task(of: sessionID)
                     store.workspace.setSelectedFile(changesFileID, sessionID: sessionID)
-                    store.workspace.setDetailTab(.changes, sessionID: sessionID)
-                    if store.workspace.state.selection != .session(sessionID) { store.workspace.select(.session(sessionID)) }
+                    store.workspace.showChanges(task: task, record: sessionID)
+                    store.workspace.setDetailTab(.changes, sessionID: task)
+                    if store.workspace.state.selection != .session(task) { store.workspace.select(.session(task)) }
                     else if !store.workspace.detailsVisible { store.workspace.toggleDetails() }
                 }.controlSize(.small).help("Show this file’s diff in Changes")
             }

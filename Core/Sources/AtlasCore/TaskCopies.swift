@@ -52,3 +52,8 @@ public enum AlsoWorksIn {
         names.isEmpty ? TaskCopiesText.none : names.joined(separator: ", ")
     }
 }
+
+public extension Array where Element == SessionRecord {
+    /// XP9 review: running tasks, copies not counted (a copy runs with its task).
+    var activeTaskCount: Int { TaskCopies.split(self).tasks.filter { $0.state.isActive }.count }
+}

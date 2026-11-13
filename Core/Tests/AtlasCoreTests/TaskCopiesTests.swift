@@ -56,3 +56,15 @@ private func record(_ id: String, project: String, copyOf: String? = nil, state:
     #expect(found == TaskWhereabouts(projectID: "backend", checkout: .own, touch: copyTouch))
     #expect(TaskWhereText.line(found, ownProject: "web", name: { $0 })! == ("in backend", false))
 }
+
+@Test func aRunningTaskWithCopiesCountsOnce() throws {
+    let decoder = JSONDecoder()
+    func record(_ id: String, copyOf: String? = nil, state: String = "running") throws -> SessionRecord {
+        var json: [String: Any] = ["id": id, "project_id": "p", "title": "t", "provider": "Shell", "program": "/bin/sh", "args": [],
+                                   "workspace": "/w/\(id)", "branch": "atlas/\(id)", "state": state, "created_at": 1, "attention": false]
+        if let copyOf { json["copy_of"] = copyOf }
+        return try decoder.decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+    let sessions = [try record("t"), try record("c1", copyOf: "t"), try record("c2", copyOf: "t"), try record("orphan", copyOf: "gone")]
+    #expect(sessions.activeTaskCount == 2)
+}

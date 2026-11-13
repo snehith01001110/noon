@@ -246,7 +246,7 @@ final class InspectionCoordinator: ObservableObject {
     private var eligibleSessionIDs: Set<String> = []
     private var finalRefreshIDs: Set<String> = []
     private var attributionRevision: [String: String] = [:]
-    var selectedSessionID: String?
+    var selectedSessionID: String?, selectedTaskID: String? // the shown Changes' record (a copy's, XP9), its task
     private var selectedDiff: ReviewFileKey?
     /// Per session, the "HEAD:target" commits the last automatic merge check was sent for, and when.
     private var mergeCheckedPairs: [String: (pair: String, at: Date)] = [:]
@@ -560,7 +560,8 @@ final class InspectionCoordinator: ObservableObject {
         guard !syncingSelection else { return }
         syncingSelection = true
         defer { syncingSelection = false }
-        selectedSessionID = workspace.selectedSession.flatMap { selected in sessions.contains(where: { $0.id == selected.id }) ? selected.id : nil }
+        selectedTaskID = workspace.selectedSession.flatMap { selected in sessions.contains(where: { $0.id == selected.id }) ? selected.id : nil }
+        selectedSessionID = selectedTaskID.map { workspace.shownChanges(task: $0) }.flatMap { id in sessions.contains { $0.id == id } ? id : nil } ?? selectedTaskID
         if let id = selectedSessionID, let changes = reviews.snapshot(sessionID: id).changes,
            !changes.files.contains(where: { $0.id == workspace.state.selectedFileBySessionID[id] }) {
             workspace.setSelectedFile(changes.files.first?.id, sessionID: id)
@@ -568,7 +569,7 @@ final class InspectionCoordinator: ObservableObject {
         if let id = workspace.state.canvasScope.only, projectIDs.contains(id) { focusedProjectID = id }
         else { focusedProjectID = nil }
         let nextDiff: ReviewFileKey?
-        if let id = selectedSessionID, workspace.state.detailTabBySessionID[id] == .changes,
+        if let id = selectedSessionID, let task = selectedTaskID, workspace.state.detailTabBySessionID[task] == .changes,
            let fileID = workspace.state.selectedFileBySessionID[id] {
             nextDiff = ReviewFileKey(sessionID: id, fileID: fileID)
         } else { nextDiff = nil }
@@ -1081,8 +1082,7 @@ final class InspectionCoordinator: ObservableObject {
     /// attempt cleared it, or the cache evicted it) it runs again at once; after a failed or
     /// stale check, again after `mergeCheckRetry`.
     private func scheduleMergeCheck(now: Date) {
-        guard integrationAvailable, workspace.detailsVisible, let id = selectedSessionID,
-              workspace.state.detailTabBySessionID[id] == .changes,
+        guard integrationAvailable, workspace.detailsVisible, let id = selectedSessionID, let task = selectedTaskID, workspace.state.detailTabBySessionID[task] == .changes,
               let session = sessions.first(where: { $0.id == id }), session.state != .preparing,
               let changes = reviews.snapshot(sessionID: id).changes, changes.sessionID == id,
               let target = changes.targetCommit, (changes.ahead ?? 0) > 0 else { return }

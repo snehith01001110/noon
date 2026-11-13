@@ -43,6 +43,22 @@ private func require(_ value: @autoclosure () throws -> Bool, _ message: String)
         try require(!store.liveSessions.contains { $0.id == copyID } && store.taskCopies.copies[remoteID]?.map(\.id) == [copyID],
                     "A copy was listed as a task of its own")
         try require(store.connection(forSession: copyID)?.endpoint == .host(host.id), "A copy's requests didn't route to its host")
+        // XP9 review: a copy is found by id, selected as its task at the copy's Changes (which the
+        // inspection queue follows), and never counted as a running task.
+        try require(store.record(copyID)?.workspace == "/remote/copy" && store.rootPath(.session(copyID)) == "/remote/copy",
+                    "A copy's record wasn't found by its id")
+        try require(store.recordTitle(copyID) == "fixture · remote", "A copy wasn't titled TASK · PROJECT")
+        try require(store.hosts[host.id]?.sessions.activeTaskCount == 1, "A copy was counted as a running task")
+        store.workspace.select(.session(copyID))
+        try require(store.workspace.state.selection == .session(remoteID) && store.workspace.shownChanges(task: remoteID) == copyID,
+                    "Selecting a copy didn't select its task at the copy's Changes")
+        store.syncConnections()
+        try require(store.hosts[host.id]?.inspections.selectedSessionID == copyID && store.hosts[host.id]?.inspections.selectedTaskID == remoteID,
+                    "The inspection queue didn't follow the copy's Changes")
+        store.workspace.showChanges(task: remoteID, record: remoteID)
+        store.syncConnections()
+        try require(store.hosts[host.id]?.inspections.selectedSessionID == remoteID, "Back to the task's own Changes, the queue stayed on the copy")
+        store.workspace.select(.none)
         // XP2: a host's projects and this Mac's are listed apart, and the map's scope controls use them.
         try require(store.projectIDs(onComputer: nil) == [localID] && store.projectIDs(onComputer: host.id) == [remoteID],
                     "A computer's projects were listed with another's")

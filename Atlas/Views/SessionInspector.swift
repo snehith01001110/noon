@@ -25,8 +25,7 @@ struct SessionInspector: View {
     }
     /// XP9: the task's copies of other projects, and which project's changes show.
     private var copies: [SessionRecord] { store.taskCopies.copies[sessionID] ?? [] }
-    @State private var changesRecord: String?
-    private var shownChanges: String { changesRecord.flatMap { id in copies.contains { $0.id == id } ? id : nil } ?? sessionID }
+    private var shownChanges: String { store.workspace.shownChanges(task: sessionID) }
 
     /// UI6: the width Claude Code's and Codex's screens are drawn for; narrower, their
     /// boxes and status lines wrap.
@@ -44,7 +43,7 @@ struct SessionInspector: View {
     /// XP9: which project's changes show: the task's own, or one of its copies'.
     private func changesSwitcher(_ session: SessionRecord) -> some View {
         let records = [session] + copies
-        return Picker("Project", selection: Binding(get: { shownChanges }, set: { changesRecord = $0 })) {
+        return Picker("Project", selection: Binding(get: { shownChanges }, set: { store.workspace.showChanges(task: sessionID, record: $0) })) {
             ForEach(records, id: \.id) { record in
                 let count = store.reviews(forSession: record.id).snapshot(sessionID: record.id).changes?.listedCount
                 Text(store.projectName(projectID: record.projectID) + (count.map { " (\($0))" } ?? "")).tag(record.id)

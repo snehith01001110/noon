@@ -239,7 +239,7 @@ import Foundation
         connection.inspections.refreshGraph(projectID: id)
     }
     var fileLookupAvailable: Bool { connections.contains { $0.ready && $0.inspections.goToFileAvailable } }
-    var localActiveSessionCount: Int { local.sessions.filter { $0.state.isActive }.count }
+    var localActiveSessionCount: Int { local.sessions.activeTaskCount }
     var remoteTasksQuitMessage: String {
         let names = hosts.keys.sorted().filter { hosts[$0]?.sessions.contains { $0.state.isActive } == true }.map { hostAliases[$0] ?? $0 }
         return names.isEmpty ? "" : " Tasks on \(ListFormatter.localizedString(byJoining: names)) keep running."

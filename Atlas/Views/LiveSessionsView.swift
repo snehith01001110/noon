@@ -395,7 +395,7 @@ struct WorkspaceCleanupView: View {
             Button("Cancel", role: .cancel) { }
         } message: { selected in
             Text("Tasks from an older version of Noon need their ownership recorded before cleanup can check them:\n" +
-                 selected.prefix(6).map { item in "• " + (store.liveSessions.first { $0.id == item.id }?.headline ?? "Task") }.joined(separator: "\n") +
+                 selected.prefix(6).map { item in "• " + (store.record(item.id)?.headline ?? "Task") }.joined(separator: "\n") +
                  (selected.count > 6 ? "\nand \(selected.count - 6) more" : "") +
                  "\n\nNothing is deleted and no agent starts; files, branches and history are kept.")
         }
@@ -493,7 +493,7 @@ struct WorkspaceCleanupView: View {
         guard let client = (connection.ready ? connection.client : nil) else { return }
         let alert = NSAlert()
         alert.messageText = "Finish the interrupted cleanup?"
-        alert.informativeText = "An earlier cleanup of this workspace stopped while deleting its files:\n\(store.liveSessions.first { $0.id == item.id }?.workspace ?? "")\n\n"
+        alert.informativeText = "An earlier cleanup of this workspace stopped while deleting its files:\n\(store.record(item.id)?.workspace ?? "")\n\n"
             + "If its folder is still there, Noon puts back the files of its last commit that were deleted, without replacing anything, and keeps the workspace; files Git ignores that were deleted don’t come back. You can then clean it up again. "
             + "If its folder is gone, Noon removes its Git registration and, if its work is merged, its branch. Nothing else is deleted."
         alert.addButton(withTitle: "Finish Cleanup")
@@ -507,7 +507,7 @@ struct WorkspaceCleanupView: View {
         guard let client = (connection.ready ? connection.client : nil) else { return }
         let alert = NSAlert()
         alert.messageText = "Retry this cleanup?"
-        alert.informativeText = "An earlier cleanup of this workspace stopped before deleting anything, so all of its files are still there:\n\(store.liveSessions.first { $0.id == item.id }?.workspace ?? "")\n\nRetrying deletes them"
+        alert.informativeText = "An earlier cleanup of this workspace stopped before deleting anything, so all of its files are still there:\n\(store.record(item.id)?.workspace ?? "")\n\nRetrying deletes them"
             + (retriesFullTrace(item) ? ", including files Git ignores such as build output," : "") + " if its work is still merged. There is no recovery copy."
         let delete = alert.addButton(withTitle: "Delete Its Files")
         delete.hasDestructiveAction = true
@@ -548,7 +548,7 @@ struct WorkspaceCleanupView: View {
     }
 
     private func row(_ item: WorkspaceCleanupItem) -> some View {
-        let session = store.liveSessions.first { $0.id == item.id }
+        let session = store.record(item.id)
         let reason = item.section == .kept || item.isResumable ? WorkspaceCleanupText.shortReason(item.state) : nil
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
@@ -576,7 +576,7 @@ struct WorkspaceCleanupView: View {
     // MARK: Detail: the verdict first, the specifics on request
 
     @ViewBuilder private var detail: some View {
-        if let item = model.item(shownID), let session = store.liveSessions.first(where: { $0.id == item.id }) {
+        if let item = model.item(shownID), let session = store.record(item.id) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(session.headline).font(.headline).lineLimit(3)
@@ -719,7 +719,7 @@ struct RemoveAtlasDataView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(blocking, id: \.id) { entry in
-                            Text("• " + (store.liveSessions.first { $0.id == entry.id }?.headline ?? "Task") + " — " + entry.reason)
+                            Text("• " + (store.record(entry.id)?.headline ?? "Task") + " — " + entry.reason)
                                 .lineLimit(3)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)

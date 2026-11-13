@@ -7,8 +7,17 @@ import Foundation
     func rootPath(_ root: FilesRoot) -> String? {
         switch root {
         case .project(let id): projects.first { $0.id.uuidString.lowercased() == id }?.path
-        case .session(let id): liveSessions.first { $0.id == id }?.workspace
+        case .session(let id): record(id)?.workspace
         }
+    }
+    /// XP9 review: a task's or a copy's record by id (copies aren't in `liveSessions`).
+    func record(_ id: String) -> SessionRecord? {
+        liveSessions.first { $0.id == id } ?? taskCopies.allCopies.first { $0.id == id }
+    }
+    /// A record's title: a copy's is "TASK · PROJECT".
+    func recordTitle(_ id: String) -> String? {
+        guard let record = record(id) else { return nil }
+        return taskCopies.isCopy(id) ? TaskCopies.name(task: record.headline, project: projectName(for: record)) : record.headline
     }
     func revealRoot(_ root: FilesRoot) {
         guard isLocalRoot(root), let path = rootPath(root) else { return }

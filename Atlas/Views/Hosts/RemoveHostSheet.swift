@@ -11,7 +11,7 @@ struct RemoveHostSheet: View {
     @State private var error: String?
     private var connection: RuntimeConnection? { store.hosts[host.id] }
     private var projects: Int { connection?.snapshot?.projects.count ?? 0 }
-    private var running: Int { connection?.sessions.filter { $0.state.isActive }.count ?? 0 }
+    private var running: Int { connection?.sessions.activeTaskCount ?? 0 }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Remove \(host.alias)?").font(.title2)

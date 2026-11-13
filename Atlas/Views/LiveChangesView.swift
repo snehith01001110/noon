@@ -21,7 +21,7 @@ struct SessionChangesContent: View {
 
     private var snapshot: SessionReviewSnapshot { review.snapshot(sessionID: sessionID) }
     private var changes: WorkspaceChanges? { snapshot.changes?.sessionID == sessionID ? snapshot.changes : nil }
-    private var session: SessionRecord? { store.liveSessions.first { $0.id == sessionID } }
+    private var session: SessionRecord? { store.record(sessionID) }
     private var file: ChangedFile? {
         let selected = store.workspace.state.selectedFileBySessionID[sessionID]
         return changes?.files.first { $0.id == selected } ?? changes?.files.first
@@ -392,7 +392,7 @@ private struct MergeLine: View {
                 }
             }
             // CO5: with its uncommitted changes too (CO3), a prediction.
-            if let session = store.liveSessions.first(where: { $0.id == sessionID }) {
+            if let session = store.record(sessionID) {
                 let note = store.coordinationNote(session)
                 if let n = note.targetConflicts {
                     Label("With its uncommitted changes, merging into '\(note.targetBranch ?? target)' is predicted to conflict in \(n == 1 ? "1 file" : "\(n) files").",
@@ -407,8 +407,8 @@ private struct MergeLine: View {
             }
         }
         .sheet(item: $confirming) { check in
-            MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.headline ?? "This task",
-                                   running: store.liveSessions.first { $0.id == sessionID }?.state.isActive == true,
+            MergeConfirmationSheet(check: check, title: store.recordTitle(sessionID) ?? "This task",
+                                   running: store.record(sessionID)?.state.isActive == true,
                                    overlappingFiles: store.inspections(forSession: sessionID).overlappingFileCounts[sessionID] ?? 0,
                                    overlapWith: store.agentNames(store.overlapPartners(of: sessionID))) { skipHooks in
                 store.merge(check: check, skipHooks: skipHooks)
@@ -445,7 +445,7 @@ private struct MergeAttemptView: View {
             }
             // Merged and stopped: its workspace can likely go. Workspace Cleanup
             // checks it and asks first; nothing is deleted from here.
-            if attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }), !session.state.isActive,
+            if attempt.state == .completed, let session = store.record(attempt.sessionID), !session.state.isActive,
                !store.cleanedWorkspaces.contains(session.id) {
                 Button("Free This Workspace…") {
                     store.workspaceCleanupSelection = session.id; store.showWorkspaceCleanup = true
@@ -453,7 +453,7 @@ private struct MergeAttemptView: View {
             }
             // GP4: merged into the project's branch, which is now ahead of its upstream:
             // offer Push (Merge itself never pushes).
-            if attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }) {
+            if attempt.state == .completed, let session = store.record(attempt.sessionID) {
                 MergePushOffer(projectID: session.projectID, targetName: attempt.targetName, projectName: store.projectName(for: session),
                                model: store.inspections(forSession: attempt.sessionID).repository,
                                showRepository: { store.workspace.showProject(session.projectID, tab: .repository) })
@@ -472,7 +472,7 @@ private struct MergeAttemptView: View {
         }
         // A completed merge moved the project's branch: read its repository, for Push.
         .task(id: attempt.state == .completed ? attempt.requestID : "") {
-            guard attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }) else { return }
+            guard attempt.state == .completed, let session = store.record(attempt.sessionID) else { return }
             store.inspections(forProject: session.projectID).refreshRepository(projectID: session.projectID)
         }
         // A workspace cleaned before this launch: ask once whether it is gone.

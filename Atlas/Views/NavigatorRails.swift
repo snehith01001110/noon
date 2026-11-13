@@ -152,7 +152,7 @@ struct ExplorerRail: View {
     private func explorerURL(_ root: FilesRoot, _ entry: FileEntry) -> URL? {
         let rootPath: String? = store.connection(for: root)?.files.snapshot(root).rootPath ?? {
             switch root {
-            case .session(let id): return store.liveSessions.first { $0.id == id }?.workspace
+            case .session(let id): return store.record(id)?.workspace
             case .project(let id): return realProjects.first { $0.id.uuidString.lowercased() == id }?.path
             }
         }()
