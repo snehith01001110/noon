@@ -71,10 +71,11 @@ pub fn forward_hook() -> Result<()> {
     if p.unreadable || !p.actor.is_empty() {
         return Ok(());
     }
-    let moment = if !reads.is_empty() {
+    // A read in one of the task's copies isn't a path of its own project (XP10).
+    let own: Vec<&Packet> = reads.iter().filter(|r| r.copy.is_none()).collect();
+    let moment = if !own.is_empty() {
         Some(crate::agents::hooks::Moment::Read(
-            reads
-                .iter()
+            own.iter()
                 .filter_map(|r| crate::agents::facts::decode_path(r.file.as_deref()?))
                 .collect(),
         ))

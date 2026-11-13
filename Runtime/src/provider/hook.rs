@@ -182,6 +182,8 @@ pub fn forward_hook() -> Result<()> {
     let shell: Vec<String> = packets
         .iter()
         .filter(|p| p.event == "ShellRead" || p.event == "ShellSearch")
+        // A read in one of the task's copies isn't a path of its own project (XP10).
+        .filter(|p| p.copy.is_none())
         .filter_map(|p| crate::agents::facts::decode_path(p.file_id.as_deref()?))
         .collect();
     let sent = send_packets(&args[2], packets);

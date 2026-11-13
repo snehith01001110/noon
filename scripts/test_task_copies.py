@@ -465,6 +465,7 @@ class TaskCopiesReachTests(TaskCopiesLifeTests):
         kinds = [(e['kind'], e.get('file_id')) for e in self.records(copy['id']) if e['source'] == 'claude_hooks']
         self.assertEqual(kinds, [('read', readme), ('edit', readme), ('read', readme)])
         self.assertTrue(all(e['project_id'] == self.projects['b'] for e in self.records(copy['id'])))
+        self.until(lambda: any(e['kind'] == 'outside' for e in self.records(task['id'])), 'the outside record')
         outside = [e for e in self.records(task['id']) if e['kind'] == 'outside']
         self.assertEqual([e['place'] for e in outside], [{'project': self.projects['b'], 'checkout': 'folder'}])
         self.assertEqual(self.client.call('snapshot')['last_touches'][copy['id']]['file_id'], readme)
