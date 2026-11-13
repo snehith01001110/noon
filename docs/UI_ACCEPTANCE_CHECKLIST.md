@@ -739,11 +739,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     connects);
   - remove a shown project from Noon: the others stay shown.
 - [ ] **Several projects packed (XP3):** four projects of two computers at
-  Fit: two groups, each under its computer's name, filling the window's
+  Fit: two groups, the first title of each naming its computer, filling the window's
   shape, nothing overlapping; collapse one: it stays in its place as a
   header; open a system in one: the others move aside and agents' tokens
   ride along with their projects; a narrow and then a wide window, each
-  followed by Fit: one column, then rows.
+  followed by Fit: one column, then rows; quit and reopen: the same
+  arrangement under the same camera.
 
 - [ ] **One-system projects**:
   - paloma-data opens on its folders;

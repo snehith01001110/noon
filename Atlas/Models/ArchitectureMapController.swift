@@ -1185,16 +1185,16 @@ final class ArchitectureMapController: ObservableObject {
 
     // MARK: Canvas
 
-    /// The shown projects, each computer's together (XP3), packed to `aspect`. A collapsed
-    /// or not-yet-laid-out project is its header alone, so its status and actions stay.
-    func blocks(groups: [(id: String, projectIDs: [String])], collapsed: Set<String> = [], aspect: Double)
-        -> (blocks: [ArchitectureMapBlock], labels: [ArchitectureMapGroupLabel]) {
+    /// The shown projects, each computer's together, in rows of `width` (else `aspect`'s; XP3).
+    /// A collapsed or not-yet-laid-out project is its header alone, so its status stays.
+    func blocks(groups: [(id: String, projectIDs: [String])], collapsed: Set<String> = [], aspect: Double, width: Double? = nil)
+        -> (blocks: [ArchitectureMapBlock], labels: [ArchitectureMapGroupLabel], width: Double) {
         let scenes = groups.map { group in (group.id, group.projectIDs.map { id in (id, collapsed.contains(id) ? nil : laidOut[id]) }) }
-        let packed = ArchitectureMapPacking.pack(scenes.map { id, shown in .init(id: id, blocks: shown.map { id, scene in
-            (id, GraphSize(width: max(scene?.geometry.width ?? 0, ArchitectureMapBlock.headerOnlyWidth), height: scene?.geometry.height ?? 0)) }) },
-            aspect: aspect)
+        let input: [ArchitectureMapPacking.Group] = scenes.map { id, shown in .init(id: id, blocks: shown.map { id, scene in
+            (id, GraphSize(width: max(scene?.geometry.width ?? 0, ArchitectureMapBlock.headerOnlyWidth), height: scene?.geometry.height ?? 0)) }) }
+        let row = width ?? ArchitectureMapPacking.rowWidth(input, aspect: aspect), packed = ArchitectureMapPacking.pack(input, width: row)
         let blocks = scenes.flatMap(\.1).compactMap { id, scene in packed.frames[id].map { ArchitectureMapBlock(projectID: id, laidOut: scene, frame: $0) } }
-        return (blocks, packed.labels)
+        return (blocks, packed.labels, row)
     }
 
     /// What a world point falls on.

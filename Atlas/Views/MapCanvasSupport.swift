@@ -58,6 +58,9 @@ final class CanvasMemo {
         let liveTick: Int
         let collapsed: Set<String>
         let scope: CanvasScope
+        /// XP3: what several projects are packed to (a saved row width, else the
+        /// window's shape): a fit that re-packs them moves the tokens too.
+        let packing: Double
         /// AG-R2's runtime touches: an `@Observable` the store doesn't republish.
         let lastTouches: [String: ArchitectureTouch]
     }

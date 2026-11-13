@@ -98,3 +98,18 @@ private func mixed(groups: Int, perGroup: Int) -> [ArchitectureMapPacking.Group]
     print("XP3 packing: 200 blocks in \(best)")
     #expect(best < .milliseconds(1))
 }
+
+@Test func aSavedRowWidthKeepsTheArrangementWhenAProjectGrows() {
+    let before = mixed(groups: 1, perGroup: 6)
+    let width = ArchitectureMapPacking.rowWidth(before, aspect: 1.6)
+    let packed = ArchitectureMapPacking.pack(before, width: width)
+    #expect(packed == ArchitectureMapPacking.pack(before, aspect: 1.6))
+    // The last project grows taller: with the saved width nothing before it moves.
+    var blocks = before[0].blocks
+    blocks[5] = (blocks[5].projectID, GraphSize(width: blocks[5].size.width, height: blocks[5].size.height + 2000))
+    let grown = ArchitectureMapPacking.pack([.init(id: "", blocks: blocks)], width: width)
+    for (id, _) in blocks.prefix(5) { #expect(grown.frames[id] == packed.frames[id]) }
+    // A width under the widest block is raised to it.
+    let widest = before[0].blocks.map(\.size.width).max()!
+    #expect(ArchitectureMapPacking.pack(before, width: 1).frames.values.allSatisfy { $0.maxX <= widest })
+}

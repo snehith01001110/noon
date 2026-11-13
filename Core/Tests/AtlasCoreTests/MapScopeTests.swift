@@ -131,7 +131,7 @@ private func layoutDirectory() throws -> URL {
     let preferences = WorkspaceLayoutPreferences(focus: set, viewports: [
         .allProjects: WorkspaceViewport(x: 1, y: 1, scale: 0.3), .project("a"): WorkspaceViewport(x: 2, y: 2, scale: 1),
         set: WorkspaceViewport(x: 3, y: 4, scale: 0.6),
-    ])
+    ], packWidths: [.allProjects: 4200, set: 3100.5])
     try storage.save(preferences)
     #expect(try storage.load() == preferences)
     let text = try String(contentsOf: storage.fileURL, encoding: .utf8)

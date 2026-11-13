@@ -406,9 +406,15 @@ final class WorkspaceModel: ObservableObject {
     func forgetViewports(_ scopes: [CanvasScope]) {
         var changed = false
         for scope in scopes where state.viewportByScope.removeValue(forKey: scope) != nil { changed = true }
+        for scope in scopes { state.packWidthByScope.removeValue(forKey: scope) }
         if changed { persistLayout() }
         // Even a scope with no saved camera may have been fitted to the old scene.
         forgottenViewports = (forgottenViewports.revision &+ 1, Set(scopes))
+    }
+    /// XP3: the row width a fit packed several projects to; saved with the camera
+    /// (`setViewport` follows every fit).
+    func setPackWidth(_ width: Double, scope: CanvasScope) {
+        if state.packWidthByScope[scope] != width { state.packWidthByScope[scope] = width }
     }
     func setViewport(_ viewport: WorkspaceViewport, scope: CanvasScope) {
         state.viewportByScope[scope] = viewport.normalized
@@ -435,7 +441,9 @@ final class WorkspaceModel: ObservableObject {
     func persistLayout() {
         pendingSave?.cancel(); pendingSave = nil
         guard let storage, !layoutWritesBlocked else { return }
-        let preferences = WorkspaceLayoutPreferences(focus: state.savedScope, viewports: state.viewportByScope, layout: savedPlacements)
+        let preferences = WorkspaceLayoutPreferences(focus: state.savedScope, viewports: state.viewportByScope,
+                                                     packWidths: state.packWidthByScope.filter { state.viewportByScope[$0.key] != nil },
+                                                     layout: savedPlacements)
         guard preferences != savedLayout else { return }
         savedLayout = preferences
         if layoutError != nil { layoutError = nil }

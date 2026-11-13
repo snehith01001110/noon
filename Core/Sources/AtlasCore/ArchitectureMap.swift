@@ -675,12 +675,26 @@ public enum ArchitectureMapPacking {
     /// label band when there are two or more, then its blocks left to right, a new shelf
     /// when one doesn't fit; groups stack `2 × gap` apart. One block is at the origin.
     public static func pack(_ groups: [Group], aspect: Double) -> Packed {
+        pack(groups, width: rowWidth(groups, aspect: aspect))
+    }
+
+    /// The row width for `aspect` (see `pack`): kept with a scope's camera at each fit,
+    /// so a restored camera finds the same arrangement and a project laid out again
+    /// moves only the blocks after it.
+    public static func rowWidth(_ groups: [Group], aspect: Double) -> Double {
         let gap = GraphMetrics.projectGap
-        let groups = groups.filter { !$0.blocks.isEmpty }
         let cells = groups.flatMap { $0.blocks.map { (w: $0.size.width, h: header + $0.size.height) } }
         let clamped = aspect.isFinite ? min(max(aspect, 0.5), 3) : 1
         let area = cells.reduce(0.0) { $0 + ($1.w + gap) * ($1.h + gap) }
-        let width = max(cells.map(\.w).max() ?? 0, (clamped * area).squareRoot())
+        return (clamped * area).squareRoot()
+    }
+
+    /// Packs to a row `width` (never under the widest block).
+    public static func pack(_ groups: [Group], width rowWidth: Double) -> Packed {
+        let gap = GraphMetrics.projectGap
+        let groups = groups.filter { !$0.blocks.isEmpty }
+        let widest = groups.flatMap { $0.blocks.map(\.size.width) }.max() ?? 0
+        let width = max(widest, rowWidth.isFinite ? rowWidth : 0)
         var frames: [String: GraphRect] = [:], labels: [ArchitectureMapGroupLabel] = []
         var y = 0.0
         for (index, group) in groups.enumerated() {

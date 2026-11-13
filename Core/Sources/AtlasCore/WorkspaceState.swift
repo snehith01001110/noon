@@ -132,6 +132,9 @@ public struct WorkspaceState: Equatable, Sendable {
     /// The same for a project's checkout (FV3), by project ID.
     public var selectedPathByProjectID: [String: String] = [:]
     public var viewportByScope: [CanvasScope: WorkspaceViewport] = [:]
+    /// XP3: the row width several projects were packed to at the scope's last fit,
+    /// saved with its camera.
+    public var packWidthByScope: [CanvasScope: Double] = [:]
     /// A restored set none of whose projects is reported yet (its computers still
     /// connecting after launch): the map shows All projects meanwhile, and the set
     /// comes back once a shown project is reported. `savedScope` keeps it saved.
@@ -203,19 +206,22 @@ public struct WorkspaceState: Equatable, Sendable {
         selectedPathBySessionID = selectedPathBySessionID.filter { sessionIDs.contains($0.key) }
         selectedPathByProjectID = selectedPathByProjectID.filter { projectIDs.contains($0.key) }
         let current = savedScope
-        viewportByScope = viewportByScope.filter {
-            switch $0.key {
+        let kept = { (scope: CanvasScope) -> Bool in
+            switch scope {
             case .project(let id): projectIDs.contains(id)
-            case .projects: $0.key == current
+            case .projects: scope == current
             case .allProjects: true
             }
         }
+        viewportByScope = viewportByScope.filter { kept($0.key) }
+        packWidthByScope = packWidthByScope.filter { kept($0.key) }
     }
 
     /// Keeps at most one set's camera: the current scope's (XP1).
     public mutating func dropOtherSetViewports() {
         let current = savedScope
         viewportByScope = viewportByScope.filter { if case .projects = $0.key { return $0.key == current }; return true }
+        packWidthByScope = packWidthByScope.filter { if case .projects = $0.key { return $0.key == current }; return true }
     }
 }
 

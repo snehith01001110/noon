@@ -4,13 +4,16 @@ import Foundation
 public struct WorkspaceLayoutPreferences: Equatable, Sendable {
     public var focus: CanvasScope
     public var viewports: [CanvasScope: WorkspaceViewport]
+    /// XP3: each saved camera's row width; kept only beside a camera.
+    public var packWidths: [CanvasScope: Double]
     public var layout: GraphLayout
-    public init(focus: CanvasScope = .allProjects, viewports: [CanvasScope: WorkspaceViewport] = [:], layout: GraphLayout = GraphLayout()) {
-        self.focus = focus; self.viewports = viewports; self.layout = layout
+    public init(focus: CanvasScope = .allProjects, viewports: [CanvasScope: WorkspaceViewport] = [:],
+                packWidths: [CanvasScope: Double] = [:], layout: GraphLayout = GraphLayout()) {
+        self.focus = focus; self.viewports = viewports; self.packWidths = packWidths; self.layout = layout
     }
     public func restoring(into state: WorkspaceState) -> WorkspaceState {
         var result = state
-        result.canvasScope = focus; result.viewportByScope = viewports
+        result.canvasScope = focus; result.viewportByScope = viewports; result.packWidthByScope = packWidths
         return result
     }
     static func validPosition(_ point: GraphPoint) -> Bool {
@@ -28,7 +31,7 @@ public struct WorkspaceLayoutStorage: Sendable {
     public let fileURL: URL
     private static let byteLimit = 16 * 1024 * 1024
     private struct Placement: Codable { let id: GraphNodeID; let point: GraphPoint }
-    private struct Viewport: Codable { let projectID: String?; let value: WorkspaceViewport }
+    private struct Viewport: Codable { let projectID: String?; let value: WorkspaceViewport; var packWidth: Double? = nil }
     /// XP1: a set of shown projects is saved in `shownProjectIDs` with its camera in
     /// `shownViewport`, never in `viewports` (a second viewport without a project makes
     /// builds before XP1 reject the whole file). Those builds ignore both keys and open
@@ -40,6 +43,7 @@ public struct WorkspaceLayoutStorage: Sendable {
         let viewports: [Viewport]
         var shownProjectIDs: [String]? = nil
         var shownViewport: WorkspaceViewport? = nil
+        var shownPackWidth: Double? = nil
     }
     private static let shownLimit = 1_000
     public init(dataDirectory: URL) { fileURL = dataDirectory.appendingPathComponent("graph-layout-v1.json") }
@@ -57,7 +61,8 @@ public struct WorkspaceLayoutStorage: Sendable {
         catch { throw WorkspaceLayoutStorageError.invalidPreferences }
         guard document.schemaVersion == 1, document.placements.count <= 100_000,
               document.viewports.count <= 10_000, document.focusedProjectID.map(Self.validID) ?? true,
-              document.shownProjectIDs.map(Self.validShown) ?? true, document.shownViewport.map(Self.validViewport) ?? true else {
+              document.shownProjectIDs.map(Self.validShown) ?? true, document.shownViewport.map(Self.validViewport) ?? true,
+              document.shownPackWidth.map(Self.validWidth) ?? true, document.viewports.allSatisfy({ $0.packWidth.map(Self.validWidth) ?? true }) else {
             throw WorkspaceLayoutStorageError.invalidPreferences
         }
         var positions: [GraphNodeID: GraphPoint] = [:]
@@ -68,21 +73,25 @@ public struct WorkspaceLayoutStorage: Sendable {
             }
             positions[placement.id] = placement.point
         }
-        var viewports: [CanvasScope: WorkspaceViewport] = [:]
+        var viewports: [CanvasScope: WorkspaceViewport] = [:], packWidths: [CanvasScope: Double] = [:]
         for viewport in document.viewports {
             let scope = viewport.projectID.map(CanvasScope.project) ?? .allProjects
             guard viewport.projectID.map(Self.validID) ?? true, Self.validViewport(viewport.value), viewports[scope] == nil else {
                 throw WorkspaceLayoutStorageError.invalidPreferences
             }
             viewports[scope] = viewport.value
+            if let width = viewport.packWidth { packWidths[scope] = width }
         }
         // The single project wins when both are present.
         var focus = document.focusedProjectID.map(CanvasScope.project) ?? .allProjects
         if document.focusedProjectID == nil, let shown = document.shownProjectIDs {
             focus = .projects(Set(shown))
-            if let camera = document.shownViewport { viewports[focus] = camera }
+            if let camera = document.shownViewport {
+                viewports[focus] = camera
+                if let width = document.shownPackWidth { packWidths[focus] = width }
+            }
         }
-        return WorkspaceLayoutPreferences(focus: focus, viewports: viewports, layout: GraphLayout(positions: positions))
+        return WorkspaceLayoutPreferences(focus: focus, viewports: viewports, packWidths: packWidths, layout: GraphLayout(positions: positions))
     }
 
     public func save(_ preferences: WorkspaceLayoutPreferences) throws {
@@ -100,7 +109,7 @@ public struct WorkspaceLayoutStorage: Sendable {
             }
             return Placement(id: id, point: point)
         }
-        var shownViewport: WorkspaceViewport?
+        var shownViewport: WorkspaceViewport?, shownPackWidth: Double?
         let viewports = try preferences.viewports.compactMap { scope, value -> Viewport? in
             let projectID: String?
             switch scope {
@@ -111,16 +120,18 @@ public struct WorkspaceLayoutStorage: Sendable {
                 if scope == preferences.focus {
                     guard Self.validViewport(value) else { throw WorkspaceLayoutStorageError.invalidPreferences }
                     shownViewport = value
+                    shownPackWidth = preferences.packWidths[scope].flatMap { Self.validWidth($0) ? $0 : nil }
                 }
                 return nil
             }
             guard projectID.map(Self.validID) ?? true, Self.validViewport(value) else { throw WorkspaceLayoutStorageError.invalidPreferences }
-            return Viewport(projectID: projectID, value: value)
+            return Viewport(projectID: projectID, value: value, packWidth: preferences.packWidths[scope].flatMap { Self.validWidth($0) ? $0 : nil })
         }.sorted { ($0.projectID ?? "") < ($1.projectID ?? "") }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(Document(schemaVersion: 1, focusedProjectID: focusedProjectID, placements: placements,
-                                                viewports: viewports, shownProjectIDs: shownProjectIDs, shownViewport: shownViewport))
+                                                viewports: viewports, shownProjectIDs: shownProjectIDs, shownViewport: shownViewport,
+                                                shownPackWidth: shownPackWidth))
         guard bytes.count <= Self.byteLimit else { throw WorkspaceLayoutStorageError.invalidPreferences }
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
@@ -128,6 +139,7 @@ public struct WorkspaceLayoutStorage: Sendable {
     }
 
     private static func validID(_ id: String) -> Bool { !id.isEmpty && id.utf8.count <= 16_384 }
+    private static func validWidth(_ width: Double) -> Bool { width.isFinite && width >= 0 && width <= 1_000_000_000 }
     private static func validShown(_ ids: [String]) -> Bool {
         (2...shownLimit).contains(ids.count) && Set(ids).count == ids.count && ids.allSatisfy(validID)
     }

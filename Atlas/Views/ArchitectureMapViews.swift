@@ -321,6 +321,9 @@ struct ArchitectureMapHeader: View {
     /// Zoomed out: the header sits in the gap between projects, so its status shares the
     /// title's row instead of adding a second one.
     var compact = false
+    /// XP3: the computer's name, on the first project of each computer's group when the
+    /// map shows several computers.
+    var computer: String? = nil
     let showCoverage: () -> Void
     let fitScene: () -> Void
     /// Back out of the current system (the canvas zooms out of it).
@@ -337,6 +340,11 @@ struct ArchitectureMapHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if let computer {
+                Text(computer).font(.system(size: 12, weight: .semibold)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 5))
+                    .accessibilityAddTraits(.isHeader)
+            }
             HStack(spacing: 8) {
                 if map.navigation[projectID]?.canGoBack == true {
                     MapBackButton(action: goBack).fixedSize()

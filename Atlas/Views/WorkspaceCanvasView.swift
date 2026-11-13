@@ -106,11 +106,12 @@ struct WorkspaceCanvasView: View {
     private var order: [String] { groups.flatMap(\.projectIDs) }
     /// The shown projects by computer (XP3): this Mac's, then each host's.
     private var groups: [(id: String, projectIDs: [String])] { MapGroupLabels.groups(store: store, scope: scope) }
-    /// XP3: the window's shape the blocks are packed to, kept until the scope changes,
-    /// a Fit, or the canvas's size comes to rest refitting, so a drag doesn't re-pack.
-    @State private var packAspect = 1.6
-    private var packed: (blocks: [ArchitectureMapBlock], labels: [ArchitectureMapGroupLabel]) {
-        map.blocks(groups: groups, collapsed: collapsed, aspect: packAspect)
+    /// XP3: the row width saved at the scope's last fit (with its camera), else the
+    /// window's shape now; only a fit changes it, so a drag doesn't re-pack.
+    private var packWidth: Double? { store.workspace.state.packWidthByScope[scope] }
+    private var windowAspect: Double { size.width > 0 && size.height > 0 ? (size.width / size.height * 100).rounded() / 100 : 1.6 }
+    private var packed: (blocks: [ArchitectureMapBlock], labels: [ArchitectureMapGroupLabel], width: Double) {
+        map.blocks(groups: groups, collapsed: collapsed, aspect: windowAspect, width: packWidth)
     }
     private var blocks: [ArchitectureMapBlock] { packed.blocks }
     /// LM9b: the tiles of each agent's newest touch while it is live, by frame:
@@ -335,7 +336,7 @@ struct WorkspaceCanvasView: View {
     private func derived(_ blocks: [ArchitectureMapBlock]) -> Derived {
         // UI7 review: the runtime's last touches are observed, not published, so they are
         // read here (outside the cache, so Observation keeps watching) and keyed.
-        memo.value(CanvasMemo.Key(generation: memo.generation, liveTick: liveTick, collapsed: collapsed, scope: scope,
+        memo.value(CanvasMemo.Key(generation: memo.generation, liveTick: liveTick, collapsed: collapsed, scope: scope, packing: packWidth ?? -windowAspect,
                                   lastTouches: store.agentLastTouches.touches)) {
             // N3 (P1.13f): each project's overlay sessions once, for its overlay and its glowing tiles.
             let sessions = MainThreadActivity.run("map overlay sessions") {
@@ -473,7 +474,6 @@ struct WorkspaceCanvasView: View {
                         drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil,
                                   glowing: glowing[block.projectID] ?? [:], moving: camera != nil, labels: &labels, in: &context)
                     }
-                    MapGroupLabels.draw(packed.labels, names: store.hostAliases, viewport: now, in: &context)
                     // UI8: names are laid out at rest only (a glide frame has no time for them).
                     if camera == nil { drawTileLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), context: &context) }
                 }
@@ -600,13 +600,14 @@ struct WorkspaceCanvasView: View {
                 .modifier(CameraTransform(camera: camera, viewSize: viewSize))
                 // Headers keep their size: each frame of a camera move places them for the
                 // camera then (clamped to the left edge, above or in the panel).
+                let headings = MapGroupLabels.headings(packed.labels, groups, names: store.hostAliases)
                 ForEach(blocks, id: \.projectID) { block in
                     let placement = headerPlacement(block, layout, in: geometry.size)
                     if placement.onCanvas || camera.map({ headerPlacement(block, $0.from, in: geometry.size).onCanvas }) == true {
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed,
                                               // Between projects there is room for the status line only from about 0.4×.
                                               showsStatus: blocks.count == 1 || layout.scale >= 0.4,
-                                              compact: layout.scale < 0.75,
+                                              compact: layout.scale < 0.75, computer: headings[block.projectID],
                                               showCoverage: { coverageProjectID = block.projectID },
                                               fitScene: { navigated() }, goBack: { back(block.projectID) })
                             .frame(width: placement.width, alignment: .leading)
@@ -1753,14 +1754,16 @@ struct WorkspaceCanvasView: View {
         return fitted.zoom(to: min(1, fitted.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
     }
     private func applyFit(animated: Bool = false) {
-        let aspect = size.height > 0 ? (size.width / size.height * 100).rounded() / 100 : packAspect
-        if aspect != packAspect { packAspect = aspect }
+        // A fit packs several projects to the window's shape now; the width stays with the camera.
+        if order.count > 1 { store.workspace.setPackWidth(map.blocks(groups: groups, collapsed: collapsed, aspect: windowAspect).width, scope: scope) }
         move(to: fitted, animated: animated)
     }
     private func fitInitially() {
         guard worldBounds(blocks) != nil, size.width > 0 else { return }
         if !fittedScopes.contains(scope) {
-            if store.workspace.state.viewportByScope[scope] == nil { autoFitScopes.insert(scope) }
+            // XP3: a saved camera of several projects without its row width (saved before XP3,
+            // when they were one column) frames another arrangement: fit instead.
+            if store.workspace.state.viewportByScope[scope] == nil || (packWidth == nil && order.count > 1) { autoFitScopes.insert(scope) }
             fittedScopes.insert(scope)
         }
         // Follow owns the camera while it is on.
