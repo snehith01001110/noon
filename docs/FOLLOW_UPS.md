@@ -586,3 +586,9 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 - From MZ10's review (minor): `restoreInRange` clamps the camera saved in the
   store, not the live one; a pan in the 200 ms before it is committed, just as
   the tiles arrive, can be dropped (once per scope).
+- From MZ11's review (minors): a Structure card shows its agent badge only
+  in its full form (zoomed out, its tokens and amber links still show what
+  agents do; a fixed-size badge in the name form is the cheap follow-up);
+  ports and file cards switch form without the 85 % rule; the group's title
+  at 11 pt touches its top border by 1–2 pt at 30 % zoom; the full card has
+  an unnamed accessibility action that does nothing.
