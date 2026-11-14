@@ -10,6 +10,6 @@ swiftc -O -swift-version 6 -parse-as-library -emit-library -emit-module -module-
     Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
     -o "$task_directory/libAtlasCore.dylib"
 swiftc -O -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore \
-    -Xlinker -rpath -Xlinker "$task_directory" Atlas/Views/WholeMapTileDrawing.swift \
+    -Xlinker -rpath -Xlinker "$task_directory" Atlas/Views/WholeMapTileDrawing.swift Atlas/Views/WholeMapDrawing.swift \
     scripts/measure_tile_render.swift -o "$task_directory/measure-tile-render"
 "$task_directory/measure-tile-render" Core/Tests/AtlasCoreTests/Fixtures/Architecture "$@"

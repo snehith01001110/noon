@@ -21,7 +21,8 @@ enum WholeMapTileDrawing {
     /// routes sharing a channel merge into one line.
     static func drawBundles(_ set: WholeMapBundleSet, centers: [String: CGPoint], selected: Set<String>, color: Color,
                             replaced: (String, String) -> Bool = { _, _ in false }, routes: [WholeMapRoutes.Key: [GraphPoint]]? = nil,
-                            point: (GraphPoint) -> CGPoint = { CGPoint(x: $0.x, y: $0.y) }, context: inout GraphicsContext) {
+                            point: (GraphPoint) -> CGPoint = { CGPoint(x: $0.x, y: $0.y) }, log: WholeMapDrawLog? = nil,
+                            context: inout GraphicsContext) {
         // A few strokes, one a (width step, likely, lit) bucket: straight lines
         // merge cheaply (MS6's probe).
         struct Bucket: Hashable { let step: Int; let likely: Bool; let lit: Bool }
@@ -30,20 +31,26 @@ enum WholeMapTileDrawing {
             guard let a = centers[bundle.a], let b = centers[bundle.b] else { continue }
             let step = min(3, Int(log2(Double(max(bundle.total, 1))) / 3))
             let key = Bucket(step: step, likely: bundle.dashed, lit: selected.contains(bundle.a) || selected.contains(bundle.b))
+            var drawn: [CGPoint]
             if let points = routes?[WholeMapRoutes.Key(bundle.a, bundle.b)], let first = points.first, points.count >= 2 {
                 paths[key, default: Path()].move(to: point(first))
                 for next in points.dropFirst() { paths[key, default: Path()].addLine(to: point(next)) }
+                drawn = log == nil ? [] : points.map(point)
             } else {
                 paths[key, default: Path()].move(to: a)
                 paths[key, default: Path()].addLine(to: b)
+                drawn = [a, b]
             }
+            log?.lines.append(.init(kind: .bundle, points: drawn, width: width(key.step, key.lit), opacity: opacity(key.step, key.likely, key.lit),
+                                    likely: key.likely, pair: bundle.a + "|" + bundle.b))
         }
         for (key, path) in paths.sorted(by: { ($0.key.lit ? 1 : 0, $0.key.step) < ($1.key.lit ? 1 : 0, $1.key.step) }) {
-            let width = 0.75 + 0.75 * Double(key.step) + (key.lit ? 0.5 : 0)
-            let opacity = key.lit ? 0.9 : (key.likely ? 0.18 : 0.32) + 0.06 * Double(key.step)
-            context.stroke(path, with: .color(color.opacity(opacity)), lineWidth: width)
+            context.stroke(path, with: .color(color.opacity(opacity(key.step, key.likely, key.lit))), lineWidth: width(key.step, key.lit))
         }
     }
+    /// A bundle's stroke by its weight step, whether it is mostly likely, and lit (selected).
+    static func width(_ step: Int, _ lit: Bool) -> Double { 0.75 + 0.75 * Double(step) + (lit ? 0.5 : 0) }
+    static func opacity(_ step: Int, _ likely: Bool, _ lit: Bool) -> Double { lit ? 0.9 : (likely ? 0.18 : 0.32) + 0.06 * Double(step) }
 
     /// LM8d: each edge a line between its files' tiles while both frames' tiles
     /// are big enough on screen (`drawn`); likely ones lighter and thinner; those
@@ -57,7 +64,8 @@ enum WholeMapTileDrawing {
     static let lengthBudget = 100_000.0
     static func drawFileEdges(_ found: WholeMapEdges, tiles: WholeMapTiles, highlighted: (frame: String, tile: Int)?,
                               drawn: (String) -> Bool, point: (GraphPoint) -> CGPoint, view: CGRect, color: Color,
-                              stale: Bool = false, routes: [WholeMapRoutes.Key: [GraphPoint]]? = nil, context: inout GraphicsContext) {
+                              stale: Bool = false, routes: [WholeMapRoutes.Key: [GraphPoint]]? = nil, log: WholeMapDrawLog? = nil,
+                              context: inout GraphicsContext) {
         let bounds = view.insetBy(dx: -8, dy: -8)
         var exact = Path(), likely = Path(), bright = Path()
         var budget = lengthBudget
@@ -79,12 +87,20 @@ enum WholeMapTileDrawing {
                 let ordered = WholeMapRoutes.Key(from.frame, to.frame).a == from.frame ? route : route.reversed()
                 legs = [a] + ordered.map(point) + [b]
             }
+            var kept: [CGPoint] = []
             for (p, q) in zip(legs, legs.dropFirst()) {
                 guard let (p, q) = clip(p, q, to: bounds) else { continue }
+                if log != nil { if kept.last != p { kept.append(p) }; kept.append(q) }
                 if within { budget -= hypot(q.x - p.x, q.y - p.y) }
                 if lit { bright.move(to: p); bright.addLine(to: q) }
                 else if edge.confidence == "exact" { exact.move(to: p); exact.addLine(to: q) }
                 else { likely.move(to: p); likely.addLine(to: q) }
+            }
+            if let log, kept.count >= 2 {
+                let fade = stale ? 0.45 : 1
+                log.lines.append(.init(kind: .file, points: kept, width: lit ? 1.5 : edge.confidence == "exact" ? 1 : 0.75,
+                                       opacity: lit ? 0.95 : (edge.confidence == "exact" ? 0.28 : 0.16) * fade,
+                                       likely: edge.confidence != "exact", pair: from.frame + "|" + to.frame))
             }
         }
         // UI10: lines answering an older request (the view moved, a new one is in flight) are dimmed.
@@ -114,7 +130,8 @@ enum WholeMapTileDrawing {
     /// inside its band; nothing when the frame is too small on screen to hold it.
     /// UI8: here, so the render probe can draw what the map draws.
     static func drawFrameTitle(_ title: String, files: Int, in rect: CGRect, header: Double, size: Double, weight: Font.Weight,
-                               text: Color, muted: Color, context: inout GraphicsContext) {
+                               text: Color, muted: Color, owner: String? = nil, log: WholeMapDrawLog? = nil,
+                               context: inout GraphicsContext) {
         guard rect.width >= 48, rect.height >= size + 6 else { return }
         let y = rect.minY + min(max(header, size + 6), rect.height) / 2
         let count = files == 1 ? "1 file" : "\(files.formatted()) files"
@@ -125,9 +142,20 @@ enum WholeMapTileDrawing {
         let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: size * 3)
         let width = 8 + name.measure(in: unbounded).width + (files.map { 16 + $0.measure(in: unbounded).width } ?? 0) + 8
         var clipped = context
-        if width > rect.width - 8 { clipped.clip(to: Path(rect.insetBy(dx: 4, dy: 0))) }
+        let clip = rect.insetBy(dx: 4, dy: 0)
+        if width > rect.width - 8 { clipped.clip(to: Path(clip)) }
         clipped.draw(name, at: CGPoint(x: rect.minX + 8, y: y), anchor: .leading)
         if let files { clipped.draw(files, at: CGPoint(x: rect.maxX - 8, y: y), anchor: .trailing) }
+        if let log {
+            let n = name.measure(in: unbounded)
+            log.texts.append(.init(kind: .title, owner: owner, rect: CGRect(x: rect.minX + 8, y: y - n.height / 2, width: n.width, height: n.height)
+                .intersection(width > rect.width - 8 ? clip : .infinite), size: size, text: title, backed: false))
+            if let files {
+                let f = files.measure(in: unbounded)
+                log.texts.append(.init(kind: .count, owner: owner, rect: CGRect(x: rect.maxX - 8 - f.width, y: y - f.height / 2, width: f.width, height: f.height)
+                    .intersection(width > rect.width - 8 ? clip : .infinite), size: size - 1, text: count, backed: false))
+            }
+        }
     }
 
     enum Drawn: Equatable {

@@ -18,7 +18,13 @@ reviewer per ticket, blockers and majors only.
 
 ## Status (November 13)
 
-Planned. MZ0 first (it gives every later ticket its check); then in order.
+In progress (the user's instruction, November 13: "execute all these tickets
+end to end"). Landed: MZ0 (`scripts/render_map.sh`, `scripts/dump_map.py`,
+the canvas's whole-map drawing in `Atlas/Views/WholeMapDrawing.swift`; the
+fixture `Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas/`). To see the map:
+`scripts/render_map.sh --out DIR [dump dirs]` writes PNGs and `report.json`;
+excalidraw and cal.com are dumped locally into `build/MapZoom/dumps/` with
+`scripts/dump_map.py` from `build/SM17/repos`.
 
 ## What the user reported, and what causes each
 

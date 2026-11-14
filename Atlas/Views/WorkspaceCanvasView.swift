@@ -276,13 +276,16 @@ struct WorkspaceCanvasView: View {
                     let now = camera?.viewport(at: date, viewSize: viewSize) ?? layout
                     // LM8c review: tile names are chosen across every frame and project,
                     // nearest the middle of the view, after all of them are drawn.
-                    var labels: [TileLabel] = []
+                    var labels: [WholeMapTileLabel] = []
                     for block in blocks {
                         drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil,
                                   glowing: glowing[block.projectID] ?? [:], moving: camera != nil, labels: &labels, in: &context)
                     }
                     // UI8: names are laid out at rest only (a glide frame has no time for them).
-                    if camera == nil { drawTileLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), context: &context) }
+                    if camera == nil {
+                        WholeMapDrawing.drawLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), palette: Self.palette,
+                                                   log: nil, context: &context)
+                    }
                 }
                 // The welcome scrolls; the map's gesture surface would take its scroll events.
                 // Hidden behind a file, its event monitor would take the file's.
@@ -646,7 +649,7 @@ struct WorkspaceCanvasView: View {
 
     private func drawBlock(_ block: ArchitectureMapBlock, viewport: WorkspaceViewport, highlight: ArchitectureHoverHighlight?,
                            glowing: [String: [WholeMapTiles.LiveTile]], moving: Bool,
-                           labels: inout [TileLabel], in context: inout GraphicsContext) {
+                           labels: inout [WholeMapTileLabel], in context: inout GraphicsContext) {
         let frame = block.frame
         let topLeft = viewport.viewPoint(from: GraphPoint(x: frame.minX - 16, y: frame.minY - 8))
         let rect = CGRect(x: topLeft.x, y: topLeft.y, width: (frame.size.width + 32) * viewport.scale, height: (frame.size.height + 24) * viewport.scale)
@@ -654,34 +657,27 @@ struct WorkspaceCanvasView: View {
         // file lines and routes all sit inside its block).
         let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         guard rect.intersects(view.insetBy(dx: -8, dy: -8)) else { return }
-        context.fill(Path(roundedRect: rect, cornerRadius: 16), with: .color(AtlasTheme.panel.opacity(0.22)))
-        context.stroke(Path(roundedRect: rect, cornerRadius: 16), with: .color(AtlasTheme.line), lineWidth: 1)
+        WholeMapDrawing.drawPanel(rect, palette: Self.palette, log: nil, context: &context)
         guard let laidOut = block.laidOut else { return }
-        // P1.13f: built once with the laid-out scene, not on every pass.
-        let frameByNode = laidOut.frameByNode
-        let selectedTile: (frame: String, tile: Int)? = if case .file(let project, _, let path) = store.workspace.state.selection,
-            project == block.projectID, !laidOut.scene.frames.isEmpty { map.selectedTile(projectID: project, path: path) } else { nil }
+        // MZ0: the whole map draws from one plain input (`WholeMapDrawing`, shared with scripts/render_map.swift).
+        if !laidOut.scene.frames.isEmpty {
+            WholeMapDrawing.draw(wholeInput(block, laidOut: laidOut, glowing: glowing), viewport: viewport, view: view,
+                                 displayScale: displayScale, moving: moving, palette: Self.palette, labels: &labels, log: nil, context: &context)
+            return
+        }
         // Focus groups under everything else.
         for index in laidOut.groupNodes {
             let node = laidOut.geometry.nodes[index]
             let world = block.world(node.frame)
             let origin = viewport.viewPoint(from: world.origin)
             let groupRect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
-            // Off screen: nothing to draw (LM7b review: the whole map has hundreds of groups).
             guard groupRect.intersects(view) else { continue }
-            // The whole map's group shows its entity selected too (Find, the navigator).
-            let groupEntity = laidOut.scene.group?.entityID ?? frameByNode[node.id]?.entityID
-            let selected = selectedEntity.map { $0.project == block.projectID && $0.entity == groupEntity } ?? false
+            let selected = selectedEntity.map { $0.project == block.projectID && $0.entity == laidOut.scene.group?.entityID } ?? false
             context.fill(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(AtlasTheme.panel.opacity(0.45)))
             context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
             if let group = laidOut.scene.group, viewport.scale >= 0.3, !moving {
                 context.draw(Text(group.title).font(.system(size: 13 * viewport.scale, weight: .semibold)),
                              at: CGPoint(x: groupRect.minX + 12 * viewport.scale, y: groupRect.minY + 16 * viewport.scale), anchor: .leading)
-            }
-            // LM7b: a whole-map group's title, at a readable size while its header fits.
-            if laidOut.scene.group == nil, !moving, let frame = frameByNode[node.id] {
-                WholeMapTileDrawing.drawFrameTitle(frame.title, files: frame.files, in: groupRect, header: SceneBinTable.groupHeader * viewport.scale, size: 12, weight: .semibold,
-                                                   text: AtlasTheme.text, muted: AtlasTheme.muted, context: &context)
             }
             for port in node.ports {
                 let p = block.world(port.frame)
@@ -689,76 +685,6 @@ struct WorkspaceCanvasView: View {
                 context.fill(Path(CGRect(x: v.x, y: v.y, width: p.size.width * viewport.scale, height: p.size.height * viewport.scale)),
                              with: .color(AtlasTheme.muted.opacity(0.7)))
             }
-        }
-        // LM9b: the tiles agents work on now (each one's newest touch, while live),
-        // made once per update (N3).
-        // MS10: frames tinted by their community, when the lens is on.
-        let communityRanks = map.communityLens.contains(block.projectID) ? map.communities[block.projectID]?.rankByOwner : nil
-        // N2: inside frames still waiting for their tiles, what the map is doing
-        // (resolved once a pass, drawn where it fits below the title band).
-        let waiting = moving ? nil : (map.tileFiles[block.projectID]?.files.isEmpty ?? true ? map.wholeLoadKinds[block.projectID]?.placeholder : nil).map {
-            context.resolve(Text($0).font(.system(size: 11)).foregroundColor(AtlasTheme.muted))
-        }
-        let waitingSize = waiting?.measure(in: CGSize(width: 400, height: 40)) ?? .zero
-        // LM7b: the whole map's frames that hold files, over their groups.
-        for frame in laidOut.scene.frames where frame.role != .group {
-            guard let rect = laidOut.frames[frame.nodeID] else { continue }
-            let world = block.world(rect)
-            let origin = viewport.viewPoint(from: world.origin)
-            let frameRect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
-            guard frameRect.intersects(view) else { continue }
-            let selected = frame.role == .entity
-                && (selectedEntity.map { $0.project == block.projectID && $0.entity == frame.entityID } ?? false)
-            let corner = min(6, 6 * viewport.scale * 2)
-            context.fill(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(AtlasTheme.panel.opacity(frame.files > 0 ? 0.75 : 0.35)))
-            if let rank = communityRanks?[frame.entityID] {
-                context.fill(Path(roundedRect: frameRect, cornerRadius: corner),
-                             with: .color(ArchitectureMapController.communityColor(rank).opacity(0.35)))
-            }
-            // CO4b: a frame holding a file two tasks changed is outlined in amber,
-            // dashed (a selection is solid).
-            let sharedTiles = map.sharedTiles[block.projectID]?[frame.nodeID]
-            if selected || sharedTiles == nil {
-                context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line),
-                               lineWidth: selected ? 2 : 1)
-            } else {
-                context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(AtlasTheme.amber),
-                               style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
-            }
-            if !moving {
-                WholeMapTileDrawing.drawFrameTitle(frame.title, files: frame.files, in: frameRect, header: SceneBinTable.frameTitleBand * viewport.scale, size: 11,
-                                                   weight: .medium, text: AtlasTheme.text, muted: AtlasTheme.muted, context: &context)
-            }
-            // LM8b: its files as tiles.
-            if let tiles = map.tiles[block.projectID]?.frames[frame.nodeID] {
-                drawTiles(tiles, block: block, viewport: viewport, view: view, selected: selectedTile?.frame == frame.nodeID ? selectedTile?.tile : nil,
-                          files: map.tileFiles[block.projectID], marks: map.liveMarks[block.projectID]?[frame.nodeID],
-                          shared: sharedTiles, live: glowing[frame.nodeID], labels: &labels, context: &context)
-            } else if let waiting {
-                let band = SceneBinTable.frameTitleBand * viewport.scale
-                let content = CGRect(x: frameRect.minX, y: frameRect.minY + band, width: frameRect.width, height: frameRect.height - band)
-                if content.width >= waitingSize.width + 12, content.height >= waitingSize.height + 6 {
-                    context.draw(waiting, at: CGPoint(x: content.midX, y: content.midY), anchor: .center)
-                }
-            }
-        }
-        // MS6: the bundles between frames; UI1: each gives way only to the file
-        // lines drawn between its two frames, so no connection goes dark.
-        let tiles = map.tiles[block.projectID], listing = map.wholeEdges[block.projectID]
-        let drawn = { (frame: String) in (tiles?.frames[frame]?.grid.side ?? 0) * viewport.scale >= WholeMapEdgeCoverage.drawAt }
-        if let set = map.bundles[block.projectID] {
-            let selectedFrames = Set(laidOut.scene.frames.filter { frame in
-                frame.role != .group && (selectedEntity.map { $0.project == block.projectID && $0.entity == frame.entityID } ?? false)
-            }.map(\.nodeID))
-            drawFrameBundles(set, laidOut: laidOut, block: block, viewport: viewport, selected: selectedFrames,
-                             replaced: { listing?.coverage?.replaces($0, $1, drawn: drawn) ?? false }, context: &context)
-        }
-        // LM8d: file-to-file edges among the frames in view, over the tiles.
-        if let tiles, let found = listing?.edges {
-            WholeMapTileDrawing.drawFileEdges(found, tiles: tiles, highlighted: highlightedTile(block.projectID, selected: selectedTile),
-                                              drawn: drawn, point: { let p = viewport.viewPoint(from: block.world($0)); return CGPoint(x: p.x, y: p.y) },
-                                              view: view, color: AtlasTheme.accent, stale: listing.map { l in (l.requested?.owners ?? (l.failed ? l.failedOwners : nil)).map { $0 != l.shownFor?.owners } ?? false } ?? false,
-                                              routes: map.bundleRoutes[block.projectID]?.routes, context: &context)
         }
         let edges = laidOut.edgeByID
         for route in laidOut.geometry.edges {
@@ -807,106 +733,6 @@ struct WorkspaceCanvasView: View {
         }
     }
 
-    /// LM8b: a frame's files as tiles, by size on screen. Under 3 pt its occupied
-    /// rows are one faint fill. From 3 pt each row in view is one strip (its gap
-    /// left out, the last row only as long as its files), clipped, unantialiased
-    /// on whole device pixels, to the columns in view less their gaps: the gaps
-    /// show the frame itself, and the cost follows the rows and columns on screen,
-    /// never the number of files. The selected file is outlined.
-    private func drawTiles(_ frame: WholeMapTiles.Frame, block: ArchitectureMapBlock, viewport: WorkspaceViewport, view: CGRect,
-                           selected: Int?, files: WholeMapFileSet?, marks: [LiveMark]?, shared: Set<Int>?,
-                           live: [WholeMapTiles.LiveTile]?,
-                           labels: inout [TileLabel],
-                           context: inout GraphicsContext) {
-        let grid = frame.grid
-        guard grid.columns > 0, grid.count > 0 else { return }
-        let pixels = grid.side * viewport.scale
-        let content = block.world(grid.content)
-        let origin = viewport.viewPoint(from: content.origin)
-        let left = origin.x, top = origin.y
-        // LM11: the tiles themselves, as the render probe draws them.
-        switch WholeMapTileDrawing.draw(frame, left: left, top: top, pixels: pixels, gap: grid.gap * viewport.scale,
-                                        view: view, displayScale: displayScale, muted: AtlasTheme.muted, context: &context) {
-        case .offscreen: return
-        case .filled: break
-        case .tiles(let rows, let columns):
-            tileLabels(frame, files: files, left: left, top: top, pixels: pixels, rows: rows, columns: columns, into: &labels)
-        }
-        // LM9a: the files the tasks changed, in their agent's colour, big enough to
-        // see at any zoom (a deleted file outlined): one path per task and kind,
-        // filled once (LM9a review). Paths grow in place: a copy taken out of the
-        // dictionary would copy the whole path on each rect. Tasks draw in a fixed
-        // order, so a file two tasks changed keeps one colour on top.
-        if let marks, !marks.isEmpty {
-            var paths: [String: (filled: Path, outlined: Path)] = [:]
-            // UI8: only the marks on the rows in view (they are sorted by tile), not
-            // every changed file of the frame on every glide frame.
-            let reach = 2 + Int((4 / max(pixels, 0.01)).rounded(.up))
-            let firstRow = max(0, Int(((view.minY - top) / max(pixels, 0.01)).rounded(.down)) - reach)
-            let lastRow = min(grid.rows, max(0, Int(((view.maxY - top) / max(pixels, 0.01)).rounded(.up)) + reach))
-            let visible = WholeMapLive.marks(marks, tiles: (firstRow * grid.columns)..<max(firstRow * grid.columns, lastRow * grid.columns))
-            for mark in visible where mark.tile < grid.count {
-                let cell = block.world(grid.rect(mark.tile))
-                let at = viewport.viewPoint(from: cell.origin)
-                let width = cell.size.width * viewport.scale
-                let side = max(4, width)
-                let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
-                guard rect.intersects(view) else { continue }
-                if mark.change == .deleted {
-                    paths[mark.session, default: (Path(), Path())].outlined.addRect(rect.insetBy(dx: 0.75, dy: 0.75))
-                } else {
-                    paths[mark.session, default: (Path(), Path())].filled.addRect(rect)
-                }
-            }
-            for session in paths.keys.sorted() {
-                guard let pair = paths[session] else { continue }
-                let color = store.agent(session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted
-                context.fill(pair.filled, with: .color(color.opacity(0.9)))
-                context.stroke(pair.outlined, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
-            }
-        }
-        // CO4b: a file two tasks changed, ringed in amber around its marks, dashed
-        // over a dark halo as its frame is (CO4b review: a selection is a solid
-        // amber square, drawn after, inside it).
-        if let shared, !shared.isEmpty {
-            var outlines = Path()
-            for tile in shared where tile < grid.count {
-                let cell = block.world(grid.rect(tile))
-                let at = viewport.viewPoint(from: cell.origin)
-                let width = cell.size.width * viewport.scale
-                // N3: the selected file's ring stays outside its square (at least 6 pt
-                // on screen, drawn after), which covered it on small tiles.
-                let side = tile == selected ? max(6, width) + 6 : max(4, width) + 4
-                let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
-                if rect.intersects(view) { outlines.addRect(rect) }
-            }
-            context.stroke(outlines, with: .color(AtlasTheme.background.opacity(0.85)), lineWidth: 3)
-            context.stroke(outlines, with: .color(AtlasTheme.amber), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
-        }
-        // LM9b: the tile an agent is working on now glows in its colour, a soft
-        // ring around a bright one, at least 8 pt wide (no animation: it lasts
-        // while the touch is live, so Reduce Motion needs nothing more).
-        for item in live ?? [] where item.tile < grid.count {
-            let cell = block.world(grid.rect(item.tile))
-            let at = viewport.viewPoint(from: cell.origin)
-            let width = cell.size.width * viewport.scale
-            let side = max(8, width)
-            let rect = CGRect(x: at.x + width / 2 - side / 2, y: at.y + width / 2 - side / 2, width: side, height: side)
-            guard rect.insetBy(dx: -6, dy: -6).intersects(view) else { continue }
-            let color = store.agent(item.session).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted
-            context.stroke(Path(roundedRect: rect.insetBy(dx: -3, dy: -3), cornerRadius: 3), with: .color(color.opacity(0.35)), lineWidth: 5)
-            context.stroke(Path(roundedRect: rect, cornerRadius: 2), with: .color(color), lineWidth: 2)
-        }
-        if let selected, selected < grid.count {
-            let cell = block.world(grid.rect(selected))
-            let at = viewport.viewPoint(from: cell.origin)
-            let side = max(6, cell.size.width * viewport.scale)
-            let center = CGPoint(x: at.x + cell.size.width * viewport.scale / 2, y: at.y + cell.size.height * viewport.scale / 2)
-            context.stroke(Path(CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)),
-                           with: .color(AtlasTheme.accent), lineWidth: 2)
-        }
-    }
-
     /// Asks, a moment after the camera last moved, for the edges among each whole
     /// map's frames in view whose tiles are big enough (most visible first); a map
     /// with none drops its edges.
@@ -952,81 +778,33 @@ struct WorkspaceCanvasView: View {
         return selected
     }
 
-    /// MS6: the bundles between the laid-out frames' centres (`WholeMapTileDrawing`); UI11b: along their routes.
-    private func drawFrameBundles(_ set: WholeMapBundleSet, laidOut: ArchitectureLaidOutScene, block: ArchitectureMapBlock,
-                                  viewport: WorkspaceViewport, selected: Set<String>, replaced: (String, String) -> Bool,
-                                  context: inout GraphicsContext) {
-        var centers: [String: CGPoint] = [:]
-        for bundle in set.bundles {
-            for node in [bundle.a, bundle.b] where centers[node] == nil {
-                guard let rect = laidOut.frames[node] else { continue }
-                let point = viewport.viewPoint(from: block.world(rect).center)
-                centers[node] = CGPoint(x: point.x, y: point.y)
-            }
-        }
-        WholeMapTileDrawing.drawBundles(set, centers: centers, selected: selected, color: AtlasTheme.accent, replaced: replaced,
-                                        routes: map.bundleRoutes[block.projectID]?.routes,
-                                        point: { let p = viewport.viewPoint(from: block.world($0)); return CGPoint(x: p.x, y: p.y) }, context: &context)
-    }
+    /// MZ0: the colours the whole map draws with.
+    static let palette = WholeMapPalette(background: AtlasTheme.background, panel: AtlasTheme.panel, line: AtlasTheme.line,
+                                         text: AtlasTheme.text, muted: AtlasTheme.muted, accent: AtlasTheme.accent, amber: AtlasTheme.amber,
+                                         agent: { $0.map(AtlasTheme.agentColor(slot:)) ?? AtlasTheme.muted },
+                                         community: { rank in
+                                             let hues = WholeMapMarkText.communityHues // ArchitectureMapController.communityColor's
+                                             return Color(hue: hues[rank % hues.count], saturation: 0.55, brightness: 0.85)
+                                         })
 
-    /// LM8c: a name a tile or folder band could show: its text and where.
-    struct TileLabel { let text: String; let rect: CGRect; let weight: Font.Weight }
-
-    /// LM8c: folder names where each folder band starts once tiles are 14 pt, and
-    /// from 56 pt file names in their tiles. Every frame offers the names that
-    /// start on screen (LM8c review); `drawTileLabels` lays out the ones nearest
-    /// the middle of the view.
-    static let tileLabelBudget = 120
-    private func tileLabels(_ frame: WholeMapTiles.Frame, files: WholeMapFileSet?, left: Double, top: Double, pixels: Double,
-                            rows: Range<Int>, columns: Range<Int>, into labels: inout [TileLabel]) {
-        guard let files, pixels >= 14, !rows.isEmpty, !columns.isEmpty else { return }
-        let grid = frame.grid
-        if pixels >= 56 {
-            for row in rows {
-                for column in columns {
-                    let tile = row * grid.columns + column
-                    guard tile < grid.count else { continue }
-                    labels.append(TileLabel(text: files.files[Int(frame.files[tile])].name,
-                                            rect: CGRect(x: left + Double(column) * pixels + 4, y: top + Double(row) * pixels + 4,
-                                                         width: pixels * 0.88 - 8, height: min(14, pixels * 0.88 - 8)),
-                                            weight: .regular))
-                }
-            }
-            return
-        }
-        // Folder names where a band starts on screen, on its first row, when it is wide enough.
-        let first = rows.lowerBound * grid.columns, last = min(grid.count, rows.upperBound * grid.columns)
-        guard first < last else { return }
-        for run in frame.folders(overlapping: first..<last) {
-            let row = run.first / grid.columns, column = run.first % grid.columns
-            guard rows.contains(row), columns.contains(column) else { continue }
-            let width = Double(min(grid.columns - column, run.count)) * pixels
-            guard width >= 72 else { continue }
-            let name = files.folderName(run.folder)
-            let line = min(pixels * 0.88, 14)
-            labels.append(TileLabel(text: name.isEmpty ? "/" : name,
-                                    rect: CGRect(x: left + Double(column) * pixels + 3, y: top + Double(row) * pixels + (pixels * 0.88 - line) / 2,
-                                                 width: width - 6, height: line),
-                                    weight: .medium))
-        }
-    }
-
-    /// Lays out at most `tileLabelBudget` of the offered names, nearest `center`
-    /// first: each is a text layout (about 36 µs, measured), one line, clipped.
-    private func drawTileLabels(_ labels: [TileLabel], center: CGPoint, context: inout GraphicsContext) {
-        guard !labels.isEmpty else { return }
-        func distance(_ label: TileLabel) -> Double {
-            let dx = label.rect.midX - center.x, dy = label.rect.midY - center.y
-            return dx * dx + dy * dy
-        }
-        let chosen = labels.count <= Self.tileLabelBudget ? labels
-            : Array(labels.map { (distance($0), $0) }.sorted { $0.0 < $1.0 }.prefix(Self.tileLabelBudget).map(\.1))
-        for label in chosen {
-            var clipped = context
-            clipped.clip(to: Path(label.rect))
-            clipped.draw(Text(label.text).font(.system(size: 10, weight: label.weight)).foregroundColor(AtlasTheme.text),
-                         at: CGPoint(x: label.rect.minX, y: label.rect.midY), anchor: .leading)
-        }
+    /// MZ0: what a project's whole map draws, from the store and this view's state.
+    private func wholeInput(_ block: ArchitectureMapBlock, laidOut: ArchitectureLaidOutScene,
+                            glowing: [String: [WholeMapTiles.LiveTile]]) -> WholeMapDrawInput {
+        let project = block.projectID
+        let selectedTile: (frame: String, tile: Int)? = if case .file(let p, _, let path) = store.workspace.state.selection, p == project {
+            map.selectedTile(projectID: p, path: path) } else { nil }
+        let listing = map.wholeEdges[project]
+        let stale = listing.map { l in (l.requested?.owners ?? (l.failed ? l.failedOwners : nil)).map { $0 != l.shownFor?.owners } ?? false } ?? false
+        let waiting = map.tileFiles[project]?.files.isEmpty ?? true ? map.wholeLoadKinds[project]?.placeholder : nil
+        let store = self.store
+        return WholeMapDrawInput(laidOut: laidOut, origin: block.sceneOrigin, tiles: map.tiles[project], files: map.tileFiles[project],
+                                 bundles: map.bundles[project], routes: map.bundleRoutes[project]?.routes,
+                                 edges: listing?.edges, edgesStale: stale, coverage: listing?.coverage,
+                                 marks: map.liveMarks[project], shared: map.sharedTiles[project], glowing: glowing,
+                                 selectedEntity: selectedEntity.flatMap { $0.project == project ? $0.entity : nil },
+                                 selectedTile: selectedTile, highlightedTile: highlightedTile(project, selected: selectedTile),
+                                 communityRanks: map.communityLens.contains(project) ? map.communities[project]?.rankByOwner : nil,
+                                 waiting: waiting, slot: { store.agent($0)?.slot })
     }
 
     // MARK: File cards (FC1)
