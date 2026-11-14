@@ -401,7 +401,11 @@ In the order that unblocks the most:
   in imported projects, and a shell command only in projects' own folders
   and Noon's task workspaces; terminal providers aren't seen there. Until
   XP5, the map doesn't draw such a touch (the token stays on the task's own
-  project).
+  project). Measured with real agents (XP11): Claude Code in auto mode reads
+  and edits through combined shell commands (`cd …; sed -i …`), which aren't
+  seen outside the task's workspaces, so an edit of a project's own folder
+  made that way gets no note, token move or amber flag (in the task's
+  workspace and its copies the watchers see every write).
 
 The October 18 hang watcher expired (October 21) without a capture; the
 app's own freeze detector (PF2) replaces it: a long stall leaves a line in

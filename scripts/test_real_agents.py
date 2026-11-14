@@ -763,7 +763,10 @@ class RealAgentTests(unittest.TestCase):
             "Do nothing else.")
         if kind == 'claude':
             binary, provider, integration = program('claude'), 'Claude Code', 'claude_hooks'
-            prompts = self.claude_prompts(r'(server|index)\.js')
+            # Only Claude's trust dialog and its edit dialogs for the two files:
+            # server.js runs, so no shell command naming it is approved (review).
+            prompts = [self.claude_prompts('')[0],
+                       (r'Doyouwantto(create|makethiseditto|overwrite)(server|index)\.js', '\r', 'permission')]
         else:
             binary, provider, integration = guarded('codex', self.root / 'agents'), 'Codex', 'codex_hooks'
             prompts = self.CODEX_PROMPTS

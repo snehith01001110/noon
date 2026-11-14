@@ -336,13 +336,15 @@ its instruction naming `shop-api`'s own folder by its absolute path).
 | Questions answered | Folder trust only (the user's settings run it in auto mode) | Folder trust only | Folder trust only |
 | Where the edits landed | `index.js` in the task's workspace, `server.js` in its copy; both originals clean | The same | The same: the copy, after the brief |
 | How it edited | Compound shell commands (`cd …; sed -i …`, `cat > …`): written files seen by the watchers, each under its own record (the copy's under the copy); a `cat -n` of the copy's file is a read of the copy | Shell commands and one `apply_patch`; written files seen by the watchers under each record | As run 1 |
-| What it was told | The brief naming the copy and its original (no other task ran, so no note) | The same | The same; no original-folder note (it never edited there) |
+| What it was told | The brief naming the copy and its original, to the model (it isn't drawn in the terminal; the task's activity has it); no other task ran, so no note | The same | The same; no original-folder note (it never edited there) |
 | What it asked Noon | Nothing | Nothing | Nothing |
 | Merges | `shop-api` then `shop-web`: both clean, completed | The same | The same |
 
 The agents' closing messages said the work was in the copy and that Noon
-reviews and merges it (Claude). Claude ran the server and the client to
-check its change (a process on port 3000 during its turn). Nothing touched
+reviews and merges it (Claude). Both agents ran the server and the client
+to check their change (a process on port 3000 of this Mac during the
+turn). In default permissions the test approves only Claude's edit dialogs
+for the two files, never a shell command. Nothing touched
 a folder outside the fixtures (no `outside` record, originals clean until
 the merges); no text but the recorded screens was read (no transcript, no
 usage read).

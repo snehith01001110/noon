@@ -9,6 +9,20 @@ map tickets.
 
 ## Open follow-ups
 
+- From XP11's real runs (November 13; ticket): Claude Code 2.1.325 in auto
+  mode reads and edits through combined shell commands (`cd DIR; sed -i …;
+  cat > …`), which `shell_reads`/`shell_writes` don't parse, so its work in
+  a project's own folder isn't seen (no `outside` record, note or token
+  move). Options: follow a leading literal `cd` in `;`/`&&` chains, or
+  watch imported projects' own folders while a task runs.
+- From XP10's review (November 13): the original-folder note's fallback
+  for a project name and path over 400 characters points at
+  ATLAS_TASK_COPIES, which doesn't hold the task's own workspace; a copy's
+  facts that fail make the whole `noon_status` answer "busy"; at start two
+  600-character advices can be joined in one hook output.
+- From XP9's review (November 13): while a copy's Changes is shown, its
+  task's own Changes polls at the background pace.
+
 - From the SSH picker fix's review (November 13): on Add Project over
   SSH, `setup.notice` (set when a chosen subfolder resolves to its
   repository) isn't shown anywhere in the picker's sheet (as before).

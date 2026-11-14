@@ -13,8 +13,9 @@ The latest main/Play build (not published 0.4.0) works across projects:
   toolbar's menu tick projects of one or several computers; Noon arranges
   them to fit the window, naming each computer.
 - **Agents are followed into other projects:** when a task's agent reads or
-  edits a file of another project in Noon, its token moves there, and its row
-  says where; in amber when that is the project's own folder, whose changes
+  edits a file of another project in Noon and Noon sees it (the agent's file
+  tools, or a plain shell command; one that combines several isn't seen),
+  its token moves there, and its row says where; in amber when that is the project's own folder, whose changes
   aren't reviewed or merged with the task.
 - **A task can work in several projects:** choose them under **Also works
   in** when you start it. The agent gets its own copy of each, is told where
