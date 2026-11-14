@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
-private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box"]
+private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -104,12 +104,12 @@ func load(_ dir: URL) throws -> Dump {
 
 struct Zoom { let name: String; let viewport: WorkspaceViewport; let moving: Bool }
 
-/// Fit as the canvas fits one project (its block, 56 pt of padding, at most 1), half
+/// Fit as the canvas fits one project (its block, 24 pt of padding, at most 1), half
 /// and twice that, then the largest frame's tiles at 4, 8, 12, 24 and 48 pt, and the
 /// 12 pt view as a glide frame draws it.
 func zooms(_ dump: Dump, view: CGSize) -> [Zoom] {
     let size = GraphSize(width: view.width, height: view.height), middle = GraphPoint(x: view.width / 2, y: view.height / 2)
-    var fit = WorkspaceViewport.fitting(dump.block, in: size, padding: 56)
+    var fit = WorkspaceViewport.fitting(dump.block, in: size, padding: 24)
     fit = fit.zoom(to: min(1, fit.scale), anchoredAt: middle)
     var out = [Zoom(name: "fit", viewport: fit, moving: false),
                Zoom(name: "fit-half", viewport: fit.zoom(to: fit.scale / 2, anchoredAt: middle), moving: false),
@@ -327,6 +327,15 @@ func layoutNumbers(_ dump: Dump) -> [String: Any] {
         "systems_share_of_map": round2(groupArea / max(w * h, 1)),
     ]
     if let b = dump.bundles {
+        // MZ4: how far apart connected frames sit: the weighted Manhattan distance between
+        // their centres, over the map's own size (the square root of its area).
+        var weighted = 0.0, total = 0.0
+        for bundle in b.bundles {
+            guard let ra = frames[bundle.a], let rb = frames[bundle.b] else { continue }
+            weighted += Double(bundle.total) * (abs(ra.x + ra.width / 2 - rb.x - rb.width / 2) + abs(ra.y + ra.height / 2 - rb.y - rb.height / 2))
+            total += Double(bundle.total)
+        }
+        out["connected_spread"] = round2(weighted / max(total, 1) / max((w * h).squareRoot(), 1))
         out["lines_drawn"] = b.bundles.count; out["lines_left_out"] = b.hidden
         out["lines_mostly_likely"] = b.bundles.filter(\.dashed).count
         out["lines_unrouted"] = dump.routes?.unrouted ?? 0

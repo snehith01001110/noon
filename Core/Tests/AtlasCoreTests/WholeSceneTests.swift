@@ -376,9 +376,11 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
 
 @Test func anAnchoredOrderIsKeptWhileItIsAboutAsGood() throws {
     let input = groupsInput(10)
-    let first = try WholeSceneLayout.layout(input, weights: symmetric([("f1", "f2", 10), ("f5", "f6", 10)]), anchor: nil)
+    // MZ4: weights of 100 (1 against 10 was a tenth of them, no longer small once the
+    // skyline's four columns put f7 and f8 two rows apart).
+    let first = try WholeSceneLayout.layout(input, weights: symmetric([("f1", "f2", 100), ("f5", "f6", 100)]), anchor: nil)
     // A small change in the weights keeps the order (no jump)...
-    let nudged = try WholeSceneLayout.layout(input, weights: symmetric([("f1", "f2", 10), ("f5", "f6", 10), ("f7", "f8", 1)]),
+    let nudged = try WholeSceneLayout.layout(input, weights: symmetric([("f1", "f2", 100), ("f5", "f6", 100), ("f7", "f8", 1)]),
                                              anchor: first.order)
     #expect(nudged.order == first.order)
     #expect(nudged.geometry == first.geometry)

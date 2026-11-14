@@ -10,7 +10,8 @@ import Foundation
 /// Its geometry is validated like any engine's. Other scenes keep their engines.
 public struct WholeSceneLayout: SceneLayoutEngine {
     /// MZ3: version 3 sizes frames to their files (`WholeFrameSize`).
-    public static let engineIdentity = SceneEngineIdentity(id: "atlas.whole-pack", version: "3")
+    /// MZ4: version 4 places with a skyline (`skyline`).
+    public static let engineIdentity = SceneEngineIdentity(id: "atlas.whole-pack", version: "4")
     public var identity: SceneEngineIdentity { Self.engineIdentity }
     public init() {}
 
@@ -96,8 +97,10 @@ public struct WholeSceneLayout: SceneLayoutEngine {
 
     /// UI11a: how far apart connected rectangles sit when `order` is packed: the sum
     /// of each pair's weight times the Manhattan distance between their centres.
-    static func spread(_ sizes: [GraphSize], gap: Double, order: [Int], neighbours: Neighbours) -> Double {
-        let origins = pack(sizes, gap: gap, order: order).origins
+    /// MZ4: `width`, the rows' width the placement will use (its trials pack rows of
+    /// it, linear, as the skyline places them at that width).
+    static func spread(_ sizes: [GraphSize], gap: Double, order: [Int], neighbours: Neighbours, width: Double? = nil) -> Double {
+        let origins = width.map { rows(sizes, gap: gap, order: order, width: $0).origins } ?? pack(sizes, gap: gap, order: order).origins
         var total = 0.0
         for a in sizes.indices {
             let ax = origins[a].x + sizes[a].width / 2, ay = origins[a].y + sizes[a].height / 2
@@ -113,15 +116,15 @@ public struct WholeSceneLayout: SceneLayoutEngine {
     /// `improvePasses` times: deterministic, and only up to `improveLimit` rectangles
     /// (each trial packs them all again).
     static let improveWindow = 4, improvePasses = 2, improveLimit = 400
-    static func improved(_ order: [Int], sizes: [GraphSize], gap: Double, neighbours: Neighbours) -> [Int] {
+    static func improved(_ order: [Int], sizes: [GraphSize], gap: Double, neighbours: Neighbours, width: Double? = nil) -> [Int] {
         guard order.count > 2, order.count <= improveLimit, neighbours.contains(where: { !$0.isEmpty }) else { return order }
-        var order = order, best = spread(sizes, gap: gap, order: order, neighbours: neighbours)
+        var order = order, best = spread(sizes, gap: gap, order: order, neighbours: neighbours, width: width)
         for _ in 0..<improvePasses {
             var moved = false
             for i in order.indices {
                 for j in (i + 1)..<min(order.count, i + 1 + improveWindow) {
                     order.swapAt(i, j)
-                    let cost = spread(sizes, gap: gap, order: order, neighbours: neighbours)
+                    let cost = spread(sizes, gap: gap, order: order, neighbours: neighbours, width: width)
                     if cost < best - 1e-9 { best = cost; moved = true } else { order.swapAt(i, j) }
                 }
             }
@@ -142,6 +145,96 @@ public struct WholeSceneLayout: SceneLayoutEngine {
             }
         }
         return out
+    }
+
+    /// MZ4: rectangles of `sizes` placed in `order` (tallest first when nil), `gap`
+    /// apart, each at the lowest free place it fits (then the leftmost) under a
+    /// skyline as wide as `pack`'s rows: a tall rectangle beside short ones no longer
+    /// leaves the rest of its row empty, so the shape stays near `aspect`. Each
+    /// one's origin, in the order given, and the extent. Deterministic; quadratic in
+    /// the rectangles (the improvement's trials keep `pack`, which is linear).
+    /// MZ4: of the skylines at widths around `pack`'s row width, the one whose
+    /// extent fits a view of `aspect`'s shape at the largest scale (the least
+    /// `max(width, height × aspect)`; ties to the narrower): a few large systems no
+    /// longer leave the map square.
+    static let widthTrials: [Double] = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.7, 2]
+    static func skyline(_ sizes: [GraphSize], gap: Double, order given: [Int]? = nil) -> (origins: [GraphPoint], width: Double, height: Double) {
+        guard !sizes.isEmpty else { return ([], 0, 0) }
+        return skyline(sizes, gap: gap, order: given, width: bestWidth(sizes, gap: gap, order: given))
+    }
+
+    /// MZ4: the skyline width (gap included) of `skyline`'s best trial for `order`.
+    static func bestWidth(_ sizes: [GraphSize], gap: Double, order given: [Int]?) -> Double {
+        let area = sizes.reduce(0) { $0 + ($1.width + gap) * ($1.height + gap) }
+        let widest = sizes.map(\.width).max() ?? 0
+        let base = (area * aspect).squareRoot()
+        var best: (width: Double, extent: Double)?
+        for k in widthTrials {
+            let width = max(widest, base * k) + gap
+            let packed = skyline(sizes, gap: gap, order: given, width: width)
+            let extent = max(packed.width, packed.height * aspect)
+            if best.map({ extent < $0.extent - 1e-9 }) ?? true { best = (width, extent) }
+        }
+        return best?.width ?? widest + gap
+    }
+
+    /// MZ4: rows of at most `target` (gap included), in `order`: the improvement's trials.
+    static func rows(_ sizes: [GraphSize], gap: Double, order: [Int], width target: Double) -> (origins: [GraphPoint], width: Double, height: Double) {
+        var origins = Array(repeating: GraphPoint(x: 0, y: 0), count: sizes.count)
+        var (x, y, row, width) = (0.0, 0.0, 0.0, 0.0)
+        for i in order {
+            let size = sizes[i]
+            if x > 0 && x + size.width + gap > target + 1e-9 { y += row + gap; (x, row) = (0, 0) }
+            origins[i] = GraphPoint(x: x, y: y)
+            x += size.width + gap
+            row = max(row, size.height)
+            width = max(width, x - gap)
+        }
+        return (origins, width, y + row)
+    }
+
+    static func skyline(_ sizes: [GraphSize], gap: Double, order given: [Int]?, width target: Double)
+        -> (origins: [GraphPoint], width: Double, height: Double) {
+        let order = given ?? tallest(sizes)
+        // The skyline: segments left to right covering 0 ..< target, each at a height.
+        var xs: [Double] = [0], ws: [Double] = [target], ys: [Double] = [0]
+        var origins = Array(repeating: GraphPoint(x: 0, y: 0), count: sizes.count)
+        var (width, height) = (0.0, 0.0)
+        for i in order {
+            let w = sizes[i].width + gap, h = sizes[i].height + gap
+            var best: (y: Double, x: Double, first: Int)?
+            for start in xs.indices {
+                let x = xs[start]
+                guard x == 0 || x + w <= target + 1e-9 else { break }
+                // The highest segment under x ..< x + w.
+                var top = 0.0, k = start
+                while k < xs.count, xs[k] < x + w - 1e-9 { top = max(top, ys[k]); k += 1 }
+                if best.map({ top < $0.y - 1e-9 || (abs(top - $0.y) <= 1e-9 && x < $0.x) }) ?? true { best = (top, x, start) }
+            }
+            let place = best!
+            origins[i] = GraphPoint(x: place.x, y: place.y)
+            width = max(width, place.x + w - gap); height = max(height, place.y + h - gap)
+            // The new segment replaces what it covers; a segment it partly covers keeps the rest.
+            let end = place.x + w
+            var nx: [Double] = [], nw: [Double] = [], ny: [Double] = [], inserted = false
+            func insert() { if !inserted { nx.append(place.x); nw.append(w); ny.append(place.y + h); inserted = true } }
+            for k in xs.indices {
+                let a = xs[k], b = xs[k] + ws[k]
+                if b <= place.x + 1e-9 { nx.append(a); nw.append(ws[k]); ny.append(ys[k]); continue }
+                if a >= end - 1e-9 { insert(); nx.append(a); nw.append(ws[k]); ny.append(ys[k]); continue }
+                if a < place.x - 1e-9 { nx.append(a); nw.append(place.x - a); ny.append(ys[k]) }
+                insert()
+                if b > end + 1e-9 { nx.append(end); nw.append(b - end); ny.append(ys[k]) }
+            }
+            insert()
+            (xs, ws, ys) = (nx, nw, ny)
+            // Neighbours at one height are one segment.
+            var k = 1
+            while k < xs.count {
+                if abs(ys[k] - ys[k - 1]) <= 1e-9 { ws[k - 1] += ws[k]; xs.remove(at: k); ws.remove(at: k); ys.remove(at: k) } else { k += 1 }
+            }
+        }
+        return (origins, width, height)
     }
 
     /// Rectangles of `sizes` packed in rows toward `aspect`, `gap` apart, from
@@ -226,7 +319,7 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                                   neighbours: neighbours(count: ids.count, weights: weights,
                                                          owner: Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })))
                     if let childOrder { order.children[node.id] = childOrder.map { ids[$0] } }
-                    let packed = pack(childSizes, gap: frameGap, order: childOrder)
+                    let packed = skyline(childSizes, gap: frameGap, order: childOrder)
                     inner[r] = packed
                     let minimum = SceneBinTable.minimumGroupSize
                     sizes.append(GraphSize(width: max(minimum.width, packed.width + 2 * SceneBinTable.groupPadding),
@@ -242,16 +335,21 @@ public struct WholeSceneLayout: SceneLayoutEngine {
             let near = neighbours(count: roots.count, weights: weights, owner: rootOf)
             // UI11a: the connected order improved in two dimensions; an anchor is kept
             // while it spreads connections at most a tenth more (`keep`), as MS7 kept it.
+            // MZ4: one width for every order (chosen from the sizes alone, tallest first), so an
+            // order is improved and judged at the width it is placed at, and a kept one lands
+            // where it was.
+            let rootWidth = bestWidth(sizes, gap: groupGap, order: nil)
             let rootOrder: [Int]? = !ordering || weights.isEmpty && anchor == nil ? nil : {
-                let fresh = improved(connected(sizes, neighbours: near), sizes: sizes, gap: groupGap, neighbours: near)
+                let width = rootWidth
+                let fresh = improved(connected(sizes, neighbours: near), sizes: sizes, gap: groupGap, neighbours: near, width: width)
                 guard let anchor = anchor?.roots, anchor.count == rootIDs.count, Set(anchor) == Set(rootIDs) else { return fresh }
                 let index = Dictionary(uniqueKeysWithValues: rootIDs.enumerated().map { ($1, $0) })
                 let kept = anchor.map { index[$0]! }
-                return spread(sizes, gap: groupGap, order: kept, neighbours: near) * keep
-                    <= spread(sizes, gap: groupGap, order: fresh, neighbours: near) ? kept : fresh
+                return spread(sizes, gap: groupGap, order: kept, neighbours: near, width: width) * keep
+                    <= spread(sizes, gap: groupGap, order: fresh, neighbours: near, width: width) ? kept : fresh
             }()
             if let rootOrder { order.roots = rootOrder.map { rootIDs[$0] } }
-            let placed = pack(sizes, gap: groupGap, order: rootOrder)
+            let placed = skyline(sizes, gap: groupGap, order: rootOrder, width: rootWidth)
             return (order, inner, sizes, placed)
         }
         // UI11a review: the extent from tallest-first packing, whatever the order (so a

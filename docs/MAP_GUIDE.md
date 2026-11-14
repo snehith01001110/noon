@@ -58,6 +58,9 @@ values (for `.env` files it reads the names only).
 - **Placement on the whole map:** systems that import each other most sit
   next to each other, across rows as well as along them, and keep their
   places when the map is made again unless the connections changed a lot.
+  Each system goes to the highest free place it fits, so the map fills a
+  window-shaped area without holes beside tall systems, and Fit leaves a
+  narrow margin.
   The space between systems grows with the map, so they stay apart (about
   4 points between systems, 6 between groups) when it fits the window.
 - **Connections on the whole map:** lines join the systems whose files import
