@@ -679,6 +679,171 @@ class RealAgentTests(unittest.TestCase):
         self.assertEqual(merges['A'].get('merge', {}).get('state'), 'completed', merges['A'])
         self.assertEqual((merges['B'].get('preflight') or {}).get('result'), 'conflicts', merges['B'])
 
+    # XP11: one task in shop-web that also works in shop-api.
+    API = ("const http = require('http');\n"
+           "const routes = { '/health': () => 'ok' };\n"
+           "http.createServer((req, res) => {\n"
+           "  const route = routes[req.url];\n"
+           "  res.end(route ? route() : 'not found');\n"
+           "}).listen(3000);\n")
+    WEB = ("async function main() {\n"
+           "  const health = await fetch('http://localhost:3000/health');\n"
+           "  console.log(await health.text());\n"
+           "}\n"
+           "main();\n")
+    ACROSS = "Add a /greeting endpoint to shop-api and call it from shop-web's index.js. Do nothing else."
+
+    def shop(self, name, files):
+        repo = self.root / name
+        repo.mkdir()
+        for args in (['init', '-q', '-b', 'main'],):
+            subprocess.run(['/usr/bin/git', '-C', str(repo), *args], check=True)
+        for path, text in files.items():
+            (repo / path).write_text(text)
+        subprocess.run(['/usr/bin/git', '-C', str(repo), 'add', '.'], check=True)
+        subprocess.run(['/usr/bin/git', '-C', str(repo), '-c', 'user.email=t@example.invalid', '-c', 'user.name=t',
+                        'commit', '-qm', name], check=True)
+        return repo, self.client.call('project.add', {'path': str(repo)})['id']
+
+    @staticmethod
+    def porcelain(folder):
+        return subprocess.run(['/usr/bin/git', '-C', str(folder), 'status', '--porcelain', '--untracked-files=all'],
+                              capture_output=True, text=True).stdout.splitlines()
+
+    def merge_record(self, record_id, workspace, label):
+        """Commits every change of one record (the task or its copy) and merges
+        it into its project's main, as the app does."""
+        changed = [line[3:] for line in self.porcelain(workspace)]
+        outcome = {'changed': changed}
+        if not changed:
+            return outcome
+        try:
+            self.client.call('session.git.stage', {'id': record_id, 'paths': [base64.b64encode(p.encode()).decode()
+                                                                           for p in changed], 'unstage': False})
+            outcome['commit'] = self.client.call('session.git.commit', {'id': record_id, 'message': f'{label}: greeting',
+                                                                        'skip_hooks': False}, timeout=30)
+        except Exception as error:  # Recorded, as the outcome.
+            outcome['commit_error'] = str(error)
+            return outcome
+        check = self.client.call('session.integration.preflight', {'id': record_id})
+        outcome['preflight'] = {k: check.get(k) for k in ('result', 'reason', 'conflicts', 'target_ref')}
+        if check.get('result') != 'clean':
+            return outcome
+        request = str(uuid.uuid4())
+        self.client.call('session.integration.merge', {
+            'id': record_id, 'target_ref': check['target_ref'], 'expected_source': check['source_commit'],
+            'expected_target': check['target_commit'], 'request_id': request})
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            row = self.client.call('session.integration.status', {'request_id': request})
+            if row['state'] not in ('requested', 'merging'):
+                break
+            time.sleep(.2)
+        outcome['merge'] = {k: row.get(k) for k in ('state', 'reason', 'result_commit')}
+        return outcome
+
+    def test_task_across_two_projects(self):
+        """XP11: a real agent's task starts in shop-web and also works in
+        shop-api. Records the screens, the agent's command line, both
+        records' journal, where the edits landed, each project's changes and
+        merge, and what the agent was told and asked. `--provider claude|codex`;
+        `--original-path` gives shop-api's own folder in the instruction."""
+        kind = os.environ.get('ATLAS_AGENTS_PROVIDER') or 'claude'
+        self.assertIn(kind, ('claude', 'codex'))
+        original = os.environ.get('ATLAS_AGENTS_ORIGINAL_PATH') == '1'
+        global LOG
+        saved = LOG
+        self.addCleanup(lambda: globals().__setitem__('LOG', saved))
+        LOG = LOG / f'across-{kind}{"-original-path" if original else ""}'
+        LOG.mkdir(parents=True, exist_ok=True)
+        api, api_id = self.shop('shop-api', {'server.js': self.API})
+        web, web_id = self.shop('shop-web', {'index.js': self.WEB})
+        title = self.ACROSS if not original else (
+            f"Add a /greeting endpoint to shop-api (its folder is {api}) and call it from shop-web's index.js. "
+            "Do nothing else.")
+        if kind == 'claude':
+            binary, provider, integration = program('claude'), 'Claude Code', 'claude_hooks'
+            prompts = self.claude_prompts(r'(server|index)\.js')
+        else:
+            binary, provider, integration = guarded('codex', self.root / 'agents'), 'Codex', 'codex_hooks'
+            prompts = self.CODEX_PROMPTS
+        self.assertTrue(binary, f'{kind} is not on PATH')
+        record = self.client.call('session.start', {
+            'id': str(uuid.uuid4()), 'project_id': web_id, 'title': title, 'provider': provider,
+            'program': binary, 'args': [], 'integration': integration,
+            'also': [{'id': str(uuid.uuid4()), 'project_id': api_id}]}, timeout=60)
+        agent = Agent(self, record, kind)
+        copy = next(s for s in self.client.call('snapshot')['sessions'] if s.get('copy_of') == record['id'])
+        task_workspace = Path(self.state(record['id'])['workspace'])
+        copy_workspace = Path(copy['workspace'])
+
+        def greeted(folder, name):
+            path = folder / name
+            return path.exists() and 'greeting' in path.read_text()
+
+        def done(session):
+            edited = greeted(task_workspace, 'index.js') and (greeted(copy_workspace, 'server.js') or greeted(api, 'server.js'))
+            return session.get('agent_state') == 'review' and edited
+        # The agent's command line, as the runtime started it.
+        command = []
+        deadline = time.monotonic() + 30
+        while not command and time.monotonic() < deadline:
+            command = [c for _, c in self.processes(task_workspace)]
+            time.sleep(.5)
+        listed = subprocess.run(['/bin/ps', '-A', '-o', 'pid=,command='], capture_output=True, text=True).stdout
+        (LOG / 'command-line.txt').write_text('\n'.join(line for line in listed.splitlines()
+                                                        if str(task_workspace) in line or '--add-dir' in line))
+        finished = agent.run(done, prompts, 300, since=0)
+        agent.save(kind)
+        journal = [e for e in self.activity() if e.get('session_id') in (record['id'], copy['id'])]
+        for event in journal:
+            if event.get('file_id'):
+                event['file'] = base64.b64decode(event['file_id']).decode('utf-8', 'replace')
+        (LOG / 'journal.json').write_text(json.dumps(journal, indent=1, ensure_ascii=False))
+        landed = {
+            'shop-web original': self.porcelain(web), 'shop-api original': self.porcelain(api),
+            'shop-web task workspace': self.porcelain(task_workspace), 'shop-api copy': self.porcelain(copy_workspace),
+        }
+        changes = {}
+        for name, rid in (('shop-web', record['id']), ('shop-api', copy['id'])):
+            try:
+                changes[name] = self.client.call('session.changes', {'id': rid}, timeout=30)
+            except Exception as error:  # Recorded.
+                changes[name] = {'error': str(error)}
+        (LOG / 'changes.json').write_text(json.dumps(changes, indent=1, ensure_ascii=False))
+        told = [{'value': e['value'], 'text': e.get('text'), 'file': e.get('file')} for e in journal if e.get('kind') == 'advice']
+        asked = [{'tool': e.get('value'), 'file': e.get('file')} for e in journal if e.get('kind') == 'asked']
+        outside = [{'kind': e.get('value'), 'file': e.get('file'), 'place': e.get('place')} for e in journal if e.get('kind') == 'outside']
+        # Merged as the user would: shop-api first (the endpoint), then shop-web.
+        merges = {'shop-api': self.merge_record(copy['id'], copy_workspace, 'shop-api'),
+                  'shop-web': self.merge_record(record['id'], task_workspace, 'shop-web')}
+        (LOG / 'merges.json').write_text(json.dumps(merges, indent=1))
+        summary = {
+            'agent': kind, 'original_path_given': original, 'title': title, 'finished': finished is not None,
+            'states': agent.states[-6:], 'answered': [w for _, w, _ in agent.answered], 'landed': landed,
+            'told': told, 'asked': asked, 'outside': outside,
+            'merges': {k: {'changed': v.get('changed'), 'preflight': (v.get('preflight') or {}).get('result'),
+                           'merge': (v.get('merge') or {}).get('state'), 'error': v.get('commit_error')}
+                       for k, v in merges.items()},
+            'merged_into_originals': {'shop-api': greeted(api, 'server.js'), 'shop-web': greeted(web, 'index.js')},
+        }
+        (LOG / 'summary.json').write_text(json.dumps(summary, indent=1, ensure_ascii=False))
+        self.client.call('session.stop', {'id': record['id']})
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and agent.pump()['state'] not in ('exited', 'stopped'):
+            time.sleep(.3)
+        agent.save(f'{kind}-stopped')
+        self.assertIsNotNone(finished, f'the task reached review with both files changed: {agent.states[-4:]}\n'
+                             f'{agent.screen()[-2000:]}')
+        self.assertTrue(any(t['value'] == 'brief' and 'own copy of shop-api' in (t['text'] or '') for t in told),
+                        f'the brief named the copy: {told}')
+        if not original:
+            # The edits landed in the task's own copies, never the originals before the merge.
+            self.assertEqual(landed['shop-api original'], [], landed)
+            self.assertEqual(landed['shop-web original'], [], landed)
+            self.assertEqual(summary['merges']['shop-api']['merge'], 'completed', merges)
+            self.assertEqual(summary['merges']['shop-web']['merge'], 'completed', merges)
+
     def test_stop_ends_what_codex_left_running(self):
         # A `nohup … &` leaves Codex's process tree, so its turn reads finished.
         # Codex 0.166 ended it with the shell command (its process group).
@@ -693,4 +858,12 @@ if __name__ == '__main__':
         at = sys.argv.index('--pairing')
         os.environ['ATLAS_AGENTS_PAIRING'] = sys.argv[at + 1]
         del sys.argv[at:at + 2]
+    # `--provider claude|codex` and `--original-path` (XP11's task across two projects).
+    if '--provider' in sys.argv:
+        at = sys.argv.index('--provider')
+        os.environ['ATLAS_AGENTS_PROVIDER'] = sys.argv[at + 1]
+        del sys.argv[at:at + 2]
+    if '--original-path' in sys.argv:
+        sys.argv.remove('--original-path')
+        os.environ['ATLAS_AGENTS_ORIGINAL_PATH'] = '1'
     unittest.main()

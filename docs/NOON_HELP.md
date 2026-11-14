@@ -247,6 +247,14 @@ up on its own, like any task's workspace. Stop, Resume, Archive and Delete
 act on the whole task. A copy is a separate folder: a relative path such as
 `../backend` from the task's folder doesn't reach it.
 
+Claude Code and Codex are given each copy as a working folder and told where
+it is when they start; they hear about the other tasks in each of those
+projects, and are told once if they edit a project's own folder instead of
+their copy. Gemini CLI, OpenCode and custom commands get the copies too but
+aren't told: name them in your instructions (the `ATLAS_TASK_COPIES`
+environment variable lists them). When one project's change depends on the
+other's, merge that one first: the API before the app that calls it.
+
 ## Notifications
 
 Noon sends macOS notifications when an agent finishes a response, needs input or

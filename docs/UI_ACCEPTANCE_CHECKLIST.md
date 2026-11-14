@@ -745,6 +745,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   copy in Workspace Cleanup; resume the task (its card says B's copy was
   removed); delete the task. The composer's chip shows the remembered
   projects and a click leaves them off for one task.
+- [ ] **What a task with copies is told (XP10):** a Claude Code task in A
+  that also works in B: its terminal shows the brief naming B's copy and B's
+  own folder; ask it to edit a file in B's own folder by its full path: one
+  note naming the copy, and none again for ten minutes; a second task in B
+  edits a file, then the first reads that file in its copy: a note names
+  the second task. The same with Codex (its notes reach the model, not the
+  screen; the task's activity shows them).
 - [ ] **A token in another project (XP5):** a Claude Code task in project A
   reads, then edits, a file of imported project B by its absolute path: the
   token crosses to B's tile with a trail and the row reads "in B's own

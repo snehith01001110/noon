@@ -128,7 +128,10 @@ values (for `.env` files it reads the names only).
   another task's copy of backend", or, in amber, "in backend's own folder,
   not a copy" (an edit there isn't reviewed or merged with the task). Hide
   the project again and the token waits beside the task's own project,
-  saying where it is. Only projects in Noon count, and only what the
+  saying where it is. A task that also works in other projects ("Also works
+  in") works in its own copy of each, so its token moves onto their tiles
+  without the amber flag, and its changed files light in each project.
+  Only projects in Noon count, and only what the
   agents' hooks report (their file tools, plain shell reads and writes,
   Codex's patches).
 - **Agents on the map:** each task is an agent with a number and a color,

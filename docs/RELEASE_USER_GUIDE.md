@@ -6,6 +6,25 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
+## Next release — work across projects
+
+The latest main/Play build (not published 0.4.0) works across projects:
+- **The map shows the projects you choose:** the sidebar's eyes and the
+  toolbar's menu tick projects of one or several computers; Noon arranges
+  them to fit the window, naming each computer.
+- **Agents are followed into other projects:** when a task's agent reads or
+  edits a file of another project in Noon, its token moves there, and its row
+  says where; in amber when that is the project's own folder, whose changes
+  aren't reviewed or merged with the task.
+- **A task can work in several projects:** choose them under **Also works
+  in** when you start it. The agent gets its own copy of each, is told where
+  they are, and each project's changes are reviewed, merged and cleaned up
+  on their own, in one task.
+
+Checked with real Claude Code 2.1.325 and Codex 0.169.0 on two disposable
+projects: each edited only its copies, and both merges went through. Visual
+and hands-on acceptance of these screens is still pending.
+
 ## Next release — folder setup over SSH
 
 The latest main/Play build accepts a plain project folder or a repository with no
