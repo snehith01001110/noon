@@ -12,6 +12,12 @@ values (for `.env` files it reads the names only).
   them. The grid button beside the project's name switches to the
   structure (the systems as cards, with what their manifests declare) and
   back; Noon remembers the choice for each project.
+- **Names:** a system's or frame's title sits in its band when the band has
+  room, else on a small chip over its box, else it waits until you zoom in;
+  folder names show from about half zoom and file names close in, on chips
+  over their tiles, cut with "…" (a file's in the middle) rather than run
+  over anything. The most important names win when there isn't room for
+  all, and the names stay while the map glides.
 - **Tiles:** each file is a tile in the frame of the system holding it, in
   bands by folder. A frame is as big as its files need; a system whose files
   are all in one frame is that one box, named for the system. Far out, a

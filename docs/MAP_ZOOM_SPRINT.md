@@ -50,7 +50,13 @@ their gap lacks, never moved or scaled (tiles stay put, clipped to their
 frame), a frame too small for its room merges into its system's fill and a
 system that can't keep its gap is one block; line ends reach the drawn edges;
 tile gaps 18 %; rule 7's boxes and tiles hold at every reachable zoom of the
-three maps; titles are MZ6's).
+three maps; titles are MZ6's). MZ6 (`WholeMapLabelPlacer`: every title and name a
+candidate placed by priority, systems, then frames, then folders, then files,
+none over another; titles in their band from 15 pt, else on a chip; names on
+chips over tiles, cut to four characters at least; folder names from 12 pt
+tiles where the folder spans 48 pt, file names from 40 pt; 80 names a pass,
+the same during a glide, which draws the names placed for its end; rules 1, 2,
+4 and 7's titles enforced; a 48 pt-tile pass takes 9.5–11 ms).
 
 ## What the user reported, and what causes each
 

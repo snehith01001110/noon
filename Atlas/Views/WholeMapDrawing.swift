@@ -105,8 +105,49 @@ final class WholeMapLevelMemories {
     }
 }
 
-/// LM8c: a name a tile or folder band could show: its text and where.
-struct WholeMapTileLabel { let text: String; let rect: CGRect; let weight: Font.Weight; let kind: WholeMapDrawLog.TextKind }
+/// LM8c: a name a tile or folder band could show: its text and where. MZ6: also a
+/// system's or frame's title; `rect` is the room it may take (cut to fit it), and
+/// `priority` decides which win (`WholeMapLabelPriority`).
+struct WholeMapTileLabel {
+    let text: String
+    var rect: CGRect
+    let weight: Font.Weight
+    let kind: WholeMapDrawLog.TextKind
+    var size = 10.0
+    var priority = WholeMapLabelPriority.file
+    var owner: String? = nil
+    /// A count drawn after the title ("1,229 files") when there is room.
+    var detail: String? = nil
+    /// On a chip of its own (over tiles); else on the box's own band.
+    var backed = true
+    /// Centred in `rect`; else from its leading edge.
+    var centered = false
+    /// Cut in the middle (a file's name); else at the end.
+    var middle = false
+}
+
+/// MZ6: the names placed for a camera move's end (`move`, its id), drawn through the move.
+/// A reference, so drawing fills it without invalidating the view.
+final class WholeMapGlideText {
+    var move: UUID?
+    var placed: [WholeMapPlacedLabel] = []
+    /// The most drawn on each frame of a glide: as many as at rest, so none vanishes.
+    static let most = WholeMapLabelPriority.budget
+}
+
+/// MZ6: a name as placed: what is drawn, where (view points).
+struct WholeMapPlacedLabel {
+    let text: String
+    let rect: CGRect
+    let size: Double
+    let weight: Font.Weight
+    let muted: Bool
+    let backed: Bool
+    let kind: WholeMapDrawLog.TextKind
+    let owner: String?
+    /// The text's inset from the chip's leading edge.
+    var inset = 0.0
+}
 
 enum WholeMapDrawing {
     /// A project's panel: the rounded area behind its scene (`frame` in view points).
@@ -178,11 +219,11 @@ enum WholeMapDrawing {
             context.fill(Path(roundedRect: groupRect, cornerRadius: corner), with: .color(tone))
             if selected { context.stroke(Path(roundedRect: groupRect, cornerRadius: corner), with: .color(palette.accent), lineWidth: 2) }
             log?.boxes.append(.init(kind: .group, id: node.id, parent: nil, rect: groupRect, stroked: selected, lineWidth: selected ? 2 : 0))
-            // LM7b: its title, at a readable size while its header fits.
-            if !moving, let frame = frameByNode[node.id] {
-                WholeMapTileDrawing.drawFrameTitle(frame.title, files: frame.files, in: groupRect, header: SceneBinTable.groupHeader * viewport.scale,
-                                                   size: 12, weight: .semibold, text: palette.text, muted: palette.muted,
-                                                   owner: node.id, log: log, context: &context)
+            // LM7b: its title. MZ6: a candidate, placed with every name by priority.
+            if !moving, let frame = frameByNode[node.id],
+               let label = title(frame.title, files: frame.files, in: groupRect, band: (SceneBinTable.groupHeader - groupInset / viewport.scale) * viewport.scale,
+                                 size: 12, weight: .semibold, priority: WholeMapLabelPriority.system(files: frame.files), owner: node.id) {
+                labels.append(label)
             }
         }
         // MS10: frames tinted by their community, when the lens is on.
@@ -211,6 +252,15 @@ enum WholeMapDrawing {
             // Its tiles stay where they are, their fills clipped to the frame as drawn (MZ5a review:
             // never what agents did, the selection or a shared file).
             let clip: CGRect? = frameInset > 0 ? frameRect : nil
+            // MZ6: its title (a one-frame system's as a system's, MZ3), placed with every name.
+            func appendTitle() {
+                guard !moving else { return }
+                let priority = root ? WholeMapLabelPriority.system(files: frame.files) : WholeMapLabelPriority.frame(files: frame.files)
+                if let label = title(frame.title, files: frame.files, in: frameRect, band: SceneBinTable.frameTitleBand * viewport.scale - frameInset,
+                                     size: root ? 12 : 11, weight: root ? .semibold : .medium, priority: priority, owner: frame.nodeID) {
+                    labels.append(label)
+                }
+            }
             let selected = frame.role == .entity && input.selectedEntity != nil && frame.entityID == input.selectedEntity
             let sharedTiles = input.shared?[frame.nodeID]
             let corner = WholeMapLevel.corner(min(6, 6 * viewport.scale * 2), width: frameRect.width, height: frameRect.height)
@@ -253,27 +303,25 @@ enum WholeMapDrawing {
             }
             log?.boxes.append(.init(kind: .frame, id: frame.nodeID, parent: frame.groupNodeID, rect: frameRect,
                                     stroked: selected || sharedTiles != nil || hairline, lineWidth: selected ? 2 : sharedTiles == nil ? 1 : 1.5))
-            if !moving {
-                // MZ3: a one-frame system (no group) is titled as a system.
-                WholeMapTileDrawing.drawFrameTitle(frame.title, files: frame.files, in: frameRect, header: SceneBinTable.frameTitleBand * viewport.scale,
-                                                   size: root ? 12 : 11, weight: root ? .semibold : .medium, text: palette.text, muted: palette.muted,
-                                                   owner: frame.nodeID, log: log, context: &context)
-            }
             // LM8b: its files as tiles (MZ5: none on a far block, but what agents did shows).
             if let tiles = input.tiles?.frames[frame.nodeID] {
                 drawTiles(tiles, input: input, viewport: viewport, view: view, displayScale: displayScale, shown: found != .far,
                           selected: input.selectedTile?.frame == frame.nodeID ? input.selectedTile?.tile : nil,
                           marks: input.marks?[frame.nodeID], shared: sharedTiles, live: input.glowing[frame.nodeID],
                           palette: palette, labels: &labels, log: log, clip: clip, context: &context)
-            } else if let waiting {
-                let band = SceneBinTable.frameTitleBand * viewport.scale
-                let content = CGRect(x: frameRect.minX, y: frameRect.minY + band, width: frameRect.width, height: frameRect.height - band)
-                if content.width >= waitingSize.width + 12, content.height >= waitingSize.height + 6 {
-                    context.draw(waiting, at: CGPoint(x: content.midX, y: content.midY), anchor: .center)
-                    log?.texts.append(.init(kind: .waiting, owner: frame.nodeID,
-                                            rect: CGRect(x: content.midX - waitingSize.width / 2, y: content.midY - waitingSize.height / 2,
-                                                         width: waitingSize.width, height: waitingSize.height),
-                                            size: 11, text: input.waiting ?? "", backed: false))
+                appendTitle()
+            } else {
+                appendTitle()
+                if let waiting {
+                    let band = SceneBinTable.frameTitleBand * viewport.scale
+                    let content = CGRect(x: frameRect.minX, y: frameRect.minY + band, width: frameRect.width, height: frameRect.height - band)
+                    if content.width >= waitingSize.width + 12, content.height >= waitingSize.height + 6 {
+                        context.draw(waiting, at: CGPoint(x: content.midX, y: content.midY), anchor: .center)
+                        log?.texts.append(.init(kind: .waiting, owner: frame.nodeID,
+                                                rect: CGRect(x: content.midX - waitingSize.width / 2, y: content.midY - waitingSize.height / 2,
+                                                             width: waitingSize.width, height: waitingSize.height),
+                                                size: 11, text: input.waiting ?? "", backed: false))
+                    }
                 }
             }
         }
@@ -422,67 +470,134 @@ enum WholeMapDrawing {
                                    gap: flat ? 0 : grid.gap * viewport.scale, flat: flat))
     }
 
-    /// LM8c: folder names where each folder band starts once tiles are 14 pt, and
-    /// from 56 pt file names in their tiles. Every frame offers the names that
-    /// start on screen (LM8c review); `drawLabels` lays out the ones nearest
-    /// the middle of the view.
-    static let labelBudget = 120
+    /// MZ6: a box's title, if it has room: in its band when the band is
+    /// `WholeMapLabelPriority.band` points or more on screen (4 pt from its edges, its
+    /// count after it when there is room); else centred on the box on a chip, when the
+    /// box holds one; else none.
+    static func title(_ text: String, files: Int, in box: CGRect, band: Double, size: Double, weight: Font.Weight,
+                      priority: Double, owner: String) -> WholeMapTileLabel? {
+        let count = files == 1 ? "1 file" : "\(files.formatted()) files"
+        if band >= WholeMapLabelPriority.band, box.width >= 48 {
+            return WholeMapTileLabel(text: text, rect: CGRect(x: box.minX + 8, y: box.minY + 4, width: box.width - 16, height: band - 8),
+                                     weight: weight, kind: .title, size: size, priority: priority, owner: owner, detail: count,
+                                     backed: false, centered: false)
+        }
+        guard box.width >= 48, box.height >= size + 16 else { return nil }
+        return WholeMapTileLabel(text: text, rect: box.insetBy(dx: 6, dy: 4), weight: weight, kind: .title, size: size,
+                                 priority: priority, owner: owner, backed: true, centered: true)
+    }
+
+    /// LM8c: names on tiles. MZ6: folder names from 12 pt tiles, at the folder's first
+    /// tile in view, as long as the folder runs on that row; from 40 pt, file names cut
+    /// in the middle; each on a chip over the tiles.
+    static let folderNames = 12.0, fileNames = 40.0
     static func tileLabels(_ frame: WholeMapTiles.Frame, files: WholeMapFileSet?, left: Double, top: Double, pixels: Double,
                            rows: Range<Int>, columns: Range<Int>, into labels: inout [WholeMapTileLabel]) {
-        guard let files, pixels >= 14, !rows.isEmpty, !columns.isEmpty else { return }
-        let grid = frame.grid
-        if pixels >= 56 {
+        guard let files, pixels >= folderNames, !rows.isEmpty, !columns.isEmpty else { return }
+        let grid = frame.grid, face = pixels * 0.82
+        if pixels >= fileNames {
             for row in rows {
                 for column in columns {
                     let tile = row * grid.columns + column
                     guard tile < grid.count else { continue }
                     labels.append(WholeMapTileLabel(text: files.files[Int(frame.files[tile])].name,
-                                                    rect: CGRect(x: left + Double(column) * pixels + 4, y: top + Double(row) * pixels + 4,
-                                                                 width: pixels * 0.82 - 8, height: min(14, pixels * 0.82 - 8)),
-                                                    weight: .regular, kind: .file))
+                                                    rect: CGRect(x: left + Double(column) * pixels + 3, y: top + Double(row) * pixels + 3,
+                                                                 width: face - 6, height: min(16, face - 6)),
+                                                    weight: .regular, kind: .file, middle: true))
                 }
             }
             return
         }
-        // Folder names where a band starts on screen, on its first row, when it is wide enough.
         let first = rows.lowerBound * grid.columns, last = min(grid.count, rows.upperBound * grid.columns)
         guard first < last else { return }
         for run in frame.folders(overlapping: first..<last) {
-            let row = run.first / grid.columns, column = run.first % grid.columns
-            guard rows.contains(row), columns.contains(column) else { continue }
-            let width = Double(min(grid.columns - column, run.count)) * pixels
-            guard width >= 72 else { continue }
+            // Its first tile in view.
+            var tile = max(run.first, first)
+            if tile % grid.columns < columns.lowerBound { tile += columns.lowerBound - tile % grid.columns }
+            if tile % grid.columns >= columns.upperBound { tile = (tile / grid.columns + 1) * grid.columns + columns.lowerBound }
+            guard tile < run.first + run.count, tile < grid.count, rows.contains(tile / grid.columns) else { continue }
+            let row = tile / grid.columns, column = tile % grid.columns
+            let end = min(run.first + run.count, (row + 1) * grid.columns, row * grid.columns + columns.upperBound)
+            // A folder of one or two tiles in this row gets no name: its chip would cover them.
+            guard Double(end - tile) * pixels >= 48 else { continue }
             let name = files.folderName(run.folder)
-            let line = min(pixels * 0.82, 14)
+            let line = min(face, 16)
             labels.append(WholeMapTileLabel(text: name.isEmpty ? "/" : name,
-                                            rect: CGRect(x: left + Double(column) * pixels + 3, y: top + Double(row) * pixels + (pixels * 0.82 - line) / 2,
-                                                         width: width - 6, height: line),
-                                            weight: .medium, kind: .folder))
+                                            rect: CGRect(x: left + Double(column) * pixels + 2, y: top + Double(row) * pixels + (face - line) / 2,
+                                                         width: Double(end - tile) * pixels - 4, height: line),
+                                            weight: .medium, kind: .folder, priority: WholeMapLabelPriority.folder(files: run.count)))
         }
     }
 
-    /// Lays out at most `labelBudget` of the offered names, nearest `center`
-    /// first: each is a text layout (about 36 µs, measured), one line, clipped.
-    static func drawLabels(_ labels: [WholeMapTileLabel], center: CGPoint, palette: WholeMapPalette, log: WholeMapDrawLog?,
-                           context: inout GraphicsContext) {
-        guard !labels.isEmpty else { return }
-        func distance(_ label: WholeMapTileLabel) -> Double {
-            let dx = label.rect.midX - center.x, dy = label.rect.midY - center.y
+    /// MZ6: places the offered names, most important first (at most
+    /// `WholeMapLabelPriority.budget`), each cut to its room or left out, none over
+    /// another (`WholeMapLabelPlacer`).
+    /// Among names of one priority, those nearest `center` (the middle of the view) go
+    /// first; at most twice the budget are tried (each try measures text).
+    static func place(_ labels: [WholeMapTileLabel], center: CGPoint? = nil, context: inout GraphicsContext) -> [WholeMapPlacedLabel] {
+        var placer = WholeMapLabelPlacer()
+        var placed: [WholeMapPlacedLabel] = []
+        let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: 40)
+        func distance(_ l: WholeMapTileLabel) -> Double {
+            guard let center else { return 0 }
+            let dx = l.rect.midX - center.x, dy = l.rect.midY - center.y
             return dx * dx + dy * dy
         }
-        let chosen = labels.count <= Self.labelBudget ? labels
-            : Array(labels.map { (distance($0), $0) }.sorted { $0.0 < $1.0 }.prefix(Self.labelBudget).map(\.1))
-        for label in chosen {
-            var clipped = context
-            clipped.clip(to: Path(label.rect))
-            let text = clipped.resolve(Text(label.text).font(.system(size: 10, weight: label.weight)).foregroundColor(palette.text))
-            clipped.draw(text, at: CGPoint(x: label.rect.minX, y: label.rect.midY), anchor: .leading)
-            if let log {
-                let size = text.measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 40))
-                let drawn = CGRect(x: label.rect.minX, y: label.rect.midY - size.height / 2, width: size.width, height: size.height)
-                    .intersection(label.rect)
-                log.texts.append(.init(kind: label.kind, owner: nil, rect: drawn, size: 10, text: label.text, backed: false))
+        let order = labels.indices.sorted { a, b in
+            labels[a].priority != labels[b].priority ? labels[a].priority > labels[b].priority
+                : distance(labels[a]) != distance(labels[b]) ? distance(labels[a]) < distance(labels[b]) : a < b
+        }
+        var tries = 0
+        for index in order {
+            guard placed.count < WholeMapLabelPriority.budget, tries < 2 * WholeMapLabelPriority.budget else { break }
+            tries += 1
+            let label = labels[index]
+            let font = Font.system(size: label.size, weight: label.weight)
+            func width(_ text: String) -> Double { Double(context.resolve(Text(text).font(font)).measure(in: unbounded).width) }
+            // A title's chip has 4 pt each side; a name's on its tile 2.
+            let pad = label.backed ? (label.kind == .title ? 8.0 : 4.0) : 0
+            let room = Double(label.rect.width) - pad
+            guard room > 0, let text = WholeMapLabelText.fitted(label.text, middle: label.middle, fits: { width($0) <= room }) else { continue }
+            let w = width(text), h = label.size * 1.3
+            let chipW = w + pad, chipH = h + (label.backed ? 2 : 0)
+            guard Double(label.rect.height) >= h - 0.5 || label.kind == .folder || label.kind == .file else { continue }
+            let x = label.centered ? Double(label.rect.midX) - chipW / 2 : Double(label.rect.minX)
+            let y = Double(label.rect.midY) - chipH / 2
+            guard placer.place(x: x, y: y, width: chipW, height: chipH) else { continue }
+            placed.append(WholeMapPlacedLabel(text: text, rect: CGRect(x: x, y: y, width: chipW, height: chipH), size: label.size,
+                                              weight: label.weight, muted: false, backed: label.backed, kind: label.kind, owner: label.owner,
+                                              inset: pad / 2))
+            // A title's count after it, when its band has room for both.
+            if let detail = label.detail, text == label.text {
+                let dw = width(detail), dx = Double(label.rect.maxX) - dw
+                if dx >= x + w + 16, placer.place(x: dx, y: y, width: dw, height: h) {
+                    placed.append(WholeMapPlacedLabel(text: detail, rect: CGRect(x: dx, y: y, width: dw, height: h), size: label.size - 1,
+                                                      weight: .regular, muted: true, backed: false, kind: .count, owner: label.owner))
+                }
             }
         }
+        return placed
     }
+
+    /// MZ6: draws placed names, through `map` (a glide draws the names placed for its end
+    /// where the camera is now; at rest, as placed).
+    static func drawPlaced(_ placed: [WholeMapPlacedLabel], map: (CGRect) -> CGRect = { $0 }, palette: WholeMapPalette,
+                           log: WholeMapDrawLog?, context: inout GraphicsContext) {
+        for label in placed {
+            let rect = map(label.rect)
+            if label.backed {
+                context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(palette.background.opacity(0.85)))
+            }
+            let text = Text(label.text).font(.system(size: label.size, weight: label.weight)).foregroundColor(label.muted ? palette.muted : palette.text)
+            context.draw(text, at: CGPoint(x: rect.minX + label.inset, y: rect.midY), anchor: .leading)
+            log?.texts.append(.init(kind: label.kind, owner: label.owner, rect: rect, size: label.size, text: label.text, backed: label.backed))
+        }
+    }
+
+    /// Places and draws the offered names at rest.
+    static func drawLabels(_ labels: [WholeMapTileLabel], center: CGPoint, palette: WholeMapPalette, log: WholeMapDrawLog?,
+                           context: inout GraphicsContext) {
+        drawPlaced(place(labels, center: center, context: &context), palette: palette, log: log, context: &context)
+    }
+
 }

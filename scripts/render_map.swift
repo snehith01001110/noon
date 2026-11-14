@@ -18,7 +18,8 @@ import UniformTypeIdentifiers
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
-private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files", "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit", "mz5a_marks"]
+private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files",
+                                     "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit", "mz5a_marks", "rule7_titles", "rule1", "rule2", "rule4"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -176,6 +177,15 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
                              labels: &labels, log: log, context: &context)
         if !zoom.moving {
             WholeMapDrawing.drawLabels(labels, center: CGPoint(x: view.width / 2, y: view.height / 2), palette: palette, log: log, context: &context)
+        } else {
+            // MZ6: as the canvas draws a glide (`drawGlideText`): the names placed for the move's
+            // end, here the camera of this frame.
+            var scratch = context, end: [WholeMapTileLabel] = []
+            scratch.clip(to: Path(CGRect.zero))
+            WholeMapDrawing.draw(input, viewport: v, view: rect, displayScale: 2, moving: false, palette: palette, labels: &end, log: nil, context: &scratch)
+            WholeMapDrawing.drawPlaced(Array(WholeMapDrawing.place(end, center: CGPoint(x: view.width / 2, y: view.height / 2), context: &scratch)
+                .prefix(WholeMapGlideText.most)), palette: palette,
+                                       log: log, context: &context)
         }
         // Tokens: a capsule of the canvas's height at this zoom, on its tile.
         for (k, token) in tokens.enumerated() {
@@ -232,7 +242,8 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     let tileRects = log.tileAreas.flatMap { area in area.rects.map { (area.frame, $0) } }
     // Rule 1: text 10 pt or more, showing at least four characters (or all of a shorter one).
     let small = texts.filter { $0.size < 10 }.count
-    let cut = texts.filter { t in Double(t.rect.width) / (0.55 * t.size) < Double(min(4, t.text.count)) - 0.01 }.count
+    // MZ6: every text is placed whole or cut with an ellipsis: a cut one shows four characters at least.
+    let cut = texts.filter { t in t.text.contains("…") && t.text.replacingOccurrences(of: "…", with: "").count < 4 }.count
     // Rule 2: text over tiles, or over other text, without a backing.
     let overTiles = texts.filter { t in !t.backed && tileRects.contains { overlaps(t.rect, $0.1) } }.count
     var overText = 0
@@ -280,7 +291,8 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     let clearance = titles.compactMap { t -> Double? in
         guard let owner = t.owner, let box = byID[owner] else { return nil }
         var room = min(t.rect.minY - box.rect.minY, t.rect.minX - box.rect.minX, box.rect.maxX - t.rect.maxX)
-        if let below = tileRects.filter({ $0.0 == owner }).map({ $0.1.minY - t.rect.maxY }).min() { room = min(room, below) }
+        // A title on its own chip may lie over the tiles (rule 2); one in its band keeps 4 pt above them.
+        if !t.backed, let below = tileRects.filter({ $0.0 == owner }).map({ $0.1.minY - t.rect.maxY }).min() { room = min(room, below) }
         return room
     }.min()
     let tileGap = log.tileAreas.filter { !$0.flat && $0.pitch >= 12 }.map(\.gap).min()

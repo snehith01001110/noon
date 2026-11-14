@@ -621,3 +621,22 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
     #expect(laid.wholeGaps.systems >= 64 && (laid.wholeGaps.frames.isInfinite || laid.wholeGaps.frames >= 32))
     #expect(laid.room(laid.scene.frames.first { $0.role != .group }!.nodeID, scale: 4) == 0, "close in, no inset")
 }
+
+/// MZ6: names never overlap, the important ones win, and cut names keep four characters.
+@Test func namesArePlacedWithoutOverlapMostImportantFirst() {
+    var placer = WholeMapLabelPlacer()
+    let first = placer.place(x: 0, y: 0, width: 100, height: 14)
+    let overlapping = placer.place(x: 50, y: 5, width: 100, height: 14)
+    let close = placer.place(x: 101, y: 0, width: 40, height: 14)
+    let beside = placer.place(x: 104, y: 0, width: 40, height: 14), far = placer.place(x: 0, y: 300, width: 500, height: 14)
+    #expect(first && !overlapping && !close, "an overlap, or one within the margin, isn't placed")
+    #expect(beside && far && placer.count == 3)
+    #expect(WholeMapLabelPriority.system(files: 1) > WholeMapLabelPriority.frame(files: 100_000)
+            && WholeMapLabelPriority.frame(files: 1) > WholeMapLabelPriority.folder(files: 100_000)
+            && WholeMapLabelPriority.folder(files: 1) > WholeMapLabelPriority.file)
+    let fits = { (s: String) in s.count <= 8 }
+    #expect(WholeMapLabelText.fitted("Atlas", middle: false, fits: fits) == "Atlas")
+    #expect(WholeMapLabelText.fitted("AtlasTerminal", middle: false, fits: fits) == "AtlasTe…")
+    #expect(WholeMapLabelText.fitted("WorkspaceCanvasView.swift", middle: true, fits: fits) == "Work…ift")
+    #expect(WholeMapLabelText.fitted("AtlasTerminal", middle: false, fits: { $0.count <= 4 }) == nil, "fewer than four characters: none")
+}

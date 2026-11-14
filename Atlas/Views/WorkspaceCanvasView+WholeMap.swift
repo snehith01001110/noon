@@ -32,6 +32,27 @@ extension WorkspaceCanvasView {
                                  waiting: waiting, slot: { store.agent($0)?.slot }, levels: levelMemories.memory(project))
     }
 
+    /// MZ6: a glide frame's names: those placed for the move's end (once a move, at most
+    /// `WholeMapGlideText.most`), drawn where the camera is now, so none appears or
+    /// disappears mid-move (rule 4).
+    func drawGlideText(_ camera: CameraMove, now: WorkspaceViewport, blocks: [ArchitectureMapBlock],
+                       glowing: [String: [String: [WholeMapTiles.LiveTile]]], context: inout GraphicsContext) {
+        if glideText.move != camera.id {
+            var scratch = context, end: [WholeMapTileLabel] = []
+            scratch.clip(to: Path(CGRect.zero))
+            for block in blocks {
+                drawBlock(block, viewport: camera.to, highlight: nil, glowing: glowing[block.projectID] ?? [:], moving: false, labels: &end, in: &scratch)
+            }
+            glideText.move = camera.id
+            glideText.placed = Array(WholeMapDrawing.place(end, center: CGPoint(x: size.width / 2, y: size.height / 2), context: &scratch)
+                .prefix(WholeMapGlideText.most))
+        }
+        WholeMapDrawing.drawPlaced(glideText.placed, map: { r in
+            let p = now.viewPoint(from: camera.to.worldPoint(from: GraphPoint(x: r.minX, y: r.minY)))
+            return CGRect(x: p.x, y: p.y, width: r.width, height: r.height)
+        }, palette: Self.palette, log: nil, context: &context)
+    }
+
     /// MZ2: a line's hover id ("line:" then its two frames).
     static func lineID(_ key: WholeMapRoutes.Key) -> String { "line:" + key.a + "\u{1F}" + key.b }
     static func lineKey(_ id: String) -> WholeMapRoutes.Key? {

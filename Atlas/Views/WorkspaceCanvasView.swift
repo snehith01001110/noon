@@ -14,7 +14,7 @@ struct WorkspaceCanvasView: View {
     @EnvironmentObject private var observedInspections: InspectionCoordinator
     @EnvironmentObject private var observedReviews: SessionReviewModel
     @EnvironmentObject private var observedMap: ArchitectureMapController
-    @State private var size = CGSize.zero
+    @State var size = CGSize.zero
     /// Bumped when the newest live touch leaves the live window, so tokens stop glowing
     /// with no new event (AM5).
     @State private var liveTick = 0
@@ -50,6 +50,7 @@ struct WorkspaceCanvasView: View {
     @State private var memo = CanvasMemo()
     /// MZ5: each project's systems' levels as last drawn (hysteresis).
     @State var levelMemories = WholeMapLevelMemories()
+    @State var glideText = WholeMapGlideText() // MZ6
     /// Opening a system or going back: the box acted on, handed to the next scene.
     @State private var handoff: SceneHandoff?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -285,8 +286,7 @@ struct WorkspaceCanvasView: View {
                         drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil,
                                   glowing: glowing[block.projectID] ?? [:], moving: camera != nil, labels: &labels, in: &context)
                     }
-                    // UI8: names are laid out at rest only (a glide frame has no time for them).
-                    if camera == nil {
+                    if let camera { drawGlideText(camera, now: now, blocks: blocks, glowing: glowing, context: &context) } else { // MZ6
                         WholeMapDrawing.drawLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), palette: Self.palette,
                                                    log: nil, context: &context)
                     }
@@ -655,7 +655,7 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Drawing
 
-    private func drawBlock(_ block: ArchitectureMapBlock, viewport: WorkspaceViewport, highlight: ArchitectureHoverHighlight?,
+    func drawBlock(_ block: ArchitectureMapBlock, viewport: WorkspaceViewport, highlight: ArchitectureHoverHighlight?,
                            glowing: [String: [WholeMapTiles.LiveTile]], moving: Bool,
                            labels: inout [WholeMapTileLabel], in context: inout GraphicsContext) {
         let frame = block.frame
