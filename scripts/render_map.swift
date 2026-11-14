@@ -42,6 +42,11 @@ struct Dump {
     let files: WholeMapFileSet
     let bundles: WholeMapBundleSet?
     let routes: WholeMapRoutes?
+    /// The top hub's file lines (the dump's `file_edges.json`, its imports and its
+    /// importers), as a `project.map.edges` reply cut at its limit would hold them (so
+    /// a bundle gives way only to a pair it holds), and the hub's tile.
+    let fileLines: WholeMapEdges?
+    let hub: (frame: String, tile: Int)?
     /// Where the scene sits in the world: below its header, as the canvas's block puts it.
     let origin = GraphPoint(x: 0, y: ArchitectureMapPacking.header)
     var block: GraphRect {
@@ -76,7 +81,23 @@ func load(_ dir: URL) throws -> Dump {
                                uniquingKeysWith: { a, _ in a })
     let routes = bundles.map { WholeMapRouting.route($0.bundles, obstacles: obstacles,
                                                     cell: WholeMapRouting.cell(width: geometry.width, height: geometry.height)) }
-    return Dump(name: dir.lastPathComponent, laidOut: laidOut, tiles: tiles, files: set, bundles: bundles, routes: routes)
+    var fileLines: WholeMapEdges?, hub: (frame: String, tile: Int)?
+    if let data = try? Data(contentsOf: dir.appendingPathComponent("file_edges.json")) {
+        let edges = try WholeMapFileEdges(JSONDecoder().decode(JSONValue.self, from: data))
+        let locator = WholeMapPathLocator(set)
+        if let source = locator.index(of: edges.path, in: set) {
+            hub = tiles.tile(ofFile: source)
+            var rows: [JSONValue] = []
+            for (edge, out) in edges.imports.map({ ($0, true) }) + edges.importedBy.map({ ($0, false) }) {
+                guard let other = locator.index(of: edge.path, in: set) else { continue }
+                rows.append(.array([.number(Double(out ? source : other)), .number(Double(out ? other : source)), .number(1),
+                                    .string(edge.likely ? "likely" : "exact")]))
+            }
+            fileLines = try WholeMapEdges(.object(["revision": .number(Double(set.revision)), "truncated": .bool(true), "edges": .array(rows)]))
+        }
+    }
+    return Dump(name: dir.lastPathComponent, laidOut: laidOut, tiles: tiles, files: set, bundles: bundles, routes: routes,
+                fileLines: fileLines, hub: hub)
 }
 
 // MARK: Drawing
@@ -118,8 +139,16 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
     let log = WholeMapDrawLog()
     let v = zoom.viewport
     let rect = CGRect(origin: .zero, size: view)
-    let input = WholeMapDrawInput(laidOut: dump.laidOut, origin: dump.origin, tiles: dump.tiles, files: dump.files,
+    var input = WholeMapDrawInput(laidOut: dump.laidOut, origin: dump.origin, tiles: dump.tiles, files: dump.files,
                                   bundles: dump.bundles, routes: dump.routes?.routes, slot: { _ in 1 })
+    // The hub's file lines, as the canvas draws the lines among every frame in view
+    // (each frame's owners asked, so a bundle gives way where its frames' tiles are
+    // big enough and the reply holds the pair).
+    if let lines = dump.fileLines {
+        input.edges = lines
+        input.coverage = WholeMapEdgeCoverage(tiles: dump.tiles, owners: Array(dump.files.counts.keys), edges: lines)
+        input.highlightedTile = dump.hub
+    }
     let tokens = agents(dump, count: agentCount)
     let canvas = Canvas { context, _ in
         var context = context
@@ -199,6 +228,18 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     // Rule 5: lines between boxes at rest.
     let bundles = log.lines.filter { $0.kind == .bundle && $0.points.contains(where: screen.contains) }
     let faint = bundles.filter { $0.width < 1 || $0.opacity < 0.45 }.count
+    // Rule 3, connections: pairs of frames the map's lines stand for (the drawn set)
+    // with neither a line between them nor file lines drawn between their tiles. Those
+    // past the drawn set are counted in the header ("+N weaker connections").
+    let linked = Set(log.lines.filter { $0.kind == .bundle }.map(\.pair))
+        .union(log.lines.filter { $0.kind == .file }.map(\.pair).flatMap { pair -> [String] in
+            let ends = pair.split(separator: "|").map(String.init)
+            return ends.count == 2 ? [ends[0] + "|" + ends[1], ends[1] + "|" + ends[0]] : []
+        })
+    let onScreen = Set(frames.map(\.id))
+    let unaccounted = dump.bundles?.bundles.filter {
+        (onScreen.contains($0.a) || onScreen.contains($0.b)) && !linked.contains($0.a + "|" + $0.b)
+    }.count ?? 0
     // Rule 7: room on screen.
     func least(_ boxes: [WholeMapDrawLog.Box], sameParent: Bool) -> Double? {
         var best: Double?
@@ -247,7 +288,7 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
         "file_lines": log.lines.filter { $0.kind == .file }.count,
         "rule1_text_too_small_or_cut": small + cut,
         "rule2_text_over_tiles": overTiles, "rule2_text_over_text": overText,
-        "rule3_frames_lost": lost,
+        "rule3_frames_lost": lost, "rule3_pairs_unaccounted": unaccounted,
         "rule5_faint_lines": faint,
         "rule7_crowded": crowded,
         "gap_frames": frameGap.map(round1) ?? NSNull(), "gap_systems": groupGap.map(round1) ?? NSNull(),
@@ -297,7 +338,7 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
     var out = [
         "rule1": sum("rule1_text_too_small_or_cut"),
         "rule2": sum("rule2_text_over_tiles") + sum("rule2_text_over_text"),
-        "rule3": sum("rule3_frames_lost"),
+        "rule3": sum("rule3_frames_lost") + sum("rule3_pairs_unaccounted"),
         "rule4": sum("rule4_names_vanished"),
         "rule5": sum("rule5_faint_lines"),
         "rule7": sum("rule7_crowded"),
