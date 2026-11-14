@@ -37,20 +37,26 @@ extension WorkspaceCanvasView {
     /// disappears mid-move (rule 4).
     func drawGlideText(_ camera: CameraMove, now: WorkspaceViewport, blocks: [ArchitectureMapBlock],
                        glowing: [String: [String: [WholeMapTiles.LiveTile]]], context: inout GraphicsContext) {
+        // Only whole maps have names (MZ6 review: no pass for a structure scene).
+        guard blocks.contains(where: { $0.laidOut?.scene.frames.isEmpty == false }) else { return }
         if glideText.move != camera.id {
             var scratch = context, end: [WholeMapTileLabel] = []
             scratch.clip(to: Path(CGRect.zero))
+            let saved = levelMemories.snapshot()
             for block in blocks {
                 drawBlock(block, viewport: camera.to, highlight: nil, glowing: glowing[block.projectID] ?? [:], moving: false, labels: &end, in: &scratch)
             }
+            levelMemories.restore(saved)
             glideText.move = camera.id
-            glideText.placed = Array(WholeMapDrawing.place(end, center: CGPoint(x: size.width / 2, y: size.height / 2), context: &scratch)
-                .prefix(WholeMapGlideText.most))
+            glideText.placed = Array(WholeMapDrawing.place(end, view: CGRect(origin: .zero, size: size), widths: textWidths,
+                                                           context: &scratch).prefix(WholeMapGlideText.most))
         }
+        // Moved and scaled with the camera (MZ6 review: as the cards' layer is), so they never pile up mid-move.
+        let k = now.scale / max(camera.to.scale, 1e-9)
         WholeMapDrawing.drawPlaced(glideText.placed, map: { r in
             let p = now.viewPoint(from: camera.to.worldPoint(from: GraphPoint(x: r.minX, y: r.minY)))
-            return CGRect(x: p.x, y: p.y, width: r.width, height: r.height)
-        }, palette: Self.palette, log: nil, context: &context)
+            return CGRect(x: p.x, y: p.y, width: r.width * k, height: r.height * k)
+        }, scale: k, palette: Self.palette, log: nil, context: &context)
     }
 
     /// MZ2: a line's hover id ("line:" then its two frames).

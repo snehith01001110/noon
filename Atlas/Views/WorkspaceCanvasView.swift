@@ -50,7 +50,7 @@ struct WorkspaceCanvasView: View {
     @State private var memo = CanvasMemo()
     /// MZ5: each project's systems' levels as last drawn (hysteresis).
     @State var levelMemories = WholeMapLevelMemories()
-    @State var glideText = WholeMapGlideText() // MZ6
+    @State var glideText = WholeMapGlideText(); @State var textWidths = WholeMapTextWidths() // MZ6
     /// Opening a system or going back: the box acted on, handed to the next scene.
     @State private var handoff: SceneHandoff?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -287,8 +287,8 @@ struct WorkspaceCanvasView: View {
                                   glowing: glowing[block.projectID] ?? [:], moving: camera != nil, labels: &labels, in: &context)
                     }
                     if let camera { drawGlideText(camera, now: now, blocks: blocks, glowing: glowing, context: &context) } else { // MZ6
-                        WholeMapDrawing.drawLabels(labels, center: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2), palette: Self.palette,
-                                                   log: nil, context: &context)
+                        let bounds = CGRect(x: 0, y: 0, width: viewSize.width, height: viewSize.height)
+                        WholeMapDrawing.drawLabels(labels, view: bounds, widths: textWidths, palette: Self.palette, log: nil, context: &context)
                     }
                 }
                 // The welcome scrolls; the map's gesture surface would take its scroll events.

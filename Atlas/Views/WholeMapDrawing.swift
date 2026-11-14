@@ -97,6 +97,10 @@ final class WholeMapLevelMemory {
 /// without invalidating the view).
 final class WholeMapLevelMemories {
     private var memories: [String: WholeMapLevelMemory] = [:]
+    /// MZ6 review: a glide's names are found by drawing its end into nothing; what that
+    /// pass learns (levels) is put back after, so it never decides the next frame.
+    func snapshot() -> [String: [String: WholeMapLevel]] { memories.mapValues(\.levels) }
+    func restore(_ saved: [String: [String: WholeMapLevel]]) { for (project, levels) in saved { memories[project]?.levels = levels } }
     func memory(_ project: String) -> WholeMapLevelMemory {
         if let memory = memories[project] { return memory }
         let memory = WholeMapLevelMemory()
@@ -124,6 +128,23 @@ struct WholeMapTileLabel {
     var centered = false
     /// Cut in the middle (a file's name); else at the end.
     var middle = false
+    /// MZ6 review: where a band title goes on a chip instead when its band is taken.
+    var chip: CGRect? = nil
+}
+
+/// MZ6 review: text widths measured once and kept across passes (a reference the canvas
+/// holds): placing names measures each try, and panning redraws every frame.
+final class WholeMapTextWidths {
+    private struct Key: Hashable { let text: String; let size: Double; let weight: Font.Weight }
+    private var widths: [Key: Double] = [:]
+    func width(_ text: String, size: Double, weight: Font.Weight, measure: () -> Double) -> Double {
+        let key = Key(text: text, size: size, weight: weight)
+        if let known = widths[key] { return known }
+        if widths.count > 20_000 { widths.removeAll(keepingCapacity: true) }
+        let measured = measure()
+        widths[key] = measured
+        return measured
+    }
 }
 
 /// MZ6: the names placed for a camera move's end (`move`, its id), drawn through the move.
@@ -477,13 +498,18 @@ enum WholeMapDrawing {
     static func title(_ text: String, files: Int, in box: CGRect, band: Double, size: Double, weight: Font.Weight,
                       priority: Double, owner: String) -> WholeMapTileLabel? {
         let count = files == 1 ? "1 file" : "\(files.formatted()) files"
-        if band >= WholeMapLabelPriority.band, box.width >= 48 {
+        // MZ6 review: on a chip, centred on the box, when the box holds the chip 4 pt clear.
+        let line = size * 1.3
+        // A 10 pt chip (rule 1's least) when the box is too low for `size` (`place` steps down).
+        let chip: CGRect? = box.width >= 48 && box.height >= 10 * 1.3 + 2 + 8 ? box.insetBy(dx: 6, dy: 4) : nil
+        // In its band when the band holds the text 4 pt clear of the box's edge and of what is below.
+        if band >= WholeMapLabelPriority.band, band - 8 >= line, box.width >= 48 {
             return WholeMapTileLabel(text: text, rect: CGRect(x: box.minX + 8, y: box.minY + 4, width: box.width - 16, height: band - 8),
                                      weight: weight, kind: .title, size: size, priority: priority, owner: owner, detail: count,
-                                     backed: false, centered: false)
+                                     backed: false, centered: false, chip: chip)
         }
-        guard box.width >= 48, box.height >= size + 16 else { return nil }
-        return WholeMapTileLabel(text: text, rect: box.insetBy(dx: 6, dy: 4), weight: weight, kind: .title, size: size,
+        guard let chip else { return nil }
+        return WholeMapTileLabel(text: text, rect: chip, weight: weight, kind: .title, size: size,
                                  priority: priority, owner: owner, backed: true, centered: true)
     }
 
@@ -534,7 +560,10 @@ enum WholeMapDrawing {
     /// another (`WholeMapLabelPlacer`).
     /// Among names of one priority, those nearest `center` (the middle of the view) go
     /// first; at most twice the budget are tried (each try measures text).
-    static func place(_ labels: [WholeMapTileLabel], center: CGPoint? = nil, context: inout GraphicsContext) -> [WholeMapPlacedLabel] {
+    /// `view`: names outside it aren't tried (MZ6 review: they took the tries of names in view).
+    static func place(_ labels: [WholeMapTileLabel], view: CGRect? = nil, widths: WholeMapTextWidths? = nil,
+                      context: inout GraphicsContext) -> [WholeMapPlacedLabel] {
+        let center = view.map { CGPoint(x: $0.midX, y: $0.midY) }
         var placer = WholeMapLabelPlacer()
         var placed: [WholeMapPlacedLabel] = []
         let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: 40)
@@ -548,22 +577,50 @@ enum WholeMapDrawing {
                 : distance(labels[a]) != distance(labels[b]) ? distance(labels[a]) < distance(labels[b]) : a < b
         }
         var tries = 0
-        for index in order {
+        for index in order where view.map({ labels[index].rect.intersects($0) }) ?? true {
             guard placed.count < WholeMapLabelPriority.budget, tries < 2 * WholeMapLabelPriority.budget else { break }
             tries += 1
-            let label = labels[index]
-            let font = Font.system(size: label.size, weight: label.weight)
-            func width(_ text: String) -> Double { Double(context.resolve(Text(text).font(font)).measure(in: unbounded).width) }
+            var label = labels[index]
+            func width(_ text: String) -> Double {
+                let font = Font.system(size: label.size, weight: label.weight)
+                if let widths {
+                    return widths.width(text, size: label.size, weight: label.weight) { Double(context.resolve(Text(text).font(font)).measure(in: unbounded).width) }
+                }
+                return Double(context.resolve(Text(text).font(font)).measure(in: unbounded).width)
+            }
+            // A band title whose band is taken goes on its chip instead (MZ6 review).
+            func fallBack() -> Bool {
+                guard let chip = label.chip, !label.backed else { return false }
+                label = WholeMapTileLabel(text: label.text, rect: chip, weight: label.weight, kind: label.kind, size: label.size,
+                                          priority: label.priority, owner: label.owner, backed: true, centered: true)
+                return true
+            }
             // A title's chip has 4 pt each side; a name's on its tile 2.
             let pad = label.backed ? (label.kind == .title ? 8.0 : 4.0) : 0
             let room = Double(label.rect.width) - pad
-            guard room > 0, let text = WholeMapLabelText.fitted(label.text, middle: label.middle, fits: { width($0) <= room }) else { continue }
+            guard room > 0 else { continue }
+            var fitted = WholeMapLabelText.fitted(label.text, middle: label.middle, fits: { width($0) <= room })
+            // MZ6 review: a title that can't show four characters at its size, or is too tall for
+            // its chip, tries rule 1's least, 10 pt.
+            if label.kind == .title, label.size > 10, fitted == nil || Double(label.rect.height) < label.size * 1.3 + (label.backed ? 2 : 0) - 0.01 {
+                label.size = 10
+                fitted = WholeMapLabelText.fitted(label.text, middle: label.middle, fits: { width($0) <= room })
+            }
+            guard let text = fitted else { continue }
             let w = width(text), h = label.size * 1.3
             let chipW = w + pad, chipH = h + (label.backed ? 2 : 0)
-            guard Double(label.rect.height) >= h - 0.5 || label.kind == .folder || label.kind == .file else { continue }
-            let x = label.centered ? Double(label.rect.midX) - chipW / 2 : Double(label.rect.minX)
-            let y = Double(label.rect.midY) - chipH / 2
-            guard placer.place(x: x, y: y, width: chipW, height: chipH) else { continue }
+            guard Double(label.rect.height) >= chipH - 0.01 || label.kind == .folder || label.kind == .file else { continue }
+            var x = label.centered ? Double(label.rect.midX) - chipW / 2 : Double(label.rect.minX)
+            var y = Double(label.rect.midY) - chipH / 2
+            if !placer.place(x: x, y: y, width: chipW, height: chipH) {
+                guard fallBack(), let cut = WholeMapLabelText.fitted(label.text, middle: false, fits: { width($0) <= Double(label.rect.width) - 8 }) else { continue }
+                let cw = width(cut) + 8, ch = label.size * 1.3 + 2
+                x = Double(label.rect.midX) - cw / 2; y = Double(label.rect.midY) - ch / 2
+                guard placer.place(x: x, y: y, width: cw, height: ch) else { continue }
+                placed.append(WholeMapPlacedLabel(text: cut, rect: CGRect(x: x, y: y, width: cw, height: ch), size: label.size,
+                                                  weight: label.weight, muted: false, backed: true, kind: label.kind, owner: label.owner, inset: 4))
+                continue
+            }
             placed.append(WholeMapPlacedLabel(text: text, rect: CGRect(x: x, y: y, width: chipW, height: chipH), size: label.size,
                                               weight: label.weight, muted: false, backed: label.backed, kind: label.kind, owner: label.owner,
                                               inset: pad / 2))
@@ -581,23 +638,25 @@ enum WholeMapDrawing {
 
     /// MZ6: draws placed names, through `map` (a glide draws the names placed for its end
     /// where the camera is now; at rest, as placed).
-    static func drawPlaced(_ placed: [WholeMapPlacedLabel], map: (CGRect) -> CGRect = { $0 }, palette: WholeMapPalette,
+    /// `scale`: a glide draws the names placed for its end at the camera's scale now over
+    /// its end's (MZ6 review), so their layout, free of overlaps, carries through the move.
+    static func drawPlaced(_ placed: [WholeMapPlacedLabel], map: (CGRect) -> CGRect = { $0 }, scale: Double = 1, palette: WholeMapPalette,
                            log: WholeMapDrawLog?, context: inout GraphicsContext) {
         for label in placed {
             let rect = map(label.rect)
             if label.backed {
                 context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(palette.background.opacity(0.85)))
             }
-            let text = Text(label.text).font(.system(size: label.size, weight: label.weight)).foregroundColor(label.muted ? palette.muted : palette.text)
-            context.draw(text, at: CGPoint(x: rect.minX + label.inset, y: rect.midY), anchor: .leading)
-            log?.texts.append(.init(kind: label.kind, owner: label.owner, rect: rect, size: label.size, text: label.text, backed: label.backed))
+            let text = Text(label.text).font(.system(size: label.size * scale, weight: label.weight)).foregroundColor(label.muted ? palette.muted : palette.text)
+            context.draw(text, at: CGPoint(x: rect.minX + label.inset * scale, y: rect.midY), anchor: .leading)
+            log?.texts.append(.init(kind: label.kind, owner: label.owner, rect: rect, size: label.size * scale, text: label.text, backed: label.backed))
         }
     }
 
     /// Places and draws the offered names at rest.
-    static func drawLabels(_ labels: [WholeMapTileLabel], center: CGPoint, palette: WholeMapPalette, log: WholeMapDrawLog?,
-                           context: inout GraphicsContext) {
-        drawPlaced(place(labels, center: center, context: &context), palette: palette, log: log, context: &context)
+    static func drawLabels(_ labels: [WholeMapTileLabel], view: CGRect, widths: WholeMapTextWidths? = nil, palette: WholeMapPalette,
+                           log: WholeMapDrawLog?, context: inout GraphicsContext) {
+        drawPlaced(place(labels, view: view, widths: widths, context: &context), palette: palette, log: log, context: &context)
     }
 
 }

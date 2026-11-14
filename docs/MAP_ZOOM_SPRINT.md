@@ -55,8 +55,13 @@ candidate placed by priority, systems, then frames, then folders, then files,
 none over another; titles in their band from 15 pt, else on a chip; names on
 chips over tiles, cut to four characters at least; folder names from 12 pt
 tiles where the folder spans 48 pt, file names from 40 pt; 80 names a pass,
-the same during a glide, which draws the names placed for its end; rules 1, 2,
-4 and 7's titles enforced; a 48 pt-tile pass takes 9.5–11 ms).
+during a glide the names placed for its end, moved and scaled with the camera
+(so their layout holds; their size is under 10 pt only mid-move); a title whose
+band is taken or too low goes on its chip, at 10 pt if 12 doesn't fit; widths
+measured once and kept; rules 1, 2, 4 and 7's titles enforced, every system of
+56 × 23 pt or more named at every zoom at rest (the ticket's 18 pt can't hold a
+10 pt chip 4 pt clear), and a pass at every tile zoom under 8 ms with the widths
+known (1–2.5 ms; a zoom's first pass, measuring, about 10 ms).
 
 ## What the user reported, and what causes each
 

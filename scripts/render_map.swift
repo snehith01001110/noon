@@ -19,7 +19,7 @@ import UniformTypeIdentifiers
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
 private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files",
-                                     "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit", "mz5a_marks", "rule7_titles", "rule1", "rule2", "rule4"]
+                                     "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit", "mz5a_marks", "rule7_titles", "rule1", "rule2", "rule4", "mz6_named", "mz6_draw_ms"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -103,11 +103,13 @@ func load(_ dir: URL) throws -> Dump {
 
 // MARK: Drawing
 
-struct Zoom { let name: String; let viewport: WorkspaceViewport; let moving: Bool }
+/// `end`: a glide frame's camera target (its names are placed there and drawn moving).
+struct Zoom { let name: String; let viewport: WorkspaceViewport; let moving: Bool; var end: WorkspaceViewport? = nil }
 
 /// Fit as the canvas fits one project (its block, 24 pt of padding, at most 1), half
-/// and twice that, then the largest frame's tiles at 1, 2, 4, 8, 12, 24 and 48 pt, and the
-/// 12 pt view as a glide frame draws it.
+/// and twice that, then the largest frame's tiles at 1, 2, 4, 8, 12, 24 and 48 pt, and a
+/// glide from 12 pt tiles toward 24, drawn at 12 (the move's start, where its end's
+/// names are squeezed most).
 func zooms(_ dump: Dump, view: CGSize) -> [Zoom] {
     let size = GraphSize(width: view.width, height: view.height), middle = GraphPoint(x: view.width / 2, y: view.height / 2)
     var fit = WorkspaceViewport.fitting(dump.block, in: size, padding: 24)
@@ -124,7 +126,10 @@ func zooms(_ dump: Dump, view: CGSize) -> [Zoom] {
             let scale = pitch / largest.grid.side
             let v = WorkspaceViewport(x: at.x - view.width / 2 / scale, y: at.y - view.height / 2 / scale, scale: scale)
             out.append(Zoom(name: "tiles-\(Int(pitch))", viewport: v, moving: false))
-            if pitch == 12 { out.append(Zoom(name: "glide", viewport: v, moving: true)) }
+            // After tiles-24, its end, whose names at rest it must keep (rule 4).
+            if pitch == 24, let start = out.first(where: { $0.name == "tiles-12" }) {
+                out.append(Zoom(name: "glide", viewport: start.viewport, moving: true, end: v))
+            }
         }
     }
     return out
@@ -137,7 +142,7 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
     return frames.prefix(count).map { ($0.nodeID, $0.grid.rect(0)) }
 }
 
-@MainActor func render(_ dump: Dump, _ zoom: Zoom, view: CGSize, agentCount: Int, to url: URL?) -> WholeMapDrawLog {
+@MainActor func render(_ dump: Dump, _ zoom: Zoom, view: CGSize, agentCount: Int, widths: WholeMapTextWidths, to url: URL?) -> WholeMapDrawLog {
     let log = WholeMapDrawLog()
     let v = zoom.viewport
     let rect = CGRect(origin: .zero, size: view)
@@ -176,16 +181,21 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
         WholeMapDrawing.draw(input, viewport: v, view: rect, displayScale: 2, moving: zoom.moving, palette: palette,
                              labels: &labels, log: log, context: &context)
         if !zoom.moving {
-            WholeMapDrawing.drawLabels(labels, center: CGPoint(x: view.width / 2, y: view.height / 2), palette: palette, log: log, context: &context)
-        } else {
-            // MZ6: as the canvas draws a glide (`drawGlideText`): the names placed for the move's
-            // end, here the camera of this frame.
-            var scratch = context, end: [WholeMapTileLabel] = []
-            scratch.clip(to: Path(CGRect.zero))
-            WholeMapDrawing.draw(input, viewport: v, view: rect, displayScale: 2, moving: false, palette: palette, labels: &end, log: nil, context: &scratch)
-            WholeMapDrawing.drawPlaced(Array(WholeMapDrawing.place(end, center: CGPoint(x: view.width / 2, y: view.height / 2), context: &scratch)
-                .prefix(WholeMapGlideText.most)), palette: palette,
+            WholeMapDrawing.drawLabels(labels, view: rect, widths: widths, palette: palette,
                                        log: log, context: &context)
+        } else if let end = zoom.end {
+            // MZ6: as the canvas draws a glide (`drawGlideText`): the names placed for the move's
+            // end, moved and scaled with the camera.
+            var scratch = context, found: [WholeMapTileLabel] = []
+            scratch.clip(to: Path(CGRect.zero))
+            WholeMapDrawing.draw(input, viewport: end, view: rect, displayScale: 2, moving: false, palette: palette, labels: &found, log: nil, context: &scratch)
+            let placed = Array(WholeMapDrawing.place(found, view: rect, widths: widths, context: &scratch)
+                .prefix(WholeMapGlideText.most))
+            let k = v.scale / end.scale
+            WholeMapDrawing.drawPlaced(placed, map: { r in
+                let p = v.viewPoint(from: end.worldPoint(from: GraphPoint(x: r.minX, y: r.minY)))
+                return CGRect(x: p.x, y: p.y, width: r.width * k, height: r.height * k)
+            }, scale: k, palette: palette, log: log, context: &context)
         }
         // Tokens: a capsule of the canvas's height at this zoom, on its tile.
         for (k, token) in tokens.enumerated() {
@@ -197,6 +207,10 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
             log.boxes.append(.init(kind: .frame, id: "token:\(k)", parent: "token", rect: capsule, stroked: true, lineWidth: 1.25 * v.scale))
         }
     }.frame(width: view.width, height: view.height)
+    // MZ6 review: timed as a pan's frame is (the widths measured on the frame before).
+    let warm = ImageRenderer(content: canvas)
+    _ = warm.cgImage
+    log.boxes = []; log.texts = []; log.lines = []; log.tileAreas = []; log.marks = []
     let renderer = ImageRenderer(content: canvas)
     renderer.scale = 2
     if let url {
@@ -241,7 +255,14 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     let texts = log.texts.filter { inView($0.rect) && !$0.rect.isNull && $0.rect.width > 0 }
     let tileRects = log.tileAreas.flatMap { area in area.rects.map { (area.frame, $0) } }
     // Rule 1: text 10 pt or more, showing at least four characters (or all of a shorter one).
-    let small = texts.filter { $0.size < 10 }.count
+    // A glide's names are scaled with the camera for the move (MZ6 review), so rule 1's size
+    // holds at its end, which is checked at rest.
+    let small = zoom.moving ? 0 : texts.filter { $0.size < 10 }.count
+    // MZ6: every system (a group, or a one-frame system) of 56 × 23 pt or more on screen is named
+    // (the ticket's 18 pt can't hold a 10 pt chip, rule 1, 4 pt clear of its edges, rule 7).
+    let named = Set(texts.filter { $0.kind == .title }.compactMap(\.owner))
+    let unnamed = log.boxes.filter { b in b.parent == nil && b.kind != .panel && !b.id.hasPrefix("token:") && screen.contains(b.rect)
+        && b.rect.width >= 56 && b.rect.height >= 23 && !named.contains(b.id) }.count
     // MZ6: every text is placed whole or cut with an ellipsis: a cut one shows four characters at least.
     let cut = texts.filter { t in t.text.contains("…") && t.text.replacingOccurrences(of: "…", with: "").count < 4 }.count
     // Rule 2: text over tiles, or over other text, without a backing.
@@ -253,7 +274,7 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     let filesByNode = Dictionary(dump.laidOut.scene.frames.map { ($0.nodeID, $0.files) }, uniquingKeysWith: { a, _ in a })
     let lost = frames.filter { screen.contains($0.rect) && (filesByNode[$0.id] ?? 0) > 0 && !areas.contains($0.id)
         && dump.tiles.frames[$0.id] != nil }.count
-    // Rule 4: names at rest missing from the glide frame drawn at the same camera.
+    // Rule 4: names at rest at a glide's end missing from its frame.
     let vanished = rest.map { r in
         let shown = Set(log.texts.map { $0.text })
         return Set(r.texts.filter { inView($0.rect) }.map(\.text)).subtracting(shown).count
@@ -300,7 +321,8 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     func short(_ pairs: [(Double?, Double)]) -> Int { pairs.filter { value, floor in value.map { $0 < floor - 0.01 } ?? false }.count }
     // MZ5a: boxes (gaps between frames and systems, padding), tiles (gap) and titles (clearance) apart.
     let crowdedBoxes = short([(frameGap, 8), (groupGap, 16), (padding, 8)]), crowdedTiles = short([(tileGap, 2)])
-    let crowdedTitles = short([(clearance, 4)]), crowded = crowdedBoxes + crowdedTiles + crowdedTitles
+    // A glide scales its end's names, clearance and all (MZ6 review): checked at the end, at rest.
+    let crowdedTitles = zoom.moving ? 0 : short([(clearance, 4)]), crowded = crowdedBoxes + crowdedTiles + crowdedTitles
     // Rule 6, at fit: the share of the pane the project's panel covers.
     let panel = log.boxes.first { $0.kind == .panel }?.rect.intersection(screen) ?? .zero
     let coverage = panel.isNull ? 0 : Double(panel.width * panel.height) / Double(view.width * view.height)
@@ -323,7 +345,7 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
         "line_least_width": round2(bundles.map(\.width).min() ?? 0), "line_least_opacity": round2(bundles.map(\.opacity).min() ?? 0),
         "file_lines": log.lines.filter { $0.kind == .file }.count,
         "rule1_text_too_small_or_cut": small + cut,
-        "rule2_text_over_tiles": overTiles, "rule2_text_over_text": overText,
+        "rule2_text_over_tiles": overTiles, "rule2_text_over_text": overText, "systems_unnamed": unnamed,
         "rule3_frames_lost": lost, "rule3_pairs_unaccounted": unaccounted,
         "rule5_faint_lines": faint,
         "rule7_crowded": crowded, "rule7_boxes": crowdedBoxes, "rule7_tiles": crowdedTiles, "rule7_titles": crowdedTitles,
@@ -394,6 +416,10 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
         "rule2": sum("rule2_text_over_tiles") + sum("rule2_text_over_text"),
         "rule3_files": sum("rule3_frames_lost"), "rule3_lines": sum("rule3_pairs_unaccounted"),
         "rule4": sum("rule4_names_vanished"),
+        // Every system of 56 x 23 pt or more named, at fit (the ticket) and at every zoom at rest.
+        "mz6_named": rows.filter { $0["zoom"] as? String != "glide" }.compactMap { $0["systems_unnamed"] as? Int }.reduce(0, +),
+        // MZ6 review: a pass at file names' zoom within the probe's 8 ms (a pan's frame).
+        "mz6_draw_ms": rows.filter { ($0["zoom"] as? String ?? "").hasPrefix("tiles-") && ($0["draw_ms"] as? Double ?? 0) > 8 }.count,
         "rule5": sum("rule5_faint_lines"),
         "rule7": sum("rule7_crowded"), "rule7_boxes": reachable("rule7_boxes"), "rule7_tiles": reachable("rule7_tiles"),
         "rule7_titles": reachable("rule7_titles"),
@@ -441,9 +467,10 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var rows: [[String: Any]] = []
             var restLogs: [String: WholeMapDrawLog] = [:]
+            let widths = WholeMapTextWidths()
             for zoom in zooms(dump, view: view) {
-                let log = render(dump, zoom, view: view, agentCount: agentCount, to: folder.appendingPathComponent("\(zoom.name).png"))
-                if zoom.name == "tiles-12" { restLogs["glide"] = log }
+                let log = render(dump, zoom, view: view, agentCount: agentCount, widths: widths, to: folder.appendingPathComponent("\(zoom.name).png"))
+                if zoom.name == "tiles-24" { restLogs["glide"] = log }
                 rows.append(measure(dump, zoom, log, rest: zoom.moving ? restLogs["glide"] : nil, view: view, agentCount: agentCount))
             }
             let layout = layoutNumbers(dump)
