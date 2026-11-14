@@ -562,3 +562,8 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
   out before its summary) is placed by the skyline once, a jump; honour
   `anchor.rows` before `placement`'s no-weights guard. None of the three
   measured maps uses rows (they fill 59–75 % of the pane).
+- From MZ6's review (minor): a glide's names are found by drawing its end into
+  nothing, and the levels that pass learns are put back afterwards; but a
+  project with no level memory before the glide keeps the end's levels, so
+  its first frame can start at the end's level near a threshold. Restore by
+  removing what wasn't there (`WholeMapLevelMemories.restore`).
