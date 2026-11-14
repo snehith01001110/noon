@@ -80,7 +80,7 @@ class ActivityPlacesTests(unittest.TestCase):
         program.write_text('#!/bin/sh\n'
                            'if [ "$1" = "--version" ]; then echo "2.1.325 (Claude Code)"; exit 0; fi\n'
                            f'printf "%s\\n" "$@" > "{folder}/args"\n'
-                           f'env > "{folder}/env"\n'
+                           f'env > "{folder}/env.part" && /bin/mv "{folder}/env.part" "{folder}/env"\n'
                            'exec sleep 600\n')
         program.chmod(0o755)
         record = self.client.call('session.start', {
