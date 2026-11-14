@@ -582,6 +582,29 @@ private final class TestClock: @unchecked Sendable {
     #expect(throws: (any Error).self) { try WholeMapEdgeSummary(try JSONDecoder().decode(JSONValue.self, from: Data(#"{"revision": 1, "owners": [], "pairs": [[0, 1, 1, 1]], "totals": {"exact": 0, "likely": 0}, "unresolved": {}, "truncated": false}"#.utf8))) }
 }
 
+@Test func linesFoldBySystemAndAreChosenAmongThoseInView() throws {
+    // MZ7: frames F1, F2 in system S; F3 a one-frame system (its own system); F4 in T.
+    let json = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
+    {"revision": 1, "owners": ["a", "b", "c", "d"],
+     "pairs": [[0, 1, 3, 0], [0, 2, 5, 1], [1, 2, 2, 0], [2, 3, 0, 7], [0, 3, 1, 0]],
+     "totals": {"exact": 11, "likely": 8}, "unresolved": {}, "truncated": false}
+    """#.utf8))
+    let summary = try WholeMapEdgeSummary(json)
+    let owners = ["a": "F1", "b": "F2", "c": "F3", "d": "F4"], systems = ["F1": "S", "F2": "S", "F3": "F3", "F4": "T"]
+    let set = WholeMapBundleSet(summary, frameByOwner: owners, systemOf: systems)
+    #expect(set.bundles.count == 5)
+    // S–F3 holds F1–F3 and F2–F3 (5+1 + 2); F1–F2 is inside S; S–T is F1–F4.
+    #expect(set.systems == [WholeMapBundle(a: "F3", b: "S", exact: 7, likely: 1), WholeMapBundle(a: "F3", b: "T", exact: 0, likely: 7),
+                            WholeMapBundle(a: "S", b: "T", exact: 1, likely: 0)])
+    // Only pairs with an end in view, the heaviest first; the rest past the limit are counted.
+    let seen = WholeMapBundleSet(summary, frameByOwner: owners, limit: 1, systemOf: systems, inView: ["F4", "T"])
+    #expect(seen.bundles == [WholeMapBundle(a: "F3", b: "F4", exact: 0, likely: 7)])
+    #expect(seen.hidden == 1, "F1–F4 also has an end in view; F1–F3 and others don't count")
+    #expect(seen.systems == [WholeMapBundle(a: "F3", b: "T", exact: 0, likely: 7)])
+    // Without systems, none are folded (older callers).
+    #expect(WholeMapBundleSet(summary, frameByOwner: owners).systems.isEmpty)
+}
+
 @Test func communitiesDecodeWithTheirHubsAndRanks() throws {
     // MS10.
     let json = try JSONDecoder().decode(JSONValue.self, from: Data(#"""

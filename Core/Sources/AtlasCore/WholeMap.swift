@@ -261,6 +261,11 @@ public struct WholeMapBundle: Equatable, Sendable {
 /// ones aren't drawn.
 public struct WholeMapBundleSet: Equatable, Sendable {
     public let bundles: [WholeMapBundle]
+    /// MZ7: lines between systems (a system drawn as one block takes its frames' lines),
+    /// the heaviest `limit` with an end in view.
+    public let systems: [WholeMapBundle]
+    /// Pairs past `bundles` (with an end in view, when a view is given): the header's
+    /// "+N weaker connections not drawn".
     public let hidden: Int
     public let summary: WholeMapEdgeSummary
 
@@ -271,20 +276,31 @@ public struct WholeMapBundleSet: Equatable, Sendable {
     /// Folds the summary's owner pairs into frame pairs (an owner's frame from
     /// `frameByOwner`; owners without one, and pairs within one frame, are left
     /// out), heaviest first (ties by frame ids), at most `limit`.
-    public init(_ summary: WholeMapEdgeSummary, frameByOwner: [String: String], limit: Int = WholeMapBundleSet.limit) {
+    /// MZ7: `systemOf` (a frame's system node: its group, or itself) folds the pairs by
+    /// system too; `inView` (frame and system nodes on screen), when given, chooses each
+    /// set's heaviest among the pairs with an end in view.
+    public init(_ summary: WholeMapEdgeSummary, frameByOwner: [String: String], limit: Int = WholeMapBundleSet.limit,
+                systemOf: [String: String] = [:], inView: Set<String>? = nil) {
         struct Key: Hashable { let a: String; let b: String }
-        var folded: [Key: (exact: Int, likely: Int)] = [:]
-        for pair in summary.pairs {
-            guard let x = frameByOwner[pair.source], let y = frameByOwner[pair.target], x != y else { continue }
-            let key = x < y ? Key(a: x, b: y) : Key(a: y, b: x)
-            let old = folded[key] ?? (0, 0)
-            folded[key] = (old.exact + pair.exact, old.likely + pair.likely)
+        func fold(_ by: (String) -> String?) -> [WholeMapBundle] {
+            var folded: [Key: (exact: Int, likely: Int)] = [:]
+            for pair in summary.pairs {
+                guard let x = by(pair.source), let y = by(pair.target), x != y else { continue }
+                let key = x < y ? Key(a: x, b: y) : Key(a: y, b: x)
+                let old = folded[key] ?? (0, 0)
+                folded[key] = (old.exact + pair.exact, old.likely + pair.likely)
+            }
+            return folded
+                .map { WholeMapBundle(a: $0.key.a, b: $0.key.b, exact: $0.value.exact, likely: $0.value.likely) }
+                .sorted { $0.total != $1.total ? $0.total > $1.total : ($0.a, $0.b) < ($1.a, $1.b) }
         }
-        let sorted = folded
-            .map { WholeMapBundle(a: $0.key.a, b: $0.key.b, exact: $0.value.exact, likely: $0.value.likely) }
-            .sorted { $0.total != $1.total ? $0.total > $1.total : ($0.a, $0.b) < ($1.a, $1.b) }
-        self.bundles = Array(sorted.prefix(limit))
-        self.hidden = max(0, sorted.count - limit)
+        func seen(_ list: [WholeMapBundle]) -> [WholeMapBundle] {
+            inView.map { view in list.filter { view.contains($0.a) || view.contains($0.b) } } ?? list
+        }
+        let frames = seen(fold { frameByOwner[$0] })
+        self.bundles = Array(frames.prefix(limit))
+        self.hidden = max(0, frames.count - limit)
+        self.systems = systemOf.isEmpty ? [] : Array(seen(fold { frameByOwner[$0].flatMap { systemOf[$0] } }).prefix(limit))
         self.summary = summary
     }
 

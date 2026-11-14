@@ -177,6 +177,9 @@ final class WholeMapLoadModel: ObservableObject {
 struct WholeMapSummaryListing: Equatable {
     var requested: WholeMapEdgeSummaryRequest?
     var summary: WholeMapEdgeSummary?
+    /// MZ7: the frames and systems in view when the camera last rested (the lines drawn are
+    /// the heaviest with an end among them); nil before the first rest.
+    var inView: Set<String>?
     var attempt = 0
     /// Failed reads in a row (the retry's backoff).
     var failures = 0

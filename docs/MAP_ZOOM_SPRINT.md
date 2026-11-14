@@ -61,7 +61,14 @@ band is taken or too low goes on its chip, at 10 pt if 12 doesn't fit; widths
 measured once and kept; rules 1, 2, 4 and 7's titles enforced, every system of
 56 × 23 pt or more named at every zoom at rest (the ticket's 18 pt can't hold a
 10 pt chip 4 pt clear), and a pass at every tile zoom under 8 ms with the widths
-known (1–2.5 ms; a zoom's first pass, measuring, about 10 ms).
+known (1–2.5 ms; a zoom's first pass, measuring, about 10 ms). MZ7 (`WholeMapBundleSet` folds the summary by system as well as by
+frame and, when the camera rests, chooses each set's heaviest 100 among the
+pairs with an end in view, the header's "+N weaker" counting for the view;
+systems' lines routed between systems; a pair draws its frames' line while
+both systems show their frames, else its systems' line; lines between boxes
+are never replaced by file lines (theirs could be out of view or not asked;
+MZ8 draws a file's own); pointing finds only lines drawn; rule 3's lines
+enforced: 0 on the three maps at every zoom, were 1–3 on Noon's own).
 
 ## What the user reported, and what causes each
 

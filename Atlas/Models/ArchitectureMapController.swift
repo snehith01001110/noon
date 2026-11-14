@@ -133,7 +133,7 @@ final class ArchitectureMapController: ObservableObject {
     var onWholeEdgesWant: (() -> Void)?
     /// MS6: each whole map's bundles (the summary, and its frame pairs for the
     /// laid-out scene), and the hook that sends a request.
-    private(set) var edgeSummaries: [String: WholeMapSummaryListing] = [:]
+    var edgeSummaries: [String: WholeMapSummaryListing] = [:]
     /// MS7: each whole map's last packing order, kept by the next layout while
     /// it is about as good, so nothing jumps.
     private var wholeOrders: [String: WholeSceneLayout.Order] = [:]
@@ -1128,13 +1128,13 @@ final class ArchitectureMapController: ObservableObject {
     }
 
     /// The summary folded into the laid-out scene's frame pairs (only when either changes).
-    private func rebuildBundles(_ projectID: String) {
+    func rebuildBundles(_ projectID: String) {
         // MZ1: the last summary's lines stay while the next revision's is on its way (owners, not file positions).
         guard let summary = edgeSummaries[projectID]?.summary, let scene = laidOut[projectID]?.scene, !scene.frames.isEmpty else {
             if bundles[projectID] != nil { bundles[projectID] = nil; rerouteBundles(projectID) }
             return
         }
-        let next = WholeMapBundleSet(summary, frameByOwner: scene.frameByOwner)
+        let next = WholeMapBundleSet(summary, frameByOwner: scene.frameByOwner, systemOf: scene.wholeSystemByFrame, inView: edgeSummaries[projectID]?.inView) // MZ7
         if bundles[projectID] != next { bundles[projectID] = next }
         rerouteBundles(projectID)
     }

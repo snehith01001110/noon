@@ -91,6 +91,9 @@ final class WholeMapDrawLog {
 /// threshold doesn't flip it (the canvas keeps one per project).
 final class WholeMapLevelMemory {
     var levels: [String: WholeMapLevel] = [:]
+    /// MZ7: the lines last drawn (scene points) and what each stands for.
+    var lines: [WholeMapRoutes.Key: [GraphPoint]] = [:]
+    var bundles: [WholeMapRoutes.Key: WholeMapBundle] = [:]
 }
 
 /// MZ5: the canvas's level memories, one per project (a reference: drawing updates them
@@ -264,6 +267,7 @@ enum WholeMapDrawing {
             let root = frame.groupNodeID == nil
             if !root, found < .files, found > .far, !laidOut.frameFits(frame.nodeID, scale: viewport.scale) { found = .far; ownBlock = true }
             if root, found < .files, found > .far, !showsFrames { found = .far }
+            if root { levelOf[frame.nodeID] = found } // MZ7: a one-frame system's level, for its lines
             let frameInset = (found == .far && (ownBlock || root))
                 ? WholeMapRoom.inset(gap: root ? laidOut.wholeGaps.systems : laidOut.wholeGaps.frames, scale: viewport.scale,
                                      target: root ? WholeMapRoom.systemGap : WholeMapRoom.frameGap, side: Double(min(laidRect.width, laidRect.height)),
@@ -355,9 +359,17 @@ enum WholeMapDrawing {
             let selectedFrames = Set(laidOut.scene.frames.filter { frame in
                 frame.role != .group && input.selectedEntity != nil && frame.entityID == input.selectedEntity
             }.map(\.nodeID))
-            let coverage = input.coverage
-            var lines = WholeMapLines.polylines(set.bundles, routes: input.routes, pending: input.routesPending, frames: laidOut.frames,
-                                                replaced: { coverage?.replaces($0, $1, drawn: drawn) ?? false })
+            // MZ7: a pair of frames whose systems both show their frames draws its own line; where
+            // a system is one block, the line between the two systems stands for its frames'.
+            func system(_ node: String) -> String { frameByNode[node]?.groupNodeID ?? node }
+            func far(_ node: String) -> Bool { levelOf[node] == .far }
+            let frameBundles = set.bundles.filter { !far(system($0.a)) && !far(system($0.b)) }
+            let systemBundles = set.systems.filter { far($0.a) || far($0.b) }
+            // MZ7: a line between boxes is always drawn (file lines no longer replace it: they
+            // didn't, where theirs were out of view or not asked; MZ8 draws a file's own).
+            var lines = WholeMapLines.polylines(frameBundles, routes: input.routes, pending: input.routesPending, frames: laidOut.frames)
+            for (key, points) in WholeMapLines.polylines(systemBundles, routes: input.routes, pending: input.routesPending, frames: laidOut.frames)
+            where lines[key] == nil { lines[key] = points }
             // MZ5a: each end reaches its box as drawn (inset by its room).
             for (key, points) in lines where points.count >= 2 {
                 guard let ra = laidOut.frames[key.a], let rb = laidOut.frames[key.b] else { continue }
@@ -367,8 +379,12 @@ enum WholeMapDrawing {
                 lines[key] = moved
             }
             let lighting = WholeMapLines.lit(lines: lines, hovered: input.hoveredFrames, selected: selectedFrames)
-            WholeMapTileDrawing.drawBundles(set, lines: lines, lit: lighting.lit, dimOthers: lighting.dim,
+            let drawnBundles = frameBundles + systemBundles.filter { b in !frameBundles.contains { $0.a == b.a && $0.b == b.b } }
+            WholeMapTileDrawing.drawBundles(drawnBundles, lines: lines, lit: lighting.lit, dimOthers: lighting.dim,
                                             color: palette.accent, likelyColor: palette.text, point: point, log: log, context: &context)
+            // MZ7: what was drawn, for pointing at a line (`wholeLineHit`) and its card.
+            input.levels?.lines = lines
+            input.levels?.bundles = Dictionary(drawnBundles.map { (WholeMapRoutes.Key($0.a, $0.b), $0) }, uniquingKeysWith: { a, _ in a })
         }
         // LM8d: file-to-file edges among the frames in view, over the tiles.
         if let tiles, let found = input.edges {

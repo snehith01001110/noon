@@ -757,11 +757,13 @@ struct WorkspaceCanvasView: View {
             guard activeCamera == nil else { return }
             let viewport = layoutViewport
             for block in blocks {
-                guard let tiles = map.tiles[block.projectID] else { continue }
                 let topLeft = viewport.worldPoint(from: GraphPoint(x: 0, y: 0))
                 let bottomRight = viewport.worldPoint(from: GraphPoint(x: size.width, y: size.height))
                 let visible = SceneRect(x: topLeft.x - block.sceneOrigin.x, y: topLeft.y - block.sceneOrigin.y,
                                         width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
+                // MZ7: the lines drawn are the heaviest with an end among the frames and systems in view.
+                if let laidOut = block.laidOut { map.wantBundles(projectID: block.projectID, inView: Set(laidOut.frames.filter { $0.value.intersects(visible) }.keys)) }
+                guard let tiles = map.tiles[block.projectID] else { continue }
                 var shown: [(area: Double, node: String)] = []
                 let covered = map.wholeEdges[block.projectID]?.coverage?.frames ?? []
                 // UI1: every frame in view asked at 10 pt and kept down to 7 pt (the 64 owners

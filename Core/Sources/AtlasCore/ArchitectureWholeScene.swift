@@ -262,6 +262,11 @@ extension ArchitectureScene {
         return Set(frameByOwner.compactMap { nodes.contains($0.value) ? $0.key : nil })
     }
 
+    /// MZ7: each whole-map frame's system node: its group, or itself (a one-frame system).
+    public var wholeSystemByFrame: [String: String] {
+        Dictionary(frames.filter { $0.role != .group }.map { ($0.nodeID, $0.groupNodeID ?? $0.nodeID) }, uniquingKeysWith: { a, _ in a })
+    }
+
     /// MS9 review: each placed owner's system on the whole map (its frame's
     /// group, or the frame itself when it is a root).
     public var wholeSystemByOwner: [String: String] {

@@ -75,31 +75,29 @@ extension WorkspaceCanvasView {
         guard let hover = activeHover, hover.projectID == project else { return [] }
         switch hover.hit {
         case .card(let node): return [node]
-        case .group(let node): return Set(scene.frames.filter { $0.groupNodeID == node }.map(\.nodeID))
+        case .group(let node): return Set(scene.frames.filter { $0.groupNodeID == node }.map(\.nodeID)).union([node]) // MZ7: its own line too
         case .edge(let id): return Self.lineKey(id).map { [$0.a, $0.b] } ?? []
         case .port: return []
         }
     }
 
     /// MZ2: the whole map's line nearest a world point, within `tolerance` (world points).
-    /// MZ2 review: only lines drawn at `scale` (one replaced by file lines isn't).
+    /// MZ2: the whole map's line nearest a world point, within 6 pt on screen. MZ7: among
+    /// the lines last drawn (each pair at its boxes' level), so pointing never finds one
+    /// that isn't on screen.
     func wholeLineHit(_ point: GraphPoint, blocks: [ArchitectureMapBlock], scale: Double) -> (projectID: String, id: String)? {
         for block in blocks where block.frame.contains(point) {
-            guard let laidOut = block.laidOut, !laidOut.scene.frames.isEmpty, let set = map.bundles[block.projectID] else { continue }
-            let routes = map.bundleRoutes[block.projectID], coverage = map.wholeEdges[block.projectID]?.coverage, tiles = map.tiles[block.projectID]
-            let drawn = { (frame: String) in (tiles?.frames[frame]?.grid.side ?? 0) * scale >= WholeMapEdgeCoverage.drawAt }
-            let lines = WholeMapLines.polylines(set.bundles, routes: routes?.routes, pending: routes?.pending ?? false, frames: laidOut.frames,
-                                                replaced: { coverage?.replaces($0, $1, drawn: drawn) ?? false })
-            let tolerance = 6 / max(scale, 0.01)
+            guard let laidOut = block.laidOut, !laidOut.scene.frames.isEmpty else { continue }
+            let lines = levelMemories.memory(block.projectID).lines
             let local = GraphPoint(x: point.x - block.sceneOrigin.x, y: point.y - block.sceneOrigin.y)
-            if let key = WholeMapLines.nearest(local, lines: lines, tolerance: tolerance) { return (block.projectID, Self.lineID(key)) }
+            if let key = WholeMapLines.nearest(local, lines: lines, tolerance: 6 / max(scale, 0.01)) { return (block.projectID, Self.lineID(key)) }
         }
         return nil
     }
 
     /// MZ2: what a line's card says: its two frames, its connections and how many are likely.
     func wholeLineCard(_ project: String, _ id: String) -> (title: String, detail: String)? {
-        guard let key = Self.lineKey(id), let bundle = map.bundles[project]?.bundles.first(where: { WholeMapRoutes.Key($0.a, $0.b) == key }),
+        guard let key = Self.lineKey(id), let bundle = levelMemories.memory(project).bundles[key],
               let frames = map.laidOut[project]?.frameByNode else { return nil }
         return WholeMapLines.card(bundle, titleA: frames[key.a]?.title ?? key.a, titleB: frames[key.b]?.title ?? key.b)
     }

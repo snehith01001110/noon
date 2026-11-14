@@ -18,6 +18,10 @@ values (for `.env` files it reads the names only).
   over their tiles, cut with "…" (a file's in the middle) rather than run
   over anything. The most important names win when there isn't room for
   all, and the names stay while the map glides.
+- **Lines:** each line joins two boxes as drawn: between systems while a
+  system is one block, between frames once both show theirs. The lines
+  drawn are the heaviest with an end in view, chosen when the map comes to
+  rest; the header counts the rest ("+N weaker connections not drawn").
 - **Tiles:** each file is a tile in the frame of the system holding it, in
   bands by folder. A frame is as big as its files need; a system whose files
   are all in one frame is that one box, named for the system. Far out, a

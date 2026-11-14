@@ -48,6 +48,25 @@ extension ArchitectureMapFixtures {
         try await routed()
         let first = try unwrap(map.bundles[id], "lines once the summary came")
         try check(first.bundles.count == 2 && map.bundleRoutes[id]?.routes.count == 2, "two lines, both routed")
+        // MZ7: as the camera rests, the lines drawn are the heaviest with an end in view;
+        // routes kept for the layout stay, so a line back in view needs no new route.
+        let frameOf = try requireScene(map, id).scene.frameByOwner
+        let f0 = try unwrap(frameOf[owners[0]], "owner 0's frame"), f2 = try unwrap(frameOf[owners[2]], "owner 2's frame")
+        map.wantBundles(projectID: id, inView: [f0])
+        try check(map.bundles[id]?.bundles.count == 1 && map.bundles[id]?.bundles.first.map { $0.a == f0 || $0.b == f0 } == true,
+                  "only the line with an end in view")
+        try check(map.bundleRoutes[id]?.routes[WholeMapRoutes.Key(first.bundles[0].a, first.bundles[0].b)] != nil
+                  || map.bundleRoutes[id]?.pending == false, "its route kept")
+        let routing = map.bundles[id]
+        map.wantBundles(projectID: id, inView: [f0])
+        try check(map.bundles[id] == routing, "resting again on the same view changes nothing")
+        map.wantBundles(projectID: id, inView: [f0, f2])
+        try check(map.bundles[id]?.bundles.count == 2, "both lines with both ends' frames in view")
+        try check(!(map.bundles[id]?.systems.isEmpty ?? true) || Set(owners.compactMap { frameOf[$0] }).count < 2,
+                  "lines between systems folded too")
+        map.wantBundles(projectID: id, inView: Set(try requireScene(map, id).frames.keys))
+        try await routed()
+        try check(map.bundles[id]?.bundles == first.bundles, "the whole view draws what it did")
         // A new file set: the lines stay, routed, until its own summary comes.
         let layouts = map.relayouts[id] ?? 0
         try await read(12, generation: 52)
@@ -74,7 +93,7 @@ extension ArchitectureMapFixtures {
         try check(ends.map { $0.0 == GraphPoint(x: 100, y: 50) && $0.1 == GraphPoint(x: 200, y: 50) } == true, "border to border: \(String(describing: ends))")
         try check(WholeMapLines.borderToBorder(SceneRect(x: 0, y: 0, width: 100, height: 100), SceneRect(x: 90, y: 0, width: 60, height: 100)) == nil,
                   "overlapping frames: no line")
-        print("PASS MZ1 lines: kept through a new file set and a summary that barely moved (no layout), routes kept for an unchanged layout, border to border without a route")
+        print("PASS MZ1 lines: kept through a new file set and a summary that barely moved (no layout), routes kept for an unchanged layout, border to border without a route; MZ7: chosen among the frames in view, folded by system")
     }
 
     /// MZ3: a system holding a single frame is that frame: it selects and opens as the

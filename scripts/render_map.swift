@@ -19,7 +19,8 @@ import UniformTypeIdentifiers
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
 private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files",
-                                     "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit", "mz5a_marks", "rule7_titles", "rule1", "rule2", "rule4", "mz6_named", "mz6_draw_ms"]
+                                     "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit", "mz5a_marks", "rule7_titles", "rule1", "rule2", "rule4", "mz6_named", "mz6_draw_ms",
+                                     "rule3_lines"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -43,6 +44,7 @@ struct Dump {
     let files: WholeMapFileSet
     let bundles: WholeMapBundleSet?
     let routes: WholeMapRoutes?
+    let summary: WholeMapEdgeSummary?
     /// The top hub's file lines (the dump's `file_edges.json`, its imports and its
     /// importers), as a `project.map.edges` reply cut at its limit would hold them (so
     /// a bundle gives way only to a pair it holds), and the hub's tile.
@@ -97,11 +99,29 @@ func load(_ dir: URL) throws -> Dump {
             fileLines = try WholeMapEdges(.object(["revision": .number(Double(set.revision)), "truncated": .bool(true), "edges": .array(rows)]))
         }
     }
-    return Dump(name: dir.lastPathComponent, laidOut: laidOut, tiles: tiles, files: set, bundles: bundles, routes: routes,
+    return Dump(name: dir.lastPathComponent, laidOut: laidOut, tiles: tiles, files: set, bundles: bundles, routes: routes, summary: summary,
                 fileLines: fileLines, hub: hub)
 }
 
 // MARK: Drawing
+
+/// MZ7: the lines a view draws, as the canvas picks them when the camera rests (the
+/// heaviest with an end among the frames and systems in view), routed as the controller
+/// routes them (frames between frames, systems between systems).
+func viewLines(_ dump: Dump, _ v: WorkspaceViewport, view: CGSize) -> (set: WholeMapBundleSet, routes: WholeMapRoutes)? {
+    guard let summary = dump.summary else { return nil }
+    let laidOut = dump.laidOut
+    let visible = SceneRect(x: v.x - dump.origin.x, y: v.y - dump.origin.y, width: view.width / v.scale, height: view.height / v.scale)
+    let inView = Set(laidOut.frames.filter { $0.value.intersects(visible) }.keys)
+    let set = WholeMapBundleSet(summary, frameByOwner: laidOut.scene.frameByOwner, systemOf: laidOut.scene.wholeSystemByFrame, inView: inView)
+    let cell = WholeMapRouting.cell(width: laidOut.geometry.width, height: laidOut.geometry.height)
+    let frames = Dictionary(laidOut.scene.frames.filter { $0.role != .group }.compactMap { f in laidOut.frames[f.nodeID].map { (f.nodeID, $0) } },
+                            uniquingKeysWith: { a, _ in a })
+    let systems = Dictionary(laidOut.scene.frames.filter { $0.groupNodeID == nil }.compactMap { f in laidOut.frames[f.nodeID].map { (f.nodeID, $0) } },
+                             uniquingKeysWith: { a, _ in a })
+    let a = WholeMapRouting.route(set.bundles, obstacles: frames, cell: cell), b = WholeMapRouting.route(set.systems, obstacles: systems, cell: cell)
+    return (set, WholeMapRoutes(routes: a.routes.merging(b.routes, uniquingKeysWith: { x, _ in x }), unrouted: a.unrouted + b.unrouted))
+}
 
 /// `end`: a glide frame's camera target (its names are placed there and drawn moving).
 struct Zoom { let name: String; let viewport: WorkspaceViewport; let moving: Bool; var end: WorkspaceViewport? = nil }
@@ -148,8 +168,9 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
     let log = WholeMapDrawLog()
     let v = zoom.viewport
     let rect = CGRect(origin: .zero, size: view)
+    let lines = viewLines(dump, v, view: view)
     var input = WholeMapDrawInput(laidOut: dump.laidOut, origin: dump.origin, tiles: dump.tiles, files: dump.files,
-                                  bundles: dump.bundles, routes: dump.routes?.routes, slot: { _ in 1 })
+                                  bundles: lines?.set ?? dump.bundles, routes: lines?.routes.routes ?? dump.routes?.routes, slot: { _ in 1 })
     // MZ5a review: with --agents, each made-up agent changed the last file (an edge tile) of
     // one of the largest frames: its mark must show at every zoom (`marks_missing`).
     if agentCount > 0 {
@@ -293,9 +314,15 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
             let ends = pair.split(separator: "|").map(String.init)
             return ends.count == 2 ? [ends[0] + "|" + ends[1], ends[1] + "|" + ends[0]] : []
         })
+    // MZ7: a pair is drawn at its frames' level or, where a system is one block, at its
+    // systems' (the pair of their systems drawn); pairs inside one block are counted inside it.
     let onScreen = Set(frames.map(\.id))
-    let unaccounted = dump.bundles?.bundles.filter {
-        (onScreen.contains($0.a) || onScreen.contains($0.b)) && !linked.contains($0.a + "|" + $0.b)
+    func system(_ node: String) -> String { dump.laidOut.frameByNode[node]?.groupNodeID ?? node }
+    let viewSet = viewLines(dump, zoom.viewport, view: view)?.set ?? dump.bundles
+    let unaccounted = viewSet?.bundles.filter { b in
+        guard onScreen.contains(b.a) || onScreen.contains(b.b) else { return false }
+        let (sa, sb) = (system(b.a), system(b.b))
+        return !linked.contains(b.a + "|" + b.b) && !linked.contains(sa + "|" + sb) && !linked.contains(sb + "|" + sa) && sa != sb
     }.count ?? 0
     // Rule 7: room on screen.
     func least(_ boxes: [WholeMapDrawLog.Box], sameParent: Bool) -> Double? {
