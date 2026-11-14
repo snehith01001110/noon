@@ -577,3 +577,9 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
   at or selecting that file again asks at once, ahead of the backoff (only a
   user's action does it); the failure count is reset only by a success, so
   the backoff grows across files (capped at 60 s).
+- From MZ9's review (minors): after merges a row of agent dots can be out of
+  slot order (which four show and which go into "+N" isn't strictly by
+  slot); during a zoom-in glide from far out, dots grouped for the end's
+  scale can briefly sit on each other at the start; a merged row stays
+  centred on its first agent's place, so others can be drawn up to about
+  50 pt from their box.
