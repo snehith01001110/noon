@@ -122,9 +122,20 @@ struct ArchitectureCardView: View {
             if canEnter { Button("Open \(card.title)") { enter() } }
             Button("Show Details") { store.workspace.select(.entity(projectID: projectID, entityID: card.entityID)); store.mapKeyFocusRequest += 1 }
         }
-        .accessibilityElement(children: .contain)
+        // MZ11 review: shown as its name or a block, the card is one element with what the
+        // full card's buttons do as actions (open, each part, the rest), whatever the zoom.
+        .accessibilityElement(children: detail == .full ? .contain : .ignore)
         .accessibilityLabel("\(card.title), \(card.basis)\(card.hidden.isEmpty ? "" : ", \(card.previews.count + card.hidden.count) parts")")
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(detail == .full ? (selected ? .isSelected : []) : (selected ? [.isButton, .isSelected] : .isButton))
+        .accessibilityAction { if detail != .full { store.workspace.select(.entity(projectID: projectID, entityID: card.entityID)) } }
+        .accessibilityActions {
+            if detail != .full {
+                if canEnter { Button("Open \(card.title)", action: enter) }
+                ForEach(card.previews, id: \.entityID) { part in
+                    Button("Select \(part.name)") { store.workspace.select(.entity(projectID: projectID, entityID: part.entityID)) }
+                }
+            }
+        }
         .help("\(card.title) · \(card.basis). Select for details\(canEnter ? "; double-click or Return to open" : "").")
     }
 

@@ -89,7 +89,8 @@ reaches 16 for small tiles; Fit uses the pane up to 200 %, was 100 %). MZ11 (`Sc
 everything from 60 % zoom, its name alone at 11 pt (two lines at most) while it
 holds that, else a plain block, keeping a richer form to 85 % of its threshold;
 ports and file cards follow; the group's title is at least 11 pt; dependency
-arrows 1 pt, were 0.9).
+arrows 1 pt, were 0.9; shown as its name or a block a card
+is one VoiceOver element with Open and its parts as actions).
 
 ## What the user reported, and what causes each
 
