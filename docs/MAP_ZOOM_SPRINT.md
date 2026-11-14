@@ -68,7 +68,16 @@ systems' lines routed between systems; a pair draws its frames' line while
 both systems show their frames, else its systems' line; lines between boxes
 are never replaced by file lines (theirs could be out of view or not asked;
 MZ8 draws a file's own); pointing finds only lines drawn; rule 3's lines
-enforced: 0 on the three maps at every zoom, were 1–3 on Noon's own).
+enforced: 0 on the three maps at every zoom, were 1–3 on Noon's own). MZ8 (a file's own lines: `project.map.file_edges` for the file pointed at,
+after the hover's rest, else the selected one, asked once per file and file
+set, never of a runtime without `map_file_edges_v1`; drawn from its tile to
+each other end's tile, or the border of the box drawn for it, along the routes
+between frames, imports amber, importers blue, likely ones thinner; at most
+200, the tile's label counting the rest; the ambient file lines, their
+requests, `WholeMapEdgeCoverage` and the header's two notes removed; the probe
+with a file's 200 lines spanning the view: 8.6–9.2 ms at p95 against the 8 ms
+budget, where fit alone is 7.3–8.6 ms and the 2,000 ambient lines were
+6.3–10.5 ms; the render set draws the dump's hub as pointed at).
 
 ## What the user reported, and what causes each
 

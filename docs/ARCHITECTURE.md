@@ -985,43 +985,32 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
     - Every frame of every project offers the names that start on screen.
       After all are drawn, the 120 nearest the middle of the view are laid
       out (about 36 µs each, measured, clipped to one line).
-  - LM8d:
-    - 250 ms after the camera rests, each whole map asks for the import
-      edges among the owners of its frames in view whose tiles are at least
-      10 pt, kept down to 7 pt for frames it already has (UI1's hysteresis):
-      the most visible first, every frame whose owners fit in 64
-      (`project.map.edges` with owner lists, one request, at most
-      `WholeMapEdges.limit`, 2,000, the strongest kept). Frames past the
-      64 owners keep their bundles.
-    - Each edge is a line between its files' tiles while both frames' tiles
-      are at least 6 pt (`WholeMapTileDrawing.drawFileEdges`, also in the
-      render probe's handover case). Likely edges are lighter and thinner
-      (UI1: dashes cost up to 3.9 s a frame for 2,000 lines). Each line is
-      cut to the view. A line between two frames is always drawn (it stands
-      for their bundle); one inside a frame needs an end on screen, drawn
-      strongest first up to 100,000 pt of lines. The hovered tile's edges
-      are brighter, or the selected file's.
-    - A file's tile is a binary search of the owner runs
-      (`WholeMapTiles.tile(ofFile:)`).
-    - Edges are context, not clickable. A new file set drops them, and no
-      frames in view drops them.
+  - MZ8 (replacing LM8d's ambient file lines): a file's own lines. The file
+    pointed at (once the hover rests, as its label shows) or else the
+    selected file is asked for once per file set
+    (`ArchitectureMapController.wantFileLines`, `project.map.file_edges`
+    through the inspection queue's `wholeMapFileLines`; a runtime without
+    `map_file_edges_v1` is never sent one and never asked again). Each
+    connection is a line from the file's tile to the other end's tile, or to
+    the border of the box drawn for it (`WholeMapLines.fileLines`,
+    `WholeMapTileDrawing.drawFileLines`, also in the render probe), along the
+    route between the two frames when there is one, each leg cut to the view:
+    imports amber, importers blue, likely ones thinner. At most 200, exact
+    first; the tile's label counts the rest. A file's tile is a binary search
+    of the owner runs (`WholeMapTiles.tile(ofFile:)`); the runtime's
+    `project.map.edges` stays for other callers.
   - MS6, bundles: once a whole map's files are read, the app asks for
     `project.map.edge_summary` at that revision (a failure retries with the
     files' backoff; a moved base waits for the files). Its owner pairs fold
     into frame pairs (`WholeMapBundleSet`: both directions together, pairs
     within one frame left out), the 100 heaviest drawn as straight lines
-    between frame centres. UI1: a bundle gives way only to the file lines
-    drawn between its two frames (`WholeMapEdgeCoverage`: both frames'
-    owners asked, both drawing lines, and the reply complete or holding one
-    of the pair's edges), so zooming never leaves two connected frames with
-    neither. Width by
+    between frame centres (MZ7: never replaced by file lines). Width by
     connections (log scale, 0.75–3 pt), lighter when mostly likely, bright
     when touching the selected frame, a few strokes in all
     (`WholeMapTileDrawing.drawBundles`, also in the render probe's fit
     cases). The header's legend says the totals, the likely ones, the
-    unresolved imports by language; notes beside it, which outlast it when
-    the header is narrow, say the bundles not drawn and a cut file-edge
-    reply ("Strongest 2,000 file connections in view").
+    unresolved imports by language; a note beside it, which outlasts it when
+    the header is narrow, says the lines not drawn.
   - MS9, connections in the inspector: on the whole map, a system's
     inspector counts its imports each way from the edge summary ("at least"
     when the summary was cut), a file's reads `project.map.file_edges` at

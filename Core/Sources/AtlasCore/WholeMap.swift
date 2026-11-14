@@ -104,16 +104,15 @@ public struct WholeMapFilesRequest: Hashable, Sendable {
     }
 }
 
-/// LM8d: the file-to-file edges among the owners of the whole map's frames in
-/// view, at one revision of the set the tiles index.
-public struct WholeMapEdgesRequest: Hashable, Sendable {
+/// MZ8: one file's own connections for the whole map (`project.map.file_edges`): the
+/// file pointed at or selected, at one revision of the set the tiles index.
+public struct WholeMapFileLinesRequest: Hashable, Sendable {
     public let projectID: String
     public let revision: Int
-    /// Sorted, at most 64 (`project.map.edges`' bound on each side).
-    public let owners: [String]
+    public let path: String
     public let attempt: Int
-    public init(projectID: String, revision: Int, owners: [String], attempt: Int) {
-        self.projectID = projectID; self.revision = revision; self.owners = owners; self.attempt = attempt
+    public init(projectID: String, revision: Int, path: String, attempt: Int) {
+        self.projectID = projectID; self.revision = revision; self.path = path; self.attempt = attempt
     }
 }
 
@@ -331,16 +330,11 @@ public struct WholeMapBundleSet: Equatable, Sendable {
         return parts.joined(separator: " · ")
     }
 
-    /// UI1: what the map leaves out, each said apart from the counts (which give
-    /// way first when the header runs out of room): the bundles past `limit`, and
-    /// the file lines past a reply's limit (`fileEdgesCut`).
-    public func notDrawn(fileEdgesCut: Bool, fileEdgesFailing: Bool = false) -> [String] {
-        var notes: [String] = []
-        // UI10: a failed read of the file lines in view is retried; the bundles stay.
-        if fileEdgesFailing { notes.append("File connections unavailable, retrying") }
-        if hidden > 0 { notes.append("+\(hidden.formatted()) weaker connection\(hidden == 1 ? "" : "s") not drawn") }
-        if fileEdgesCut { notes.append("Strongest \(WholeMapEdges.limit.formatted()) file connections in view") }
-        return notes
+    /// UI1: what the map leaves out, said apart from the counts (which give way first
+    /// when the header runs out of room): the lines past `limit` with an end in view.
+    /// MZ8: file lines are a file's own, drawn when it is pointed at, so none are cut here.
+    public func notDrawn() -> [String] {
+        hidden > 0 ? ["+\(hidden.formatted()) weaker connection\(hidden == 1 ? "" : "s") not drawn"] : []
     }
 
     /// The legend's tooltip.

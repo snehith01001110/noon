@@ -129,8 +129,11 @@ final class ArchitectureMapController: ObservableObject {
     /// Each tiles' path locator (built with the tiles, off the main actor).
     private(set) var tileLocators: [String: WholeMapPathLocator] = [:]
     /// LM8d: each whole map's edges among the frames in view, and the hook that sends a request.
-    @Published private(set) var wholeEdges: [String: WholeMapEdgeListing] = [:]
-    var onWholeEdgesWant: (() -> Void)?
+    /// MZ8: each project's file lines (the file pointed at or selected).
+    @Published var fileLines: [String: WholeMapFileLineListing] = [:]
+    /// MZ8: each project's file lines as drawn, kept while the reply and tiles are the same.
+    var fileLineCache: [String: (key: String, value: DrawnFileLines?)] = [:]
+    var onFileLinesWant: (() -> Void)?
     /// MS6: each whole map's bundles (the summary, and its frame pairs for the
     /// laid-out scene), and the hook that sends a request.
     var edgeSummaries: [String: WholeMapSummaryListing] = [:]
@@ -163,7 +166,7 @@ final class ArchitectureMapController: ObservableObject {
     /// LM8a review: how long after the n-th failed read in a row it is made again
     /// (2, 6, 18, 54 s, then each minute); the tests shorten it.
     var wholeRetryDelay: (Int) -> Duration = { n in .seconds(min(60, 2 * [1, 3, 9, 27, 81][min(n, 5) - 1])) }
-    private var wholeRetries: [String: Task<Void, Never>] = [:], edgeRetries: [String: Task<Void, Never>] = [:]
+    private var wholeRetries: [String: Task<Void, Never>] = [:]
     private var publicationIDs: [String: String] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
     private var tokens: [String: Int] = [:]
@@ -255,11 +258,11 @@ final class ArchitectureMapController: ObservableObject {
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil; overlayCache[id] = nil
             awaitingWhole.remove(id)
-            fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; wholeEdges[id] = nil
+            fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; fileLines[id] = nil
             wholeLoadModel.set(id, nil); wholeLoadKinds[id] = nil; lastCodeGraph[id] = nil
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
-            wholeRetries[id]?.cancel(); wholeRetries[id] = nil; edgeRetries[id]?.cancel(); edgeRetries[id] = nil
+            wholeRetries[id]?.cancel(); wholeRetries[id] = nil
             summaryRetries[id]?.cancel(); summaryRetries[id] = nil; edgeSummaries[id] = nil; bundles[id] = nil; routing.removeValue(forKey: id)?.stop.set(); bundleRoutes[id] = nil
             communityLens.remove(id); communities[id] = nil; communityAsked[id] = nil; communityAttempts[id] = nil; communityFailed.remove(id)
             communityFailures[id] = nil; communityRetries[id]?.cancel(); communityRetries[id] = nil; wholeOrders[id] = nil
@@ -434,12 +437,8 @@ final class ArchitectureMapController: ObservableObject {
                 // N2: the tiles drawn end the whole map's "Reading" in the same pass.
                 self.updateLoad(projectID)
                 self.rebuildLiveMarks(projectID)
-                // Edges are file indexes of one revision: another set (or none) drops them.
-                if let listing = self.wholeEdges[projectID], tiles == nil || listing.shownFor.map({ $0.revision != fileSet?.revision }) == true {
-                    self.wholeEdges[projectID] = nil
-                } else if let tiles, let edges = self.wholeEdges[projectID]?.edges, let asked = self.wholeEdges[projectID]?.shownFor {
-                    self.wholeEdges[projectID]?.coverage = WholeMapEdgeCoverage(tiles: tiles, owners: asked.owners, edges: edges)
-                }
+                // MZ8: a file's lines are of one revision: another set asks again.
+                self.refreshFileLines(projectID)
                 // MS6: the bundles follow the layout and the file set.
                 self.rebuildBundles(projectID)
                 self.wantEdgeSummary(projectID)
@@ -906,77 +905,6 @@ final class ArchitectureMapController: ObservableObject {
             await Task.yield()
             try? await Task.sleep(for: .milliseconds(5))
             if marksPending == 0 { return }
-        }
-    }
-
-    // MARK: The whole map's edges (LM8d)
-
-    /// The requests for the frames in view, for the coordinator to send.
-    var wholeEdgeRequests: [WholeMapEdgesRequest] { wholeEdges.keys.sorted().compactMap { wholeEdges[$0]?.requested } }
-
-    /// The canvas's frames in view whose tiles are big enough to show edges, most
-    /// visible first: the edges among their owners' files are asked for once (each
-    /// side of `project.map.edges` takes 64 owners; frames past that wait). No
-    /// frames, no edges.
-    func wantEdges(projectID: String, frames: [String]) {
-        var listing = wholeEdges[projectID] ?? WholeMapEdgeListing()
-        let asked = listing.requested
-        defer {
-            if wholeEdges[projectID] != listing { wholeEdges[projectID] = listing }
-            if let wanted = listing.requested, wanted != asked { onWholeEdgesWant?() }
-        }
-        guard let tiles = tiles[projectID], let set = tileFiles[projectID] else { listing = WholeMapEdgeListing(); return }
-        var owners = Set<String>()
-        for frame in frames {
-            let more = Set(tiles.owners[frame] ?? []).subtracting(owners)
-            guard owners.count + more.count <= 64 else { continue }
-            owners.formUnion(more)
-        }
-        let wanted = owners.sorted()
-        guard !wanted.isEmpty else {
-            listing = WholeMapEdgeListing(attempt: listing.attempt)
-            return
-        }
-        if let shown = listing.shownFor, shown.owners == wanted, shown.revision == set.revision, !listing.failed { listing.requested = nil; return }
-        if let asking = listing.requested, asking.owners == wanted, asking.revision == set.revision { return }
-        listing.attempt += 1
-        if listing.failedOwners != wanted { listing.failures = 0 } // UI10 review: another view backs off afresh
-        listing.failed = false
-        listing.requested = WholeMapEdgesRequest(projectID: projectID, revision: set.revision, owners: wanted, attempt: listing.attempt)
-    }
-
-    /// A reply: kept when it answers the request in flight, at the tiles' revision.
-    func applyWholeEdges(_ edges: WholeMapEdges, for request: WholeMapEdgesRequest) {
-        guard var listing = wholeEdges[request.projectID], listing.requested == request else { return }
-        listing.requested = nil
-        if edges.revision == request.revision, edges.revision == tileFiles[request.projectID]?.revision, let tiles = tiles[request.projectID] {
-            (listing.edges, listing.shownFor, listing.failures) = (edges, request, 0)
-            listing.coverage = WholeMapEdgeCoverage(tiles: tiles, owners: request.owners, edges: edges)
-        }
-        wholeEdges[request.projectID] = listing
-    }
-
-    /// A failure: no edges for now; the next want (the camera resting) asks again.
-    /// A moved base (`invalid_cursor`) waits for its files to be read again.
-    func failWholeEdges(code: String?, for request: WholeMapEdgesRequest) {
-        guard var listing = wholeEdges[request.projectID], listing.requested == request else { return }
-        listing.requested = nil
-        listing.failed = code != "invalid_cursor"
-        if listing.failed { listing.failures += 1; listing.failedOwners = request.owners }
-        wholeEdges[request.projectID] = listing
-        // UI10: asked again after a backoff (the camera may never rest again).
-        guard listing.failed else { return }
-        let projectID = request.projectID, delay = wholeRetryDelay(listing.failures)
-        edgeRetries[projectID]?.cancel()
-        edgeRetries[projectID] = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            // Only while its whole map is shown (UI10 review: not once a minute for a map off screen).
-            guard !Task.isCancelled, let self, var listing = self.wholeEdges[projectID], listing.failed, listing.requested == nil,
-                  self.navigation[projectID]?.level == .whole, let set = self.tileFiles[projectID], set.revision == request.revision else { return }
-            listing.attempt += 1
-            listing.requested = WholeMapEdgesRequest(projectID: projectID, revision: set.revision, owners: request.owners, attempt: listing.attempt)
-            self.wholeEdges[projectID] = listing
-            self.onWholeEdgesWant?()
         }
     }
 

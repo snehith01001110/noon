@@ -48,7 +48,7 @@ struct Dump {
     /// The top hub's file lines (the dump's `file_edges.json`, its imports and its
     /// importers), as a `project.map.edges` reply cut at its limit would hold them (so
     /// a bundle gives way only to a pair it holds), and the hub's tile.
-    let fileLines: WholeMapEdges?
+    let fileLines: WholeMapFileEdges?
     let hub: (frame: String, tile: Int)?
     /// Where the scene sits in the world: below its header, as the canvas's block puts it.
     let origin = GraphPoint(x: 0, y: ArchitectureMapPacking.header)
@@ -84,20 +84,11 @@ func load(_ dir: URL) throws -> Dump {
                                uniquingKeysWith: { a, _ in a })
     let routes = bundles.map { WholeMapRouting.route($0.bundles, obstacles: obstacles,
                                                     cell: WholeMapRouting.cell(width: geometry.width, height: geometry.height)) }
-    var fileLines: WholeMapEdges?, hub: (frame: String, tile: Int)?
+    // MZ8: the hub's own `project.map.file_edges` reply, as the canvas draws it when the hub is pointed at.
+    var fileLines: WholeMapFileEdges?, hub: (frame: String, tile: Int)?
     if let data = try? Data(contentsOf: dir.appendingPathComponent("file_edges.json")) {
         let edges = try WholeMapFileEdges(JSONDecoder().decode(JSONValue.self, from: data))
-        let locator = WholeMapPathLocator(set)
-        if let source = locator.index(of: edges.path, in: set) {
-            hub = tiles.tile(ofFile: source)
-            var rows: [JSONValue] = []
-            for (edge, out) in edges.imports.map({ ($0, true) }) + edges.importedBy.map({ ($0, false) }) {
-                guard let other = locator.index(of: edge.path, in: set) else { continue }
-                rows.append(.array([.number(Double(out ? source : other)), .number(Double(out ? other : source)), .number(1),
-                                    .string(edge.likely ? "likely" : "exact")]))
-            }
-            fileLines = try WholeMapEdges(.object(["revision": .number(Double(set.revision)), "truncated": .bool(true), "edges": .array(rows)]))
-        }
+        if let source = WholeMapPathLocator(set).index(of: edges.path, in: set) { hub = tiles.tile(ofFile: source); fileLines = edges }
     }
     return Dump(name: dir.lastPathComponent, laidOut: laidOut, tiles: tiles, files: set, bundles: bundles, routes: routes, summary: summary,
                 fileLines: fileLines, hub: hub)
@@ -180,15 +171,10 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
         }
         input.marks = marks
     }
-    // The hub's file lines, as the canvas draws the lines among every frame in view
-    // (each frame's owners asked, so a bundle gives way where its frames' tiles are
-    // big enough and the reply holds the pair).
-    // Only where the canvas asks for file lines (`wantEdgesSoon`: tiles of WholeMapEdgeCoverage.askAt on screen).
-    let largest = dump.tiles.frames.values.map(\.grid.side).max() ?? 0
-    if let lines = dump.fileLines, largest * v.scale >= WholeMapEdgeCoverage.askAt {
-        input.edges = lines
-        input.coverage = WholeMapEdgeCoverage(tiles: dump.tiles, owners: Array(dump.files.counts.keys), edges: lines)
-        input.highlightedTile = dump.hub
+    // MZ8: the hub pointed at, wherever its tile can be (`ArchitectureMapController.pickableTile`).
+    if let lines = dump.fileLines, let hub = dump.hub, (dump.tiles.frames[hub.frame]?.grid.side ?? 0) * v.scale >= 6 {
+        input.fileLines = WholeMapLines.fileLines(lines, tiles: dump.tiles, set: dump.files, locator: WholeMapPathLocator(dump.files)).lines
+        input.fileLineTile = hub
     }
     let tokens = agents(dump, count: agentCount)
     let canvas = Canvas { context, _ in

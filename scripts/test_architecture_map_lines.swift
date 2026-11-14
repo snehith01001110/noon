@@ -72,12 +72,22 @@ extension ArchitectureMapFixtures {
         map.wantBundles(projectID: id, inView: Set(try requireScene(map, id).frames.keys))
         try await routed()
         try check(map.bundles[id]?.bundles == first.bundles, "the whole view draws what it did")
+        // MZ8: a file's lines are of one file set: a new one asks again (below).
+        let pointed = try unwrap(map.tileFiles[id]?.path(of: 0), "a file")
+        map.wantFileLines(projectID: id, path: pointed)
+        let lineAsk = try unwrap(map.fileLineRequests.first { $0.projectID == id }, "its lines are asked")
+        map.applyFileLines(try WholeMapFileEdges(.object(["revision": .number(11), "path": .string(pointed), "imports": .array([]),
+            "imported_by": .array([]), "imports_count": .number(0), "imported_by_count": .number(0), "truncated": .bool(false)])), for: lineAsk)
+        try check(map.fileLines[id]?.shownFor == lineAsk, "shown for revision 11")
         // A new file set: the lines stay, routed, until its own summary comes.
         let layouts = map.relayouts[id] ?? 0
         try await read(12, generation: 52)
         try check((map.relayouts[id] ?? 0) == layouts + 1, "the new set is laid out")
         try check(map.bundles[id] == first, "the last summary's lines stay while the new one is asked")
         try check(map.bundleRoutes[id]?.routes.count == 2, "and their routes, the layout unchanged")
+        let reasked = try unwrap(map.fileLineRequests.first { $0.projectID == id }, "a new file set asks for the file's lines again")
+        try check(reasked.revision == 12 && reasked.path == pointed && map.fileLines[id]?.edges == nil, "at its revision; the old lines go")
+        map.wantFileLines(projectID: id, path: nil)
         // A summary that barely moved: no layout, the lines' counts follow.
         try await answer(12, (44, 11))
         try check((map.relayouts[id] ?? 0) == layouts + 1, "a few more imports lay nothing out again")
@@ -98,7 +108,7 @@ extension ArchitectureMapFixtures {
         try check(ends.map { $0.0 == GraphPoint(x: 100, y: 50) && $0.1 == GraphPoint(x: 200, y: 50) } == true, "border to border: \(String(describing: ends))")
         try check(WholeMapLines.borderToBorder(SceneRect(x: 0, y: 0, width: 100, height: 100), SceneRect(x: 90, y: 0, width: 60, height: 100)) == nil,
                   "overlapping frames: no line")
-        print("PASS MZ1 lines: kept through a new file set and a summary that barely moved (no layout), routes kept for an unchanged layout, border to border without a route; MZ7: chosen among the frames in view, folded by system")
+        print("PASS MZ1 lines: kept through a new file set and a summary that barely moved (no layout), routes kept for an unchanged layout, border to border without a route; MZ7: chosen among the frames in view, folded by system; MZ8: a new file set asks for a file's lines again")
     }
 
     /// MZ3: a system holding a single frame is that frame: it selects and opens as the

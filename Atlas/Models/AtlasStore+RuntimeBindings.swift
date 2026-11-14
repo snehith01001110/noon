@@ -39,15 +39,15 @@ import Foundation
             if let onCodeGraph { onCodeGraph(statuses) } else { self?.architectureMap.adoptCodeGraph(statuses) }
         }
         architectureMap.onWholeFilesWant = { [weak self] in self?.scheduleConnectionLookups() }
-        // Its edges for the frames in view (LM8d), the same way.
-        inspections.wholeMapEdgeRequests = { [weak self] in self?.architectureMap.wholeEdgeRequests ?? [] }
-        inspections.onWholeMapEdges = { [weak self] request, result in
+        // MZ8: a file's own lines (the file pointed at or selected), the same way.
+        inspections.fileLineRequests = { [weak self] in self?.architectureMap.fileLineRequests ?? [] }
+        inspections.onFileLines = { [weak self] request, result in
             switch result {
-            case .success(let edges): self?.architectureMap.applyWholeEdges(edges, for: request)
-            case .failure(let error): self?.architectureMap.failWholeEdges(code: (error as? RuntimeFailure)?.code, for: request)
+            case .success(let edges): self?.architectureMap.applyFileLines(edges, for: request)
+            case .failure(let error): self?.architectureMap.failFileLines(code: (error as? RuntimeFailure)?.code, for: request)
             }
         }
-        architectureMap.onWholeEdgesWant = { [weak self] in self?.scheduleConnectionLookups() }
+        architectureMap.onFileLinesWant = { [weak self] in self?.scheduleConnectionLookups() }
         // The whole map's bundles (MS6), the same way.
         inspections.wholeMapEdgeSummaryRequests = { [weak self] in self?.architectureMap.wholeEdgeSummaryRequests ?? [] }
         inspections.onWholeMapEdgeSummary = { [weak self] request, result in

@@ -411,8 +411,9 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
     #expect(first < 2 && second < 2)
 }
 
-/// UI1: a bundle gives way only to the file lines drawn between its two frames.
-@Test func fileLinesReplaceOnlyTheBundlesTheyStandFor() throws {
+/// MZ8: a file's own lines reach each other end's tile, or its frame when the file isn't
+/// placed; exact ones first, at most the limit, the rest counted.
+@Test func aFilesLinesReachTheirTilesOrFrames() throws {
     let projection = ArchitectureProjection(try publication("atlas.structure"))
     let owners = Array(projection.scene(whole()).frames.filter { $0.role == .entity }.map(\.entityID).sorted().prefix(3))
     try #require(owners.count == 3)
@@ -427,27 +428,21 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
     let tiles = WholeMapTiles(scene: scene, geometry: try WholeSceneLayout.layout(scene.input), files: set)
     let f = try owners.map { try #require(scene.frameByOwner[$0]) }
     try #require(Set(f).count == 3)
-    func edges(_ list: [(Int, Int)], truncated: Bool) throws -> WholeMapEdges {
-        try WholeMapEdges(.object(["revision": .number(1), "truncated": .bool(truncated),
-            "edges": .array(list.map { .array([.number(Double($0.0)), .number(Double($0.1)), .number(1), .string("exact")]) })]))
-    }
-    let all: (String) -> Bool = { _ in true }
-    // Two frames asked: their bundle gives way, a bundle to the third stays.
-    let two = WholeMapEdgeCoverage(tiles: tiles, owners: [owners[0], owners[1]], edges: try edges([(0, 2)], truncated: false))
-    #expect(two.frames == [f[0], f[1]])
-    #expect(two.replaces(f[0], f[1], drawn: all) && two.replaces(f[1], f[0], drawn: all))
-    #expect(!two.replaces(f[0], f[2], drawn: all), "a frame not asked keeps its bundles")
-    #expect(!two.replaces(f[0], f[1], drawn: { $0 != f[1] }), "lines too small to draw keep the bundle")
-    // A complete reply with no edge between two frames: nothing to draw, nothing lost.
-    let three = WholeMapEdgeCoverage(tiles: tiles, owners: owners, edges: try edges([(0, 2)], truncated: false))
-    #expect(three.replaces(f[1], f[2], drawn: all))
-    // A reply cut at its limit stands only for the pairs it holds.
-    let cut = WholeMapEdgeCoverage(tiles: tiles, owners: owners, edges: try edges([(0, 2), (3, 2)], truncated: true))
-    #expect(cut.truncated && cut.replaces(f[0], f[1], drawn: all) && !cut.replaces(f[1], f[2], drawn: all))
-    // Asked at 10 pt, kept down to 7 pt, drawn from 6 pt.
-    #expect(WholeMapEdgeCoverage.wants(pitch: 10, covered: false) && !WholeMapEdgeCoverage.wants(pitch: 8, covered: false))
-    #expect(WholeMapEdgeCoverage.wants(pitch: 7, covered: true) && !WholeMapEdgeCoverage.wants(pitch: 6.9, covered: true))
-    #expect(WholeMapEdgeCoverage.drawAt < WholeMapEdgeCoverage.keepAt)
+    let reply = try WholeMapFileEdges(.object(["revision": .number(1), "path": .string("a/f0"),
+        "imports": .array([.array([.string("a/f2"), .string(owners[1]), .string("likely")]), .array([.string("a/f4"), .string(owners[2]), .string("exact")]),
+                           .array([.string("gone/x"), .string(owners[2]), .string("exact")]), .array([.string("gone/y"), .null, .string("exact")])]),
+        "imported_by": .array([.array([.string("a/f3"), .string(owners[1]), .string("exact")])]),
+        "imports_count": .number(6), "imported_by_count": .number(1), "truncated": .bool(true)]))
+    let found = WholeMapLines.fileLines(reply, tiles: tiles, set: set, locator: WholeMapPathLocator(set))
+    let f2 = try #require(tiles.tile(ofFile: 2)), f4 = try #require(tiles.tile(ofFile: 4)), f3 = try #require(tiles.tile(ofFile: 3))
+    #expect(found.lines == [WholeMapFileLine(frame: f4.frame, tile: f4.tile, imports: true, likely: false),
+                            WholeMapFileLine(frame: f[2], tile: nil, imports: true, likely: false),
+                            WholeMapFileLine(frame: f3.frame, tile: f3.tile, imports: false, likely: false),
+                            WholeMapFileLine(frame: f2.frame, tile: f2.tile, imports: true, likely: true)],
+            "exact first; a file not in the set reaches its owner's frame; one with neither is left out")
+    #expect(found.more == 3, "7 connections, 4 drawn")
+    let few = WholeMapLines.fileLines(reply, tiles: tiles, set: set, locator: nil, limit: 2)
+    #expect(few.lines.count == 2 && few.more == 5 && few.lines.allSatisfy { !$0.likely })
     // LM8c's hover details, now in Core.
     #expect(set.details(of: 3)?.name == "f3" && set.details(of: 6) == nil)
 }

@@ -16,18 +16,17 @@ extension WorkspaceCanvasView {
         let project = block.projectID
         let selectedTile: (frame: String, tile: Int)? = if case .file(let p, _, let path) = store.workspace.state.selection, p == project {
             map.selectedTile(projectID: p, path: path) } else { nil }
-        let listing = map.wholeEdges[project]
-        let stale = listing.map { l in (l.requested?.owners ?? (l.failed ? l.failedOwners : nil)).map { $0 != l.shownFor?.owners } ?? false } ?? false
+        let lines = map.drawnFileLines(project)
         let waiting = map.tileFiles[project]?.files.isEmpty ?? true ? map.wholeLoadKinds[project]?.placeholder : nil
         let store = self.store
         return WholeMapDrawInput(laidOut: laidOut, origin: block.sceneOrigin, tiles: map.tiles[project], files: map.tileFiles[project],
                                  bundles: map.bundles[project], routes: map.bundleRoutes[project]?.routes,
                                  routesPending: map.bundleRoutes[project]?.pending ?? false,
                                  hoveredFrames: hoveredFrames(project, scene: laidOut.scene),
-                                 edges: listing?.edges, edgesStale: stale, coverage: listing?.coverage,
+                                 fileLines: lines?.lines ?? [], fileLineTile: lines?.from,
                                  marks: map.liveMarks[project], shared: map.sharedTiles[project], glowing: glowing,
                                  selectedEntity: selectedEntity.flatMap { $0.project == project ? $0.entity : nil },
-                                 selectedTile: selectedTile, highlightedTile: highlightedTile(project, selected: selectedTile),
+                                 selectedTile: selectedTile,
                                  communityRanks: map.communityLens.contains(project) ? map.communities[project]?.rankByOwner : nil,
                                  waiting: waiting, slot: { store.agent($0)?.slot }, levels: levelMemories.memory(project))
     }

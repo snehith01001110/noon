@@ -573,8 +573,7 @@ private final class TestClock: @unchecked Sendable {
     #expect(set.hidden == 1, "F1–F3 is lighter; c–d is within F3; x has no frame")
     #expect(set.legend == "31 connections · 15 likely · 15 imports unresolved (Swift 12, Rust 3)")
     // UI1: what isn't drawn is said apart, so it outlasts the counts.
-    #expect(set.notDrawn(fileEdgesCut: false) == ["+1 weaker connection not drawn"])
-    #expect(set.notDrawn(fileEdgesCut: true).last == "Strongest 2,000 file connections in view")
+    #expect(set.notDrawn() == ["+1 weaker connection not drawn"])
     let all = WholeMapBundleSet(summary, frameByOwner: ["a": "F1", "b": "F2", "c": "F3", "d": "F3"])
     #expect(all.bundles.last == WholeMapBundle(a: "F1", b: "F3", exact: 0, likely: 4))
     #expect(all.bundles.last?.dashed == true)

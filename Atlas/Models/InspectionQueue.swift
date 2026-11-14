@@ -49,7 +49,7 @@ enum InspectionKey: Hashable, Sendable {
     case wholeMapFiles(WholeMapFilesRequest)
     /// The file-to-file edges among the owners of the whole map's frames in view
     /// (`project.map.edges`, LM8d). On demand only, one per project at a time.
-    case wholeMapEdges(WholeMapEdgesRequest)
+    case wholeMapFileLines(WholeMapFileLinesRequest)
     /// The whole map's bundles (`project.map.edge_summary`, MS6): once per file
     /// set revision, one per project at a time.
     case wholeMapEdgeSummary(WholeMapEdgeSummaryRequest)
@@ -176,12 +176,13 @@ struct RuntimeInspectionLoader: InspectionLoading {
             }
             method = "project.map.edge_summary"
             params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision))])
-        case .wholeMapEdges(let request):
-            guard await client.supportsWholeMap() else { throw RuntimeFailure("This copy of Noon can’t show the whole map.") }
-            method = "project.map.edges"
-            let owners = JSONValue.array(request.owners.map(JSONValue.string))
-            params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision)),
-                              "from": owners, "to": owners, "limit": .number(Double(WholeMapEdges.limit))])
+        case .wholeMapFileLines(let request):
+            // MZ8: a runtime without `map_file_edges_v1` is never sent one (the map then asks nothing more).
+            guard await client.supportsFileEdges() else {
+                throw RuntimeFailure("This copy of Noon can’t show a file’s connections.", code: "unsupported")
+            }
+            method = "project.map.file_edges"
+            params = .object(["id": .string(request.projectID), "revision": .number(Double(request.revision)), "path": .string(request.path)])
         case .fileFind(let request):
             guard await client.supportsFilesFind() else { throw RuntimeFailure(GoToFileText.unavailable) }
             method = "files.find"
@@ -262,8 +263,8 @@ struct InspectionReply: Sendable {
     var found: Result<FileFindResult, any Error>? = nil
     /// A page of code graph files (LM8a): up to 6 MiB, decoded off the main actor.
     var wholeMapFiles: Result<WholeMapFiles, any Error>? = nil
-    /// Up to 2,000 edges (LM8d), decoded off the main actor.
-    var wholeMapEdges: Result<WholeMapEdges, any Error>? = nil
+    /// A file's connections (MZ8), decoded off the main actor.
+    var wholeMapFileLines: Result<WholeMapFileEdges, any Error>? = nil
     /// Up to 50,000 changed files (LM9a), decoded off the main actor.
     var wholeMapLive: Result<WholeMapLive, any Error>? = nil
     /// Up to 1 MiB of coordination (CO4), decoded off the main actor (nil: no code graph).
@@ -290,7 +291,7 @@ struct InspectionReply: Sendable {
             // A whole-map page (up to 6 MiB) is charged to no cache.
             let cost: Int
             switch key {
-            case .wholeMapFiles, .wholeMapEdges, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: cost = 0
+            case .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: cost = 0
             default: cost = bytes * 3
             }
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
@@ -300,7 +301,7 @@ struct InspectionReply: Sendable {
             var entityFiles: Result<ArchitectureEntityFiles, any Error>?, found: Result<FileFindResult, any Error>?
             var highlight: Result<HighlightResult, any Error>?
             var wholeMapFiles: Result<WholeMapFiles, any Error>?
-            var wholeMapEdges: Result<WholeMapEdges, any Error>?
+            var wholeMapFileLines: Result<WholeMapFileEdges, any Error>?
             var wholeMapLive: Result<WholeMapLive, any Error>?
             var coordination: Result<Coordination?, any Error>?
             var footprint: Result<SessionFootprint?, any Error>?
@@ -326,7 +327,7 @@ struct InspectionReply: Sendable {
             case .entityFiles: entityFiles = Result { try json.decode(ArchitectureEntityFiles.self) }
             case .fileFind: found = Result { try json.decode(FileFindResult.self) }
             case .wholeMapFiles: wholeMapFiles = Result { try WholeMapFiles(json) }
-            case .wholeMapEdges: wholeMapEdges = Result { try WholeMapEdges(json) }
+            case .wholeMapFileLines: wholeMapFileLines = Result { try WholeMapFileEdges(json) }
             case .wholeMapLive: wholeMapLive = Result { try WholeMapLive(json) }
             case .coordination: coordination = Result { try Coordination(json) }
             case .footprint: footprint = Result { try SessionFootprint(json) }
@@ -334,7 +335,7 @@ struct InspectionReply: Sendable {
             }
             return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
                                    fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found,
-                                   wholeMapFiles: wholeMapFiles, wholeMapEdges: wholeMapEdges, wholeMapLive: wholeMapLive,
+                                   wholeMapFiles: wholeMapFiles, wholeMapFileLines: wholeMapFileLines, wholeMapLive: wholeMapLive,
                                    coordination: coordination, footprint: footprint, highlight: highlight,
                                    graph: graph, integration: integration, evidence: evidence, graphFiles: graphFiles)
         }.value
@@ -365,7 +366,7 @@ final class InspectionQueue {
     static let mapPendingLimit = 16
     static func isMapRead(_ key: InspectionKey) -> Bool {
         switch key {
-        case .wholeMapFiles, .wholeMapEdges, .wholeMapEdgeSummary, .communities, .wholeMapLive: true
+        case .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive: true
         default: false
         }
     }

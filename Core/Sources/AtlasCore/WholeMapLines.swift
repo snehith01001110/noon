@@ -80,3 +80,41 @@ public enum WholeMapLines {
         return ("\(titleA) ↔ \(titleB)", detail)
     }
 }
+
+/// MZ8: one of a file's own lines on the whole map: the other end (its frame, and its
+/// tile once it has one) and which way the connection goes.
+public struct WholeMapFileLine: Equatable, Sendable {
+    public let frame: String
+    public let tile: Int?
+    /// The file imports this end (else this end imports the file).
+    public let imports: Bool
+    public let likely: Bool
+    public init(frame: String, tile: Int?, imports: Bool, likely: Bool) {
+        self.frame = frame; self.tile = tile; self.imports = imports; self.likely = likely
+    }
+}
+
+extension WholeMapLines {
+    /// The most of a file's lines drawn at once; its hover says how many more.
+    public static let fileLimit = 200
+
+    /// MZ8: a file's lines from its `project.map.file_edges` reply: each connection's
+    /// other end placed by its path (its tile) or else its owner (its frame), exact
+    /// ones first, at most `limit`; `more` counts the rest, the reply's cut included.
+    public static func fileLines(_ edges: WholeMapFileEdges, tiles: WholeMapTiles, set: WholeMapFileSet,
+                                 locator: WholeMapPathLocator?, limit: Int = fileLimit) -> (lines: [WholeMapFileLine], more: Int) {
+        var frameOfOwner: [String: String] = [:]
+        for (frame, owners) in tiles.owners { for owner in owners { frameOfOwner[owner] = frame } }
+        func place(_ edge: WholeMapFileEdges.Edge, imports: Bool) -> WholeMapFileLine? {
+            let index = locator?.index(of: edge.path, in: set) ?? set.index(ofPath: edge.path)
+            if let found = index.flatMap({ tiles.tile(ofFile: $0) }) {
+                return WholeMapFileLine(frame: found.frame, tile: found.tile, imports: imports, likely: edge.likely)
+            }
+            return edge.owner.flatMap { frameOfOwner[$0] }.map { WholeMapFileLine(frame: $0, tile: nil, imports: imports, likely: edge.likely) }
+        }
+        let all = edges.imports.compactMap { place($0, imports: true) } + edges.importedBy.compactMap { place($0, imports: false) }
+        let ordered = all.filter { !$0.likely } + all.filter(\.likely)
+        let drawn = Array(ordered.prefix(limit))
+        return (drawn, max(0, edges.importsCount + edges.importedByCount - drawn.count))
+    }
+}

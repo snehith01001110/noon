@@ -25,9 +25,11 @@ change for the user to decide:
 > visible behaviour change, so put it under Waiting on the user as
 > accepted pending, and keep it behind a constant that's easy to revert.
 
-MAP_ZOOM_SPRINT.md's MZ8 answers this more broadly (a file's lines only
-when it is pointed at or selected, inside a frame or between frames), as a
-decision taken for the user; if MZ8 lands, delete this section.
+MAP_ZOOM_SPRINT.md's MZ8 answers this more broadly and has landed: a file's
+lines are drawn only when it is pointed at or selected, inside a frame or
+between frames (no ambient file lines remain). It was a decision taken for
+the user (MAP_ZOOM_SPRINT.md, "The decision", 1); delete this section when
+the user accepts it.
 
 If the user says yes before then: draw a frame's inner lines only for the hovered or
 selected tile and show their count on the frame, behind one constant;

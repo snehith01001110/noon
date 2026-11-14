@@ -274,3 +274,18 @@ extension WholeMapFileSet {
         return files.firstIndex { $0.folder == f && $0.name == name }
     }
 }
+
+extension WholeMapFileSet {
+    /// LM8c: what a tile's hover label says: its name, its folder, and its
+    /// language, lines and size when known (moved from the app's controller, UI1).
+    public func details(of file: Int) -> (name: String, folder: String, detail: String)? {
+        guard file >= 0, file < files.count else { return nil }
+        let entry = files[file]
+        var parts: [String] = []
+        if let language = entry.language { parts.append(languages[language]) }
+        if let lines = entry.lines { parts.append(lines == 1 ? "1 line" : "\(lines.formatted()) lines") }
+        parts.append(ByteCountFormatter.string(fromByteCount: Int64(entry.size), countStyle: .file))
+        let folder = folders[entry.folder]
+        return (entry.name, folder.isEmpty ? "The repository’s top folder" : folder, parts.joined(separator: " · "))
+    }
+}

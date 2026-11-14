@@ -185,21 +185,17 @@ struct WholeMapSummaryListing: Equatable {
     var failures = 0
 }
 
-/// LM8d: a project's file-to-file edges among its whole map's frames in view:
-/// what was asked, and the edges answering the last request.
-struct WholeMapEdgeListing: Equatable {
-    var requested: WholeMapEdgesRequest?
-    var edges: WholeMapEdges?
-    /// The request `edges` answer, and the frame pairs they stand for (UI1).
-    var shownFor: WholeMapEdgesRequest?
-    var coverage: WholeMapEdgeCoverage?
+/// MZ8: a project's file lines: the file pointed at or selected, what was asked
+/// for it, and the reply shown (for `shownFor`, at the tiles' revision).
+struct WholeMapFileLineListing: Equatable {
+    /// The file whose lines are wanted (nil: none).
+    var path: String?
+    var requested: WholeMapFileLinesRequest?
+    var edges: WholeMapFileEdges?
+    var shownFor: WholeMapFileLinesRequest?
     var attempt = 0
-    /// The last request failed: the next want asks again, and (UI10) a retry after
-    /// `wholeRetryDelay(failures)` asks for the same owners while nothing else did.
-    var failed = false
-    var failures = 0
-    /// The owners the failures were for: a want for others starts the backoff again.
-    var failedOwners: [String]?
+    /// The runtime can't answer (`unsupported`, a runtime without `map_file_edges_v1`): never asked again.
+    var unsupported = false
 }
 
 /// LM9a: a project's task overlays for the whole map: what was asked, the last

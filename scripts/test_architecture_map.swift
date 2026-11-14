@@ -837,56 +837,54 @@ struct ArchitectureMapFixtures {
         // The title band is no tile.
         let band = block.world(GraphPoint(x: frame.grid.content.x + 1, y: frame.grid.content.y - 2))
         try check(map.tileHit(band, in: blocks, scale: 10) == nil, "the title band is no tile")
-        // LM8d: the edges among the frames in view: one request for their owners.
-        var edgeWants = 0
-        map.onWholeEdgesWant = { edgeWants += 1 }
-        map.wantEdges(projectID: id, frames: [node])
-        let edgeRequest = try unwrap(map.wholeEdgeRequests.first, "an edges request")
-        try check(edgeRequest.owners == [owners[1]] && edgeRequest.revision == 5 && edgeWants == 1, "the frame's owners at the set's revision")
-        map.wantEdges(projectID: id, frames: [node])
-        try check(map.wholeEdgeRequests == [edgeRequest] && edgeWants == 1, "the same frames ask once")
-        let edgesJSON: JSONValue = .object(["revision": .number(5), "truncated": .bool(false), "edges": .array([
-            .array([.number(Double(frame.files[0])), .number(Double(frame.files[1])), .number(1), .string("exact")])])])
-        map.applyWholeEdges(try WholeMapEdges(.object(["revision": .number(4), "truncated": .bool(false), "edges": .array([])])), for: edgeRequest)
-        try check(map.wholeEdges[id]?.edges == nil, "edges of another revision are dropped")
-        map.wantEdges(projectID: id, frames: [node])
-        let second = try unwrap(map.wholeEdgeRequests.first, "asked again")
-        map.applyWholeEdges(try WholeMapEdges(edgesJSON), for: second)
-        try check(map.wholeEdges[id]?.edges?.edges.count == 1 && map.wholeEdgeRequests.isEmpty, "the edges are kept")
-        // UI1: the reply stands for its frame only; a frame not asked keeps its bundles.
-        let coverage = try unwrap(map.wholeEdges[id]?.coverage, "what the lines stand for")
-        try check(coverage.frames == [node] && !coverage.replaces(node, laidOut.scene.frameByOwner[owners[0]]!, drawn: { _ in true }), "a bundle to a frame not asked stays")
-        let ends = try unwrap(map.wholeEdges[id]?.edges?.edges.first, "an edge")
-        try check(tiles.tile(ofFile: ends.source)! == (node, 0) && tiles.tile(ofFile: ends.target)! == (node, 1), "its ends are tiles")
-        map.wantEdges(projectID: id, frames: [node])
-        try check(map.wholeEdgeRequests.isEmpty, "answered edges aren't asked again")
-        // Two frames: their owners together; a failure asks again on the next want; none drop them.
-        let other = laidOut.scene.frameByOwner[owners[0]]!
-        map.wantEdges(projectID: id, frames: [node, other])
-        let both = try unwrap(map.wholeEdgeRequests.first, "two frames")
-        try check(both.owners == [owners[0], owners[1]].sorted(), "both frames' owners")
-        map.failWholeEdges(code: "busy", for: both)
-        map.wantEdges(projectID: id, frames: [node, other])
-        let retried = try unwrap(map.wholeEdgeRequests.first, "a failure asks again")
-        map.failWholeEdges(code: "invalid_cursor", for: retried)
-        try check(map.wholeEdges[id]?.failed == false, "a moved base waits for the files")
-        // UI10: a failure is asked again after a backoff, with no want (the camera still).
-        let retryDelay = map.wholeRetryDelay
-        map.wholeRetryDelay = { _ in .milliseconds(20) }
-        map.wantEdges(projectID: id, frames: [node, other])
-        let failing = try unwrap(map.wholeEdgeRequests.first, "asked once more")
-        let wantsBefore = edgeWants
-        map.failWholeEdges(code: "busy", for: failing)
-        try check(map.wholeEdges[id]?.failed == true && map.wholeEdges[id]?.failures == 2, "the same owners' second failure backs off further")
-        for _ in 0..<100 where map.wholeEdgeRequests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-        let retriedEdges = try unwrap(map.wholeEdgeRequests.first, "a failure is retried by itself")
-        try check(retriedEdges.owners == failing.owners && retriedEdges.attempt > failing.attempt && edgeWants == wantsBefore + 1,
-                  "the same owners, asked again")
-        map.wholeRetryDelay = retryDelay
-        map.failWholeEdges(code: "invalid_cursor", for: retriedEdges)
-        map.wantEdges(projectID: id, frames: [])
-        try check(map.wholeEdges[id]?.edges == nil && map.wholeEdgeRequests.isEmpty, "no frames, no edges")
-        try check(map.wholeEdges[id]?.coverage == nil, "no frames, no coverage")
+        // MZ8: a file's own lines: the file pointed at (or selected) is asked once.
+        var lineWants = 0
+        map.onFileLinesWant = { lineWants += 1 }
+        let pointed = set0.path(of: Int(frame.files[0])), imported = set0.path(of: Int(frame.files[1]))
+        map.wantFileLines(projectID: id, path: pointed)
+        let lineRequest = try unwrap(map.fileLineRequests.first, "a file-lines request")
+        try check(lineRequest.path == pointed && lineRequest.revision == 5 && lineWants == 1, "the file at the set's revision")
+        map.wantFileLines(projectID: id, path: pointed)
+        try check(map.fileLineRequests == [lineRequest] && lineWants == 1, "resting on it again asks once")
+        func reply(_ path: String, revision: Int = 5) throws -> WholeMapFileEdges {
+            try WholeMapFileEdges(.object(["revision": .number(Double(revision)), "path": .string(path),
+                "imports": .array([.array([.string(imported), .string(owners[1]), .string("exact")])]),
+                "imported_by": .array([.array([.string(set0.path(of: Int(frame.files[2]))), .string(owners[1]), .string("likely")])]),
+                "imports_count": .number(1), "imported_by_count": .number(1), "truncated": .bool(false)]))
+        }
+        // A reply for another file, or another revision, is never drawn.
+        map.applyFileLines(try reply(imported), for: lineRequest)
+        try check(map.fileLines[id]?.edges == nil && map.drawnFileLines(id) == nil, "a reply for another file is ignored")
+        map.wantFileLines(projectID: id, path: imported)
+        map.wantFileLines(projectID: id, path: pointed)
+        let lineAgain = try unwrap(map.fileLineRequests.first, "asked again")
+        try check(lineAgain.attempt > lineRequest.attempt, "a new request")
+        map.applyFileLines(try reply(pointed, revision: 4), for: lineAgain)
+        try check(map.fileLines[id]?.edges == nil, "a reply of another revision is ignored")
+        map.wantFileLines(projectID: id, path: nil)
+        map.wantFileLines(projectID: id, path: pointed)
+        let third = try unwrap(map.fileLineRequests.first, "asked for the file once more")
+        map.applyFileLines(try reply(pointed), for: third)
+        let drawnLines = try unwrap(map.drawnFileLines(id), "its lines")
+        try check(drawnLines.from == (node, 0) && drawnLines.more == 0, "from its tile, all drawn")
+        try check(drawnLines.lines == [WholeMapFileLine(frame: node, tile: 1, imports: true, likely: false),
+                                       WholeMapFileLine(frame: node, tile: 2, imports: false, likely: true)], "to the tiles it imports and that import it")
+        map.wantFileLines(projectID: id, path: pointed)
+        try check(map.fileLineRequests.isEmpty && map.drawnFileLines(id) != nil, "shown lines aren't asked again")
+        // Pointing elsewhere drops them at once; nothing pointed at, nothing asked.
+        map.wantFileLines(projectID: id, path: imported)
+        try check(map.drawnFileLines(id) == nil, "another file's lines are never drawn for it")
+        map.wantFileLines(projectID: id, path: nil)
+        try check(map.fileLineRequests.isEmpty && map.fileLines[id]?.edges == nil, "nothing pointed at, nothing asked")
+        // A runtime that can't answer (no `map_file_edges_v1`) is never asked again.
+        map.wantFileLines(projectID: id, path: pointed)
+        let unsupported = try unwrap(map.fileLineRequests.first, "asked")
+        map.failFileLines(code: "unsupported", for: unsupported)
+        let wantsThen = lineWants
+        map.wantFileLines(projectID: id, path: imported)
+        map.wantFileLines(projectID: id, path: pointed)
+        try check(map.fileLineRequests.isEmpty && lineWants == wantsThen && map.drawnFileLines(id) == nil, "an older runtime is asked nothing")
+        map.fileLines[id] = nil
         // LM9a: the tasks' overlays mark their changed tiles; read once, then on each change.
         var liveWants = 0
         map.onWholeLiveWant = { liveWants += 1 }

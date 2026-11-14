@@ -78,4 +78,83 @@ extension ArchitectureMapController {
     func tileDetails(projectID: String, file: Int) -> (name: String, folder: String, detail: String)? {
         tileFiles[projectID]?.details(of: file)
     }
+
+    // MARK: A file's own lines (MZ8)
+
+    /// The requests for the coordinator to send.
+    var fileLineRequests: [WholeMapFileLinesRequest] { fileLines.keys.sorted().compactMap { fileLines[$0]?.requested } }
+
+    /// MZ8: the file whose lines the map draws (pointed at after the hover's rest, else
+    /// the selected file; nil, none): its `project.map.file_edges`, asked once for the
+    /// tiles' revision. A runtime that can't answer is never asked again.
+    func wantFileLines(projectID: String, path: String?) {
+        var listing = fileLines[projectID] ?? WholeMapFileLineListing()
+        guard listing.path != path || listing.requested == nil && listing.shownFor == nil else { return }
+        listing.path = path
+        fileLines[projectID] = listing
+        refreshFileLines(projectID)
+    }
+
+    /// Asks for the wanted file's lines at the tiles' revision, unless they are shown or asked.
+    func refreshFileLines(_ projectID: String) {
+        guard var listing = fileLines[projectID] else { return }
+        let before = listing
+        defer {
+            if fileLines[projectID] != listing { fileLines[projectID] = listing }
+            if let asked = listing.requested, asked != before.requested { onFileLinesWant?() }
+        }
+        guard let path = listing.path, let set = tileFiles[projectID], !listing.unsupported else {
+            (listing.requested, listing.edges, listing.shownFor) = (nil, nil, nil)
+            return
+        }
+        if let shown = listing.shownFor, shown.path == path, shown.revision == set.revision { listing.requested = nil; return }
+        if let asked = listing.requested, asked.path == path, asked.revision == set.revision { return }
+        // Another file's or revision's lines go at once (never drawn for the wrong file).
+        if listing.shownFor?.path != path || listing.shownFor?.revision != set.revision { (listing.edges, listing.shownFor) = (nil, nil) }
+        listing.attempt += 1
+        listing.requested = WholeMapFileLinesRequest(projectID: projectID, revision: set.revision, path: path, attempt: listing.attempt)
+    }
+
+    /// A reply: kept when it answers the request in flight, for the tiles' revision.
+    func applyFileLines(_ edges: WholeMapFileEdges, for request: WholeMapFileLinesRequest) {
+        guard var listing = fileLines[request.projectID], listing.requested == request else { return }
+        listing.requested = nil
+        if edges.revision == request.revision, edges.path == request.path, request.revision == tileFiles[request.projectID]?.revision {
+            (listing.edges, listing.shownFor) = (edges, request)
+        }
+        fileLines[request.projectID] = listing
+    }
+
+    /// A failure: no lines; pointing at the file again asks again. `unsupported` never does.
+    func failFileLines(code: String?, for request: WholeMapFileLinesRequest) {
+        guard var listing = fileLines[request.projectID], listing.requested == request else { return }
+        listing.requested = nil
+        if code == "unsupported" { listing.unsupported = true }
+        listing.path = nil
+        fileLines[request.projectID] = listing
+    }
+
+    /// MZ8: the shown file's lines as the map draws them: its tile, each other end and
+    /// how many more there are (past `WholeMapLines.fileLimit` or the reply's cut).
+    func drawnFileLines(_ projectID: String) -> DrawnFileLines? {
+        guard let listing = fileLines[projectID], let edges = listing.edges, let path = listing.path, edges.path == path,
+              let tiles = tiles[projectID], let set = tileFiles[projectID], edges.revision == set.revision else { return nil }
+        let key = "\(tilesSerial)|\(edges.revision)|\(path)|\(listing.shownFor?.attempt ?? 0)"
+        if let cached = fileLineCache[projectID], cached.key == key { return cached.value }
+        let locator = tileLocators[projectID]
+        let from = (locator?.index(of: path, in: set) ?? set.index(ofPath: path)).flatMap { tiles.tile(ofFile: $0) }
+        let value = from.map { from in
+            let found = WholeMapLines.fileLines(edges, tiles: tiles, set: set, locator: locator)
+            return DrawnFileLines(from: from, lines: found.lines, more: found.more)
+        }
+        fileLineCache[projectID] = (key, value)
+        return value
+    }
+}
+
+/// MZ8: a file's lines as drawn (`drawnFileLines`).
+struct DrawnFileLines {
+    let from: (frame: String, tile: Int)
+    let lines: [WholeMapFileLine]
+    let more: Int
 }

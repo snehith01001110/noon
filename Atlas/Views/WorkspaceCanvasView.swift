@@ -83,7 +83,7 @@ struct WorkspaceCanvasView: View {
     @State private var hoveredTile: TileHover?
     @State private var tileLabelTask: Task<Void, Never>?
     /// LM8d: the pending ask for the edges among the frames in view (once the camera rests).
-    @State private var edgeWant: Task<Void, Never>?
+    @State private var edgeWant: Task<Void, Never>? // MZ7: the lines in view, once the camera rests
     @Binding var collapsed: Set<String>
     /// Behind a file's tab (WB1): still mounted, so its agent feed keeps the Tasks list
     /// live, but it draws nothing, takes no pointer or keyboard input and holds no
@@ -454,7 +454,7 @@ struct WorkspaceCanvasView: View {
                    // The same file still under its point (a block above can move this one).
                    map.tileHit(viewport.worldPoint(from: tile.point), in: blocks, scale: viewport.scale)?.file == tile.file,
                    let details = map.tileDetails(projectID: tile.projectID, file: tile.file) {
-                    MapTileHoverLabel(name: details.name, folder: details.folder, detail: details.detail, projectID: tile.projectID, file: tile.file)
+                    MapTileHoverLabel(name: details.name, folder: details.folder, detail: details.detail + fileLinesMore(tile), projectID: tile.projectID, file: tile.file)
                         .modifier(MapHoverPlacement(anchor: CGRect(x: tile.point.x - 4, y: tile.point.y - 14, width: 8, height: 28),
                                                     width: MapTileHoverLabel.width, canvas: geometry.size))
                         .allowsHitTesting(false)
@@ -605,10 +605,13 @@ struct WorkspaceCanvasView: View {
             }
             .onChange(of: map.frameStep) { _, step in frameStepped(step) }
             .onChange(of: frameSignature) { old, new in framesMoved(from: old, to: new) }
-            // LM8d: the edges among the frames in view, asked for once the camera rests.
+            // MZ7: the lines among the boxes in view, chosen once the camera rests.
             .onChange(of: layoutViewport) { _, _ in wantEdgesSoon() }
             .onChange(of: size) { _, _ in wantEdgesSoon() }
-            .onChange(of: map.tiles) { _, _ in wantEdgesSoon() }
+            .onChange(of: map.tiles) { _, _ in wantEdgesSoon(); wantFileLines() }
+            // MZ8: a file's own lines, for the file pointed at or selected.
+            .onChange(of: hoveredTile) { _, _ in wantFileLines() }
+            .onChange(of: store.workspace.state.selection) { _, _ in wantFileLines() }
             .onChange(of: sceneSignature) { _, _ in
                 if let handoff, completeHandoff(handoff) { return }
                 if fitPending { autoFitScopes.insert(scope) }
@@ -741,9 +744,8 @@ struct WorkspaceCanvasView: View {
         }
     }
 
-    /// Asks, a moment after the camera last moved, for the edges among each whole
-    /// map's frames in view whose tiles are big enough (most visible first); a map
-    /// with none drops its edges.
+    /// Tells each whole map, a moment after the camera last moved, what is in view
+    /// (MZ7: the lines drawn are chosen among the boxes there).
     private func wantEdgesSoon() {
         edgeWant?.cancel()
         edgeWant = Task { @MainActor in
@@ -763,29 +765,30 @@ struct WorkspaceCanvasView: View {
                                         width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
                 // MZ7: the lines drawn are the heaviest with an end among the frames and systems in view.
                 if let laidOut = block.laidOut { map.wantBundles(projectID: block.projectID, inView: Set(laidOut.frames.filter { $0.value.intersects(visible) }.keys)) }
-                guard let tiles = map.tiles[block.projectID] else { continue }
-                var shown: [(area: Double, node: String)] = []
-                let covered = map.wholeEdges[block.projectID]?.coverage?.frames ?? []
-                // UI1: every frame in view asked at 10 pt and kept down to 7 pt (the 64 owners
-                // a request takes bound them); the rest keep their bundles.
-                for frame in tiles.frames.values
-                where WholeMapEdgeCoverage.wants(pitch: frame.grid.side * viewport.scale, covered: covered.contains(frame.nodeID)) {
-                    let c = frame.grid.content
-                    let w = min(c.maxX, visible.maxX) - max(c.x, visible.x), h = min(c.maxY, visible.maxY) - max(c.y, visible.y)
-                    if w > 0, h > 0 { shown.append((w * h, frame.nodeID)) }
-                }
-                shown.sort { $0.area != $1.area ? $0.area > $1.area : $0.node < $1.node }
-                map.wantEdges(projectID: block.projectID, frames: shown.map(\.node))
             }
         }
     }
 
-    /// The tile whose edges stand out: the hovered one, else the selected file's.
-    func highlightedTile(_ project: String, selected: (frame: String, tile: Int)?) -> (frame: String, tile: Int)? {
-        // The hover as its label shows it: under the camera and tiles it was found under.
-        if let hovered = hoveredTile, hovered.projectID == project, hovered.viewport == viewport, hovered.serial == map.tilesSerial,
-           let tile = map.tiles[project]?.tile(ofFile: hovered.file) { return tile }
-        return selected
+    /// MZ8: what the hovered file's label adds when not all its lines are drawn.
+    func fileLinesMore(_ tile: TileHover) -> String {
+        guard let drawn = map.drawnFileLines(tile.projectID), drawn.more > 0,
+              map.fileLines[tile.projectID]?.path == map.tileFiles[tile.projectID]?.path(of: tile.file) else { return "" }
+        return " · +\(drawn.more.formatted()) more connection\(drawn.more == 1 ? "" : "s") not drawn"
+    }
+
+    /// MZ8: the file whose lines each whole map draws: the one pointed at (after the
+    /// hover's rest, as its label shows it), else the selected file; asked as it changes.
+    func wantFileLines() {
+        for block in blocks where block.laidOut?.scene.frames.isEmpty == false {
+            let project = block.projectID
+            var path: String?
+            if let hovered = hoveredTile, hovered.projectID == project, hovered.serial == map.tilesSerial {
+                path = map.tileFiles[project]?.path(of: hovered.file)
+            } else if case .file(let p, _, let selected) = store.workspace.state.selection, p == project {
+                path = String(decoding: selected, as: UTF8.self)
+            }
+            map.wantFileLines(projectID: project, path: path)
+        }
     }
 
     // MARK: File cards (FC1)

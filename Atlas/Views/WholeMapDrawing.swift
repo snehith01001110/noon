@@ -17,6 +17,8 @@ struct WholeMapPalette {
     var agent: (Int?) -> Color
     /// A community's colour by its rank (MS10).
     var community: (Int) -> Color
+    /// MZ8: the lines from the files importing the one pointed at (its own imports are `accent`).
+    var importer = Color(red: 0.45, green: 0.74, blue: 0.9)
 }
 
 /// Everything one project's whole map draws, in its scene's coordinates.
@@ -33,21 +35,17 @@ struct WholeMapDrawInput {
     /// MZ2: the frames under the pointer (a frame, or a system's frames): their lines
     /// light up and the rest step back.
     var hoveredFrames: Set<String> = []
-    /// LM8d: the file lines among the frames in view, whether they answer an older
-    /// request, and what they stand for.
-    var edges: WholeMapEdges?
-    var edgesStale = false
-    var coverage: WholeMapEdgeCoverage?
+    /// MZ8: the lines of the file pointed at or selected (`fileLineTile`, its tile).
+    var fileLines: [WholeMapFileLine] = []
+    var fileLineTile: (frame: String, tile: Int)?
     /// LM9a, CO4b, LM9b: the tasks' changed files, the files two changed, the tiles
     /// agents work on now; each by frame.
     var marks: [String: [LiveMark]]?
     var shared: [String: Set<Int>]?
     var glowing: [String: [WholeMapTiles.LiveTile]] = [:]
-    /// The selected entity of this project, the selected file's tile, and the tile
-    /// whose lines stand out (hovered, else selected).
+    /// The selected entity of this project and the selected file's tile.
     var selectedEntity: String?
     var selectedTile: (frame: String, tile: Int)?
-    var highlightedTile: (frame: String, tile: Int)?
     /// MS10: each owner's community rank, when the lens is on.
     var communityRanks: [String: Int]?
     /// N2: what frames still waiting for their tiles say.
@@ -351,10 +349,8 @@ enum WholeMapDrawing {
             }
         }
         let point = { (p: GraphPoint) -> CGPoint in let v = viewport.viewPoint(from: input.world(p)); return CGPoint(x: v.x, y: v.y) }
-        // MS6: the bundles between frames; UI1: each gives way only to the file
-        // lines drawn between its two frames, so no connection goes dark.
+        // MS6: the lines between boxes (MZ7: at the level the boxes are drawn).
         let tiles = input.tiles
-        let drawn = { (frame: String) in (tiles?.frames[frame]?.grid.side ?? 0) * viewport.scale >= WholeMapEdgeCoverage.drawAt }
         if let set = input.bundles {
             let selectedFrames = Set(laidOut.scene.frames.filter { frame in
                 frame.role != .group && input.selectedEntity != nil && frame.entityID == input.selectedEntity
@@ -389,11 +385,11 @@ enum WholeMapDrawing {
             input.levels?.lines = lines
             input.levels?.bundles = Dictionary(drawnBundles.map { (WholeMapRoutes.Key($0.a, $0.b), $0) }, uniquingKeysWith: { a, _ in a })
         }
-        // LM8d: file-to-file edges among the frames in view, over the tiles.
-        if let tiles, let found = input.edges {
-            WholeMapTileDrawing.drawFileEdges(found, tiles: tiles, highlighted: input.highlightedTile, drawn: drawn, point: point,
-                                              view: view, color: palette.accent, stale: input.edgesStale, routes: input.routes,
-                                              log: log, context: &context)
+        // MZ8: the lines of the file pointed at or selected, over everything but names.
+        if let tiles, let from = input.fileLineTile, !input.fileLines.isEmpty {
+            WholeMapTileDrawing.drawFileLines(input.fileLines, from: from, tiles: tiles, boxes: laidOut.frames, scale: viewport.scale,
+                                              far: { node in levelOf[frameByNode[node]?.groupNodeID ?? node] == .far ? frameByNode[node]?.groupNodeID ?? node : nil },
+                                              routes: input.routes, point: point, view: view, palette: palette, log: log, context: &context)
         }
     }
 

@@ -87,11 +87,16 @@ values (for `.env` files it reads the names only).
   line beside the Whole map button counts them all, how many are likely, and
   the imports Noon couldn't resolve, by language. Point at a system (or select
   it) to brighten its lines while the others step back; rest on a line to see
-  the two systems it joins and how many imports it stands for. Zoom in and, between two systems whose files are both shown,
-  the lines between their files take the place of theirs; every other line
-  stays, so no connection goes dark while you zoom. What isn't drawn is said
-  beside the counts: the lighter connections past the heaviest 100, and, when
-  a view holds more, that its file lines are the 2,000 strongest.
+  the two systems it joins and how many imports it stands for. What isn't
+  drawn is said beside the counts: the lighter connections past the heaviest
+  100 with an end in view.
+- **A file's own connections:** rest on a file's tile (or select the file) and
+  its lines are drawn at once: amber to the files it imports, blue from the
+  files importing it, along the ways between the systems; thinner when only
+  likely. A file in a box too small for tiles is reached at that box's edge,
+  and one off screen leaves the view along its way. Past 200, the strongest
+  are drawn and the file's label says how many more. The lines between boxes
+  stay as they are.
 - **Likely connections (whole map):** a lighter, thinner line between files means Noon
   matched a name to the one place it is declared (a Swift type called or
   used inside an extension, a file behind conditional compilation) without

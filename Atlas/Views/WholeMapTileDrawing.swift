@@ -58,62 +58,64 @@ enum WholeMapTileDrawing {
         }
     }
 
-    /// LM8d: each edge a line between its files' tiles while both frames' tiles
-    /// are big enough on screen (`drawn`); likely ones lighter and thinner; those
-    /// of the highlighted tile brighter. At most 2,000 (the request's limit), one
-    /// path of each kind. `point` maps a scene point to the view.
-    /// UI1: the cost follows the view (the render probe: dashes took 1.4 s a frame
-    /// for 2,000 lines, so likely lines are no longer dashed). Each line is cut to
-    /// `view`. A line between two frames is always drawn: it stands for their
-    /// bundle. One inside a frame needs an end on screen, and they are drawn
-    /// strongest first (the reply's order) until `lengthBudget` points of them.
-    static let lengthBudget = 100_000.0
-    static func drawFileEdges(_ found: WholeMapEdges, tiles: WholeMapTiles, highlighted: (frame: String, tile: Int)?,
-                              drawn: (String) -> Bool, point: (GraphPoint) -> CGPoint, view: CGRect, color: Color,
-                              stale: Bool = false, routes: [WholeMapRoutes.Key: [GraphPoint]]? = nil, log: WholeMapDrawLog? = nil,
-                              context: inout GraphicsContext) {
+    /// MZ8: a file's own lines, from its tile (`from`) to each other end: that file's
+    /// tile while its frame's tiles are 3 pt or more on screen, else the border of the
+    /// box drawn for it (its frame, or its system while that is one block, `far`).
+    /// Between two frames a line follows their route (MZ1), else runs straight; each
+    /// leg is cut to the view, so an end off screen leaves it along its way. The
+    /// files it imports in `accent`, those importing it in `importer`; likely ones
+    /// thinner (never fainter, rule 5).
+    static func drawFileLines(_ lines: [WholeMapFileLine], from: (frame: String, tile: Int), tiles: WholeMapTiles,
+                              boxes: [String: SceneRect], scale: Double, far: (String) -> String?,
+                              routes: [WholeMapRoutes.Key: [GraphPoint]]?, point: (GraphPoint) -> CGPoint, view: CGRect,
+                              palette: WholeMapPalette, log: WholeMapDrawLog? = nil, context: inout GraphicsContext) {
         let bounds = view.insetBy(dx: -8, dy: -8)
-        var exact = Path(), likely = Path(), bright = Path()
-        var budget = lengthBudget
-        func center(_ place: (frame: String, tile: Int)) -> CGPoint? {
-            guard drawn(place.frame), let frame = tiles.frames[place.frame] else { return nil }
-            let cell = frame.grid.cell(place.tile)
-            return point(GraphPoint(x: cell.x + cell.width * 0.44, y: cell.y + cell.height * 0.44))
+        func centre(_ frame: String, _ tile: Int) -> GraphPoint? {
+            guard let grid = tiles.frames[frame]?.grid, grid.side * scale >= 3, far(frame) == nil else { return nil }
+            let cell = grid.cell(tile)
+            return GraphPoint(x: cell.x + cell.width / 2, y: cell.y + cell.height / 2)
         }
-        for edge in found.edges {
-            guard let from = tiles.tile(ofFile: edge.source), let to = tiles.tile(ofFile: edge.target),
-                  let a = center(from), let b = center(to) else { continue }
-            let lit = highlighted.map { ($0.frame == from.frame && $0.tile == from.tile) || ($0.frame == to.frame && $0.tile == to.tile) } ?? false
-            let within = from.frame == to.frame && !lit
-            if within, budget <= 0 || !(bounds.contains(a) || bounds.contains(b)) { continue }
-            // UI11c: a line between two frames follows their bundle's route (tile, its
-            // frame's border, the channels, the other border, tile), each leg cut to the view.
-            var legs = [a, b]
-            if from.frame != to.frame, let route = routes?[WholeMapRoutes.Key(from.frame, to.frame)], route.count >= 2 {
-                let ordered = WholeMapRoutes.Key(from.frame, to.frame).a == from.frame ? route : route.reversed()
-                legs = [a] + ordered.map(point) + [b]
-            }
+        /// Where a line toward `toward` meets the box drawn for `frame`.
+        func border(_ frame: String, toward: GraphPoint) -> GraphPoint? {
+            guard let rect = boxes[far(frame) ?? frame] else { return nil }
+            let tiny = SceneRect(x: toward.x - 0.5, y: toward.y - 0.5, width: 1, height: 1)
+            guard let (p, _) = WholeMapLines.borderToBorder(rect, tiny) else { return GraphPoint(x: rect.x + rect.width / 2, y: rect.y + rect.height / 2) }
+            return p
+        }
+        func middle(_ frame: String) -> GraphPoint? {
+            boxes[far(frame) ?? frame].map { GraphPoint(x: $0.x + $0.width / 2, y: $0.y + $0.height / 2) }
+        }
+        var paths: [Bool: [Bool: Path]] = [true: [true: Path(), false: Path()], false: [true: Path(), false: Path()]]
+        for line in lines {
+            // The two ends' boxes, and the route between them when they differ.
+            let a = far(from.frame) ?? from.frame, b = far(line.frame) ?? line.frame
+            let key = WholeMapRoutes.Key(a, b)
+            let route = a == b ? nil : routes?[key].map { key.a == a ? $0 : $0.reversed() }
+            guard let towardB = route?.first ?? (line.tile.flatMap { centre(line.frame, $0) } ?? middle(line.frame)),
+                  let start = centre(from.frame, from.tile) ?? border(from.frame, toward: towardB) else { continue }
+            let towardA = route?.last ?? start
+            guard let end = line.tile.flatMap({ centre(line.frame, $0) }) ?? border(line.frame, toward: towardA), end != start else { continue }
+            let legs = ([start] + (route ?? []) + [end]).map(point)
             var kept: [CGPoint] = []
             for (p, q) in zip(legs, legs.dropFirst()) {
                 guard let (p, q) = clip(p, q, to: bounds) else { continue }
-                if log != nil { if kept.last != p { kept.append(p) }; kept.append(q) }
-                if within { budget -= hypot(q.x - p.x, q.y - p.y) }
-                if lit { bright.move(to: p); bright.addLine(to: q) }
-                else if edge.confidence == "exact" { exact.move(to: p); exact.addLine(to: q) }
-                else { likely.move(to: p); likely.addLine(to: q) }
+                if kept.last != p { kept.append(p) }
+                kept.append(q)
+                paths[line.imports]?[line.likely]?.move(to: p)
+                paths[line.imports]?[line.likely]?.addLine(to: q)
             }
             if let log, kept.count >= 2 {
-                let fade = stale ? 0.45 : 1
-                log.lines.append(.init(kind: .file, points: kept, width: lit ? 1.5 : edge.confidence == "exact" ? 1 : 0.75,
-                                       opacity: lit ? 0.95 : (edge.confidence == "exact" ? 0.28 : 0.16) * fade,
-                                       likely: edge.confidence != "exact", pair: from.frame + "|" + to.frame))
+                log.lines.append(.init(kind: .file, points: kept, width: line.likely ? 1 : 1.75, opacity: 0.9, likely: line.likely,
+                                       pair: from.frame + "|" + line.frame))
             }
         }
-        // UI10: lines answering an older request (the view moved, a new one is in flight) are dimmed.
-        let fade = stale ? 0.45 : 1
-        context.stroke(exact, with: .color(color.opacity(0.28 * fade)), lineWidth: 1)
-        context.stroke(likely, with: .color(color.opacity(0.16 * fade)), lineWidth: 0.75)
-        context.stroke(bright, with: .color(color.opacity(0.95)), lineWidth: 1.5)
+        for imports in [true, false] {
+            for likely in [false, true] {
+                guard let path = paths[imports]?[likely], !path.isEmpty else { continue }
+                context.stroke(path, with: .color((imports ? palette.accent : palette.importer).opacity(0.9)),
+                               style: StrokeStyle(lineWidth: likely ? 1 : 1.75))
+            }
+        }
     }
 
     /// The part of the line a–b inside `rect` (Liang–Barsky), or nil. Its start

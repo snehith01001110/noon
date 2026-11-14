@@ -29,6 +29,9 @@ import SwiftUI
 private let view = CGRect(x: 0, y: 0, width: 1440, height: 900)
 private let displayScale = 2.0
 private let muted = Color(.sRGB, red: 0xa8 / 255, green: 0x99 / 255, blue: 0x84 / 255)
+/// MZ8: the colours a file's lines are drawn in.
+@MainActor private var linePalette: WholeMapPalette { WholeMapPalette(background: .black, panel: muted, line: muted, text: muted, muted: muted, accent: muted, amber: muted,
+                                          agent: { _ in muted }, community: { _ in muted }) }
 
 /// A whole scene holding `total` files, spread over the publication's owners
 /// unevenly (some large, most small) in folders of about 40.
@@ -121,20 +124,20 @@ private func bundles(_ tiles: WholeMapTiles) throws -> WholeMapBundleSet {
     return WholeMapBundleSet(summary, frameByOwner: Dictionary(uniqueKeysWithValues: ids.map { ($0, $0) }))
 }
 
-/// UI1: the handover, where the bundles and the file lines are drawn together:
-/// a reply's 2,000 lines among the largest frame's files, whose bundles they replace.
-private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, frame: String) {
+/// MZ8: a file pointed at in the largest frame, with its 200 lines (`WholeMapLines.fileLimit`)
+/// to tiles across the map, both ways, half likely.
+private func fileLines(_ tiles: WholeMapTiles) -> (lines: [WholeMapFileLine], from: (frame: String, tile: Int)) {
     let largest = tiles.frames.values.max { $0.grid.count < $1.grid.count }!
-    let files = largest.files
-    let edges: [JSONValue] = (0..<2_000).map { k in
-        .array([.number(Double(files[k % files.count])), .number(Double(files[(k * 7 + 3) % files.count])), .number(1),
-                .string(k % 2 == 0 ? "exact" : "likely")])
+    let frames = tiles.frames.values.filter { $0.grid.count > 0 }.sorted { $0.nodeID < $1.nodeID }
+    let lines = (0..<WholeMapLines.fileLimit).map { k in
+        let frame = frames[(k * 7) % frames.count]
+        return WholeMapFileLine(frame: frame.nodeID, tile: (k * 13) % frame.grid.count, imports: k % 2 == 0, likely: k % 4 >= 2)
     }
-    return (try WholeMapEdges(.object(["revision": .number(1), "truncated": .bool(true), "edges": .array(edges)])), largest.nodeID)
+    return (lines, (largest.nodeID, 0))
 }
 
 @MainActor private func measure(_ tiles: WholeMapTiles, _ zoom: Zoom, bundles: WholeMapBundleSet? = nil,
-                                lines: (edges: WholeMapEdges, frame: String)? = nil) -> Measured {
+                                lines: (lines: [WholeMapFileLine], from: (frame: String, tile: Int))? = nil) -> Measured {
     let frames = tiles.frames.values.sorted { $0.nodeID < $1.nodeID }
     let v = zoom.viewport
     let width = Int(view.width * displayScale), height = Int(view.height * displayScale)
@@ -179,14 +182,13 @@ private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, 
                 let rects = Dictionary(uniqueKeysWithValues: frames.map { ($0.nodeID, $0.grid.content) })
                 let drawn = WholeMapLines.polylines(bundles.bundles, routes: routes, pending: false, frames: rects)
                 WholeMapTileDrawing.drawBundles(bundles.bundles, lines: drawn, lit: [], color: muted, likelyColor: muted,
-                                                replaced: { a, b in a == lines?.frame || b == lines?.frame },
                                                 point: { CGPoint(x: ($0.x - v.x) * v.scale, y: ($0.y - v.y) * v.scale) }, context: &context)
             }
             if let lines {
-                WholeMapTileDrawing.drawFileEdges(lines.edges, tiles: tiles, highlighted: nil,
-                                                  drawn: { (tiles.frames[$0]?.grid.side ?? 0) * v.scale >= WholeMapEdgeCoverage.drawAt },
-                                                  point: { CGPoint(x: ($0.x - v.x) * v.scale, y: ($0.y - v.y) * v.scale) },
-                                                  view: view, color: muted, routes: routes, context: &context)
+                let rects = Dictionary(uniqueKeysWithValues: frames.map { ($0.nodeID, $0.grid.content) })
+                WholeMapTileDrawing.drawFileLines(lines.lines, from: lines.from, tiles: tiles, boxes: rects, scale: v.scale, far: { _ in nil },
+                                                  routes: routes, point: { CGPoint(x: ($0.x - v.x) * v.scale, y: ($0.y - v.y) * v.scale) },
+                                                  view: view, palette: linePalette, context: &context)
             }
             counts.closure = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
         }.frame(width: view.width, height: view.height)
@@ -232,9 +234,9 @@ private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, 
             for (index, zoom) in zooms(tiles).enumerated() {
                 // Over budget: measured again, up to three times, the best kept.
                 // MS6: fit with the canvas's 400 bundles over the tiles.
-                // UI1: the 12 pt pitch with the bundles and a reply's file lines together.
+                // MZ8: the 12 pt pitch with the bundles and a pointed file's 200 lines together.
                 let lines = zoom.name == "fit" || index == 2 ? try bundles(tiles) : nil
-                let edges = index == 2 ? try fileEdges(tiles) : nil
+                let edges = index == 2 ? fileLines(tiles) : nil
                 var result = measure(tiles, zoom, bundles: lines, lines: edges), attempts = 1
                 while result.p95 > budget, attempts < 3 {
                     let again = measure(tiles, zoom, bundles: lines, lines: edges)
@@ -247,7 +249,7 @@ private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, 
                 if empty { named.append("\(total) files at \(zoom.name): drew nothing") }
                 else if result.p95 > budget { named.append("\(total) files at \(zoom.name): p95 \((result.p95 * 100).rounded() / 100) ms") }
                 rows.append(["files": total, "placed": placed, "frames": tiles.frames.count, "zoom": zoom.name,
-                             "bundles": lines?.bundles.count ?? 0, "file_lines": edges?.edges.edges.count ?? 0,
+                             "bundles": lines?.bundles.count ?? 0, "file_lines": edges?.lines.count ?? 0,
                              "frames_drawn": result.drawn, "tile_cells_in_view": result.tiles, "lit_pixels": result.litPixels,
                              "drew_once_a_run": result.oncePerRun, "attempts": attempts,
                              "p50_ms": (result.p50 * 100).rounded() / 100, "p95_ms": (result.p95 * 100).rounded() / 100,
