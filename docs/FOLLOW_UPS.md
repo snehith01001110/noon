@@ -573,3 +573,7 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 - From MZ8's review (minor): the render probe is noisy for a file's 200 lines
   spanning the view (p95 8.6–9.2 ms in four runs, 12.6–12.9 ms in one; the
   budget is 8 ms, the ceiling 24 ms; fit alone is 7.3–8.6 ms).
+- From MZ8's review (minors): after a failed read of a file's lines, pointing
+  at or selecting that file again asks at once, ahead of the backoff (only a
+  user's action does it); the failure count is reset only by a success, so
+  the backoff grows across files (capped at 60 s).
