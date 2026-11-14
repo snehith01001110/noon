@@ -218,8 +218,10 @@ private final class Flag: @unchecked Sendable { var value = false }
         try check(!text.contains(".keyframeAnimator(") && !text.contains("TimelineView(.animation"), "\(name) still animates on its own")
     }
     try check(!(try source("TaskRowViews.swift")).contains("TimelineView("), "a row still has its own timeline")
-    let canvas = try source("WorkspaceCanvasView.swift")
-    let trace = canvas[canvas.range(of: "private func trace(")!.lowerBound...]
+    // The trails moved with the tokens to MapAgentTokens.swift (XP5 prep, 0d317974).
+    let canvas = try source("MapAgentTokens.swift")
+    guard let found = canvas.range(of: "func trace(") else { throw FixtureFailure(message: "trace(from:to:) wasn't found") }
+    let trace = canvas[found.lowerBound...]
     let traceBody = trace[..<trace.range(of: "\n    }\n")!.upperBound]
     try check(!traceBody.contains("Task") && !traceBody.contains("sleep"), "a trail still sleeps in a Task")
     print("structure: no keyframeAnimator or animation timeline in the pulse views, no per-row timeline, trails without a Task")
