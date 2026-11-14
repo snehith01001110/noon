@@ -53,11 +53,15 @@ extension WorkspaceCanvasView {
     }
 
     /// MZ2: the whole map's line nearest a world point, within `tolerance` (world points).
-    func wholeLineHit(_ point: GraphPoint, blocks: [ArchitectureMapBlock], tolerance: Double) -> (projectID: String, id: String)? {
+    /// MZ2 review: only lines drawn at `scale` (one replaced by file lines isn't).
+    func wholeLineHit(_ point: GraphPoint, blocks: [ArchitectureMapBlock], scale: Double) -> (projectID: String, id: String)? {
         for block in blocks where block.frame.contains(point) {
             guard let laidOut = block.laidOut, !laidOut.scene.frames.isEmpty, let set = map.bundles[block.projectID] else { continue }
-            let routes = map.bundleRoutes[block.projectID]
-            let lines = WholeMapLines.polylines(set.bundles, routes: routes?.routes, pending: routes?.pending ?? false, frames: laidOut.frames)
+            let routes = map.bundleRoutes[block.projectID], coverage = map.wholeEdges[block.projectID]?.coverage, tiles = map.tiles[block.projectID]
+            let drawn = { (frame: String) in (tiles?.frames[frame]?.grid.side ?? 0) * scale >= WholeMapEdgeCoverage.drawAt }
+            let lines = WholeMapLines.polylines(set.bundles, routes: routes?.routes, pending: routes?.pending ?? false, frames: laidOut.frames,
+                                                replaced: { coverage?.replaces($0, $1, drawn: drawn) ?? false })
+            let tolerance = 6 / max(scale, 0.01)
             let local = GraphPoint(x: point.x - block.sceneOrigin.x, y: point.y - block.sceneOrigin.y)
             if let key = WholeMapLines.nearest(local, lines: lines, tolerance: tolerance) { return (block.projectID, Self.lineID(key)) }
         }

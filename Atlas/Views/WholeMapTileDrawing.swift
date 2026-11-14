@@ -30,15 +30,20 @@ enum WholeMapTileDrawing {
             let key = Bucket(step: WholeMapLines.step(bundle.total), likely: bundle.dashed, lit: lit.contains(bundle.a) || lit.contains(bundle.b))
             let drawn = points.map(point)
             let width = WholeMapLines.width(step: key.step, lit: key.lit)
-            // The end marks are tiny squares in the same stroke, which the round join
-            // turns into dots about `width + 1.5` across (a fill of their own doubled the
-            // probe's cost at 100,000 files).
-            let mark = max(0, 3 - width) / 2 + 0.75
+            // The end marks are concentric squares in the same stroke (a fill of their own
+            // doubled the probe's cost at 100,000 files): a square of side s stroked at the
+            // line's width w covers s + w across with a hole of s - w, so sides stepping down
+            // by w from the dot's size close every hole: a solid mark `width + 2` across,
+            // its corners rounded by the round join.
             var entry = paths[key] ?? Path()
             entry.move(to: drawn[0])
             for next in drawn.dropFirst() { entry.addLine(to: next) }
             for end in [drawn[0], drawn[drawn.count - 1]] {
-                entry.addRect(CGRect(x: end.x - mark, y: end.y - mark, width: 2 * mark, height: 2 * mark))
+                var side = 2.0
+                while side > 0 {
+                    entry.addRect(CGRect(x: end.x - side / 2, y: end.y - side / 2, width: side, height: side))
+                    side -= width
+                }
             }
             paths[key] = entry
             log?.lines.append(.init(kind: .bundle, points: drawn, width: width,

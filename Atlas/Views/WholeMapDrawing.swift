@@ -182,12 +182,12 @@ enum WholeMapDrawing {
             let selectedFrames = Set(laidOut.scene.frames.filter { frame in
                 frame.role != .group && input.selectedEntity != nil && frame.entityID == input.selectedEntity
             }.map(\.nodeID))
-            let lines = WholeMapLines.polylines(set.bundles, routes: input.routes, pending: input.routesPending, frames: laidOut.frames)
             let coverage = input.coverage
-            WholeMapTileDrawing.drawBundles(set, lines: lines, lit: selectedFrames.union(input.hoveredFrames), dimOthers: !input.hoveredFrames.isEmpty,
-                                            color: palette.accent, likelyColor: palette.text,
-                                            replaced: { coverage?.replaces($0, $1, drawn: drawn) ?? false },
-                                            point: point, log: log, context: &context)
+            let lines = WholeMapLines.polylines(set.bundles, routes: input.routes, pending: input.routesPending, frames: laidOut.frames,
+                                                replaced: { coverage?.replaces($0, $1, drawn: drawn) ?? false })
+            let lighting = WholeMapLines.lit(lines: lines, hovered: input.hoveredFrames, selected: selectedFrames)
+            WholeMapTileDrawing.drawBundles(set, lines: lines, lit: lighting.lit, dimOthers: lighting.dim,
+                                            color: palette.accent, likelyColor: palette.text, point: point, log: log, context: &context)
         }
         // LM8d: file-to-file edges among the frames in view, over the tiles.
         if let tiles, let found = input.edges {

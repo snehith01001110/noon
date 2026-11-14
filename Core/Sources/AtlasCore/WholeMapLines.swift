@@ -20,13 +20,15 @@ public enum WholeMapLines {
                 GraphPoint(x: ca.x + (cb.x - ca.x) * e, y: ca.y + (cb.y - ca.y) * e))
     }
 
-    /// Each bundle's polyline from `a` to `b`: its route; without one, nothing while
-    /// routes are `pending`, else border to border. A bundle whose frames aren't
-    /// laid out has none.
+    /// Each drawn bundle's polyline from `a` to `b`: its route; without one, nothing
+    /// while routes are `pending`, else border to border. A bundle whose frames aren't
+    /// laid out has none, nor one `replaced` by the file lines drawn between its frames
+    /// (UI1). The drawing and the pointer both take these, so they never disagree.
     public static func polylines(_ bundles: [WholeMapBundle], routes: [WholeMapRoutes.Key: [GraphPoint]]?, pending: Bool,
-                                 frames: [String: SceneRect]) -> [WholeMapRoutes.Key: [GraphPoint]] {
+                                 frames: [String: SceneRect], replaced: (String, String) -> Bool = { _, _ in false })
+        -> [WholeMapRoutes.Key: [GraphPoint]] {
         var out: [WholeMapRoutes.Key: [GraphPoint]] = [:]
-        for bundle in bundles {
+        for bundle in bundles where !replaced(bundle.a, bundle.b) {
             let key = WholeMapRoutes.Key(bundle.a, bundle.b)
             guard let ra = frames[key.a], let rb = frames[key.b] else { continue }
             if let route = routes?[key], route.count >= 2 { out[key] = route; continue }
@@ -34,6 +36,14 @@ public enum WholeMapLines {
             out[key] = [p, q]
         }
         return out
+    }
+
+    /// MZ2 review: what pointing at `hovered` frames lights: their drawn lines, and the
+    /// rest step back, only when some drawn line touches them (a frame without lines
+    /// leaves every line as it was). Selected frames are always lit.
+    public static func lit(lines: [WholeMapRoutes.Key: [GraphPoint]], hovered: Set<String>, selected: Set<String>) -> (lit: Set<String>, dim: Bool) {
+        let touched = !hovered.isEmpty && lines.keys.contains { hovered.contains($0.a) || hovered.contains($0.b) }
+        return (touched ? selected.union(hovered) : selected, touched)
     }
 
     /// The line nearest `point` within `tolerance` (scene points), if any; ties by key.

@@ -958,7 +958,7 @@ struct WorkspaceCanvasView: View {
                                             viewport: viewport, serial: map.tilesSerial) }
         restOnTile(nextTile)
         if file == nil, tile == nil, frontmost, let point,
-           let line = wholeLineHit(viewport.worldPoint(from: point), blocks: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
+           let line = wholeLineHit(viewport.worldPoint(from: point), blocks: blocks, scale: viewport.scale) {
             next = MapHover(projectID: line.projectID, hit: .edge(line.id), viewport: viewport) // MZ2
         } else if file == nil, let point, let found = map.hit(viewport.worldPoint(from: point), in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
             switch found.hit {
