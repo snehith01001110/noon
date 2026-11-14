@@ -46,6 +46,8 @@ struct ArchitectureCardView: View {
     let card: ArchitectureCard
     let projectID: String
     let scale: Double
+    /// MZ11: its size on screen (what it shows: `SceneCardDetail`).
+    var size: CGSize = .zero
     let selected: Bool
     /// Under the pointer, or at the other end of a connection of the system under it.
     var related = false
@@ -60,54 +62,25 @@ struct ArchitectureCardView: View {
     /// Briefly highlighted when an agent is observed reading, searching or editing here.
     @State private var touched = false
     @State private var touchFade: Task<Void, Never>?
+    /// MZ11: the form last shown (the 85 % rule).
+    @State private var shown: SceneCardDetail?
 
     /// It has parts, or it is a folder whose inside is its files (FC1).
     private var canEnter: Bool { store.architectureMap.canOpen(card, projectID: projectID) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4 * scale) {
-            HStack(spacing: 6 * scale) {
-                Image(systemName: card.kind.symbol).font(.system(size: 12 * scale)).foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
-                Text(card.title).font(.system(size: SceneTypography.namePointSize * scale, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 2 * scale)
-                if canEnter {
-                    Button(action: enter) { Image(systemName: "chevron.right.circle").font(.system(size: 13 * scale)) }
-                        .buttonStyle(.plain).help("Open \(card.title)").accessibilityLabel("Open \(card.title)")
-                }
+        let detail = SceneCardDetail.of(scale: scale, width: size.width, height: size.height, previous: shown)
+        Group {
+            switch detail {
+            case .full: full
+            // MZ11: below 60 %, its name at a readable size; too small for that, a block.
+            case .name:
+                Text(card.title).font(.system(size: SceneCardDetail.nameSize, weight: .semibold)).lineLimit(2).truncationMode(.middle)
+                    .padding(.horizontal, 6).padding(.vertical, 4)
+            case .block: Color.clear
             }
-            Text(card.basis).font(.system(size: SceneTypography.basisPointSize * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                .overlay(alignment: .trailing) { if let badge, !badge.isEmpty { ArchitectureAgentBadge(badge: badge, scale: scale) } }
-            if !card.markers.isEmpty {
-                HStack(spacing: 4 * scale) {
-                    ForEach(card.markers.prefix(3), id: \.entityID) { marker in
-                        Label(marker.name, systemImage: "arrow.down.to.line").font(.system(size: 10 * scale)).lineLimit(1)
-                            .padding(.horizontal, 5 * scale).padding(.vertical, scale).background(AtlasTheme.raised, in: Capsule())
-                    }
-                    if card.markers.count > 3 { Text("+\(card.markers.count - 3)").font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted) }
-                }.help("Published entrypoints: " + card.markers.map(\.name).joined(separator: ", "))
-            }
-            if !card.previews.isEmpty {
-                // The parts as boxes inside the card, in the order its inside lays them out,
-                // so opening it reads as zooming in on them. They fill the rows' space.
-                let columns = card.previews.count == 1 ? 1 : 2
-                VStack(spacing: 6 * scale) {
-                    ForEach(Array(stride(from: 0, to: card.previews.count, by: columns)), id: \.self) { start in
-                        HStack(spacing: 6 * scale) {
-                            ForEach(card.previews[start..<min(start + columns, card.previews.count)], id: \.entityID) { part in tile(part) }
-                            if start + columns > card.previews.count { Color.clear.frame(maxWidth: .infinity) }
-                        }
-                    }
-                }.padding(.top, 4 * scale).frame(maxHeight: .infinity)
-            }
-            if !card.hidden.isEmpty {
-                Button(action: enter) {
-                    Text("+\(card.hidden.count) more").font(.system(size: 11 * scale)).foregroundStyle(AtlasTheme.link)
-                }.buttonStyle(.plain).help("Open \(card.title) to see all of its parts").accessibilityLabel("\(card.hidden.count) more in \(card.title)")
-            }
-            if card.previews.isEmpty { Spacer(minLength: 0) }
         }
-        .labelStyle(ArchitectureMapLabelStyle(scale: scale))
-        .padding(.horizontal, 12 * scale).padding(.vertical, 10 * scale)
+        .onChange(of: detail, initial: true) { _, now in shown = now }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(selected ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale))
         .overlay(RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale)
@@ -153,6 +126,53 @@ struct ArchitectureCardView: View {
         .accessibilityLabel("\(card.title), \(card.basis)\(card.hidden.isEmpty ? "" : ", \(card.previews.count + card.hidden.count) parts")")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help("\(card.title) · \(card.basis). Select for details\(canEnter ? "; double-click or Return to open" : "").")
+    }
+
+    /// Everything, scaled with the zoom (from `SceneCardDetail.fullAt`).
+    private var full: some View {
+        VStack(alignment: .leading, spacing: 4 * scale) {
+            HStack(spacing: 6 * scale) {
+                Image(systemName: card.kind.symbol).font(.system(size: 12 * scale)).foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
+                Text(card.title).font(.system(size: SceneTypography.namePointSize * scale, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 2 * scale)
+                if canEnter {
+                    Button(action: enter) { Image(systemName: "chevron.right.circle").font(.system(size: 13 * scale)) }
+                        .buttonStyle(.plain).help("Open \(card.title)").accessibilityLabel("Open \(card.title)")
+                }
+            }
+            Text(card.basis).font(.system(size: SceneTypography.basisPointSize * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                .overlay(alignment: .trailing) { if let badge, !badge.isEmpty { ArchitectureAgentBadge(badge: badge, scale: scale) } }
+            if !card.markers.isEmpty {
+                HStack(spacing: 4 * scale) {
+                    ForEach(card.markers.prefix(3), id: \.entityID) { marker in
+                        Label(marker.name, systemImage: "arrow.down.to.line").font(.system(size: 10 * scale)).lineLimit(1)
+                            .padding(.horizontal, 5 * scale).padding(.vertical, scale).background(AtlasTheme.raised, in: Capsule())
+                    }
+                    if card.markers.count > 3 { Text("+\(card.markers.count - 3)").font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted) }
+                }.help("Published entrypoints: " + card.markers.map(\.name).joined(separator: ", "))
+            }
+            if !card.previews.isEmpty {
+                // The parts as boxes inside the card, in the order its inside lays them out,
+                // so opening it reads as zooming in on them. They fill the rows' space.
+                let columns = card.previews.count == 1 ? 1 : 2
+                VStack(spacing: 6 * scale) {
+                    ForEach(Array(stride(from: 0, to: card.previews.count, by: columns)), id: \.self) { start in
+                        HStack(spacing: 6 * scale) {
+                            ForEach(card.previews[start..<min(start + columns, card.previews.count)], id: \.entityID) { part in tile(part) }
+                            if start + columns > card.previews.count { Color.clear.frame(maxWidth: .infinity) }
+                        }
+                    }
+                }.padding(.top, 4 * scale).frame(maxHeight: .infinity)
+            }
+            if !card.hidden.isEmpty {
+                Button(action: enter) {
+                    Text("+\(card.hidden.count) more").font(.system(size: 11 * scale)).foregroundStyle(AtlasTheme.link)
+                }.buttonStyle(.plain).help("Open \(card.title) to see all of its parts").accessibilityLabel("\(card.hidden.count) more in \(card.title)")
+            }
+            if card.previews.isEmpty { Spacer(minLength: 0) }
+        }
+        .labelStyle(ArchitectureMapLabelStyle(scale: scale))
+        .padding(.horizontal, 12 * scale).padding(.vertical, 10 * scale)
     }
 
     /// One part drawn as a small box; clicking it shows its details.
@@ -230,6 +250,8 @@ struct ArchitectureAgentBadge: View {
 struct ArchitecturePortView: View {
     let port: ArchitectureBoundaryPort
     let scale: Double
+    /// MZ11: its size on screen: below 60 % its name at 11 pt, too small for that none.
+    var size: CGSize = .zero
     let selected: Bool
     /// Under the pointer, or at the other end of a connection of the system under it.
     var related = false
@@ -238,9 +260,11 @@ struct ArchitecturePortView: View {
     @State private var dragged = CGSize.zero
     var body: some View {
         Button(action: select) {
+            let detail = SceneCardDetail.of(scale: scale, width: size.width, height: size.height)
             Label(port.title, systemImage: port.side == .west ? "arrow.right.to.line" : "arrow.right.circle")
-                .labelStyle(ArchitectureMapLabelStyle(scale: scale))
-                .font(.system(size: 12 * scale)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 8 * scale)
+                .labelStyle(ArchitectureMapLabelStyle(scale: detail == .full ? scale : 1))
+                .font(.system(size: detail == .full ? 12 * scale : SceneCardDetail.nameSize)).lineLimit(1).truncationMode(.middle)
+                .padding(.horizontal, detail == .full ? 8 * scale : 6).opacity(detail == .block ? 0 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .background(selected ? AtlasTheme.selection : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8 * scale))
                 .overlay(RoundedRectangle(cornerRadius: 8 * scale).stroke(selected ? AtlasTheme.accent : related ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,

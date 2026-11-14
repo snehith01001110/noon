@@ -318,7 +318,7 @@ struct WorkspaceCanvasView: View {
                             if let frame = laidOut.frames[card.nodeID] {
                                 let rect = block.world(frame)
                                 if rect.intersects(world) {
-                                    ArchitectureCardView(card: card, projectID: block.projectID, scale: layout.scale,
+                                    ArchitectureCardView(card: card, projectID: block.projectID, scale: layout.scale, size: CGSize(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale),
                                                          selected: selectedEntity.map { $0.project == block.projectID && $0.entity == card.entityID } ?? false,
                                                          related: highlight.map { $0.projectID == block.projectID && $0.highlight.lights(card.nodeID) } ?? false,
                                                          badge: overlays[block.projectID]?.badges[card.nodeID],
@@ -338,7 +338,7 @@ struct WorkspaceCanvasView: View {
                             if let frame = laidOut.frames[port.nodeID] {
                                 let rect = block.world(frame)
                                 if rect.intersects(world) {
-                                    ArchitecturePortView(port: port, scale: layout.scale, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false,
+                                    ArchitecturePortView(port: port, scale: layout.scale, size: CGSize(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale), selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false,
                                                          related: highlight.map { $0.projectID == block.projectID && $0.highlight.lights(port.nodeID) } ?? false) {
                                         store.workspace.select(.entity(projectID: block.projectID, entityID: port.entityID))
                                         store.mapKeyFocusRequest += 1
@@ -692,7 +692,7 @@ struct WorkspaceCanvasView: View {
             context.fill(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(AtlasTheme.panel.opacity(0.45)))
             context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
             if let group = laidOut.scene.group, viewport.scale >= 0.3, !moving {
-                context.draw(Text(group.title).font(.system(size: 13 * viewport.scale, weight: .semibold)),
+                context.draw(Text(group.title).font(.system(size: max(13 * viewport.scale, SceneCardDetail.nameSize), weight: .semibold)), // MZ11
                              at: CGPoint(x: groupRect.minX + 12 * viewport.scale, y: groupRect.minY + 16 * viewport.scale), anchor: .leading)
             }
             for port in node.ports {
@@ -715,7 +715,7 @@ struct WorkspaceCanvasView: View {
             // read apart in the All view.
             let resting = edge.isDependency ? AtlasTheme.muted.opacity(0.38) : AtlasTheme.muted.opacity(0.55)
             let color = selected || hovered ? AtlasTheme.accent : touchesSelection ? AtlasTheme.accent.opacity(0.7) : resting
-            let width = selected || hovered ? 2 : edge.isDependency ? 0.9 : 1.2
+            let width = selected || hovered ? 2 : edge.isDependency ? 1 : 1.2 // MZ11: never under 1 pt
             let head = edge.isDependency ? 5.5 : 7.0
             // A hovered system's other connections step back.
             var context = context
@@ -808,7 +808,8 @@ struct WorkspaceCanvasView: View {
                 let rect = block.world(cell.rect)
                 if rect.intersects(world) {
                     let selection = map.selection(forFile: (block.projectID, block.laidOut?.scene.group?.entityID ?? "", .file(cell.file)))
-                    ArchitectureFileCardView(file: cell.file, subfolder: cell.subfolder, scale: scale, selected: selectedPath == cell.file.rawPath,
+                    ArchitectureFileCardView(file: cell.file, subfolder: cell.subfolder, scale: scale,
+                                             size: CGSize(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale), selected: selectedPath == cell.file.rawPath,
                                              hovered: hoveredFile == "\(block.projectID)|\(cell.file.id)",
                                              select: { store.workspace.select(selection) },
                                              open: { if case .file(let project, _, let path) = selection { store.workspace.showFile(projectID: project, path: path) } })

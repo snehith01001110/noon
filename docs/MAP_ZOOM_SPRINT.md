@@ -85,7 +85,11 @@ token under 12 pt at any zoom, was 2–7 pt at fit). MZ10 (pinch, scroll and key
 Fit and the larger of 400 % and 64 pt tiles, `WorkspaceViewport.zoomRange`; a
 zoom already outside, from Follow or Locate, only moves back toward it; a saved
 camera outside comes back inside about the view's middle; the type's range
-reaches 16 for small tiles; Fit uses the pane up to 200 %, was 100 %).
+reaches 16 for small tiles; Fit uses the pane up to 200 %, was 100 %). MZ11 (`SceneCardDetail`: a Structure card shows
+everything from 60 % zoom, its name alone at 11 pt (two lines at most) while it
+holds that, else a plain block, keeping a richer form to 85 % of its threshold;
+ports and file cards follow; the group's title is at least 11 pt; dependency
+arrows 1 pt, were 0.9).
 
 ## What the user reported, and what causes each
 

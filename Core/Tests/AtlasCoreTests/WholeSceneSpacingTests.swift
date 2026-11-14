@@ -104,3 +104,19 @@ private func largeInput(_ groups: Int) -> SceneLayoutInput {
         #expect(WholeSceneLayout.improved(listed, sizes: sizes, gap: 48, neighbours: near) == better, "deterministic")
     }
 }
+
+/// MZ11: a Structure card is full from 60 % zoom, its name alone while it holds an 11 pt
+/// line, else a block; a card keeps its form until 85 % of the threshold.
+@Test func structureCardsShowWhatTheirSizeHolds() {
+    #expect(SceneCardDetail.of(scale: 0.6, width: 120, height: 60) == .full)
+    #expect(SceneCardDetail.of(scale: 0.59, width: 120, height: 60) == .name)
+    #expect(SceneCardDetail.of(scale: 0.3, width: 44, height: 22) == .name)
+    #expect(SceneCardDetail.of(scale: 0.3, width: 43, height: 60) == .block)
+    #expect(SceneCardDetail.of(scale: 0.3, width: 120, height: 21) == .block)
+    // The 85 % rule: zooming out keeps the richer form a little longer.
+    #expect(SceneCardDetail.of(scale: 0.52, width: 120, height: 60, previous: .full) == .full)
+    #expect(SceneCardDetail.of(scale: 0.5, width: 120, height: 60, previous: .full) == .name)
+    #expect(SceneCardDetail.of(scale: 0.3, width: 38, height: 19, previous: .name) == .name)
+    #expect(SceneCardDetail.of(scale: 0.3, width: 37, height: 19, previous: .name) == .block)
+    #expect(SceneCardDetail.of(scale: 0.52, width: 120, height: 60, previous: .name) == .name, "coming up, the full threshold itself")
+}

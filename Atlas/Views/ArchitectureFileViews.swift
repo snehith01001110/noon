@@ -16,6 +16,8 @@ struct ArchitectureFileCardView: View, @MainActor Equatable {
     /// Shown dimmed after the name when another card has the same name.
     var subfolder: String? = nil
     let scale: Double
+    /// MZ11: its size on screen: below 60 % its name at 11 pt, too small for that none.
+    var size: CGSize = .zero
     let selected: Bool
     let hovered: Bool
     /// What VoiceOver's actions do (not part of equality: the canvas makes new ones per render).
@@ -23,7 +25,7 @@ struct ArchitectureFileCardView: View, @MainActor Equatable {
     var open: () -> Void = {}
 
     static func == (a: Self, b: Self) -> Bool {
-        a.file == b.file && a.subfolder == b.subfolder && a.scale == b.scale && a.selected == b.selected && a.hovered == b.hovered
+        a.file == b.file && a.subfolder == b.subfolder && a.scale == b.scale && a.size == b.size && a.selected == b.selected && a.hovered == b.hovered
     }
     #if DEBUG
     /// Bodies evaluated, for the off-screen probe (`scripts/test_file_cards.sh`).
@@ -35,16 +37,21 @@ struct ArchitectureFileCardView: View, @MainActor Equatable {
         let _ = Self.bodies += 1
         #endif
         let shape = RoundedRectangle(cornerRadius: 6 * scale)
+        let detail = SceneCardDetail.of(scale: scale, width: size.width, height: size.height), full = detail == .full
         HStack(spacing: 6 * scale) {
-            Image(systemName: FileIcon.cardSymbol(name: file.name, kind: file.kind)).font(.system(size: 11 * scale))
-                .foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
-            Text(file.name).font(.system(size: 12 * scale, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                .foregroundStyle(file.source ? AtlasTheme.text : AtlasTheme.muted).layoutPriority(1)
-            if let subfolder {
+            if full {
+                Image(systemName: FileIcon.cardSymbol(name: file.name, kind: file.kind)).font(.system(size: 11 * scale))
+                    .foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
+            }
+            if detail != .block {
+                Text(file.name).font(.system(size: full ? 12 * scale : SceneCardDetail.nameSize, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(file.source ? AtlasTheme.text : AtlasTheme.muted).layoutPriority(1)
+            }
+            if full, let subfolder {
                 Text(subfolder).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.head)
             }
         }
-        .padding(.horizontal, 8 * scale)
+        .padding(.horizontal, full ? 8 * scale : 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(selected ? AtlasTheme.selection : file.source ? AtlasTheme.panel : AtlasTheme.panel.opacity(0.55), in: shape)
         .overlay(shape.stroke(selected ? AtlasTheme.accent : hovered ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,

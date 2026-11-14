@@ -41,3 +41,24 @@ public enum WholeMapLevel: Int, Comparable, Sendable {
     /// Boxes under this many points on their shorter side get no outline.
     public static let outlineSide = 12.0
 }
+
+/// MZ11: what a Structure card (or port, or file card) shows by its size on screen:
+/// everything, scaled with the zoom, from `fullAt`; below it only its name at a fixed
+/// 11 pt (two lines at most) while the card can hold that; else a plain block. With
+/// `previous`, a card keeps a richer form until it falls under 85 % of its threshold.
+public enum SceneCardDetail: Int, Comparable, Sendable {
+    case block, name, full
+    /// The zoom from which a card's text, scaled with it, is readable (13 pt × 0.6 ≈ 8 pt).
+    public static let fullAt = 0.6
+    /// The least card, on screen, that holds an 11 pt name with its padding.
+    public static let nameWidth = 44.0, nameHeight = 22.0
+    public static let nameSize = 11.0
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+
+    public static func of(scale: Double, width: Double, height: Double, previous: SceneCardDetail? = nil) -> SceneCardDetail {
+        func reached(_ level: SceneCardDetail) -> Double { (previous ?? .block) >= level ? 0.85 : 1 }
+        if scale >= fullAt * reached(.full) { return .full }
+        if width >= nameWidth * reached(.name), height >= nameHeight * reached(.name) { return .name }
+        return .block
+    }
+}

@@ -22,6 +22,9 @@ values (for `.env` files it reads the names only).
   system is one block, between frames once both show theirs. The lines
   drawn are the heaviest with an end in view, chosen when the map comes to
   rest; the header counts the rest ("+N weaker connections not drawn").
+- **Structure at any zoom:** zoomed out under about 60 %, a system's card
+  shows only its name at a readable size; too small for that, it is a plain
+  block. Its card, menu and double-click work the same.
 - **Zoom:** zooming out stops at half the fitted size, so the map can't get
   lost; zooming in goes until a file's tile is 64 pt (at least 400 %). Fit
   fills the pane, up to 200 % for a small map.
