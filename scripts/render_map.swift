@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
-private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files"]
+private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files", "rule7_boxes", "rule7_tiles"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -105,7 +105,7 @@ func load(_ dir: URL) throws -> Dump {
 struct Zoom { let name: String; let viewport: WorkspaceViewport; let moving: Bool }
 
 /// Fit as the canvas fits one project (its block, 24 pt of padding, at most 1), half
-/// and twice that, then the largest frame's tiles at 4, 8, 12, 24 and 48 pt, and the
+/// and twice that, then the largest frame's tiles at 1, 2, 4, 8, 12, 24 and 48 pt, and the
 /// 12 pt view as a glide frame draws it.
 func zooms(_ dump: Dump, view: CGSize) -> [Zoom] {
     let size = GraphSize(width: view.width, height: view.height), middle = GraphPoint(x: view.width / 2, y: view.height / 2)
@@ -118,7 +118,8 @@ func zooms(_ dump: Dump, view: CGSize) -> [Zoom] {
         let c = largest.grid.content
         let at = GraphPoint(x: c.x + Double(min(largest.grid.columns, largest.grid.count)) * largest.grid.side / 2 + dump.origin.x,
                             y: c.y + Double(largest.grid.rows) * largest.grid.side / 2 + dump.origin.y)
-        for pitch in [4.0, 8, 12, 24, 48] {
+        // MZ5 review: 1 and 2 pt tiles show the far and systems levels.
+        for pitch in [1.0, 2, 4, 8, 12, 24, 48] {
             let scale = pitch / largest.grid.side
             let v = WorkspaceViewport(x: at.x - view.width / 2 / scale, y: at.y - view.height / 2 / scale, scale: scale)
             out.append(Zoom(name: "tiles-\(Int(pitch))", viewport: v, moving: false))
@@ -267,8 +268,10 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     }.min()
     let tileGap = log.tileAreas.filter { !$0.flat && $0.pitch >= 12 }.map(\.gap).min()
     let frameGap = least(frames, sameParent: true), groupGap = least(groups, sameParent: false)
-    let crowded = [(frameGap, 8.0), (groupGap, 16.0), (padding, 8.0), (clearance, 4.0), (tileGap, 2.0)]
-        .filter { value, floor in value.map { $0 < floor - 0.01 } ?? false }.count
+    func short(_ pairs: [(Double?, Double)]) -> Int { pairs.filter { value, floor in value.map { $0 < floor - 0.01 } ?? false }.count }
+    // MZ5a: boxes (gaps between frames and systems, padding), tiles (gap) and titles (clearance) apart.
+    let crowdedBoxes = short([(frameGap, 8), (groupGap, 16), (padding, 8)]), crowdedTiles = short([(tileGap, 2)])
+    let crowdedTitles = short([(clearance, 4)]), crowded = crowdedBoxes + crowdedTiles + crowdedTitles
     // Rule 6, at fit: the share of the pane the project's panel covers.
     let panel = log.boxes.first { $0.kind == .panel }?.rect.intersection(screen) ?? .zero
     let coverage = panel.isNull ? 0 : Double(panel.width * panel.height) / Double(view.width * view.height)
@@ -294,7 +297,7 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
         "rule2_text_over_tiles": overTiles, "rule2_text_over_text": overText,
         "rule3_frames_lost": lost, "rule3_pairs_unaccounted": unaccounted,
         "rule5_faint_lines": faint,
-        "rule7_crowded": crowded,
+        "rule7_crowded": crowded, "rule7_boxes": crowdedBoxes, "rule7_tiles": crowdedTiles, "rule7_titles": crowdedTitles,
         "gap_frames": frameGap.map(round1) ?? NSNull(), "gap_systems": groupGap.map(round1) ?? NSNull(),
         "padding": padding.map(round1) ?? NSNull(), "title_clearance": clearance.map(round1) ?? NSNull(),
         "tile_gap": tileGap.map(round2) ?? NSNull(),
@@ -350,13 +353,19 @@ func layoutNumbers(_ dump: Dump) -> [String: Any] {
 /// The sprint's gates: name → (failures, enforced?). A gate absent from a map holds.
 func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
     func sum(_ key: String) -> Int { rows.compactMap { $0[key] as? Int }.reduce(0, +) }
+    // MZ5a: room is required where the map can be zoomed (MZ10: down to half of fit).
+    let fit = rows.first { $0["zoom"] as? String == "fit" }?["scale"] as? Double ?? 0
+    func reachable(_ key: String) -> Int {
+        rows.filter { ($0["scale"] as? Double ?? 0) >= fit * 0.5 * 0.99 }.compactMap { $0[key] as? Int }.reduce(0, +)
+    }
     var out = [
         "rule1": sum("rule1_text_too_small_or_cut"),
         "rule2": sum("rule2_text_over_tiles") + sum("rule2_text_over_text"),
         "rule3_files": sum("rule3_frames_lost"), "rule3_lines": sum("rule3_pairs_unaccounted"),
         "rule4": sum("rule4_names_vanished"),
         "rule5": sum("rule5_faint_lines"),
-        "rule7": sum("rule7_crowded"),
+        "rule7": sum("rule7_crowded"), "rule7_boxes": reachable("rule7_boxes"), "rule7_tiles": reachable("rule7_tiles"),
+        "rule7_titles": reachable("rule7_titles"),
         "mz5_strokes": sum("strokes_under_12pt") + rows.filter { ($0["stroke_nesting"] as? Int ?? 0) > 2 }.count,
         "mz5_hidden_tiles": sum("hidden_pickable_tiles"),
         "mz3_fill": (layout["tiles_share_of_file_areas"] as? Double ?? 0) < 0.85 ? 1 : 0,

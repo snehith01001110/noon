@@ -127,6 +127,18 @@ extension ArchitectureMapFixtures {
         let community = try WholeMapCommunities(.object(["revision": .number(21), "status": .string("complete"), "communities": .array([
             .object(["rank": .number(0), "owners": .array([.string(owner)]), "files": .number(30), "hubs": .array([])])])]))
         try check(map.communityName(projectID: id, community.communities[0]) == root.title, "a community of its files is named for it")
+        // MZ5a: zoomed so its room pulls it in, pointing where a tile is drawn finds that tile.
+        let blocks = map.blocks(groups: [("", [id])], aspect: 1.6).blocks
+        let block = try unwrap(blocks.first { $0.projectID == id }, "a block")
+        let scale = 0.25
+        let room = laidOut.room(root.nodeID, scale: scale)
+        try check(room.factor < 1, "pulled in at \(scale): \(room)")
+        let last = tiles.grid.count - 1, cell = tiles.grid.cell(last)
+        let centre = GraphPoint(x: rect.x + rect.width / 2, y: rect.y + rect.height / 2)
+        let laidPoint = GraphPoint(x: cell.x + cell.width * 0.1, y: cell.y + cell.height * 0.1) // its inner corner: the pull crosses into the tile before it
+        let drawn = GraphPoint(x: centre.x + (laidPoint.x - centre.x) * room.factor, y: centre.y + (laidPoint.y - centre.y) * room.factor)
+        let hit = try unwrap(map.tileHit(block.world(drawn), in: blocks, scale: scale), "a tile under the drawn point")
+        try check(hit.frame == root.nodeID && hit.file == Int(tiles.files[last]), "the drawn tile is the one found")
         print("PASS MZ3 one-frame systems: one box standing for its system, sized to its files, selected, opened and backed out of, its files placed, named, marked and shared")
     }
 }

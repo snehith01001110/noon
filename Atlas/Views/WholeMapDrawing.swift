@@ -135,6 +135,11 @@ enum WholeMapDrawing {
             let world = input.world(rect), origin = viewport.viewPoint(from: world.origin)
             return CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
         }
+        /// MZ5a: a box as drawn: pulled in about its centre by its room's factor.
+        func shrunk(_ rect: CGRect, _ factor: Double) -> CGRect {
+            CGRect(x: rect.midX - rect.width * factor / 2, y: rect.midY - rect.height * factor / 2,
+                   width: rect.width * factor, height: rect.height * factor)
+        }
         // MZ5: each system's level, from its size on screen and its tiles' (hysteresis in `levels`).
         var framesOf: [String: [String]] = [:]
         for frame in laidOut.scene.frames where frame.role != .group { framesOf[frame.groupNodeID ?? frame.nodeID, default: []].append(frame.nodeID) }
@@ -148,11 +153,21 @@ enum WholeMapDrawing {
         // The groups (the overview's systems) under their frames: a fill, outlined only when selected.
         for index in laidOut.groupNodes {
             let node = laidOut.geometry.nodes[index]
-            let groupRect = viewRect(node.frame)
+            let laidGroup = viewRect(node.frame)
             // Off screen: nothing to draw (LM7b review: the whole map has hundreds of groups).
-            guard groupRect.intersects(view) else { continue }
-            let found = level(node.id, groupRect)
+            guard laidGroup.intersects(view) else { continue }
+            var found = level(node.id, laidGroup)
+            // MZ5a: a system whose frames can't have their room is one block (their tiles are
+            // under 6 pt, so none can be pointed at).
+            if found < .files, found > .far, !laidOut.roomFits(node.id, scale: viewport.scale) { found = .far }
             levelOf[node.id] = found
+            // MZ5a: a system (a fill, nothing scaled inside it) is pulled in by its inset on every
+            // side; a far block, with nothing inside, may give more of itself.
+            let groupInset = found == .far
+                ? WholeMapRoom.inset(gap: laidOut.wholeGaps.systems, scale: viewport.scale, target: WholeMapRoom.systemGap,
+                                     side: Double(min(laidGroup.width, laidGroup.height)), most: WholeMapRoom.mostFar)
+                : laidOut.room(node.id, scale: viewport.scale).inset
+            let groupRect = laidGroup.insetBy(dx: min(groupInset, laidGroup.width / 2.5), dy: min(groupInset, laidGroup.height / 2.5))
             // Its entity selected too (Find, the navigator).
             let selected = input.selectedEntity != nil && frameByNode[node.id]?.entityID == input.selectedEntity
             let corner = WholeMapLevel.corner(12, width: groupRect.width, height: groupRect.height)
@@ -177,8 +192,34 @@ enum WholeMapDrawing {
         // LM7b: the frames that hold files, over their groups.
         for frame in laidOut.scene.frames where frame.role != .group {
             guard let rect = laidOut.frames[frame.nodeID] else { continue }
-            let frameRect = viewRect(rect)
+            let factor = laidOut.room(frame.nodeID, scale: viewport.scale).factor
+            let laidRect = viewRect(rect), frameRect = shrunk(laidRect, factor)
             guard frameRect.intersects(view) else { continue }
+            // Its tiles and marks are drawn through the same shrink (names and logged areas
+            // are mapped through it after, so text keeps its size).
+            var inner = context
+            if factor < 1 {
+                inner.translateBy(x: laidRect.midX, y: laidRect.midY); inner.scaleBy(x: factor, y: factor)
+                inner.translateBy(x: -laidRect.midX, y: -laidRect.midY)
+            }
+            func map(_ r: CGRect) -> CGRect {
+                CGRect(x: laidRect.midX + (r.minX - laidRect.midX) * factor, y: laidRect.midY + (r.minY - laidRect.midY) * factor,
+                       width: r.width * factor, height: r.height * factor)
+            }
+            let labelsBefore = labels.count, areasBefore = log?.tileAreas.count ?? 0
+            func remap() {
+                guard factor < 1 else { return }
+                for k in labelsBefore..<labels.count {
+                    let l = labels[k]
+                    labels[k] = WholeMapTileLabel(text: l.text, rect: map(l.rect), weight: l.weight, kind: l.kind)
+                }
+                if let log {
+                    for k in areasBefore..<log.tileAreas.count {
+                        let a = log.tileAreas[k]
+                        log.tileAreas[k] = .init(frame: a.frame, rects: a.rects.map(map), pitch: a.pitch * factor, gap: a.gap * factor, flat: a.flat)
+                    }
+                }
+            }
             // MZ5: a frame draws at its system's level (a one-frame system is its own).
             let found = frame.groupNodeID.flatMap { levelOf[$0] } ?? level(frame.nodeID, frameRect)
             let root = frame.groupNodeID == nil
@@ -198,7 +239,8 @@ enum WholeMapDrawing {
                     drawTiles(tiles, input: input, viewport: viewport, view: view, displayScale: displayScale, shown: false,
                               selected: input.selectedTile?.frame == frame.nodeID ? input.selectedTile?.tile : nil,
                               marks: input.marks?[frame.nodeID], shared: sharedTiles, live: input.glowing[frame.nodeID],
-                              palette: palette, labels: &labels, log: log, context: &context)
+                              palette: palette, labels: &labels, log: log, context: &inner)
+                    remap()
                 }
                 continue
             }
@@ -234,7 +276,8 @@ enum WholeMapDrawing {
                 drawTiles(tiles, input: input, viewport: viewport, view: view, displayScale: displayScale, shown: found != .far,
                           selected: input.selectedTile?.frame == frame.nodeID ? input.selectedTile?.tile : nil,
                           marks: input.marks?[frame.nodeID], shared: sharedTiles, live: input.glowing[frame.nodeID],
-                          palette: palette, labels: &labels, log: log, context: &context)
+                          palette: palette, labels: &labels, log: log, context: &inner)
+                remap()
             } else if let waiting {
                 let band = SceneBinTable.frameTitleBand * viewport.scale
                 let content = CGRect(x: frameRect.minX, y: frameRect.minY + band, width: frameRect.width, height: frameRect.height - band)
@@ -397,7 +440,7 @@ enum WholeMapDrawing {
                     guard tile < grid.count else { continue }
                     labels.append(WholeMapTileLabel(text: files.files[Int(frame.files[tile])].name,
                                                     rect: CGRect(x: left + Double(column) * pixels + 4, y: top + Double(row) * pixels + 4,
-                                                                 width: pixels * 0.88 - 8, height: min(14, pixels * 0.88 - 8)),
+                                                                 width: pixels * 0.82 - 8, height: min(14, pixels * 0.82 - 8)),
                                                     weight: .regular, kind: .file))
                 }
             }
@@ -412,9 +455,9 @@ enum WholeMapDrawing {
             let width = Double(min(grid.columns - column, run.count)) * pixels
             guard width >= 72 else { continue }
             let name = files.folderName(run.folder)
-            let line = min(pixels * 0.88, 14)
+            let line = min(pixels * 0.82, 14)
             labels.append(WholeMapTileLabel(text: name.isEmpty ? "/" : name,
-                                            rect: CGRect(x: left + Double(column) * pixels + 3, y: top + Double(row) * pixels + (pixels * 0.88 - line) / 2,
+                                            rect: CGRect(x: left + Double(column) * pixels + 3, y: top + Double(row) * pixels + (pixels * 0.82 - line) / 2,
                                                          width: width - 6, height: line),
                                             weight: .medium, kind: .folder))
         }

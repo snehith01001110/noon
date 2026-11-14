@@ -50,7 +50,8 @@ public struct ArchitectureTileGrid: Equatable, Sendable {
     }
 
     /// The gap between tiles, in scene points (none for a tiny pitch).
-    public var gap: Double { side * 0.12 }
+    /// MZ5a: 18 % (was 12 %): at least 2 pt on screen from 12 pt tiles.
+    public var gap: Double { side * 0.18 }
 
     /// Tile `index`'s cell (its pitch square, gap included).
     public func cell(_ index: Int) -> SceneRect {

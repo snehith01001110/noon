@@ -26,7 +26,11 @@ public struct WholeSceneLayout: SceneLayoutEngine {
     /// between them for their connections. Groups get 1.5 times a frame's gap. The
     /// area it costs grows with the map (measured: +15 % at 40 groups, +27 % at 137,
     /// +40 % at 300; `WholeSceneSpacingTests`).
-    static let gapShare = 4.5 / 1_400
+    /// MZ5a: 7 / 1,200 (was 4.5 / 1,400): about 6 pt between frames and 12 between
+    /// systems at fit in a 1,200 pt pane (systems get twice a frame's gap); the drawing
+    /// makes up the rest of rule 7's 8 and 16 (`WholeMapRoom`). 9 / 1,200 cost a
+    /// 300-system map ×2.15 its area.
+    static let gapShare = 7.0 / 1_200
 
     public func layout(_ input: SceneLayoutInput) async throws -> SceneGeometry { try Self.layout(input) }
 
@@ -406,7 +410,7 @@ public struct WholeSceneLayout: SceneLayoutEngine {
         // MZ4 review: the anchored gap is kept while within a tenth of the new one (a gap
         // a point wider moves every box).
         let gap = anchor?.gap.flatMap { abs($0 - scaled) <= 0.1 * scaled ? $0 : nil } ?? scaled
-        var packed = scaledGaps && gap > Self.frameGap ? pass(frameGap: gap, groupGap: max(Self.groupGap, (1.5 * gap).rounded(.up)))
+        var packed = scaledGaps && gap > Self.frameGap ? pass(frameGap: gap, groupGap: max(Self.groupGap, 2 * gap))
             : weights.isEmpty && anchor == nil ? first : pass(frameGap: Self.frameGap, groupGap: Self.groupGap)
         if !(weights.isEmpty && anchor == nil) { packed.order.gap = gap }
         let (order, inner, rootSizes, placed) = packed

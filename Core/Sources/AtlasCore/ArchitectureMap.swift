@@ -368,6 +368,10 @@ public struct ArchitectureLaidOutScene: Equatable, Sendable {
     public static let edgeCell = 64.0
     public static func edgeCellKey(_ x: Int, _ y: Int) -> Int64 { Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) }
     public var fallback: Bool { geometry.viewKey.engineID == NativeSceneLayout.engineIdentity.id }
+    /// MZ5a: the least gaps the whole map's layout left (none for other scenes), and
+    /// each system's frames by its group node.
+    public let wholeGaps: WholeMapRoom.Gaps
+    public let framesByGroup: [String: [String]]
 
     public init(scene: ArchitectureScene, geometry: SceneGeometry) {
         self.scene = scene
@@ -377,6 +381,10 @@ public struct ArchitectureLaidOutScene: Equatable, Sendable {
         let kinds = Dictionary(scene.input.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
         kindByNode = kinds
         frameByNode = Dictionary(scene.frames.map { ($0.nodeID, $0) }, uniquingKeysWith: { a, _ in a })
+        wholeGaps = WholeMapRoom.gaps(scene, frames: frames)
+        var byGroup: [String: [String]] = [:]
+        for frame in scene.frames where frame.role != .group { if let g = frame.groupNodeID { byGroup[g, default: []].append(frame.nodeID) } }
+        framesByGroup = byGroup
         edgeByID = Dictionary(scene.edges.map { ($0.edgeID, $0) }, uniquingKeysWith: { a, _ in a })
         groupNodes = geometry.nodes.indices.filter { kinds[geometry.nodes[$0].id] == .group }
         var cells: [Int64: [Int32]] = [:], wide: [Int32] = []

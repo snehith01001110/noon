@@ -63,8 +63,10 @@ values (for `.env` files it reads the names only).
   Each system goes to the highest free place it fits, so the map fills a
   window-shaped area without holes beside tall systems, and Fit leaves a
   narrow margin.
-  The space between systems grows with the map, so they stay apart (about
-  4 points between systems, 6 between groups) when it fits the window.
+  Systems and their files keep room on screen at every zoom: about 8 points
+  between files' boxes, 16 between systems and 8 inside a system; zoomed out,
+  boxes are drawn a little smaller to keep it, and a system too small to keep
+  room around its parts is one block.
 - **Connections on the whole map:** lines join the systems whose files import
   each other, thicker for more imports (amber when mostly proven, light cream
   when mostly likely, a dot where each meets its system), running in the gaps between the

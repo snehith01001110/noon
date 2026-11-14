@@ -50,7 +50,9 @@ private func largeInput(_ groups: Int) -> SceneLayoutInput {
         print("UI11a \(count) groups, \(nodes.count) nodes: at fit groups \(String(format: "%.1f", before.root)) → \(String(format: "%.1f", after.root)) px, "
               + "frames \(String(format: "%.1f", before.frame)) → \(String(format: "%.1f", after.frame)) px; area ×\(String(format: "%.2f", area))")
         #expect(after.root >= 5.5 && after.frame >= 3.5, "\(count): gaps at fit")
-        #expect(area <= 1.45, "\(count): area")
+        // MZ5a: about 8 pt between frames and 16 between systems at fit costs more area (space
+        // before size, rule 7): ×1.27–1.8 here, was up to ×1.45 for UI11a's 4 and 6 pt.
+        #expect(area <= 2.0, "\(count): area")
     }
 }
 
@@ -77,7 +79,7 @@ private func largeInput(_ groups: Int) -> SceneLayoutInput {
               + "frames \(String(format: "%.1f", before.frame)) → \(String(format: "%.1f", after.frame)) px; area ×\(String(format: "%.2f", area))")
         if scaled != base {
             #expect(after.root >= 5.5 && (after.frame.isInfinite || after.frame >= 3.5), "\(name): gaps at fit")
-            #expect(area <= 1.45, "\(name): area")
+            #expect(area <= 2.0, "\(name): area") // MZ5a, as above
         }
     }
 }
