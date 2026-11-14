@@ -225,6 +225,17 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
     try storage.save(preferences)
     let loaded = try WorkspaceLayoutStorage(dataDirectory: data).load()
     #expect(loaded == preferences)
+    // MZ10 review: a camera past 400 % keeps its zoom, and the file still holds only scales
+    // builds before MZ10 accept (at most 4); a set of shown projects' camera too.
+    let close = WorkspaceLayoutPreferences(focus: .projects(["p", "q"]),
+        viewports: [.project("q"): WorkspaceViewport(x: 300, y: -50, scale: 9), .projects(["p", "q"]): WorkspaceViewport(x: 1, y: 2, scale: 12)])
+    try storage.save(close)
+    #expect(try WorkspaceLayoutStorage(dataDirectory: data).load() == close)
+    let json = try JSONSerialization.jsonObject(with: Data(contentsOf: data.appendingPathComponent("graph-layout-v1.json"))) as? [String: Any]
+    let scales = ((json?["viewports"] as? [[String: Any]]) ?? []).compactMap { ($0["value"] as? [String: Any])?["scale"] as? Double }
+        + [((json?["shownViewport"] as? [String: Any])?["scale"] as? Double) ?? 0]
+    #expect(scales == [4, 4], "older builds read 400 %: \(scales)")
+    try storage.save(preferences)
     var state = WorkspaceState(); state.selection = .session("running"); state.detailTabBySessionID = ["running": .changes]
     state = loaded.restoring(into: state)
     state.reconcile(projectIDs: ["p", "q"], sessionIDs: ["running"])

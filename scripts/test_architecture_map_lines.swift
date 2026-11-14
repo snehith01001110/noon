@@ -172,6 +172,13 @@ extension ArchitectureMapFixtures {
         let hit = try unwrap(map.tileHit(block.world(GraphPoint(x: cell.x + 2, y: cell.y + 2)), in: blocks, scale: pickable), "a tile")
         try check(hit.frame == root.nodeID && hit.file == Int(tiles.files[last]), "the tile drawn is the one found")
         try check(WholeMapRoom.reach(GraphPoint(x: rect.x, y: rect.y + 10), rect, inset: 3).x == rect.x + 3, "a line reaches the box as drawn")
+        // MZ10 review: a map still being laid out holds no saved camera to a range.
+        let header = map.blocks(groups: [("", ["p-unlaid"])], aspect: 1.6).blocks
+        try check(!header.isEmpty && header.allSatisfy { $0.laidOut == nil } && !map.laidOutForZoomRange(header, collapsed: []),
+                  "a header-only block isn't ready for the range")
+        try check(!map.laidOutForZoomRange([block] + header, collapsed: []), "nor a scope with one project still coming")
+        try check(map.laidOutForZoomRange([block], collapsed: []), "a laid-out whole map with its tiles is")
+        try check(map.laidOutForZoomRange([block] + header, collapsed: ["p-unlaid"]), "a collapsed project doesn't hold it back")
         // MZ10: a restored camera zoomed far out lands in the range (half of fit) about the
         // view's middle; the range reaches 64 pt tiles.
         let view = GraphSize(width: 1200, height: 800)

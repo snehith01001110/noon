@@ -151,8 +151,14 @@ extension WorkspaceCanvasView {
         setViewport(viewport.zoom(to: scale, anchoredAt: cursor))
     }
 
-    /// MZ10: a restored camera with its zoom brought inside the range, about the view's middle.
-    func restoredInRange(_ stored: WorkspaceViewport) -> WorkspaceViewport {
-        stored.clamped(to: zoomRange, anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
+    /// MZ10: a saved camera zoomed past the range comes back inside it, about the view's
+    /// middle, once per scope and only once every project shown is laid out (and, on a
+    /// whole map, has its tiles): a range from a map still coming would be wrong (review).
+    func restoreInRange() {
+        guard !rangeChecked.contains(scope), !autoFitScopes.contains(scope), !following, size.width > 0, activeCamera == nil,
+              let stored = store.workspace.state.viewportByScope[scope], map.laidOutForZoomRange(blocks, collapsed: collapsed) else { return }
+        rangeChecked.insert(scope)
+        let inside = stored.clamped(to: zoomRange, anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
+        if inside != stored.normalized { move(to: inside, animated: false) }
     }
 }

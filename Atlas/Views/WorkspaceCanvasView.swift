@@ -21,14 +21,14 @@ struct WorkspaceCanvasView: View {
     private struct LiveCheck: Equatable { let until: Int64?; let tick: Int }
     @State private var lastFocusMode = WorkspaceFocusMode.workspace
     @State private var fittedScopes: Set<CanvasScope> = []
-    @State private var autoFitScopes: Set<CanvasScope> = []
+    @State var autoFitScopes: Set<CanvasScope> = []
     /// LM7b: where the camera was last aimed onto a whole-map frame, to follow it
     /// when a new map moves it while the camera hasn't been moved away.
     @State private var frameAim: (project: String, scope: CanvasScope, viewport: WorkspaceViewport)?
     @State private var pendingFit: Task<Void, Never>?
     /// Follow: the camera keeps every agent in view, zoomed onto where they work, until
     /// the user moves it (pan, zoom, Fit, Locate) or navigates.
-    @State private var following = false
+    @State var following = false
     /// The next follow move, made once a burst of token moves has settled.
     @State private var followTask: Task<Void, Never>?
     @State private var coverageProjectID: String?
@@ -51,6 +51,7 @@ struct WorkspaceCanvasView: View {
     /// MZ5: each project's systems' levels as last drawn (hysteresis).
     @State var levelMemories = WholeMapLevelMemories()
     @State var glideText = WholeMapGlideText(); @State var textWidths = WholeMapTextWidths() // MZ6
+    @State var rangeChecked = Set<CanvasScope>() // MZ10: scopes whose saved camera was brought into range
     /// Opening a system or going back: the box acted on, handed to the next scene.
     @State private var handoff: SceneHandoff?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -91,14 +92,14 @@ struct WorkspaceCanvasView: View {
     var hidden = false
 
     var map: ArchitectureMapController { store.architectureMap }
-    private var scope: CanvasScope { store.workspace.state.canvasScope }
+    var scope: CanvasScope { store.workspace.state.canvasScope }
     /// Where the camera is now: the stored viewport, or the camera's way to it.
     var viewport: WorkspaceViewport {
         guard let camera = activeCamera else { return layoutViewport }
         return camera.viewport(at: Date(), viewSize: GraphSize(width: size.width, height: size.height))
     }
     /// The camera move of this scope, if one is being drawn.
-    private var activeCamera: CameraMove? { camera?.scope == scope ? camera : nil }
+    var activeCamera: CameraMove? { camera?.scope == scope ? camera : nil }
     /// What cards, tokens and headers are laid out for: the camera's end, so a move
     /// lays them out once and each frame only transforms them (`CameraTransform`).
     private var layoutViewport: WorkspaceViewport {
@@ -612,7 +613,7 @@ struct WorkspaceCanvasView: View {
             // MZ7: the lines among the boxes in view, chosen once the camera rests.
             .onChange(of: layoutViewport) { _, _ in wantEdgesSoon() }
             .onChange(of: size) { _, _ in wantEdgesSoon() }
-            .onChange(of: map.tiles) { _, _ in wantEdgesSoon(); wantFileLines() }
+            .onChange(of: map.tiles) { _, _ in wantEdgesSoon(); wantFileLines(); restoreInRange() }
             // MZ8: a file's own lines, for the file pointed at or selected.
             .onChange(of: hoveredTile) { _, _ in wantFileLines() }
             .onChange(of: store.workspace.state.selection) { _, _ in wantFileLines() }
@@ -1344,12 +1345,10 @@ struct WorkspaceCanvasView: View {
         if !fittedScopes.contains(scope) {
             // XP3: a saved camera of several projects without its row width (saved before XP3,
             // when they were one column) frames another arrangement: fit instead.
-            let stored = store.workspace.state.viewportByScope[scope]
-            if stored == nil || (packWidth == nil && order.count > 1) { autoFitScopes.insert(scope) }
-            // MZ10: a saved camera zoomed past the range comes back inside it, about the middle.
-            else if let stored, case let inside = restoredInRange(stored), inside != stored.normalized { move(to: inside, animated: false) }
+            if store.workspace.state.viewportByScope[scope] == nil || (packWidth == nil && order.count > 1) { autoFitScopes.insert(scope) }
             fittedScopes.insert(scope)
         }
+        restoreInRange() // MZ10
         // Follow owns the camera while it is on.
         guard autoFitScopes.contains(scope), !following else { return }
         pendingFit?.cancel()

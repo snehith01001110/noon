@@ -74,6 +74,14 @@ extension ArchitectureMapController {
         rebuildBundles(projectID)
     }
 
+    /// MZ10 review: whether every block shown is laid out (and, a whole map, has its tiles),
+    /// so a zoom range made from them is the map's own and a saved camera can be held to it.
+    func laidOutForZoomRange(_ blocks: [ArchitectureMapBlock], collapsed: Set<String>) -> Bool {
+        !blocks.isEmpty && blocks.allSatisfy { block in
+            collapsed.contains(block.projectID) || block.laidOut.map { $0.scene.frames.isEmpty || tiles[block.projectID] != nil } ?? false
+        }
+    }
+
     /// LM8c: what a tile's hover label says (`WholeMapFileSet.details`). (Moved here by UI11b, the size ratchet.)
     func tileDetails(projectID: String, file: Int) -> (name: String, folder: String, detail: String)? {
         tileFiles[projectID]?.details(of: file)
