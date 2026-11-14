@@ -11,14 +11,19 @@ import Foundation
 public struct WholeSceneLayout: SceneLayoutEngine {
     /// MZ3: version 3 sizes frames to their files (`WholeFrameSize`).
     /// MZ4: version 4 places with a skyline (`skyline`).
-    public static let engineIdentity = SceneEngineIdentity(id: "atlas.whole-pack", version: "4")
+    public static let engineIdentity = SceneEngineIdentity(id: "atlas.whole-pack", version: "5")
     public var identity: SceneEngineIdentity { Self.engineIdentity }
     public init() {}
 
     /// The shape rows are packed toward, width over height.
     static let aspect = 1.6
-    static let frameGap = 16.0
-    static let groupGap = 48.0
+    /// MZ5a review: the whole map's own floors, so wherever tiles can be pointed at
+    /// (6 pt and up: a quarter of their 24 pt) frames are 8 pt apart, systems 16 and a
+    /// frame 8 inside its system on screen, nothing drawn moved; below, the drawing
+    /// insets boxes (`WholeMapRoom`). Were 16 and 48, and `SceneBinTable.groupPadding` (24).
+    static let frameGap = 32.0
+    static let groupGap = 64.0
+    static let padding = 32.0
     /// UI11a: a gap's least share of the map's extent (its width, or its height at the
     /// view's shape), so frames are about 4 pt apart and groups about 6 at fit in a
     /// 1,400 pt canvas whatever the map's size: fixed 16 and 48 pt gaps were under a
@@ -353,8 +358,8 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                     let packed = skyline(childSizes, gap: frameGap, order: childOrder, width: childWidth)
                     inner[r] = packed
                     let minimum = SceneBinTable.minimumGroupSize
-                    sizes.append(GraphSize(width: max(minimum.width, packed.width + 2 * SceneBinTable.groupPadding),
-                                           height: max(minimum.height, packed.height + SceneBinTable.groupHeader + 2 * SceneBinTable.groupPadding)))
+                    sizes.append(GraphSize(width: max(minimum.width, packed.width + 2 * Self.padding),
+                                           height: max(minimum.height, packed.height + SceneBinTable.groupHeader + 2 * Self.padding)))
                 case .card, .port:
                     sizes.append(size(r))
                 }
@@ -425,8 +430,8 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                 let child = size(c)
                 let at = packed.origins[j]
                 frames.append(SceneNodeFrame(id: nodes[c].id, frame: SceneRect(
-                    x: origin.x + SceneBinTable.groupPadding + at.x,
-                    y: origin.y + SceneBinTable.groupHeader + SceneBinTable.groupPadding + at.y,
+                    x: origin.x + Self.padding + at.x,
+                    y: origin.y + SceneBinTable.groupHeader + Self.padding + at.y,
                     width: child.width, height: child.height)))
             }
         }

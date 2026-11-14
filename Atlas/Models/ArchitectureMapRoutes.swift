@@ -54,13 +54,6 @@ extension ArchitectureMapController {
         }
     }
 
-    /// MZ5a: a scene point on a whole-map frame drawn shrunk for its room (`room`), back
-    /// where it lies in the layout, so pointing finds the tile drawn under it.
-    func unshrunk(_ point: GraphPoint, projectID: String, node: String, scale: Double) -> GraphPoint {
-        guard let laidOut = laidOut[projectID], let rect = laidOut.frames[node] else { return point }
-        return WholeMapRoom.unshrunk(point, in: rect, factor: laidOut.room(node, scale: scale).factor)
-    }
-
     /// LM8c: what a tile's hover label says (`WholeMapFileSet.details`). (Moved here by UI11b, the size ratchet.)
     func tileDetails(projectID: String, file: Int) -> (name: String, folder: String, detail: String)? {
         tileFiles[projectID]?.details(of: file)

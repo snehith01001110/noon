@@ -43,13 +43,14 @@ gates enforced: coverage and shape; the trade-off is the user's, worktable). MZ5
 each system's size on screen, entered at a threshold and left below 85 % of
 it; far blocks filled by how many files they hold; no outline under 12 pt;
 the panel outlined only with several projects, systems a fill: strokes nest
-at most once; gates enforced: small strokes, nesting, files drawn). MZ5a (`WholeMapRoom`: each system and frame drawn pulled in
-about its centre by what its gap lacks on screen, keeping 8 pt between frames,
-16 between systems and 8 of padding, giving at most a quarter of itself, a far
-block 35 %; a system whose frames can't have their room is one block; pointing
-at a tile undoes the pull; layout gaps 7/1,200 of the extent, systems twice a
-frame's; tile gaps 18 %; rule 7's boxes and tiles hold at every reachable zoom
-of the three maps; titles are MZ6's).
+at most once; gates enforced: small strokes, nesting, files drawn). MZ5a (`WholeMapRoom`: the whole map's own floors, 32 pt
+between frames, 64 between systems and 32 of padding, give rule 7's room
+wherever tiles can be pointed at; zoomed out further, boxes are inset by what
+their gap lacks, never moved or scaled (tiles stay put, clipped to their
+frame), a frame too small for its room merges into its system's fill and a
+system that can't keep its gap is one block; line ends reach the drawn edges;
+tile gaps 18 %; rule 7's boxes and tiles hold at every reachable zoom of the
+three maps; titles are MZ6's).
 
 ## What the user reported, and what causes each
 

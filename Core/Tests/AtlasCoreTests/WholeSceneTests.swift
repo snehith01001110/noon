@@ -595,29 +595,29 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
     #expect(WholeMapLevel.corner(12, width: 40, height: 20) == 3 && WholeMapLevel.corner(12, width: 400, height: 200) == 12)
 }
 
-/// MZ5a: boxes are pulled in by what their gap lacks on screen, keep their padding, give
-/// at most a quarter of themselves, and pointing undoes the pull.
+/// MZ5a: the whole map's floors give the room wherever tiles can be pointed at; zoomed
+/// out further, boxes are inset by what their gap lacks, give at most a quarter of
+/// themselves, and a frame or system that can't have its room is one block.
 @Test func roomIsMadeOnScreen() throws {
-    // 16 pt gaps at 0.25 are 4 pt on screen: each frame gives 2 pt for 8.
     #expect(WholeMapRoom.inset(gap: 16, scale: 0.25, target: 8, side: 100) == 2)
     #expect(WholeMapRoom.inset(gap: 16, scale: 1, target: 8, side: 100) == 0, "room enough already")
     #expect(WholeMapRoom.inset(gap: 16, scale: 0.01, target: 8, side: 10) == 2.5, "at most a quarter")
-    let gaps = WholeMapRoom.Gaps(frames: 16, systems: 48)
-    // A frame keeps 8 pt inside its system: 24 pt of padding at 0.25 is 6, less what the system gave.
-    let (system, frame) = WholeMapRoom.insets(gaps: gaps, scale: 0.25, systemSide: 200, frameSide: 100)
-    #expect(system == 2 && frame >= 2 + 2 && 24 * 0.25 - system + frame >= 8)
-    #expect(WholeMapRoom.fits(gaps: gaps, scale: 0.25, systemSide: 200, frameSide: 100))
-    #expect(!WholeMapRoom.fits(gaps: gaps, scale: 0.05, systemSide: 30, frameSide: 8), "too small for its room: one block")
+    let floors = WholeMapRoom.Gaps(frames: WholeSceneLayout.frameGap, systems: WholeSceneLayout.groupGap)
+    // Tiles of 6 pt are a quarter of 24: the floors give 8, 16 and 8 there, nothing inset.
+    let pickable = 6.0 / SceneBinTable.frameTile
+    let atPick = WholeMapRoom.insets(gaps: floors, scale: pickable)
+    #expect(atPick.system == 0 && atPick.frame == 0 && WholeMapRoom.systemFits(gaps: floors, scale: pickable))
+    // Further out: inset, keeping the padding from the system's drawn edge.
+    let out = WholeMapRoom.insets(gaps: floors, scale: 0.15)
+    #expect(out.system > 0 && WholeSceneLayout.padding * 0.15 - out.system + out.frame >= 8)
+    #expect(WholeMapRoom.frameFits(gaps: floors, scale: 0.15, frameSide: 100) && !WholeMapRoom.frameFits(gaps: floors, scale: 0.15, frameSide: 8))
+    #expect(!WholeMapRoom.systemFits(gaps: floors, scale: 0.05), "too far out to keep the gap: blocks")
     let rect = SceneRect(x: 0, y: 0, width: 100, height: 40)
-    let k = WholeMapRoom.factor(rect, scale: 0.5, inset: 2)
-    #expect(k == 0.8)
-    let drawn = GraphPoint(x: 50 + (90 - 50) * k, y: 20 + (30 - 20) * k)
-    let back = WholeMapRoom.unshrunk(drawn, in: rect, factor: k)
-    #expect(abs(back.x - 90) < 1e-9 && abs(back.y - 30) < 1e-9, "pointing undoes the pull")
-    // A laid-out whole map knows its least gaps.
+    #expect(WholeMapRoom.reach(GraphPoint(x: 100, y: 20), rect, inset: 3) == GraphPoint(x: 97, y: 20))
+    #expect(WholeMapRoom.reach(GraphPoint(x: 50, y: 0), rect, inset: 3) == GraphPoint(x: 50, y: 3))
     let p = try publication("excalidraw.structure")
     let scene = ArchitectureProjection(p).scene(whole())
     let laid = ArchitectureLaidOutScene(scene: scene, geometry: try WholeSceneLayout.layout(scene.input, weights: [:], anchor: nil, sizes: scene.wholeSizes).geometry)
-    #expect(laid.wholeGaps.systems >= 48 && (laid.wholeGaps.frames.isInfinite || laid.wholeGaps.frames >= 16))
-    #expect(laid.room(laid.scene.frames.first { $0.role != .group }!.nodeID, scale: 4).factor == 1, "close in, no pull")
+    #expect(laid.wholeGaps.systems >= 64 && (laid.wholeGaps.frames.isInfinite || laid.wholeGaps.frames >= 32))
+    #expect(laid.room(laid.scene.frames.first { $0.role != .group }!.nodeID, scale: 4) == 0, "close in, no inset")
 }

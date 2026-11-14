@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
-private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files", "rule7_boxes", "rule7_tiles"]
+private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files", "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -376,6 +376,10 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
     ]
     if let fit = rows.first(where: { $0["zoom"] as? String == "fit" }), let coverage = fit["rule6_coverage"] as? Double {
         out["rule6"] = coverage < 0.70 ? 1 : 0
+    }
+    // MZ5a review: at fit, no box is drawn as a plain block while its tiles would show (3 pt).
+    if let fit = rows.first(where: { $0["zoom"] as? String == "fit" }), (fit["tile_pitch"] as? Double ?? 0) >= WholeMapLevel.tilesShown {
+        out["mz5a_blocks_at_fit"] = fit["frames_as_fill"] as? Int ?? 0
     }
     let tokens = rows.compactMap { $0["token_least_height"] as? Double }
     if !tokens.isEmpty { out["mz9_tokens"] = tokens.filter { $0 < 12 }.count }

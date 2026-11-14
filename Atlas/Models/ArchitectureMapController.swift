@@ -754,8 +754,8 @@ final class ArchitectureMapController: ObservableObject {
             guard let tiles = tiles[block.projectID] else { continue }
             let x = point.x - block.sceneOrigin.x, y = point.y - block.sceneOrigin.y
             for frame in tiles.frames.values where frame.grid.side * scale >= Self.pickableTile {
-                let p = unshrunk(GraphPoint(x: x, y: y), projectID: block.projectID, node: frame.nodeID, scale: scale), c = frame.grid.content // MZ5a
-                guard p.x >= c.x, p.y >= c.y, p.x < c.maxX, p.y < c.maxY, let tile = frame.grid.index(atX: p.x, y: p.y) else { continue }
+                let c = frame.grid.content
+                guard x >= c.x, y >= c.y, x < c.maxX, y < c.maxY, let tile = frame.grid.index(atX: x, y: y) else { continue }
                 return (block.projectID, frame.nodeID, Int(frame.files[tile]))
             }
         }
