@@ -583,3 +583,6 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
   scale can briefly sit on each other at the start; a merged row stays
   centred on its first agent's place, so others can be drawn up to about
   50 pt from their box.
+- From MZ10's review (minor): `restoreInRange` clamps the camera saved in the
+  store, not the live one; a pan in the 200 ms before it is committed, just as
+  the tiles arrive, can be dropped (once per scope).
