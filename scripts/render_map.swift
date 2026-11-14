@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
-private let enforced: Set<String> = []
+private let enforced: Set<String> = ["rule5"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -144,7 +144,9 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
     // The hub's file lines, as the canvas draws the lines among every frame in view
     // (each frame's owners asked, so a bundle gives way where its frames' tiles are
     // big enough and the reply holds the pair).
-    if let lines = dump.fileLines {
+    // Only where the canvas asks for file lines (`wantEdgesSoon`: tiles of WholeMapEdgeCoverage.askAt on screen).
+    let largest = dump.tiles.frames.values.map(\.grid.side).max() ?? 0
+    if let lines = dump.fileLines, largest * v.scale >= WholeMapEdgeCoverage.askAt {
         input.edges = lines
         input.coverage = WholeMapEdgeCoverage(tiles: dump.tiles, owners: Array(dump.files.counts.keys), edges: lines)
         input.highlightedTile = dump.hub

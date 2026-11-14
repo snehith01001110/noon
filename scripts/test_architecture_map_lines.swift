@@ -70,11 +70,9 @@ extension ArchitectureMapFixtures {
         await map.settle()
         try check(map.bundles[id] == nil && map.bundleRoutes[id] == nil, "no lines off the whole map")
         // A line with no route is drawn from border to border, never across its frames.
-        let ends = WholeMapTileDrawing.borderToBorder(CGPoint(x: 50, y: 50), CGPoint(x: 250, y: 50),
-                                                       CGRect(x: 0, y: 0, width: 100, height: 100), CGRect(x: 200, y: 0, width: 100, height: 100))
-        try check(ends.map { $0.0 == CGPoint(x: 100, y: 50) && $0.1 == CGPoint(x: 200, y: 50) } == true, "border to border: \(String(describing: ends))")
-        try check(WholeMapTileDrawing.borderToBorder(CGPoint(x: 50, y: 50), CGPoint(x: 120, y: 50),
-                                                     CGRect(x: 0, y: 0, width: 100, height: 100), CGRect(x: 90, y: 0, width: 60, height: 100)) == nil,
+        let ends = WholeMapLines.borderToBorder(SceneRect(x: 0, y: 0, width: 100, height: 100), SceneRect(x: 200, y: 0, width: 100, height: 100))
+        try check(ends.map { $0.0 == GraphPoint(x: 100, y: 50) && $0.1 == GraphPoint(x: 200, y: 50) } == true, "border to border: \(String(describing: ends))")
+        try check(WholeMapLines.borderToBorder(SceneRect(x: 0, y: 0, width: 100, height: 100), SceneRect(x: 90, y: 0, width: 60, height: 100)) == nil,
                   "overlapping frames: no line")
         print("PASS MZ1 lines: kept through a new file set and a summary that barely moved (no layout), routes kept for an unchanged layout, border to border without a route")
     }

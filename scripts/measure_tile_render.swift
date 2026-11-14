@@ -175,13 +175,11 @@ private func fileEdges(_ tiles: WholeMapTiles) throws -> (edges: WholeMapEdges, 
                                                    header: band, size: 11, weight: .medium, text: muted, muted: muted, context: &context)
             }
             if let bundles {
-                var centers: [String: CGPoint] = [:]
-                for frame in frames {
-                    let c = frame.grid.content
-                    centers[frame.nodeID] = CGPoint(x: (c.x + c.width / 2 - v.x) * v.scale, y: (c.y + c.height / 2 - v.y) * v.scale)
-                }
-                WholeMapTileDrawing.drawBundles(bundles, centers: centers, selected: [], color: muted,
-                                                replaced: { a, b in a == lines?.frame || b == lines?.frame }, routes: routes,
+                // MZ2: the lines as the canvas draws them (routes, else border to border).
+                let rects = Dictionary(uniqueKeysWithValues: frames.map { ($0.nodeID, $0.grid.content) })
+                let drawn = WholeMapLines.polylines(bundles.bundles, routes: routes, pending: false, frames: rects)
+                WholeMapTileDrawing.drawBundles(bundles, lines: drawn, lit: [], color: muted, likelyColor: muted,
+                                                replaced: { a, b in a == lines?.frame || b == lines?.frame },
                                                 point: { CGPoint(x: ($0.x - v.x) * v.scale, y: ($0.y - v.y) * v.scale) }, context: &context)
             }
             if let lines {

@@ -144,3 +144,31 @@ private func layout(_ groups: Int) throws -> (frames: [String: SceneRect], geome
     #expect(try summary([(0, 1, 40)]).reordersLayout(from: old, frameByOwner: frames), "a pair gone: yes")
     #expect(old.reordersLayout(from: nil, frameByOwner: frames), "the first: yes")
 }
+
+/// MZ2: the lines as drawn: routes, else border to border (nothing while routes are
+/// pending); pointing finds the nearest within reach; every line plainly visible at rest.
+@Test func linesAreDrawnFoundAndVisible() {
+    let frames = ["a": SceneRect(x: 0, y: 0, width: 100, height: 100), "b": SceneRect(x: 200, y: 0, width: 100, height: 100),
+                  "c": SceneRect(x: 0, y: 300, width: 100, height: 100)]
+    let ab = WholeMapBundle(a: "a", b: "b", exact: 30, likely: 4), ac = WholeMapBundle(a: "a", b: "c", exact: 1, likely: 9)
+    let route = [GraphPoint(x: 100, y: 20), GraphPoint(x: 150, y: 20), GraphPoint(x: 200, y: 20)]
+    let routes = [WholeMapRoutes.Key("a", "b"): route]
+    let lines = WholeMapLines.polylines([ab, ac], routes: routes, pending: false, frames: frames)
+    #expect(lines[WholeMapRoutes.Key("a", "b")] == route, "a route is drawn as routed")
+    #expect(lines[WholeMapRoutes.Key("a", "c")] == [GraphPoint(x: 50, y: 100), GraphPoint(x: 50, y: 300)], "border to border without one")
+    #expect(WholeMapLines.polylines([ab, ac], routes: routes, pending: true, frames: frames).count == 1, "pending: only the routed one")
+    #expect(WholeMapLines.polylines([ab], routes: nil, pending: false, frames: ["a": frames["a"]!]).isEmpty, "no frame, no line")
+    #expect(WholeMapLines.nearest(GraphPoint(x: 150, y: 24), lines: lines, tolerance: 6) == WholeMapRoutes.Key("a", "b"))
+    #expect(WholeMapLines.nearest(GraphPoint(x: 55, y: 200), lines: lines, tolerance: 6) == WholeMapRoutes.Key("a", "c"))
+    #expect(WholeMapLines.nearest(GraphPoint(x: 150, y: 40), lines: lines, tolerance: 6) == nil, "out of reach")
+    for step in 0...3 {
+        for likely in [false, true] {
+            #expect(WholeMapLines.width(step: step, lit: false) >= 1 && WholeMapLines.opacity(step: step, likely: likely, lit: false, dimmed: false) >= 0.45,
+                    "rule 5: at least 1 pt and 45 % at rest")
+        }
+    }
+    #expect(WholeMapLines.width(step: 3, lit: false) == 4 && WholeMapLines.opacity(step: 0, likely: false, lit: false, dimmed: true) == 0.25)
+    let card = WholeMapLines.card(ab, titleA: "Core", titleB: "App")
+    #expect(card.title == "Core ↔ App" && card.detail == "34 connections · 4 likely")
+    #expect(WholeMapLines.card(WholeMapBundle(a: "a", b: "b", exact: 1, likely: 0), titleA: "A", titleB: "B").detail == "1 connection")
+}

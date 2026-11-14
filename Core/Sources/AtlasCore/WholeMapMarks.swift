@@ -78,7 +78,7 @@ public enum WholeMapMarkText {
     }
 
     /// The legend's rows, in drawing order.
-    public enum Swatch: Sendable, CaseIterable { case changed, deleted, shared, selected, live, folders }
+    public enum Swatch: Sendable, CaseIterable { case changed, deleted, shared, selected, live, folders, provenLine, likelyLine }
     public static func legend(_ swatch: Swatch) -> String {
         switch swatch {
         case .changed: "A file a task changed, in its agent’s colour"
@@ -87,6 +87,9 @@ public enum WholeMapMarkText {
         case .selected: "The selected file (an amber outline)"
         case .live: "The file an agent is working on now (a glow in its colour)"
         case .folders: "Folders, each a shade apart from the next"
+        // MZ2: the lines between systems.
+        case .provenLine: "Imports between two systems, proven (amber; thicker for more)"
+        case .likelyLine: "Imports between two systems, mostly likely: Noon matched a name (light)"
         }
     }
 

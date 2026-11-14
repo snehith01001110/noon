@@ -57,6 +57,8 @@ struct WorkspaceCanvasView: View {
     /// The card of the connection under the pointer, once it has rested there.
     @State private var edgeCard: EdgeHoverCard?
     @State private var edgeCardTask: Task<Void, Never>?
+    /// MZ2: the card of the whole map's line under the pointer, once it has rested there.
+    @State private var lineCard: WholeMapLineHoverCard?
     /// The latest pointer position, read when a card appears (no redraw per move).
     @State private var pointer = PointerPosition()
     /// The agent whose card shows, the token under the pointer, and whether the
@@ -211,7 +213,7 @@ struct WorkspaceCanvasView: View {
         }
     }
 
-    private var selectedEntity: (project: String, entity: String)? {
+    var selectedEntity: (project: String, entity: String)? {
         if case .entity(let project, let entity) = store.workspace.state.selection { return (project, entity) }
         return nil
     }
@@ -240,7 +242,7 @@ struct WorkspaceCanvasView: View {
     }
     /// The hover while the camera is where it was found, and no agent's token or card
     /// has the pointer.
-    private var activeHover: MapHover? {
+    var activeHover: MapHover? {
         guard activeCamera == nil, let hover, hover.viewport == viewport, hoveredToken == nil, !agentCardHovered else { return nil }
         return hover
     }
@@ -441,6 +443,10 @@ struct WorkspaceCanvasView: View {
                                                     width: MapEdgeHoverCard.width, canvas: geometry.size))
                         .allowsHitTesting(false)
                 }
+                if !hidden, let card = lineCard, let active = activeHover, active.projectID == card.projectID, active.hit == .edge(card.id) {
+                    WholeMapLineCard(card: card).modifier(MapHoverPlacement(anchor: CGRect(x: card.point.x - 4, y: card.point.y - 14, width: 8, height: 28),
+                                                                            width: WholeMapLineCard.width, canvas: geometry.size)).allowsHitTesting(false)
+                }
                 // LM8c: a tile's file, at the pointer.
                 if !hidden, camera == nil, let tile = hoveredTile, tile.viewport == viewport, tile.serial == map.tilesSerial,
                    // The same file still under its point (a block above can move this one).
@@ -493,7 +499,7 @@ struct WorkspaceCanvasView: View {
             .onChange(of: hidden) { _, hidden in
                 // A file covers the map: nothing stays hovered under it.
                 guard hidden else { return }
-                hover = nil; hoveredFile = nil; hoveredTile = nil; pointer.tile = nil; tileLabelTask?.cancel(); edgeCard = nil; edgeCardTask?.cancel(); agentCard = nil; hoveredToken = nil
+                hover = nil; hoveredFile = nil; hoveredTile = nil; pointer.tile = nil; tileLabelTask?.cancel(); edgeCard = nil; lineCard = nil; edgeCardTask?.cancel(); agentCard = nil; hoveredToken = nil
                 agentCardHovered = false; agentCardTask?.cancel()
             }
             .onChange(of: store.workspace.mapRequests.back) { _, _ in back() }
@@ -771,38 +777,11 @@ struct WorkspaceCanvasView: View {
     }
 
     /// The tile whose edges stand out: the hovered one, else the selected file's.
-    private func highlightedTile(_ project: String, selected: (frame: String, tile: Int)?) -> (frame: String, tile: Int)? {
+    func highlightedTile(_ project: String, selected: (frame: String, tile: Int)?) -> (frame: String, tile: Int)? {
         // The hover as its label shows it: under the camera and tiles it was found under.
         if let hovered = hoveredTile, hovered.projectID == project, hovered.viewport == viewport, hovered.serial == map.tilesSerial,
            let tile = map.tiles[project]?.tile(ofFile: hovered.file) { return tile }
         return selected
-    }
-
-    /// MZ0: the colours the whole map draws with.
-    static let palette = WholeMapPalette(background: AtlasTheme.background, panel: AtlasTheme.panel, line: AtlasTheme.line,
-                                         text: AtlasTheme.text, muted: AtlasTheme.muted, accent: AtlasTheme.accent, amber: AtlasTheme.amber,
-                                         agent: { $0.map(AtlasTheme.agentColor(slot:)) ?? AtlasTheme.muted },
-                                         community: { Color(hue: WholeMapMarkText.communityHues[$0 % 12], saturation: 0.55, brightness: 0.85) })
-
-    /// MZ0: what a project's whole map draws, from the store and this view's state.
-    private func wholeInput(_ block: ArchitectureMapBlock, laidOut: ArchitectureLaidOutScene,
-                            glowing: [String: [WholeMapTiles.LiveTile]]) -> WholeMapDrawInput {
-        let project = block.projectID
-        let selectedTile: (frame: String, tile: Int)? = if case .file(let p, _, let path) = store.workspace.state.selection, p == project {
-            map.selectedTile(projectID: p, path: path) } else { nil }
-        let listing = map.wholeEdges[project]
-        let stale = listing.map { l in (l.requested?.owners ?? (l.failed ? l.failedOwners : nil)).map { $0 != l.shownFor?.owners } ?? false } ?? false
-        let waiting = map.tileFiles[project]?.files.isEmpty ?? true ? map.wholeLoadKinds[project]?.placeholder : nil
-        let store = self.store
-        return WholeMapDrawInput(laidOut: laidOut, origin: block.sceneOrigin, tiles: map.tiles[project], files: map.tileFiles[project],
-                                 bundles: map.bundles[project], routes: map.bundleRoutes[project]?.routes,
-                                 routesPending: map.bundleRoutes[project]?.pending ?? false,
-                                 edges: listing?.edges, edgesStale: stale, coverage: listing?.coverage,
-                                 marks: map.liveMarks[project], shared: map.sharedTiles[project], glowing: glowing,
-                                 selectedEntity: selectedEntity.flatMap { $0.project == project ? $0.entity : nil },
-                                 selectedTile: selectedTile, highlightedTile: highlightedTile(project, selected: selectedTile),
-                                 communityRanks: map.communityLens.contains(project) ? map.communities[project]?.rankByOwner : nil,
-                                 waiting: waiting, slot: { store.agent($0)?.slot })
     }
 
     // MARK: File cards (FC1)
@@ -978,9 +957,13 @@ struct WorkspaceCanvasView: View {
         let nextTile = tile.map { TileHover(projectID: $0.1.projectID, frame: $0.1.frame, file: $0.1.file, point: $0.0,
                                             viewport: viewport, serial: map.tilesSerial) }
         restOnTile(nextTile)
-        if file == nil, let point, let found = map.hit(viewport.worldPoint(from: point), in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
+        if file == nil, tile == nil, frontmost, let point,
+           let line = wholeLineHit(viewport.worldPoint(from: point), blocks: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
+            next = MapHover(projectID: line.projectID, hit: .edge(line.id), viewport: viewport) // MZ2
+        } else if file == nil, let point, let found = map.hit(viewport.worldPoint(from: point), in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
             switch found.hit {
             case .card, .port: next = MapHover(projectID: found.projectID, hit: found.hit, viewport: viewport)
+            case .group where map.laidOut[found.projectID]?.scene.frames.isEmpty == false: next = MapHover(projectID: found.projectID, hit: found.hit, viewport: viewport)
             case .edge where frontmost: next = MapHover(projectID: found.projectID, hit: found.hit, viewport: viewport)
             default: break
             }
@@ -1008,7 +991,15 @@ struct WorkspaceCanvasView: View {
     /// A connection's card appears once the pointer has rested on it for a moment.
     private func showEdgeCard(for hover: MapHover?) {
         edgeCardTask?.cancel()
-        edgeCard = nil
+        edgeCard = nil; lineCard = nil
+        if let hover, case .edge(let id) = hover.hit, let text = wholeLineCard(hover.projectID, id) { // MZ2: a line of the whole map
+            edgeCardTask = Task { @MainActor in
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                guard self.hover == hover else { return }
+                lineCard = WholeMapLineHoverCard(projectID: hover.projectID, id: id, title: text.title, detail: text.detail, point: pointer.point)
+            }
+            return
+        }
         guard let hover, case .edge(let id) = hover.hit, let projection = map.projection(hover.projectID),
               let scene = map.laidOut[hover.projectID]?.scene, let edge = scene.edges.first(where: { $0.edgeID == id }) else { return }
         edgeCardTask = Task { @MainActor in

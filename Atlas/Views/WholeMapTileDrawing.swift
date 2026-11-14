@@ -10,69 +10,48 @@ import SwiftUI
 /// boundaries, alternate folders a shade apart (a folder band), clipped to
 /// the visible tile columns, so gaps show the frame.
 enum WholeMapTileDrawing {
-    /// MS6: a whole map's bundles between frames' centres (view points): a
-    /// straight line each, its width by its connections (log scale, 0.75–3 pt),
-    /// lighter when mostly likely, bright when it touches a selected frame.
-    /// Shared with the render probe, which holds it to the 8 ms budget at fit
-    /// (dashes, curves and one merged path each cost several times more).
-    /// UI1: a bundle `replaced` by the file lines drawn between its frames is left out.
-    /// UI11b: a bundle with a route in `routes` (scene points, from `a`'s border to
-    /// `b`'s; `point` maps them to the view) is drawn along it, between the frames;
-    /// routes sharing a channel merge into one line.
-    /// MZ1: a bundle without a route is skipped while routes are `pending`, then drawn
-    /// from `a`'s border to `b`'s (`rects`, view points), never across its frames.
-    static func drawBundles(_ set: WholeMapBundleSet, centers: [String: CGPoint], selected: Set<String>, color: Color,
-                            replaced: (String, String) -> Bool = { _, _ in false }, routes: [WholeMapRoutes.Key: [GraphPoint]]? = nil,
-                            pending: Bool = false, rects: [String: CGRect] = [:],
+    /// MS6: a whole map's bundles between frames. MZ2: along `lines` (scene points,
+    /// `WholeMapLines.polylines`; `point` maps them to the view), 1–4 pt by weight,
+    /// proven in `color` and mostly likely in `likelyColor`, both plainly visible at
+    /// rest, with round joins and a dot where a line meets a frame. A bundle touching
+    /// a `lit` frame (selected or pointed at) is bright; while one is pointed at
+    /// (`dimOthers`) the rest step back. UI1: a bundle `replaced` by the file lines
+    /// drawn between its frames is left out. Shared with the render probe, which holds
+    /// it to the 8 ms budget at fit.
+    static func drawBundles(_ set: WholeMapBundleSet, lines: [WholeMapRoutes.Key: [GraphPoint]], lit: Set<String>, dimOthers: Bool = false,
+                            color: Color, likelyColor: Color, replaced: (String, String) -> Bool = { _, _ in false },
                             point: (GraphPoint) -> CGPoint = { CGPoint(x: $0.x, y: $0.y) }, log: WholeMapDrawLog? = nil,
                             context: inout GraphicsContext) {
-        // A few strokes, one a (width step, likely, lit) bucket: straight lines
-        // merge cheaply (MS6's probe).
+        // A few strokes, one a (width step, likely, lit) bucket: merged paths are cheap (MS6's probe).
         struct Bucket: Hashable { let step: Int; let likely: Bool; let lit: Bool }
         var paths: [Bucket: Path] = [:]
         for bundle in set.bundles where !replaced(bundle.a, bundle.b) {
-            guard let a = centers[bundle.a], let b = centers[bundle.b] else { continue }
-            let step = min(3, Int(log2(Double(max(bundle.total, 1))) / 3))
-            let key = Bucket(step: step, likely: bundle.dashed, lit: selected.contains(bundle.a) || selected.contains(bundle.b))
-            var drawn: [CGPoint]
-            if let points = routes?[WholeMapRoutes.Key(bundle.a, bundle.b)], let first = points.first, points.count >= 2 {
-                paths[key, default: Path()].move(to: point(first))
-                for next in points.dropFirst() { paths[key, default: Path()].addLine(to: point(next)) }
-                drawn = log == nil ? [] : points.map(point)
-            } else if pending {
-                continue
-            } else {
-                guard let (p, q) = borderToBorder(a, b, rects[bundle.a], rects[bundle.b]) else { continue }
-                paths[key, default: Path()].move(to: p)
-                paths[key, default: Path()].addLine(to: q)
-                drawn = [p, q]
+            guard let points = lines[WholeMapRoutes.Key(bundle.a, bundle.b)], points.count >= 2 else { continue }
+            let key = Bucket(step: WholeMapLines.step(bundle.total), likely: bundle.dashed, lit: lit.contains(bundle.a) || lit.contains(bundle.b))
+            let drawn = points.map(point)
+            let width = WholeMapLines.width(step: key.step, lit: key.lit)
+            // The end marks are tiny squares in the same stroke, which the round join
+            // turns into dots about `width + 1.5` across (a fill of their own doubled the
+            // probe's cost at 100,000 files).
+            let mark = max(0, 3 - width) / 2 + 0.75
+            var entry = paths[key] ?? Path()
+            entry.move(to: drawn[0])
+            for next in drawn.dropFirst() { entry.addLine(to: next) }
+            for end in [drawn[0], drawn[drawn.count - 1]] {
+                entry.addRect(CGRect(x: end.x - mark, y: end.y - mark, width: 2 * mark, height: 2 * mark))
             }
-            log?.lines.append(.init(kind: .bundle, points: drawn, width: width(key.step, key.lit), opacity: opacity(key.step, key.likely, key.lit),
+            paths[key] = entry
+            log?.lines.append(.init(kind: .bundle, points: drawn, width: width,
+                                    opacity: WholeMapLines.opacity(step: key.step, likely: key.likely, lit: key.lit, dimmed: dimOthers),
                                     likely: key.likely, pair: bundle.a + "|" + bundle.b))
         }
-        for (key, path) in paths.sorted(by: { ($0.key.lit ? 1 : 0, $0.key.step) < ($1.key.lit ? 1 : 0, $1.key.step) }) {
-            context.stroke(path, with: .color(color.opacity(opacity(key.step, key.likely, key.lit))), lineWidth: width(key.step, key.lit))
+        for (key, entry) in paths.sorted(by: { ($0.key.lit ? 1 : 0, $0.key.step) < ($1.key.lit ? 1 : 0, $1.key.step) }) {
+            let tone = (key.likely ? likelyColor : color)
+                .opacity(WholeMapLines.opacity(step: key.step, likely: key.likely, lit: key.lit, dimmed: dimOthers))
+            context.stroke(entry, with: .color(tone),
+                           style: StrokeStyle(lineWidth: WholeMapLines.width(step: key.step, lit: key.lit), lineCap: .round, lineJoin: .round))
         }
     }
-    /// MZ1: the part of the line between two frames' centres outside both frames
-    /// (nil when they touch or overlap along it).
-    static func borderToBorder(_ a: CGPoint, _ b: CGPoint, _ ra: CGRect?, _ rb: CGRect?) -> (CGPoint, CGPoint)? {
-        /// How far along `from`→`to` the line leaves `rect` (which holds `from`).
-        func leave(_ from: CGPoint, _ to: CGPoint, _ rect: CGRect?) -> Double {
-            guard let rect, rect.contains(from) else { return 0 }
-            let dx = to.x - from.x, dy = to.y - from.y
-            let tx = dx > 0 ? (rect.maxX - from.x) / dx : dx < 0 ? (rect.minX - from.x) / dx : .infinity
-            let ty = dy > 0 ? (rect.maxY - from.y) / dy : dy < 0 ? (rect.minY - from.y) / dy : .infinity
-            return min(tx, ty)
-        }
-        let s = leave(a, b, ra), e = 1 - leave(b, a, rb)
-        guard s < e else { return nil }
-        return (CGPoint(x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s), CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e))
-    }
-
-    /// A bundle's stroke by its weight step, whether it is mostly likely, and lit (selected).
-    static func width(_ step: Int, _ lit: Bool) -> Double { 0.75 + 0.75 * Double(step) + (lit ? 0.5 : 0) }
-    static func opacity(_ step: Int, _ likely: Bool, _ lit: Bool) -> Double { lit ? 0.9 : (likely ? 0.18 : 0.32) + 0.06 * Double(step) }
 
     /// LM8d: each edge a line between its files' tiles while both frames' tiles
     /// are big enough on screen (`drawn`); likely ones lighter and thinner; those

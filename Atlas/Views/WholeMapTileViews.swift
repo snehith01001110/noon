@@ -72,6 +72,8 @@ struct WholeMapColourLegend: View {
         case .selected: Rectangle().strokeBorder(AtlasTheme.accent, lineWidth: 2)
         case .live: RoundedRectangle(cornerRadius: 2).strokeBorder(agent, lineWidth: 2)
             .background(RoundedRectangle(cornerRadius: 3).stroke(agent.opacity(0.35), lineWidth: 4))
+        case .provenLine: Capsule().fill(AtlasTheme.accent.opacity(0.8)).frame(height: 3)
+        case .likelyLine: Capsule().fill(AtlasTheme.text.opacity(0.6)).frame(height: 2)
         case .folders:
             HStack(spacing: 1) {
                 Rectangle().fill(AtlasTheme.muted.opacity(0.5))

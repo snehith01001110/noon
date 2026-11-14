@@ -26,7 +26,9 @@ fixture `Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas/`). To see the map:
 excalidraw and cal.com are dumped locally into `build/MapZoom/dumps/` with
 `scripts/dump_map.py` from `build/SM17/repos`. MZ1 (lines kept through new
 file sets, summaries and layouts; a summary relays out only when it moves the
-packing; routes kept while new ones are made; border to border, never across).
+packing; routes kept while new ones are made; border to border, never across). MZ2 (lines 1–4 pt, proven amber and likely
+cream, at least 45 % opaque, round joins and end dots; pointing at a system or
+a line lights it; a line's card; rule 5 enforced).
 
 ## What the user reported, and what causes each
 
