@@ -284,7 +284,7 @@ final class ArchitectureMapController: ObservableObject {
     func frameNode(projectID: String, entityID: String) -> String? {
         guard let scene = laidOut[projectID]?.scene, !scene.frames.isEmpty else { return nil }
         func node(_ id: String) -> String? {
-            scene.frames.first { $0.entityID == id && $0.role == .entity }?.nodeID
+            scene.frames.first { $0.role == .entity && ($0.entityID == id || $0.members.contains(id)) }?.nodeID // MZ3: what a one-frame system holds
                 ?? scene.frames.first { $0.entityID == id && $0.role == .group }?.nodeID
         }
         if let found = node(entityID) { return found }
@@ -1057,7 +1057,7 @@ final class ArchitectureMapController: ObservableObject {
     /// path); the first such on a tie; else how many systems it has.
     func communityName(projectID: String, _ community: WholeMapCommunities.Community) -> String {
         let frames = laidOut[projectID]?.scene.frames.filter { $0.role == .entity || $0.role == .group } ?? []
-        let titles = Dictionary(frames.map { ($0.entityID, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let titles = Dictionary(frames.flatMap { f in ([f.entityID] + f.members).map { ($0, f.title) } }, uniquingKeysWith: { a, _ in a }) // MZ3
         let counts = tileFiles[projectID]?.counts ?? wholeFiles[projectID]?.shown?.counts ?? [:]
         var best: (owner: String, files: Int)?
         for owner in community.owners where titles[owner] != nil {

@@ -84,15 +84,20 @@ extension ArchitectureMapFixtures {
         let id = "p-atlas"
         map.setLevel(projectID: id, .whole)
         await map.settle()
-        let scene = try requireScene(map, id).scene
-        let root = try unwrap(scene.frames.first { $0.groupNodeID == nil && $0.role == .entity }, "a one-frame system")
-        try check(!scene.frames.contains { $0.groupNodeID == root.nodeID }, "it holds no frames")
-        try check(scene.entityByNode[root.nodeID] == root.entityID && root.members.first == root.entityID, "it stands for its system")
-        let owner = try unwrap(scene.frameByOwner.first { $0.value == root.nodeID }?.key, "an owner whose files it holds")
+        // A system's child: once only it holds files, the system holds a single frame, its.
+        let before = try unwrap(map.projection(id), "the projection").scene(ArchitectureSceneRequest(contextID: nil, level: .whole), fileCounts: nil)
+        let child = try unwrap(before.frames.first { $0.role == .entity && $0.groupNodeID != nil }, "a system's child frame")
+        let owner = child.entityID, systemNode = try unwrap(child.groupNodeID, "its system")
         map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 61)])
         let request = try unwrap(map.wholeFileRequests.first, "its files are read")
         map.applyWholeFiles(try wholePage(revision: 21, total: 30, first: 0, owners: [owner], runs: [(0, 30)], next: nil), for: request)
         await map.settle()
+        let scene = try requireScene(map, id).scene
+        let root = try unwrap(scene.frames.first { $0.nodeID == systemNode }, "the system")
+        try check(root.groupNodeID == nil && root.role == .entity && root.members.contains(owner), "one frame, its own, holding the child")
+        try check(!scene.frames.contains { $0.groupNodeID == root.nodeID }, "it holds no frames")
+        try check(scene.entityByNode[root.nodeID] == root.entityID && root.members.first == root.entityID, "it stands for its system")
+        try check(scene.frameByOwner[owner] == root.nodeID, "the child's files are in it")
         let laidOut = try requireScene(map, id)
         let tiles = try unwrap(map.tiles[id]?.frames[root.nodeID], "its tiles")
         let rect = try unwrap(laidOut.frames[root.nodeID], "laid out")
@@ -117,6 +122,11 @@ extension ArchitectureMapFixtures {
                      "files": .array([.array([.string(set.path(of: 0)), .string("modified")])])])])])), for: live)
         await map.settleMarks()
         try check(map.liveMarks[id]?[root.nodeID]?.count == 2 && map.sharedTiles[id] == [root.nodeID: [0]], "marked and shared on it")
+        // MZ3 review: what it holds is found through it (drilling, the communities' names).
+        for member in root.members { try check(map.frameNode(projectID: id, entityID: member) == root.nodeID, "\(member) is found in it") }
+        let community = try WholeMapCommunities(.object(["revision": .number(21), "status": .string("complete"), "communities": .array([
+            .object(["rank": .number(0), "owners": .array([.string(owner)]), "files": .number(30), "hubs": .array([])])])]))
+        try check(map.communityName(projectID: id, community.communities[0]) == root.title, "a community of its files is named for it")
         print("PASS MZ3 one-frame systems: one box standing for its system, sized to its files, selected, opened and backed out of, its files placed, named, marked and shared")
     }
 }
