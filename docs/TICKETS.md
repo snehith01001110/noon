@@ -7,10 +7,12 @@ text is in Git (`git show 01d1db8:docs/TICKETS.md`). The sprints are
 [SSH_SPRINT.md](SSH_SPRINT.md) and
 [FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md) (both implemented,
 waiting on the user's hands-on acceptance) and
-[ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md) (XP0–XP11, planned
+[ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md) (XP0–XP11,
 November 13: the map shows any set of projects, a token follows its agent
 into any imported project, and a task can have its own copies of other
-projects); the worktable's Next says what is first.
+projects; implemented) and [MAP_ZOOM_SPRINT.md](MAP_ZOOM_SPRINT.md)
+(MZ0–MZ12, planned November 13: boxes, text and connections shown properly
+at any zoom); the worktable's Next says what is first.
 
 ## Open: one decision from UI11 (waiting on the user)
 
@@ -23,7 +25,11 @@ change for the user to decide:
 > visible behaviour change, so put it under Waiting on the user as
 > accepted pending, and keep it behind a constant that's easy to revert.
 
-If the user says yes: draw a frame's inner lines only for the hovered or
+MAP_ZOOM_SPRINT.md's MZ8 answers this more broadly (a file's lines only
+when it is pointed at or selected, inside a frame or between frames), as a
+decision taken for the user; if MZ8 lands, delete this section.
+
+If the user says yes before then: draw a frame's inner lines only for the hovered or
 selected tile and show their count on the frame, behind one constant;
 checks as UI11c's (Debug build, `verify.sh fast`, the map harness, the
 render probe), one fresh review, and its checklist row under the UI11b

@@ -27,6 +27,19 @@ below pass. No readiness percentage or date.
 
 ## State (November 13, 2026)
 
+- **The map-at-any-zoom sprint is planned, not started** (the user's
+  request, November 13: connections, text and boxes "shown properly at any
+  level of zoom"; [MAP_ZOOM_SPRINT.md](MAP_ZOOM_SPRINT.md), MZ0–MZ12).
+  Research only: the map's drawing, layout and connection code reviewed,
+  and three real maps (this repository, excalidraw, cal.com) laid out and
+  rendered off screen with the app's own code at six zooms. Found: at fit
+  the map covers 39–54 % of the pane and tiles are 12–15 % of its area;
+  titles lie over tiles below 71 % zoom; lines between frames are dropped
+  on every change to the project's files and drawn at 18–30 % opacity;
+  114 of cal.com's 137 systems are a box in a box. Pictures, numbers and
+  the two tools: `build/MapZoom/research/`. No product code changed.
+  Written by Fable 5.2 at high effort (session metadata).
+
 - **The across-projects sprint is complete** (the user's request,
   November 13: "complete it end to end"; [ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md)).
   XP0–XP11 are on `main` (`85136d3c`…`bcc7f958`): the map's scope is a set
@@ -190,24 +203,48 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
-1. **Codex's upstream review from 0.162.1 to 0.169.0**
+1. **The map at any zoom** ([MAP_ZOOM_SPRINT.md](MAP_ZOOM_SPRINT.md): read
+   "The decision" and "For the executor", then the ticket; MZ0, MZ1 and
+   MZ3–MZ8 are tagged **[Opus 5.5, Fable 5.1 or Fable 5.2, high+]**: run
+   the model check). In order:
+   - **MZ0** see the map without the app: the canvas's drawing in one
+     shared file, `scripts/render_map.sh` (pictures and numbers per zoom);
+   - **MZ1** connections never blink (kept through file changes, new
+     summaries, layouts and routing; never drawn across a frame);
+   - **MZ2** lines you can see, follow and point at (weight, contrast,
+     ends, hover);
+   - **MZ3** frames the size of their files; one box for a one-frame
+     system;
+   - **MZ4** a layout that fills the window's shape (70 % of the pane at
+     fit);
+   - **MZ5** boxes by size on screen, and fewer outlines;
+   - **MZ6** text that has room, or isn't there (no title over tiles;
+     names kept while the camera glides);
+   - **MZ7** connections at the level the boxes are drawn;
+   - **MZ8** a file's own connections when you point at it (replaces the
+     web of file lines);
+   - **MZ9** agents visible at any zoom;
+   - **MZ10** zoom that can't lose the map;
+   - **MZ11** the Structure view at any zoom;
+   - **MZ12** the words and the proof.
+2. **Codex's upstream review from 0.162.1 to 0.169.0**
    (`scripts/check_codex_hooks_upstream.py`; the installed check already
    passes on 0.169.0). Then the follow-ups the across-projects sprint left
    in FOLLOW_UPS.md (XP11's combined shell command that records no hook
    edit first). The sprint itself is done; its acceptance is the user's.
-2. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
+3. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
    the standing override): SH3–SH8 implementation and reviews are complete.
    The user performs SSH visual/real-agent acceptance from Play (the checklist's
    Hosts over SSH rows). Agents do not repeat implementation or launch the app;
    RC15 / 0.4.0 is published; hands-on acceptance remains pending.
-3. **Folders and speed acceptance**
+4. **Folders and speed acceptance**
    ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
    SP0–SP7 are implemented on `main`. The user checks the folder setup
    sheet and supplies the Release reports from Play before performance
    targets or visual acceptance can be marked passed. Remaining review
    minors are in FOLLOW_UPS.md; do not repeat the implementation tickets.
-4. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
+5. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
    whether lines inside one frame show only on hover or selection (UI11
    item 4), and one trade-off from UI10 in FOLLOW_UPS.md (free collapsed
    projects' whole-map state; the other two, Changes polls off screen and
@@ -260,6 +297,12 @@ day.
   and the ownership checks don't change; Noon shows and tells, never
   blocks, when an agent edits a project's own folder.
 
+- **The map at any zoom** (MAP_ZOOM_SPRINT.md, November 13): each box
+  decides what it draws from its size on screen (far, systems, frames,
+  files); text is 10 pt or absent and never over tiles; what is too small
+  is drawn as part of its container; connections are drawn at the level
+  the boxes are; the check is an off-screen render, never a screenshot.
+
 **Future releases still need explicit instruction.** RC15 / 0.4.0 build 5
 is published. Raise the build for the next candidate (Sparkle compares it).
 Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the old
@@ -280,6 +323,21 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
+- **The map at any zoom, five decisions taken for you** (you asked for the
+  "how"; MAP_ZOOM_SPRINT.md, "The decision"). Say so before the ticket
+  starts if any should change:
+  1. file-to-file lines are drawn for the file you point at or select, not
+     for every file in view at once (MZ8; this also answers UI11's open
+     question in TICKETS.md);
+  2. likely connections are told apart by a dash or a second colour, not
+     by being fainter (MZ2);
+  3. a system that holds one frame is one box with one name: "Files in X"
+     inside "X" goes (MZ3);
+  4. far out, a small system is a plain block, and its frames and files
+     appear as you zoom in (MZ5);
+  5. zooming out stops at half the fitted size (MZ10).
+  You can look at what the map draws today without the app: the pictures
+  in `build/MapZoom/research/renders/`.
 - **Across projects acceptance** (XP1–XP11 are on `main`; Play builds
   them): the checklist's XP2, XP3, XP5, XP9 and XP10 rows: tick projects
   on the map, several projects packed, a token crossing projects, a task
