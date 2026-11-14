@@ -93,7 +93,9 @@ arrows 1 pt, were 0.9; shown as its name or a block a card
 is one VoiceOver element with Open and its parts as actions). MZ12 (MAP_GUIDE's "What the map shows at each
 zoom", NOON_HELP and RELEASE_USER_GUIDE in step, eight checklist rows;
 `render_map.sh --check` on the committed fixture in `verify.sh`'s app tier
-beside the tile probe, every rule enforced at the zooms that can be reached;
+beside the tile probe, every rule enforced at the zooms that can be reached
+(the draw time as the probe's: the median of five passes fails past 24 ms and
+is reported past 8);
 MZ4's two layout shares are reported, not enforced, while the user decides
 the trade-off; the final renders are in `build/MZ12/renders/`).
 

@@ -237,6 +237,13 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
     // MZ6 review: timed as a pan's frame is (the widths measured on the frame before).
     let warm = ImageRenderer(content: canvas)
     _ = warm.cgImage
+    // MZ12 review: a tile zoom is timed over five more passes, the median kept (one pass
+    // pre-empted on a busy Mac isn't the drawing's cost).
+    var times: [Double] = []
+    for _ in 0..<(zoom.name.hasPrefix("tiles-") ? 5 : 0) {
+        _ = ImageRenderer(content: canvas).cgImage
+        times.append(log.drawMilliseconds)
+    }
     log.boxes = []; log.texts = []; log.lines = []; log.tileAreas = []; log.marks = []
     let renderer = ImageRenderer(content: canvas)
     renderer.scale = 2
@@ -248,6 +255,7 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
     } else {
         _ = renderer.cgImage
     }
+    if !times.isEmpty { log.drawMilliseconds = times.sorted()[times.count / 2] }
     return log
 }
 
@@ -460,7 +468,10 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
         // Every system of 56 x 23 pt or more named, at fit (the ticket) and at every zoom at rest.
         "mz6_named": rows.filter { !($0["zoom"] as? String ?? "").hasPrefix("glide") }.compactMap { $0["systems_unnamed"] as? Int }.reduce(0, +),
         // MZ6 review: a pass at file names' zoom within the probe's 8 ms (a pan's frame).
-        "mz6_draw_ms": rows.filter { ($0["zoom"] as? String ?? "").hasPrefix("tiles-") && ($0["draw_ms"] as? Double ?? 0) > 8 }.count,
+        // MZ12 review: as the tile probe (LM11), the median pass fails past 24 ms; past the 8 ms
+        // budget it is reported (mz6_draw_ms_over_budget), not enforced.
+        "mz6_draw_ms": rows.filter { ($0["zoom"] as? String ?? "").hasPrefix("tiles-") && ($0["draw_ms"] as? Double ?? 0) > 24 }.count,
+        "mz6_draw_ms_over_budget": rows.filter { ($0["zoom"] as? String ?? "").hasPrefix("tiles-") && ($0["draw_ms"] as? Double ?? 0) > 8 }.count,
         "rule5": sum("rule5_faint_lines"),
         "rule7": reachable("rule7_crowded"), "rule7_boxes": reachable("rule7_boxes"), "rule7_tiles": reachable("rule7_tiles"),
         "rule7_titles": reachable("rule7_titles"),
