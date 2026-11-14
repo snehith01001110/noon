@@ -83,8 +83,7 @@ public enum ArchitectureTokenPlacement {
     /// MZ9: below this capsule height on screen an agent is a dot of `dot` points instead.
     public static let compactBelow = 14.0
     public static let dot = 12.0
-    /// Dots whose places are this close on screen share a row; past `mostDots`, "+N".
-    public static let near = 16.0
+    /// A row shows this many dots, then "+N".
     public static let mostDots = 4
 
     public struct Mark: Equatable, Sendable {
@@ -105,30 +104,44 @@ public enum ArchitectureTokenPlacement {
         }
     }
 
-    /// MZ9: agents as dots on screen: in slot order, each joins the first row whose
-    /// middle is within `near` of its place, else starts one there; a row shows up to
-    /// `mostDots` side by side, centred on its first place, then "+N".
+    /// MZ9: agents as dots on screen: each starts a row at its place (in slot order); rows
+    /// whose drawn extents would touch (MZ9 review: not only places within `near`) merge,
+    /// keeping the first's place, until none do. A row shows up to `mostDots` side by side,
+    /// centred on its place, then "+N"; so no dot or count covers another.
     public static func compact(_ marks: [Mark]) -> Compact {
-        var rows: [(at: GraphPoint, ids: [String])] = []
-        for mark in marks.sorted(by: { $0.slot != $1.slot ? $0.slot < $1.slot : SceneOrder.precedes($0.sessionID, $1.sessionID) }) {
-            if let index = rows.firstIndex(where: { abs($0.at.x - mark.at.x) <= near && abs($0.at.y - mark.at.y) <= near }) {
-                rows[index].ids.append(mark.sessionID)
-            } else {
-                rows.append((mark.at, [mark.sessionID]))
+        let gap = 3.0, label = 22.0
+        func extent(_ row: (at: GraphPoint, ids: [String])) -> GraphRect {
+            let shown = min(row.ids.count, mostDots), extra = row.ids.count - shown
+            let width = Double(shown) * dot + Double(shown - 1) * gap + (extra > 0 ? gap + label : 0)
+            return GraphRect(origin: GraphPoint(x: row.at.x - width / 2, y: row.at.y - dot / 2), size: GraphSize(width: width, height: dot))
+        }
+        func touch(_ a: GraphRect, _ b: GraphRect) -> Bool {
+            a.minX < b.maxX + gap && b.minX < a.maxX + gap && a.minY < b.maxY + gap && b.minY < a.maxY + gap
+        }
+        var rows: [(at: GraphPoint, ids: [String])] = marks
+            .sorted { $0.slot != $1.slot ? $0.slot < $1.slot : SceneOrder.precedes($0.sessionID, $1.sessionID) }
+            .map { ($0.at, [$0.sessionID]) }
+        var merged = true
+        while merged {
+            merged = false
+            outer: for i in rows.indices {
+                for j in rows.indices where j > i && touch(extent(rows[i]), extent(rows[j])) {
+                    rows[i].ids += rows[j].ids
+                    rows.remove(at: j)
+                    merged = true
+                    break outer
+                }
             }
         }
-        let gap = 3.0, label = 22.0
         var dots: [String: GraphRect] = [:], more: [Compact.More] = []
         for row in rows {
-            let shown = row.ids.prefix(mostDots), extra = row.ids.count - shown.count
-            let width = Double(shown.count) * dot + Double(shown.count - 1) * gap + (extra > 0 ? gap + label : 0)
-            let left = row.at.x - width / 2, top = row.at.y - dot / 2
+            let box = extent(row), shown = row.ids.prefix(mostDots), extra = row.ids.count - shown.count
             for (index, id) in shown.enumerated() {
-                dots[id] = GraphRect(origin: GraphPoint(x: left + Double(index) * (dot + gap), y: top), size: GraphSize(width: dot, height: dot))
+                dots[id] = GraphRect(origin: GraphPoint(x: box.minX + Double(index) * (dot + gap), y: box.minY), size: GraphSize(width: dot, height: dot))
             }
             if extra > 0 {
-                let x = left + Double(shown.count) * (dot + gap)
-                more.append(.init(rect: GraphRect(origin: GraphPoint(x: x, y: top), size: GraphSize(width: label, height: dot)), count: extra))
+                let x = box.minX + Double(shown.count) * (dot + gap)
+                more.append(.init(rect: GraphRect(origin: GraphPoint(x: x, y: box.minY), size: GraphSize(width: label, height: dot)), count: extra))
             }
         }
         return Compact(dots: dots, more: more)

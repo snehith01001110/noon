@@ -208,16 +208,19 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
         }
         // Tokens as the canvas places them (`tokenPlaces`): a capsule of its height at this
         // zoom on its tile, or, where that would be under 14 pt, a 12 pt dot on the tile's middle (MZ9).
-        let h = ArchitectureTokenPlacement.height * v.scale
-        let compact = h < ArchitectureTokenPlacement.compactBelow
+        // A glide frame: laid out for its end, as the canvas lays tokens out (MZ9 review: dots
+        // for the whole move when either end is far, placed for the end, kept at 12 pt).
+        let h = ArchitectureTokenPlacement.height * v.scale, laid = zoom.end ?? v
+        let compact = ArchitectureTokenPlacement.height * min(v.scale, laid.scale) < ArchitectureTokenPlacement.compactBelow
             ? ArchitectureTokenPlacement.compact(tokens.enumerated().map { k, token in
-                ArchitectureTokenPlacement.Mark(sessionID: "token:\(k)", slot: k + 1, at: v.viewPoint(from: GraphPoint(
+                ArchitectureTokenPlacement.Mark(sessionID: "token:\(k)", slot: k + 1, at: laid.viewPoint(from: GraphPoint(
                     x: token.rect.x + token.rect.width / 2 + dump.origin.x, y: token.rect.y + token.rect.height / 2 + dump.origin.y)))
             }) : nil
         for (k, token) in tokens.enumerated() {
             if let compact {
                 guard let dot = compact.dots["token:\(k)"] else { continue }
-                let rect = CGRect(x: dot.minX, y: dot.minY, width: dot.size.width, height: dot.size.height)
+                let middle = v.viewPoint(from: laid.worldPoint(from: dot.center))
+                let rect = CGRect(x: middle.x - dot.size.width / 2, y: middle.y - dot.size.height / 2, width: dot.size.width, height: dot.size.height)
                 context.fill(Path(ellipseIn: rect), with: .color(palette.background.opacity(0.94)))
                 context.stroke(Path(ellipseIn: rect.insetBy(dx: 1, dy: 1)), with: .color(palette.agent(k + 1)), lineWidth: 2)
                 context.fill(Path(ellipseIn: rect.insetBy(dx: 3.5, dy: 3.5)), with: .color(palette.agent(k + 1)))
@@ -366,6 +369,10 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     let nesting = Set(stroked.map(\.kind)).count
     // MZ9: tokens.
     let tokenHeight = agentCount > 0 ? log.boxes.filter { $0.id.hasPrefix("token:") }.map { Double($0.rect.height) }.min() : nil
+    // MZ9 review: no agent's mark covers another's.
+    let tokenBoxes = log.boxes.filter { $0.id.hasPrefix("token:") }.map(\.rect)
+    var tokensOverlapping = 0
+    for i in tokenBoxes.indices { for j in tokenBoxes.indices where j > i && overlaps(tokenBoxes[i], tokenBoxes[j]) { tokensOverlapping += 1 } }
     let pitches = log.tileAreas.map(\.pitch)
     var row: [String: Any] = [
         "zoom": zoom.name, "scale": round2(zoom.viewport.scale * 1000) / 1000, "draw_ms": round2(log.drawMilliseconds),
@@ -394,7 +401,7 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     ]
     if let vanished { row["rule4_names_vanished"] = vanished }
     if zoom.name == "fit" { row["rule6_coverage"] = round2(coverage) }
-    if let tokenHeight { row["token_least_height"] = round1(tokenHeight) }
+    if let tokenHeight { row["token_least_height"] = round1(tokenHeight); row["tokens_overlapping"] = tokensOverlapping }
     return row
 }
 
@@ -473,7 +480,7 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
         out["mz5a_blocks_at_fit"] = fit["frames_as_fill"] as? Int ?? 0
     }
     let tokens = rows.compactMap { $0["token_least_height"] as? Double }
-    if !tokens.isEmpty { out["mz9_tokens"] = tokens.filter { $0 < 12 }.count }
+    if !tokens.isEmpty { out["mz9_tokens"] = tokens.filter { $0 < 12 }.count + sum("tokens_overlapping") }
     return out
 }
 

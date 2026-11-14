@@ -248,8 +248,10 @@ extension WorkspaceCanvasView {
     /// MZ9: where each token is on screen for `layout`: its capsule, or, where a capsule
     /// would be under `ArchitectureTokenPlacement.compactBelow` tall, a dot of 12 pt on the
     /// middle of its box (several close together side by side, then "+N").
-    func tokenPlaces(_ agents: AgentTokens, layout: WorkspaceViewport) -> TokenPlaces {
-        guard ArchitectureTokenPlacement.height * layout.scale < ArchitectureTokenPlacement.compactBelow else {
+    /// `smallest`: the smallest scale the camera shows meanwhile (MZ9 review: during a glide
+    /// the smaller of its two ends, so a token is never a capsule under 14 pt mid-move).
+    func tokenPlaces(_ agents: AgentTokens, layout: WorkspaceViewport, smallest: Double? = nil) -> TokenPlaces {
+        guard ArchitectureTokenPlacement.height * min(layout.scale, smallest ?? layout.scale) < ArchitectureTokenPlacement.compactBelow else {
             var rects: [String: CGRect] = [:]
             for token in agents.tokens {
                 let origin = layout.viewPoint(from: token.placed.rect.origin)
@@ -289,15 +291,31 @@ struct TokenPlaces {
     let more: [ArchitectureTokenPlacement.Compact.More]
 }
 
+/// MZ9 review: a dot or count keeps its size on screen while the camera's move scales
+/// the layer it is in: scaled back about its own middle each frame.
+struct KeepsScreenSize: ViewModifier {
+    let camera: WorkspaceCanvasView.CameraMove?
+    let viewSize: GraphSize
+    func body(content: Content) -> some View {
+        TimelineView(.animation(paused: camera == nil)) { timeline in
+            let k = camera.map { $0.viewport(at: timeline.date, viewSize: viewSize).scale / max($0.to.scale, 1e-9) } ?? 1
+            content.scaleEffect(1 / max(k, 1e-9))
+        }
+    }
+}
+
 /// MZ9: each row's "+N" agents past its four dots.
 struct AgentDotCounts: View {
     let more: [ArchitectureTokenPlacement.Compact.More]
+    let camera: WorkspaceCanvasView.CameraMove?
+    let viewSize: GraphSize
     var body: some View {
         ForEach(more.indices, id: \.self) { index in
             let more = more[index]
             Text("+\(more.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(AtlasTheme.text)
                 .frame(width: more.rect.size.width, height: more.rect.size.height)
                 .background(AtlasTheme.background.opacity(0.94), in: Capsule())
+                .modifier(KeepsScreenSize(camera: camera, viewSize: viewSize))
                 .offset(x: more.rect.minX, y: more.rect.minY).allowsHitTesting(false)
                 .accessibilityLabel("\(more.count) more agents here")
         }

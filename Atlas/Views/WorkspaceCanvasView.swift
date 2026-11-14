@@ -390,7 +390,7 @@ struct WorkspaceCanvasView: View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
-                let places = tokenPlaces(agents, layout: layout) // MZ9
+                let places = tokenPlaces(agents, layout: layout, smallest: camera.map { min($0.from.scale, $0.to.scale) }) // MZ9
                 ForEach(agents.tokens) { token in
                     if let at = places.rects[token.session.id] {
                     let rect = token.placed.rect
@@ -407,13 +407,14 @@ struct WorkspaceCanvasView: View {
                                    dotOnly: token.tilePitch.map { $0 * layout.scale >= ArchitectureMapController.pickableTile } ?? false,
                                    compact: places.compact)
                         .frame(width: at.width, height: at.height, alignment: .leading)
+                        .modifier(KeepsScreenSize(camera: places.compact ? camera : nil, viewSize: viewSize))
                         .offset(x: at.minX, y: at.minY)
                         // A live move springs; pans and zooms (the same world rect) don't, and a
                         // new scene is a new token (its ID includes the scene).
                         .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
                     }
                 }
-                AgentDotCounts(more: places.more)
+                AgentDotCounts(more: places.more, camera: camera, viewSize: viewSize)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                 .modifier(CameraTransform(camera: camera, viewSize: viewSize))

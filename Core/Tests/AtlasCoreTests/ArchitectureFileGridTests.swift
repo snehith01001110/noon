@@ -350,4 +350,17 @@ private func loneBox(system: SceneRect, route: [GraphPoint]) throws -> (SceneLay
     #expect(compact.more == [.init(rect: GraphRect(origin: GraphPoint(x: row[3].maxX + 3, y: row[3].minY), size: GraphSize(width: 22, height: 12)), count: 2)])
     #expect(compact.dots["far"]?.center == GraphPoint(x: 300, y: 100), "an agent alone is centred on its box")
     #expect(ArchitectureTokenPlacement.compact(marks) == compact, "deterministic")
+    // MZ9 review: a mark beside a wide row (17-40 pt from its place) joins it rather than
+    // landing on its dots or count: nothing drawn overlaps, and every agent is a dot or counted.
+    for offset in [-18.5, 17.0, 20.0, 40.0] {
+        let wide = (0..<5).map { ArchitectureTokenPlacement.Mark(sessionID: "w\($0)", slot: $0, at: GraphPoint(x: 0, y: 0)) }
+            + [ArchitectureTokenPlacement.Mark(sessionID: "x", slot: 9, at: GraphPoint(x: offset, y: 0))]
+        let placed = ArchitectureTokenPlacement.compact(wide)
+        let drawn = Array(placed.dots.values) + placed.more.map(\.rect)
+        for i in drawn.indices { for j in drawn.indices where j > i {
+            #expect(!(drawn[i].minX < drawn[j].maxX && drawn[j].minX < drawn[i].maxX && drawn[i].minY < drawn[j].maxY && drawn[j].minY < drawn[i].maxY),
+                    "nothing overlaps (\(offset))")
+        } }
+        #expect(placed.dots.count + placed.more.map(\.count).reduce(0, +) == 6, "every agent a dot or counted (\(offset))")
+    }
 }
