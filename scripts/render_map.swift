@@ -316,13 +316,16 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
         })
     // MZ7: a pair is drawn at its frames' level or, where a system is one block, at its
     // systems' (the pair of their systems drawn); pairs inside one block are counted inside it.
-    let onScreen = Set(frames.map(\.id))
+    // MZ7 review: each end as the box drawn for it (its frame, else its system's block).
+    let onScreen = Set(frames.map(\.id)).union(groups.map(\.id))
     func system(_ node: String) -> String { dump.laidOut.frameByNode[node]?.groupNodeID ?? node }
     let viewSet = viewLines(dump, zoom.viewport, view: view)?.set ?? dump.bundles
+    let frameIDs = Set(frames.map(\.id))
+    func drawnBox(_ node: String) -> String { frameIDs.contains(node) ? node : system(node) }
     let unaccounted = viewSet?.bundles.filter { b in
-        guard onScreen.contains(b.a) || onScreen.contains(b.b) else { return false }
+        guard onScreen.contains(drawnBox(b.a)) || onScreen.contains(drawnBox(b.b)), drawnBox(b.a) != drawnBox(b.b) else { return false }
         let (sa, sb) = (system(b.a), system(b.b))
-        return !linked.contains(b.a + "|" + b.b) && !linked.contains(sa + "|" + sb) && !linked.contains(sb + "|" + sa) && sa != sb
+        return !linked.contains(b.a + "|" + b.b) && !linked.contains(sa + "|" + sb) && !linked.contains(sb + "|" + sa)
     }.count ?? 0
     // Rule 7: room on screen.
     func least(_ boxes: [WholeMapDrawLog.Box], sameParent: Bool) -> Double? {

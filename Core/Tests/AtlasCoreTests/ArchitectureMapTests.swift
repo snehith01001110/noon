@@ -601,6 +601,12 @@ private final class TestClock: @unchecked Sendable {
     #expect(seen.bundles == [WholeMapBundle(a: "F3", b: "F4", exact: 0, likely: 7)])
     #expect(seen.hidden == 1, "F1–F4 also has an end in view; F1–F3 and others don't count")
     #expect(seen.systems == [WholeMapBundle(a: "F3", b: "T", exact: 0, likely: 7)])
+    // MZ7 review: a chosen frame line's systems' line is kept whatever the limit (it stands
+    // for it while a system is one block): with one line between frames, F3–F4, its F3–T
+    // line is kept over the heavier F3–S.
+    let one = WholeMapBundleSet(summary, frameByOwner: owners, limit: 1, systemOf: systems)
+    #expect(one.bundles == [WholeMapBundle(a: "F3", b: "F4", exact: 0, likely: 7)])
+    #expect(one.systems == [WholeMapBundle(a: "F3", b: "T", exact: 0, likely: 7)], "the chosen line's systems first")
     // Without systems, none are folded (older callers).
     #expect(WholeMapBundleSet(summary, frameByOwner: owners).systems.isEmpty)
 }

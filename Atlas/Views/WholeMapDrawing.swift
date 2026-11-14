@@ -378,7 +378,10 @@ enum WholeMapDrawing {
                 moved[moved.count - 1] = WholeMapRoom.reach(points[points.count - 1], rb, inset: laidOut.room(key.b, scale: viewport.scale) / viewport.scale)
                 lines[key] = moved
             }
-            let lighting = WholeMapLines.lit(lines: lines, hovered: input.hoveredFrames, selected: selectedFrames)
+            // MZ7 review: a frame pointed at or selected lights its system's lines too (they
+            // stand for its own while its system is one block, or the other end is).
+            let hovered = input.hoveredFrames.union(input.hoveredFrames.map(system))
+            let lighting = WholeMapLines.lit(lines: lines, hovered: hovered, selected: selectedFrames.union(selectedFrames.map(system)))
             let drawnBundles = frameBundles + systemBundles.filter { b in !frameBundles.contains { $0.a == b.a && $0.b == b.b } }
             WholeMapTileDrawing.drawBundles(drawnBundles, lines: lines, lit: lighting.lit, dimOthers: lighting.dim,
                                             color: palette.accent, likelyColor: palette.text, point: point, log: log, context: &context)

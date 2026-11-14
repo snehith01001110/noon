@@ -30,6 +30,8 @@ extension ArchitectureMapController {
             return
         }
         if let current = routing[projectID], current.bundles == set.bundles + set.systems, current.geometry == laidOut.geometry { return }
+        // MZ7 review: under the same layout (a new view's set) the lines still drawn keep their routes.
+        let sameLayout = routing[projectID]?.geometry == laidOut.geometry
         routing[projectID]?.stop.set()
         let obstacles = Dictionary(laidOut.scene.frames.filter { $0.role != .group }.compactMap { frame in
             laidOut.frames[frame.nodeID].map { (frame.nodeID, $0) } }, uniquingKeysWith: { a, _ in a })
@@ -58,7 +60,8 @@ extension ArchitectureMapController {
                                       unrouted: frames.unrouted + between.unrouted)
             }.value
             guard let self, !stop.isSet, self.routing[projectID]?.stop === stop else { return }
-            self.bundleRoutes[projectID] = routes
+            self.bundleRoutes[projectID] = sameLayout
+                ? WholeMapRoutes(routes: routes.routes.merging(kept, uniquingKeysWith: { _, old in old }), unrouted: routes.unrouted) : routes
         }
     }
 

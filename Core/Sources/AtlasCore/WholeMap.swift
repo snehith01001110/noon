@@ -300,7 +300,20 @@ public struct WholeMapBundleSet: Equatable, Sendable {
         let frames = seen(fold { frameByOwner[$0] })
         self.bundles = Array(frames.prefix(limit))
         self.hidden = max(0, frames.count - limit)
-        self.systems = systemOf.isEmpty ? [] : Array(seen(fold { frameByOwner[$0].flatMap { systemOf[$0] } }).prefix(limit))
+        // MZ7 review: every chosen frame line's systems' line is among `systems` (it stands for
+        // it when a system is one block), then the heaviest others up to `limit`.
+        if systemOf.isEmpty {
+            self.systems = []
+        } else {
+            let all = seen(fold { frameByOwner[$0].flatMap { systemOf[$0] } })
+            func key(_ x: String, _ y: String) -> String { x < y ? x + "\u{1F}" + y : y + "\u{1F}" + x }
+            let needed = Set(bundles.compactMap { b -> String? in
+                guard let x = systemOf[b.a], let y = systemOf[b.b], x != y else { return nil }
+                return key(x, y)
+            })
+            let first = all.filter { needed.contains(key($0.a, $0.b)) }
+            self.systems = first + all.filter { !needed.contains(key($0.a, $0.b)) }.prefix(max(0, limit - first.count))
+        }
         self.summary = summary
     }
 

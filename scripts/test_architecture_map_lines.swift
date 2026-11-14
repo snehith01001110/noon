@@ -60,8 +60,13 @@ extension ArchitectureMapFixtures {
         let routing = map.bundles[id]
         map.wantBundles(projectID: id, inView: [f0])
         try check(map.bundles[id] == routing, "resting again on the same view changes nothing")
+        try await routed()
+        let before = try unwrap(map.bundleRoutes[id]?.routes, "the one line's route")
         map.wantBundles(projectID: id, inView: [f0, f2])
         try check(map.bundles[id]?.bundles.count == 2, "both lines with both ends' frames in view")
+        try await routed()
+        // MZ7 review: a line still drawn keeps its route when the view's set changes.
+        for (key, route) in before { try check(map.bundleRoutes[id]?.routes[key] == route, "the line still drawn keeps its route") }
         try check(!(map.bundles[id]?.systems.isEmpty ?? true) || Set(owners.compactMap { frameOf[$0] }).count < 2,
                   "lines between systems folded too")
         map.wantBundles(projectID: id, inView: Set(try requireScene(map, id).frames.keys))
