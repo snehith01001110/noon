@@ -9,7 +9,8 @@ import Foundation
 /// - the groups the same way, with wider gaps.
 /// Its geometry is validated like any engine's. Other scenes keep their engines.
 public struct WholeSceneLayout: SceneLayoutEngine {
-    public static let engineIdentity = SceneEngineIdentity(id: "atlas.whole-pack", version: "2")
+    /// MZ3: version 3 sizes frames to their files (`WholeFrameSize`).
+    public static let engineIdentity = SceneEngineIdentity(id: "atlas.whole-pack", version: "3")
     public var identity: SceneEngineIdentity { Self.engineIdentity }
     public init() {}
 
@@ -177,16 +178,18 @@ public struct WholeSceneLayout: SceneLayoutEngine {
     /// ones sit together, keeping `anchor`'s order while it is about as good.
     /// Returns the order packed, for the next layout's anchor. No weights: as
     /// `layout(_:)` always was.
-    public static func layout(_ input: SceneLayoutInput, weights: [String: [String: Int]], anchor: Order?) throws
-        -> (geometry: SceneGeometry, order: Order) {
-        try layout(input, weights: weights, anchor: anchor, scaledGaps: true)
+    /// MZ3: `sizes` gives cards their sizes by node id (`ArchitectureScene.wholeSizes`), else their bins'.
+    public static func layout(_ input: SceneLayoutInput, weights: [String: [String: Int]], anchor: Order?,
+                              sizes: [String: GraphSize] = [:]) throws -> (geometry: SceneGeometry, order: Order) {
+        try layout(input, weights: weights, anchor: anchor, scaledGaps: true, sizes: sizes)
     }
 
     /// `scaledGaps` false: UI11a's gaps off (its measurements compare the two).
-    static func layout(_ input: SceneLayoutInput, weights: [String: [String: Int]], anchor: Order?, scaledGaps: Bool) throws
-        -> (geometry: SceneGeometry, order: Order) {
+    static func layout(_ input: SceneLayoutInput, weights: [String: [String: Int]], anchor: Order?, scaledGaps: Bool,
+                       sizes: [String: GraphSize] = [:]) throws -> (geometry: SceneGeometry, order: Order) {
         let scene = try SceneValidator.validate(input)
         let nodes = scene.input.nodes
+        func size(_ index: Int) -> GraphSize { sizes[nodes[index].id] ?? SceneBinTable.size(nodes[index].sizeBin!) }
         // Whole scenes only: root groups of cards, or root cards; no ports or edges.
         guard scene.input.edges.isEmpty else {
             throw SceneLayoutError.invalidValue(path: "edges", value: "the whole map's packing draws no edges")
@@ -214,7 +217,7 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                 switch node.kind {
                 case .group:
                     let children = scene.children[r]
-                    let childSizes = children.map { SceneBinTable.size(nodes[$0].sizeBin!) }
+                    let childSizes = children.map(size)
                     let ids = children.map { nodes[$0].id }
                     // MS7 review: an anchor applies with no weights too (a new file
                     // set laid out before its summary keeps the order: no jump).
@@ -229,7 +232,7 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                     sizes.append(GraphSize(width: max(minimum.width, packed.width + 2 * SceneBinTable.groupPadding),
                                            height: max(minimum.height, packed.height + SceneBinTable.groupHeader + 2 * SceneBinTable.groupPadding)))
                 case .card, .port:
-                    sizes.append(SceneBinTable.size(node.sizeBin!))
+                    sizes.append(size(r))
                 }
             }
             let rootIDs = roots.map { nodes[$0].id }
@@ -258,21 +261,21 @@ public struct WholeSceneLayout: SceneLayoutEngine {
         let gap = (max(first.placed.width, first.placed.height * aspect) * Self.gapShare).rounded(.up)
         let packed = scaledGaps && gap > Self.frameGap ? pass(frameGap: gap, groupGap: max(Self.groupGap, (1.5 * gap).rounded(.up)))
             : weights.isEmpty && anchor == nil ? first : pass(frameGap: Self.frameGap, groupGap: Self.groupGap)
-        let (order, inner, sizes, placed) = packed
+        let (order, inner, rootSizes, placed) = packed
         // Everything sits the scene's boundary margin inside its bounds.
         let margin = SceneLayoutLimits.boundaryMargin
         var frames: [SceneNodeFrame] = []
         for (k, r) in roots.enumerated() {
             let origin = GraphPoint(x: placed.origins[k].x + margin, y: placed.origins[k].y + margin)
-            frames.append(SceneNodeFrame(id: nodes[r].id, frame: SceneRect(x: origin.x, y: origin.y, width: sizes[k].width, height: sizes[k].height)))
+            frames.append(SceneNodeFrame(id: nodes[r].id, frame: SceneRect(x: origin.x, y: origin.y, width: rootSizes[k].width, height: rootSizes[k].height)))
             guard let packed = inner[r] else { continue }
             for (j, c) in scene.children[r].enumerated() {
-                let size = SceneBinTable.size(nodes[c].sizeBin!)
+                let child = size(c)
                 let at = packed.origins[j]
                 frames.append(SceneNodeFrame(id: nodes[c].id, frame: SceneRect(
                     x: origin.x + SceneBinTable.groupPadding + at.x,
                     y: origin.y + SceneBinTable.groupHeader + SceneBinTable.groupPadding + at.y,
-                    width: size.width, height: size.height)))
+                    width: child.width, height: child.height)))
             }
         }
         frames.sort { SceneOrder.precedes($0.id, $1.id) }
@@ -280,7 +283,31 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                                engineID: engineIdentity.id, engineVersion: engineIdentity.version)
         let geometry = SceneGeometry(viewKey: key, width: max(placed.width, 0) + 2 * margin, height: max(placed.height, 0) + 2 * margin,
                                      nodes: frames, edges: []).quantized()
-        try SceneValidator.validate(geometry, for: scene)
+        try SceneValidator.validate(geometry, for: scene, sizes: sizes)
         return (geometry, order)
+    }
+}
+
+/// MZ3: a whole-map frame as big as its files need: its file area whole tiles of
+/// the largest size (`SceneBinTable.frameTile`), about 1.6 times as wide as tall
+/// and at least `minimumColumns` wide, under its title band (the tile grid's
+/// inset around it). Frame bins grew by fours, so tiles filled about half of them.
+public enum WholeFrameSize {
+    public static let minimumColumns = 5
+    public static func columns(files: Int) -> Int {
+        max(minimumColumns, Int((1.6 * Double(max(1, files))).squareRoot().rounded(.up)))
+    }
+    public static func size(files: Int) -> GraphSize {
+        let n = max(1, files), columns = columns(files: n), rows = (n + columns - 1) / columns
+        let tile = SceneBinTable.frameTile, inset = ArchitectureTileGrid.inset
+        return GraphSize(width: Double(columns) * tile + 2 * inset,
+                         height: SceneBinTable.frameTitleBand + Double(rows) * tile + inset)
+    }
+}
+
+extension ArchitectureScene {
+    /// MZ3: each whole-map frame's size for its files, by node id (groups are sized by their frames).
+    public var wholeSizes: [String: GraphSize] {
+        Dictionary(frames.filter { $0.role != .group }.map { ($0.nodeID, WholeFrameSize.size(files: $0.files)) }, uniquingKeysWith: { a, _ in a })
     }
 }

@@ -396,7 +396,7 @@ final class ArchitectureMapController: ObservableObject {
                     let rows = Self.wholeOutline(scene, projectID: projectID)
                     do {
                         let weights = summary?.frameWeights(frameByOwner: scene.frameByOwner) ?? [:]
-                        let (geometry, order) = try WholeSceneLayout.layout(scene.input, weights: weights, anchor: anchor)
+                        let (geometry, order) = try WholeSceneLayout.layout(scene.input, weights: weights, anchor: anchor, sizes: scene.wholeSizes)
                         // LM8b: the files as tiles in the frames the set sized.
                         let tiles = fileSet.map { WholeMapTiles(scene: scene, geometry: geometry, files: $0) }
                         // LM9a: the tasks' changed paths find their tiles through it.
@@ -455,7 +455,7 @@ final class ArchitectureMapController: ObservableObject {
     /// The whole map's outline: each group with its frames.
     nonisolated static func wholeOutline(_ scene: ArchitectureScene, projectID: String) -> [ArchitectureOutlineRow] {
         func detail(_ files: Int) -> String { files == 1 ? "1 file" : "\(files.formatted()) files" }
-        let rows = scene.frames.filter { $0.role == .group }.map { group -> ArchitectureOutlineRow in
+        let rows = scene.frames.filter { $0.groupNodeID == nil }.map { group -> ArchitectureOutlineRow in // MZ3: a one-frame system too
             let children = scene.frames.filter { $0.groupNodeID == group.nodeID }.map { frame -> ArchitectureOutlineRow in
                 let id = "\(projectID)|frame|\(frame.nodeID)"
                 return ArchitectureOutlineRow(id: id, entityID: frame.entityID, title: frame.title, detail: detail(frame.files), children: nil)

@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
-private let enforced: Set<String> = ["rule5"]
+private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -72,7 +72,7 @@ func load(_ dir: URL) throws -> Dump {
         summary = try WholeMapEdgeSummary(JSONDecoder().decode(JSONValue.self, from: data))
     }
     let weights = summary?.frameWeights(frameByOwner: scene.frameByOwner) ?? [:]
-    let (geometry, _) = try WholeSceneLayout.layout(scene.input, weights: weights, anchor: nil)
+    let (geometry, _) = try WholeSceneLayout.layout(scene.input, weights: weights, anchor: nil, sizes: scene.wholeSizes)
     let laidOut = ArchitectureLaidOutScene(scene: scene, geometry: geometry)
     let tiles = WholeMapTiles(scene: scene, geometry: geometry, files: set)
     // As rebuildBundles and rerouteBundles make them.

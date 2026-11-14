@@ -135,7 +135,8 @@ enum WholeMapDrawing {
             let selected = frame.role == .entity && input.selectedEntity != nil && frame.entityID == input.selectedEntity
             let corner = min(6, 6 * viewport.scale * 2)
             context.fill(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(palette.panel.opacity(frame.files > 0 ? 0.75 : 0.35)))
-            if let rank = communityRanks?[frame.entityID] {
+            // MZ3: a one-frame system's box is tinted by what it holds.
+            if let rank = communityRanks?[frame.entityID] ?? frame.members.lazy.compactMap({ communityRanks?[$0] }).first {
                 context.fill(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(palette.community(rank).opacity(0.35)))
             }
             // CO4b: a frame holding a file two tasks changed is outlined in amber,
@@ -151,8 +152,10 @@ enum WholeMapDrawing {
             log?.boxes.append(.init(kind: .frame, id: frame.nodeID, parent: frame.groupNodeID, rect: frameRect, stroked: true,
                                     lineWidth: selected ? 2 : sharedTiles == nil ? 1 : 1.5))
             if !moving {
+                // MZ3: a one-frame system (no group) is titled as a system.
+                let system = frame.groupNodeID == nil
                 WholeMapTileDrawing.drawFrameTitle(frame.title, files: frame.files, in: frameRect, header: SceneBinTable.frameTitleBand * viewport.scale,
-                                                   size: 11, weight: .medium, text: palette.text, muted: palette.muted,
+                                                   size: system ? 12 : 11, weight: system ? .semibold : .medium, text: palette.text, muted: palette.muted,
                                                    owner: frame.nodeID, log: log, context: &context)
             }
             // LM8b: its files as tiles.

@@ -76,4 +76,47 @@ extension ArchitectureMapFixtures {
                   "overlapping frames: no line")
         print("PASS MZ1 lines: kept through a new file set and a summary that barely moved (no layout), routes kept for an unchanged layout, border to border without a route")
     }
+
+    /// MZ3: a system holding a single frame is that frame: it selects and opens as the
+    /// system, holds its files at full size, and its files are placed, marked and
+    /// shared as any frame's.
+    @MainActor static func oneFrameSystems(_ map: ArchitectureMapController) async throws {
+        let id = "p-atlas"
+        map.setLevel(projectID: id, .whole)
+        await map.settle()
+        let scene = try requireScene(map, id).scene
+        let root = try unwrap(scene.frames.first { $0.groupNodeID == nil && $0.role == .entity }, "a one-frame system")
+        try check(!scene.frames.contains { $0.groupNodeID == root.nodeID }, "it holds no frames")
+        try check(scene.entityByNode[root.nodeID] == root.entityID && root.members.first == root.entityID, "it stands for its system")
+        let owner = try unwrap(scene.frameByOwner.first { $0.value == root.nodeID }?.key, "an owner whose files it holds")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 61)])
+        let request = try unwrap(map.wholeFileRequests.first, "its files are read")
+        map.applyWholeFiles(try wholePage(revision: 21, total: 30, first: 0, owners: [owner], runs: [(0, 30)], next: nil), for: request)
+        await map.settle()
+        let laidOut = try requireScene(map, id)
+        let tiles = try unwrap(map.tiles[id]?.frames[root.nodeID], "its tiles")
+        let rect = try unwrap(laidOut.frames[root.nodeID], "laid out")
+        let size = WholeFrameSize.size(files: 30)
+        try check(tiles.grid.count == 30 && tiles.grid.side == 24 && rect.width == size.width && rect.height == size.height,
+                  "sized to its 30 files, tiles at full size")
+        try check(map.selection(for: .card(root.nodeID), projectID: id) == .entity(projectID: id, entityID: root.entityID), "it selects the system")
+        try check(map.frameNode(projectID: id, entityID: root.entityID) == root.nodeID, "the system's frame is it")
+        map.open(projectID: id, entityID: root.entityID)
+        try check(map.navigation[id]?.frames == [root.nodeID], "opening it is one step")
+        map.back(projectID: id)
+        try check(map.navigation[id]?.frames == [], "and Back returns")
+        try check(map.tilePlace(projectID: id, frameNode: root.nodeID, file: 0) == root.title, "an agent on it is in the system")
+        try check(map.tileDetails(projectID: id, file: 0)?.name == "f0.swift", "its tiles name their files")
+        let set = try unwrap(map.tileFiles[id], "the set")
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "complete", generation: 61, overlays: 40)])
+        let live = try unwrap(map.wholeLiveRequests.first, "the overlays are read")
+        map.applyWholeLive(try WholeMapLive(.object(["status": .string("complete"), "revision": .number(1), "sessions": .array([
+            .object(["session": .string("task-a"), "live": .bool(true), "revision": .number(1), "truncated": .bool(false),
+                     "files": .array([.array([.string(set.path(of: 0)), .string("modified")])])]),
+            .object(["session": .string("task-b"), "live": .bool(true), "revision": .number(1), "truncated": .bool(false),
+                     "files": .array([.array([.string(set.path(of: 0)), .string("modified")])])])])])), for: live)
+        await map.settleMarks()
+        try check(map.liveMarks[id]?[root.nodeID]?.count == 2 && map.sharedTiles[id] == [root.nodeID: [0]], "marked and shared on it")
+        print("PASS MZ3 one-frame systems: one box standing for its system, sized to its files, selected, opened and backed out of, its files placed, named, marked and shared")
+    }
 }

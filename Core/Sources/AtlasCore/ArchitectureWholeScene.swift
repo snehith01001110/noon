@@ -6,7 +6,8 @@ public struct ArchitectureFrame: Equatable, Sendable {
     public enum Role: String, Sendable {
         /// An overview card's system, folder or repository: sized by its frames.
         case group
-        /// A child entity of the group, with every file under it.
+        /// A child entity of the group, with every file under it; MZ3: also a system
+        /// holding a single frame, drawn as that frame (no group, `groupNodeID` nil).
         case entity
         /// The files the group's own entity holds itself.
         case own
@@ -154,7 +155,8 @@ extension ArchitectureProjection {
         // past it even at one frame a group, the groups with the most files stay.
         func nodes(_ g: String, _ cap: Int) -> Int {
             let children = byChild[g]?.count ?? 0
-            return 1 + min(children, cap) + (children > cap ? 1 : 0) + ((own[g] ?? 0) > 0 || children == 0 ? 1 : 0)
+            let inside = min(children, cap) + (children > cap ? 1 : 0) + ((own[g] ?? 0) > 0 || children == 0 ? 1 : 0)
+            return inside == 1 ? 1 : 1 + inside // MZ3: one frame is the system's own box
         }
         var cap = Self.maxFramesPerGroup
         while cap > 1 && groups.reduce(0, { $0 + nodes($1, cap) }) > Self.maxWholeNodes { cap -= 1 }
@@ -212,6 +214,20 @@ extension ArchitectureProjection {
                 inside.append(ArchitectureFrame(nodeID: Self.derivedID("scene-frame", [g, "own"]), entityID: g, groupNodeID: groupNode,
                                                 role: .own, title: "Files in \(name)", files: ownFiles, members: [g],
                                                 sizeBin: SceneBinTable.frameBin(files: ownFiles)))
+            }
+            // MZ3: a system holding one frame is that frame, named for the system: one box,
+            // one title ("Files in X" inside "X" was two of each). It stands for the system
+            // (selection, drilling) and holds what the frame held (`members`).
+            if inside.count == 1, let only = inside.first {
+                for (key, node) in childFrame where node == only.nodeID { childFrame[key] = groupNode }
+                if ownFrame[g] != nil { ownFrame[g] = groupNode }
+                if moreFrame[g] != nil { moreFrame[g] = groupNode }
+                var members = [g]
+                for member in only.members where member != g { members.append(member) }
+                frames.append(ArchitectureFrame(nodeID: groupNode, entityID: g, groupNodeID: nil, role: .entity, title: name,
+                                                files: only.files, members: members, sizeBin: only.sizeBin))
+                sceneNodes.append(SceneNode(id: groupNode, kind: .card, sizeBin: only.sizeBin))
+                continue
             }
             let total = inside.reduce(0) { $0 + $1.files }
             frames.append(ArchitectureFrame(nodeID: groupNode, entityID: g, groupNodeID: nil, role: .group, title: name,

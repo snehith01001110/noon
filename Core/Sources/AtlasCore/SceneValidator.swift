@@ -166,7 +166,9 @@ public enum SceneValidator {
         try validate(geometry, for: validate(input))
     }
 
-    public static func validate(_ geometry: SceneGeometry, for scene: ValidatedScene) throws {
+    /// MZ3: `sizes` overrides a card's bin size by node id (the whole map sizes its
+    /// frames to their files, `WholeFrameSize`).
+    public static func validate(_ geometry: SceneGeometry, for scene: ValidatedScene, sizes: [String: GraphSize] = [:]) throws {
         typealias L = SceneLayoutLimits
         let input = scene.input
         guard geometry.nodes.count == input.nodes.count else {
@@ -217,7 +219,7 @@ public enum SceneValidator {
             let spec = input.nodes[index]
             try checkRect(node.frame, path, content)
             if let bin = spec.sizeBin {
-                let size = SceneBinTable.size(bin)
+                let size = sizes[node.id] ?? SceneBinTable.size(bin)
                 guard node.frame.width == size.width, node.frame.height == size.height else {
                     throw SceneLayoutError.geometryMismatch(path: path, reason: "size differs from bin \(bin.rawValue)")
                 }

@@ -189,7 +189,7 @@ struct ArchitectureMapFixtures {
         try await fileCards(map, atlas: atlas, fixtures: fixtures)
         try await wholeMap(map, fastapi: fastapi, atlas: atlas)
         try await wholeFiles(map)
-        try await wholeTiles(map, atlas: atlas, atlasFull: try publication("atlas.full"), fastapi: fastapi); try await wholeLines(map) // MZ1
+        try await wholeTiles(map, atlas: atlas, atlasFull: try publication("atlas.full"), fastapi: fastapi); try await wholeLines(map); try await oneFrameSystems(map) // MZ1, MZ3
         try await wholeLoad(map, atlas: atlas, atlasFull: try publication("atlas.full"))
         try await tilePlaces(map, atlas: atlas)
         map.retain(projectIDs: ["p-fastapi"])
@@ -334,7 +334,7 @@ struct ArchitectureMapFixtures {
         var whole = try requireScene(map, "p-atlas")
         try check(whole.scene.request.level == .whole && !whole.scene.frames.isEmpty, "the whole map has frames")
         try check(whole.geometry.viewKey.engineID == WholeSceneLayout.engineIdentity.id, "packed by the whole map's engine")
-        let frameLeaf = try unwrap(whole.scene.frames.first { $0.role == .entity }, "a frame of a child entity")
+        let frameLeaf = try unwrap(whole.scene.frames.first { $0.role == .entity && $0.groupNodeID != nil }, "a frame of a child entity")
         // A hit on a frame selects its entity; drilling is a camera step on the same scene.
         try check(map.selection(for: .card(frameLeaf.nodeID), projectID: "p-atlas") == .entity(projectID: "p-atlas", entityID: frameLeaf.entityID),
                   "a frame selects its entity")
@@ -343,10 +343,10 @@ struct ArchitectureMapFixtures {
         try check(Set(claimed.values).count == claimed.count, "one node per entity")
         try check(whole.scene.frames.allSatisfy { ($0.role == .own || $0.role == .more) == (claimed[$0.nodeID] == nil) },
                   "own and more frames claim no entity")
-        // The whole map's outline: groups with their frames.
-        let groups = whole.scene.frames.filter { $0.role == .group }
-        try check(map.outlineRows["p-atlas"]?.count == groups.count && !groups.isEmpty, "the outline lists the groups")
-        try check(Set((map.outlineRows["p-atlas"] ?? []).map(\.entityID)) == Set(groups.map(\.entityID)), "each outline group row names its group")
+        // The whole map's outline: its systems (MZ3: groups, and one-frame systems), groups with their frames.
+        let groups = whole.scene.frames.filter { $0.groupNodeID == nil }
+        try check(map.outlineRows["p-atlas"]?.count == groups.count && !groups.isEmpty, "the outline lists the systems")
+        try check(Set((map.outlineRows["p-atlas"] ?? []).map(\.entityID)) == Set(groups.map(\.entityID)), "each outline row names its system")
         // A selection only highlights; Open drills to the entity's frame, never a scene.
         let stackBefore = map.navigation["p-atlas"]!.current
         let relayoutsBefore = map.relayouts["p-atlas"] ?? 0

@@ -62,7 +62,7 @@ private func map(total: Int, publication: ArchitecturePublication) throws -> Who
         "folders": .array(folders), "languages": .array([]), "runs": .array(runs), "files": .array(files),
         "next_cursor": .null]))
     guard let set = WholeMapFileSet(page) else { throw RuntimeFailure("the file set didn't decode") }
-    return WholeMapTiles(scene: scene, geometry: try WholeSceneLayout.layout(scene.input), files: set)
+    return WholeMapTiles(scene: scene, geometry: try WholeSceneLayout.layout(scene.input, weights: [:], anchor: nil, sizes: scene.wholeSizes).geometry, files: set)
 }
 
 private struct Zoom { let name: String; let viewport: WorkspaceViewport }

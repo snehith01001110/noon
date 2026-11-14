@@ -30,15 +30,18 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
             #expect(scene.cards.isEmpty && scene.edges.isEmpty)
             #expect(ArchitectureProjection(p).scene(whole(context)).canonicalJSON() == scene.canonicalJSON(), "\(name)")
             let groups = scene.frames.filter { $0.role == .group }
-            #expect(!groups.isEmpty, "\(name) has groups")
+            // MZ3: a system is a group of two frames or more, or a single frame of its own.
+            let systems = scene.frames.filter { $0.groupNodeID == nil }
+            #expect(!systems.isEmpty, "\(name) has systems")
             let groupIDs = Set(groups.map(\.nodeID))
             for frame in scene.frames where frame.role != .group {
-                #expect(frame.groupNodeID.map(groupIDs.contains) == true)
+                if let group = frame.groupNodeID { #expect(groupIDs.contains(group)) }
+                else { #expect(frame.role == .entity && frame.members.first == frame.entityID, "\(name): a one-frame system stands for itself") }
                 #expect(frame.sizeBin == SceneBinTable.frameBin(files: frame.files))
             }
             for group in groups {
                 let inside = scene.frames.filter { $0.groupNodeID == group.nodeID }
-                #expect(!inside.isEmpty && group.files == inside.reduce(0) { $0 + $1.files })
+                #expect(inside.count >= 2 && group.files == inside.reduce(0) { $0 + $1.files }, "\(name): no group holds a single frame")
             }
         }
     }
@@ -50,8 +53,8 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
     // Every entity holds 3 files itself.
     let counts = Dictionary(uniqueKeysWithValues: p.entities.map { ($0.id, 3) })
     let scene = projection.scene(whole(), fileCounts: counts)
-    let groups = scene.frames.filter { $0.role == .group }
-    let drawn = groups.reduce(0) { $0 + $1.files }
+    let systems = scene.frames.filter { $0.groupNodeID == nil } // MZ3: groups and one-frame systems
+    let drawn = systems.reduce(0) { $0 + $1.files }
     #expect(drawn > 0 && drawn <= 3 * p.entities.count && drawn % 3 == 0)
     // A larger count, a larger frame.
     let bigger = projection.scene(whole(), fileCounts: counts.mapValues { $0 * 100 })
@@ -98,7 +101,8 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
         // Frames lie inside their groups.
         let byID = Dictionary(uniqueKeysWithValues: geometry.nodes.map { ($0.id, $0.frame) })
         for frame in scene.frames where frame.role != .group {
-            let (f, g) = (byID[frame.nodeID]!, byID[frame.groupNodeID!]!)
+            guard let group = frame.groupNodeID else { continue } // MZ3: a one-frame system is a root
+            let (f, g) = (byID[frame.nodeID]!, byID[group]!)
             #expect(f.x >= g.x && f.y >= g.y && f.x + f.width <= g.x + g.width && f.y + f.height <= g.y + g.height)
         }
     }
@@ -107,8 +111,8 @@ private func whole(_ context: String? = nil) -> ArchitectureSceneRequest {
 @Test func wholeSceneTitlesAreToldApart() throws {
     for name in corpus {
         let scene = ArchitectureProjection(try publication(name)).scene(whole())
-        let groups = scene.frames.filter { $0.role == .group }
-        #expect(Set(groups.map(\.title)).count == groups.count, "\(name) group titles")
+        let groups = scene.frames.filter { $0.role == .group }, systems = scene.frames.filter { $0.groupNodeID == nil }
+        #expect(Set(systems.map(\.title)).count == systems.count, "\(name) system titles")
         for group in groups {
             let inside = scene.frames.filter { $0.groupNodeID == group.nodeID }
             #expect(Set(inside.map(\.title)).count == inside.count, "\(name) frames of \(group.title)")
@@ -496,4 +500,38 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
         }
     }
     #expect(Set(WholeMapMarkText.communityHues).count == 12)
+}
+
+/// MZ3: a frame is as big as its files need: whole 24 pt tiles, about 1.6 wide to 1
+/// tall, at least five columns; its tiles fill it at full size, and a whole map laid
+/// out with these sizes places every frame at its own.
+@Test func framesAreTheSizeOfTheirFiles() throws {
+    for files in [0, 1, 3, 5, 7, 40, 117, 229, 1_229, 30_000] {
+        let size = WholeFrameSize.size(files: files)
+        let frame = SceneRect(x: 0, y: 0, width: size.width, height: size.height)
+        let grid = ArchitectureTileGrid(frame: frame, count: files)
+        let n = max(1, files), columns = WholeFrameSize.columns(files: n)
+        #expect(columns >= 5 && size.width == Double(columns) * 24 + 8, "\(files): \(columns) columns")
+        if files > 0 {
+            #expect(grid.side == 24 && grid.columns <= columns, "\(files) files: tiles at full size")
+            let used = Double(files) * 24 * 24, area = grid.content.width * grid.content.height
+            if files >= 40 { #expect(used / area > 0.85, "\(files) files fill their frame: \(used / area)") }
+        }
+        let ratio = size.width / (size.height - SceneBinTable.frameTitleBand)
+        if files >= 40 { #expect(ratio > 1.2 && ratio < 2.4, "\(files) files: \(ratio)") }
+    }
+    let p = try publication("excalidraw.structure")
+    let counts = Dictionary(uniqueKeysWithValues: p.entities.enumerated().map { ($1.id, 1 + ($0 * 37) % 400) })
+    let scene = ArchitectureProjection(p).scene(whole(), fileCounts: counts)
+    let geometry = try WholeSceneLayout.layout(scene.input, weights: [:], anchor: nil, sizes: scene.wholeSizes).geometry
+    let byID = Dictionary(uniqueKeysWithValues: geometry.nodes.map { ($0.id, $0.frame) })
+    for frame in scene.frames where frame.role != .group {
+        let expected = WholeFrameSize.size(files: frame.files)
+        #expect(byID[frame.nodeID]?.width == expected.width && byID[frame.nodeID]?.height == expected.height)
+    }
+    #expect(throws: (any Error).self) {
+        // A size the validator wasn't told about is refused.
+        let wrong = geometry
+        try SceneValidator.validate(wrong, for: scene.input)
+    }
 }
