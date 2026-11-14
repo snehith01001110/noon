@@ -26,6 +26,22 @@ Checked with real Claude Code 2.1.325 and Codex 0.169.0 on two disposable
 projects: each edited only its copies, and both merges went through. Visual
 and hands-on acceptance of these screens is still pending.
 
+## Next release — the map at any zoom
+
+The latest main/Play build (not published 0.4.0) draws the map for its size
+on screen:
+- **Fills the window:** Fit shows the whole map using most of the pane, with
+  room between systems and files at every zoom.
+- **Readable at any zoom:** names are 10 pt or more and never cover each other
+  or the tiles; far out a system is one block and an agent a 12 pt dot.
+- **Connections that stay:** lines between boxes stay drawn while files change
+  and join the boxes as they are drawn; rest on a file to see its own lines.
+- **Zoom can't lose the map:** out to half the fitted size, in until a file's
+  tile is large. Structure's cards show only their names when zoomed out.
+
+Checked by off-screen renders of three real maps at twelve zooms; visual
+acceptance of these screens is still pending.
+
 ## Next release — folder setup over SSH
 
 The latest main/Play build accepts a plain project folder or a repository with no

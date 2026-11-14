@@ -12,22 +12,8 @@ values (for `.env` files it reads the names only).
   them. The grid button beside the project's name switches to the
   structure (the systems as cards, with what their manifests declare) and
   back; Noon remembers the choice for each project.
-- **Names:** a system's or frame's title sits in its band when the band has
-  room, else on a small chip over its box, else it waits until you zoom in;
-  folder names show from about half zoom and file names close in, on chips
-  over their tiles, cut with "…" (a file's in the middle) rather than run
-  over anything. The most important names win when there isn't room for
-  all, and the names stay while the map glides.
-- **Lines:** each line joins two boxes as drawn: between systems while a
-  system is one block, between frames once both show theirs. The lines
-  drawn are the heaviest with an end in view, chosen when the map comes to
-  rest; the header counts the rest ("+N weaker connections not drawn").
-- **Structure at any zoom:** zoomed out under about 60 %, a system's card
-  shows only its name at a readable size; too small for that, it is a plain
-  block. Its card, menu and double-click work the same.
-- **Zoom:** zooming out stops at half the fitted size, so the map can't get
-  lost; zooming in goes until a file's tile is 64 pt (at least 400 %). Fit
-  fills the pane, up to 200 % for a small map.
+- **At each zoom:** see "What the map shows at each zoom" below: what is
+  drawn, named and connected from far out to a file's tile.
 - **Tiles:** each file is a tile in the frame of the system holding it, in
   bands by folder. A frame is as big as its files need; a system whose files
   are all in one frame is that one box, named for the system. Far out, a
@@ -214,6 +200,38 @@ values (for `.env` files it reads the names only).
     shows their two colors overlapping; its tooltip names the shared files.
     That's a possible conflict, not a confirmed one: merge one task, then
     check the other.
+
+## What the map shows at each zoom
+
+The whole map decides what to draw from how big each box is on screen, not
+from a zoom setting, so the same system can be a block while a larger one
+beside it already shows its files. Each step is taken a little later on the
+way back (at 85 % of where it came), so a zoom resting on a threshold
+doesn't flicker.
+
+| How big on screen | Boxes | Names | Lines | Agents |
+| --- | --- | --- | --- | --- |
+| A system under 28 pt and its tiles under 3 pt | One plain block, darker the more files it holds | The system's name on a chip when the block holds it | One line per pair of systems | A 12 pt dot in its colour on the block |
+| A system from 28 pt | The system, its frames as areas | Its name in its band, else on a chip | Lines between systems still one block, between frames once both systems show theirs | Dots while a capsule would be under 14 pt |
+| Tiles from 3 pt | Each file a tile in its frame, in bands by folder | Frames' names; folders' from 12 pt tiles where the folder spans 48 pt | As above | Capsules once 14 pt tall, with the agent's name when there is room |
+| Tiles from 6 pt | Tiles you can point at, click and double-click | Files' names on their tiles from 40 pt tiles | A file you point at or select draws its own lines | As above |
+
+- **Names** are 10 pt or more, never over each other or over tiles without
+  their own backing; a name that doesn't fit is cut with "…" (a file's in
+  the middle) to four characters at least, or waits until you zoom in. The
+  most important win when there isn't room for all: systems, then frames,
+  then folders, then files. Names stay while the map glides.
+- **Room:** at every zoom you can reach, about 8 pt between frames, 16 between
+  systems, 8 inside a system and 4 around a title.
+- **Lines** stay drawn through new files, summaries and layouts, never cross a
+  box, and are never fainter than 45 %; the heaviest 100 with an end in view
+  are drawn, the rest counted beside the Whole map button.
+- **Zoom:** out to half the fitted size, so the map can't get lost; in until a
+  file's tile is 64 pt (at least 400 %). Fit fills the pane, up to 200 % for
+  a small map.
+- **Structure (the grid button):** from about 60 % a system's card shows
+  everything; below that only its name at 11 pt; too small for that, a plain
+  block. Ports and file cards follow; arrows stay at least 1 pt.
 
 ## What the map understands
 

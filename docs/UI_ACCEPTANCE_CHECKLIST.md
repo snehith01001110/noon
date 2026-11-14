@@ -1112,6 +1112,46 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   `coverage.json` (codes and counts only; with the box ticked, full notes
   and a `map-….json`); no file names your home folder (`~` instead).
 
+### The map at any zoom (MZ0–MZ12)
+
+Open this repository and cal.com in Play; Fit, then zoom in step by step to a
+file's name and back out. The renders in `build/MZ12/renders/` show what
+each step should look like.
+
+- [ ] **Far (MZ5, MZ9):** zoomed out to the stop (half of Fit), small systems
+  are plain blocks, darker the more files they hold, each with its name on a
+  chip when it fits; nothing is outlined in a box smaller than 12 pt; every
+  agent is a 12 pt dot in its colour on the block it works in, four side by
+  side at most, then "+N".
+- [ ] **Systems and frames (MZ3–MZ5a):** at Fit the map fills most of the
+  pane; a system holding one frame is one box with one name; there is room
+  between systems, between frames and inside systems; frames are as big as
+  their files.
+- [ ] **Tiles and names (MZ6):** closer in, folders' names appear on their
+  tiles, then files' names; no name lies over another or over tiles
+  without its own backing; cut names end in "…" (a file's in the middle);
+  names stay while the camera glides (Fit, Back, double-click).
+- [ ] **Lines (MZ1, MZ2, MZ7):** lines between systems never blink when
+  files change or a summary arrives; each joins the boxes as drawn (systems
+  far out, frames closer in) and never crosses one; lines are clearly
+  visible, likely ones in a second colour; rest on a line for its card;
+  pointing at a system lights its lines.
+- [ ] **A file's own lines (MZ8):** rest on a tile: its lines appear at once,
+  amber to what it imports, blue from what imports it, along the ways
+  between systems; select a file and hover another, then move away: the
+  selected file's lines come back at once; no other file lines are drawn.
+- [ ] **Agents (MZ9):** with two or three tasks running, zoom out and in: a
+  dot at 12 pt far out, a capsule closer in; during Fit or Back the dots
+  stay 12 pt; rest on a dot for the agent's card; click opens the task.
+- [ ] **Zoom (MZ10):** pinch or scroll out stops at half of Fit; in goes until
+  a file's tile is large; quit and reopen with the map zoomed far in: it
+  comes back as it was.
+- [ ] **Structure (MZ11):** the grid button's Structure, zoomed out: cards
+  show only their names at a readable size, then plain blocks; arrows stay
+  visible; selecting, double-clicking and the menu still work. With
+  VoiceOver at Fit, a card read as its name or a block still offers Open and
+  its parts as actions.
+
 ## Workspace Cleanup
 
 - [ ] **At a glance:** the window opens with one number ("32.5 GB can be

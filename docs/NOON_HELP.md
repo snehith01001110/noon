@@ -578,7 +578,9 @@ other.
   declare, and back. Noon remembers the choice for each project.
 - **Connections:** bright lines are proven imports. Lighter ones are
   likely: Noon matched a name to the one place it is declared, without a
-  compiler's proof. Zoom in and the lines between files take over.
+  compiler's proof. Lines join the boxes as they are drawn: systems far
+  out, frames closer in. Rest on a file's tile (or select the file) to see
+  its own lines: amber to what it imports, blue from what imports it.
 - **Communities:** the palette button colours the systems whose files import
   each other more than the rest. A community shows where imports cluster;
   it isn't a team or a system.
@@ -607,7 +609,13 @@ other.
 - **Open a system:** double-click it (on the whole map, the camera moves
   onto its frame).
 - **Go back:** ⌘[.
-- **Move around:** drag to pan; + and − zoom; F fits.
+- **Move around:** drag to pan; + and − zoom; F fits. Zoom stops at half
+  the fitted size and goes in until a file's tile is large.
+- **At every zoom:** boxes, names, lines and agents are drawn as their size on
+  screen allows: far out a system is a plain block and an agent a dot in its
+  colour; closer in the frames, the tiles, the folders' and files' names
+  appear. Names never cover each other; one that doesn't fit is cut or waits.
+  The Map Guide's "What the map shows at each zoom" has the details.
 - **Hover:** point at a system to light its connections; rest on a
   connection or an agent to see a card about it.
 - **Choose a system** in the navigator to show it.

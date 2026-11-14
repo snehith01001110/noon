@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
 private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files",
                                      "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit", "mz5a_marks", "rule7_titles", "rule1", "rule2", "rule4", "mz6_named", "mz6_draw_ms",
-                                     "rule3_lines", "mz9_tokens"]
+                                     "rule3_lines", "mz9_tokens", "rule7"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -462,7 +462,7 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
         // MZ6 review: a pass at file names' zoom within the probe's 8 ms (a pan's frame).
         "mz6_draw_ms": rows.filter { ($0["zoom"] as? String ?? "").hasPrefix("tiles-") && ($0["draw_ms"] as? Double ?? 0) > 8 }.count,
         "rule5": sum("rule5_faint_lines"),
-        "rule7": sum("rule7_crowded"), "rule7_boxes": reachable("rule7_boxes"), "rule7_tiles": reachable("rule7_tiles"),
+        "rule7": reachable("rule7_crowded"), "rule7_boxes": reachable("rule7_boxes"), "rule7_tiles": reachable("rule7_tiles"),
         "rule7_titles": reachable("rule7_titles"),
         "mz5_strokes": sum("strokes_under_12pt") + rows.filter { ($0["stroke_nesting"] as? Int ?? 0) > 2 }.count,
         "mz5_hidden_tiles": sum("hidden_pickable_tiles"), "mz5a_marks": sum("marks_missing"),

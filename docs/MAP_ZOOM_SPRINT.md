@@ -90,7 +90,12 @@ everything from 60 % zoom, its name alone at 11 pt (two lines at most) while it
 holds that, else a plain block, keeping a richer form to 85 % of its threshold;
 ports and file cards follow; the group's title is at least 11 pt; dependency
 arrows 1 pt, were 0.9; shown as its name or a block a card
-is one VoiceOver element with Open and its parts as actions).
+is one VoiceOver element with Open and its parts as actions). MZ12 (MAP_GUIDE's "What the map shows at each
+zoom", NOON_HELP and RELEASE_USER_GUIDE in step, eight checklist rows;
+`render_map.sh --check` on the committed fixture in `verify.sh`'s app tier
+beside the tile probe, every rule enforced at the zooms that can be reached;
+MZ4's two layout shares are reported, not enforced, while the user decides
+the trade-off; the final renders are in `build/MZ12/renders/`).
 
 ## What the user reported, and what causes each
 

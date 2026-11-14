@@ -159,6 +159,11 @@ if runs app; then
   # LM11: the whole map's tile layer at 10,000 and 100,000 files: it fails
   # when a case draws nothing or a p95 passes 24 ms, and warns past 8 ms.
   bash scripts/measure_tile_render.sh > /dev/null
+  # MZ12: the whole map's drawing at twelve zooms on the committed fixture (six made-up
+  # agents): every gate of docs/MAP_ZOOM_SPRINT.md's rules held (render_map --check).
+  render_out="$(mktemp -d "${TMPDIR:-/tmp}/atlas-render-map.XXXXXX")"
+  bash scripts/render_map.sh --check --agents 6 --out "${render_out}" Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas > /dev/null
+  rm -rf "${render_out}"
   # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
   # measured, printed and enforced.
   bash scripts/measure_terminal_path.sh --enforce > /dev/null
