@@ -559,11 +559,10 @@ impl Server {
     pub(super) fn copy_specs(&self, task: &str) -> Result<Vec<crate::place::CopySpec>> {
         let mut specs = Vec::new();
         for copy in crate::copies::of(&self.db.0, task)? {
-            if crate::workspace_cleanup_journal::fully_removed(&self.db.0, &copy.id)? {
-                continue;
-            }
+            let removed = crate::workspace_cleanup_journal::fully_removed(&self.db.0, &copy.id)?;
             let identity = crate::repository_identity::load(&self.db.0, &copy.project_id)?;
             specs.push(crate::place::CopySpec {
+                removed,
                 name: self.project_name(&copy.project_id),
                 folder: identity.root().to_string_lossy().into_owned(),
                 git_common_dir: identity.common().to_string_lossy().into_owned(),

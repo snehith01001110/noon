@@ -41,6 +41,9 @@ pub struct Server {
     pub agent: Agent,
 }
 
+/// XP10: tasks `noon_status` names in all, its copies' projects included.
+const NAMED: usize = 8;
+
 /// AC4: Claude Code's `--allowedTools` pattern pre-approving Noon's tools.
 pub const ALLOWED: &str = "mcp__noon__*";
 
@@ -197,9 +200,18 @@ fn tool_text(text: String, is_error: bool) -> Value {
 
 /// What a call's arguments ask, or why they're wrong (the right form shown).
 enum Ask {
-    Status { full: bool },
-    File { path: String },
-    Find { query: String, limit: usize },
+    Status {
+        full: bool,
+    },
+    /// XP10: `copy` is (project, session) for a path in one of the task's copies.
+    File {
+        path: String,
+        copy: Option<(String, String)>,
+    },
+    Find {
+        query: String,
+        limit: usize,
+    },
 }
 
 fn parse(name: &str, arguments: &Value) -> std::result::Result<Ask, String> {
@@ -234,6 +246,7 @@ fn parse(name: &str, arguments: &Value) -> std::result::Result<Ask, String> {
         "noon_file" => match arguments.get("path").and_then(Value::as_str) {
             Some(path) if known(&["path"]) && !path.trim().is_empty() => Ok(Ask::File {
                 path: path.trim().trim_start_matches("./").to_owned(),
+                copy: None,
             }),
             _ => Err("noon_file takes {\"path\": \"<repository-relative path>\"}".into()),
         },
@@ -266,14 +279,25 @@ fn parse(name: &str, arguments: &Value) -> std::result::Result<Ask, String> {
 
 /// A path as `noon_file` asks it: repository-relative; an absolute one, or one
 /// with `..`, made so against the task's workspace (`None` outside it).
-fn repository_path(server: &Server, path: &str) -> Option<String> {
+/// XP10: or one in one of the task's copies, with that copy's project and id.
+type InCopy = Option<(String, String)>;
+fn repository_path(server: &Server, path: &str) -> Option<(String, InCopy)> {
     let plain = !path.starts_with('/') && !path.split('/').any(|part| part == "..");
     if plain {
-        return Some(path.to_owned());
+        return Some((path.to_owned(), None));
     }
     let db = crate::database::Database::open_read_only(&server.data.join("atlas.sqlite3")).ok()?;
     let workspace = std::path::PathBuf::from(db.session(&server.session).ok()?.workspace);
-    super::hooks::relative(&workspace, Some(&workspace), path)
+    if let Some(own) = super::hooks::relative(&workspace, Some(&workspace), path) {
+        return Some((own, None));
+    }
+    crate::copies::of(&db.0, &server.session)
+        .ok()?
+        .into_iter()
+        .find_map(|copy| {
+            let found = super::hooks::relative(std::path::Path::new(&copy.workspace), None, path)?;
+            Some((found, Some((copy.project_id, copy.id))))
+        })
 }
 
 /// A `tools/call`: its result, never an error the client must handle apart.
@@ -283,16 +307,16 @@ fn call(server: &Server, params: &Value) -> Value {
     // AC3 review: Claude's tools use absolute paths; one in the task's
     // workspace is asked about as its repository path (never a false
     // all-clear for the raw string), one outside it is refused.
-    if let Ok(Ask::File { path }) = &parsed {
+    if let Ok(Ask::File { path, .. }) = &parsed {
         parsed = match repository_path(server, path) {
-            Some(path) => Ok(Ask::File { path }),
+            Some((path, copy)) => Ok(Ask::File { path, copy }),
             None => Err("noon_file takes a path inside your workspace: {\"path\": \"<repository-relative path>\"}".into()),
         };
     }
     // Every call of one of Noon's tools is recorded, its path when it has one.
     if tools::is_tool(name) {
         let path = match &parsed {
-            Ok(Ask::File { path }) => Some(path.as_str()),
+            Ok(Ask::File { path, .. }) => Some(path.as_str()),
             _ => None,
         };
         asked(server, name, path);
@@ -339,9 +363,60 @@ fn run(server: &Server, ask: Ask) -> Result<String> {
             let own = facts.own()?;
             let others = facts.others()?;
             let shared = facts.shared()?;
-            text::status(&own, &others, &shared, full, now)
+            let mut answer = text::status(&own, &others, &shared, full, now);
+            // XP10: then each copy's project, briefly (its other tasks), naming
+            // at most 8 tasks in all; past that, a count.
+            let mut named = others
+                .tasks
+                .iter()
+                .filter(|t| t.live)
+                .count()
+                .min(text::BRIEF_TASKS);
+            let db = crate::database::Database::open_read_only(&server.data.join("atlas.sqlite3"))?;
+            for copy in crate::copies::of(&db.0, &server.session)?
+                .into_iter()
+                .take(crate::copies::LIMIT)
+            {
+                if copy.state != "running" {
+                    continue;
+                }
+                let name: String =
+                    db.0.query_row(
+                        "SELECT name FROM projects WHERE id=?1",
+                        [&copy.project_id],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or_else(|_| "another project".into());
+                let theirs =
+                    Facts::open_waiting(&server.data, &copy.project_id, &copy.id, READ_WAIT)?;
+                let (others, shared) = (theirs.others()?, theirs.shared()?);
+                let live = others.tasks.iter().filter(|t| t.live).count();
+                let line = if live > 0 && named + live.min(text::BRIEF_TASKS) > NAMED {
+                    format!(
+                        "{live} other {} there.",
+                        if live == 1 { "task runs" } else { "tasks run" }
+                    )
+                } else {
+                    named += live.min(text::BRIEF_TASKS);
+                    text::brief(&others, &shared, false, now)
+                        .map(|b| b.replacen("Noon: ", "", 1))
+                        .unwrap_or_else(|| "no other task works there.".into())
+                };
+                answer.push_str(&format!(
+                    "\n\nIn your copy of {name} ({}): {line}",
+                    copy.workspace
+                ));
+            }
+            answer
         }
-        Ask::File { path } => text::file(&facts.file(&path)?, now),
+        Ask::File { path, copy: None } => text::file(&facts.file(&path)?, now),
+        Ask::File {
+            path,
+            copy: Some((project, session)),
+        } => text::file(
+            &Facts::open_waiting(&server.data, &project, &session, READ_WAIT)?.file(&path)?,
+            now,
+        ),
         Ask::Find { query, limit } => text::find(&facts.find(&query, limit)?, limit, now),
     })
 }

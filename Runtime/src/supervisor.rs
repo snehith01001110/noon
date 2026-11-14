@@ -418,8 +418,9 @@ fn run_owned() -> Result<()> {
     });
     // XP8: the task's copies of other projects: a watcher each, and the agent
     // given them as working folders.
-    let copies: Vec<crate::place::CopySpec> =
+    let all_copies: Vec<crate::place::CopySpec> =
         serde_json::from_value(spec["copies"].clone()).unwrap_or_default();
+    let copies: Vec<&crate::place::CopySpec> = all_copies.iter().filter(|c| !c.removed).collect();
     let mut copy_watches: Vec<(String, crate::workspace_watch::Watcher)> = copies
         .iter()
         .filter_map(|copy| {
@@ -546,8 +547,11 @@ fn run_owned() -> Result<()> {
         );
     }
     // XP8: the copies, for every provider's hook commands (no database read).
-    if !copies.is_empty() {
-        command.env(crate::place::COPIES_ENV, serde_json::to_string(&copies)?);
+    if !all_copies.is_empty() {
+        command.env(
+            crate::place::COPIES_ENV,
+            serde_json::to_string(&all_copies)?,
+        );
         if matches!(observer, Some(Observer::Claude(_))) {
             command.env("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1");
         }

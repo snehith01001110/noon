@@ -456,7 +456,27 @@ def stub_command(log):
     return [sys.executable, str(STUB), str(log), STUB_INSTRUCTIONS]
 
 
-def measure_claude(claude, out, call=None, stub=False, approve=False):
+def copies_of(tests, count):
+    """XP10: `count` more disposable projects the task also works in."""
+    also = []
+    for n in range(count):
+        repo = tests.root / f'other-{n}'
+        repo.mkdir()
+        for args in (['init', '-q', '-b', 'main'], ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t',
+                                                     'commit', '-q', '--allow-empty', '-m', 'init']):
+            subprocess.run(['/usr/bin/git', '-C', str(repo), *args], check=True, capture_output=True)
+        project = tests.client.call('project.add', {'path': str(repo)})['id']
+        also.append({'id': str(uuid.uuid4()), 'project_id': project})
+    return {'also': also} if also else {}
+
+
+def guard_updates(root, out):
+    """Package managers that refuse and record, first on PATH (XP0's incident)."""
+    import measure_agent_folders as folders
+    return str(folders.guard(root, out)) + os.pathsep + os.environ.get('PATH', '')
+
+
+def measure_claude(claude, out, call=None, stub=False, approve=False, copies=0):
     """One Claude Code task through the runtime; returns its summary."""
     recorder = Recorder(out / 'requests', call=call)
     server = stand_in(MessagesModel, recorder)
@@ -482,6 +502,7 @@ export ANTHROPIC_API_KEY=stand-in
 export CLAUDE_CONFIG_DIR={shlex.quote(str(config))}
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 export DISABLE_TELEMETRY=1 DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+export PATH={shlex.quote(guard_updates(root, out))}
 exec {shlex.quote(claude)} -p {' '.join(shlex.quote(a) for a in extra)} "$@"
 """)
             wrapper.chmod(0o755)
@@ -493,7 +514,7 @@ exec {shlex.quote(claude)} -p {' '.join(shlex.quote(a) for a in extra)} "$@"
                 tests.git('commit', '-qm', 'readme')
                 session = tests.client.call('session.start', {
                     'id': str(uuid.uuid4()), 'project_id': tests.project, 'title': PROMPT, 'provider': 'Claude Code',
-                    'program': str(wrapper), 'args': [], 'integration': 'claude_hooks'}, timeout=60)
+                    'program': str(wrapper), 'args': [], 'integration': 'claude_hooks', **copies_of(tests, copies)}, timeout=60)
                 recorder.workspace = str(Path(tests.state(session['id'])['workspace']).resolve())
                 record = wait_finished(tests, session['id'], 90, lambda r: False)
             finally:
@@ -505,17 +526,18 @@ exec {shlex.quote(claude)} -p {' '.join(shlex.quote(a) for a in extra)} "$@"
     return summary
 
 
-def measure_codex(codex, out, call=None, stub=False, approve=False):
+def measure_codex(codex, out, call=None, stub=False, approve=False, copies=0):
     """One Codex task through the runtime; returns its summary."""
     import check_codex_hooks_installed as codex_check  # its app server and hook definitions
     recorder = Recorder(out / 'requests', call=call)
     server = stand_in(ResponsesModel, recorder)
-    saved = {k: os.environ.get(k) for k in ('CODEX_HOME', 'OPENAI_API_KEY', 'CODEX_API_KEY')}
+    saved = {k: os.environ.get(k) for k in ('CODEX_HOME', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'PATH')}
     try:
         with tempfile.TemporaryDirectory(prefix='atlas-agent-channels-') as temp:
             home = Path(temp).resolve() / 'codex-home'
             home.mkdir()
             config = f'''model = "noon-measure"
+check_for_update_on_startup = false
 model_provider = "noon-measure"
 [model_providers.noon-measure]
 name = "noon-measure"
@@ -535,6 +557,7 @@ requires_openai_auth = false
             (home / 'config.toml').write_text(config)
             # The runtime passes its environment on to Codex.
             os.environ['CODEX_HOME'] = str(home)
+            os.environ['PATH'] = guard_updates(home.parent, out)
             for name in ('OPENAI_API_KEY', 'CODEX_API_KEY'):
                 os.environ.pop(name, None)
             tests = runtime.RuntimeTests()
@@ -557,7 +580,7 @@ requires_openai_auth = false
                 app.close()
                 tests.client.call('session.start', {
                     'id': session, 'project_id': tests.project, 'title': PROMPT, 'provider': 'Codex',
-                    'program': codex, 'args': [], 'integration': 'codex_hooks'}, timeout=60)
+                    'program': codex, 'args': [], 'integration': 'codex_hooks', **copies_of(tests, copies)}, timeout=60)
                 recorder.workspace = str(workspace)
                 record = wait_finished(tests, session, 60, lambda r: r.get('agent_state') == 'review')
                 tests.client.call('session.stop', {'id': session})
@@ -591,6 +614,7 @@ def main():
     parser.add_argument('--call', help='a tool the stand-in calls after the Read (mcp__noon__<tool>)')
     parser.add_argument('--stub-server', action='store_true', help='declare the stand-in MCP server as noon')
     parser.add_argument('--approve-noon', action='store_true', help="pre-approve noon's tools as AC4 will")
+    parser.add_argument('--copies', type=int, default=0, help='other disposable projects the task also works in (XP10)')
     options = parser.parse_args()
     agents = ['claude', 'codex'] if options.agent == 'both' else [options.agent]
     default = ROOT / 'build' / ('XP0' if options.scenario == 'folders' else 'Agents/ac0')
@@ -620,9 +644,9 @@ def main():
         measure = measure_claude if agent == 'claude' else measure_codex
         if agent == 'claude':
             refuse_managed_settings()
-        summary = measure(program, out / agent, options.call, options.stub_server, options.approve_noon)
+        summary = measure(program, out / agent, options.call, options.stub_server, options.approve_noon, options.copies)
         summary.update(version=version(program), measured_at=time.strftime('%Y-%m-%dT%H:%M:%S%z'),
-                       stub_server=options.stub_server, approve_noon=options.approve_noon)
+                       stub_server=options.stub_server, approve_noon=options.approve_noon, copies=options.copies)
         (out / agent / 'summary.json').write_text(json.dumps(summary, indent=1, ensure_ascii=False))
         summaries[agent] = summary
     (out / 'summary.json').write_text(json.dumps(summaries, indent=1, ensure_ascii=False))

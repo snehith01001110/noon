@@ -649,6 +649,11 @@ and what it says when a map is partial.
   ("Recently, Noon and the agent"); the task's row says "Noon told it 3×
   recently". Both show what Noon still holds of the recent activity of all
   tasks, so an old note drops out on a busy project.
+  A task that also works in other projects is told where each copy is and
+  where its original is, hears about the other tasks in each of those
+  projects when it reads or edits a file in its copy, and is told once
+  (every ten minutes at most) when it edits a project's own folder instead
+  of its copy, since such changes aren't reviewed or merged with the task.
 - **Activity observation:** Claude Code's activity reaches Noon over a
   temporary local connection, without transcripts, prompt or tool contents,
   or credentials. Terminal output is kept separately and can contain

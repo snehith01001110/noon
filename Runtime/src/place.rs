@@ -75,6 +75,7 @@ fn find_checkout(path: &Path) -> Option<(PathBuf, PathBuf)> {
 
 struct Project {
     id: String,
+    name: String,
     root: PathBuf,
     /// The root as registered (it may differ from the canonical one by a link).
     registered: PathBuf,
@@ -93,7 +94,7 @@ impl Projects {
         let mut statement = db
             .0
             .prepare(
-                "SELECT id,path,common_dir FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id) ORDER BY rowid",
+                "SELECT id,path,common_dir,name FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id) ORDER BY rowid",
             )
             .ok()?;
         let rows = statement
@@ -102,12 +103,13 @@ impl Projects {
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
                 ))
             })
             .ok()?;
         let mut projects = Vec::new();
         for row in rows {
-            let (id, registered, common) = row.ok()?;
+            let (id, registered, common, name) = row.ok()?;
             // A project whose folder is gone can't hold a file; one whose
             // repository can't be resolved is skipped.
             let (Ok(root), Ok(common)) = (
@@ -118,6 +120,7 @@ impl Projects {
             };
             projects.push(Project {
                 id,
+                name,
                 root,
                 registered: registered.into(),
                 common,
@@ -138,6 +141,11 @@ impl Projects {
         Self::read(Path::new(&data))
     }
 
+    /// A project's name (XP10's note says it).
+    pub fn name(&self, id: &str) -> Option<&str> {
+        self.0.iter().find(|p| p.id == id).map(|p| p.name.as_str())
+    }
+
     /// Whether `path` is under an imported project's own folder or the tasks'
     /// workspaces, by its spelling only (nothing on disk is looked at), so a
     /// shell command's path elsewhere is never examined.
@@ -155,6 +163,7 @@ impl Projects {
                 .iter()
                 .map(|(id, root, common)| Project {
                     id: (*id).into(),
+                    name: (*id).into(),
                     root: root.canonicalize().unwrap(),
                     registered: root.to_path_buf(),
                     common: common.canonicalize().unwrap(),
@@ -249,6 +258,10 @@ pub struct CopySpec {
     /// The project's own folder.
     pub folder: String,
     pub git_common_dir: String,
+    /// XP10: cleaned up since the task started: no watcher, no working folder,
+    /// never a copy for the hooks; the brief says it was removed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
 }
 
 /// The variable holding the task's copies (JSON), for every provider.
@@ -256,6 +269,14 @@ pub const COPIES_ENV: &str = "ATLAS_TASK_COPIES";
 
 /// The task's copies from the hook's environment; none when absent or unreadable.
 pub fn copies_from_env() -> Vec<CopySpec> {
+    all_copies_from_env()
+        .into_iter()
+        .filter(|c| !c.removed)
+        .collect()
+}
+
+/// Every copy the variable names, removed ones too (the brief's).
+pub fn all_copies_from_env() -> Vec<CopySpec> {
     std::env::var(COPIES_ENV)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())

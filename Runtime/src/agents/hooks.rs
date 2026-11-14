@@ -52,6 +52,19 @@ pub enum Moment {
     Read(Vec<String>),
     /// Repository-relative paths the agent is about to edit.
     Edit(Vec<String>),
+    /// XP10: paths in one of the task's copies (relative to its workspace),
+    /// read or about to be edited: told from that copy's project's facts.
+    InCopy {
+        copy: crate::place::CopySpec,
+        paths: Vec<String>,
+    },
+    /// XP10: the agent edited a file in a project's own folder (XP4's place).
+    OriginalEdit {
+        project: String,
+        name: String,
+        /// The file, relative to that folder (the note's record names it).
+        path: String,
+    },
 }
 
 /// One thing told, for the activity journal (`advice`).
@@ -226,6 +239,14 @@ pub fn answer(
                     text,
                 });
             }
+            // XP10: where its copies are (or that one was removed).
+            if let Some(text) = text::copies(&crate::place::all_copies_from_env()) {
+                advice.push(Advice {
+                    kind: "brief",
+                    path: None,
+                    text,
+                });
+            }
         }
         Moment::Prompt => {
             let delta = facts.since(&told.known)?;
@@ -240,102 +261,61 @@ pub fn answer(
             }
         }
         Moment::Read(paths) | Moment::Edit(paths) => {
-            for path in paths.iter().take(MAX_PATHS) {
-                if advice.len() >= MAX_NOTES {
-                    break;
-                }
-                late(started)?;
-                let file = facts.file(path)?;
-                let mut touches: Vec<Touch> = file
-                    .changed_by
+            notes(
+                &facts,
+                &paths,
+                "",
+                context,
+                &mut told,
+                &mut advice,
+                started,
+                now,
+            )?;
+        }
+        // XP10: a copy's files are told from its project's facts, under its id.
+        Moment::InCopy { copy, paths } => {
+            let left = DEADLINE
+                .saturating_sub(started.elapsed())
+                .max(Duration::from_millis(10));
+            let theirs =
+                Facts::open_waiting(&context.data, &copy.project_id, &copy.session_id, left)?;
+            let prefix = format!("{}:", copy.session_id);
+            notes(
+                &theirs,
+                &paths,
+                &prefix,
+                context,
+                &mut told,
+                &mut advice,
+                started,
+                now,
+            )?;
+        }
+        // XP10: once per project per ten minutes, on an edit of its own folder.
+        Moment::OriginalEdit {
+            project,
+            name,
+            path,
+        } => {
+            let key = format!("original:{project}");
+            if told.notes.get(&key).is_none_or(|n| now - n.at >= REPEAT_MS) {
+                let copies = crate::place::copies_from_env();
+                let copy = copies
                     .iter()
-                    .map(|c| Touch {
-                        task: c.task.clone(),
-                        verb: c.status.clone(),
-                        at: c.observed_at,
-                    })
-                    .collect();
-                // AF1: a journal edit the change list doesn't show yet.
-                for edited in &file.edited_by {
-                    if !touches
-                        .iter()
-                        .any(|t| t.task.session == edited.task.session)
-                    {
-                        touches.push(Touch {
-                            task: edited.task.clone(),
-                            verb: "edited".into(),
-                            at: edited.at,
-                        });
-                    }
-                }
-                for touched in file.touched_by.iter().filter(|t| now - t.at <= LIVE_MS) {
-                    if !touches
-                        .iter()
-                        .any(|t| t.task.session == touched.task.session)
-                    {
-                        touches.push(Touch {
-                            task: touched.task.clone(),
-                            verb: "last touched".into(),
-                            at: touched.at,
-                        });
-                    }
-                }
-                let conflict = !file.conflicts.is_empty();
-                if touches.is_empty() && !conflict {
-                    continue;
-                }
-                if touches.is_empty() {
-                    // Predicted to conflict, though nobody's change is listed now.
-                    touches = file
-                        .conflicts
-                        .iter()
-                        .map(|c| Touch {
-                            task: c.with.clone(),
-                            verb: "changed".into(),
-                            at: file.as_of,
-                        })
-                        .collect();
-                }
-                let mut sessions: Vec<String> = touches
-                    .iter()
-                    // A journal edit the change list then lists is the same
-                    // fact: not noted again (AF1 review).
-                    .map(|t| {
-                        let verb = if t.verb == "edited" {
-                            "modified"
-                        } else {
-                            &t.verb
-                        };
-                        format!("{}:{verb}", t.task.session)
-                    })
-                    .collect();
-                sessions.sort();
-                let fact = format!(
-                    "{}|{}",
-                    sessions.join(","),
-                    if conflict { "conflict" } else { "" }
+                    .find(|c| c.project_id == project)
+                    .map(|c| c.workspace.as_str());
+                told.notes.insert(
+                    key,
+                    Noted {
+                        at: now,
+                        fact: String::new(),
+                    },
                 );
-                if told
-                    .notes
-                    .get(path)
-                    .is_some_and(|n| n.fact == fact && now - n.at < REPEAT_MS)
-                {
-                    continue;
-                }
-                if let Some(text) = text::note(
-                    &touches,
-                    conflict,
-                    context.tools,
-                    now,
-                    file.behind.as_deref(),
-                ) {
-                    told.notes.insert(path.clone(), Noted { at: now, fact });
-                    advice.push(Advice {
-                        kind: "note",
-                        path: Some(path.clone()),
-                        text,
-                    });
-                }
+                advice.push(Advice {
+                    kind: "note",
+                    path: Some(path),
+                    text: text::original_folder(&name, copy),
+                });
             }
         }
     }
@@ -536,6 +516,49 @@ pub fn claude_moment(value: &Value, workspace: &Path) -> Option<Moment> {
     }
 }
 
+/// XP10: a moment with nothing of the task's own project is no moment.
+pub fn own(moment: Option<Moment>) -> Option<Moment> {
+    match moment {
+        Some(Moment::Read(paths) | Moment::Edit(paths)) if paths.is_empty() => None,
+        moment => moment,
+    }
+}
+
+/// XP10: Claude Code's moment for files in one of the task's copies: a file
+/// tool's read or search, or an edit about to happen (the first copy named).
+pub fn claude_copy_moment(value: &Value, copies: &[crate::place::CopySpec]) -> Option<Moment> {
+    let cwd = value["cwd"].as_str().map(Path::new);
+    let tool = value["tool_name"].as_str().unwrap_or("");
+    let keys: &[&str] = match (value["hook_event_name"].as_str()?, tool) {
+        ("PostToolUse", "Read" | "Grep" | "Glob") => &["file_path", "path"],
+        ("PreToolUse", "Edit" | "Write" | "MultiEdit") => &["file_path"],
+        _ => return None,
+    };
+    let paths: Vec<&str> = keys
+        .iter()
+        .filter_map(|k| value["tool_input"][*k].as_str())
+        .collect();
+    in_copies(copies, cwd, &paths)
+}
+
+/// The first copy any of `paths` is in, with those paths relative to it.
+pub fn in_copies(
+    copies: &[crate::place::CopySpec],
+    cwd: Option<&Path>,
+    paths: &[&str],
+) -> Option<Moment> {
+    copies.iter().find_map(|copy| {
+        let found: Vec<String> = paths
+            .iter()
+            .filter_map(|p| relative(Path::new(&copy.workspace), cwd, p))
+            .collect();
+        (!found.is_empty()).then(|| Moment::InCopy {
+            copy: copy.clone(),
+            paths: found,
+        })
+    })
+}
+
 /// AF1: a shell command that writes files (`sed -i`, a redirection, a
 /// here-document into a file) is an edit of those inside the workspace;
 /// `None` for one that writes none Atlas can name.
@@ -570,4 +593,118 @@ pub fn codex_moment(value: &Value, workspace: &Path) -> Option<Moment> {
         }
         _ => None,
     }
+}
+
+/// The notes on `paths` (at most `MAX_NOTES` in all, at most `MAX_PATHS`
+/// looked at) from `facts`; `prefix` keeps a copy's paths apart in `told`.
+#[allow(clippy::too_many_arguments)]
+fn notes(
+    facts: &Facts,
+    paths: &[String],
+    prefix: &str,
+    context: &Context,
+    told: &mut Told,
+    advice: &mut Vec<Advice>,
+    started: Instant,
+    now: i64,
+) -> anyhow::Result<()> {
+    for path in paths.iter().take(MAX_PATHS) {
+        if advice.len() >= MAX_NOTES {
+            break;
+        }
+        late(started)?;
+        let key = format!("{prefix}{path}");
+        let file = facts.file(path)?;
+        let mut touches: Vec<Touch> = file
+            .changed_by
+            .iter()
+            .map(|c| Touch {
+                task: c.task.clone(),
+                verb: c.status.clone(),
+                at: c.observed_at,
+            })
+            .collect();
+        // AF1: a journal edit the change list doesn't show yet.
+        for edited in &file.edited_by {
+            if !touches
+                .iter()
+                .any(|t| t.task.session == edited.task.session)
+            {
+                touches.push(Touch {
+                    task: edited.task.clone(),
+                    verb: "edited".into(),
+                    at: edited.at,
+                });
+            }
+        }
+        for touched in file.touched_by.iter().filter(|t| now - t.at <= LIVE_MS) {
+            if !touches
+                .iter()
+                .any(|t| t.task.session == touched.task.session)
+            {
+                touches.push(Touch {
+                    task: touched.task.clone(),
+                    verb: "last touched".into(),
+                    at: touched.at,
+                });
+            }
+        }
+        let conflict = !file.conflicts.is_empty();
+        if touches.is_empty() && !conflict {
+            continue;
+        }
+        if touches.is_empty() {
+            // Predicted to conflict, though nobody's change is listed now.
+            touches = file
+                .conflicts
+                .iter()
+                .map(|c| Touch {
+                    task: c.with.clone(),
+                    verb: "changed".into(),
+                    at: file.as_of,
+                })
+                .collect();
+        }
+        let mut sessions: Vec<String> = touches
+            .iter()
+            // A journal edit the change list then lists is the same
+            // fact: not noted again (AF1 review).
+            .map(|t| {
+                let verb = if t.verb == "edited" {
+                    "modified"
+                } else {
+                    &t.verb
+                };
+                format!("{}:{verb}", t.task.session)
+            })
+            .collect();
+        sessions.sort();
+        let fact = format!(
+            "{}|{}",
+            sessions.join(","),
+            if conflict { "conflict" } else { "" }
+        );
+        if told
+            .notes
+            .get(&key)
+            .is_some_and(|n| n.fact == fact && now - n.at < REPEAT_MS)
+        {
+            continue;
+        }
+        if let Some(text) = text::note(
+            &touches,
+            conflict,
+            context.tools,
+            now,
+            file.behind.as_deref(),
+        ) {
+            told.notes.insert(key, Noted { at: now, fact });
+            advice.push(Advice {
+                kind: "note",
+                path: Some(path.clone()),
+                text,
+            });
+        }
+    }
+    Ok(())
 }

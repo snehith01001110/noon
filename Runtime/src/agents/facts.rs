@@ -347,46 +347,7 @@ fn clock(ms: i64) -> String {
     crate::platform::local_time(ms / 1000).map_or("--:--".into(), |(h, m)| format!("{h:02}:{m:02}"))
 }
 
-/// The app's agent names (`agent-identities-v1.json`): a name the user chose,
-/// or "Agent <slot>". Anything unreadable gives none.
-pub fn agent_names(data: &Path) -> HashMap<String, String> {
-    #[derive(Deserialize)]
-    struct Agent {
-        #[serde(rename = "sessionID")]
-        session: String,
-        slot: u32,
-        name: Option<String>,
-    }
-    #[derive(Deserialize)]
-    struct Document {
-        #[serde(rename = "schemaVersion")]
-        version: u32,
-        agents: Vec<Agent>,
-    }
-    let path = data.join("agent-identities-v1.json");
-    let readable =
-        std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= NAMES_BYTES);
-    let document = readable
-        .then(|| std::fs::read(&path).ok())
-        .flatten()
-        .and_then(|bytes| serde_json::from_slice::<Document>(&bytes).ok())
-        .filter(|d| d.version == 1);
-    document
-        .map(|d| {
-            d.agents
-                .into_iter()
-                .map(|a| {
-                    let name = a
-                        .name
-                        .map(|n| n.trim().to_owned())
-                        .filter(|n| !n.is_empty())
-                        .unwrap_or_else(|| format!("Agent {}", a.slot));
-                    (a.session, name)
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
+pub use super::names::agent_names;
 
 pub fn decode_path(file_id: &str) -> Option<String> {
     let raw = base64::engine::general_purpose::STANDARD
@@ -503,13 +464,20 @@ impl Facts {
 
     /// A task as told: its agent's name (or when it started), provider, title.
     pub fn task_ref(&self, session: &Session) -> TaskRef {
-        let name = self.names.get(&session.id).cloned().unwrap_or_else(|| {
-            format!(
-                "the {} task started at {}",
-                session.provider,
-                clock(session.created_at)
-            )
-        });
+        // XP10: another task's copy goes by its task's agent.
+        let task = session.copy_of.as_ref().unwrap_or(&session.id);
+        let name = self
+            .names
+            .get(&session.id)
+            .or_else(|| self.names.get(task))
+            .cloned()
+            .unwrap_or_else(|| {
+                format!(
+                    "the {} task started at {}",
+                    session.provider,
+                    clock(session.created_at)
+                )
+            });
         TaskRef {
             session: session.id.clone(),
             name,

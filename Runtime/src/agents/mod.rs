@@ -10,8 +10,11 @@
 pub mod facts;
 pub mod hooks;
 pub mod mcp;
+pub mod names;
 pub mod text;
 pub mod tools;
 
+#[cfg(test)]
+mod copies_tests;
 #[cfg(test)]
 mod tests;

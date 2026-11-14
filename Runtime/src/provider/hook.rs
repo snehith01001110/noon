@@ -186,12 +186,59 @@ pub fn forward_hook() -> Result<()> {
         .filter(|p| p.copy.is_none())
         .filter_map(|p| crate::agents::facts::decode_path(p.file_id.as_deref()?))
         .collect();
+    // XP10: otherwise a copy's files (told from its project's facts), otherwise
+    // an edit of a project's own folder (told once).
+    let in_copy = packets.iter().find_map(|p| p.copy.clone()).map(|copy| {
+        let paths: Vec<String> = packets
+            .iter()
+            .filter(|p| p.copy.as_ref() == Some(&copy))
+            .filter_map(|p| crate::agents::facts::decode_path(p.file_id.as_deref()?))
+            .collect();
+        (copy, paths)
+    });
+    let original = packets.iter().find_map(|p| {
+        let place = p
+            .place
+            .as_ref()
+            .filter(|place| place.checkout == crate::place::Checkout::Folder)?;
+        (p.event == "Outside" && p.tool == "edit")
+            .then(|| {
+                Some((
+                    place.project.clone(),
+                    crate::agents::facts::decode_path(p.file_id.as_deref()?)?,
+                ))
+            })
+            .flatten()
+    });
     let sent = send_packets(&args[2], packets);
+    use crate::agents::hooks::Moment;
     let moment = if shell.is_empty() {
-        crate::agents::hooks::claude_moment(&value, Path::new(&args[4]))
+        crate::agents::hooks::own(crate::agents::hooks::claude_moment(
+            &value,
+            Path::new(&args[4]),
+        ))
     } else {
-        Some(crate::agents::hooks::Moment::Read(shell))
-    };
+        Some(Moment::Read(shell))
+    }
+    .or_else(|| crate::agents::hooks::claude_copy_moment(&value, &projects.1))
+    .or_else(|| {
+        let (copy, paths) = in_copy?;
+        let copy = projects.1.iter().find(|c| c.session_id == copy)?.clone();
+        Some(Moment::InCopy { copy, paths })
+    })
+    .or_else(|| {
+        let (project, path) = original?;
+        let name = projects
+            .get()
+            .and_then(|p| p.name(&project))
+            .unwrap_or("another project")
+            .to_owned();
+        Some(Moment::OriginalEdit {
+            project,
+            name,
+            path,
+        })
+    });
     if let Some(moment) = moment {
         tell(&args[2], &args[3], event, moment);
     }

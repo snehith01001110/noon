@@ -559,3 +559,64 @@ pub fn find(found: &Found, limit: usize, now: i64) -> String {
         "raise limit or narrow the query",
     )
 }
+
+/// XP10: the brief's lines about the task's copies of other projects: where
+/// each is and its original, or that a copy was removed; within the 600
+/// characters a brief may take (the rest summed up).
+pub fn copies(copies: &[crate::place::CopySpec]) -> Option<String> {
+    if copies.is_empty() {
+        return None;
+    }
+    let limit = crate::provider::ADVICE_CHARS;
+    let mut text = String::new();
+    for (index, copy) in copies.iter().enumerate() {
+        let sentence = if copy.removed {
+            format!(
+                "Noon: your copy of {} was removed; this task no longer works there.",
+                copy.name
+            )
+        } else {
+            format!(
+                "Noon: you also have your own copy of {} at {} (its original is at {}). Work in the copy: Noon reviews and merges it.",
+                copy.name, copy.workspace, copy.folder
+            )
+        };
+        let rest = copies.len() - index;
+        // Past the bound, the rest are counted; the agent's environment names them all.
+        let what = if rest == 1 { "copy" } else { "copies" };
+        let more = if text.is_empty() {
+            format!("Noon: you have {rest} {what} of other projects; each one's path is in the ATLAS_TASK_COPIES environment variable.")
+        } else {
+            format!(" Noon: you also have {rest} more {what} of other projects; each one's path is in the ATLAS_TASK_COPIES environment variable.")
+        };
+        let room = limit.saturating_sub(more.chars().count());
+        let joined = if text.is_empty() {
+            sentence.clone()
+        } else {
+            format!("{text} {sentence}")
+        };
+        if joined.chars().count() > if rest > 1 { room } else { limit } {
+            text.push_str(&more);
+            break;
+        }
+        text = joined;
+    }
+    (!text.is_empty()).then_some(text)
+}
+
+/// XP10: the one note when the agent edits a project's own folder (from the
+/// place XP4 records): with a copy of that project, where the copy is.
+pub fn original_folder(project: &str, copy: Option<&str>) -> String {
+    match copy {
+        Some(path) if path.chars().count() + project.chars().count() <= 400 => format!(
+            "Noon: this file is in {project}'s original folder. Your copy is at {path}; changes here aren't reviewed or merged with this task."
+        ),
+        // A path too long for the 600 characters: the environment names it.
+        Some(_) => format!(
+            "Noon: this file is in {project}'s original folder. Your copy's path is in the ATLAS_TASK_COPIES environment variable; changes here aren't reviewed or merged with this task."
+        ),
+        None => format!(
+            "Noon: this file is in {project}, which this task has no copy of; the change lands in its folder directly."
+        ),
+    }
+}

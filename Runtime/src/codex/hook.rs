@@ -86,10 +86,57 @@ pub fn forward_hook() -> Result<()> {
         // Parsed again only for the events that may say something.
         serde_json::from_slice::<serde_json::Value>(&raw)
             .ok()
-            .and_then(|value| crate::agents::hooks::codex_moment(&value, Path::new(&workspace)))
+            .and_then(|value| {
+                crate::agents::hooks::codex_moment(&value, Path::new(&workspace)).or_else(|| {
+                    // XP10: a patch about to edit one of the task's copies.
+                    let cwd = value["cwd"].as_str().map(Path::new);
+                    let paths = crate::agents::hooks::patch_paths(&value["tool_input"]);
+                    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+                    crate::agents::hooks::in_copies(&projects.1, cwd, &paths)
+                })
+            })
     } else {
         None
     };
+    use crate::agents::hooks::Moment;
+    // XP10: otherwise a copy's files read, otherwise an edit of a project's own folder.
+    let moment = moment
+        .or_else(|| {
+            let copy = reads.iter().find_map(|r| r.copy.clone())?;
+            let paths = reads
+                .iter()
+                .filter(|r| r.copy.as_ref() == Some(&copy))
+                .filter_map(|r| crate::agents::facts::decode_path(r.file.as_deref()?))
+                .collect();
+            let copy = projects.1.iter().find(|c| c.session_id == copy)?.clone();
+            Some(Moment::InCopy { copy, paths })
+        })
+        .or_else(|| {
+            let (project, path) = elsewhere.iter().find_map(|e| {
+                let place = e
+                    .place
+                    .as_ref()
+                    .filter(|p| p.checkout == crate::place::Checkout::Folder)?;
+                (e.tool == "edit")
+                    .then(|| {
+                        Some((
+                            place.project.clone(),
+                            crate::agents::facts::decode_path(e.file.as_deref()?)?,
+                        ))
+                    })
+                    .flatten()
+            })?;
+            let name = projects
+                .get()
+                .and_then(|p| p.name(&project))
+                .unwrap_or("another project")
+                .to_owned();
+            Some(Moment::OriginalEdit {
+                project,
+                name,
+                path,
+            })
+        });
     let (Some(moment), Some(folder)) = (moment, Path::new(&endpoint).parent()) else {
         return Ok(());
     };

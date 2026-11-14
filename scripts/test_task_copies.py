@@ -519,13 +519,121 @@ class TaskCopiesReachTests(TaskCopiesLifeTests):
         self.client.call('session.stop', {'id': task['id']})
 
 
+class TaskCopiesToldTests(TaskCopiesReachTests):
+    """XP10: what the agent is told about its copies: the brief's line per copy,
+    a note about a copy's file from that project's facts (naming the other task),
+    and one note when it edits a project's own folder."""
+
+    def stand_in(self, name, project, also=()):
+        folder = self.root / name
+        folder.mkdir(exist_ok=True)
+        program = folder / 'claude'
+        program.write_text('#!/bin/sh\n'
+                           'if [ "$1" = "--version" ]; then echo "2.1.325 (Claude Code)"; exit 0; fi\n'
+                           f'printf "%s\\n" "$@" > "{folder}/args"\n'
+                           f'env > "{folder}/env"\n'
+                           'exec sleep 600\n')
+        program.chmod(0o755)
+        args = dict(id=str(uuid.uuid4()), project_id=self.projects[project], title=f'Task {name}', provider='Claude Code',
+                    program=str(program), args=[], integration='claude_hooks')
+        if also:
+            args['also'] = [{'id': str(uuid.uuid4()), 'project_id': self.projects[p]} for p in also]
+        task = self.client.call('session.start', args, timeout=60)
+        self.wait_state(task['id'], {'running'})
+        self.until(lambda: (folder / 'env').exists() and (folder / 'args').exists(), 'the stand-in')
+        argv = (folder / 'args').read_text().splitlines()
+        env = dict(line.split('=', 1) for line in (folder / 'env').read_text().splitlines() if '=' in line)
+        return task, argv, env
+
+    def said(self, task, argv, env, payload):
+        variables = {k: v for k, v in os.environ.items() if not k.startswith('ATLAS_')}
+        variables.update({k: env[k] for k in env if k.startswith('ATLAS_')})
+        endpoint = Path(argv[argv.index('--plugin-dir') + 1]) / 'events.sock'
+        out = subprocess.run([str(runtime.BINARY), 'claude-event', str(endpoint), task['id'], task['workspace']],
+                             input=json.dumps(dict(payload, session_id=task['id'])), capture_output=True, text=True,
+                             timeout=10, env=variables)
+        self.assertEqual((out.returncode, out.stderr), (0, ''))
+        return json.loads(out.stdout)['hookSpecificOutput']['additionalContext'] if out.stdout.strip() else ''
+
+    def test_the_agent_is_told_where_its_copies_are_and_who_works_there(self):
+        task, argv, env = self.stand_in('one', 'a', also=('b',))
+        copy = self.copies(task)[0]
+        workspace = Path(copy['workspace']).resolve()
+        other, other_argv, other_env = self.stand_in('two', 'b')
+        own = Path(task['workspace']).resolve()
+        tool = lambda event, name, call, tool_input, cwd=own: {
+            'hook_event_name': event, 'tool_name': name, 'tool_use_id': call, 'tool_input': tool_input,
+            'tool_response': {'success': True}, 'cwd': str(cwd)}
+        # The brief: B's other task, then where the copy is and its original.
+        brief = self.said(task, argv, env, {'hook_event_name': 'SessionStart', 'source': 'startup', 'cwd': str(own)})
+        self.assertIn(f'you also have your own copy of repo-b at {copy["workspace"]} '
+                      f'(its original is at {self.repos["b"].resolve()}). Work in the copy: Noon reviews and merges it.', brief)
+        # B's other task edits README.md in its own workspace: reading the copy's README.md says so.
+        other_workspace = Path(other['workspace']).resolve()
+        self.said(other, other_argv, other_env, tool('PreToolUse', 'Edit', 'e0', {'file_path': str(other_workspace / 'README.md')},
+                                                     other_workspace))
+        self.said(other, other_argv, other_env, tool('PostToolUse', 'Edit', 'e0', {'file_path': str(other_workspace / 'README.md')},
+                                                     other_workspace))
+        note = ''
+        deadline = time.time() + 10
+        while not note and time.time() < deadline:
+            note = self.said(task, argv, env, tool('PostToolUse', 'Read', f'r{time.time()}', {'file_path': str(workspace / 'README.md')}))
+            time.sleep(0.2)
+        self.assertIn('the Claude Code task started at', note)
+        self.assertIn('this file', note)
+        # Within ten minutes: nothing more about it.
+        self.assertEqual(self.said(task, argv, env, tool('PostToolUse', 'Read', 'r2', {'file_path': str(workspace / 'README.md')})), '')
+        # An edit in B's own folder: once, naming the copy.
+        edit = tool('PostToolUse', 'Edit', 'o1', {'file_path': str(self.repos['b'] / 'README.md')})
+        self.assertEqual(self.said(task, argv, env, edit),
+                         f"Noon: this file is in repo-b's original folder. Your copy is at {copy['workspace']}; "
+                         "changes here aren't reviewed or merged with this task.")
+        self.assertEqual(self.said(task, argv, env, dict(edit, tool_use_id='o2')), '')
+        # A read there says nothing.
+        self.assertEqual(self.said(task, argv, env, tool('PostToolUse', 'Read', 'o3', {'file_path': str(self.repos['b'] / 'README.md')})), '')
+        for t in (task, other):
+            self.client.call('session.stop', {'id': t['id']})
+
+    def test_noon_tools_answer_about_a_copys_files_and_project(self):
+        task, argv, env = self.stand_in('three', 'a', also=('b',))
+        copy = self.copies(task)[0]
+        mcp = subprocess.Popen([str(runtime.BINARY), 'mcp', '--data-dir', str(self.directory), '--project', self.projects['a'],
+                                '--session', task['id'], '--agent', 'claude'],
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        def call(index, name, arguments):
+            mcp.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': index, 'method': 'tools/call',
+                                        'params': {'name': name, 'arguments': arguments}}) + '\n')
+            mcp.stdin.flush()
+            return json.loads(mcp.stdout.readline())['result']
+        try:
+            mcp.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': 0, 'method': 'initialize',
+                                        'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}}) + '\n')
+            mcp.stdin.flush()
+            mcp.stdout.readline()
+            status = call(1, 'noon_status', {})
+            self.assertFalse(status.get('isError'), status)
+            self.assertIn(f'In your copy of repo-b ({copy["workspace"]})', status['content'][0]['text'])
+            in_copy = call(2, 'noon_file', {'path': str(Path(copy['workspace']) / 'README.md')})
+            self.assertFalse(in_copy.get('isError'), in_copy)
+            elsewhere = call(3, 'noon_file', {'path': '/nowhere/README.md'})
+            self.assertTrue(elsewhere.get('isError'), elsewhere)
+        finally:
+            mcp.stdin.close()
+            mcp.wait(timeout=10)
+        self.client.call('session.stop', {'id': task['id']})
+
+
 for _name in [n for n in vars(TaskCopiesLifeTests) if n.startswith('test_')]:
     setattr(TaskCopiesReachTests, _name, None)
+    setattr(TaskCopiesToldTests, _name, None)
+for _name in [n for n in vars(TaskCopiesReachTests) if n.startswith('test_')]:
+    setattr(TaskCopiesToldTests, _name, None)
 
 # Each class's own cases run once.
 for _name in [n for n in vars(TaskCopiesTests) if n.startswith('test_')]:
     setattr(TaskCopiesLifeTests, _name, None)
     setattr(TaskCopiesReachTests, _name, None)
+    setattr(TaskCopiesToldTests, _name, None)
 
 if __name__ == '__main__':
     unittest.main()

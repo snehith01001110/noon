@@ -1148,7 +1148,7 @@ fn notes_off_or_an_older_runtime_s_task_says_nothing() {
 }
 
 /// `hooks::answer`, keeping what a reply told as its hook does once printed.
-fn told_answer(
+pub(super) fn told_answer(
     event: &str,
     moment: Moment,
     context: &Context,
@@ -1163,7 +1163,7 @@ fn told_answer(
 }
 
 /// A project where task `a` modified `src/a.ts` and `me` is the hook's task.
-fn noted(dir: &Path) -> (Database, crate::codegraph::store::Store, Context) {
+pub(super) fn noted(dir: &Path) -> (Database, crate::codegraph::store::Store, Context) {
     use crate::codegraph::store::OverlayStatus::Modified;
     let (db, store) = small(
         dir,

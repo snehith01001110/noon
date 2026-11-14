@@ -264,6 +264,34 @@ is kept beside the task's events socket (`told.json`) and recorded in the
 activity journal (`advice`). A task started with notes off
 (`ATLAS_AGENT_NOTES=0`, AC4's switch) is told nothing.
 
+**Told across projects (XP10).** A task with copies of other projects
+(XP6–XP8) is told, through the same moments and bounds:
+- **The brief** adds one advice naming each copy: "Noon: you also have your
+  own copy of NAME at PATH (its original is at PATH). Work in the copy: Noon
+  reviews and merges it." A copy cleaned up since the task started: "Noon:
+  your copy of NAME was removed; this task no longer works there." Within
+  600 characters; past them the rest are counted and the agent is pointed at
+  `ATLAS_TASK_COPIES`, which names every copy (removed ones marked).
+- **A read or edit in a copy** (Claude's file tools before or after, both
+  agents' plainly read shell commands, a Codex patch) is noted as any file
+  is, from that copy's project's facts: the other tasks there, another
+  task's copy named as its task.
+- **An edit in a project's own folder** (XP4's `outside` record with a place,
+  so after Claude's Edit or Write succeeds, or a shell write or Codex patch
+  there): once per project per task per 10 minutes, "Noon: this file is in
+  NAME's original folder. Your copy is at PATH; changes here aren't reviewed
+  or merged with this task." or, without a copy, "…in NAME, which this task
+  has no copy of; the change lands in its folder directly." Reads there say
+  nothing.
+- **`noon_file`** takes a path in a copy (answered from its project);
+  **`noon_status`** adds "In your copy of NAME (PATH): …" for each running
+  copy, naming at most 8 tasks in all (the rest counted).
+Measured with the installed agents and a stand-in model
+(`measure_agent_channels.py --copies 2`, Claude Code 2.1.325, Codex
+0.169.0): a task without copies costs what it did (standing 65 and 1,529
+characters, instructions 290 and 282); with two copies the brief is one
+398-character advice in both agents.
+
 **Noon's own server, declared (AC4).** Every observed task's agent gets
 Noon's read-only MCP server (`atlas-runtime mcp`, three tools: `noon_status`,
 `noon_file`, `noon_find`), its tools pre-approved in the runtime's own
