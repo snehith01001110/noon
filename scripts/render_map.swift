@@ -130,6 +130,8 @@ func zooms(_ dump: Dump, view: CGSize) -> [Zoom] {
             if pitch == 24, let start = out.first(where: { $0.name == "tiles-12" }) {
                 out.append(Zoom(name: "glide", viewport: start.viewport, moving: true, end: v))
             }
+            // MZ6 re-review: Fit from close in, drawn at its start (its names, placed at fit, the largest).
+            if pitch == 48 { out.append(Zoom(name: "glide-out", viewport: v, moving: true, end: fit)) }
         }
     }
     return out
@@ -191,7 +193,7 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
             WholeMapDrawing.draw(input, viewport: end, view: rect, displayScale: 2, moving: false, palette: palette, labels: &found, log: nil, context: &scratch)
             let placed = Array(WholeMapDrawing.place(found, view: rect, widths: widths, context: &scratch)
                 .prefix(WholeMapGlideText.most))
-            let k = v.scale / end.scale
+            let k = min(1, v.scale / end.scale)
             WholeMapDrawing.drawPlaced(placed, map: { r in
                 let p = v.viewPoint(from: end.worldPoint(from: GraphPoint(x: r.minX, y: r.minY)))
                 return CGRect(x: p.x, y: p.y, width: r.width * k, height: r.height * k)
@@ -257,7 +259,8 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     // Rule 1: text 10 pt or more, showing at least four characters (or all of a shorter one).
     // A glide's names are scaled with the camera for the move (MZ6 review), so rule 1's size
     // holds at its end, which is checked at rest.
-    let small = zoom.moving ? 0 : texts.filter { $0.size < 10 }.count
+    // And no name drawn larger than a title (MZ6 re-review: a zoom-out glide blew them up).
+    let small = zoom.moving ? texts.filter { $0.size > 12.01 }.count : texts.filter { $0.size < 10 }.count
     // MZ6: every system (a group, or a one-frame system) of 56 × 23 pt or more on screen is named
     // (the ticket's 18 pt can't hold a 10 pt chip, rule 1, 4 pt clear of its edges, rule 7).
     let named = Set(texts.filter { $0.kind == .title }.compactMap(\.owner))
@@ -417,7 +420,7 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
         "rule3_files": sum("rule3_frames_lost"), "rule3_lines": sum("rule3_pairs_unaccounted"),
         "rule4": sum("rule4_names_vanished"),
         // Every system of 56 x 23 pt or more named, at fit (the ticket) and at every zoom at rest.
-        "mz6_named": rows.filter { $0["zoom"] as? String != "glide" }.compactMap { $0["systems_unnamed"] as? Int }.reduce(0, +),
+        "mz6_named": rows.filter { !($0["zoom"] as? String ?? "").hasPrefix("glide") }.compactMap { $0["systems_unnamed"] as? Int }.reduce(0, +),
         // MZ6 review: a pass at file names' zoom within the probe's 8 ms (a pan's frame).
         "mz6_draw_ms": rows.filter { ($0["zoom"] as? String ?? "").hasPrefix("tiles-") && ($0["draw_ms"] as? Double ?? 0) > 8 }.count,
         "rule5": sum("rule5_faint_lines"),
@@ -471,7 +474,8 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
             for zoom in zooms(dump, view: view) {
                 let log = render(dump, zoom, view: view, agentCount: agentCount, widths: widths, to: folder.appendingPathComponent("\(zoom.name).png"))
                 if zoom.name == "tiles-24" { restLogs["glide"] = log }
-                rows.append(measure(dump, zoom, log, rest: zoom.moving ? restLogs["glide"] : nil, view: view, agentCount: agentCount))
+                if zoom.name == "fit" { restLogs["glide-out"] = log }
+                rows.append(measure(dump, zoom, log, rest: zoom.moving ? restLogs[zoom.name] : nil, view: view, agentCount: agentCount))
             }
             let layout = layoutNumbers(dump)
             let found = gates(rows, layout: layout)

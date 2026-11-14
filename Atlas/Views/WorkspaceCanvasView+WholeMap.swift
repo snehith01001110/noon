@@ -52,7 +52,9 @@ extension WorkspaceCanvasView {
                                                            context: &scratch).prefix(WholeMapGlideText.most))
         }
         // Moved and scaled with the camera (MZ6 review: as the cards' layer is), so they never pile up mid-move.
-        let k = now.scale / max(camera.to.scale, 1e-9)
+        // Never larger than at the end (MZ6 re-review: zooming out, names would start blown up;
+        // their places spread apart faster than they grow, so they still can't overlap).
+        let k = min(1, now.scale / max(camera.to.scale, 1e-9))
         WholeMapDrawing.drawPlaced(glideText.placed, map: { r in
             let p = now.viewPoint(from: camera.to.worldPoint(from: GraphPoint(x: r.minX, y: r.minY)))
             return CGRect(x: p.x, y: p.y, width: r.width * k, height: r.height * k)

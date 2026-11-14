@@ -615,6 +615,7 @@ enum WholeMapDrawing {
             if !placer.place(x: x, y: y, width: chipW, height: chipH) {
                 guard fallBack(), let cut = WholeMapLabelText.fitted(label.text, middle: false, fits: { width($0) <= Double(label.rect.width) - 8 }) else { continue }
                 let cw = width(cut) + 8, ch = label.size * 1.3 + 2
+                guard Double(label.rect.height) >= ch - 0.01 else { continue } // 4 pt clear of its box (rule 7)
                 x = Double(label.rect.midX) - cw / 2; y = Double(label.rect.midY) - ch / 2
                 guard placer.place(x: x, y: y, width: cw, height: ch) else { continue }
                 placed.append(WholeMapPlacedLabel(text: cut, rect: CGRect(x: x, y: y, width: cw, height: ch), size: label.size,
