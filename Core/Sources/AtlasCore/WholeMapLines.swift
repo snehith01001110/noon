@@ -22,13 +22,12 @@ public enum WholeMapLines {
 
     /// Each drawn bundle's polyline from `a` to `b`: its route; without one, nothing
     /// while routes are `pending`, else border to border. A bundle whose frames aren't
-    /// laid out has none, nor one `replaced` by the file lines drawn between its frames
-    /// (UI1). The drawing and the pointer both take these, so they never disagree.
+    /// laid out has none. The drawing and the pointer both take these, so they never disagree.
     public static func polylines(_ bundles: [WholeMapBundle], routes: [WholeMapRoutes.Key: [GraphPoint]]?, pending: Bool,
-                                 frames: [String: SceneRect], replaced: (String, String) -> Bool = { _, _ in false })
+                                 frames: [String: SceneRect])
         -> [WholeMapRoutes.Key: [GraphPoint]] {
         var out: [WholeMapRoutes.Key: [GraphPoint]] = [:]
-        for bundle in bundles where !replaced(bundle.a, bundle.b) {
+        for bundle in bundles {
             let key = WholeMapRoutes.Key(bundle.a, bundle.b)
             guard let ra = frames[key.a], let rb = frames[key.b] else { continue }
             if let route = routes?[key], route.count >= 2 { out[key] = route; continue }

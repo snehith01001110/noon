@@ -837,54 +837,7 @@ struct ArchitectureMapFixtures {
         // The title band is no tile.
         let band = block.world(GraphPoint(x: frame.grid.content.x + 1, y: frame.grid.content.y - 2))
         try check(map.tileHit(band, in: blocks, scale: 10) == nil, "the title band is no tile")
-        // MZ8: a file's own lines: the file pointed at (or selected) is asked once.
-        var lineWants = 0
-        map.onFileLinesWant = { lineWants += 1 }
-        let pointed = set0.path(of: Int(frame.files[0])), imported = set0.path(of: Int(frame.files[1]))
-        map.wantFileLines(projectID: id, path: pointed)
-        let lineRequest = try unwrap(map.fileLineRequests.first, "a file-lines request")
-        try check(lineRequest.path == pointed && lineRequest.revision == 5 && lineWants == 1, "the file at the set's revision")
-        map.wantFileLines(projectID: id, path: pointed)
-        try check(map.fileLineRequests == [lineRequest] && lineWants == 1, "resting on it again asks once")
-        func reply(_ path: String, revision: Int = 5) throws -> WholeMapFileEdges {
-            try WholeMapFileEdges(.object(["revision": .number(Double(revision)), "path": .string(path),
-                "imports": .array([.array([.string(imported), .string(owners[1]), .string("exact")])]),
-                "imported_by": .array([.array([.string(set0.path(of: Int(frame.files[2]))), .string(owners[1]), .string("likely")])]),
-                "imports_count": .number(1), "imported_by_count": .number(1), "truncated": .bool(false)]))
-        }
-        // A reply for another file, or another revision, is never drawn.
-        map.applyFileLines(try reply(imported), for: lineRequest)
-        try check(map.fileLines[id]?.edges == nil && map.drawnFileLines(id) == nil, "a reply for another file is ignored")
-        map.wantFileLines(projectID: id, path: imported)
-        map.wantFileLines(projectID: id, path: pointed)
-        let lineAgain = try unwrap(map.fileLineRequests.first, "asked again")
-        try check(lineAgain.attempt > lineRequest.attempt, "a new request")
-        map.applyFileLines(try reply(pointed, revision: 4), for: lineAgain)
-        try check(map.fileLines[id]?.edges == nil, "a reply of another revision is ignored")
-        map.wantFileLines(projectID: id, path: nil)
-        map.wantFileLines(projectID: id, path: pointed)
-        let third = try unwrap(map.fileLineRequests.first, "asked for the file once more")
-        map.applyFileLines(try reply(pointed), for: third)
-        let drawnLines = try unwrap(map.drawnFileLines(id), "its lines")
-        try check(drawnLines.from == (node, 0) && drawnLines.more == 0, "from its tile, all drawn")
-        try check(drawnLines.lines == [WholeMapFileLine(frame: node, tile: 1, imports: true, likely: false),
-                                       WholeMapFileLine(frame: node, tile: 2, imports: false, likely: true)], "to the tiles it imports and that import it")
-        map.wantFileLines(projectID: id, path: pointed)
-        try check(map.fileLineRequests.isEmpty && map.drawnFileLines(id) != nil, "shown lines aren't asked again")
-        // Pointing elsewhere drops them at once; nothing pointed at, nothing asked.
-        map.wantFileLines(projectID: id, path: imported)
-        try check(map.drawnFileLines(id) == nil, "another file's lines are never drawn for it")
-        map.wantFileLines(projectID: id, path: nil)
-        try check(map.fileLineRequests.isEmpty && map.fileLines[id]?.edges == nil, "nothing pointed at, nothing asked")
-        // A runtime that can't answer (no `map_file_edges_v1`) is never asked again.
-        map.wantFileLines(projectID: id, path: pointed)
-        let unsupported = try unwrap(map.fileLineRequests.first, "asked")
-        map.failFileLines(code: "unsupported", for: unsupported)
-        let wantsThen = lineWants
-        map.wantFileLines(projectID: id, path: imported)
-        map.wantFileLines(projectID: id, path: pointed)
-        try check(map.fileLineRequests.isEmpty && lineWants == wantsThen && map.drawnFileLines(id) == nil, "an older runtime is asked nothing")
-        map.fileLines[id] = nil
+        try await fileLines(map, id: id, set: set0, frame: frame, node: node, owner: owners[1]) // MZ8
         // LM9a: the tasks' overlays mark their changed tiles; read once, then on each change.
         var liveWants = 0
         map.onWholeLiveWant = { liveWants += 1 }

@@ -915,10 +915,9 @@ PROTOCOL's tool table (`verify.sh fast` checks both).
     is cleared only when that project's scene, projection or ownership
     changes. A token's identity is its session and its project's scene
     layout, not where the project's block sits.
-  - UI10: a failed read of the file lines in view is asked again after the
-    files' backoff (2, 6, 18, 54 s, then each minute) and the header says
-    "File connections unavailable, retrying"; lines answering an older
-    request are dimmed while a new one is in flight. The whole map's reads
+  - UI10, MZ8: a failed read of a file's lines is asked again after the
+    files' backoff (2, 6, 18, 54 s, then each minute) while the file is still
+    pointed at or selected. The whole map's reads
     (files, edges, bundles, communities, the tasks' overlays) wait in a
     lane of their own (16, apart from the queue's limit) and run in a third
     slot when Changes polls hold the two shared ones.

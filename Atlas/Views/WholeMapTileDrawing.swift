@@ -15,17 +15,16 @@ enum WholeMapTileDrawing {
     /// proven in `color` and mostly likely in `likelyColor`, both plainly visible at
     /// rest, with round joins and a dot where a line meets a frame. A bundle touching
     /// a `lit` frame (selected or pointed at) is bright; while one is pointed at
-    /// (`dimOthers`) the rest step back. UI1: a bundle `replaced` by the file lines
-    /// drawn between its frames is left out. Shared with the render probe, which holds
+    /// (`dimOthers`) the rest step back (MZ7: never replaced by file lines). Shared with the render probe, which holds
     /// it to the 8 ms budget at fit.
     static func drawBundles(_ bundles: [WholeMapBundle], lines: [WholeMapRoutes.Key: [GraphPoint]], lit: Set<String>, dimOthers: Bool = false,
-                            color: Color, likelyColor: Color, replaced: (String, String) -> Bool = { _, _ in false },
+                            color: Color, likelyColor: Color,
                             point: (GraphPoint) -> CGPoint = { CGPoint(x: $0.x, y: $0.y) }, log: WholeMapDrawLog? = nil,
                             context: inout GraphicsContext) {
         // A few strokes, one a (width step, likely, lit) bucket: merged paths are cheap (MS6's probe).
         struct Bucket: Hashable { let step: Int; let likely: Bool; let lit: Bool }
         var paths: [Bucket: Path] = [:]
-        for bundle in bundles where !replaced(bundle.a, bundle.b) {
+        for bundle in bundles {
             guard let points = lines[WholeMapRoutes.Key(bundle.a, bundle.b)], points.count >= 2 else { continue }
             let key = Bucket(step: WholeMapLines.step(bundle.total), likely: bundle.dashed, lit: lit.contains(bundle.a) || lit.contains(bundle.b))
             let drawn = points.map(point)

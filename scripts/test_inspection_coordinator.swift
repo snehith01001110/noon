@@ -82,7 +82,7 @@ actor FixtureLoader: InspectionLoading {
         case .architecture: .null
         case .evidence: .null
         case .integration(let id): preflight(id)
-        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles, .wholeMapEdges, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: .null
+        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: .null
         }
     }
 }

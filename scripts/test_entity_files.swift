@@ -66,7 +66,7 @@ private actor Loader: InspectionLoading {
         case .entityFiles(let request): "page:" + (request.cursor ?? "first")
         case .fileFind(let request): "find:" + request.query
         case .wholeMapFiles(let request): "whole:" + (request.cursor ?? "first")
-        case .wholeMapEdges: "edges"
+        case .wholeMapFileLines: "file-lines"
         case .wholeMapLive: "live"
         case .diff: "diff"
         case .changes: "changes"
@@ -108,9 +108,10 @@ private actor Loader: InspectionLoading {
             return .object(["status": .string("complete"), "revision": .number(1), "sessions": .array([
                 .object(["session": .string("t"), "live": .bool(true), "revision": .number(1), "truncated": .bool(false),
                          "files": .array([.array([.string("src/a.swift"), .string("modified")])])])])])
-        case .wholeMapEdges(let request):
-            return .object(["revision": .number(Double(request.revision)), "truncated": .bool(false),
-                            "edges": .array([.array([.number(0), .number(1), .number(2), .string("exact")])])])
+        case .wholeMapFileLines(let request):
+            return .object(["revision": .number(Double(request.revision)), "path": .string(request.path),
+                            "imports": .array([.array([.string("src/b.swift"), .string("e"), .string("exact")])]), "imported_by": .array([]),
+                            "imports_count": .number(1), "imported_by_count": .number(0), "truncated": .bool(false)])
         case .changes(let id):
             return .object(["session_id": .string(id), "base_commit": .string("b"), "head_commit": .string("h"),
                             "observed_at": .number(1), "files": .array([])])
@@ -575,20 +576,21 @@ private struct SectionHost: View {
     keys = await loader.stats().filter(isWhole)
     try check(keys.isEmpty, "a dropped page was read: \(keys)")
     coordinator.wholeMapFileRequests = { [] }; coordinator.onWholeMapFiles = nil
-    // LM8d: the edges among the frames in view, the same way.
-    var wantedEdges: [WholeMapEdgesRequest] = []
-    var edgeReplies: [(WholeMapEdgesRequest, WholeMapEdges?)] = []
-    coordinator.wholeMapEdgeRequests = { wantedEdges }
-    coordinator.onWholeMapEdges = { request, result in edgeReplies.append((request, try? result.get())); wantedEdges.removeAll { $0 == request } }
+    // MZ8: a file's own lines, the same way: one read per request.
+    var wantedLines: [WholeMapFileLinesRequest] = []
+    var lineReplies: [(WholeMapFileLinesRequest, WholeMapFileEdges?)] = []
+    coordinator.fileLineRequests = { wantedLines }
+    coordinator.onFileLines = { request, result in lineReplies.append((request, try? result.get())); wantedLines.removeAll { $0 == request } }
     await loader.clear()
-    let edges = WholeMapEdgesRequest(projectID: "p", revision: 9, owners: ["e", "f"], attempt: 1)
-    wantedEdges = [edges]
+    let lines = WholeMapFileLinesRequest(projectID: "p", revision: 9, path: "src/a.swift", attempt: 1)
+    wantedLines = [lines]
     coordinator.scheduleLookups(); coordinator.scheduleLookups()
     try await idle(coordinator.queue)
-    let edgeKeys = await loader.stats().filter { if case .wholeMapEdges = $0 { return true }; return false }
-    try check(edgeKeys == [.wholeMapEdges(edges)], "one edges read per request: \(edgeKeys)")
-    try check(edgeReplies.count == 1 && edgeReplies[0].1?.edges.first?.count == 2, "the edges reached the map, decoded")
-    coordinator.wholeMapEdgeRequests = { [] }; coordinator.onWholeMapEdges = nil
+    let lineKeys = await loader.stats().filter { if case .wholeMapFileLines = $0 { return true }; return false }
+    try check(lineKeys == [.wholeMapFileLines(lines)], "one file-lines read per request: \(lineKeys)")
+    try check(lineReplies.count == 1 && lineReplies[0].1?.path == "src/a.swift" && lineReplies[0].1?.imports.count == 1,
+              "the file's lines reached the map, decoded")
+    coordinator.fileLineRequests = { [] }; coordinator.onFileLines = nil
     // LM9a: the tasks' overlays, the same way.
     var wantedLive: [WholeMapLiveRequest] = []
     var liveReplies: [WholeMapLive?] = []

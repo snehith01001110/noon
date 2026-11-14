@@ -117,10 +117,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   the token without closing the card or dropping a trail.
 - [ ] **The map's reads under load (UI10):** with several tasks working
   on large workspaces, zoom into a few frames of the whole map and pan to
-  neighbours: the new frames' file lines arrive within a couple of
-  seconds, the old ones dim meanwhile; if the task service is busy enough
-  to fail a read, the header says "File connections unavailable,
-  retrying" and the lines come back without moving the camera.
+  neighbours (MZ8: file lines are a pointed or selected file's own; a failed
+  read of them comes back by itself while the file is still pointed at).
 - [ ] **Room between systems (UI11a):** on a large repository's whole
   map at fit (cal.com, excalidraw), systems and groups have visible gaps
   between them rather than reading as one block, and systems joined by a
@@ -1003,10 +1001,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     them gives way to the lines between their files only once both show
     them, and returns when either stops: at no zoom are the two systems
     left with neither. Systems at the edge of the view keep their line to
-    the ones zoomed into. The header's notes "+N weaker connections not
-    drawn" and, in a dense view, "Strongest 2,000 file connections in view"
-    stay readable when the counts are cut short. Panning and zooming among
-    many file lines stays smooth.
+    the ones zoomed into. The header's note "+N weaker connections not
+    drawn" stays readable when the counts are cut short. Panning and zooming
+    with a file's lines drawn stays smooth.
   - MS9: on the whole map, a selected system's details show "Connections"
     (imports of and from other systems, likely ones counted); a selected
     file's show its imports and importers, each opening that file; the

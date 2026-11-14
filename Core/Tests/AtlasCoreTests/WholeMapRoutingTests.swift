@@ -173,20 +173,20 @@ private func layout(_ groups: Int) throws -> (frames: [String: SceneRect], geome
     #expect(WholeMapLines.card(WholeMapBundle(a: "a", b: "b", exact: 1, likely: 0), titleA: "A", titleB: "B").detail == "1 connection")
 }
 
-/// MZ2 review: a line replaced by file lines is neither drawn nor found; pointing at
-/// a frame without lines leaves every line as it is; one with lines lights them.
+/// MZ2 review: a line not drawn is not found; pointing at a frame without lines leaves
+/// every line as it is; one with lines lights them.
 @Test func pointingAgreesWithTheDrawing() {
     let frames = ["a": SceneRect(x: 0, y: 0, width: 100, height: 100), "b": SceneRect(x: 200, y: 0, width: 100, height: 100),
                   "c": SceneRect(x: 0, y: 300, width: 100, height: 100), "d": SceneRect(x: 400, y: 400, width: 50, height: 50)]
     let bundles = [WholeMapBundle(a: "a", b: "b", exact: 3, likely: 0), WholeMapBundle(a: "a", b: "c", exact: 3, likely: 0)]
     let all = WholeMapLines.polylines(bundles, routes: nil, pending: false, frames: frames)
-    let shown = WholeMapLines.polylines(bundles, routes: nil, pending: false, frames: frames, replaced: { $0 == "a" && $1 == "b" })
+    let shown = all.filter { $0.key != WholeMapRoutes.Key("a", "b") }
     #expect(all.count == 2 && shown.count == 1 && shown[WholeMapRoutes.Key("a", "b")] == nil)
     #expect(WholeMapLines.nearest(GraphPoint(x: 150, y: 50), lines: all, tolerance: 6) == WholeMapRoutes.Key("a", "b"))
-    #expect(WholeMapLines.nearest(GraphPoint(x: 150, y: 50), lines: shown, tolerance: 6) == nil, "a replaced line isn't found")
+    #expect(WholeMapLines.nearest(GraphPoint(x: 150, y: 50), lines: shown, tolerance: 6) == nil, "a line not drawn isn't found")
     let none = WholeMapLines.lit(lines: shown, hovered: ["d"], selected: [])
     #expect(none.lit.isEmpty && !none.dim, "a frame without lines dims nothing")
     let some = WholeMapLines.lit(lines: shown, hovered: ["c"], selected: ["x"])
     #expect(some.lit == ["c", "x"] && some.dim, "a frame with lines lights them")
-    #expect(WholeMapLines.lit(lines: shown, hovered: ["b"], selected: []).dim == false, "its only line replaced: nothing dims")
+    #expect(WholeMapLines.lit(lines: shown, hovered: ["b"], selected: []).dim == false, "its only line not drawn: nothing dims")
 }

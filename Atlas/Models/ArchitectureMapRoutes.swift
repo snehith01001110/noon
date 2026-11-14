@@ -111,6 +111,13 @@ extension ArchitectureMapController {
         if let asked = listing.requested, asked.path == path, asked.revision == set.revision { return }
         // Another file's or revision's lines go at once (never drawn for the wrong file).
         if listing.shownFor?.path != path || listing.shownFor?.revision != set.revision { (listing.edges, listing.shownFor) = (nil, nil) }
+        // MZ8 review: a file read before at this revision is drawn at once.
+        listing.kept.removeAll { $0.revision != set.revision }
+        if let known = listing.kept.last(where: { $0.path == path }) {
+            listing.requested = nil
+            (listing.edges, listing.shownFor) = (known, WholeMapFileLinesRequest(projectID: projectID, revision: set.revision, path: path, attempt: listing.attempt))
+            return
+        }
         listing.attempt += 1
         listing.requested = WholeMapFileLinesRequest(projectID: projectID, revision: set.revision, path: path, attempt: listing.attempt)
     }
@@ -120,18 +127,32 @@ extension ArchitectureMapController {
         guard var listing = fileLines[request.projectID], listing.requested == request else { return }
         listing.requested = nil
         if edges.revision == request.revision, edges.path == request.path, request.revision == tileFiles[request.projectID]?.revision {
-            (listing.edges, listing.shownFor) = (edges, request)
+            (listing.edges, listing.shownFor, listing.failures) = (edges, request, 0)
+            listing.kept.removeAll { $0.path == edges.path }
+            listing.kept.append(edges)
+            if listing.kept.count > WholeMapFileLineListing.keptMost { listing.kept.removeFirst() }
         }
         fileLines[request.projectID] = listing
     }
 
-    /// A failure: no lines; pointing at the file again asks again. `unsupported` never does.
+    /// A failure: no lines for now; asked again after a backoff while the file is still
+    /// wanted (MZ8 review), and a moved base (`invalid_cursor`) when its files are read
+    /// again. `unsupported` is never asked again.
     func failFileLines(code: String?, for request: WholeMapFileLinesRequest) {
-        guard var listing = fileLines[request.projectID], listing.requested == request else { return }
+        let projectID = request.projectID
+        guard var listing = fileLines[projectID], listing.requested == request else { return }
         listing.requested = nil
-        if code == "unsupported" { listing.unsupported = true }
-        listing.path = nil
-        fileLines[request.projectID] = listing
+        if code == "unsupported" { listing.unsupported = true } else { listing.failures += 1 }
+        fileLines[projectID] = listing
+        guard code != "unsupported", code != "invalid_cursor" else { return }
+        let delay = wholeRetryDelay(listing.failures)
+        fileLineRetries[projectID]?.cancel()
+        fileLineRetries[projectID] = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, let now = self.fileLines[projectID], now.path == request.path, now.requested == nil,
+                  now.shownFor == nil, self.tileFiles[projectID]?.revision == request.revision else { return }
+            self.refreshFileLines(projectID)
+        }
     }
 
     /// MZ8: the shown file's lines as the map draws them: its tile, each other end and

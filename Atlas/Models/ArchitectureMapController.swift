@@ -132,7 +132,7 @@ final class ArchitectureMapController: ObservableObject {
     /// MZ8: each project's file lines (the file pointed at or selected).
     @Published var fileLines: [String: WholeMapFileLineListing] = [:]
     /// MZ8: each project's file lines as drawn, kept while the reply and tiles are the same.
-    var fileLineCache: [String: (key: String, value: DrawnFileLines?)] = [:]
+    var fileLineCache: [String: (key: String, value: DrawnFileLines?)] = [:], fileLineRetries: [String: Task<Void, Never>] = [:]
     var onFileLinesWant: (() -> Void)?
     /// MS6: each whole map's bundles (the summary, and its frame pairs for the
     /// laid-out scene), and the hook that sends a request.
@@ -258,7 +258,7 @@ final class ArchitectureMapController: ObservableObject {
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil; overlayCache[id] = nil
             awaitingWhole.remove(id)
-            fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; fileLines[id] = nil
+            fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; fileLines[id] = nil; fileLineCache[id] = nil; fileLineRetries.removeValue(forKey: id)?.cancel()
             wholeLoadModel.set(id, nil); wholeLoadKinds[id] = nil; lastCodeGraph[id] = nil
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil

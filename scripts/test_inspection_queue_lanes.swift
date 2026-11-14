@@ -34,7 +34,7 @@ extension InspectionCoordinatorFixture {
         for index in 0..<20 { busyQueue.enqueue(.changes("poll-\(index)"), projectID: "p", priority: .background) }
         try check(busyQueue.pendingCount == 8 && !busyQueue.enqueue(.changes("refused"), projectID: "p", priority: .background),
                   "the shared lane wasn't full")
-        let edges = InspectionKey.wholeMapEdges(WholeMapEdgesRequest(projectID: "p", revision: 1, owners: ["a"], attempt: 1))
+        let edges = InspectionKey.wholeMapFileLines(WholeMapFileLinesRequest(projectID: "p", revision: 1, path: "a", attempt: 1))
         try check(busyQueue.admitsMapRead && busyQueue.enqueue(edges, projectID: "p", priority: .selected), "a map read was refused")
         // UI10 review: the map's lane takes none of the shared lane's room (its headroom).
         let summary = InspectionKey.wholeMapEdgeSummary(WholeMapEdgeSummaryRequest(projectID: "q", revision: 1, attempt: 1))

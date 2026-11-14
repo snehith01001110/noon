@@ -196,6 +196,12 @@ struct WholeMapFileLineListing: Equatable {
     var attempt = 0
     /// The runtime can't answer (`unsupported`, a runtime without `map_file_edges_v1`): never asked again.
     var unsupported = false
+    /// MZ8 review: the last replies (newest last, at most `keptMost`), so a file pointed at
+    /// again (the selected one when a hover ends) is drawn at once, with no request.
+    var kept: [WholeMapFileEdges] = []
+    static let keptMost = 16
+    /// Failed reads in a row (the retry's backoff).
+    var failures = 0
 }
 
 /// LM9a: a project's task overlays for the whole map: what was asked, the last

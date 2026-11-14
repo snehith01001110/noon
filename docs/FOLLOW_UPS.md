@@ -570,3 +570,6 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
 - From MZ7's review (minor): pointing at a frame in a system that shows its
   frames also lights that system's lines to blocks, including ones standing
   only for its other frames (the system is lit as the frame's container).
+- From MZ8's review (minor): the render probe is noisy for a file's 200 lines
+  spanning the view (p95 8.6–9.2 ms in four runs, 12.6–12.9 ms in one; the
+  budget is 8 ms, the ceiling 24 ms; fit alone is 7.3–8.6 ms).
