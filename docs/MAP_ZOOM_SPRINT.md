@@ -33,9 +33,13 @@ a line lights it; a line's card; rule 5 enforced). MZ3 (frames sized to whole 24
 their frames, were 48–56 %). MZ4 (a skyline at the best of nine widths for
 a window's shape; Fit's padding 24 pt: the map covers 82–86 % of the pane at
 fit, was 39–54 %; tiles 26–35 % of the map, Noon's own short of 30 %;
-connected systems spread +41/+47/+19 %, mostly from the wider shape (rows at
-the same widths spread about as much); systems' share 61–66 %, short of 75 %:
-headers, padding and MZ5a's room take it; gates enforced: coverage and shape).
+connected systems spread +41/+19/+47 % (Noon's own, excalidraw, cal.com):
+rows at the same width spread less but fill 59–75 %, so the skyline is kept
+unless rows fill as well and spread less; systems' share 61–66 %, short of
+75 %: the gaps between systems (at least 48 pt) and the margins take it;
+widths, the gap and the choice of rows are kept from the last layout while
+about as good, so one frame growing a row moves 10 % of the others, was 15 %;
+gates enforced: coverage and shape; the trade-off is the user's, worktable).
 
 ## What the user reported, and what causes each
 

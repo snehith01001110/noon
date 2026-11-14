@@ -35,7 +35,18 @@ public struct WholeSceneLayout: SceneLayoutEngine {
     public struct Order: Equatable, Sendable {
         public var roots: [String]
         public var children: [String: [String]]
-        public init(roots: [String] = [], children: [String: [String]] = [:]) { self.roots = roots; self.children = children }
+        /// MZ4 review: the widths placed at, by group node id ("" for the roots), kept by
+        /// the next layout while they stay about as good (`bestWidth`'s `prefer`), so a
+        /// system that grows a row doesn't reflow the rest.
+        public var widths: [String: Double]
+        /// MZ4 review: the systems were placed in rows (else by the skyline); kept likewise.
+        public var rows: Bool
+        /// MZ4 review: the scaled gap placed with; kept likewise.
+        public var gap: Double?
+        public init(roots: [String] = [], children: [String: [String]] = [:], widths: [String: Double] = [:], rows: Bool = false,
+                    gap: Double? = nil) {
+            self.roots = roots; self.children = children; self.widths = widths; self.rows = rows; self.gap = gap
+        }
     }
 
     /// MS7: an anchored order is kept while its adjacency is at least this share
@@ -100,7 +111,12 @@ public struct WholeSceneLayout: SceneLayoutEngine {
     /// MZ4: `width`, the rows' width the placement will use (its trials pack rows of
     /// it, linear, as the skyline places them at that width).
     static func spread(_ sizes: [GraphSize], gap: Double, order: [Int], neighbours: Neighbours, width: Double? = nil) -> Double {
-        let origins = width.map { rows(sizes, gap: gap, order: order, width: $0).origins } ?? pack(sizes, gap: gap, order: order).origins
+        spread(sizes, origins: width.map { rows(sizes, gap: gap, order: order, width: $0).origins } ?? pack(sizes, gap: gap, order: order).origins,
+               neighbours: neighbours)
+    }
+
+    /// The spread of placed rectangles.
+    static func spread(_ sizes: [GraphSize], origins: [GraphPoint], neighbours: Neighbours) -> Double {
         var total = 0.0
         for a in sizes.indices {
             let ax = origins[a].x + sizes[a].width / 2, ay = origins[a].y + sizes[a].height / 2
@@ -163,8 +179,13 @@ public struct WholeSceneLayout: SceneLayoutEngine {
         return skyline(sizes, gap: gap, order: given, width: bestWidth(sizes, gap: gap, order: given))
     }
 
-    /// MZ4: the skyline width (gap included) of `skyline`'s best trial for `order`.
-    static func bestWidth(_ sizes: [GraphSize], gap: Double, order given: [Int]?) -> Double {
+    /// MZ4: the skyline width (gap included) of `skyline`'s best trial for `order`;
+    /// MZ4 review: or `prefer` (the width last placed at) while it fits within
+    /// `widthKeep` of the best trial's extent.
+    static let widthKeep = 1.1
+    /// MZ4 review: rows are kept over the skyline only while they fill as well as this.
+    static let rowsFill = 1.05
+    static func bestWidth(_ sizes: [GraphSize], gap: Double, order given: [Int]?, prefer: Double? = nil) -> Double {
         let area = sizes.reduce(0) { $0 + ($1.width + gap) * ($1.height + gap) }
         let widest = sizes.map(\.width).max() ?? 0
         let base = (area * aspect).squareRoot()
@@ -174,6 +195,10 @@ public struct WholeSceneLayout: SceneLayoutEngine {
             let packed = skyline(sizes, gap: gap, order: given, width: width)
             let extent = max(packed.width, packed.height * aspect)
             if best.map({ extent < $0.extent - 1e-9 }) ?? true { best = (width, extent) }
+        }
+        if let prefer, let best, prefer >= widest + gap - 1e-9 {
+            let kept = skyline(sizes, gap: gap, order: given, width: prefer)
+            if max(kept.width, kept.height * aspect) <= best.extent * widthKeep { return prefer }
         }
         return best?.width ?? widest + gap
     }
@@ -319,7 +344,9 @@ public struct WholeSceneLayout: SceneLayoutEngine {
                                   neighbours: neighbours(count: ids.count, weights: weights,
                                                          owner: Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })))
                     if let childOrder { order.children[node.id] = childOrder.map { ids[$0] } }
-                    let packed = skyline(childSizes, gap: frameGap, order: childOrder)
+                    let childWidth = bestWidth(childSizes, gap: frameGap, order: childOrder, prefer: anchor?.widths[node.id])
+                    if ordering { order.widths[node.id] = childWidth }
+                    let packed = skyline(childSizes, gap: frameGap, order: childOrder, width: childWidth)
                     inner[r] = packed
                     let minimum = SceneBinTable.minimumGroupSize
                     sizes.append(GraphSize(width: max(minimum.width, packed.width + 2 * SceneBinTable.groupPadding),
@@ -338,27 +365,50 @@ public struct WholeSceneLayout: SceneLayoutEngine {
             // MZ4: one width for every order (chosen from the sizes alone, tallest first), so an
             // order is improved and judged at the width it is placed at, and a kept one lands
             // where it was.
-            let rootWidth = bestWidth(sizes, gap: groupGap, order: nil)
+            let rootWidth = bestWidth(sizes, gap: groupGap, order: nil, prefer: anchor?.widths[""])
+            if ordering { order.widths[""] = rootWidth }
+            // MZ4 review: the placement drawn for an order: rows at the same width when they
+            // fill a view of `aspect` about as well (extent within `rowsFill`) and spread
+            // connected systems less (the ticket's "the better of the two packings"), else the
+            // skyline, which fills it; deterministic, so a kept order lands where it was.
+            // The choice is kept from the anchor while rows still fill; rows are taken anew
+            // only when they spread a tenth less.
+            func placement(_ order: [Int]?) -> (placed: (origins: [GraphPoint], width: Double, height: Double), rows: Bool) {
+                let sky = skyline(sizes, gap: groupGap, order: order, width: rootWidth)
+                guard let order, near.contains(where: { !$0.isEmpty }) else { return (sky, false) }
+                let row = rows(sizes, gap: groupGap, order: order, width: rootWidth)
+                guard max(row.width, row.height * aspect) <= Self.rowsFill * max(sky.width, sky.height * aspect) else { return (sky, false) }
+                if anchor?.rows == true { return (row, true) }
+                let rowSpread: Double = spread(sizes, origins: row.origins, neighbours: near)
+                let skySpread: Double = spread(sizes, origins: sky.origins, neighbours: near)
+                if rowSpread < 0.9 * skySpread { return (row, true) }
+                return (sky, false)
+            }
             let rootOrder: [Int]? = !ordering || weights.isEmpty && anchor == nil ? nil : {
-                let width = rootWidth
-                let fresh = improved(connected(sizes, neighbours: near), sizes: sizes, gap: groupGap, neighbours: near, width: width)
+                let fresh = improved(connected(sizes, neighbours: near), sizes: sizes, gap: groupGap, neighbours: near, width: rootWidth)
                 guard let anchor = anchor?.roots, anchor.count == rootIDs.count, Set(anchor) == Set(rootIDs) else { return fresh }
                 let index = Dictionary(uniqueKeysWithValues: rootIDs.enumerated().map { ($1, $0) })
                 let kept = anchor.map { index[$0]! }
-                return spread(sizes, gap: groupGap, order: kept, neighbours: near, width: width) * keep
-                    <= spread(sizes, gap: groupGap, order: fresh, neighbours: near, width: width) ? kept : fresh
+                // Judged as they would be drawn.
+                return spread(sizes, origins: placement(kept).placed.origins, neighbours: near) * keep
+                    <= spread(sizes, origins: placement(fresh).placed.origins, neighbours: near) ? kept : fresh
             }()
             if let rootOrder { order.roots = rootOrder.map { rootIDs[$0] } }
-            let placed = skyline(sizes, gap: groupGap, order: rootOrder, width: rootWidth)
-            return (order, inner, sizes, placed)
+            let chosen = placement(rootOrder)
+            if ordering { order.rows = chosen.rows }
+            return (order, inner, sizes, chosen.placed)
         }
         // UI11a review: the extent from tallest-first packing, whatever the order (so a
         // relayout of the same input keeps its gap), and without the placement work.
         let first = pass(frameGap: Self.frameGap, groupGap: Self.groupGap, ordering: false)
         // Whole points: the geometry is quantized to 0.5 pt, and fractions put frames past its edge.
-        let gap = (max(first.placed.width, first.placed.height * aspect) * Self.gapShare).rounded(.up)
-        let packed = scaledGaps && gap > Self.frameGap ? pass(frameGap: gap, groupGap: max(Self.groupGap, (1.5 * gap).rounded(.up)))
+        let scaled = (max(first.placed.width, first.placed.height * aspect) * Self.gapShare).rounded(.up)
+        // MZ4 review: the anchored gap is kept while within a tenth of the new one (a gap
+        // a point wider moves every box).
+        let gap = anchor?.gap.flatMap { abs($0 - scaled) <= 0.1 * scaled ? $0 : nil } ?? scaled
+        var packed = scaledGaps && gap > Self.frameGap ? pass(frameGap: gap, groupGap: max(Self.groupGap, (1.5 * gap).rounded(.up)))
             : weights.isEmpty && anchor == nil ? first : pass(frameGap: Self.frameGap, groupGap: Self.groupGap)
+        if !(weights.isEmpty && anchor == nil) { packed.order.gap = gap }
         let (order, inner, rootSizes, placed) = packed
         // Everything sits the scene's boundary margin inside its bounds.
         let margin = SceneLayoutLimits.boundaryMargin

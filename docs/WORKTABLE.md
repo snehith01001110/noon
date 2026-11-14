@@ -325,6 +325,15 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
+- **The map at any zoom, one trade-off for you (MZ4):** the whole map now
+  fills the window (82–92 % of the pane at fit, was 39–54 %), but connected
+  systems sit further apart (+41 % on Noon's own map, +19 % excalidraw, +47 %
+  cal.com, weighted distance over the map's size); packing in rows keeps them
+  closer but fills only 59–75 %. Systems also cover 61–66 % of the map
+  against the ticket's 75 % (the gaps between systems, at least 48 pt, and
+  the margins), and tiles 26 % on Noon's own map against 30 %. Kept: the
+  filled window. Say if close neighbours matter more, or if the gaps between
+  systems should shrink (MZ5a adds room on purpose).
 - **The map at any zoom, five decisions taken for you** (you asked for the
   "how"; MAP_ZOOM_SPRINT.md, "The decision"). Say so before the ticket
   starts if any should change:

@@ -537,3 +537,39 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
         try SceneValidator.validate(wrong, for: scene.input)
     }
 }
+
+/// MZ4 review: under an anchor, one frame growing a row of tiles moves few others: the
+/// widths placed at are kept while about as good.
+@Test func aFrameGrowingARowMovesFewOthers() throws {
+    var moved: [Int] = []
+    for seed in 0..<40 {
+        var nodes: [SceneNode] = [], sizes: [String: GraphSize] = [:]
+        var files: [String: Int] = [:]
+        let groups = 8 + seed % 20
+        for g in 0..<groups {
+            let frames = (0..<(1 + (g * 7 + seed) % 4)).map { "f\(g)-\($0)" }
+            for (k, frame) in frames.enumerated() {
+                files[frame] = 5 + ((g * 31 + k * 17 + seed * 13) % 300)
+                nodes.append(SceneNode(id: frame, kind: .card, sizeBin: SceneBinTable.frameBin(files: files[frame]!)))
+            }
+            nodes.append(SceneNode(id: "g\(g)", kind: .group, children: frames))
+        }
+        for (id, n) in files { sizes[id] = WholeFrameSize.size(files: n) }
+        let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus, direction: .right), nodes: nodes, edges: []).canonicalized()
+        var weights: [String: [String: Int]] = [:]
+        for g in 0..<(groups - 1) { weights["f\(g)-0", default: [:]]["f\(g + 1)-0"] = 3; weights["f\(g + 1)-0", default: [:]]["f\(g)-0"] = 3 }
+        let first = try WholeSceneLayout.layout(input, weights: weights, anchor: nil, sizes: sizes)
+        // One frame gains a row of tiles.
+        let grown = "f\(seed % groups)-0"
+        let size = sizes[grown]!
+        sizes[grown] = GraphSize(width: size.width, height: size.height + SceneBinTable.frameTile)
+        let second = try WholeSceneLayout.layout(input, weights: weights, anchor: first.order, sizes: sizes)
+        let before = Dictionary(uniqueKeysWithValues: first.geometry.nodes.map { ($0.id, $0.frame) })
+        let others = second.geometry.nodes.filter { $0.id.hasPrefix("f") && $0.id != grown }
+        let shifted = others.filter { node in before[node.id].map { abs($0.x - node.frame.x) > 0.5 || abs($0.y - node.frame.y) > 0.5 } ?? true }
+        moved.append(100 * shifted.count / max(others.count, 1))
+    }
+    let mean = moved.reduce(0, +) / moved.count, most = moved.filter { $0 > 50 }.count
+    print("MZ4 a frame grows a row under an anchor: \(mean) % of the other frames move on average; more than half in \(most) of 40")
+    #expect(mean <= 12 && most <= 3, "\(moved)")
+}
