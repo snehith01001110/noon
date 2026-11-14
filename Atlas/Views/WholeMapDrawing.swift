@@ -54,6 +54,8 @@ struct WholeMapDrawInput {
     var waiting: String?
     /// A task's agent slot (its colour).
     var slot: (String) -> Int?
+    /// MZ5: each system's level as last drawn (`WholeMapLevel`'s hysteresis); none, no memory.
+    var levels: WholeMapLevelMemory? = nil
 
     func world(_ point: GraphPoint) -> GraphPoint { GraphPoint(x: point.x + origin.x, y: point.y + origin.y) }
     func world(_ rect: SceneRect) -> GraphRect {
@@ -79,6 +81,26 @@ final class WholeMapDrawLog {
     var texts: [Text] = []
     var lines: [Line] = []
     var tileAreas: [TileArea] = []
+    /// How long the pass took (render_map's report).
+    var drawMilliseconds = 0.0
+}
+
+/// MZ5: each system's level as last drawn, by node id, so a zoom resting on a
+/// threshold doesn't flip it (the canvas keeps one per project).
+final class WholeMapLevelMemory {
+    var levels: [String: WholeMapLevel] = [:]
+}
+
+/// MZ5: the canvas's level memories, one per project (a reference: drawing updates them
+/// without invalidating the view).
+final class WholeMapLevelMemories {
+    private var memories: [String: WholeMapLevelMemory] = [:]
+    func memory(_ project: String) -> WholeMapLevelMemory {
+        if let memory = memories[project] { return memory }
+        let memory = WholeMapLevelMemory()
+        memories[project] = memory
+        return memory
+    }
 }
 
 /// LM8c: a name a tile or folder band could show: its text and where.
@@ -86,10 +108,19 @@ struct WholeMapTileLabel { let text: String; let rect: CGRect; let weight: Font.
 
 enum WholeMapDrawing {
     /// A project's panel: the rounded area behind its scene (`frame` in view points).
-    static func drawPanel(_ rect: CGRect, palette: WholeMapPalette, log: WholeMapDrawLog?, context: inout GraphicsContext) {
+    /// MZ5: outlined only when the map shows several projects (one project's panel is
+    /// a fill: depth by fill, not by nested lines).
+    static func drawPanel(_ rect: CGRect, outlined: Bool = true, palette: WholeMapPalette, log: WholeMapDrawLog?, context: inout GraphicsContext) {
         context.fill(Path(roundedRect: rect, cornerRadius: 16), with: .color(palette.panel.opacity(0.22)))
-        context.stroke(Path(roundedRect: rect, cornerRadius: 16), with: .color(palette.line), lineWidth: 1)
-        log?.boxes.append(.init(kind: .panel, id: "panel", parent: nil, rect: rect, stroked: true, lineWidth: 1))
+        if outlined { context.stroke(Path(roundedRect: rect, cornerRadius: 16), with: .color(palette.line), lineWidth: 1) }
+        log?.boxes.append(.init(kind: .panel, id: "panel", parent: nil, rect: rect, stroked: outlined, lineWidth: 1))
+    }
+
+    /// MZ5: a block's fill by how many files it holds for its area (a frame full of
+    /// tiles is the strongest).
+    static func density(files: Int, width: Double, height: Double) -> Double {
+        let tile = SceneBinTable.frameTile
+        return 0.3 + 0.45 * min(1, Double(files) * tile * tile / max(width * height, 1))
     }
 
     /// The whole map of one project: its groups, frames, tiles and their marks, the
@@ -104,17 +135,33 @@ enum WholeMapDrawing {
             let world = input.world(rect), origin = viewport.viewPoint(from: world.origin)
             return CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
         }
-        // The groups (the overview's systems) under their frames.
+        // MZ5: each system's level, from its size on screen and its tiles' (hysteresis in `levels`).
+        var framesOf: [String: [String]] = [:]
+        for frame in laidOut.scene.frames where frame.role != .group { framesOf[frame.groupNodeID ?? frame.nodeID, default: []].append(frame.nodeID) }
+        func level(_ system: String, _ rect: CGRect) -> WholeMapLevel {
+            let pitch = (framesOf[system] ?? []).compactMap { input.tiles?.frames[$0]?.grid.side }.max().map { $0 * viewport.scale } ?? 0
+            let found = WholeMapLevel.of(side: Double(min(rect.width, rect.height)), pitch: pitch, previous: input.levels?.levels[system])
+            input.levels?.levels[system] = found
+            return found
+        }
+        var levelOf: [String: WholeMapLevel] = [:]
+        // The groups (the overview's systems) under their frames: a fill, outlined only when selected.
         for index in laidOut.groupNodes {
             let node = laidOut.geometry.nodes[index]
             let groupRect = viewRect(node.frame)
             // Off screen: nothing to draw (LM7b review: the whole map has hundreds of groups).
             guard groupRect.intersects(view) else { continue }
+            let found = level(node.id, groupRect)
+            levelOf[node.id] = found
             // Its entity selected too (Find, the navigator).
             let selected = input.selectedEntity != nil && frameByNode[node.id]?.entityID == input.selectedEntity
-            context.fill(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(palette.panel.opacity(0.45)))
-            context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? palette.accent : palette.line), lineWidth: selected ? 2 : 1)
-            log?.boxes.append(.init(kind: .group, id: node.id, parent: nil, rect: groupRect, stroked: true, lineWidth: selected ? 2 : 1))
+            let corner = WholeMapLevel.corner(12, width: groupRect.width, height: groupRect.height)
+            // Far: one plain block, filled by how many files it holds.
+            let tone = found == .far ? palette.muted.opacity(density(files: frameByNode[node.id]?.files ?? 0, width: node.frame.width, height: node.frame.height))
+                : palette.panel.opacity(0.45)
+            context.fill(Path(roundedRect: groupRect, cornerRadius: corner), with: .color(tone))
+            if selected { context.stroke(Path(roundedRect: groupRect, cornerRadius: corner), with: .color(palette.accent), lineWidth: 2) }
+            log?.boxes.append(.init(kind: .group, id: node.id, parent: nil, rect: groupRect, stroked: selected, lineWidth: selected ? 2 : 0))
             // LM7b: its title, at a readable size while its header fits.
             if !moving, let frame = frameByNode[node.id] {
                 WholeMapTileDrawing.drawFrameTitle(frame.title, files: frame.files, in: groupRect, header: SceneBinTable.groupHeader * viewport.scale,
@@ -132,35 +179,52 @@ enum WholeMapDrawing {
             guard let rect = laidOut.frames[frame.nodeID] else { continue }
             let frameRect = viewRect(rect)
             guard frameRect.intersects(view) else { continue }
+            // MZ5: a frame draws at its system's level (a one-frame system is its own).
+            let found = frame.groupNodeID.flatMap { levelOf[$0] } ?? level(frame.nodeID, frameRect)
+            let root = frame.groupNodeID == nil
             let selected = frame.role == .entity && input.selectedEntity != nil && frame.entityID == input.selectedEntity
-            let corner = min(6, 6 * viewport.scale * 2)
-            context.fill(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(palette.panel.opacity(frame.files > 0 ? 0.75 : 0.35)))
+            let sharedTiles = input.shared?[frame.nodeID]
+            let corner = WholeMapLevel.corner(min(6, 6 * viewport.scale * 2), width: frameRect.width, height: frameRect.height)
+            // Far, inside a system: its block stands for it; only what agents did shows.
+            if found == .far && !root {
+                if let tiles = input.tiles?.frames[frame.nodeID] {
+                    drawTiles(tiles, input: input, viewport: viewport, view: view, displayScale: displayScale, shown: false,
+                              selected: input.selectedTile?.frame == frame.nodeID ? input.selectedTile?.tile : nil,
+                              marks: input.marks?[frame.nodeID], shared: sharedTiles, live: input.glowing[frame.nodeID],
+                              palette: palette, labels: &labels, log: log, context: &context)
+                }
+                continue
+            }
+            let tone = found == .far ? palette.muted.opacity(density(files: frame.files, width: rect.width, height: rect.height))
+                : found == .systems ? palette.panel.opacity(frame.files > 0 ? 0.95 : 0.5) : palette.panel.opacity(frame.files > 0 ? 0.75 : 0.35)
+            context.fill(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(tone))
             // MZ3: a one-frame system's box is tinted by what it holds.
             if let rank = communityRanks?[frame.entityID] ?? frame.members.lazy.compactMap({ communityRanks?[$0] }).first {
                 context.fill(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(palette.community(rank).opacity(0.35)))
             }
-            // CO4b: a frame holding a file two tasks changed is outlined in amber,
-            // dashed (a selection is solid).
-            let sharedTiles = input.shared?[frame.nodeID]
-            if selected || sharedTiles == nil {
-                context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(selected ? palette.accent : palette.line),
-                               lineWidth: selected ? 2 : 1)
-            } else {
+            // CO4b: a frame holding a file two tasks changed is outlined in amber, dashed (a
+            // selection is solid). MZ5: otherwise a hairline only at Frames and Files, on a box
+            // of `WholeMapLevel.outlineSide` or more.
+            let hairline = found >= .frames && min(frameRect.width, frameRect.height) >= WholeMapLevel.outlineSide
+            if selected {
+                context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(palette.accent), lineWidth: 2)
+            } else if sharedTiles != nil {
                 context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(palette.amber),
                                style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+            } else if hairline {
+                context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(palette.line), lineWidth: 1)
             }
-            log?.boxes.append(.init(kind: .frame, id: frame.nodeID, parent: frame.groupNodeID, rect: frameRect, stroked: true,
-                                    lineWidth: selected ? 2 : sharedTiles == nil ? 1 : 1.5))
+            log?.boxes.append(.init(kind: .frame, id: frame.nodeID, parent: frame.groupNodeID, rect: frameRect,
+                                    stroked: selected || sharedTiles != nil || hairline, lineWidth: selected ? 2 : sharedTiles == nil ? 1 : 1.5))
             if !moving {
                 // MZ3: a one-frame system (no group) is titled as a system.
-                let system = frame.groupNodeID == nil
                 WholeMapTileDrawing.drawFrameTitle(frame.title, files: frame.files, in: frameRect, header: SceneBinTable.frameTitleBand * viewport.scale,
-                                                   size: system ? 12 : 11, weight: system ? .semibold : .medium, text: palette.text, muted: palette.muted,
+                                                   size: root ? 12 : 11, weight: root ? .semibold : .medium, text: palette.text, muted: palette.muted,
                                                    owner: frame.nodeID, log: log, context: &context)
             }
-            // LM8b: its files as tiles.
+            // LM8b: its files as tiles (MZ5: none on a far block, but what agents did shows).
             if let tiles = input.tiles?.frames[frame.nodeID] {
-                drawTiles(tiles, input: input, viewport: viewport, view: view, displayScale: displayScale,
+                drawTiles(tiles, input: input, viewport: viewport, view: view, displayScale: displayScale, shown: found != .far,
                           selected: input.selectedTile?.frame == frame.nodeID ? input.selectedTile?.tile : nil,
                           marks: input.marks?[frame.nodeID], shared: sharedTiles, live: input.glowing[frame.nodeID],
                           palette: palette, labels: &labels, log: log, context: &context)
@@ -206,8 +270,9 @@ enum WholeMapDrawing {
     /// on whole device pixels, to the columns in view less their gaps: the gaps
     /// show the frame itself, and the cost follows the rows and columns on screen,
     /// never the number of files. The selected file is outlined.
+    /// MZ5: `shown` false (a far block): no tiles, only what agents did and the selection.
     static func drawTiles(_ frame: WholeMapTiles.Frame, input: WholeMapDrawInput, viewport: WorkspaceViewport, view: CGRect,
-                          displayScale: Double, selected: Int?, marks: [LiveMark]?, shared: Set<Int>?,
+                          displayScale: Double, shown: Bool = true, selected: Int?, marks: [LiveMark]?, shared: Set<Int>?,
                           live: [WholeMapTiles.LiveTile]?, palette: WholeMapPalette, labels: inout [WholeMapTileLabel],
                           log: WholeMapDrawLog?, context: inout GraphicsContext) {
         let grid = frame.grid
@@ -221,23 +286,20 @@ enum WholeMapDrawing {
             return (viewport.viewPoint(from: cell.origin), cell.size.width * viewport.scale)
         }
         // LM11: the tiles themselves, as the render probe draws them.
-        let drawn = WholeMapTileDrawing.draw(frame, left: left, top: top, pixels: pixels, gap: grid.gap * viewport.scale,
-                                             view: view, displayScale: displayScale, muted: palette.muted, context: &context)
-        switch drawn {
-        case .offscreen: return
-        case .filled: break
-        case .tiles(let rows, let columns):
-            tileLabels(frame, files: input.files, left: left, top: top, pixels: pixels, rows: rows, columns: columns, into: &labels)
-        }
-        if let log {
-            let occupied = grid.occupied
-            let rects = [occupied.full, occupied.last].compactMap { $0 }.map { r -> CGRect in
-                let world = input.world(r), o = viewport.viewPoint(from: world.origin)
-                return CGRect(x: o.x, y: o.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
+        if shown {
+            let drawn = WholeMapTileDrawing.draw(frame, left: left, top: top, pixels: pixels, gap: grid.gap * viewport.scale,
+                                                 view: view, displayScale: displayScale, muted: palette.muted, context: &context)
+            switch drawn {
+            case .offscreen: return
+            case .filled: break
+            case .tiles(let rows, let columns):
+                tileLabels(frame, files: input.files, left: left, top: top, pixels: pixels, rows: rows, columns: columns, into: &labels)
             }
-            if case .filled = drawn { log.tileAreas.append(.init(frame: frame.nodeID, rects: rects, pitch: pixels, gap: 0, flat: true)) }
-            else { log.tileAreas.append(.init(frame: frame.nodeID, rects: rects, pitch: pixels, gap: grid.gap * viewport.scale, flat: false)) }
+            if let log { logTiles(frame, input: input, viewport: viewport, flat: drawn == .filled, log: log) }
         }
+        // A far block's fill stands for its files (rule 3 counts them drawn).
+        if !shown, let log { logTiles(frame, input: input, viewport: viewport, flat: true, log: log) }
+        if !shown, (marks ?? []).isEmpty, (shared ?? []).isEmpty, (live ?? []).isEmpty, selected == nil { return }
         // LM9a: the files the tasks changed, in their agent's colour, big enough to
         // see at any zoom (a deleted file outlined): one path per task and kind,
         // filled once (LM9a review). Tasks draw in a fixed order, so a file two
@@ -299,6 +361,17 @@ enum WholeMapDrawing {
             context.stroke(Path(CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)),
                            with: .color(palette.accent), lineWidth: 2)
         }
+    }
+
+    /// MZ0: a frame's occupied tile area as drawn, for the report.
+    static func logTiles(_ frame: WholeMapTiles.Frame, input: WholeMapDrawInput, viewport: WorkspaceViewport, flat: Bool, log: WholeMapDrawLog) {
+        let grid = frame.grid, occupied = grid.occupied
+        let rects = [occupied.full, occupied.last].compactMap { $0 }.map { r -> CGRect in
+            let world = input.world(r), o = viewport.viewPoint(from: world.origin)
+            return CGRect(x: o.x, y: o.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
+        }
+        log.tileAreas.append(.init(frame: frame.nodeID, rects: rects, pitch: grid.side * viewport.scale,
+                                   gap: flat ? 0 : grid.gap * viewport.scale, flat: flat))
     }
 
     /// LM8c: folder names where each folder band starts once tiles are 14 pt, and

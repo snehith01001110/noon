@@ -573,3 +573,22 @@ private func symmetric(_ pairs: [(String, String, Int)]) -> [String: [String: In
     print("MZ4 a frame grows a row under an anchor: \(mean) % of the other frames move on average; more than half in \(most) of 40")
     #expect(mean <= 12 && most <= 3, "\(moved)")
 }
+
+/// MZ5: a system's level follows its size on screen, entered at each threshold and
+/// left only below 85 % of it.
+@Test func levelsFollowTheSizeOnScreenWithoutFlipping() {
+    #expect(WholeMapLevel.of(side: 20, pitch: 10, previous: nil) == .far)
+    #expect(WholeMapLevel.of(side: 40, pitch: 2, previous: nil) == .systems)
+    #expect(WholeMapLevel.of(side: 40, pitch: 4, previous: nil) == .frames)
+    #expect(WholeMapLevel.of(side: 40, pitch: 8, previous: nil) == .files)
+    // Zooming out: kept down to 85 % of the threshold.
+    #expect(WholeMapLevel.of(side: 25, pitch: 8, previous: .files) == .files)
+    #expect(WholeMapLevel.of(side: 23, pitch: 8, previous: .files) == .far)
+    #expect(WholeMapLevel.of(side: 40, pitch: 5.2, previous: .files) == .files)
+    #expect(WholeMapLevel.of(side: 40, pitch: 5, previous: .files) == .frames)
+    #expect(WholeMapLevel.of(side: 40, pitch: 2.6, previous: .frames) == .frames)
+    // Zooming in: entered only at the threshold.
+    #expect(WholeMapLevel.of(side: 25, pitch: 8, previous: .far) == .far)
+    #expect(WholeMapLevel.of(side: 40, pitch: 5.5, previous: .frames) == .frames)
+    #expect(WholeMapLevel.corner(12, width: 40, height: 20) == 3 && WholeMapLevel.corner(12, width: 400, height: 200) == 12)
+}

@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
-private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape"]
+private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "rule3_files"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -153,12 +153,14 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
     }
     let tokens = agents(dump, count: agentCount)
     let canvas = Canvas { context, _ in
+        let started = DispatchTime.now().uptimeNanoseconds
+        defer { log.drawMilliseconds = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000 }
         var context = context
         context.fill(Path(rect), with: .color(palette.background))
         let frame = dump.block
         let topLeft = v.viewPoint(from: GraphPoint(x: frame.minX - 16, y: frame.minY - 8))
         WholeMapDrawing.drawPanel(CGRect(x: topLeft.x, y: topLeft.y, width: (frame.size.width + 32) * v.scale, height: (frame.size.height + 24) * v.scale),
-                                  palette: palette, log: log, context: &context)
+                                  outlined: false, palette: palette, log: log, context: &context)
         var labels: [WholeMapTileLabel] = []
         WholeMapDrawing.draw(input, viewport: v, view: rect, displayScale: 2, moving: zoom.moving, palette: palette,
                              labels: &labels, log: log, context: &context)
@@ -273,12 +275,12 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
     // MZ5: strokes under 12 pt, and how deep strokes nest.
     let stroked = boxes.filter(\.stroked)
     let tinyStrokes = stroked.filter { min($0.rect.width, $0.rect.height) < 12 }.count
-    let nesting = (stroked.contains { $0.kind == .panel } ? 1 : 0) + (groups.isEmpty ? 0 : 1) + (frames.isEmpty ? 0 : 1)
+    let nesting = Set(stroked.map(\.kind)).count
     // MZ9: tokens.
     let tokenHeight = agentCount > 0 ? log.boxes.filter { $0.id.hasPrefix("token:") }.map { Double($0.rect.height) }.min() : nil
     let pitches = log.tileAreas.map(\.pitch)
     var row: [String: Any] = [
-        "zoom": zoom.name, "scale": round2(zoom.viewport.scale * 1000) / 1000,
+        "zoom": zoom.name, "scale": round2(zoom.viewport.scale * 1000) / 1000, "draw_ms": round2(log.drawMilliseconds),
         "groups_drawn": groups.count, "frames_drawn": frames.count,
         "smallest_frame": frames.map { round1(Double(min($0.rect.width, $0.rect.height))) }.min() ?? 0,
         "frames_as_fill": log.tileAreas.filter(\.flat).count, "frames_with_tiles": log.tileAreas.filter { !$0.flat }.count,
@@ -349,7 +351,7 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
     var out = [
         "rule1": sum("rule1_text_too_small_or_cut"),
         "rule2": sum("rule2_text_over_tiles") + sum("rule2_text_over_text"),
-        "rule3": sum("rule3_frames_lost") + sum("rule3_pairs_unaccounted"),
+        "rule3_files": sum("rule3_frames_lost"), "rule3_lines": sum("rule3_pairs_unaccounted"),
         "rule4": sum("rule4_names_vanished"),
         "rule5": sum("rule5_faint_lines"),
         "rule7": sum("rule7_crowded"),

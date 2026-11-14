@@ -39,7 +39,11 @@ unless rows fill as well and spread less; systems' share 61–66 %, short of
 75 %: the gaps between systems (at least 48 pt) and the margins take it;
 widths, the gap and the choice of rows are kept from the last layout while
 about as good, so one frame growing a row moves 10 % of the others, was 15 %;
-gates enforced: coverage and shape; the trade-off is the user's, worktable).
+gates enforced: coverage and shape; the trade-off is the user's, worktable). MZ5 (`WholeMapLevel`: far, systems, frames, files by
+each system's size on screen, entered at a threshold and left below 85 % of
+it; far blocks filled by how many files they hold; no outline under 12 pt;
+the panel outlined only with several projects, systems a fill: strokes nest
+at most once; gates enforced: small strokes, nesting, files drawn).
 
 ## What the user reported, and what causes each
 

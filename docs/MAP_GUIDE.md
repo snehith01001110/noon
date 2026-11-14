@@ -14,7 +14,9 @@ values (for `.env` files it reads the names only).
   back; Noon remembers the choice for each project.
 - **Tiles:** each file is a tile in the frame of the system holding it, in
   bands by folder. A frame is as big as its files need; a system whose files
-  are all in one frame is that one box, named for the system. Zoom in and the folders' names, then the files' names,
+  are all in one frame is that one box, named for the system. Far out, a
+  system too small for its frames is one plain block, darker the more files
+  it holds; its frames, then its files, appear as you zoom in. Zoom in and the folders' names, then the files' names,
   appear; rest on a tile to see its file, click it to select the file, and
   double-click it to open it. The tiles come from Noon's index of the
   project's files, made after its map (see "While the whole map loads"

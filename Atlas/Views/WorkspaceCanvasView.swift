@@ -48,6 +48,8 @@ struct WorkspaceCanvasView: View {
     @State private var cameraCommit: Task<Void, Never>?
     /// UI7: what the canvas derives from the store, made once per store publication.
     @State private var memo = CanvasMemo()
+    /// MZ5: each project's systems' levels as last drawn (hysteresis).
+    @State var levelMemories = WholeMapLevelMemories()
     /// Opening a system or going back: the box acted on, handed to the next scene.
     @State private var handoff: SceneHandoff?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -663,7 +665,7 @@ struct WorkspaceCanvasView: View {
         // file lines and routes all sit inside its block).
         let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         guard rect.intersects(view.insetBy(dx: -8, dy: -8)) else { return }
-        WholeMapDrawing.drawPanel(rect, palette: Self.palette, log: nil, context: &context)
+        WholeMapDrawing.drawPanel(rect, outlined: blocks.count > 1, palette: Self.palette, log: nil, context: &context) // MZ5
         guard let laidOut = block.laidOut else { return }
         // MZ0: the whole map draws from one plain input (`WholeMapDrawing`, shared with scripts/render_map.swift).
         if !laidOut.scene.frames.isEmpty {

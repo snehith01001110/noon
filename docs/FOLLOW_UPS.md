@@ -556,3 +556,9 @@ stopped" can read as automatic; `validate_retained_wal` refuses a stale
 `-shm` index that claims frames past the WAL's durable tail (unprobed,
 needs a power loss). Other follow-ups: LF3 (merging Git LFS
 changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
+
+- From MZ4's review (minor): a whole map whose systems were placed in rows (kept
+  by the anchor) and whose next layout has no weights yet (a new file set laid
+  out before its summary) is placed by the skyline once, a jump; honour
+  `anchor.rows` before `placement`'s no-weights guard. None of the three
+  measured maps uses rows (they fill 59–75 % of the pane).

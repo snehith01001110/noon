@@ -29,7 +29,7 @@ extension WorkspaceCanvasView {
                                  selectedEntity: selectedEntity.flatMap { $0.project == project ? $0.entity : nil },
                                  selectedTile: selectedTile, highlightedTile: highlightedTile(project, selected: selectedTile),
                                  communityRanks: map.communityLens.contains(project) ? map.communities[project]?.rankByOwner : nil,
-                                 waiting: waiting, slot: { store.agent($0)?.slot })
+                                 waiting: waiting, slot: { store.agent($0)?.slot }, levels: levelMemories.memory(project))
     }
 
     /// MZ2: a line's hover id ("line:" then its two frames).
