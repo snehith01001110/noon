@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From the launch sprint's reading of the code (November 14; documentation
+  and comments only): `docs/ISO.md:5` says `iso-code` is pinned to
+  `0cb6ee8`, while `Runtime/Cargo.toml:18` pins `117b573`; the doc comment
+  at `Runtime/src/agents/hooks.rs:25-26` says `ATLAS_AGENT_NOTES` is "0"
+  when notes are off, while `Runtime/src/supervisor.rs:537-548` always sets
+  "1".
 - From XP11's real runs (November 13; ticket): Claude Code 2.1.325 (auto
   mode) made both its edits in one shell command that also ran the server
   and the client (`cd …/workspaces; sed -i '' … server.js; cat > … index.js

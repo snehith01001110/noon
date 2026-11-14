@@ -14,18 +14,31 @@ below pass. No readiness percentage or date.
 
 | Topic | Decision |
 | --- | --- |
-| Audience | Public release; unfinished optional features wait. |
-| Hardware / OS | Apple Silicon only; macOS 14 (Sonoma) or later from the next release (the user's decision, November 2; 0.1.0 and 0.1.1 need 27.0). Tested on 27.0.1; 14 and 15 are tested by the user on a second Mac before a release claims them. Future macOS versions are maintained as they ship, never claimed in advance. Intel is deferred. |
+| Audience | Public release; unfinished optional features wait. The launch user (the user's answer, November 14): a developer who already runs Claude Code or Codex in a terminal, fluent in Git, wanting several agents at once; the promise is seeing every agent ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)). |
+| Hardware / OS | Apple Silicon only; macOS 14 (Sonoma) or later from the next release (the user's decision, November 2; 0.1.0 and 0.1.1 need 27.0). Tested on 27.0.1; 14 and 15 are tested by the user on a second Mac before a release claims them. Future macOS versions are maintained as they ship, never claimed in advance. Intel is deferred. The public launch claims macOS 27 only (the user's decision, November 14). |
 | Hosts | Linux x86_64/aarch64 over SSH in the next release; macOS and Windows hosts unsupported. Manual SSH/real-agent acceptance pending. |
 | Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
 | Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
-| Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. |
+| Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. The user's decision, November 14: merged workspaces are also freed automatically, under PL13's added rules, once PL13 lands; until then cleanup is manual only. |
 | Distribution | Signed, notarized direct download. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. |
 | Agent activity on the map | Shell reads (plain, literal commands only; the command is never stored) count for both providers. Each agent has its own token. Rules: [provider contract](PROVIDER_RELEASE_CONTRACT.md). |
-| UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
-| Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
+| UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. Agents look at the UI through off-screen renders: the map's, and from PL0 the other screens' (the user's decision, November 14). The reference look is Zed and Ghostty. |
+| Prompts and transcripts | Today Noon reads neither, so a task row shows no generated title or last message. The user's decision, November 14: Noon reads the title an agent gives its conversation (PL6), and the promise never to read prompts or transcripts is withdrawn from the docs and the site when PL6 lands; nothing else of them is read. |
+| After a task | A local merge today. The user's decision, November 14: also a pushed branch with a readable name and its pull request opened in the browser (PL12). |
+| Business | Free now, paid later, said plainly on the site (the user's decision, November 14). No accounts or billing before launch. |
+| Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
 ## State (November 14, 2026)
+
+- **The public launch is planned** (the user's request, November 14: what
+  is missing before marketing to public users, asked one question at a
+  time, "dont execute the tickets, just make them"):
+  [LAUNCH_SPRINT.md](LAUNCH_SPRINT.md), PL0–PL28, nothing implemented. Its
+  "The decisions" holds the user's nineteen answers; its "What a stranger
+  meets today" is read from `main` at `9363f71b`. Marketing waits until
+  every ticket has landed (the user's answer: "Everything first"). Written
+  by Fable 5.2 at xhigh effort (session metadata); documentation only, link
+  and diff checks.
 
 - **The map-at-any-zoom sprint is complete** (the user's request, November
   13: "execute all these tickets end to end"; [MAP_ZOOM_SPRINT.md](MAP_ZOOM_SPRINT.md),
@@ -213,24 +226,31 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
-1. **Codex's upstream review from 0.162.1 to 0.169.0**
+1. **The public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md): read its
+   Status and Order, then the ticket). PL0 (renders of the screens) and PL1
+   (timing a task's start) first, then PL17 (one spacing scale), then the
+   lanes in its Order. Tagged tickets are **[Opus 5.5, Fable 5.1 or Fable
+   5.2, high+]** (its author's suggestion; the user can narrow it). PL27
+   (the website) and any release wait for the user's word; PL28 is the
+   user's own walk-through. PL25 is the Git 2.39 follow-up above.
+2. **Codex's upstream review from 0.162.1 to 0.169.0**
    (`scripts/check_codex_hooks_upstream.py`; the installed check already
    passes on 0.169.0). Then the follow-ups the across-projects sprint left
    in FOLLOW_UPS.md (XP11's combined shell command that records no hook
    edit first). The sprint itself is done; its acceptance is the user's.
-2. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
+3. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
    the standing override): SH3–SH8 implementation and reviews are complete.
    The user performs SSH visual/real-agent acceptance from Play (the checklist's
    Hosts over SSH rows). Agents do not repeat implementation or launch the app;
    RC15 / 0.4.0 is published; hands-on acceptance remains pending.
-3. **Folders and speed acceptance**
+4. **Folders and speed acceptance**
    ([FOLDERS_SPEED_SPRINT.md](FOLDERS_SPEED_SPRINT.md)): FD1–FD3 and
    SP0–SP7 are implemented on `main`. The user checks the folder setup
    sheet and supplies the Release reports from Play before performance
    targets or visual acceptance can be marked passed. Remaining review
    minors are in FOLLOW_UPS.md; do not repeat the implementation tickets.
-4. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
+5. **Left of the map's polish sprint, waiting on the user** (TICKETS.md):
    UI11 item 4 is answered by MZ8 as shipped (delete its section when the
    user accepts decision 1), and one trade-off from UI10 in FOLLOW_UPS.md (free collapsed
    projects' whole-map state; the other two, Changes polls off screen and
@@ -238,7 +258,7 @@ override), merge, push, then update the Play checkout without launching it.
 
 App files sit at their size limits (N9): split before adding (new Swift
 files need entries in `atlas.xcodeproj/project.pbxproj`; the last ids used
-are `…08A` for files and `A…09` for build phases), and stage
+are `F…090`/`B…090` for files and `A…021` for groups and phases), and stage
 `scripts/file_sizes.txt` lowerings only for the files being committed.
 Review minors go to [FOLLOW_UPS.md](FOLLOW_UPS.md) or Known limits the same
 day.
@@ -283,6 +303,16 @@ day.
   and the ownership checks don't change; Noon shows and tells, never
   blocks, when an agent edits a project's own folder.
 
+- **The public launch** (LAUNCH_SPRINT.md, November 14): the launch is for
+  developers already running agents in a terminal, and leads with the map;
+  Noon does itself what is mechanical and certain in Git and hands the
+  agent what needs judgement as a message the user sends (pasted, never
+  sent for them); a setup command is the user's own and never read from
+  the repository; one cleanup proof, which automatic freeing only narrows;
+  Noon never stops an agent to free its workspace; a task's local branch
+  stays `atlas/<id>` and the readable name is the pushed one; no GitHub
+  API, token or `gh`; internal names that tools read stay.
+
 - **The map at any zoom** (MAP_ZOOM_SPRINT.md, November 13): each box
   decides what it draws from its size on screen (far, systems, frames,
   files); text is 10 pt or absent and never over tiles; what is too small
@@ -309,6 +339,30 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
+- **The public launch, yours to do or decide** (LAUNCH_SPRINT.md):
+  - **Words to approve:** the site's headline "See every agent." and the
+    line "Public beta. Free now; a paid version will come later, and we'll
+    say what stays free before anything changes." (PL27).
+  - **To set up, needing your accounts:** `support@thenoonlight.com`, the
+    address reports are posted to, and issue templates in `noon-releases`
+    (PL23); a recording of sixty to ninety seconds for the site (PL27).
+  - **One old decision the launch touches:** P1.14b, removing the "target
+    areas" picker from New Task (recommended yes: a newcomer sees two
+    pickers for one idea; PL5 removes it if you agree).
+  - **Decisions taken for you in the tickets; say if any should change:**
+    Noon pastes a prepared message into the agent's input and never sends
+    it (PL11); automatic freeing waits three days, never stops an agent,
+    and keeps any workspace holding an ignored file Noon doesn't recognise
+    (PL13); pull requests open in the browser with no GitHub sign-in in
+    Noon (PL12); a project's setup command is never taken from the
+    repository (PL3); the spacing scale's starting values (PL17).
+  - **Added beyond your answers, because a stranger would hit them:** side
+    by side diffs (PL9), your own terminal font (PL21), Stop ending what
+    the agent started (PL22), names without "Atlas" in what Noon writes
+    (PL24), cleanup on Debian 12's Git (PL25), the map kept through an
+    update (PL26). Say if any should wait until after launch.
+  - **At the end:** the launch walk-through (PL28), about ninety minutes
+    on the candidate build.
 - **The map at any zoom, acceptance** (MZ0–MZ12 on `main`; Play builds
   them): the checklist's "The map at any zoom" rows (far, systems and frames,
   tiles and names, lines, a file's lines, agents, zoom, Structure with
@@ -730,7 +784,8 @@ sample the process (`sample <pid> 2`) before quitting it.
 - Official Gemini CLI/OpenCode support, more adapters, provider conversation
   titles.
 - A unified provider picker, a first-run checklist.
-- Automatic or background cleanup, recovery copies, deleting unmerged work.
+- Recovery copies, deleting unmerged work (automatic cleanup of merged
+  work is no longer deferred: PL13).
 - Running local agents after Atlas fully quits (tasks on an SSH host keep
   running: SSH_SPRINT.md), macOS and Windows hosts, automatic task
   decomposition, test-result ingestion.

@@ -11,8 +11,10 @@ waiting on the user's hands-on acceptance) and
 November 13: the map shows any set of projects, a token follows its agent
 into any imported project, and a task can have its own copies of other
 projects; implemented) and [MAP_ZOOM_SPRINT.md](MAP_ZOOM_SPRINT.md)
-(MZ0–MZ12, planned November 13: boxes, text and connections shown properly
-at any zoom); the worktable's Next says what is first.
+(MZ0–MZ12, landed November 14: boxes, text and connections shown properly
+at any zoom) and [LAUNCH_SPRINT.md](LAUNCH_SPRINT.md) (PL0–PL28, planned
+November 14: what a stranger needs before Noon is marketed; nothing
+implemented); the worktable's Next says what is first.
 
 ## Open: one decision from UI11 (waiting on the user)
 
