@@ -447,7 +447,7 @@ final class ArchitectureMapController: ObservableObject {
                 self.updateFolderFiles(projectID)
             case .failure(let error):
                 self.layoutErrors[projectID] = String(describing: error).prefix(512).description
-                self.updateLoad(projectID)
+                self.updateLoad(projectID); self.rebuildBundles(projectID) // MZ1 review: the lines still come
             }
         }
     }
@@ -1102,8 +1102,8 @@ final class ArchitectureMapController: ObservableObject {
         // MS7: laid out again with its connections (FB2: routed after); MZ1: only when they move the packing.
         let relaying = current && navigation[request.projectID]?.level == .whole
             && summary.reordersLayout(from: previous, frameByOwner: laidOut[request.projectID]?.scene.frameByOwner ?? [:])
-        rebuildBundles(request.projectID, route: !relaying)
-        if relaying { relayout(request.projectID) }
+        // MZ1 review: when relaying, the lines wait for the new layout (its rebuild routes them, pending), never blink.
+        if relaying { relayout(request.projectID) } else { rebuildBundles(request.projectID) }
         wantEdgeSummary(request.projectID)
     }
 
@@ -1128,7 +1128,7 @@ final class ArchitectureMapController: ObservableObject {
     }
 
     /// The summary folded into the laid-out scene's frame pairs (only when either changes).
-    private func rebuildBundles(_ projectID: String, route: Bool = true) {
+    private func rebuildBundles(_ projectID: String) {
         // MZ1: the last summary's lines stay while the next revision's is on its way (owners, not file positions).
         guard let summary = edgeSummaries[projectID]?.summary, let scene = laidOut[projectID]?.scene, !scene.frames.isEmpty else {
             if bundles[projectID] != nil { bundles[projectID] = nil; rerouteBundles(projectID) }
@@ -1136,7 +1136,7 @@ final class ArchitectureMapController: ObservableObject {
         }
         let next = WholeMapBundleSet(summary, frameByOwner: scene.frameByOwner)
         if bundles[projectID] != next { bundles[projectID] = next }
-        if route { rerouteBundles(projectID) }
+        rerouteBundles(projectID)
     }
 
     /// The tile of the selected file, if the project's whole map draws it. The

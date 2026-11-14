@@ -32,6 +32,12 @@ extension ArchitectureMapFixtures {
             let asked = try unwrap(map.wholeEdgeSummaryRequests.first { $0.projectID == id && $0.revision == revision },
                                    "the summary of revision \(revision) is asked")
             map.applyEdgeSummary(try summary(revision, weights), for: asked)
+            // MZ1 review: between the summary and its layout no line is drawn without a route (it would vanish again).
+            if let set = map.bundles[id] {
+                let routes = map.bundleRoutes[id]
+                try check(routes?.pending == true || set.bundles.allSatisfy { routes?.routes[WholeMapRoutes.Key($0.a, $0.b)] != nil },
+                          "no unrouted line drawn while the summary of revision \(revision) is laid out")
+            }
             await map.settle()
         }
         func routed() async throws {
