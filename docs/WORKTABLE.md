@@ -218,6 +218,8 @@ override), merge, push, then update the Play checkout without launching it.
    - **MZ4** a layout that fills the window's shape (70 % of the pane at
      fit);
    - **MZ5** boxes by size on screen, and fewer outlines;
+   - **MZ5a** room around everything, at every zoom (fixed spacing on
+     screen between and inside boxes, titles and tiles);
    - **MZ6** text that has room, or isn't there (no title over tiles;
      names kept while the camera glides);
    - **MZ7** connections at the level the boxes are drawn;

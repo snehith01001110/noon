@@ -1,4 +1,4 @@
-# The map at any zoom (MZ0–MZ12)
+# The map at any zoom (MZ0–MZ12, with MZ5a)
 
 Written by Fable 5.2 (high) on November 13, 2026, at the user's request:
 "figure out how to properly show connections on the map at any zoom level.
@@ -27,7 +27,7 @@ Planned. MZ0 first (it gives every later ticket its check); then in order.
 | Zoomed out, the map doesn't show things properly | Nothing changes what it draws as it gets smaller: every box, border and title is drawn at every size, so far out it is outlines and overlapping text. The map also covers only 39–54 % of the window at fit, so it is smaller than it needs to be. Agents' tokens shrink with the zoom to 2 pt. Zoom-out has no limit. | MZ3, MZ4, MZ5, MZ9, MZ10 |
 | Connections only sometimes show up | Six separate reasons: they are dropped whenever the project's files change, until read again; they arrive seconds after the tiles; most are drawn at 18–30 % opacity; only the heaviest 100 are drawn; file-to-file lines need a zoom past 42 %, a resting camera and a round trip; none is drawn the same way at two zoom levels. | MZ1, MZ2, MZ7, MZ8 |
 | Text only sometimes shows up | A title is drawn whenever its box is 48 × 17 pt, not when it has room: below 71 % zoom every frame's title lies over its tiles, below 32 % a system's lies over its frames. Folder names need 58 % zoom and a band 72 pt wide; file names need 233 %. Only the 120 names nearest the view's middle are drawn. All text goes while the camera glides (Fit, Follow, opening a frame). | MZ6 |
-| The boxes feel crowded | Four nested outlines (project, system, frame, tile), each a 1 pt line at any zoom; a system holding one frame is a box in a box with its name twice (114 of cal.com's 137 systems); frames are sized in steps of four, so half of every frame is empty; rows are packed by height, which leaves holes. Tiles, the content, are 12–15 % of the map's area. | MZ3, MZ4, MZ5 |
+| The boxes feel crowded (at every zoom) | The space between boxes is a fixed share of the map, so on screen it is about 4 pt between frames and 6 pt between systems at fit (UI11a), and shrinks further when zoomed out; padding, title bands and tile gaps all scale with the zoom too, so nothing has more room at any zoom. Four nested outlines (project, system, frame, tile), each a 1 pt line at any zoom; a system holding one frame is a box in a box with its name twice (114 of cal.com's 137 systems); frames are sized in steps of four, so half of every frame is empty; rows are packed by height, which leaves holes. Tiles, the content, are 12–15 % of the map's area. | MZ3, MZ4, MZ5, MZ5a |
 
 ## What the code does today
 
@@ -166,7 +166,14 @@ tool reports; each ticket turns its own into a gate):
 5. **A line is at least 1 pt wide and 45 % opaque at rest.** Proven and
    likely differ by pattern or colour, never by being faint.
 6. **At fit, the map covers at least 70 % of the pane.**
-7. **A frame of drawing stays within the render probe's 8 ms** at fit with
+7. **Room around everything, at every zoom** (the user, November 13:
+   "too crowded in all zoom modes"). On screen, whatever the zoom: at least
+   8 pt between two frames, 16 pt between two systems, 24 pt between two
+   projects; 8 pt between a box's edge and what is inside it; a title at
+   least 4 pt from its box's edge and from the content below; tiles at
+   least 2 pt apart from 12 pt tiles. Space is spent before size: the map
+   is fitted smaller rather than packed tighter.
+8. **A frame of drawing stays within the render probe's 8 ms** at fit with
    100,000 files (`scripts/measure_tile_render.sh`).
 
 **Decisions taken here under the user's delegation ("figure out how"); the
@@ -391,6 +398,37 @@ two nested strokes; every file inside a drawn box (rule 3). Core tests for
 the levels; Debug build; `verify.sh fast`; the probe (Far and Systems must
 be cheaper than today's fit); the render set. One fresh review.
 
+## MZ5a: room around everything **[Opus 5.5, Fable 5.1 or Fable 5.2, high+]**
+
+**Result.** Rule 7 at every standard zoom on the three maps: no two boxes,
+titles or tiles crowd each other, near or far.
+
+**Why.** All spacing is in the map's own units, so it shrinks with the
+zoom: at fit, frames are about 4 pt apart and systems 6 pt
+(`WholeSceneLayout.gapShare`); padding (24 pt), title bands (24 and 32 pt)
+and tile gaps (12 % of a tile) shrink the same way. Zoomed in, the map
+reads as one dense grid; zoomed out, as one block.
+
+**Change** (`WholeSceneLayout.swift`, `ArchitectureTiles.swift`, MZ0's
+drawing file, MZ5's levels).
+- Spacing on screen, not in the map: each level draws its boxes inset so
+  the gaps, padding and title clearances of rule 7 hold at the zoom it is
+  drawn at (a frame drawn at Frames is inset by what its gap lacks on
+  screen; a system at Far is a block inset 8 pt). The layout stays one
+  geometry; drawing makes the room.
+- The layout's own gaps grow where insets alone would eat the content:
+  between systems at least one tile's pitch (24 pt) plus the share, frames'
+  padding 16 pt, a title band that holds 11 pt text with 4 pt above and
+  below at 100 %.
+- Tiles: gap 12 % → 18 % of the pitch, at least 2 pt on screen from 12 pt
+  tiles.
+- MZ4's fill target counts the room: if rule 7 and 70 % of the pane can't
+  both hold, rule 7 wins and the report says the coverage reached.
+
+**Checks.** Gate: rule 7 (MZ0's report measures every gap, padding and
+clearance on screen at each standard zoom). The layout and tile tests;
+Debug build; `verify.sh fast`; the probe; the render set. One fresh review.
+
 ## MZ6: text that has room, or isn't there **[Opus 5.5, Fable 5.1 or Fable 5.2, high+]**
 
 **Result.** Rules 1, 2 and 4: no title over tiles or over another title at
@@ -559,7 +597,8 @@ script gate: a link and diff check, and one fresh review of the gate.
 ## Order
 
 MZ0, then MZ1 and MZ2 (connections that stay and can be seen: no layout
-change), MZ3 → MZ4 (the layout), MZ5 → MZ6 (boxes and text by size), MZ7 →
+change), MZ3 → MZ4 (the layout), MZ5 → MZ5a → MZ6 (boxes, room and text
+by size), MZ7 →
 MZ8 (connections by level), MZ9, MZ10, MZ11, MZ12. After MZ0, any of MZ1,
 MZ2, MZ9, MZ10 and MZ11 can go in a second worktree while another is in
 review (AGENTS.md); merges stay in this order.
@@ -567,9 +606,10 @@ review (AGENTS.md); merges stay in this order.
 ## Done when
 
 - On the three maps, at every standard zoom, `render_map.sh --check`
-  passes all seven rules.
-- At fit the map covers at least 70 % of a 1,200 × 800 pt pane, and tiles
-  are at least 30 % of its area.
+  passes all eight rules.
+- At fit the map covers at least 70 % of a 1,200 × 800 pt pane (unless
+  rule 7 needs the room, as MZ5a says), and tiles are at least 30 % of its
+  area.
 - `measure_tile_render.sh` holds 8 ms.
 - The user has gone through the checklist's rows in Play. Until then,
   visual acceptance is pending, never inferred.
