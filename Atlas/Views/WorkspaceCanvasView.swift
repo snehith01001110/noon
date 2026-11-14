@@ -782,10 +782,7 @@ struct WorkspaceCanvasView: View {
     static let palette = WholeMapPalette(background: AtlasTheme.background, panel: AtlasTheme.panel, line: AtlasTheme.line,
                                          text: AtlasTheme.text, muted: AtlasTheme.muted, accent: AtlasTheme.accent, amber: AtlasTheme.amber,
                                          agent: { $0.map(AtlasTheme.agentColor(slot:)) ?? AtlasTheme.muted },
-                                         community: { rank in
-                                             let hues = WholeMapMarkText.communityHues // ArchitectureMapController.communityColor's
-                                             return Color(hue: hues[rank % hues.count], saturation: 0.55, brightness: 0.85)
-                                         })
+                                         community: { Color(hue: WholeMapMarkText.communityHues[$0 % 12], saturation: 0.55, brightness: 0.85) })
 
     /// MZ0: what a project's whole map draws, from the store and this view's state.
     private func wholeInput(_ block: ArchitectureMapBlock, laidOut: ArchitectureLaidOutScene,
@@ -799,6 +796,7 @@ struct WorkspaceCanvasView: View {
         let store = self.store
         return WholeMapDrawInput(laidOut: laidOut, origin: block.sceneOrigin, tiles: map.tiles[project], files: map.tileFiles[project],
                                  bundles: map.bundles[project], routes: map.bundleRoutes[project]?.routes,
+                                 routesPending: map.bundleRoutes[project]?.pending ?? false,
                                  edges: listing?.edges, edgesStale: stale, coverage: listing?.coverage,
                                  marks: map.liveMarks[project], shared: map.sharedTiles[project], glowing: glowing,
                                  selectedEntity: selectedEntity.flatMap { $0.project == project ? $0.entity : nil },

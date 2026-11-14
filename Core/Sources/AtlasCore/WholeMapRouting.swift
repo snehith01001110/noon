@@ -16,12 +16,78 @@ public struct WholeMapRoutes: Equatable, Sendable {
     }
     /// From `a`'s border to `b`'s (the key's order), scene points.
     public let routes: [Key: [GraphPoint]]
-    /// Bundles no way was found for (drawn straight, as before).
+    /// Bundles no way was found for (MZ1: drawn from border to border).
     public let unrouted: Int
-    public init(routes: [Key: [GraphPoint]], unrouted: Int) { self.routes = routes; self.unrouted = unrouted }
+    /// MZ1: new routes are being made: a bundle without a route waits (up to
+    /// `WholeMapRouting.patience`) instead of being drawn across the frames.
+    public let pending: Bool
+    public init(routes: [Key: [GraphPoint]], unrouted: Int, pending: Bool = false) {
+        self.routes = routes; self.unrouted = unrouted; self.pending = pending
+    }
 }
 
+extension WholeMapRoutes {
+    /// MZ1: the routes still good for a new layout (`obstacles`, the frames that hold
+    /// files): each one's ends still on its two frames' borders, and no leg through any
+    /// frame. A layout that moved some frames keeps the lines elsewhere drawn while the
+    /// new routes are made.
+    public func kept(obstacles: [String: SceneRect]) -> [Key: [GraphPoint]] {
+        func onBorder(_ p: GraphPoint, _ r: SceneRect) -> Bool {
+            let inside = p.x >= r.x - 1 && p.x <= r.x + r.width + 1 && p.y >= r.y - 1 && p.y <= r.y + r.height + 1
+            let edge = min(abs(p.x - r.x), abs(p.x - r.x - r.width), abs(p.y - r.y), abs(p.y - r.y - r.height))
+            return inside && edge <= 1
+        }
+        /// Whether a–b passes through `r` shrunk by a point (Liang–Barsky).
+        func through(_ a: GraphPoint, _ b: GraphPoint, _ r: SceneRect) -> Bool {
+            let x0 = r.x + 1, y0 = r.y + 1, x1 = r.x + r.width - 1, y1 = r.y + r.height - 1
+            guard x1 > x0, y1 > y0 else { return false }
+            let dx = b.x - a.x, dy = b.y - a.y
+            var t0 = 0.0, t1 = 1.0
+            for (p, q) in [(-dx, a.x - x0), (dx, x1 - a.x), (-dy, a.y - y0), (dy, y1 - a.y)] {
+                if p == 0 { if q < 0 { return false }; continue }
+                let t = q / p
+                if p < 0 { t0 = max(t0, t) } else { t1 = min(t1, t) }
+                if t0 >= t1 { return false }
+            }
+            return true
+        }
+        let frames = Array(obstacles.values)
+        var out: [Key: [GraphPoint]] = [:]
+        for (key, points) in routes {
+            guard points.count >= 2, let a = obstacles[key.a], let b = obstacles[key.b],
+                  onBorder(points[0], a), onBorder(points[points.count - 1], b) else { continue }
+            let clear = zip(points, points.dropFirst()).allSatisfy { p, q in !frames.contains { through(p, q, $0) } }
+            if clear { out[key] = points }
+        }
+        return out
+    }
+}
+
+extension WholeMapEdgeSummary {
+    /// MZ1: whether this summary should lay the whole map out again after `old`:
+    /// a new pair of frames is connected or an old one isn't, or a pair's weight
+    /// moved by more than a quarter. Counts that barely moved keep the layout (and
+    /// the lines' routes) as they are.
+    public func reordersLayout(from old: WholeMapEdgeSummary?, frameByOwner: [String: String]) -> Bool {
+        guard let old else { return true }
+        let now = frameWeights(frameByOwner: frameByOwner), before = old.frameWeights(frameByOwner: frameByOwner)
+        guard Set(now.keys) == Set(before.keys) else { return true }
+        for (a, row) in now {
+            let previous = before[a] ?? [:]
+            guard Set(row.keys) == Set(previous.keys) else { return true }
+            for (b, w) in row {
+                let p = previous[b] ?? 0
+                if Double(abs(w - p)) > 0.25 * Double(max(p, 1)) { return true }
+            }
+        }
+        return false
+    }
+}
+
+
 public enum WholeMapRouting {
+    /// MZ1: how long a bundle waits for its route before it is drawn border to border.
+    public static let patience: Duration = .milliseconds(1500)
     /// The grid's most cells; a larger map gets larger cells.
     public static let cellLimit = 160_000
     /// The most cells one route may look at before it is drawn straight.

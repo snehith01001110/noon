@@ -61,7 +61,10 @@ values (for `.env` files it reads the names only).
   4 points between systems, 6 between groups) when it fits the window.
 - **Connections on the whole map:** lines join the systems whose files import
   each other, thicker for more imports, running in the gaps between the
-  systems (never across one) and merging where they share a way; the heaviest 100 are drawn, and the
+  systems (never across one) and merging where they share a way. They stay
+  drawn while Noon reads changed files and maps them again; a new line waits
+  a moment for its way between the systems, and if none is found it runs
+  from one system's edge to the other's. The heaviest 100 are drawn, and the
   line beside the Whole map button counts them all, how many are likely, and
   the imports Noon couldn't resolve, by language. Select a system to brighten
   its lines. Zoom in and, between two systems whose files are both shown,

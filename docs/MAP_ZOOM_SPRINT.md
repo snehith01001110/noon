@@ -24,7 +24,9 @@ the canvas's whole-map drawing in `Atlas/Views/WholeMapDrawing.swift`; the
 fixture `Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas/`). To see the map:
 `scripts/render_map.sh --out DIR [dump dirs]` writes PNGs and `report.json`;
 excalidraw and cal.com are dumped locally into `build/MapZoom/dumps/` with
-`scripts/dump_map.py` from `build/SM17/repos`.
+`scripts/dump_map.py` from `build/SM17/repos`. MZ1 (lines kept through new
+file sets, summaries and layouts; a summary relays out only when it moves the
+packing; routes kept while new ones are made; border to border, never across).
 
 ## What the user reported, and what causes each
 

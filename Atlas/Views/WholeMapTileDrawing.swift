@@ -19,8 +19,11 @@ enum WholeMapTileDrawing {
     /// UI11b: a bundle with a route in `routes` (scene points, from `a`'s border to
     /// `b`'s; `point` maps them to the view) is drawn along it, between the frames;
     /// routes sharing a channel merge into one line.
+    /// MZ1: a bundle without a route is skipped while routes are `pending`, then drawn
+    /// from `a`'s border to `b`'s (`rects`, view points), never across its frames.
     static func drawBundles(_ set: WholeMapBundleSet, centers: [String: CGPoint], selected: Set<String>, color: Color,
                             replaced: (String, String) -> Bool = { _, _ in false }, routes: [WholeMapRoutes.Key: [GraphPoint]]? = nil,
+                            pending: Bool = false, rects: [String: CGRect] = [:],
                             point: (GraphPoint) -> CGPoint = { CGPoint(x: $0.x, y: $0.y) }, log: WholeMapDrawLog? = nil,
                             context: inout GraphicsContext) {
         // A few strokes, one a (width step, likely, lit) bucket: straight lines
@@ -36,10 +39,13 @@ enum WholeMapTileDrawing {
                 paths[key, default: Path()].move(to: point(first))
                 for next in points.dropFirst() { paths[key, default: Path()].addLine(to: point(next)) }
                 drawn = log == nil ? [] : points.map(point)
+            } else if pending {
+                continue
             } else {
-                paths[key, default: Path()].move(to: a)
-                paths[key, default: Path()].addLine(to: b)
-                drawn = [a, b]
+                guard let (p, q) = borderToBorder(a, b, rects[bundle.a], rects[bundle.b]) else { continue }
+                paths[key, default: Path()].move(to: p)
+                paths[key, default: Path()].addLine(to: q)
+                drawn = [p, q]
             }
             log?.lines.append(.init(kind: .bundle, points: drawn, width: width(key.step, key.lit), opacity: opacity(key.step, key.likely, key.lit),
                                     likely: key.likely, pair: bundle.a + "|" + bundle.b))
@@ -48,6 +54,22 @@ enum WholeMapTileDrawing {
             context.stroke(path, with: .color(color.opacity(opacity(key.step, key.likely, key.lit))), lineWidth: width(key.step, key.lit))
         }
     }
+    /// MZ1: the part of the line between two frames' centres outside both frames
+    /// (nil when they touch or overlap along it).
+    static func borderToBorder(_ a: CGPoint, _ b: CGPoint, _ ra: CGRect?, _ rb: CGRect?) -> (CGPoint, CGPoint)? {
+        /// How far along `from`→`to` the line leaves `rect` (which holds `from`).
+        func leave(_ from: CGPoint, _ to: CGPoint, _ rect: CGRect?) -> Double {
+            guard let rect, rect.contains(from) else { return 0 }
+            let dx = to.x - from.x, dy = to.y - from.y
+            let tx = dx > 0 ? (rect.maxX - from.x) / dx : dx < 0 ? (rect.minX - from.x) / dx : .infinity
+            let ty = dy > 0 ? (rect.maxY - from.y) / dy : dy < 0 ? (rect.minY - from.y) / dy : .infinity
+            return min(tx, ty)
+        }
+        let s = leave(a, b, ra), e = 1 - leave(b, a, rb)
+        guard s < e else { return nil }
+        return (CGPoint(x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s), CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e))
+    }
+
     /// A bundle's stroke by its weight step, whether it is mostly likely, and lit (selected).
     static func width(_ step: Int, _ lit: Bool) -> Double { 0.75 + 0.75 * Double(step) + (lit ? 0.5 : 0) }
     static func opacity(_ step: Int, _ likely: Bool, _ lit: Bool) -> Double { lit ? 0.9 : (likely ? 0.18 : 0.32) + 0.06 * Double(step) }

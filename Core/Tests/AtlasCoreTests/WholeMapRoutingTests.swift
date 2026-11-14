@@ -107,3 +107,40 @@ private func layout(_ groups: Int) throws -> (frames: [String: SceneRect], geome
     ring["left"] = SceneRect(x: 0, y: 100, width: 100, height: 100); ring["right"] = SceneRect(x: 200, y: 100, width: 100, height: 100)
     #expect(WholeMapRouting.route([WholeMapBundle(a: "in", b: "out", exact: 1, likely: 0)], obstacles: ring, cell: 10).unrouted == 1)
 }
+
+/// MZ1: a route stays drawn through a new layout while its ends are on their
+/// frames' borders and no leg passes through a frame.
+@Test func routesStayWhileTheyStillFitTheLayout() {
+    let a = SceneRect(x: 0, y: 0, width: 100, height: 100), b = SceneRect(x: 200, y: 0, width: 100, height: 100)
+    let route: [GraphPoint] = [GraphPoint(x: 100, y: 50), GraphPoint(x: 150, y: 50), GraphPoint(x: 200, y: 50)]
+    let routes = WholeMapRoutes(routes: [WholeMapRoutes.Key("a", "b"): route], unrouted: 0)
+    let key = WholeMapRoutes.Key("a", "b")
+    #expect(routes.kept(obstacles: ["a": a, "b": b])[key] == route, "an unchanged layout keeps it")
+    // A frame moved into its way: it goes.
+    #expect(routes.kept(obstacles: ["a": a, "b": b, "c": SceneRect(x: 120, y: 20, width: 60, height: 60)]).isEmpty, "a frame in the way drops it")
+    // A frame beside its way: it stays.
+    #expect(routes.kept(obstacles: ["a": a, "b": b, "c": SceneRect(x: 120, y: 60, width: 60, height: 60)])[key] == route, "beside it, it stays")
+    // An end's frame moved: its end is off the border.
+    #expect(routes.kept(obstacles: ["a": a, "b": SceneRect(x: 240, y: 0, width: 100, height: 100)]).isEmpty, "a moved end drops it")
+    // An end's frame gone.
+    #expect(routes.kept(obstacles: ["a": a]).isEmpty, "a gone end drops it")
+    #expect(WholeMapRoutes(routes: [:], unrouted: 0).pending == false && WholeMapRoutes(routes: [:], unrouted: 0, pending: true).pending)
+}
+
+/// MZ1: a new summary lays the whole map out again only when it would move the packing.
+@Test func onlyASummaryThatMovesThePackingLaysOutAgain() throws {
+    func summary(_ pairs: [(Int, Int, Int)]) throws -> WholeMapEdgeSummary {
+        try WholeMapEdgeSummary(.object(["revision": .number(1), "owners": .array(["o0", "o1", "o2", "o3"].map(JSONValue.string)),
+            "pairs": .array(pairs.map { .array([.number(Double($0.0)), .number(Double($0.1)), .number(Double($0.2)), .number(0)]) }),
+            "totals": .object(["exact": .number(1), "likely": .number(0)]), "unresolved": .object([:]), "truncated": .bool(false)]))
+    }
+    let frames = ["o0": "f0", "o1": "f1", "o2": "f2", "o3": "f2"]
+    let old = try summary([(0, 1, 40), (1, 2, 10)])
+    #expect(try summary([(0, 1, 40), (1, 2, 10)]).reordersLayout(from: old, frameByOwner: frames) == false, "the same: no")
+    #expect(try summary([(0, 1, 45), (1, 2, 11)]).reordersLayout(from: old, frameByOwner: frames) == false, "a few more imports: no")
+    #expect(try summary([(0, 1, 40), (1, 3, 10)]).reordersLayout(from: old, frameByOwner: frames) == false, "another owner in the same frame: no")
+    #expect(try summary([(0, 1, 80), (1, 2, 10)]).reordersLayout(from: old, frameByOwner: frames), "twice the weight: yes")
+    #expect(try summary([(0, 1, 40), (1, 2, 10), (0, 2, 1)]).reordersLayout(from: old, frameByOwner: frames), "a new pair: yes")
+    #expect(try summary([(0, 1, 40)]).reordersLayout(from: old, frameByOwner: frames), "a pair gone: yes")
+    #expect(old.reordersLayout(from: nil, frameByOwner: frames), "the first: yes")
+}

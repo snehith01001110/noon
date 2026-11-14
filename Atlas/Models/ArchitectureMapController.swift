@@ -1096,11 +1096,12 @@ final class ArchitectureMapController: ObservableObject {
         guard var listing = edgeSummaries[request.projectID], listing.requested == request else { return }
         listing.requested = nil
         listing.failures = 0
-        let fresh = listing.summary != summary
-        if summary.revision == tileFiles[request.projectID]?.revision { listing.summary = summary }
+        let previous = listing.summary, current = summary.revision == tileFiles[request.projectID]?.revision
+        if current { listing.summary = summary }
         edgeSummaries[request.projectID] = listing
-        // MS7: the whole map laid out again with its connections (FB2: routed after that layout, not before it).
-        let relaying = fresh && navigation[request.projectID]?.level == .whole
+        // MS7: laid out again with its connections (FB2: routed after); MZ1: only when they move the packing.
+        let relaying = current && navigation[request.projectID]?.level == .whole
+            && summary.reordersLayout(from: previous, frameByOwner: laidOut[request.projectID]?.scene.frameByOwner ?? [:])
         rebuildBundles(request.projectID, route: !relaying)
         if relaying { relayout(request.projectID) }
         wantEdgeSummary(request.projectID)
@@ -1128,8 +1129,8 @@ final class ArchitectureMapController: ObservableObject {
 
     /// The summary folded into the laid-out scene's frame pairs (only when either changes).
     private func rebuildBundles(_ projectID: String, route: Bool = true) {
-        guard let summary = edgeSummaries[projectID]?.summary, summary.revision == tileFiles[projectID]?.revision,
-              let scene = laidOut[projectID]?.scene, !scene.frames.isEmpty else {
+        // MZ1: the last summary's lines stay while the next revision's is on its way (owners, not file positions).
+        guard let summary = edgeSummaries[projectID]?.summary, let scene = laidOut[projectID]?.scene, !scene.frames.isEmpty else {
             if bundles[projectID] != nil { bundles[projectID] = nil; rerouteBundles(projectID) }
             return
         }
@@ -1137,7 +1138,6 @@ final class ArchitectureMapController: ObservableObject {
         if bundles[projectID] != next { bundles[projectID] = next }
         if route { rerouteBundles(projectID) }
     }
-
 
     /// The tile of the selected file, if the project's whole map draws it. The
     /// canvas asks every redraw: the answer is kept until the file or tiles change.

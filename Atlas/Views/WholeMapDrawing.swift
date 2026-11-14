@@ -28,6 +28,8 @@ struct WholeMapDrawInput {
     var files: WholeMapFileSet?
     var bundles: WholeMapBundleSet?
     var routes: [WholeMapRoutes.Key: [GraphPoint]]?
+    /// MZ1: new routes are being made (a bundle without one waits).
+    var routesPending = false
     /// LM8d: the file lines among the frames in view, whether they answer an older
     /// request, and what they stand for.
     var edges: WholeMapEdges?
@@ -177,17 +179,19 @@ enum WholeMapDrawing {
             let selectedFrames = Set(laidOut.scene.frames.filter { frame in
                 frame.role != .group && input.selectedEntity != nil && frame.entityID == input.selectedEntity
             }.map(\.nodeID))
-            var centers: [String: CGPoint] = [:]
+            var centers: [String: CGPoint] = [:], rects: [String: CGRect] = [:]
             for bundle in set.bundles {
                 for node in [bundle.a, bundle.b] where centers[node] == nil {
                     guard let rect = laidOut.frames[node] else { continue }
                     centers[node] = point(GraphPoint(x: rect.x + rect.width / 2, y: rect.y + rect.height / 2))
+                    rects[node] = viewRect(rect)
                 }
             }
             let coverage = input.coverage
             WholeMapTileDrawing.drawBundles(set, centers: centers, selected: selectedFrames, color: palette.accent,
                                             replaced: { coverage?.replaces($0, $1, drawn: drawn) ?? false },
-                                            routes: input.routes, point: point, log: log, context: &context)
+                                            routes: input.routes, pending: input.routesPending, rects: rects, point: point,
+                                            log: log, context: &context)
         }
         // LM8d: file-to-file edges among the frames in view, over the tiles.
         if let tiles, let found = input.edges {

@@ -189,7 +189,7 @@ struct ArchitectureMapFixtures {
         try await fileCards(map, atlas: atlas, fixtures: fixtures)
         try await wholeMap(map, fastapi: fastapi, atlas: atlas)
         try await wholeFiles(map)
-        try await wholeTiles(map, atlas: atlas, atlasFull: try publication("atlas.full"), fastapi: fastapi)
+        try await wholeTiles(map, atlas: atlas, atlasFull: try publication("atlas.full"), fastapi: fastapi); try await wholeLines(map) // MZ1
         try await wholeLoad(map, atlas: atlas, atlasFull: try publication("atlas.full"))
         try await tilePlaces(map, atlas: atlas)
         map.retain(projectIDs: ["p-fastapi"])
