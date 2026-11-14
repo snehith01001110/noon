@@ -281,8 +281,9 @@ activity journal (`advice`). A task started with notes off
   there): once per project per task per 10 minutes, "Noon: this file is in
   NAME's original folder. Your copy is at PATH; changes here aren't reviewed
   or merged with this task." or, without a copy, "…in NAME, which this task
-  has no copy of; the change lands in its folder directly." Reads there say
-  nothing.
+  has no copy of; the change lands in its folder directly." The task's own
+  project's folder is said the same way, its copy being the task's own
+  workspace. Reads there say nothing.
 - **`noon_file`** takes a path in a copy (answered from its project);
   **`noon_status`** adds "In your copy of NAME (PATH): …" for each running
   copy, naming at most 8 tasks in all (the rest counted).

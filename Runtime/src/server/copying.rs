@@ -560,12 +560,22 @@ impl Server {
         let mut specs = Vec::new();
         for copy in crate::copies::of(&self.db.0, task)? {
             let removed = crate::workspace_cleanup_journal::fully_removed(&self.db.0, &copy.id)?;
-            let identity = crate::repository_identity::load(&self.db.0, &copy.project_id)?;
+            // A removed copy needs only its name (the brief's line): its
+            // project's folder may have moved since, and isn't checked.
+            let (folder, git_common_dir) = if removed {
+                (String::new(), String::new())
+            } else {
+                let identity = crate::repository_identity::load(&self.db.0, &copy.project_id)?;
+                (
+                    identity.root().to_string_lossy().into_owned(),
+                    identity.common().to_string_lossy().into_owned(),
+                )
+            };
             specs.push(crate::place::CopySpec {
                 removed,
                 name: self.project_name(&copy.project_id),
-                folder: identity.root().to_string_lossy().into_owned(),
-                git_common_dir: identity.common().to_string_lossy().into_owned(),
+                folder,
+                git_common_dir,
                 session_id: copy.id,
                 project_id: copy.project_id,
                 workspace: copy.workspace,

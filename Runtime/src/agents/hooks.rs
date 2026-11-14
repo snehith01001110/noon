@@ -64,6 +64,9 @@ pub enum Moment {
         name: String,
         /// The file, relative to that folder (the note's record names it).
         path: String,
+        /// The task's own workspace: its copy when the folder is its own
+        /// project's (XP10 review).
+        workspace: String,
     },
 }
 
@@ -296,14 +299,19 @@ pub fn answer(
             project,
             name,
             path,
+            workspace,
         } => {
             let key = format!("original:{project}");
             if told.notes.get(&key).is_none_or(|n| now - n.at >= REPEAT_MS) {
                 let copies = crate::place::copies_from_env();
-                let copy = copies
-                    .iter()
-                    .find(|c| c.project_id == project)
-                    .map(|c| c.workspace.as_str());
+                let copy = if project == context.project {
+                    Some(workspace.as_str())
+                } else {
+                    copies
+                        .iter()
+                        .find(|c| c.project_id == project)
+                        .map(|c| c.workspace.as_str())
+                };
                 told.notes.insert(
                     key,
                     Noted {

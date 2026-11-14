@@ -237,6 +237,7 @@ pub fn forward_hook() -> Result<()> {
             project,
             name,
             path,
+            workspace: args[4].clone(),
         })
     });
     if let Some(moment) = moment {

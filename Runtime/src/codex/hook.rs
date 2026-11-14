@@ -135,6 +135,7 @@ pub fn forward_hook() -> Result<()> {
                 project,
                 name,
                 path,
+                workspace: workspace.to_string(),
             })
         });
     let (Some(moment), Some(folder)) = (moment, Path::new(&endpoint).parent()) else {

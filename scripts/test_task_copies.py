@@ -317,6 +317,17 @@ class TaskCopiesLifeTests(TaskCopiesTests):
         self.wait_state(task['id'], {'running'})
         self.client.call('session.stop', {'id': task['id']})
         self.wait_state(task['id'], {'stopped'})
+        # The cleaned copy's project folder moved since: the task resumes all the same
+        # (XP10 review: its brief needs only the name).
+        moved = Path(str(self.repos['c']) + '-moved')
+        subprocess.run(['/bin/mv', str(self.repos['c']), str(moved)], check=True)
+        try:
+            self.client.call('session.resume', {'id': task['id']})
+            self.wait_state(task['id'], {'running'})
+            self.client.call('session.stop', {'id': task['id']})
+            self.wait_state(task['id'], {'stopped'})
+        finally:
+            subprocess.run(['/bin/mv', str(moved), str(self.repos['c'])], check=True)
         # A copy whose workspace folder was replaced: refused, naming it; nothing changed.
         workspace = Path(b['workspace'])
         subprocess.run(['/bin/mv', str(workspace), str(workspace) + '-moved'], check=True)
@@ -589,6 +600,10 @@ class TaskCopiesToldTests(TaskCopiesReachTests):
                          f"Noon: this file is in repo-b's original folder. Your copy is at {copy['workspace']}; "
                          "changes here aren't reviewed or merged with this task.")
         self.assertEqual(self.said(task, argv, env, dict(edit, tool_use_id='o2')), '')
+        # Its own project's folder: its own workspace is its copy (XP10 review).
+        own_edit = tool('PostToolUse', 'Edit', 'o4', {'file_path': str(self.repos['a'] / 'README.md')})
+        self.assertIn(f"'s original folder. Your copy is at {task['workspace']}; "
+                      "changes here aren't reviewed or merged with this task.", self.said(task, argv, env, own_edit))
         # A read there says nothing.
         self.assertEqual(self.said(task, argv, env, tool('PostToolUse', 'Read', 'o3', {'file_path': str(self.repos['b'] / 'README.md')})), '')
         for t in (task, other):

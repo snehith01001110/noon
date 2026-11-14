@@ -107,6 +107,7 @@ fn a_file_in_a_copy_is_told_from_its_projects_facts_and_an_original_edit_once() 
         project: "b".into(),
         name: "backend".into(),
         path: "src/api.ts".into(),
+        workspace: "/w/me".into(),
     };
     let first = told_answer(
         "PostToolUse",
@@ -139,6 +140,20 @@ fn a_file_in_a_copy_is_told_from_its_projects_facts_and_an_original_edit_once() 
     )
     .unwrap()
     .is_some());
+    // Its own project's folder: its workspace is its copy (XP10 review).
+    let own = Moment::OriginalEdit {
+        project: "p".into(),
+        name: "atlas".into(),
+        path: "x.rs".into(),
+        workspace: "/w/me".into(),
+    };
+    let said = told_answer("PostToolUse", own, &context, std::time::Instant::now(), now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        said.advice[0].text,
+        text::original_folder("atlas", Some("/w/me"))
+    );
     // A moment with none of the task's own paths is no moment.
     assert_eq!(hooks::own(Some(Moment::Read(vec![]))), None);
     assert_eq!(hooks::own(Some(Moment::Start)), Some(Moment::Start));
