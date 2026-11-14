@@ -290,9 +290,10 @@ activity journal (`advice`). A task started with notes off
 Real agents (XP11, `test_real_agents.py test_task_across_two_projects`,
 November 13): Claude Code 2.1.325 and Codex 0.169.0 each edited only the
 task's workspace and its copy, also when the instruction named the
-original folder; both projects merged. Claude Code in auto mode edits
-through compound shell commands, which its hooks don't name: the watchers
-see those writes, each under its own record.
+original folder; both projects merged. Claude Code in auto mode made
+both edits in one shell command that also ran the server, which named no
+file to its hooks (the unparsed form is unconfirmed): the watchers saw
+those writes, each under its own record.
 Measured with the installed agents and a stand-in model
 (`measure_agent_channels.py --copies 2`, Claude Code 2.1.325, Codex
 0.169.0): a task without copies costs what it did (standing 65 and 1,529

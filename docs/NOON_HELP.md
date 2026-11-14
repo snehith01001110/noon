@@ -251,7 +251,7 @@ Claude Code and Codex are given each copy as a working folder and told where
 it is when they start; they hear about the other tasks in each of those
 projects, and are told once if they edit a project's own folder instead of
 their copy (when Noon sees the edit: their file tools, or a plain shell
-command; one that combines several commands isn't seen there). Gemini CLI, OpenCode and custom commands get the copies too but
+command; some combined commands aren't seen there). Gemini CLI, OpenCode and custom commands get the copies too but
 aren't told: name them in your instructions (the `ATLAS_TASK_COPIES`
 environment variable lists them). When one project's change depends on the
 other's, merge that one first: the API before the app that calls it.
