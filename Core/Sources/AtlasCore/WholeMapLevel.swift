@@ -25,7 +25,10 @@ public enum WholeMapLevel: Int, Comparable, Sendable {
         func reaches(_ level: WholeMapLevel, _ value: Double, _ threshold: Double) -> Bool {
             value >= ((previous.map { $0 >= level } ?? false) ? threshold * leave : threshold)
         }
-        guard reaches(.systems, side, systemSide) else { return .far }
+        // MZ5 review: a system too small for its frames whose tiles are big enough to show
+        // (one or two rows of a one-frame system) shows them: far only when both are small,
+        // so what is drawn is what can be pointed at.
+        guard reaches(.systems, side, systemSide) || reaches(.frames, pitch, tilesShown) else { return .far }
         guard reaches(.frames, pitch, tilesShown) else { return .systems }
         guard reaches(.files, pitch, tilesPickable) else { return .frames }
         return .files

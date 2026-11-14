@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
-private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "rule3_files"]
+private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -299,6 +299,8 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
         "padding": padding.map(round1) ?? NSNull(), "title_clearance": clearance.map(round1) ?? NSNull(),
         "tile_gap": tileGap.map(round2) ?? NSNull(),
         "strokes_under_12pt": tinyStrokes, "stroke_nesting": nesting,
+        // MZ5 review: tiles big enough to point at (6 pt) drawn as a plain fill.
+        "hidden_pickable_tiles": log.tileAreas.filter { $0.flat && $0.pitch >= WholeMapLevel.tilesPickable }.count,
     ]
     if let vanished { row["rule4_names_vanished"] = vanished }
     if zoom.name == "fit" { row["rule6_coverage"] = round2(coverage) }
@@ -356,6 +358,7 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
         "rule5": sum("rule5_faint_lines"),
         "rule7": sum("rule7_crowded"),
         "mz5_strokes": sum("strokes_under_12pt") + rows.filter { ($0["stroke_nesting"] as? Int ?? 0) > 2 }.count,
+        "mz5_hidden_tiles": sum("hidden_pickable_tiles"),
         "mz3_fill": (layout["tiles_share_of_file_areas"] as? Double ?? 0) < 0.85 ? 1 : 0,
         "mz3_box_in_box": layout["systems_holding_one_frame"] as? Int ?? 0,
         "mz4_shape": abs((layout["shape"] as? Double ?? 0) / 1.6 - 1) > 0.15 ? 1 : 0,

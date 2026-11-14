@@ -185,8 +185,15 @@ enum WholeMapDrawing {
             let selected = frame.role == .entity && input.selectedEntity != nil && frame.entityID == input.selectedEntity
             let sharedTiles = input.shared?[frame.nodeID]
             let corner = WholeMapLevel.corner(min(6, 6 * viewport.scale * 2), width: frameRect.width, height: frameRect.height)
-            // Far, inside a system: its block stands for it; only what agents did shows.
+            // Far, inside a system: its block stands for it; only what agents did shows, and
+            // (MZ5 review) its selection and shared-file outline, whatever its size.
             if found == .far && !root {
+                if selected || sharedTiles != nil {
+                    let style = selected ? StrokeStyle(lineWidth: 2) : StrokeStyle(lineWidth: 1.5, dash: [5, 3])
+                    context.stroke(Path(roundedRect: frameRect, cornerRadius: corner), with: .color(selected ? palette.accent : palette.amber), style: style)
+                    log?.boxes.append(.init(kind: .frame, id: frame.nodeID, parent: frame.groupNodeID, rect: frameRect, stroked: true,
+                                            lineWidth: style.lineWidth))
+                }
                 if let tiles = input.tiles?.frames[frame.nodeID] {
                     drawTiles(tiles, input: input, viewport: viewport, view: view, displayScale: displayScale, shown: false,
                               selected: input.selectedTile?.frame == frame.nodeID ? input.selectedTile?.tile : nil,
