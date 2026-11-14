@@ -47,8 +47,25 @@ public enum GraphMetrics {
 
 /// x/y identify the world coordinate at the view's top-left corner.
 public extension WorkspaceViewport {
-    // Fit-all must accommodate deep graphs as well as ordinary interactive zoom.
-    static let scaleRange = 0.000000001...4.0
+    // Fit-all must accommodate deep graphs as well as ordinary interactive zoom (MZ10: up
+    // to 16, where a whole map's smallest tiles are 64 pt).
+    static let scaleRange = 0.000000001...16.0
+
+    /// MZ10: how far a person can zoom a map whose fit is at `fit`: out to half of it, in
+    /// to the larger of 400 % and the zoom at which its smallest tile (`smallestTile`
+    /// scene points; nil: no tiles) is 64 pt. Follow and Locate keep their own limits.
+    static func zoomRange(fit: Double, smallestTile: Double?) -> ClosedRange<Double> {
+        let most = min(scaleRange.upperBound, max(4, smallestTile.map { $0 > 0 ? 64 / $0 : 4 } ?? 4))
+        let least = min(max(fit / 2, scaleRange.lowerBound), most)
+        return least...most
+    }
+
+    /// MZ10: this camera with its zoom brought inside `range`, about `anchor` (a view point).
+    func clamped(to range: ClosedRange<Double>, anchoredAt anchor: GraphPoint) -> WorkspaceViewport {
+        let value = normalized
+        let scale = min(max(value.scale, range.lowerBound), range.upperBound)
+        return scale == value.scale ? value : value.zoom(to: scale, anchoredAt: anchor)
+    }
 
     var normalized: WorkspaceViewport {
         WorkspaceViewport(x: x.isFinite ? x : 0, y: y.isFinite ? y : 0,

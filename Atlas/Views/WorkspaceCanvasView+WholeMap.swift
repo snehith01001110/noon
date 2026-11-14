@@ -124,3 +124,35 @@ struct WholeMapLineCard: View {
         .accessibilityHidden(true)
     }
 }
+
+// MARK: Zoom range (MZ10)
+
+extension WorkspaceCanvasView {
+    /// MZ10: Fit uses the pane (24 pt of padding, MZ4), up to 200 % for a small map (was 100 %).
+    var fitted: WorkspaceViewport {
+        let fitted = WorkspaceViewport.fitting(worldBounds(blocks), in: GraphSize(width: size.width, height: size.height), padding: 24)
+        return fitted.zoom(to: min(2, fitted.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
+    }
+
+    /// MZ10: how far this canvas can be zoomed: out to half of Fit, in to the larger of
+    /// 400 % and the zoom at which the smallest tile of a whole map shown is 64 pt.
+    var zoomRange: ClosedRange<Double> {
+        let smallest = blocks.compactMap { map.tiles[$0.projectID]?.frames.values.map(\.grid.side).filter { $0 > 0 }.min() }.min()
+        return WorkspaceViewport.zoomRange(fit: fitted.scale, smallestTile: smallest)
+    }
+
+    /// MZ10: a pinch, scroll or key zoom, kept inside `zoomRange` (a zoom already past it,
+    /// from Follow or Locate, never jumps: it only moves back toward the range).
+    func zoomBy(_ factor: Double, at cursor: GraphPoint) {
+        let range = zoomRange, current = viewport.scale
+        var scale = current * factor
+        if factor < 1 { scale = max(scale, min(range.lowerBound, current)) } else { scale = min(scale, max(range.upperBound, current)) }
+        guard scale != current else { return }
+        setViewport(viewport.zoom(to: scale, anchoredAt: cursor))
+    }
+
+    /// MZ10: a restored camera with its zoom brought inside the range, about the view's middle.
+    func restoredInRange(_ stored: WorkspaceViewport) -> WorkspaceViewport {
+        stored.clamped(to: zoomRange, anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
+    }
+}

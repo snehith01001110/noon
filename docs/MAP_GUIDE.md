@@ -22,6 +22,9 @@ values (for `.env` files it reads the names only).
   system is one block, between frames once both show theirs. The lines
   drawn are the heaviest with an end in view, chosen when the map comes to
   rest; the header counts the rest ("+N weaker connections not drawn").
+- **Zoom:** zooming out stops at half the fitted size, so the map can't get
+  lost; zooming in goes until a file's tile is 64 pt (at least 400 %). Fit
+  fills the pane, up to 200 % for a small map.
 - **Tiles:** each file is a tile in the frame of the system holding it, in
   bands by folder. A frame is as big as its files need; a system whose files
   are all in one frame is that one box, named for the system. Far out, a

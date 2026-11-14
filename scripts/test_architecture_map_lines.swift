@@ -172,7 +172,16 @@ extension ArchitectureMapFixtures {
         let hit = try unwrap(map.tileHit(block.world(GraphPoint(x: cell.x + 2, y: cell.y + 2)), in: blocks, scale: pickable), "a tile")
         try check(hit.frame == root.nodeID && hit.file == Int(tiles.files[last]), "the tile drawn is the one found")
         try check(WholeMapRoom.reach(GraphPoint(x: rect.x, y: rect.y + 10), rect, inset: 3).x == rect.x + 3, "a line reaches the box as drawn")
-        print("PASS MZ3 one-frame systems: one box standing for its system, sized to its files, selected, opened and backed out of, its files placed, named, marked and shared")
+        // MZ10: a restored camera zoomed far out lands in the range (half of fit) about the
+        // view's middle; the range reaches 64 pt tiles.
+        let view = GraphSize(width: 1200, height: 800)
+        let fit = WorkspaceViewport.fitting(block.frame, in: view, padding: 24)
+        let smallest = map.tiles[id]?.frames.values.map(\.grid.side).filter { $0 > 0 }.min()
+        let range = WorkspaceViewport.zoomRange(fit: min(2, fit.scale), smallestTile: smallest)
+        let restored = WorkspaceViewport(x: -1e6, y: -1e6, scale: 1e-6).clamped(to: range, anchoredAt: GraphPoint(x: 600, y: 400))
+        try check(range.contains(restored.scale) && restored.scale == range.lowerBound, "a far-out camera lands at half of fit: \(restored.scale)")
+        try check(smallest.map { range.upperBound * $0 >= 64 - 1e-9 } ?? false, "zoom reaches 64 pt tiles")
+        print("PASS MZ3 one-frame systems: one box standing for its system, sized to its files, selected, opened and backed out of, its files placed, named, marked and shared; MZ10: a restored far-out camera lands in range")
     }
 
     /// MZ8: a file's own lines: asked once for the file pointed at, a reply for another file

@@ -117,14 +117,14 @@ func viewLines(_ dump: Dump, _ v: WorkspaceViewport, view: CGSize) -> (set: Whol
 /// `end`: a glide frame's camera target (its names are placed there and drawn moving).
 struct Zoom { let name: String; let viewport: WorkspaceViewport; let moving: Bool; var end: WorkspaceViewport? = nil }
 
-/// Fit as the canvas fits one project (its block, 24 pt of padding, at most 1), half
+/// Fit as the canvas fits one project (its block, 24 pt of padding, at most 2), half
 /// and twice that, then the largest frame's tiles at 1, 2, 4, 8, 12, 24 and 48 pt, and a
 /// glide from 12 pt tiles toward 24, drawn at 12 (the move's start, where its end's
 /// names are squeezed most).
 func zooms(_ dump: Dump, view: CGSize) -> [Zoom] {
     let size = GraphSize(width: view.width, height: view.height), middle = GraphPoint(x: view.width / 2, y: view.height / 2)
     var fit = WorkspaceViewport.fitting(dump.block, in: size, padding: 24)
-    fit = fit.zoom(to: min(1, fit.scale), anchoredAt: middle)
+    fit = fit.zoom(to: min(2, fit.scale), anchoredAt: middle) // MZ10: as the canvas, up to 200 %
     var out = [Zoom(name: "fit", viewport: fit, moving: false),
                Zoom(name: "fit-half", viewport: fit.zoom(to: fit.scale / 2, anchoredAt: middle), moving: false),
                Zoom(name: "fit-twice", viewport: fit.zoom(to: fit.scale * 2, anchoredAt: middle), moving: false)]

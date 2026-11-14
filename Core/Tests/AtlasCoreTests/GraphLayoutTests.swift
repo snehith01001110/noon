@@ -175,6 +175,25 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
     #expect(WorkspaceViewport(x: .nan, y: .infinity, scale: 0).normalized == WorkspaceViewport(scale: WorkspaceViewport.scaleRange.lowerBound))
 }
 
+/// MZ10: zoom stops at half of fit, and goes in to the larger of 400 % and 64 pt tiles;
+/// a camera past the range is brought inside it about the anchor, one inside is kept.
+@Test func zoomIsClampedBetweenHalfOfFitAndReadableTiles() {
+    #expect(WorkspaceViewport.zoomRange(fit: 0.3, smallestTile: 24) == 0.15...4, "24 pt tiles are 64 pt before 400 %")
+    #expect(WorkspaceViewport.zoomRange(fit: 0.3, smallestTile: 8) == 0.15...8, "8 pt tiles need 800 %")
+    #expect(WorkspaceViewport.zoomRange(fit: 0.3, smallestTile: 1) == 0.15...16, "never past the type's range")
+    #expect(WorkspaceViewport.zoomRange(fit: 0.3, smallestTile: nil) == 0.15...4, "no tiles: 400 %")
+    #expect(WorkspaceViewport.zoomRange(fit: 20, smallestTile: nil).lowerBound <= 4, "a range is never empty")
+    let anchor = GraphPoint(x: 600, y: 400), range = WorkspaceViewport.zoomRange(fit: 0.3, smallestTile: 24)
+    let far = WorkspaceViewport(x: -5_000, y: -3_000, scale: 0.01)
+    let restored = far.clamped(to: range, anchoredAt: anchor)
+    #expect(restored.scale == 0.15, "a far-out camera lands at half of fit")
+    let world = far.worldPoint(from: anchor), now = restored.viewPoint(from: world)
+    #expect(abs(now.x - anchor.x) < 1e-6 && abs(now.y - anchor.y) < 1e-6, "about the anchor")
+    #expect(WorkspaceViewport(x: 0, y: 0, scale: 9).clamped(to: range, anchoredAt: anchor).scale == 4, "one zoomed past 400 % comes back")
+    let inside = WorkspaceViewport(x: 12, y: 34, scale: 1)
+    #expect(inside.clamped(to: range, anchoredAt: anchor) == inside, "one inside is kept")
+}
+
 @Test func viewportFitsAllOrSelectionAndHandlesEmptyView() {
     let layout = GraphLayout(positions: [node("a"): GraphPoint(x: -400, y: 800), node("b"): GraphPoint(x: 1300, y: 1200)])
     let size = GraphSize(width: 1000, height: 600)

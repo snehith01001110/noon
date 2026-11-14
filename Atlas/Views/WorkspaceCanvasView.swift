@@ -93,7 +93,7 @@ struct WorkspaceCanvasView: View {
     var map: ArchitectureMapController { store.architectureMap }
     private var scope: CanvasScope { store.workspace.state.canvasScope }
     /// Where the camera is now: the stored viewport, or the camera's way to it.
-    private var viewport: WorkspaceViewport {
+    var viewport: WorkspaceViewport {
         guard let camera = activeCamera else { return layoutViewport }
         return camera.viewport(at: Date(), viewSize: GraphSize(width: size.width, height: size.height))
     }
@@ -118,7 +118,7 @@ struct WorkspaceCanvasView: View {
     private var packed: (blocks: [ArchitectureMapBlock], labels: [ArchitectureMapGroupLabel], width: Double) {
         map.blocks(groups: groups, collapsed: collapsed, aspect: windowAspect, width: packWidth)
     }
-    private var blocks: [ArchitectureMapBlock] { packed.blocks }
+    var blocks: [ArchitectureMapBlock] { packed.blocks }
     /// LM9b: the tiles of each agent's newest touch while it is live, by frame:
     /// where its token stands on the whole map. The live check (`liveUntil`)
     /// redraws when the first of them ends.
@@ -146,7 +146,7 @@ struct WorkspaceCanvasView: View {
         return result
     }
 
-    private func worldBounds(_ blocks: [ArchitectureMapBlock]) -> GraphRect? {
+    func worldBounds(_ blocks: [ArchitectureMapBlock]) -> GraphRect? {
         (blocks.map(\.frame) + packed.labels.map(\.frame) + derived(blocks).agents.rects).reduce(nil) { $0?.union($1) ?? $1 }
     }
     /// UI7: each project's overlay sessions, overlays, glowing tiles and the agents'
@@ -297,7 +297,7 @@ struct WorkspaceCanvasView: View {
                 // A trackpad's resting, begin and end events carry no movement: they leave
                 // the camera (and Follow) alone.
                 CanvasInputSurface(onPan: { delta in if delta.x != 0 || delta.y != 0 { setViewport(viewport.panned(by: delta)) } },
-                                   onZoom: { factor, cursor in if factor != 1 { setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: cursor)) } },
+                                   onZoom: { factor, cursor in if factor != 1 { zoomBy(factor, at: cursor) } }, // MZ10: clamped
                                    onClick: { point in click(point, blocks: blocks) },
                                    onDoubleClick: { point in doubleClick(point, blocks: blocks) },
                                    onActivate: { enterSelected() },
@@ -1295,14 +1295,14 @@ struct WorkspaceCanvasView: View {
     }
 
     private func projectName(_ id: String) -> String { store.projects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Unavailable project" }
-    private func setViewport(_ value: WorkspaceViewport) {
+    func setViewport(_ value: WorkspaceViewport) {
         stopFollowing()
         autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; pendingLocate = nil; handoff = nil
         move(to: value, animated: false)
     }
     /// Moves the camera. Animated, the stored viewport becomes `target` at once and the
     /// canvas draws the way there; otherwise it jumps, stopping any move.
-    private func move(to target: WorkspaceViewport, animated: Bool, duration: Double = 0.4, initialSlope: Double = 0) {
+    func move(to target: WorkspaceViewport, animated: Bool, duration: Double = 0.4, initialSlope: Double = 0) {
         let from = viewport, target = target.normalized
         if animated, !reduceMotion, size.width > 0, from != target {
             let next = CameraMove(scope: scope, from: from, to: target, start: Date(), duration: duration, initialSlope: initialSlope)
@@ -1334,10 +1334,6 @@ struct WorkspaceCanvasView: View {
         stopFollowing()
         autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil; applyFit(animated: true)
     }
-    private var fitted: WorkspaceViewport {
-        let fitted = WorkspaceViewport.fitting(worldBounds(blocks), in: GraphSize(width: size.width, height: size.height), padding: 24) // MZ4: was 56
-        return fitted.zoom(to: min(1, fitted.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
-    }
     private func applyFit(animated: Bool = false) {
         // A fit packs several projects to the window's shape now; the width stays with the camera.
         if order.count > 1 { store.workspace.setPackWidth(map.blocks(groups: groups, collapsed: collapsed, aspect: windowAspect).width, scope: scope) }
@@ -1348,7 +1344,10 @@ struct WorkspaceCanvasView: View {
         if !fittedScopes.contains(scope) {
             // XP3: a saved camera of several projects without its row width (saved before XP3,
             // when they were one column) frames another arrangement: fit instead.
-            if store.workspace.state.viewportByScope[scope] == nil || (packWidth == nil && order.count > 1) { autoFitScopes.insert(scope) }
+            let stored = store.workspace.state.viewportByScope[scope]
+            if stored == nil || (packWidth == nil && order.count > 1) { autoFitScopes.insert(scope) }
+            // MZ10: a saved camera zoomed past the range comes back inside it, about the middle.
+            else if let stored, case let inside = restoredInRange(stored), inside != stored.normalized { move(to: inside, animated: false) }
             fittedScopes.insert(scope)
         }
         // Follow owns the camera while it is on.

@@ -81,7 +81,11 @@ budget, where fit alone is 7.3–8.6 ms and the 2,000 ambient lines were
 agent is a 12 pt dot on the middle of its box, placed on screen by
 `ArchitectureTokenPlacement.compact`: close ones share a row, four at most,
 then "+N"; card, click, glow and trail kept; render set with six agents: no
-token under 12 pt at any zoom, was 2–7 pt at fit).
+token under 12 pt at any zoom, was 2–7 pt at fit). MZ10 (pinch, scroll and key zoom kept between half of
+Fit and the larger of 400 % and 64 pt tiles, `WorkspaceViewport.zoomRange`; a
+zoom already outside, from Follow or Locate, only moves back toward it; a saved
+camera outside comes back inside about the view's middle; the type's range
+reaches 16 for small tiles; Fit uses the pane up to 200 %, was 100 %).
 
 ## What the user reported, and what causes each
 
