@@ -81,6 +81,8 @@ final class WholeMapDrawLog {
     var texts: [Text] = []
     var lines: [Line] = []
     var tileAreas: [TileArea] = []
+    /// The changed-file marks drawn (unclipped), in view points.
+    var marks: [CGRect] = []
     /// How long the pass took (render_map's report).
     var drawMilliseconds = 0.0
 }
@@ -206,9 +208,9 @@ enum WholeMapDrawing {
                                      least: root ? 0 : WholeMapRoom.insets(gaps: laidOut.wholeGaps, scale: viewport.scale).frame, most: WholeMapRoom.mostFar)
                 : laidOut.room(frame.nodeID, scale: viewport.scale)
             let frameRect = inset(laidRect, frameInset)
-            // Its tiles stay where they are, clipped to the frame as drawn.
-            var inner = context
-            if frameInset > 0 { inner.clip(to: Path(frameRect)) }
+            // Its tiles stay where they are, their fills clipped to the frame as drawn (MZ5a review:
+            // never what agents did, the selection or a shared file).
+            let clip: CGRect? = frameInset > 0 ? frameRect : nil
             let selected = frame.role == .entity && input.selectedEntity != nil && frame.entityID == input.selectedEntity
             let sharedTiles = input.shared?[frame.nodeID]
             let corner = WholeMapLevel.corner(min(6, 6 * viewport.scale * 2), width: frameRect.width, height: frameRect.height)
@@ -226,7 +228,7 @@ enum WholeMapDrawing {
                     drawTiles(tiles, input: input, viewport: viewport, view: view, displayScale: displayScale, shown: false,
                               selected: input.selectedTile?.frame == frame.nodeID ? input.selectedTile?.tile : nil,
                               marks: input.marks?[frame.nodeID], shared: sharedTiles, live: input.glowing[frame.nodeID],
-                              palette: palette, labels: &labels, log: log, context: &inner)
+                              palette: palette, labels: &labels, log: log, clip: clip, context: &context)
                 }
                 continue
             }
@@ -262,7 +264,7 @@ enum WholeMapDrawing {
                 drawTiles(tiles, input: input, viewport: viewport, view: view, displayScale: displayScale, shown: found != .far,
                           selected: input.selectedTile?.frame == frame.nodeID ? input.selectedTile?.tile : nil,
                           marks: input.marks?[frame.nodeID], shared: sharedTiles, live: input.glowing[frame.nodeID],
-                          palette: palette, labels: &labels, log: log, context: &inner)
+                          palette: palette, labels: &labels, log: log, clip: clip, context: &context)
             } else if let waiting {
                 let band = SceneBinTable.frameTitleBand * viewport.scale
                 let content = CGRect(x: frameRect.minX, y: frameRect.minY + band, width: frameRect.width, height: frameRect.height - band)
@@ -317,7 +319,7 @@ enum WholeMapDrawing {
     static func drawTiles(_ frame: WholeMapTiles.Frame, input: WholeMapDrawInput, viewport: WorkspaceViewport, view: CGRect,
                           displayScale: Double, shown: Bool = true, selected: Int?, marks: [LiveMark]?, shared: Set<Int>?,
                           live: [WholeMapTiles.LiveTile]?, palette: WholeMapPalette, labels: inout [WholeMapTileLabel],
-                          log: WholeMapDrawLog?, context: inout GraphicsContext) {
+                          log: WholeMapDrawLog?, clip: CGRect? = nil, context: inout GraphicsContext) {
         let grid = frame.grid
         guard grid.columns > 0, grid.count > 0 else { return }
         let pixels = grid.side * viewport.scale
@@ -330,8 +332,10 @@ enum WholeMapDrawing {
         }
         // LM11: the tiles themselves, as the render probe draws them.
         if shown {
+            var fills = context
+            if let clip { fills.clip(to: Path(clip)) }
             let drawn = WholeMapTileDrawing.draw(frame, left: left, top: top, pixels: pixels, gap: grid.gap * viewport.scale,
-                                                 view: view, displayScale: displayScale, muted: palette.muted, context: &context)
+                                                 view: view, displayScale: displayScale, muted: palette.muted, context: &fills)
             switch drawn {
             case .offscreen: return
             case .filled: break
@@ -364,6 +368,7 @@ enum WholeMapDrawing {
                 } else {
                     paths[mark.session, default: (Path(), Path())].filled.addRect(rect)
                 }
+                if let log, context.clipBoundingRect.contains(CGPoint(x: rect.midX, y: rect.midY)) { log.marks.append(rect) }
             }
             for session in paths.keys.sorted() {
                 guard let pair = paths[session] else { continue }

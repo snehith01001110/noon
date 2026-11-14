@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
 // Usage: render-map <dump dir>... --out DIR [--width 1200] [--height 800] [--agents N] [--check]
 
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
-private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files", "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit"]
+private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files", "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit", "mz5a_marks"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -142,6 +142,15 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
     let rect = CGRect(origin: .zero, size: view)
     var input = WholeMapDrawInput(laidOut: dump.laidOut, origin: dump.origin, tiles: dump.tiles, files: dump.files,
                                   bundles: dump.bundles, routes: dump.routes?.routes, slot: { _ in 1 })
+    // MZ5a review: with --agents, each made-up agent changed the last file (an edge tile) of
+    // one of the largest frames: its mark must show at every zoom (`marks_missing`).
+    if agentCount > 0 {
+        var marks: [String: [LiveMark]] = [:]
+        for (k, token) in agents(dump, count: agentCount).enumerated() {
+            if let frame = dump.tiles.frames[token.frame] { marks[token.frame] = [LiveMark(tile: frame.grid.count - 1, session: "agent-\(k)", change: .modified)] }
+        }
+        input.marks = marks
+    }
     // The hub's file lines, as the canvas draws the lines among every frame in view
     // (each frame's owners asked, so a bundle gives way where its frames' tiles are
     // big enough and the reply holds the pair).
@@ -208,6 +217,14 @@ func overlaps(_ a: CGRect, _ b: CGRect, by least: Double = 2) -> Bool {
 /// One zoom's numbers and its rules' values.
 func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapDrawLog?, view: CGSize, agentCount: Int) -> [String: Any] {
     let screen = CGRect(origin: .zero, size: view)
+    let v = zoom.viewport
+    let expectedMarks: [CGRect] = agents(dump, count: agentCount).compactMap { token in
+        guard let frame = dump.tiles.frames[token.frame] else { return nil }
+        let r = frame.grid.rect(frame.grid.count - 1)
+        let p = v.viewPoint(from: GraphPoint(x: r.x + dump.origin.x, y: r.y + dump.origin.y))
+        let rect = CGRect(x: p.x, y: p.y, width: r.width * v.scale, height: r.height * v.scale)
+        return screen.insetBy(dx: 8, dy: 8).contains(rect) ? rect : nil
+    }
     let inView = { (r: CGRect) in r.intersects(screen) }
     let boxes = log.boxes.filter { inView($0.rect) && !$0.id.hasPrefix("token:") }
     let groups = boxes.filter { $0.kind == .group }, frames = boxes.filter { $0.kind == .frame }
@@ -302,6 +319,8 @@ func measure(_ dump: Dump, _ zoom: Zoom, _ log: WholeMapDrawLog, rest: WholeMapD
         "padding": padding.map(round1) ?? NSNull(), "title_clearance": clearance.map(round1) ?? NSNull(),
         "tile_gap": tileGap.map(round2) ?? NSNull(),
         "strokes_under_12pt": tinyStrokes, "stroke_nesting": nesting,
+        // MZ5a review: the made-up agents' marks whose tiles are in view but weren't drawn.
+        "marks_missing": expectedMarks.filter { m in !log.marks.contains { $0.intersects(m) } }.count,
         // MZ5 review: tiles big enough to point at (6 pt) drawn as a plain fill.
         "hidden_pickable_tiles": log.tileAreas.filter { $0.flat && $0.pitch >= WholeMapLevel.tilesPickable }.count,
     ]
@@ -367,7 +386,7 @@ func gates(_ rows: [[String: Any]], layout: [String: Any]) -> [String: Int] {
         "rule7": sum("rule7_crowded"), "rule7_boxes": reachable("rule7_boxes"), "rule7_tiles": reachable("rule7_tiles"),
         "rule7_titles": reachable("rule7_titles"),
         "mz5_strokes": sum("strokes_under_12pt") + rows.filter { ($0["stroke_nesting"] as? Int ?? 0) > 2 }.count,
-        "mz5_hidden_tiles": sum("hidden_pickable_tiles"),
+        "mz5_hidden_tiles": sum("hidden_pickable_tiles"), "mz5a_marks": sum("marks_missing"),
         "mz3_fill": (layout["tiles_share_of_file_areas"] as? Double ?? 0) < 0.85 ? 1 : 0,
         "mz3_box_in_box": layout["systems_holding_one_frame"] as? Int ?? 0,
         "mz4_shape": abs((layout["shape"] as? Double ?? 0) / 1.6 - 1) > 0.15 ? 1 : 0,
