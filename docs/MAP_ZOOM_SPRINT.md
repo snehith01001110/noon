@@ -77,7 +77,11 @@ between frames, imports amber, importers blue, likely ones thinner; at most
 requests, `WholeMapEdgeCoverage` and the header's two notes removed; the probe
 with a file's 200 lines spanning the view: 8.6–9.2 ms at p95 against the 8 ms
 budget, where fit alone is 7.3–8.6 ms and the 2,000 ambient lines were
-6.3–10.5 ms; the render set draws the dump's hub as pointed at).
+6.3–10.5 ms; the render set draws the dump's hub as pointed at). MZ9 (where a capsule would be under 14 pt tall, each
+agent is a 12 pt dot on the middle of its box, placed on screen by
+`ArchitectureTokenPlacement.compact`: close ones share a row, four at most,
+then "+N"; card, click, glow and trail kept; render set with six agents: no
+token under 12 pt at any zoom, was 2–7 pt at fit).
 
 ## What the user reported, and what causes each
 

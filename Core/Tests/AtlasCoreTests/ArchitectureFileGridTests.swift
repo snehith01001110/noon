@@ -334,3 +334,20 @@ private func loneBox(system: SceneRect, route: [GraphPoint]) throws -> (SceneLay
                                    GraphPoint(x: 90 + dx, y: 600), GraphPoint(x: 90 + dx, y: 106), GraphPoint(x: 200 + dx, y: 106)]
     #expect(!ArchitectureFileGrid.keepsRoutes(geometry, longer, growth: 10), "longer than the growth")
 }
+
+/// MZ9: far out, each agent is a 12 pt dot on the box it works in; agents close
+/// together share a row, four at most, then "+N"; apart, each has its own.
+@Test func agentsAreDotsSideBySideThenACount() {
+    let at = GraphPoint(x: 100, y: 100)
+    let marks = (0..<6).map { ArchitectureTokenPlacement.Mark(sessionID: "s\($0)", slot: 5 - $0, at: GraphPoint(x: at.x + Double($0), y: at.y)) }
+        + [ArchitectureTokenPlacement.Mark(sessionID: "far", slot: 0, at: GraphPoint(x: 300, y: 100))]
+    let compact = ArchitectureTokenPlacement.compact(marks)
+    #expect(compact.dots.count == 5, "four in the shared row, one apart")
+    #expect(compact.dots.values.allSatisfy { $0.size.width == 12 && $0.size.height == 12 }, "every dot 12 pt")
+    #expect(Set(compact.dots.keys) == ["s5", "s4", "s3", "s2", "far"], "the first four slots of the row")
+    let row = ["s5", "s4", "s3", "s2"].compactMap { compact.dots[$0] }
+    #expect(zip(row, row.dropFirst()).allSatisfy { $1.minX >= $0.maxX }, "side by side, in slot order, never overlapping")
+    #expect(compact.more == [.init(rect: GraphRect(origin: GraphPoint(x: row[3].maxX + 3, y: row[3].minY), size: GraphSize(width: 22, height: 12)), count: 2)])
+    #expect(compact.dots["far"]?.center == GraphPoint(x: 300, y: 100), "an agent alone is centred on its box")
+    #expect(ArchitectureTokenPlacement.compact(marks) == compact, "deterministic")
+}

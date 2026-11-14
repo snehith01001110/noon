@@ -116,6 +116,8 @@ struct AgentTokenView: View {
     /// N3: on a whole-map tile whose tiles can be picked, the token takes clicks
     /// and hovers only on its dot; elsewhere on its whole capsule.
     var dotOnly = false
+    /// MZ9: far out, a dot of `ArchitectureTokenPlacement.dot` points (`scale` is then 1).
+    var compact = false
     @State private var dragged = CGSize.zero
 
     private var color: Color { identity.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted }
@@ -151,6 +153,23 @@ struct AgentTokenView: View {
     }
 
     @ViewBuilder private var label: some View {
+        if compact { compactDot } else { capsule }
+    }
+
+    /// MZ9: the agent far out: its colour in a ring on the map's background, glowing
+    /// while it works, ringed brighter when selected.
+    private var compactDot: some View {
+        Circle().fill(AtlasTheme.background.opacity(0.94))
+            .overlay(Circle().strokeBorder(color, lineWidth: selected ? 2.5 : 2))
+            .overlay(Circle().fill(color).padding(3.5))
+            .background {
+                if busy { Circle().strokeBorder(color.opacity(0.35), lineWidth: 3).padding(-3) }
+            }
+            .frame(width: ArchitectureTokenPlacement.dot, height: ArchitectureTokenPlacement.dot)
+            .contentShape(Circle().inset(by: -3))
+    }
+
+    @ViewBuilder private var capsule: some View {
         let glyph = agentStateGlyph(session, busy: busy)
         HStack(spacing: 5 * scale) {
             AgentDot(slot: identity?.slot, size: 8 * scale, working: busy)

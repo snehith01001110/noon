@@ -70,6 +70,9 @@ extension WorkspaceCanvasView {
         /// those tiles can be picked the token takes clicks only on its dot. Nil
         /// elsewhere (the whole capsule).
         var tilePitch: Double? = nil
+        /// MZ9: the box it stands on (a tile, file card or system; beside the project, its
+        /// capsule): far out its dot sits at this box's middle.
+        var host: GraphRect? = nil
         var id: String { "\(session.id)|\(scene)" }
     }
     struct AgentTokens {
@@ -223,7 +226,8 @@ extension WorkspaceCanvasView {
             // XP5: in another project, its name first ("in backend › routes").
             let place = projectNames[id].map { name in titles[placed.host].map { "\(name) › \($0)" } ?? name } ?? titles[placed.host]
             layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: place, scene: scene,
-                                            tilePitch: tilePitches[placed.host]))
+                                            tilePitch: tilePitches[placed.host],
+                                            host: hosts[placed.host].flatMap { $0.kind == .system ? $0.rect : nil } ?? placed.rect))
             layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
@@ -241,6 +245,28 @@ extension WorkspaceCanvasView {
         return layout
     }
 
+    /// MZ9: where each token is on screen for `layout`: its capsule, or, where a capsule
+    /// would be under `ArchitectureTokenPlacement.compactBelow` tall, a dot of 12 pt on the
+    /// middle of its box (several close together side by side, then "+N").
+    func tokenPlaces(_ agents: AgentTokens, layout: WorkspaceViewport) -> TokenPlaces {
+        guard ArchitectureTokenPlacement.height * layout.scale < ArchitectureTokenPlacement.compactBelow else {
+            var rects: [String: CGRect] = [:]
+            for token in agents.tokens {
+                let origin = layout.viewPoint(from: token.placed.rect.origin)
+                rects[token.session.id] = CGRect(x: origin.x, y: origin.y, width: token.placed.rect.size.width * layout.scale,
+                                                 height: token.placed.rect.size.height * layout.scale)
+            }
+            return TokenPlaces(rects: rects, compact: false, more: [])
+        }
+        let marks = agents.tokens.map { token in
+            ArchitectureTokenPlacement.Mark(sessionID: token.session.id, slot: store.agent(token.session.id)?.slot ?? Int.max,
+                                            at: layout.viewPoint(from: (token.host ?? token.placed.rect).center))
+        }
+        let compact = ArchitectureTokenPlacement.compact(marks)
+        let rects = compact.dots.mapValues { CGRect(x: $0.minX, y: $0.minY, width: $0.size.width, height: $0.size.height) }
+        return TokenPlaces(rects: rects, compact: true, more: compact.more)
+    }
+
     /// Starts a trail for each agent that a live touch moved to another system in the
     /// same scene, and fades it out. A new scene, or history arriving, is no move.
     func trace(from old: [String: AgentSpot], to new: [String: AgentSpot]) {
@@ -252,6 +278,28 @@ extension WorkspaceCanvasView {
             guard let before = old[id], before.host != spot.host, before.scene == spot.scene, spot.live else { continue }
             trails[id] = AgentTrail(from: before.point, to: spot.point, slot: store.agent(id)?.slot, start: now)
             PulseClock.shared.hold(until: now + AgentTrailLine.lifetime)
+        }
+    }
+}
+
+/// MZ9: each token's place on screen (`tokenPlaces`); a token past a row's four has none.
+struct TokenPlaces {
+    let rects: [String: CGRect]
+    let compact: Bool
+    let more: [ArchitectureTokenPlacement.Compact.More]
+}
+
+/// MZ9: each row's "+N" agents past its four dots.
+struct AgentDotCounts: View {
+    let more: [ArchitectureTokenPlacement.Compact.More]
+    var body: some View {
+        ForEach(more.indices, id: \.self) { index in
+            let more = more[index]
+            Text("+\(more.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(AtlasTheme.text)
+                .frame(width: more.rect.size.width, height: more.rect.size.height)
+                .background(AtlasTheme.background.opacity(0.94), in: Capsule())
+                .offset(x: more.rect.minX, y: more.rect.minY).allowsHitTesting(false)
+                .accessibilityLabel("\(more.count) more agents here")
         }
     }
 }

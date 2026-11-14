@@ -78,6 +78,62 @@ public enum ArchitectureTokenPlacement {
         return Result(tokens: placed)
     }
 
+    // MARK: Compact marks (MZ9)
+
+    /// MZ9: below this capsule height on screen an agent is a dot of `dot` points instead.
+    public static let compactBelow = 14.0
+    public static let dot = 12.0
+    /// Dots whose places are this close on screen share a row; past `mostDots`, "+N".
+    public static let near = 16.0
+    public static let mostDots = 4
+
+    public struct Mark: Equatable, Sendable {
+        public let sessionID: String
+        public let slot: Int
+        /// The middle of the box it works in, on screen.
+        public let at: GraphPoint
+        public init(sessionID: String, slot: Int, at: GraphPoint) { self.sessionID = sessionID; self.slot = slot; self.at = at }
+    }
+    public struct Compact: Equatable, Sendable {
+        /// Each dot drawn, on screen (agents past a row's `mostDots` have none).
+        public let dots: [String: GraphRect]
+        /// Each row's "+N": where, and N.
+        public let more: [More]
+        public struct More: Equatable, Sendable {
+            public let rect: GraphRect
+            public let count: Int
+        }
+    }
+
+    /// MZ9: agents as dots on screen: in slot order, each joins the first row whose
+    /// middle is within `near` of its place, else starts one there; a row shows up to
+    /// `mostDots` side by side, centred on its first place, then "+N".
+    public static func compact(_ marks: [Mark]) -> Compact {
+        var rows: [(at: GraphPoint, ids: [String])] = []
+        for mark in marks.sorted(by: { $0.slot != $1.slot ? $0.slot < $1.slot : SceneOrder.precedes($0.sessionID, $1.sessionID) }) {
+            if let index = rows.firstIndex(where: { abs($0.at.x - mark.at.x) <= near && abs($0.at.y - mark.at.y) <= near }) {
+                rows[index].ids.append(mark.sessionID)
+            } else {
+                rows.append((mark.at, [mark.sessionID]))
+            }
+        }
+        let gap = 3.0, label = 22.0
+        var dots: [String: GraphRect] = [:], more: [Compact.More] = []
+        for row in rows {
+            let shown = row.ids.prefix(mostDots), extra = row.ids.count - shown.count
+            let width = Double(shown.count) * dot + Double(shown.count - 1) * gap + (extra > 0 ? gap + label : 0)
+            let left = row.at.x - width / 2, top = row.at.y - dot / 2
+            for (index, id) in shown.enumerated() {
+                dots[id] = GraphRect(origin: GraphPoint(x: left + Double(index) * (dot + gap), y: top), size: GraphSize(width: dot, height: dot))
+            }
+            if extra > 0 {
+                let x = left + Double(shown.count) * (dot + gap)
+                more.append(.init(rect: GraphRect(origin: GraphPoint(x: x, y: top), size: GraphSize(width: label, height: dot)), count: extra))
+            }
+        }
+        return Compact(dots: dots, more: more)
+    }
+
     /// Stable identity order: activity never swaps two agents sharing a system.
     private static func precedes(_ a: Token, _ b: Token) -> Bool {
         a.slot != b.slot ? a.slot < b.slot : SceneOrder.precedes(a.sessionID, b.sessionID)

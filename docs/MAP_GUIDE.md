@@ -174,7 +174,10 @@ values (for `.env` files it reads the names only).
   system, each keeps its own capsule, side by side along its top edge in
   agent-number order. In a crowded system the capsules get narrower: first
   the file name goes, then the name (it stays in the agent's card), leaving
-  the agent's colored dot.
+  the agent's colored dot. Zoomed out until a capsule would be too small to
+  see, each agent is a 12 pt dot in its colour on the middle of the box it
+  works in, ringed while it works; agents close together sit side by side,
+  four at most, then "+N". Its card, click and trail are the same.
   - **Rest on a token** to see the agent's card: its name and state, its task,
     what it last did and how long ago, how many files it changed and which
     files another agent changed too, with Open Task and Show Changes. The card

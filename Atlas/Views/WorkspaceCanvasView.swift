@@ -390,25 +390,30 @@ struct WorkspaceCanvasView: View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
+                let places = tokenPlaces(agents, layout: layout) // MZ9
                 ForEach(agents.tokens) { token in
-                    let rect = token.placed.rect, origin = layout.viewPoint(from: rect.origin)
+                    if let at = places.rects[token.session.id] {
+                    let rect = token.placed.rect
                     AgentTokenView(session: token.session, identity: store.agent(token.session.id), width: rect.size.width,
                                    touch: token.presence?.touch,
                                    live: token.presence?.live ?? false, busy: store.isBusy(token.session),
-                                   place: token.place, scale: layout.scale,
+                                   place: token.place, scale: places.compact ? 1 : layout.scale,
                                    selected: token.session.id == store.selectedLiveSessionID,
                                    open: { openTask(token.session) },
                                    showChanges: { showChanges(token.session) },
                                    rename: { store.agentRenameRequest = token.session.id },
                                    hover: { inside in tokenHovered(token.session.id, inside) },
                                    pan: { delta in setViewport(viewport.panned(by: delta)) },
-                                   dotOnly: token.tilePitch.map { $0 * layout.scale >= ArchitectureMapController.pickableTile } ?? false)
-                        .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale, alignment: .leading)
-                        .offset(x: origin.x, y: origin.y)
+                                   dotOnly: token.tilePitch.map { $0 * layout.scale >= ArchitectureMapController.pickableTile } ?? false,
+                                   compact: places.compact)
+                        .frame(width: at.width, height: at.height, alignment: .leading)
+                        .offset(x: at.minX, y: at.minY)
                         // A live move springs; pans and zooms (the same world rect) don't, and a
                         // new scene is a new token (its ID includes the scene).
                         .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
+                    }
                 }
+                AgentDotCounts(more: places.more)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                 .modifier(CameraTransform(camera: camera, viewSize: viewSize))
@@ -460,8 +465,8 @@ struct WorkspaceCanvasView: View {
                         .allowsHitTesting(false)
                 }
                 // A camera move closes it: it would stay behind while its token moves.
-                if !hidden, camera == nil, let id = agentCard, let token = agents.tokens.first(where: { $0.session.id == id }) {
-                    let rect = token.placed.rect, origin = layout.viewPoint(from: rect.origin)
+                if !hidden, camera == nil, let id = agentCard, let token = agents.tokens.first(where: { $0.session.id == id }),
+                   let at = tokenPlaces(agents, layout: layout).rects[id] {
                     AgentHoverCard(session: token.session, touch: token.presence?.touch, place: token.place,
                                    open: { openTask(token.session) }, showChanges: { showChanges(token.session) })
                         .onHover { inside in agentCardHover(inside) }
@@ -470,9 +475,7 @@ struct WorkspaceCanvasView: View {
                             agentCardHovered = false
                             if agentCard == id { agentCard = nil }
                         }
-                        .modifier(MapHoverPlacement(anchor: CGRect(x: origin.x, y: origin.y, width: rect.size.width * layout.scale,
-                                                                   height: rect.size.height * layout.scale),
-                                                    width: AgentHoverCard.width, canvas: geometry.size))
+                        .modifier(MapHoverPlacement(anchor: at, width: AgentHoverCard.width, canvas: geometry.size))
                 }
                 if !store.runtimeReady {
                     VStack(spacing: 10) {

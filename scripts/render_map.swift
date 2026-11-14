@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
 /// The sprint's gates that `--check` enforces; each ticket adds its own.
 private let enforced: Set<String> = ["rule5", "mz3_fill", "mz3_box_in_box", "rule6", "mz4_shape", "mz5_strokes", "mz5_hidden_tiles", "rule3_files",
                                      "rule7_boxes", "rule7_tiles", "mz5a_blocks_at_fit", "mz5a_marks", "rule7_titles", "rule1", "rule2", "rule4", "mz6_named", "mz6_draw_ms",
-                                     "rule3_lines"]
+                                     "rule3_lines", "mz9_tokens"]
 
 private func hex(_ v: UInt32) -> Color {
     Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
@@ -206,10 +206,25 @@ func agents(_ dump: Dump, count: Int) -> [(frame: String, rect: SceneRect)] {
                 return CGRect(x: p.x, y: p.y, width: r.width * k, height: r.height * k)
             }, scale: k, palette: palette, log: log, context: &context)
         }
-        // Tokens: a capsule of the canvas's height at this zoom, on its tile.
+        // Tokens as the canvas places them (`tokenPlaces`): a capsule of its height at this
+        // zoom on its tile, or, where that would be under 14 pt, a 12 pt dot on the tile's middle (MZ9).
+        let h = ArchitectureTokenPlacement.height * v.scale
+        let compact = h < ArchitectureTokenPlacement.compactBelow
+            ? ArchitectureTokenPlacement.compact(tokens.enumerated().map { k, token in
+                ArchitectureTokenPlacement.Mark(sessionID: "token:\(k)", slot: k + 1, at: v.viewPoint(from: GraphPoint(
+                    x: token.rect.x + token.rect.width / 2 + dump.origin.x, y: token.rect.y + token.rect.height / 2 + dump.origin.y)))
+            }) : nil
         for (k, token) in tokens.enumerated() {
+            if let compact {
+                guard let dot = compact.dots["token:\(k)"] else { continue }
+                let rect = CGRect(x: dot.minX, y: dot.minY, width: dot.size.width, height: dot.size.height)
+                context.fill(Path(ellipseIn: rect), with: .color(palette.background.opacity(0.94)))
+                context.stroke(Path(ellipseIn: rect.insetBy(dx: 1, dy: 1)), with: .color(palette.agent(k + 1)), lineWidth: 2)
+                context.fill(Path(ellipseIn: rect.insetBy(dx: 3.5, dy: 3.5)), with: .color(palette.agent(k + 1)))
+                log.boxes.append(.init(kind: .frame, id: "token:\(k)", parent: "token", rect: rect, stroked: true, lineWidth: 2))
+                continue
+            }
             let at = v.viewPoint(from: GraphPoint(x: token.rect.x + dump.origin.x, y: token.rect.y + dump.origin.y))
-            let h = ArchitectureTokenPlacement.height * v.scale
             let capsule = CGRect(x: at.x, y: at.y - h, width: max(ArchitectureTokenPlacement.minimumWidth * v.scale, h), height: h)
             context.fill(Path(roundedRect: capsule, cornerRadius: h / 2), with: .color(palette.background.opacity(0.94)))
             context.stroke(Path(roundedRect: capsule, cornerRadius: h / 2), with: .color(palette.agent(k + 1)), lineWidth: 1.25 * v.scale)
