@@ -20,7 +20,10 @@ blockers and majors only.
 
 ## Status (November 13)
 
-Nothing is implemented. Three halves, each useful alone: the map shows any
+Complete: XP0–XP11 are on `main` through `bcc7f958`, each reviewed, with
+the final private Debug, fast and runtime gates exit 0 (`build/XP11/`).
+Visual and hands-on acceptance is the user's (the checklist's XP rows).
+Three halves, each useful alone: the map shows any
 set of projects (XP1–XP3); a token follows its agent into any imported
 project (XP0, XP4, XP5); a task gets its own copies of other projects
 (XP6–XP11).

@@ -27,28 +27,34 @@ below pass. No readiness percentage or date.
 
 ## State (November 13, 2026)
 
-- **The across-projects sprint is under way** (the user's request,
+- **The across-projects sprint is complete** (the user's request,
   November 13: "complete it end to end"; [ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md)).
-  Landed: XP1 (the map's scope is a set, saved in `graph-layout-v1.json`'s
-  `shownProjectIDs`/`shownViewport`), XP2 (the sidebar's eyes, This Mac and
-  host names, "Show Only This Project", the toolbar's menu of ticks), XP3
-  (several projects packed to the window's shape by computer, the row
-  width saved with each camera, the computer's name on each group's first
-  header) and XP0 (what Claude Code 2.1.325 and Codex 0.167/0.169 report
-  outside their folder: the sprint file's "As measured"). Each passed a
-  fresh review after repairs (an all-host set lost at relaunch; a stale
-  packing, token cache and hidden names); checks in each commit and
-  `build/XP0/`–`build/XP3/`. Also landed: the SSH picker no longer
-  forwards its setup model (`test_store_idle.sh` passes again). Visual
-  acceptance of XP2/XP3 is pending (checklist rows). Next: XP4 → XP11.
+  XP0–XP11 are on `main` (`85136d3c`…`bcc7f958`): the map's scope is a set
+  of projects (XP1), ticked in the sidebar and toolbar (XP2) and packed by
+  computer (XP3); a touch is a place in any imported project (XP4) and the
+  token crosses projects (XP5); a task's copies of other projects, with
+  their own records, workspaces and branches, through start, stop, resume,
+  merge and cleanup (XP6–XP7), reached by the agent through `--add-dir` and
+  `ATLAS_TASK_COPIES` (XP8), started from "Also works in" and shown on the
+  task's row, Changes and merge (XP9); agents told about copies and the
+  projects' own folders, and `noon_status`/`noon_file` across them (XP10);
+  three paid real-agent runs (two Claude Code, one Codex 0.169.0) where
+  every edit landed in a copy and both merges completed (XP11, the sprint
+  file's "As measured with real agents"). Each ticket passed one fresh
+  Opus review after repairs, confirmed by the same reviewer. Final checks
+  on the tip `bcc7f958`: private Debug, fast and runtime gates exit 0
+  (`build/XP11/exits.txt`); per-ticket checks in each commit and
+  `build/XP0/`–`build/XP11/`. Visual acceptance (checklist XP2, XP3, XP5,
+  XP9, XP10 rows) is pending. Executor and reviewers: Opus 5.5 at high
+  effort (session metadata), matching XP4–XP8's tag.
   **Incident (XP0, November 13):** a measurement run accepted Codex's own
   "Update now" prompt and upgraded the globally installed Codex from
   0.167.0 to 0.169.0 (`npm install -g`); not reverted
-  (`npm install -g @openai/codex@0.167.0` restores it). The script now turns
-  Codex's update check off and puts refusing package managers first on
-  the agents' PATH. `check_codex_hooks_installed.py` passes on 0.169.0
-  (`build/Codex-0.169/`); the upstream review from 0.162.1 is still to do.
-  Executor: Opus 5.5 at high effort (session metadata).
+  (`npm install -g @openai/codex@0.167.0` restores it). The scripts now turn
+  Codex's update check off and put refusing package managers first on
+  the agents' PATH; XP11's Codex run stayed on 0.169.0.
+  `check_codex_hooks_installed.py` passes on 0.169.0 (`build/Codex-0.169/`);
+  the upstream review from 0.162.1 is still to do.
 
 - **Folder-import wording is updated:** app pickers, setup/permission errors,
   README, bundled help and next-release guide explain eligible local/SSH folders,
@@ -184,12 +190,11 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
-1. **The across-projects sprint**
-   ([ACROSS_PROJECTS_SPRINT.md](ACROSS_PROJECTS_SPRINT.md): read "Settled
-   with the user" and "For the executor", then the ticket). XP0–XP3 are
-   on `main`; next XP4 → XP5, then XP6 → XP11. XP4–XP8 are tagged **[Opus
-   5.5, Fable 5.1 or Fable 5.2, high+]**: run the model check. The four
-   delegated decisions (Waiting on the user) can change XP6 onward only.
+1. **Codex's upstream review from 0.162.1 to 0.169.0**
+   (`scripts/check_codex_hooks_upstream.py`; the installed check already
+   passes on 0.169.0). Then the follow-ups the across-projects sprint left
+   in FOLLOW_UPS.md (XP11's combined shell command that records no hook
+   edit first). The sprint itself is done; its acceptance is the user's.
 2. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its
    Status, then the ticket; **[Opus 5.5 or Fable 5.1, high+]**, covered by
    the standing override): SH3–SH8 implementation and reviews are complete.
@@ -275,22 +280,17 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
-- **Across projects, four decisions taken for you** (you left "how tasks
-  get copies" to the research; ACROSS_PROJECTS_SPRINT.md, "Decisions taken
-  here"). Say so before XP6 starts if any should change; XP1–XP5 don't
-  depend on them:
-  1. the other projects a task works in are ticked when it starts ("Also
-     works in"), remembered per starting project;
-  2. a task's copies are separate folders, **not** arranged like the
-     originals, so `../backend` from the task's folder doesn't reach its
-     copy (the agent is given the copies as working folders and told
-     where they are). The question you answered said they would be
-     arranged like the originals; the research found that would mean
-     changing the workspace ownership checks, and nesting one copy inside
-     another, which no comparable tool does;
-  3. Claude Code loads the `CLAUDE.md` of a task's copies;
-  4. Noon tells an agent once when it edits a project's own folder, and
-     never blocks it.
+- **Across projects acceptance** (XP1–XP11 are on `main`; Play builds
+  them): the checklist's XP2, XP3, XP5, XP9 and XP10 rows: tick projects
+  on the map, several projects packed, a token crossing projects, a task
+  started with "Also works in" (its copies on the row, in Changes and
+  merged), and what a task with copies is told. The four decisions taken
+  for you (ACROSS_PROJECTS_SPRINT.md, "Decisions taken here") are what
+  shipped: copies ticked at the start and remembered per project; copies
+  as separate folders, not arranged like the originals (`../backend`
+  doesn't reach one; the agent is told where they are); Claude Code loads
+  the copies' `CLAUDE.md`; Noon tells, never blocks, an edit in a
+  project's own folder. Say if any should change.
 - **Folders and speed acceptance:** the folder-setup checklist and the
   Release performance reports from Play (FOLDERS_SPEED_SPRINT.md, the
   two-minute routine and bars). All FD/SP implementation is on `main`;
@@ -399,9 +399,7 @@ In the order that unblocks the most:
   workspace only what a hook names is seen (Claude Code's file tools, both
   agents' plainly written shell reads and redirects, Codex's patches), only
   in imported projects, and a shell command only in projects' own folders
-  and Noon's task workspaces; terminal providers aren't seen there. Until
-  XP5, the map doesn't draw such a touch (the token stays on the task's own
-  project). Measured with real agents (XP11): Claude Code in auto mode made
+  and Noon's task workspaces; terminal providers aren't seen there. Measured with real agents (XP11): Claude Code in auto mode made
   its edits in one shell command that also ran the server, and that command
   recorded no hook edit (which part went unparsed is unconfirmed; FOLLOW_UPS);
   made in a project's own folder, such an edit gets no note, token move or
