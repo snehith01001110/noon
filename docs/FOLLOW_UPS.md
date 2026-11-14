@@ -567,3 +567,6 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
   project with no level memory before the glide keeps the end's levels, so
   its first frame can start at the end's level near a threshold. Restore by
   removing what wasn't there (`WholeMapLevelMemories.restore`).
+- From MZ7's review (minor): pointing at a frame in a system that shows its
+  frames also lights that system's lines to blocks, including ones standing
+  only for its other frames (the system is lit as the frame's container).
