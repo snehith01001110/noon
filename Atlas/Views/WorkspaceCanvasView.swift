@@ -689,10 +689,10 @@ struct WorkspaceCanvasView: View {
             let groupRect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
             guard groupRect.intersects(view) else { continue }
             let selected = selectedEntity.map { $0.project == block.projectID && $0.entity == laidOut.scene.group?.entityID } ?? false
-            context.fill(Path(roundedRect: groupRect, cornerRadius: AtlasTheme.Radius.card), with: .color(AtlasTheme.panel.opacity(0.45)))
-            context.stroke(Path(roundedRect: groupRect, cornerRadius: AtlasTheme.Radius.card), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
+            context.fill(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(AtlasTheme.panel.opacity(0.45)))
+            context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
             if let group = laidOut.scene.group, viewport.scale >= 0.3, !moving {
-                context.draw(Text(group.title).font(.system(size: max(AtlasTheme.TextSize.body * viewport.scale, SceneCardDetail.nameSize), weight: .semibold)), // MZ11
+                context.draw(Text(group.title).font(.system(size: max(13 * viewport.scale, SceneCardDetail.nameSize), weight: .semibold)), // MZ11
                              at: CGPoint(x: groupRect.minX + 12 * viewport.scale, y: groupRect.minY + 16 * viewport.scale), anchor: .leading)
             }
             for port in node.ports {
@@ -742,7 +742,7 @@ struct WorkspaceCanvasView: View {
                 let world = block.world(frame)
                 let origin = viewport.viewPoint(from: world.origin)
                 let rect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
-                context.fill(Path(roundedRect: rect, cornerRadius: AtlasTheme.Radius.control), with: .color(AtlasTheme.background.opacity(0.92)))
+                context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(AtlasTheme.background.opacity(0.92)))
                 context.draw(Text(label).font(.system(size: SceneTypography.edgeLabelPointSize * viewport.scale)).foregroundColor(selected || hovered ? AtlasTheme.accent : AtlasTheme.muted),
                              in: rect.insetBy(dx: 4 * viewport.scale, dy: 0))
             }
@@ -1255,7 +1255,7 @@ struct WorkspaceCanvasView: View {
             Button { fit() } label: { Text("Fit").frame(minWidth: 32, minHeight: 30).contentShape(Rectangle()) }
                 .help("Fit the map (F with canvas focus)")
         }.fixedSize().font(.system(size: AtlasTheme.TextSize.small, weight: .medium)).buttonStyle(.plain).padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.xs)
-            .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card)).padding(size.width <= AtlasTheme.Space.xxxl ? AtlasTheme.Space.m : AtlasTheme.Space.xl)
+            .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card)).padding(size.width <= 340 ? 10 : 16)
     }
 
     // MARK: Follow

@@ -5,8 +5,10 @@ scale (AtlasTheme.Space, .Radius, .TextSize, .Glyph in Atlas/Views/AtlasTheme.sw
 Refuses a bare number in `.padding(`, `spacing:`, `cornerRadius:` and
 `.system(size:` under Atlas/Views, outside the theme itself and the map's drawing
 files, whose sizes MAP_ZOOM_SPRINT.md measured (WholeMap*.swift, MapAgentTokens.swift,
-MapGroupLabels.swift). A number multiplied by the map's zoom (`N * scale`) is a map
-size drawn at that zoom, and allowed.
+MapGroupLabels.swift, ArchitectureMapViews.swift's cards, AgentPresenceViews.swift's
+tokens and dots). Also left alone: a value that depends on the map's zoom
+(`scale`), a computed choice (a comparison or `?:`, whose numbers aren't all
+sizes), and a canvas path (`Path(roundedRect:…)`).
 
     check_spacing.py            check (verify.sh fast)
     check_spacing.py --rewrite  replace each bare number by its nearest step
@@ -18,7 +20,9 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VIEWS = ROOT / 'Atlas/Views'
-EXEMPT = re.compile(r'^(AtlasTheme|WholeMap.*|MapAgentTokens|MapGroupLabels)\.swift$')
+EXEMPT = re.compile(r'^(AtlasTheme|WholeMap.*|MapAgentTokens|MapGroupLabels|ArchitectureMapViews|AgentPresenceViews)\.swift$')
+# A computed choice or the map's zoom: its numbers aren't all sizes on the scale.
+COMPUTED = re.compile(r'\?|<|>|==|!=|\bscale\b')
 
 # The scale (AtlasTheme.swift); each kind maps a number to the theme's name for it.
 SPACE = {0: 'zero', 1: 'hairline', 2: 'xxs', 4: 'xs', 6: 's', 8: 'm', 12: 'l', 16: 'xl', 24: 'xxl', 32: 'xxxl'}
@@ -55,10 +59,10 @@ def spans(source):
         yield 'radius', match.end(), end
     for match in re.finditer(r'\.system\(size:\s*', source):
         end = re.match(r'[^,)\n]*', source[match.end():]).end() + match.end()
-        # A symbol's glyph (an Image on the same line before it) uses the glyph sizes.
-        line_start = source.rfind('\n', 0, match.start()) + 1
-        glyph = 'Image(systemName' in source[line_start:match.start()]
-        yield ('glyph' if glyph else 'text'), match.end(), end
+        # A symbol's glyph (an Image whose modifier chain this is) uses the glyph sizes.
+        before = source[max(0, match.start() - 400):match.start()]
+        image, text = before.rfind('Image(systemName'), max(before.rfind('Text('), before.rfind('Label('))
+        yield ('glyph' if image > text else 'text'), match.end(), end
 
 
 def name(kind, value):
@@ -80,6 +84,9 @@ def process(path, rewrite):
     found = []
     edits = []
     for kind, start, end in spans(source):
+        line_start = source.rfind('\n', 0, start) + 1
+        if COMPUTED.search(source, start, end) or 'Path(roundedRect' in source[line_start:start]:
+            continue
         for match in BARE.finditer(source, start, end):
             value = float(match.group(1))
             line = source.count('\n', 0, match.start()) + 1

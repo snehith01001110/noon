@@ -183,7 +183,7 @@ struct ExplorerView: View {
             Button { actions.setOpen(section.root, !section.open) } label: {
                 HStack(spacing: AtlasTheme.Space.s) {
                     Image(systemName: section.open ? "chevron.down" : "chevron.right")
-                        .font(.system(size: AtlasTheme.TextSize.footnote, weight: .bold)).foregroundStyle(AtlasTheme.muted).frame(width: 10)
+                        .font(.system(size: AtlasTheme.Glyph.xs, weight: .bold)).foregroundStyle(AtlasTheme.muted).frame(width: 10)
                     if let color = section.color {
                         Circle().fill(color).frame(width: 8, height: 8)
                     } else {

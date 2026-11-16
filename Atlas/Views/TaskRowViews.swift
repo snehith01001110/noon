@@ -154,7 +154,7 @@ struct AgentTaskRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xl).padding(.trailing, hovering && row.attention ? AtlasTheme.Space.l : AtlasTheme.Space.zero).contentShape(Rectangle()) // FB1 review: room for the dot
+                .padding(.vertical, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xl).padding(.trailing, hovering && row.attention ? 14 : 0).contentShape(Rectangle()) // FB1 review: room for the dot
             }
             .buttonStyle(.plain)
             .help(row.help)

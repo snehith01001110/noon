@@ -51,7 +51,7 @@ struct ArchitectureFileCardView: View, @MainActor Equatable {
                 Text(subfolder).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.head)
             }
         }
-        .padding(.horizontal, full ? 8 * scale : AtlasTheme.Space.s)
+        .padding(.horizontal, full ? 8 * scale : 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(selected ? AtlasTheme.selection : file.source ? AtlasTheme.panel : AtlasTheme.panel.opacity(0.55), in: shape)
         .overlay(shape.stroke(selected ? AtlasTheme.accent : hovered ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,

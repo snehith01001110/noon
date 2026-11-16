@@ -76,19 +76,19 @@ struct ArchitectureCardView: View {
             // MZ11: below 60 %, its name at a readable size; too small for that, a block.
             case .name:
                 Text(card.title).font(.system(size: SceneCardDetail.nameSize, weight: .semibold)).lineLimit(2).truncationMode(.middle)
-                    .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xs)
+                    .padding(.horizontal, 6).padding(.vertical, 4)
             case .block: Color.clear
             }
         }
         .onChange(of: detail, initial: true) { _, now in shown = now }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(selected ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? AtlasTheme.Radius.card : AtlasTheme.Radius.card) * scale))
-        .overlay(RoundedRectangle(cornerRadius: (card.kind == .datastore ? AtlasTheme.Radius.card : AtlasTheme.Radius.card) * scale)
+        .background(selected ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale))
+        .overlay(RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale)
             .stroke(selected ? AtlasTheme.accent : related ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,
                     style: StrokeStyle(lineWidth: (selected ? 2 : related ? 1.5 : 1) * min(scale, 1), dash: card.kind == .externalEndpoint ? [5 * scale, 3 * scale] : [])))
         .overlay {
             if touched {
-                RoundedRectangle(cornerRadius: (card.kind == .datastore ? AtlasTheme.Radius.card : AtlasTheme.Radius.card) * scale).stroke(touchColor, lineWidth: 2.5 * scale)
+                RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale).stroke(touchColor, lineWidth: 2.5 * scale)
                     .shadow(color: touchColor.opacity(0.7), radius: 8 * scale)
                     .transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -275,7 +275,7 @@ struct ArchitecturePortView: View {
             Label(port.title, systemImage: port.side == .west ? "arrow.right.to.line" : "arrow.right.circle")
                 .labelStyle(ArchitectureMapLabelStyle(scale: detail == .full ? scale : 1))
                 .font(.system(size: detail == .full ? 12 * scale : SceneCardDetail.nameSize)).lineLimit(1).truncationMode(.middle)
-                .padding(.horizontal, detail == .full ? 8 * scale : AtlasTheme.Space.s).opacity(detail == .block ? 0 : 1)
+                .padding(.horizontal, detail == .full ? 8 * scale : 6).opacity(detail == .block ? 0 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .background(selected ? AtlasTheme.selection : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8 * scale))
                 .overlay(RoundedRectangle(cornerRadius: 8 * scale).stroke(selected ? AtlasTheme.accent : related ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,
@@ -294,9 +294,9 @@ struct ArchitecturePortView: View {
 struct MapHoverCardChrome: ViewModifier {
     let width: CGFloat
     func body(content: Content) -> some View {
-        content.padding(AtlasTheme.Space.m).frame(width: width, alignment: .leading)
-            .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
-            .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(AtlasTheme.line))
+        content.padding(10).frame(width: width, alignment: .leading)
+            .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(AtlasTheme.line))
             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
     }
 }
@@ -307,9 +307,9 @@ struct MapEdgeHoverCard: View {
     static let width: CGFloat = 300
     let summary: ArchitectureEdgeHoverSummary
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-            Text(summary.title).font(.system(size: AtlasTheme.TextSize.body, weight: .semibold)).lineLimit(2)
-            Text(([summary.text] + summary.conditions).joined(separator: " · ")).font(.system(size: AtlasTheme.TextSize.small)).lineLimit(2)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(summary.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+            Text(([summary.text] + summary.conditions).joined(separator: " · ")).font(.system(size: 12)).lineLimit(2)
             Text("\(summary.kind). \(summary.meaning)").font(.caption).foregroundStyle(AtlasTheme.muted)
             if !summary.members.isEmpty {
                 Divider()
@@ -325,13 +325,13 @@ struct MapEdgeHoverCard: View {
                 Divider()
                 Text("Evidence (\(summary.evidenceCount))").font(.caption.weight(.semibold))
                 ForEach(Array(summary.evidence.enumerated()), id: \.offset) { _, location in
-                    Text(location).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                    Text(location).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.head)
                 }
                 if summary.evidenceCount > summary.evidence.count {
                     Text("\(summary.evidenceCount - summary.evidence.count) more").font(.caption).foregroundStyle(AtlasTheme.muted)
                 }
             }
-            Text("Click for details and source").font(.caption2).foregroundStyle(AtlasTheme.muted).padding(.top, AtlasTheme.Space.xxs)
+            Text("Click for details and source").font(.caption2).foregroundStyle(AtlasTheme.muted).padding(.top, 2)
         }
         .modifier(MapHoverCardChrome(width: Self.width))
         .accessibilityHidden(true)
@@ -374,20 +374,20 @@ struct ArchitectureMapHeader: View {
     private static let chip = AtlasTheme.background.opacity(0.82)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+        VStack(alignment: .leading, spacing: 4) {
             if let computer {
-                Text(computer).font(.system(size: AtlasTheme.TextSize.small, weight: .semibold)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                    .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.hairline).background(Self.chip, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+                Text(computer).font(.system(size: 12, weight: .semibold)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 5))
                     .accessibilityAddTraits(.isHeader)
             }
-            HStack(spacing: AtlasTheme.Space.m) {
+            HStack(spacing: 8) {
                 if map.navigation[projectID]?.canGoBack == true {
                     MapBackButton(action: goBack).fixedSize()
                 }
-                HStack(spacing: AtlasTheme.Space.s) {
+                HStack(spacing: 6) {
                     Button { if collapsed.contains(projectID) { collapsed.remove(projectID) } else { collapsed.insert(projectID) } } label: {
                         Image(systemName: collapsed.contains(projectID) ? "chevron.right" : "chevron.down")
-                            .font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold)).foregroundStyle(AtlasTheme.muted)
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(AtlasTheme.muted)
                             .frame(width: 22, height: 24).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(collapsed.contains(projectID) ? "Show this project’s map" : "Collapse this project’s map")
                         .accessibilityLabel("\(collapsed.contains(projectID) ? "Expand" : "Collapse") \(projectName)")
@@ -401,17 +401,17 @@ struct ArchitectureMapHeader: View {
                             .opacity(coverageShown ? 1 : 0).disabled(!coverageShown).accessibilityHidden(!coverageShown).animation(.easeOut(duration: 0.12), value: hovering)
                     }
                 }
-                .padding(.horizontal, AtlasTheme.Space.xs)
-                .background(Self.chip, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+                .padding(.horizontal, 4)
+                .background(Self.chip, in: RoundedRectangle(cornerRadius: 7))
                 .onHover { hovering = $0 }
                 // Zoomed out, the title sits in the gap between projects: one row, status beside it.
                 if compact { statusLine.lineLimit(1) }
                 // MS10: the communities' colours, the largest first.
                 if map.navigation[projectID]?.level == .whole, map.communityLens.contains(projectID),
                    let found = map.communities[projectID], !found.communities.isEmpty {
-                    HStack(spacing: AtlasTheme.Space.s) {
+                    HStack(spacing: 6) {
                         ForEach(found.communities.prefix(6), id: \.rank) { community in
-                            HStack(spacing: AtlasTheme.Space.xxs) {
+                            HStack(spacing: 3) {
                                 Circle().fill(ArchitectureMapController.communityColor(community.rank)).frame(width: 7, height: 7)
                                 Text(map.communityName(projectID: projectID, community))
                                     .font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1)
@@ -447,7 +447,7 @@ struct ArchitectureMapHeader: View {
             }
             if !compact { statusLine }
         }
-        .font(.system(size: AtlasTheme.TextSize.body)).padding(.vertical, AtlasTheme.Space.xxs)
+        .font(.system(size: 13)).padding(.vertical, 2)
     }
 
     /// The map's status: progress, a failure with its action, a partial map, or a note.
@@ -465,23 +465,23 @@ struct ArchitectureMapHeader: View {
         if showsStatus || status.offersRetry || status.isPartial || loadWarns {
             if let path, store.folderMissing(status, projectID: projectID) {
                 Text(ArchitectureMapStatus.folderMissingMessage(path: path)).font(.caption).foregroundStyle(AtlasTheme.amber)
-                    .lineLimit(compact ? 1 : 2).padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.hairline)
-                    .background(Self.chip, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control)).help(path)
+                    .lineLimit(compact ? 1 : 2).padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Self.chip, in: RoundedRectangle(cornerRadius: 6)).help(path)
             } else if loadFirst, showsStatus || loadWarns || status.isPartial {
                 // N2: what the whole map waits for (its own object: the numbers move each second).
-                VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                VStack(alignment: .leading, spacing: 2) {
                     WholeMapLoadLine(projectID: projectID, model: map.wholeLoadModel, compact: compact) {
                         map.chooseLevel(projectID: projectID, .standard)
                         fitScene()
                     }
-                    .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.hairline).background(Self.chip, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
                     if !compact, let note = status.message {
                         Text(note).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(2)
-                            .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.hairline).background(Self.chip, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+                            .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
             } else if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
-                HStack(spacing: AtlasTheme.Space.s) {
+                HStack(spacing: 6) {
                     if status.isBusy { ProgressView().controlSize(.mini) }
                     Text(message).font(.caption).foregroundStyle(status.failed ? AtlasTheme.failure : status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(compact ? 1 : 2)
                     if status.isBusy {
@@ -496,10 +496,10 @@ struct ArchitectureMapHeader: View {
                     if status.offersRetry {
                         Button(status.actionTitle) { store.inspections(forProject: projectID).refreshArchitecture(projectID: projectID) }.controlSize(.small)
                     }
-                }.padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.hairline).background(Self.chip, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+                }.padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
             } else if showsStatus, let empty = emptyViewMessage {
-                Text(empty).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.hairline)
-                    .background(Self.chip, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+                Text(empty).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
             }
         }
     }
@@ -511,7 +511,7 @@ struct ArchitectureMapHeader: View {
             let on = map.communityLens.contains(projectID)
             Button { map.setCommunityLens(projectID: projectID, !on) } label: {
                 Image(systemName: on ? "paintpalette.fill" : "paintpalette")
-                    .font(.system(size: AtlasTheme.TextSize.small, weight: .medium)).foregroundStyle(on ? AtlasTheme.accent : AtlasTheme.muted)
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(on ? AtlasTheme.accent : AtlasTheme.muted)
                     .frame(width: 24, height: 24).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .help(on ? "Stop colouring by community" : "Colour by community: systems whose files import each other more than the rest")
@@ -527,7 +527,7 @@ struct ArchitectureMapHeader: View {
             fitScene()
         } label: {
             Image(systemName: whole ? "square.grid.3x3.square.fill" : "square.grid.3x3.square")
-                .font(.system(size: AtlasTheme.TextSize.body, weight: .medium)).foregroundStyle(whole ? AtlasTheme.accent : AtlasTheme.muted)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(whole ? AtlasTheme.accent : AtlasTheme.muted)
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .help(whole ? "Structure: the systems and what their manifests declare" : "Whole map: every system with the files it holds, and their connections")
@@ -537,13 +537,13 @@ struct ArchitectureMapHeader: View {
     @ViewBuilder private var breadcrumbs: some View {
         let scene = map.laidOut[projectID]?.scene
         let path = map.navigation[projectID]?.frames ?? []
-        HStack(spacing: AtlasTheme.Space.xxs) {
+        HStack(spacing: 3) {
             Button {
                 store.workspace.focus(.project(projectID))
                 map.home(projectID: projectID)
             } label: {
-                Text(projectName).font(.system(size: AtlasTheme.TextSize.title, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                    .padding(.vertical, AtlasTheme.Space.xs).contentShape(Rectangle())
+                Text(projectName).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    .padding(.vertical, 4).contentShape(Rectangle())
             }.buttonStyle(.plain).help("Focus \(projectName) and show its overview")
             // LM7b: on the whole map, the frames the camera went into.
             ForEach(Array(path.enumerated()), id: \.offset) { index, node in
@@ -552,7 +552,7 @@ struct ArchitectureMapHeader: View {
                     map.enterFrame(projectID: projectID, nodeID: node)
                 } label: {
                     Text(map.frame(projectID: projectID, nodeID: node)?.title ?? "…").lineLimit(1).truncationMode(.middle)
-                        .padding(.vertical, AtlasTheme.Space.xs).padding(.horizontal, AtlasTheme.Space.xxs).contentShape(Rectangle())
+                        .padding(.vertical, 4).padding(.horizontal, 2).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(index == path.count - 1)
             }
             ForEach(scene?.breadcrumbs ?? [], id: \.self) { id in
@@ -562,7 +562,7 @@ struct ArchitectureMapHeader: View {
                     else { map.enter(projectID: projectID, entityID: id); fitScene() }
                 } label: {
                     Text(map.projection(projectID)?.entities[id]?.name ?? "…").lineLimit(1).truncationMode(.middle)
-                        .padding(.vertical, AtlasTheme.Space.xs).padding(.horizontal, AtlasTheme.Space.xxs).contentShape(Rectangle())
+                        .padding(.vertical, 4).padding(.horizontal, 2).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
         }
@@ -587,7 +587,7 @@ struct WholeMapLoadLine: View {
 
     var body: some View {
         if let load = model.loads[projectID] {
-            HStack(spacing: AtlasTheme.Space.s) {
+            HStack(spacing: 6) {
                 if load.busy { ProgressView().controlSize(.mini) }
                 Text(load.message).font(.caption.monospacedDigit()).foregroundStyle(load.warns ? AtlasTheme.amber : AtlasTheme.muted)
                     .lineLimit(compact ? 1 : 2).help(load.help)
@@ -625,11 +625,11 @@ struct MapBackButton: View {
     var body: some View {
         Button(action: action) {
             Label("Back", systemImage: "chevron.backward").labelStyle(.titleAndIcon)
-                .font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
-                .padding(.horizontal, AtlasTheme.Space.m).frame(height: 28)
-                .background(hovering ? AtlasTheme.accent.opacity(0.22) : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
-                .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(hovering ? AtlasTheme.accent.opacity(0.6) : AtlasTheme.line))
-                .contentShape(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 10).frame(height: 28)
+                .background(hovering ? AtlasTheme.accent.opacity(0.22) : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(hovering ? AtlasTheme.accent.opacity(0.6) : AtlasTheme.line))
+                .contentShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -646,7 +646,7 @@ struct ArchitectureCoverageView: View {
     @EnvironmentObject private var observedMap: ArchitectureMapController
     let projectID: String
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("Map coverage").font(.headline)
             if store.architectureMap.navigation[projectID]?.level == .whole { WholeMapColourLegend() }
             if let publication = store.inspections(forProject: projectID).architecture[projectID]?.publication {
@@ -654,11 +654,11 @@ struct ArchitectureCoverageView: View {
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
                 readingSummary
                 ScrollView {
-                    VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
+                    VStack(alignment: .leading, spacing: 10) {
                         ForEach(publication.coverage, id: \.id) { coverage in
-                            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text("\(ArchitectureCoverageText.analyzer(coverage.adapter)) · \(ArchitectureCoverageText.status(coverage.status)) · \(coverage.declarations) found, \(Plural.count(Int(clamping: coverage.relations), "connection"))")
-                                    .font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
+                                    .font(.system(size: 12, weight: .semibold))
                                 ForEach(Array(coverage.notes.enumerated()), id: \.offset) { _, note in
                                     Text("• \(note.message)").font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                                 }
@@ -672,14 +672,14 @@ struct ArchitectureCoverageView: View {
                 readingSummary
                 Spacer()
             }
-        }.padding(AtlasTheme.Space.xl).frame(width: 420, height: 520).background(AtlasTheme.sidebar)
+        }.padding(16).frame(width: 420, height: 520).background(AtlasTheme.sidebar)
     }
 
     /// Automatic repository reading limits and the last map's cost.
     @ViewBuilder private var readingSummary: some View {
         if store.inspections(forProject: projectID).architectureSettingsAvailable, let read = store.inspections(forProject: projectID).architecture[projectID]?.read,
            let settings = read.settings {
-            VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+            VStack(alignment: .leading, spacing: 4) {
                 if let detail = ArchitectureCoverageText.readingDetail(settings) {
                     Text(detail).font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                 }
@@ -736,10 +736,10 @@ struct ArchitectureInspector: View {
     }
 
     var body: some View {
-        VStack(spacing: AtlasTheme.Space.zero) {
+        VStack(spacing: 0) {
         // The same controls as the task inspector; Escape closes it too (this pane has
         // no terminal that needs Escape).
-        HStack(spacing: AtlasTheme.Space.xs) {
+        HStack(spacing: 4) {
             Spacer(minLength: 0)
             Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
                 Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
@@ -748,9 +748,9 @@ struct ArchitectureInspector: View {
                 .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus details (⌘⇧Return)")
             Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
                 .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide details").help("Hide details (⌘⇧W)")
-        }.padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.m)
+        }.padding(.horizontal, 12).padding(.top, 10)
         ScrollView {
-            VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
+            VStack(alignment: .leading, spacing: 16) {
                 switch content {
                 case .entity(let details): entityView(details)
                 case .edge(let details): edgeView(details)
@@ -758,7 +758,7 @@ struct ArchitectureInspector: View {
                 case .missing: unavailable
                 case nil: ProgressView().controlSize(.small)
                 }
-            }.padding(AtlasTheme.Space.xl).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
         }.background(AtlasTheme.sidebar)
             .onAppear { editorName = FileActions.primaryEditor.name }
@@ -792,7 +792,7 @@ struct ArchitectureInspector: View {
     }
 
     @ViewBuilder private func entityView(_ details: ArchitectureEntityDetails) -> some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+        VStack(alignment: .leading, spacing: 4) {
             Label(details.entity.name, systemImage: details.entity.kind.symbol).font(.title3.weight(.semibold))
             Text(details.basis).foregroundStyle(AtlasTheme.muted)
             if let context = details.contextName { Text("In \(context)").font(.caption).foregroundStyle(AtlasTheme.muted) }
@@ -809,7 +809,7 @@ struct ArchitectureInspector: View {
         }
         section("What it is") {
             ForEach(details.identity, id: \.self) { line in Text(line).font(.callout).textSelection(.enabled) }
-            capped(details.ownedPaths, "paths") { path in Text(path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).textSelection(.enabled) }
+            capped(details.ownedPaths, "paths") { path in Text(path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled) }
             if details.ownedPaths.isEmpty { Text("Owns no files directly.").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
         // MS9: its connections on the whole map, from the edge summary.
@@ -863,7 +863,7 @@ struct ArchitectureInspector: View {
             section("Connects (\(details.relations.count))") {
                 capped(details.relations, "relations") { relation in
                     Button { store.workspace.select(.entity(projectID: projectID, entityID: relation.otherID)) } label: {
-                        VStack(alignment: .leading, spacing: AtlasTheme.Space.hairline) {
+                        VStack(alignment: .leading, spacing: 1) {
                             Text("\(relation.outgoing ? "→" : "←") \(relation.otherName)").lineLimit(1)
                             Text(([relation.text] + relation.conditions).joined(separator: " · ")).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(2)
                         }
@@ -896,13 +896,13 @@ struct ArchitectureInspector: View {
     }
 
     @ViewBuilder private func edgeView(_ details: ArchitectureEdgeDetails) -> some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(details.edge.label ?? ArchitectureLabelMetrics.text(details.edge.family, labels: [])).font(.title3.weight(.semibold))
             Text(details.meaning).foregroundStyle(AtlasTheme.muted)
         }
         section("Connections (\(details.members.count))") {
             capped(details.members, "members") { member in
-                VStack(alignment: .leading, spacing: AtlasTheme.Space.hairline) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text("\(member.sourceName) → \(member.targetName)").lineLimit(1)
                     Text(([member.text] + member.conditions).joined(separator: " · ")).font(.caption).foregroundStyle(AtlasTheme.muted)
                 }
@@ -912,7 +912,7 @@ struct ArchitectureInspector: View {
     }
 
     @ViewBuilder private func relationView(_ summary: ArchitectureRelationSummary, meaning: String, proof: [ArchitectureProofItem]) -> some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("\(summary.sourceName) → \(summary.targetName)").font(.title3.weight(.semibold))
             Text(([summary.text] + summary.conditions).joined(separator: " · ")).foregroundStyle(AtlasTheme.muted)
             Text(meaning).font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -923,10 +923,10 @@ struct ArchitectureInspector: View {
     @ViewBuilder private func evidence(_ proof: [ArchitectureProofItem], entityID: String?, relationID: String?) -> some View {
         section("Evidence (\(proof.count))") {
             capped(proof, "evidence") { item in
-                VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
-                    HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.s) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("\(item.path):\(item.lines.lowerBound)\(item.lines.upperBound > item.lines.lowerBound ? "–\(item.lines.upperBound)" : "")")
-                            .font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).textSelection(.enabled)
+                            .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                         Spacer(minLength: 4)
                         // The whole file in a document tab (WB1), or its place in the Explorer (WB2).
                         if let raw = item.rawPath, store.inspections(forProject: projectID).filesAvailable {
@@ -944,8 +944,8 @@ struct ArchitectureInspector: View {
                                 Button("Refresh Map") { store.inspections(forProject: projectID).refreshArchitecture(projectID: projectID) }.controlSize(.small)
                             }
                         } else if let text = excerpt.excerpt {
-                            Text(text).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).padding(AtlasTheme.Space.s).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control)).textSelection(.enabled)
+                            Text(text).font(.system(size: 11, design: .monospaced)).padding(6).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 6)).textSelection(.enabled)
                             if excerpt.truncated { Text("Excerpt shortened.").font(.caption2).foregroundStyle(AtlasTheme.muted) }
                         }
                     }
@@ -982,7 +982,7 @@ struct ArchitectureInspector: View {
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
             content()
         }

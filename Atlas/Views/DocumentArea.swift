@@ -118,7 +118,7 @@ private struct DocumentTabView: View {
             .accessibilityAddTraits(active ? .isSelected : [])
             Button(action: close) {
                 Image(systemName: tab.dirty && !hovered ? "circle.fill" : "xmark")
-                    .font(.system(size: tab.dirty && !hovered ? AtlasTheme.TextSize.footnote : AtlasTheme.TextSize.footnote, weight: .bold))
+                    .font(.system(size: tab.dirty && !hovered ? 7 : 9, weight: .bold))
                     .frame(width: 16, height: 16)
                     .background(hovered ? AtlasTheme.raised : Color.clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
                     .contentShape(Rectangle())
