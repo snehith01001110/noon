@@ -4,8 +4,9 @@ import Foundation
 /// PL8: Changes' whole-change scroll reads each open file whose bar is on screen (the
 /// first four in the scroll ahead of the rest), while the selected task's Changes show
 /// in Diff mode: once, then again when its Changes entry (status, counts) changes, and
-/// every 30 s for an edit that keeps them. A file scrolled away is read again when it
-/// comes back and its patch was dropped.
+/// every 30 s for an edit that keeps them. An untracked file's entry has no counts, so
+/// it is read every 3 s (its read is the file, no diff). A file scrolled away is read
+/// again when it comes back and its patch was dropped.
 extension InspectionCoordinator {
     func schedulePatches(now: Date) {
         guard isPresented(), workspace.detailsVisible, reviews.previewMode == .diff, let id = selectedSessionID,
@@ -14,9 +15,11 @@ extension InspectionCoordinator {
         let entries = Dictionary(reviews.snapshot(sessionID: id).changes?.files.map { ($0.id, $0) } ?? [], uniquingKeysWith: { a, _ in a })
         for (index, fileID) in reviews.patches.shownFiles(id).enumerated() {
             let section = reviews.patches.existing(ReviewFileKey(sessionID: id, fileID: fileID))
-            let read = section?.file != nil && section?.readFor == entries[fileID].map(Self.entrySignature)
-            schedule(.patch(sessionID: id, fileID: fileID), projectID: session.projectID,
-                     priority: index < 4 ? .selected : .background, interval: read ? 30 : (section?.error == nil ? 0 : 3), now: now)
+            let entry = entries[fileID]
+            let read = section?.file != nil && section?.readFor != nil && section?.readFor == entry.map(Self.entrySignature)
+            let untracked = entry?.status == "?"
+            schedule(.patch(sessionID: id, fileID: fileID), projectID: session.projectID, priority: index < 4 ? .selected : .background,
+                     interval: read ? (untracked ? 3 : 30) : (section?.error == nil ? 0 : 3), now: now)
         }
     }
     /// What a Changes entry says about its file's patch.
@@ -35,7 +38,10 @@ extension InspectionCoordinator {
             throw RuntimeFailure("Diff preview returned a different session or file identity.")
         }
         reviews.patches.publish(diff, file: file, key: key)
-        let entry = reviews.snapshot(sessionID: key.sessionID).changes?.files.first { $0.id == key.fileID }
+        // The entry it answers: one observed after the patch may describe a newer file,
+        // so the patch carries no entry and is read again.
+        let changes = reviews.snapshot(sessionID: key.sessionID).changes
+        let entry = changes.flatMap { $0.observedAt <= diff.observedAt ? $0.files.first { $0.id == key.fileID } : nil }
         reviews.patches.existing(key)?.readFor = entry.map(Self.entrySignature)
     }
 }

@@ -133,12 +133,13 @@ enum ChangesStep: Equatable, Sendable {
     }
     func isShown(_ key: ReviewFileKey) -> Bool { shown[key.sessionID]?.contains(key.fileID) == true }
     func setListed(_ fileIDs: [String], sessionID: String) { if listed[sessionID] != fileIDs { listed[sessionID] = fileIDs } }
-    /// The open files of `sessionID` on screen, in the scroll's order, at most `limit`
-    /// (a closed file's bar shows, but nothing of it needs reading).
-    func shownFiles(_ sessionID: String, limit: Int = 12) -> [String] {
+    /// The open files of `sessionID` on screen, in the scroll's order (a closed file's
+    /// bar shows, but nothing of it needs reading). No cap: what is on screen is what a
+    /// pane holds, and each is read only when due (`schedulePatches`).
+    func shownFiles(_ sessionID: String) -> [String] {
         guard let files = shown[sessionID] else { return [] }
         let order = listed[sessionID] ?? files.sorted()
-        return Array(order.filter { files.contains($0) && sections[ReviewFileKey(sessionID: sessionID, fileID: $0)]?.closed != true }.prefix(limit))
+        return order.filter { files.contains($0) && sections[ReviewFileKey(sessionID: sessionID, fileID: $0)]?.closed != true }
     }
 
     func publish(_ diff: FileDiff, file: PatchFile, key: ReviewFileKey) {
