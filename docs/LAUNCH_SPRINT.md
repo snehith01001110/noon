@@ -21,7 +21,7 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
-- **PL0:** on `main`. `scripts/render_screens.sh` draws 17 pictures (the window
+- **PL0:** on `main`. `scripts/render_screens.sh` draws 19 pictures (the window
   at both sizes, sheets and the Attention list at their own); `--check` in
   `verify.sh app`; the first set in `build/PL0/before/`.
 

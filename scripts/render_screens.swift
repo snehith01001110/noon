@@ -153,6 +153,9 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
     return [
         Screen(name: "welcome", summary: "The first screen, with no project", empty: true, prepare: { _ in }, view: window),
+        Screen(name: "tasks-empty", summary: "The Tasks list with no task", empty: true, prepare: { store in
+            store.workspace.select(.none); store.workspace.showTasks()
+        }, view: window),
         Screen(name: "tasks", summary: "The Tasks list with six tasks", prepare: { store in
             store.workspace.select(.none); store.workspace.showTasks()
         }, view: window),
@@ -187,14 +190,31 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
 }
 
 @main private struct RenderScreens {
-    @MainActor static func main() async {
-        do { try await run() } catch {
-            FileHandle.standardError.write(Data("render_screens: \(error)\n".utf8))
-            exit(1)
+    /// The preference domains this run may have written (the stores' suites, whose
+    /// values are only registered, and this program's own, where the store keeps
+    /// its settings), removed through the preferences daemon on every way out, so
+    /// nothing stays in the user's ~/Library/Preferences.
+    @MainActor static var suites: [String] = []
+    @MainActor static func removeSuites() {
+        UserDefaults.standard.synchronize()
+        for name in suites + [ProcessInfo.processInfo.processName] {
+            UserDefaults.standard.removePersistentDomain(forName: name)
         }
+        UserDefaults.standard.synchronize()
+        suites.removeAll()
+    }
+    @MainActor static func main() async {
+        let failed: Bool
+        do { failed = try await run() } catch {
+            FileHandle.standardError.write(Data("render_screens: \(error)\n".utf8))
+            failed = true
+        }
+        removeSuites()
+        exit(failed ? 1 : 0)
     }
 
-    @MainActor static func run() async throws {
+    /// True when `--check` fails.
+    @MainActor static func run() async throws -> Bool {
         let options = try Options()
         fixturePath = options.fixture
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -211,8 +231,10 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
             let store: AtlasStore
             if let existing = stores[screen.empty] { store = existing } else {
                 let defaultsName = "noon-render-screens-\(UUID().uuidString)"
+                suites.append(defaultsName)
                 let defaults = UserDefaults(suiteName: defaultsName)!
-                defaults.set(false, forKey: AgentNotificationService.enabledKey)
+                // Registered, never written: notifications off.
+                defaults.register(defaults: [AgentNotificationService.enabledKey: false])
                 store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
                 store.inspections.isPresented = { true }
                 let data = options.data.appendingPathComponent(screen.empty ? "empty" : "full")
@@ -235,6 +257,10 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
             await settle(0.3)
             for size in screen.size.map({ [$0] }) ?? windowSizes {
                 let file = screen.size == nil ? "\(screen.name)-\(Int(size.width))x\(Int(size.height)).png" : "\(screen.name).png"
+                // A picture of a disconnected or failing store isn't the screen.
+                if !store.local.ready { failures.append("\(file): the stand-in runtime disconnected") }
+                if let error = store.local.error { failures.append("\(file): connection error: \(error)") }
+                if let error = store.runtimeError { failures.append("\(file): runtime error: \(error)"); store.runtimeError = nil }
                 do {
                     let (ms, colours, inked, drawnSize) = try await draw(screen.view(store), store: store, size: size, windowed: screen.size == nil,
                                                               to: options.out.appendingPathComponent(file))
@@ -247,13 +273,16 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
                 } catch { failures.append("\(file): \(error)") }
             }
         }
-        let unanswered = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        // A request the made-up data doesn't answer shows an error on some screen.
+        let logged = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        let unanswered = Array(Set(logged.split(separator: "\n").map(String.init))).sorted()
+        failures += unanswered.map { "the stand-in runtime: \($0)" }
         struct Report: Encodable { let screens: [Rendered]; let failures: [String]; let unanswered: [String] }
-        let report = Report(screens: rendered, failures: failures,
-                            unanswered: Array(Set(unanswered.split(separator: "\n").map(String.init))).sorted())
+        let report = Report(screens: rendered, failures: failures, unanswered: unanswered)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(report).write(to: options.out.appendingPathComponent("report.json"))
         for failure in failures { print("FAIL \(failure)") }
-        if options.check && !failures.isEmpty { exit(1) }
+        clients.forEach { $0.disconnect() }; clients.removeAll()
+        return options.check && !failures.isEmpty
     }
 }

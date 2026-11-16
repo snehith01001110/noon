@@ -40,5 +40,11 @@ swiftc -swift-version 6 -parse-as-library -target arm64-apple-macos14.0 \
     "${app_objects[@]}" "$products/AtlasCore.o" "$products/AtlasTerminal.o" "$products/SwiftTerm.o" \
     -o "$task_directory/render-screens" 2> "$task_directory/build.log" || { cat "$task_directory/build.log" >&2; exit 1; }
 mkdir -p "$out"
+# The program's own preferences domain (the store keeps settings there) is emptied by
+# the program as it exits; its empty file goes too, so nothing stays in the user's
+# ~/Library/Preferences.
+status=0
 ATLAS_TEST_DATA_DIR="$task_directory/data" "$task_directory/render-screens" \
-    --fixture "${PWD}/scripts/fixtures/screens" --out "$out" --data "$task_directory/data" ${args[@]+"${args[@]}"}
+    --fixture "${PWD}/scripts/fixtures/screens" --out "$out" --data "$task_directory/data" ${args[@]+"${args[@]}"} || status=$?
+rm -f "${HOME}/Library/Preferences/render-screens.plist"
+exit "$status"

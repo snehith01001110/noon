@@ -9,8 +9,8 @@ A response in runtime.json is either the result itself or {"_by": PARAM, "values
 {VALUE: result}, "default": result} to answer by one of the request's parameters.
 `session.output` sends the task's terminal/<id>.txt once. A project named in "_maps" gets
 its map from a scripts/dump_map.py dump (publication.json, files.json, summary.json,
-file_edges.json), served as the runtime serves them. Methods the fixture lacks are
-answered with an error and named in LOG (render_screens --check reads it)."""
+file_edges.json), served as the runtime serves them. Methods the fixture lacks, and requests it fails on, are
+answered with an error and named in LOG (render_screens --check fails on any)."""
 import base64
 import json
 import sys
@@ -140,6 +140,9 @@ for line in sys.stdin:
     except KeyError as missing:
         log.write(f'unanswered {missing.args[0]}\n'); log.flush()
         reply['error'] = {'code': 'operation_failed', 'message': 'Not in the made-up data.'}
+    except Exception as failure:  # never die: every later screen would show a lost runtime
+        log.write(f'failed {method}: {type(failure).__name__}: {failure}\n'); log.flush()
+        reply['error'] = {'code': 'operation_failed', 'message': 'The made-up data failed.'}
     print(json.dumps(reply), flush=True)
     if method == 'shutdown':
         break
