@@ -14,6 +14,9 @@ struct WorkspaceActionsPublisher: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedInspections: InspectionCoordinator
     @EnvironmentObject private var observedMap: ArchitectureMapController
+    // PL8: the Changes tab's mode and patches decide the Navigate menu's items.
+    @EnvironmentObject private var observedWorkspace: WorkspaceModel
+    @EnvironmentObject private var observedReviews: SessionReviewModel
     @State private var hostRevision = 0
     let actions: AtlasWorkspaceActions
     let scope: CanvasScope
