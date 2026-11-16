@@ -1476,6 +1476,12 @@ impl Server {
         specification["login_environment"] = json!(crate::login_env::environment());
         // AC2: the hook commands read the agents' facts from here.
         specification["data_dir"] = json!(self.dir);
+        // PL2: Claude Code's batch hook from this runtime's answer for the binary,
+        // asked once per binary rather than by every supervisor.
+        if session.integration.as_deref() == Some("claude_hooks") {
+            specification["claude_batch"] =
+                json!(crate::tools::batch_supported(Path::new(&session.program)));
+        }
         specification["git_common_dir"] = json!(identity.common());
         let copies = self.copy_specs(id)?;
         if !copies.is_empty() {

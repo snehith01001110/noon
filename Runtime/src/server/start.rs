@@ -327,7 +327,7 @@ impl Server {
         owner_intent: &iso_code::restricted::OwnerIntent,
     ) -> Result<(Session, iso_code::restricted::OwnerRecord)> {
         let mut session = self.db.session(id)?;
-        identity.validate()?;
+        // PL2: `validate_locked` below checks the repository first.
         if !worktree.agrees(
             Path::new(&session.workspace),
             &format!("refs/heads/{}", session.branch),

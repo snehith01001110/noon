@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 /// login shell's PATH is still being read; the app asks again once the
 /// snapshot's `login_environment_ready` is true.
 pub fn check() -> Value {
+    // PL2: a Rescan asks every agent again.
+    crate::probe_cache::forget();
     let (path, pending) = crate::login_env::path_now();
     json!({"git": git_check(), "providers": providers_on(&path), "login_environment_pending": pending})
 }
@@ -126,6 +128,7 @@ fn interpreter_problem(name: &str, program: &Path, path: &OsStr) -> Option<Strin
 
 /// The agents on the login shell's PATH, waiting for it (`providers`).
 pub fn providers() -> Vec<Value> {
+    crate::probe_cache::forget();
     providers_on(&crate::login_env::path())
 }
 
@@ -155,13 +158,16 @@ fn providers_on(search: &OsStr) -> Vec<Value> {
 /// versions keep the existing observer; a probe failure never prevents the
 /// terminal from starting. No model request or settings mutation.
 pub fn batch_supported(program: &Path) -> bool {
-    crate::codex::probe(
-        program,
-        &["--version"],
-        Instant::now() + Duration::from_millis(450),
-    )
-    .and_then(|s| claude_version(&s))
-    .is_some_and(|version| version >= (2, 1, 289))
+    // PL2: once per binary (`probe_cache`).
+    crate::probe_cache::remembered("claude.batch", program, || {
+        crate::codex::probe(
+            program,
+            &["--version"],
+            Instant::now() + Duration::from_millis(450),
+        )
+        .and_then(|s| claude_version(&s))
+        .is_some_and(|version| version >= (2, 1, 289))
+    })
 }
 
 /// `X.Y.Z (Claude Code)` as numbers.

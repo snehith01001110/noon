@@ -69,6 +69,7 @@ mod project_setup;
 mod listen;
 mod presence;
 mod private_tmp;
+mod probe_cache;
 mod protocol;
 mod provider;
 mod repository_identity;

@@ -107,7 +107,8 @@ pub fn create() -> Result<()> {
     let branch = request["branch"].as_str().context("missing branch")?;
     let identity: crate::repository_identity::Repository =
         serde_json::from_value(request["repository_identity"].clone())?;
-    identity.validate()?;
+    // PL2: the repository is checked when the lock is taken (`locked_within`
+    // checks it first, before anything is written) and again under it.
     if Path::new(repo) != identity.root() {
         bail!("Workspace request contradicts repository identity");
     }

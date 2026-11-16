@@ -1,7 +1,8 @@
 //! XP6: preparing a task's copies of other projects (`crate::copies`). The
-//! task's own workspace first, as today; then each copy in `also` order, one at a
-//! time, through the same worker (`prepare`: its owner intent, its project's
-//! lock, 45 s once locked, the 10-minute queue), never holding two locks; on
+//! task's own workspace first, as today; then (PL2) every copy at once, each
+//! through the same worker (`prepare`: its owner intent, its project's lock, 45 s
+//! once locked, the 10-minute queue), each worker holding only its own project's
+//! lock; on
 //! success the same proofs as `launch` up to `save_prepared_session`, without a
 //! supervisor. The task's agent starts when the last copy is prepared. A copy's
 //! preparation is never counted as a task and never takes input, resize, stop
@@ -23,6 +24,9 @@ pub(super) struct Pending {
         iso_code::restricted::OwnerIntent,
         iso_code::restricted::OwnerRecord,
     )>,
+    /// PL2: the first copy that couldn't be prepared; the task fails with it once
+    /// its other copies, prepared beside it, have finished their checkouts.
+    failed: Option<String>,
 }
 
 #[derive(Default)]
@@ -103,6 +107,7 @@ impl Server {
                 Pending {
                     queue: copies.into(),
                     launch: None,
+                    failed: None,
                 },
             );
         }
@@ -154,23 +159,32 @@ impl Server {
         self.launch(id, identity, worktree, owner_intent)
     }
 
-    /// Prepares the task's next copy, or starts the task's agent after the last.
+    /// Prepares the task's copies, all at once (PL2), or starts the task's agent
+    /// once the last is prepared.
     fn next_copy(&mut self, task: &str) -> Result<()> {
         let Some(pending) = self.copies.pending.get_mut(task) else {
             return Ok(());
         };
-        if let Some((copy, identity)) = pending.queue.pop_front() {
+        let queued: Vec<_> = pending.queue.drain(..).collect();
+        for (copy, identity) in queued {
             self.copies.task_of.insert(copy.id.clone(), task.to_owned());
-            return match self.prepare(&copy, &identity) {
+            match self.prepare(&copy, &identity) {
                 Ok(runner) => {
                     self.runners.insert(copy.id.clone(), runner);
-                    Ok(())
                 }
                 Err(error) => {
                     self.copies.task_of.remove(&copy.id);
-                    self.copy_failed(task, &copy.id, format!("{error:#}"))
+                    // The copies already started finish first (`copy_failed`).
+                    return self.copy_failed(task, &copy.id, format!("{error:#}"));
                 }
-            };
+            }
+        }
+        // Copies still preparing: the agent (or the failure) waits for the last.
+        if self.copies.task_of.values().any(|t| t == task) {
+            return Ok(());
+        }
+        if let Some(error) = self.copies.pending.get(task).and_then(|p| p.failed.clone()) {
+            return self.task_failed(task, error);
         }
         let pending = self.copies.pending.remove(task).expect("pending");
         let Some((_, identity, worktree, owner_intent, owner_record)) = pending.launch else {
@@ -213,7 +227,15 @@ impl Server {
             self.db.save_session(&record)?;
         }
         let name = self.project_name(&record.project_id);
-        self.task_failed(task, format!("Couldn't prepare {name}: {error}"))
+        let error = format!("Couldn't prepare {name}: {error}");
+        // PL2: its other copies, prepared beside it, finish their checkouts
+        // first (a worker is never stopped mid-checkout); the task then fails
+        // with the first failure and every workspace created is kept.
+        if let Some(pending) = self.copies.pending.get_mut(task) {
+            pending.failed.get_or_insert(error);
+            return self.next_copy(task);
+        }
+        self.task_failed(task, error)
     }
 
     /// The task fails (and with it its copies), unless it already ended (a stop

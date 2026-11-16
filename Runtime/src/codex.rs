@@ -61,8 +61,12 @@ pub fn supported(program: &Path) -> bool {
     supported_checked(program, || true)
 }
 pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
-    let deadline = Instant::now() + CAPABILITY_BUDGET;
-    supported_with_probes(program, validate, deadline, probe)
+    // PL2: the probes once per binary (`probe_cache`); the checks every time.
+    validate()
+        && crate::probe_cache::remembered("codex.hooks", program, || {
+            let deadline = Instant::now() + CAPABILITY_BUDGET;
+            supported_with_probes(program, &validate, deadline, probe)
+        })
 }
 /// The oldest Codex whose launch Atlas has checked. Newer versions are
 /// accepted while their help still offers the options Atlas passes, so a Codex
@@ -118,13 +122,17 @@ fn cli_version(output: &str) -> Option<((u64, u64, u64), String)> {
 /// Prompt submission and foreground ownership do not require hook observation.
 /// Versions without the checked options remain manual terminal launches.
 pub fn terminal_supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
-    terminal_with_probes(
-        program,
-        validate,
-        Instant::now() + Duration::from_millis(450),
-        probe,
-    )
-    .is_ok()
+    // PL2: the probes once per binary (`probe_cache`); the checks every time.
+    validate()
+        && crate::probe_cache::remembered("codex.terminal", program, || {
+            terminal_with_probes(
+                program,
+                &validate,
+                Instant::now() + Duration::from_millis(450),
+                probe,
+            )
+            .is_ok()
+        })
 }
 /// The terminal contract for the providers list, with the reason it fails.
 pub fn terminal_check(program: &Path) -> Result<(), TerminalRefusal> {

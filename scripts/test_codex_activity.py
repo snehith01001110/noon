@@ -492,6 +492,33 @@ exec python3 BODY \"$0\" \"$@\"
             else:
                 self.assertEqual(provider['problem'], 'Codex 0.159.0 is older than Noon supports. Update Codex to 0.160.0 or later, then click Rescan.')
 
+    def test_codex_probes_run_once_per_binary_until_it_changes_or_a_rescan(self):
+        # PL2: a start asks Codex its version, help and features only when this
+        # binary hasn't answered yes before; an update (the file changes) or a
+        # Rescan (tools.check) asks again.
+        fake = self.fake_provider('0.162.1')
+        log = self.root/'probes.log'
+        text = fake.read_text().replace('case "$*" in', f'case "$*" in --version|--help|"features list") echo "$*" >> {shlex.quote(str(log))};; esac\ncase "$*" in', 1)
+        fake.write_text(text)
+        probes = lambda: log.read_text().splitlines().count('--version') if log.exists() else 0
+        first, _ = self.start_codex(fake)
+        self.assertEqual(probes(), 1)
+        second, _ = self.start_codex(fake)
+        self.assertEqual(probes(), 1, 'the second start asked again')
+        time.sleep(.02)
+        fake.write_text(text + '\n')
+        self.start_codex(fake)
+        self.assertEqual(probes(), 2, 'a changed binary was not asked again')
+        # A Rescan forgets (this Codex isn't on the PATH it searches): the next
+        # start asks again, the one after doesn't.
+        self.client.call('tools.check')
+        self.start_codex(fake)
+        self.assertEqual(probes(), 3)
+        self.start_codex(fake)
+        self.assertEqual(probes(), 3)
+        for session in (first, second):
+            self.client.call('session.stop', {'id': session['id']})
+
     def test_slow_metadata_keeps_codex_activity_enabled_at_discovery_and_launch(self):
         # Each probe succeeds promptly, but together they exceed the old 450 ms
         # startup budget. Discovery must not cache this Codex as terminal-only.

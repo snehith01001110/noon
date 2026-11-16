@@ -312,8 +312,9 @@ fn run_owned() -> Result<()> {
     ) {
         anyhow::bail!("Session specification contradicts frozen worktree identity");
     }
-    identity.validate()?;
-    worktree.validate_locked(&identity)?;
+    // PL2: the repository and the workspace are checked under the project's lock
+    // below (`locked_unless` checks the repository before it takes the lock, then
+    // `validate_locked`), not also before it: nothing is written before then.
     // SK2b: the control pipe is read from here on, so a Stop while the task
     // waits its turn for the project's lock (behind other tasks' checkouts, up
     // to `PREPARATION_LOCK_WAIT`) is seen, and its agent never starts. The
@@ -461,7 +462,9 @@ fn run_owned() -> Result<()> {
         Some(Observer::Claude(crate::provider::ClaudeObserver::new(
             &session.id,
             std::path::Path::new(&session.workspace),
-            crate::tools::batch_supported(std::path::Path::new(&session.program)),
+            spec["claude_batch"].as_bool().unwrap_or_else(|| {
+                crate::tools::batch_supported(std::path::Path::new(&session.program))
+            }),
         )?))
     } else if session.integration.as_deref() == Some("codex_hooks") {
         crate::codex::Observer::new(&session.id, std::path::Path::new(&session.workspace))

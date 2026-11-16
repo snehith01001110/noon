@@ -155,6 +155,27 @@ class TaskCopiesTests(unittest.TestCase):
         self.assertEqual(self.started_in(), [], 'no agent started')
         self.assertEqual((self.directory / 'workspaces' / c_id).read_text(), 'in the way\n')
 
+    def test_copies_are_prepared_together(self):
+        # PL2: each copy's checkout takes 2 s (a slow filter); prepared one after
+        # another they took 4 s, together about 2 (each holds its own project's lock).
+        for name in ('b', 'c'):
+            repo = self.repos[name]
+            self.run_git(repo, 'config', 'filter.slow.smudge', 'sleep 2; cat')
+            self.run_git(repo, 'config', 'filter.slow.clean', 'cat')
+            (repo / '.gitattributes').write_text('slow.txt filter=slow\n')
+            (repo / 'slow.txt').write_text('slow checkout\n')
+            self.run_git(repo, 'add', '.gitattributes', 'slow.txt')
+            self.run_git(repo, 'commit', '-qm', 'slow checkout')
+        task, _ = self.start(also=('b', 'c'))
+        self.wait_state(task['id'], {'running'})
+        record = next(s for s in self.client.call('starts.recent')['starts'] if s['session_id'] == task['id'])
+        copies = next(p['s'] for p in record['phases'] if p['name'] == 'copies')
+        self.assertGreater(copies, 1.9, record)
+        self.assertLess(copies, 3.5, record)
+        self.assertTrue(all(c['base_commit'] for c in self.copies(task)))
+        self.client.call('session.stop', {'id': task['id']})
+        self.wait_state(task['id'], {'stopped'})
+
     def test_tasks_with_copies_in_opposite_orders_both_start(self):
         one, _ = self.start(also=('b', 'c'))
         two, _ = self.start(project='d', also=('c', 'b'))
@@ -189,6 +210,8 @@ class TaskCopiesTests(unittest.TestCase):
             fcntl.flock(lock, fcntl.LOCK_EX)
             task, _ = self.start(also=('b', 'c'))
             self.until(lambda: task['id'] in (self.client.call('snapshot').get('queued') or []), 'the copy waiting for C')
+            # PL2: B is prepared beside C (each its own project's lock).
+            self.until(lambda: (self.copies(task) or [{}])[0].get('base_commit'), "B's workspace")
             self.restart()
         records = [self.sessions()[task['id']]] + self.copies(task)
         self.assertEqual([r['state'] for r in records], ['interrupted'] * 3)
