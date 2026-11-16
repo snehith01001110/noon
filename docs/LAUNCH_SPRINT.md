@@ -21,6 +21,13 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL12:** Push Branch… pushes a task's branch at the commit shown to
+  `noon/<slug>-<id>` (never forced, no tags, pre-push hooks run) as a project
+  repository operation (`session.branch.push`); Open Pull Request opens the host's
+  compare page (GitHub, GitLab, Bitbucket; Copy Branch Name otherwise; no API or
+  token); Push N New Commits; "Its changes are in origin/main" by ancestry or an
+  unchanged `merge-tree` (squash, rebase), not after a partial cherry-pick
+  (`session.branch.status`). The local branch stays `atlas/<id>`.
 - **PL11:** Update from 'main' (`session.git.update`: Noon's own merge of the
   project's branch into a task's, only when `merge-tree` says clean, at the
   commits shown, nothing uncommitted, the agent at rest) and Ask Agent to

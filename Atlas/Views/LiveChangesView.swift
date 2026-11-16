@@ -391,6 +391,32 @@ private struct MergeLine: View {
     }
     private var attempt: IntegrationAttempt? { store.mergeAttempts[sessionID] }
     private var target: String { check?.targetName ?? changes.targetName ?? "the project's branch" }
+    /// PL12: Push Branch… (and Push N New Commits), Open Pull Request, and whether the
+    /// work is already in the remote's branch.
+    @ViewBuilder private var pushLine: some View {
+        if store.connection(forSession: sessionID)?.branchPushAvailable == true, (changes.ahead ?? 0) > 0 || flows.branchStatuses[sessionID]?.pushed != nil {
+            let status = flows.branchStatuses[sessionID]
+            HStack(spacing: AtlasTheme.Space.m) {
+                if status?.contained == true, let base = status?.base {
+                    Label("Its changes are in \(base).", systemImage: "checkmark.circle").foregroundStyle(AtlasTheme.success)
+                } else if let branch = status?.branch, status?.pushed != nil {
+                    Text("Pushed as \(status?.remote ?? "origin")/\(branch).").foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                if let ahead = status?.ahead, ahead > 0 {
+                    Button("Push \(Plural.count(ahead, "New Commit"))") { flows.pushRequest = sessionID }.controlSize(.small)
+                } else if status?.pushed == nil {
+                    Button("Push Branch…") { flows.pushRequest = sessionID }.controlSize(.small)
+                        .help("Push this task's branch under a readable name, then open its pull request")
+                }
+                if status?.pushed != nil, let branch = status?.branch {
+                    let page = status?.web?.compare(base: status?.baseBranch ?? "main", branch: branch)
+                    Button(page == nil ? "Copy Branch Name" : "Open Pull Request") { store.openPullRequest(sessionID) }.controlSize(.small)
+                }
+            }
+            .task(id: "\(changes.headCommit):\(changes.observedAt / 30_000)") { store.refreshBranchStatus(sessionID) }
+        }
+    }
     /// PL11: Update from the project's branch, and Ask Agent to Resolve when it conflicts.
     @ViewBuilder private var updateLine: some View {
         let agent = store.record(store.taskCopies.task(of: sessionID))
@@ -484,6 +510,7 @@ private struct MergeLine: View {
             // PL11: behind the project's branch: Update (Noon's own clean merge); a
             // conflict: Ask Agent to Resolve… (a message pasted, never sent).
             updateLine
+            pushLine
             // PL10: nothing committed yet: Commit and Merge… still takes it all the way.
             if ahead == 0, offered {
                 HStack { Text("Uncommitted work only").foregroundStyle(AtlasTheme.muted); Spacer(minLength: 0); mergeButton }

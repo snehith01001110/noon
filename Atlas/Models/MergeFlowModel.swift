@@ -26,6 +26,13 @@ import Foundation
         guard let record = updates[sessionID] else { return nil }
         return record.state == .running || (record.head == head && record.target == target) ? record.state : nil
     }
+    /// PL12: where each task's work stands on its remote (read when Changes shows it,
+    /// after a push, and now and then for tasks pushed before), and its pushes.
+    @Published var branchStatuses: [String: BranchStatus] = [:]
+    enum Push: Equatable { case running, pushed(String), failed(String) }
+    @Published var pushes: [String: Push] = [:]
+    /// The task whose Push Branch sheet shows.
+    @Published var pushRequest: String?
     /// PL11: the task whose Ask Agent to Resolve sheet shows, and its conflicting files.
     @Published var askRequest: AskRequest?
     struct AskRequest: Identifiable, Equatable { let id: String; let files: [String]; let target: String; var copy: CopyPlace? = nil }

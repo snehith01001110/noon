@@ -89,6 +89,8 @@ mod copying;
 pub(crate) mod start_timing;
 // PL3: a project's setup for new tasks.
 mod task_setups;
+// GP3's operations, and PL12's push of a task's branch.
+mod repository;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -1323,109 +1325,6 @@ impl Server {
             );
         }
     }
-    /// GP3: `project.repository.operate`. Checks what the control loop knows
-    /// (another operation, merges, workspace cleanup) and refuses at once, or
-    /// starts the operation on a worker of its own, which replies once Git's
-    /// state is checked (`started` or `refused`) and runs on.
-    fn repository_operate(&mut self, request: &Request) -> Result<Option<Value>> {
-        if request.version != protocol::VERSION {
-            bail!("unsupported protocol version");
-        }
-        protocol::nonempty(&request.id, "request id", 128)?;
-        let (project, kind) = crate::git_panel::parse_operate(&request.params)?;
-        self.db.require_visible_project(&project)?;
-        let (kind, expected) = match kind {
-            Ok(found) => found,
-            Err(refusal) => return Ok(Some(refusal)),
-        };
-        let refused =
-            |reason: &str, detail: &str| Ok(Some(crate::git_panel::refused(reason, detail)));
-        if self.repository_operating(&project, false) {
-            return refused(
-                "busy",
-                "Another fetch, pull, push or switch is running in this project; wait for it or cancel it",
-            );
-        }
-        if self.saving_in_project(&project, false) {
-            return refused(
-                "busy",
-                "A file is being saved in this project's checkout; try again in a moment",
-            );
-        }
-        if self.merging && kind.conflicts_with_merge() {
-            return refused(
-                "merging",
-                "A merge is in progress; try again when it finishes",
-            );
-        }
-        for pending in self.reconciling.values() {
-            if self.db.session(pending)?.project_id == project {
-                return refused(
-                    "workspace_operation",
-                    "A workspace cleanup or recovery is running in this project; try again when it finishes",
-                );
-            }
-        }
-        let (root, common): (String, String) = self.db.0.query_row(
-            "SELECT path,common_dir FROM projects WHERE id=?1",
-            [&project],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let record = Arc::new(std::sync::Mutex::new(crate::git_panel::Record::new(kind)));
-        let cancel = Arc::new(AtomicBool::new(false));
-        // The project's previous update marker and output (a reported
-        // failure kept across restarts) give way to this operation.
-        let data = crate::git_panel::markers_folder(&self.dir);
-        crate::git_panel::forget(&data, &project);
-        let job = crate::git_panel::Job {
-            root: PathBuf::from(root),
-            common: PathBuf::from(common),
-            project: project.clone(),
-            data,
-            record: Arc::clone(&record),
-            cancel: Arc::clone(&cancel),
-            expected,
-        };
-        let tx = self.tx.clone();
-        let reply_id = request.id.clone();
-        let project_id = project.clone();
-        let thread = std::thread::Builder::new()
-            .name("atlas-repository".into())
-            .spawn(move || {
-                let replied = std::cell::Cell::new(false);
-                let started = |result: Result<Value>| {
-                    replied.set(true);
-                    let _ = tx.send(Message::Repository(
-                        project_id.clone(),
-                        Some(Response::new(reply_id.clone(), result)),
-                    ));
-                };
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    crate::git_panel::run(job, started)
-                }));
-                if outcome.is_err() && !replied.get() {
-                    let _ = tx.send(Message::Repository(
-                        project_id.clone(),
-                        Some(Response::new(
-                            reply_id.clone(),
-                            Err(anyhow::anyhow!(
-                                "The repository operation ended unexpectedly"
-                            )),
-                        )),
-                    ));
-                }
-                let _ = tx.send(Message::Repository(project_id, None));
-            })?;
-        self.repository_operations.insert(
-            project,
-            RepositoryOperation {
-                record,
-                cancel,
-                thread: Some(thread),
-            },
-        );
-        Ok(None)
-    }
     /// At shutdown: asks running Git writes to stop (SIGINT first, so Git
     /// removes its lock files and hook frameworks put set-aside changes back)
     /// and waits for them, at most 10 s. A worker still running after
@@ -1918,6 +1817,9 @@ impl Server {
             "files.list" | "files.read" | "files.find"
         ) {
             return self.inspect_files(request);
+        }
+        if request.method == "session.branch.status" {
+            return self.branch_status(request);
         }
         if request.method == "files.highlight" {
             // HL0: spans for text the app holds; reads nothing.
@@ -3075,7 +2977,10 @@ pub fn run() -> Result<()> {
                     if let Err(error) = server.inspect(&request) {
                         responses.try_send(Response::new(request.id, Err(error)))?;
                     }
-                } else if request.method == "project.repository.operate" {
+                } else if matches!(
+                    request.method.as_str(),
+                    "project.repository.operate" | "session.branch.push"
+                ) {
                     match server.repository_operate(&request) {
                         Ok(None) => {}
                         result => responses.try_send(Response::new(

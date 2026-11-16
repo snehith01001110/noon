@@ -36,6 +36,8 @@ import Foundation
     private(set) var sessionRenameAvailable = false
     /// PL11: the runtime updates a task from the project's branch (`session.git.update`).
     private(set) var workspaceUpdateAvailable = false
+    /// PL12: the runtime pushes a task's branch and says where it stands.
+    private(set) var branchPushAvailable = false
     private(set) var filesWritable = false
     private(set) var workspaceCommitsAvailable = false
     private(set) var repositoryOperationsAvailable = false
@@ -76,6 +78,7 @@ import Foundation
                     agentOptionsAvailable = capabilities.contains(.string("agent_options_v1"))
                     sessionRenameAvailable = capabilities.contains(.string("session_rename_v1"))
                     workspaceUpdateAvailable = capabilities.contains(.string("workspace_update_v1"))
+                    branchPushAvailable = capabilities.contains(.string("branch_push_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()

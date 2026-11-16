@@ -423,6 +423,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Pull requests (PL12, pending):** on a repository with a GitHub (or GitLab)
+  remote: Push Branch… shows the command, commit and `noon/<slug>-<id>` name;
+  Push; Open Pull Request opens the compare page in the browser with the branch;
+  two more commits show Push 2 New Commits; after the pull request is merged on
+  the host (merge, squash or rebase) and a fetch, the row says "Its changes are
+  in origin/main"; a remote branch with other commits refuses the push with the
+  reason; a host Noon doesn't know offers Copy Branch Name.
 - [ ] **Update and Ask Agent to Resolve (PL11, pending):** a task behind
   `main` with no conflict: Update from 'main' makes one merge commit and Changes
   shows the branch even; with uncommitted files or the agent working it is off

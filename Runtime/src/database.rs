@@ -6,6 +6,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs::OpenOptions, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
 
+/// PL12: a task's branch on a remote: `refs/heads/<branch>` on `remote`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PushTarget {
+    pub remote: String,
+    pub branch: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub id: String,
@@ -62,6 +69,9 @@ pub struct Session {
     /// agent's title and the instructions' first line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_title: Option<String>,
+    /// PL12: where its branch is pushed (`session.branch.push`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_target: Option<PushTarget>,
     /// PL7: when it last ended (Unix ms), kept while it stays ended; set on save.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,

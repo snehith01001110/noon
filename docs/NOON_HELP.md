@@ -496,6 +496,18 @@ Noon opens the task's terminal (resuming an ended agent first) and pastes it
 into the agent's input. Read it there and press Return: Noon never sends it
 for you. It's off while the agent waits for an approval or is working.
 
+**Pushing a task's branch for a pull request:** **Push Branch…** (in Changes or
+the task's menu) shows the exact command, the commit and the name the branch
+gets on the remote, `noon/<the task's title>-<four characters>` (editable), and
+says it's never forced and pushes no tags. Your branch's own name stays
+`atlas/…`. After the push, **Open Pull Request** opens your host's page for it
+in the browser (GitHub, GitLab and Bitbucket, Enterprise and forks included;
+no sign-in in Noon); for another host, **Copy Branch Name**. New commits later:
+**Push 2 New Commits**. A remote branch with someone else's commits refuses the
+push; Noon never forces it. Once a fetch shows the task's work in your remote's
+branch (merged, squashed or rebased), its row says "Its changes are in
+origin/main".
+
 **Reading the change:** in **Diff** mode, Changes shows every changed file
 one after another in one scroll, each under a bar with its path, status and
 +/− counts; click a bar to fold that file away. Lines carry their old and new

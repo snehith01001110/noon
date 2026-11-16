@@ -11,6 +11,7 @@ pub(super) fn is_inspection(method: &str) -> bool {
             | "session.workspace.adopt"
             | "session.workspace.record_incomplete"
             | "session.diff"
+            | "session.branch.status"
             | "session.integration.preflight"
             | "project.architecture.evidence"
             | "project.graph"

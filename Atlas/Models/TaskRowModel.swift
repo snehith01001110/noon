@@ -38,6 +38,9 @@ struct TaskRowContent: Equatable {
     var canRename = false
     /// PL10: Commit and Merge… on hover and in the menu.
     var canMerge = false
+    /// PL12: Push Branch… in the menu; "Its changes are in origin/main" once a fetch shows it.
+    var canPush = false
+    var landed: String?
     /// PL7: an ended task's word ("Finished") and when it ended (Unix ms), so its
     /// state line reads "Finished 4 min ago · 6 files" on the 30 s tick.
     var endedAt: Int64?
@@ -218,6 +221,8 @@ struct TaskRowContent: Equatable {
     var renameTask: (String) -> Void = { _ in }
     /// PL10: Commit and Merge….
     var merge: (String) -> Void = { _ in }
+    /// PL12: Push Branch….
+    var push: (String) -> Void = { _ in }
     var revealWorkspace: (String) -> Void = { _ in }
     var openTerminal: (String) -> Void = { _ in }
     var showProjectOnMap: (String) -> Void = { _ in }

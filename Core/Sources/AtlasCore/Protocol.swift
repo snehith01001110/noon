@@ -151,6 +151,9 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     /// (Unix ms; nil while it runs and for tasks that ended before PL7).
     public var userTitle: String? = nil
     public var endedAt: Int64? = nil
+    /// PL12: where its branch is pushed (`session.branch.push`).
+    public struct PushTarget: Codable, Equatable, Sendable { public let remote: String; public let branch: String }
+    public var pushTarget: PushTarget? = nil
     public var isArchived: Bool { archived == true }
     /// PL7: the name the task goes by everywhere (its row, the map's card, the
     /// Attention list, notifications): the user's name for it, else its agent's
@@ -183,7 +186,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
             ? "Noon isn't hearing from Codex's hooks now. See its terminal: Codex may ask to trust the folder or Noon's hooks, or wait for your next prompt (Codex reports again from it)."
             : "Noon isn't hearing from \(provider)'s hooks now. See its terminal: \(provider) may ask whether you trust the folder."
     }
-    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated", copyOf = "copy_of", agentTitle = "agent_title", agentTitleSource = "agent_title_source", userTitle = "user_title", endedAt = "ended_at" }
+    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated", copyOf = "copy_of", agentTitle = "agent_title", agentTitleSource = "agent_title_source", userTitle = "user_title", endedAt = "ended_at", pushTarget = "push_target" }
 }
 extension SessionRecord {
     /// SK2b: what a task whose workspace waits its turn for the project's lock
@@ -198,7 +201,7 @@ extension SessionRecord {
                       agentState: agentState, archived: archived, requestedScope: requestedScope,
                       requestedContext: requestedContext, effectivePrompt: effectivePrompt, resumes: resumes,
                       instructionsTruncated: instructionsTruncated, copyOf: copyOf, agentTitle: agentTitle, agentTitleSource: agentTitleSource,
-                      userTitle: userTitle, endedAt: endedAt)
+                      userTitle: userTitle, endedAt: endedAt, pushTarget: pushTarget)
     }
     /// An ended Claude Code or Codex task whose agent can start again in its workspace,
     /// continuing its conversation (`session.resume`).

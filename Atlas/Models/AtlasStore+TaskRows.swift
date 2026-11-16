@@ -29,6 +29,11 @@ import Foundation
         actions.rename = { [weak self] id in self?.agentRenameRequest = id }
         actions.renameTask = { [weak self] id in self?.taskRenameRequest = id }
         actions.merge = { [weak self] id in self?.mergeFlows.request = id }
+        actions.push = { [weak self] id in self?.mergeFlows.pushRequest = id }
+        // PL12: tasks pushed before are asked now and then whether their work landed.
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshPushedStatuses() }
+        }
         // A finished Commit and Merge refreshes the task's Changes and its check.
         mergeFlows.onFinish = { [weak self] id in
             self?.connection(forSession: id)?.reviews.clearIntegration(sessionID: id)
@@ -57,6 +62,12 @@ import Foundation
                                                                           provider: session.provider) : nil)
         // PL10: Commit and Merge… while the agent isn't working and there is work to merge.
         content.canMerge = canOfferMergeFlow(session)
+        // PL12.
+        content.canPush = connection(forSession: id)?.branchPushAvailable == true && !CommitPlan.blockedByAgent(session)
+            && ((reviews(forSession: id).snapshot(sessionID: id).changes?.ahead ?? 0) > 0 || session.pushTarget != nil)
+        if let status = mergeFlows.branchStatuses[id], status.contained == true, let base = status.base {
+            content.landed = "Its changes are in \(base)"
+        }
         // XP9: the other projects it also works in.
         let also = (taskCopies.copies[id] ?? []).map { projectName(projectID: $0.projectID) }
         if !also.isEmpty { content.metaParts.append(TaskCopiesText.alsoIn(also)) }

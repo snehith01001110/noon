@@ -93,6 +93,7 @@ pub fn record(task: &Session, also: &Also, data: &std::path::Path) -> Session {
         agent_title_source: None,
         user_title: None,
         ended_at: None,
+        push_target: None,
     }
 }
 

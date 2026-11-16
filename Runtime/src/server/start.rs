@@ -198,6 +198,7 @@ impl Server {
             agent_title_source: None,
             user_title: None,
             ended_at: None,
+            push_target: None,
         };
         if serde_json::to_vec(&session)?.len() > crate::database::SESSION_START_LIMIT {
             bail!("These task instructions are too large to store; shorten them");

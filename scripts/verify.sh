@@ -81,6 +81,8 @@ if runs runtime; then
   python3 scripts/test_workspace_commit.py
   # PL11: Update from the project's branch.
   python3 scripts/test_workspace_update.py
+  # PL12: a task's branch pushed under a readable name; where its work stands.
+  python3 scripts/test_branch_push.py
   python3 scripts/test_repository.py
   python3 scripts/test_repository_identity.py
   # FD1–FD2: a folder becomes a project (`project.inspect`, `project.setup`).

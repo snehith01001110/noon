@@ -184,6 +184,10 @@ struct AgentTaskRow: View {
                             Label(coordination, systemImage: row.coordinationWarns ? "exclamationmark.triangle.fill" : "arrow.triangle.merge")
                                 .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.amber).lineLimit(1).truncationMode(.tail)
                         }
+                        if let landed = row.landed {
+                            Label(landed, systemImage: "checkmark.circle")
+                                .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.success).lineLimit(1)
+                        }
                         if let integrated = row.integrated {
                             Label(integrated, systemImage: "checkmark.circle")
                                 .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.success).lineLimit(1)
@@ -243,6 +247,7 @@ struct AgentTaskRow: View {
             Button("Open Task") { actions.select(id) }
             Button("Show Changes") { actions.showChanges(id) }
             Button("Commit and Merge…") { actions.merge(id) }.disabled(!row.canMerge)
+            Button("Push Branch…") { actions.push(id) }.disabled(!row.canPush)
             Button("Locate on Map") { actions.locate(id) }.disabled(!row.onMap)
             Button("Rename Task…") { actions.renameTask(id) }.disabled(!row.canRename)
             Button("Rename Agent…") { actions.rename(id) }.disabled(!row.hasAgent)
