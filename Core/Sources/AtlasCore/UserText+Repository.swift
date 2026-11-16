@@ -155,6 +155,8 @@ public enum RepositoryText {
             }
             return "Pulled. HEAD is now at \(after.prefix(7))."
         case .push:
+            // PL12: a task's branch, pushed under its own name.
+            if let task = operation.task { return "Pushed a task's branch to \(task.remote)/\(task.branch)." }
             let branch = status?.branch ?? "the branch"
             let target = status?.upstream?.ref ?? "the remote"
             return "Pushed \(branch) to \(target)."
@@ -281,5 +283,14 @@ public struct RepositoryBanner: Equatable, Sendable {
                 outputTruncated: Bool = false, operationID: String? = nil) {
         self.tone = tone; self.headline = headline; self.details = details; self.paths = paths; self.output = output
         self.outputTruncated = outputTruncated; self.operationID = operationID
+    }
+}
+
+/// PL12: a task's push refused or failed, said for a task's branch (not the checkout's).
+public enum TaskPushText {
+    public static func failed(reason: String?, detail: String?) -> String {
+        reason == "rejected"
+            ? "That branch on the remote has commits this task doesn't have, so it refused the push. Noon never forces a push: choose another name."
+            : RepositoryText.reasonText(reason: reason, detail: detail)
     }
 }

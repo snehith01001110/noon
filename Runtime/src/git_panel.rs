@@ -693,6 +693,10 @@ pub enum Kind {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskPush {
+    /// The task, and its workspace (the push runs there, so a pre-push hook sees
+    /// the pushed commit's files, not the project checkout's).
+    pub session_id: String,
+    pub workspace: String,
     /// `refs/heads/atlas/<id>`.
     pub branch_ref: String,
     pub commit: String,
@@ -877,6 +881,11 @@ impl Record {
         }
         if let Kind::Switch(branch) = &self.kind {
             value["branch"] = json!(branch);
+        }
+        // PL12: a task's push, so the Repository tab doesn't take it for the
+        // checkout's branch (an older app reads it as a push).
+        if let Kind::PushTask(task) = &self.kind {
+            value["task"] = json!({"session_id": task.session_id, "remote": task.remote, "branch": task.destination});
         }
         if !brief {
             let (output, truncated) = self.output.lock().unwrap_or_else(|e| e.into_inner()).text();

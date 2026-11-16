@@ -30,9 +30,12 @@ import Foundation
         actions.renameTask = { [weak self] id in self?.taskRenameRequest = id }
         actions.merge = { [weak self] id in self?.mergeFlows.request = id }
         actions.push = { [weak self] id in self?.mergeFlows.pushRequest = id }
-        // PL12: tasks pushed before are asked now and then whether their work landed.
-        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshPushedStatuses() }
+        // PL12: tasks pushed before are asked now and then whether their work landed
+        // (one timer, however often the rows are attached).
+        if pushedStatusTimer == nil {
+            pushedStatusTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.refreshPushedStatuses() }
+            }
         }
         // A finished Commit and Merge refreshes the task's Changes and its check.
         mergeFlows.onFinish = { [weak self] id in

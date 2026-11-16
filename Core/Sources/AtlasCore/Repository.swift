@@ -59,9 +59,15 @@ public struct RepositoryOperation: Decodable, Equatable, Sendable {
     public var cancellable: Bool
     /// Files a refusal or failure names (at most 200).
     public var paths: [String]
+    /// PL12: a task's push (`session.branch.push`): its task, remote and branch there.
+    public struct TaskPush: Decodable, Equatable, Sendable {
+        public let sessionID: String; public let remote: String; public let branch: String
+        enum CodingKeys: String, CodingKey { case remote, branch; case sessionID = "session_id" }
+    }
+    public var task: TaskPush? = nil
 
     enum CodingKeys: String, CodingKey {
-        case operation, branch, state, command, output, reason, detail, changed, cancellable, paths
+        case operation, branch, state, command, output, reason, detail, changed, cancellable, paths, task
         case operationID = "operation_id", startedAt = "started_at", finishedAt = "finished_at"
         case exitCode = "exit_code", outputTruncated = "output_truncated"
     }
@@ -92,6 +98,7 @@ public struct RepositoryOperation: Decodable, Equatable, Sendable {
         // Only a running operation can be cancelled, whatever a reply says.
         cancellable = (try c.decodeIfPresent(Bool.self, forKey: .cancellable) ?? false) && state == .running
         paths = try c.decodeIfPresent([String].self, forKey: .paths) ?? []
+        task = try c.decodeIfPresent(TaskPush.self, forKey: .task)
     }
 
     /// Git is updating the checkout's files (a pull's merge, a switch, or Git left by

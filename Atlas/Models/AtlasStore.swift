@@ -106,6 +106,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     let agentBoard = AgentActivityBoard()
     /// PL10: Commit and Merge's sheet and runs.
     let mergeFlows = MergeFlowModel()
+    /// PL12: the one timer reading pushed tasks' status.
+    var pushedStatusTimer: Timer?
     /// SP4a: the Tasks list's row models and what a row does (`AtlasStore+TaskRows`).
     let taskRows = TaskRowModels(), taskRowActions = TaskRowActions()
     /// Locate on Map from the Tasks list: the map centers on the agent's token.

@@ -31,16 +31,20 @@ import Foundation
             do {
                 switch try await client.pushBranch(sessionID: sessionID, remote: remote, branch: branch, expectedHead: head) {
                 case .refused(let reason, let detail, _, _):
-                    mergeFlows.pushes[sessionID] = .failed(RepositoryText.reasonText(reason: reason, detail: detail))
-                case .started:
+                    mergeFlows.pushes[sessionID] = .failed(TaskPushText.failed(reason: reason, detail: detail))
+                case .started(let operationID, _):
                     let deadline = Date().addingTimeInterval(10 * 60)
                     while Date() < deadline {
                         try await Task.sleep(for: .milliseconds(400))
-                        guard let operation = try await client.operation(projectID: session.projectID), !operation.state.isRunning else { continue }
+                        guard let operation = try await client.operation(projectID: session.projectID),
+                              operation.operationID == operationID, !operation.state.isRunning else { continue }
                         mergeFlows.pushes[sessionID] = operation.state == .succeeded
                             ? .pushed("Pushed to \(remote)/\(branch).")
-                            : .failed(RepositoryText.reasonText(reason: operation.reason, detail: operation.detail))
+                            : .failed(TaskPushText.failed(reason: operation.reason, detail: operation.detail))
                         break
+                    }
+                    if mergeFlows.pushes[sessionID] == .running {
+                        mergeFlows.pushes[sessionID] = .failed("The push is still running; the Repository tab shows when it ends.")
                     }
                 }
             } catch {

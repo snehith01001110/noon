@@ -157,7 +157,10 @@ pub fn update(
     // Tests (debug builds) hold the update here, after the commit object and before
     // the branch moves, to stop the runtime in the middle.
     #[cfg(debug_assertions)]
-    if let Some(ms) = std::env::var("ATLAS_TEST_UPDATE_PAUSE_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+    if let Some(ms) = std::env::var("ATLAS_TEST_UPDATE_PAUSE_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
         std::thread::sleep(Duration::from_millis(ms));
     }
     // The branch moves only if it is still where it was; Git refuses to overwrite a file.

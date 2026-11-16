@@ -101,10 +101,15 @@ class BranchPushTests(unittest.TestCase):
         self.assertEqual((record['state'], record['reason']), ('failed', 'rejected'), record)
         self.assertEqual(self.bare('rev-parse', 'refs/heads/noon/fix-the-login-bug-ab12'), theirs)
         # A pre-push hook that refuses stands.
-        self.hook('pre-push', 'echo "no pushing today" >&2; exit 1')
+        # The hook runs in the task's workspace: it sees the pushed commit's files.
+        self.hook('pre-push', 'test -f after.txt && echo "no pushing today" >&2; exit 1')
         self.assertEqual(self.push(session, later, branch='noon/other-name')['result'], 'started')
         record = self.wait()
         self.assertEqual(record['state'], 'failed', record)
+        # A push that failed records nothing new on the task; the record says it was a task's.
+        stored = next(s for s in self.client.call('snapshot')['sessions'] if s['id'] == session['id'])
+        self.assertNotIn('push_target', stored)
+        self.assertEqual(record['task']['branch'], 'noon/other-name')
         self.assertIn('no pushing today', record.get('output') or self.client.call('project.repository.operation', {'id': self.project}).get('output', ''))
         self.assertNotIn('noon/other-name', self.bare('for-each-ref', '--format=%(refname)'))
         # A name Git refuses.

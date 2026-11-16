@@ -57,6 +57,11 @@ impl Server {
             [&project],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        // A task's push runs in its workspace (its hooks see the pushed commit).
+        let root = match &kind {
+            crate::git_panel::Kind::PushTask(task) => task.workspace.clone(),
+            _ => root,
+        };
         let record = Arc::new(std::sync::Mutex::new(crate::git_panel::Record::new(kind)));
         let cancel = Arc::new(AtomicBool::new(false));
         // The project's previous update marker and output (a reported
@@ -127,7 +132,7 @@ impl Server {
             confirmed: bool,
         }
         let p: Push = serde_json::from_value(params.clone())?;
-        let mut session = self.db.session(&p.id)?;
+        let session = self.db.session(&p.id)?;
         if !(p.expected_head.len() == 40 || p.expected_head.len() == 64)
             || !p.expected_head.bytes().all(|b| b.is_ascii_hexdigit())
         {
@@ -151,12 +156,10 @@ impl Server {
                 )),
             ));
         }
-        session.push_target = Some(crate::database::PushTarget {
-            remote: p.remote.clone(),
-            branch: p.branch.clone(),
-        });
-        self.db.save_session(&session)?;
+        // The destination is recorded once the push succeeds (`branch_pushed`).
         let kind = crate::git_panel::Kind::PushTask(crate::git_panel::TaskPush {
+            session_id: session.id.clone(),
+            workspace: session.workspace.clone(),
             branch_ref: format!("refs/heads/{}", session.branch),
             commit: p.expected_head,
             remote: p.remote,
@@ -188,5 +191,32 @@ impl Server {
         self.queue_inspection(id, move || {
             crate::branch_status::read(Path::new(&root), Path::new(&common), &session)
         })
+    }
+
+    /// PL12: when a project's operation ends, a task's successful push records its
+    /// destination on the task; a refused or failed one leaves the task as it was.
+    pub(super) fn branch_pushed(&mut self, project: &str) -> Result<()> {
+        let Some(operation) = self.repository_operations.get(project) else {
+            return Ok(());
+        };
+        let record = operation.record.lock().unwrap_or_else(|e| e.into_inner());
+        let crate::git_panel::Kind::PushTask(task) = &record.kind else {
+            return Ok(());
+        };
+        if record.state != "succeeded" {
+            return Ok(());
+        }
+        let id = task.session_id.clone();
+        let target = crate::database::PushTarget {
+            remote: task.remote.clone(),
+            branch: task.destination.clone(),
+        };
+        drop(record);
+        let mut session = self.db.session(&id)?;
+        if session.push_target.as_ref() != Some(&target) {
+            session.push_target = Some(target);
+            self.db.save_session(&session)?;
+        }
+        Ok(())
     }
 }

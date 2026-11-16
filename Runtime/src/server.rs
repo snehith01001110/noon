@@ -3068,6 +3068,7 @@ pub fn run() -> Result<()> {
                         let _ = thread.join();
                     }
                 }
+                server.branch_pushed(&project)?;
             }
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Codegraph(event)) => server.codegraph.event(event),
