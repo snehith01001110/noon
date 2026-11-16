@@ -9,6 +9,14 @@ map tickets.
 
 ## Open follow-ups
 
+- From PL2's review (November 16): a cached probe answer is keyed on the file
+  the agent's command resolves to, so a version manager's shim (mise, Volta,
+  asdf) that doesn't change while the agent behind it is updated keeps the
+  old answer until a Rescan or a restart; a start's probe still running when
+  a Rescan forgets saves its yes after it; Claude's `--version` now runs on
+  the control loop (up to 450 ms, every start while it answers no). Codex's
+  `config.toml` is part of the key (its hooks' setting), from the runtime's
+  `CODEX_HOME` or `~/.codex`, not the login shell's.
 - From PL1's review (November 16): a supervisor that waited for the
   launch lock keeps its task listed `queued` until its agent starts, so for
   its setup (about 0.3 s) the row still says "Waiting for another task's

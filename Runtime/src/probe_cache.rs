@@ -36,15 +36,41 @@ impl Binary {
     }
 }
 
-static ANSWERS: Mutex<Option<HashMap<(&'static str, Binary), bool>>> = Mutex::new(None);
+/// A file whose content an answer also depends on (Codex's `config.toml`, where
+/// hooks are turned on or off): its identity, or none when it is missing.
+fn file_state(path: &Path) -> Option<Binary> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some(Binary {
+        path: path.to_path_buf(),
+        device: metadata.dev(),
+        inode: metadata.ino(),
+        size: metadata.size(),
+        modified: (metadata.mtime(), metadata.mtime_nsec()),
+        changed: (metadata.ctime(), metadata.ctime_nsec()),
+    })
+}
+
+type Key = (&'static str, Binary, Vec<Option<Binary>>);
+static ANSWERS: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
 
 /// `probe`'s answer for `program`, from an earlier start of the same binary when
 /// it said yes. The probe runs without the lock held (it can take seconds).
 pub fn remembered(kind: &'static str, program: &Path, probe: impl FnOnce() -> bool) -> bool {
+    remembered_with(kind, program, &[], probe)
+}
+
+/// `remembered`, also asked again when any of `files` changes (or appears or goes).
+pub fn remembered_with(
+    kind: &'static str,
+    program: &Path,
+    files: &[PathBuf],
+    probe: impl FnOnce() -> bool,
+) -> bool {
     let Some(binary) = Binary::of(program) else {
         return probe();
     };
-    let key = (kind, binary);
+    let state = || files.iter().map(|f| file_state(f)).collect::<Vec<_>>();
+    let key = (kind, binary, state());
     let known = ANSWERS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -55,7 +81,7 @@ pub fn remembered(kind: &'static str, program: &Path, probe: impl FnOnce() -> bo
     }
     let answer = probe();
     // Kept only if the binary is still the one that answered.
-    if answer && Binary::of(program).as_ref() == Some(&key.1) {
+    if answer && Binary::of(program).as_ref() == Some(&key.1) && state() == key.2 {
         ANSWERS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -121,6 +147,18 @@ mod tests {
         forget();
         assert!(remembered("test.version", &agent, || ask(true)));
         assert_eq!(runs.get(), 7);
+        // A file the answer depends on changes: asked again.
+        let config = dir.path().join("config.toml");
+        let files = [config.clone()];
+        assert!(remembered_with("test.config", &agent, &files, || ask(true)));
+        assert!(remembered_with("test.config", &agent, &files, || ask(true)));
+        assert_eq!(runs.get(), 8);
+        std::fs::write(&config, "[features]\nhooks = false\n").unwrap();
+        assert!(!remembered_with("test.config", &agent, &files, || ask(
+            false
+        )));
+        assert_eq!(runs.get(), 9);
+        runs.set(7);
         // A missing program is always asked.
         assert!(!remembered(
             "test.version",

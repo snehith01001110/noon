@@ -60,10 +60,19 @@ const SHELL_EVENTS: [&str; 2] = ["ShellRead", "ShellSearch"];
 pub fn supported(program: &Path) -> bool {
     supported_checked(program, || true)
 }
+/// PL2: Codex's own settings, where its hooks are turned on or off (`features
+/// list` reports them): a cached answer is asked again when they change.
+fn config_files() -> Vec<std::path::PathBuf> {
+    let home = std::env::var_os("CODEX_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".codex")));
+    home.map(|h| vec![h.join("config.toml")])
+        .unwrap_or_default()
+}
 pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
     // PL2: the probes once per binary (`probe_cache`); the checks every time.
     validate()
-        && crate::probe_cache::remembered("codex.hooks", program, || {
+        && crate::probe_cache::remembered_with("codex.hooks", program, &config_files(), || {
             let deadline = Instant::now() + CAPABILITY_BUDGET;
             supported_with_probes(program, &validate, deadline, probe)
         })
