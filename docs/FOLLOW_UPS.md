@@ -9,6 +9,15 @@ map tickets.
 
 ## Open follow-ups
 
+- From PL1's review (November 16): a supervisor that waited for the
+  launch lock keeps its task listed `queued` until its agent starts, so for
+  its setup (about 0.3 s) the row still says "Waiting for another task's
+  workspace"; the row's wording names a task's workspace when a merge or a
+  cleanup holds the lock (the ticket's words; the terminal names all three);
+  a host's `starts.recent` `at` is the host's clock, so the report's
+  `request_ms` includes the clocks' skew; a resumed task waiting for the
+  launch lock isn't listed `queued` (it has no clock, as before PL1); a start
+  that fails before its agent runs isn't recorded (deliberate).
 - From the launch sprint's reading of the code (November 14; documentation
   and comments only): `docs/ISO.md:5` says `iso-code` is pinned to
   `0cb6ee8`, while `Runtime/Cargo.toml:18` pins `117b573`; the doc comment

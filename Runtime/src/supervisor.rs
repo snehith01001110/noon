@@ -382,7 +382,7 @@ fn run_owned() -> Result<()> {
     // PL1: the supervisor's phases, timed from here.
     let lock_began = std::time::Instant::now();
     // At once when it's free; otherwise the runtime is told it waits its turn.
-    let immediate = match identity.locked_unless(std::time::Duration::from_millis(1), &stop) {
+    let immediate = match identity.locked_unless(std::time::Duration::from_millis(1), stop) {
         Ok(lock) => Some(Ok(lock)),
         Err(error)
             if matches!(
@@ -396,21 +396,21 @@ fn run_owned() -> Result<()> {
         Err(error) => Some(Err(error)),
     };
     let launch_lock = match immediate.unwrap_or_else(|| {
-        identity.locked_unless(crate::repository_identity::PREPARATION_LOCK_WAIT, &stop)
+        identity.locked_unless(crate::repository_identity::PREPARATION_LOCK_WAIT, stop)
     }) {
-            Ok(lock) => lock,
-            Err(error) if error.to_string() == crate::repository_identity::STOPPED_WAITING => {
-                return before_launch();
-            }
-            Err(error) => {
-                return Err(match error.downcast_ref::<iso_code::WorktreeError>() {
-                    Some(iso_code::WorktreeError::StateLockContention { .. }) => {
-                        anyhow::anyhow!(crate::repository_identity::WAITED_TOO_LONG)
-                    }
-                    _ => error,
-                })
-            }
-        };
+        Ok(lock) => lock,
+        Err(error) if error.to_string() == crate::repository_identity::STOPPED_WAITING => {
+            return before_launch();
+        }
+        Err(error) => {
+            return Err(match error.downcast_ref::<iso_code::WorktreeError>() {
+                Some(iso_code::WorktreeError::StateLockContention { .. }) => {
+                    anyhow::anyhow!(crate::repository_identity::WAITED_TOO_LONG)
+                }
+                _ => error,
+            })
+        }
+    };
     let locked_at = std::time::Instant::now();
     worktree.validate_locked(&identity)?;
     let owner_record: iso_code::restricted::OwnerRecord =

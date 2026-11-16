@@ -167,7 +167,11 @@ impl StartTimes {
         )
     }
     /// The agent's process runs: the start is recorded and its log line returned.
-    pub(crate) fn finish(&mut self, id: &str, supervisor: Option<SupervisorPhases>) -> Option<String> {
+    pub(crate) fn finish(
+        &mut self,
+        id: &str,
+        supervisor: Option<SupervisorPhases>,
+    ) -> Option<String> {
         let mut clock = self.clocks.remove(id)?;
         let now = Instant::now();
         let since = now - clock.last;
@@ -193,7 +197,9 @@ impl StartTimes {
             .map(|(phase, d)| (*phase, d.mul_f64(scale)))
             .collect();
         let used: Duration = scaled.iter().map(|(_, d)| *d).sum();
-        clock.phases.push((Phase::SupervisorStart, since.saturating_sub(used)));
+        clock
+            .phases
+            .push((Phase::SupervisorStart, since.saturating_sub(used)));
         clock.phases.extend(scaled);
         let total = now - clock.began;
         let line = format!(
@@ -255,7 +261,10 @@ mod tests {
             )
             .unwrap();
         assert!(line.starts_with("started (Claude Code) in 0."), "{line}");
-        assert!(line.contains("agent setup") && !line.contains('/'), "{line}");
+        assert!(
+            line.contains("agent setup") && !line.contains('/'),
+            "{line}"
+        );
         let recent = times.recent();
         let record = &recent["starts"][0];
         let total = record["total_s"].as_f64().unwrap();
@@ -265,7 +274,10 @@ mod tests {
             .iter()
             .map(|p| p["s"].as_f64().unwrap())
             .sum();
-        assert!((sum - total).abs() <= total * 0.05 + 0.002, "{sum} vs {total}");
+        assert!(
+            (sum - total).abs() <= total * 0.05 + 0.002,
+            "{sum} vs {total}"
+        );
         assert_eq!(record["together"], 2);
         assert!(times.clocks.is_empty());
     }
