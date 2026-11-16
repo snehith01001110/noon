@@ -15,9 +15,15 @@ const OWNED: [&str; 6] = [
     "--continue",
     "--add-dir",
 ];
-const OWNED_CONFIG: [&str; 3] = ["hooks", "mcp_servers.noon", "projects"];
+const OWNED_CONFIG: [&str; 4] = [
+    "hooks",
+    "mcp_servers.noon",
+    "projects",
+    "tui.terminal_title",
+];
 
-pub fn validate(options: &[String]) -> Result<()> {
+pub fn validate(options: &[String], provider: &str) -> Result<()> {
+    let claude = provider == "Claude Code";
     if options.len() > MAX {
         bail!("At most {MAX} agent options");
     }
@@ -32,15 +38,28 @@ pub fn validate(options: &[String]) -> Result<()> {
         if OWNED.contains(&name) {
             bail!("Noon sets {name} itself");
         }
+        // Claude Code's short forms of --continue and --resume (also joined: -r<id>).
+        if claude
+            && !option.starts_with("--")
+            && (option.starts_with("-c") || option.starts_with("-r"))
+        {
+            bail!("Noon sets {name} itself");
+        }
+        if claude {
+            continue;
+        }
+        // Codex: `-c KEY=VALUE`, `-c=KEY=VALUE`, `-cKEY=VALUE`, `--config[=]KEY=VALUE`.
         let config = if option == "-c" || option == "--config" {
             options.get(index + 1).map(String::as_str)
         } else {
-            option
-                .strip_prefix("--config=")
-                .or_else(|| option.strip_prefix("-c").filter(|rest| !rest.is_empty()))
+            option.strip_prefix("--config=").or_else(|| {
+                option
+                    .strip_prefix("-c")
+                    .filter(|_| !option.starts_with("--"))
+            })
         };
         if let Some(value) = config {
-            let key = value.trim_start_matches(['"', '\'']).trim();
+            let key = value.trim_start_matches(['=', '"', '\'', ' ']).trim();
             if OWNED_CONFIG.iter().any(|owned| key.starts_with(owned)) {
                 bail!("Noon sets that part of Codex's configuration itself");
             }
@@ -71,7 +90,18 @@ mod tests {
             v(&["-chooks.Stop=[]"]),
             v(&["--add-dir", "/elsewhere"]),
         ] {
-            assert!(validate(&bad).is_err(), "{bad:?}");
+            assert!(validate(&bad, "Codex").is_err(), "{bad:?}");
+        }
+        for bad in [v(&["-c=hooks.Stop=[]"]), v(&["-c", "=hooks.x=1"])] {
+            assert!(validate(&bad, "Codex").is_err(), "{bad:?}");
+        }
+        for bad in [
+            v(&["-c"]),
+            v(&["-r", "abc"]),
+            v(&["-rabc"]),
+            v(&["--continue"]),
+        ] {
+            assert!(validate(&bad, "Claude Code").is_err(), "{bad:?}");
         }
         for good in [
             v(&["--model", "opus", "--permission-mode", "plan"]),
@@ -86,8 +116,13 @@ mod tests {
             v(&["-c", "model_reasoning_effort=\"high\""]),
             v(&["--dangerously-skip-permissions"]),
         ] {
-            assert!(validate(&good).is_ok(), "{good:?}");
+            assert!(validate(&good, "Codex").is_ok(), "{good:?}");
         }
-        assert!(validate(&vec!["x".to_string(); 33]).is_err());
+        assert!(validate(
+            &v(&["--model", "opus", "--permission-mode", "plan"]),
+            "Claude Code"
+        )
+        .is_ok());
+        assert!(validate(&vec!["x".to_string(); 33], "Codex").is_err());
     }
 }

@@ -387,12 +387,16 @@ trust_level = "trusted"
     alone, covered = agent_trust_probe.asks_in_worktree('codex', False), agent_trust_probe.asks_in_worktree('codex', True)
     check(alone and not covered, "trusting the repository's folder covers a task's workspace (PL4)",
           json.dumps({'asks_untrusted': alone, 'asks_with_root_trusted': covered}))
-    # PL5: the options Noon's Model and Mode menus pass are still in the agent's help
-    # (Core/Sources/AtlasCore/AgentOptions.swift, checked on Claude Code 2.1.325 and Codex 0.169.0).
+    # PL5: Codex still parses each mode's options (Core/Sources/AtlasCore/AgentOptions.swift,
+    # checked on Codex 0.169.0), for a new task and a resume.
     import subprocess as _subprocess
-    help_text = _subprocess.run(['codex', '--help'], capture_output=True, text=True, timeout=30).stdout
-    missing = [flag for flag in ['--model', '--sandbox', 'read-only', 'workspace-write', '--ask-for-approval', 'untrusted', 'on-request', 'never'] if flag not in help_text]
-    check(not missing, "the agent's help still offers the model and mode options Noon passes (PL5)", json.dumps(missing))
+    refused = []
+    for sandbox, approval in (('read-only', 'never'), ('read-only', 'on-request'), ('workspace-write', 'on-request'), ('workspace-write', 'never')):
+        for prefix in ([], ['resume']):
+            argv = ['codex', *prefix, '--model', 'x', '--sandbox', sandbox, '--ask-for-approval', approval, '--help']
+            if _subprocess.run(argv, capture_output=True, timeout=30).returncode != 0:
+                refused.append(' '.join(argv[1:-1]))
+    check(not refused, "Codex still takes each mode's sandbox and approval options (PL5)", json.dumps(refused))
     print('All checks passed.' if not failures else f'{len(failures)} check(s) failed.')
     return 0 if not failures else 1
 

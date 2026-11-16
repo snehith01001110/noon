@@ -503,7 +503,8 @@ private struct QuickTaskComposer: View {
             }
             // PL5: the agent's model and mode for this project (remembered; New Task
             // has Other options).
-            if let key = projectID?.uuidString.lowercased(), ["Claude Code", "Codex"].contains(store.taskAgent.name) {
+            if let key = projectID?.uuidString.lowercased(), ["Claude Code", "Codex"].contains(store.taskAgent.name),
+               store.connection(forProject: key)?.agentOptionsAvailable == true {
                 let agent = store.taskAgent.name
                 let options = store.agentOptions(projectID: key, agent: agent)
                 Divider()

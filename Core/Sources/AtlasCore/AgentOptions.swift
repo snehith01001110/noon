@@ -43,8 +43,9 @@ public struct AgentOptions: Codable, Equatable, Sendable {
         case ("Claude Code", .ask): ["--permission-mode", "manual"]
         case ("Claude Code", .edit): ["--permission-mode", "acceptEdits"]
         case ("Claude Code", .work): ["--permission-mode", "auto"]
-        case ("Codex", .plan): ["--sandbox", "read-only", "--ask-for-approval", "on-request"]
-        case ("Codex", .ask): ["--sandbox", "workspace-write", "--ask-for-approval", "untrusted"]
+        // Codex 0.169.0 takes `--ask-for-approval` on-request or never only.
+        case ("Codex", .plan): ["--sandbox", "read-only", "--ask-for-approval", "never"]
+        case ("Codex", .ask): ["--sandbox", "read-only", "--ask-for-approval", "on-request"]
         case ("Codex", .edit): ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"]
         case ("Codex", .work): ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
         default: []
@@ -73,17 +74,28 @@ public struct AgentOptions: Codable, Equatable, Sendable {
         return words
     }
 
-    /// Why Noon refuses an option it sets itself (the runtime refuses them too).
-    public static func refusal(_ arguments: [String]) -> String? {
-        let owned = ["--plugin-dir", "--session-id", "--mcp-config", "--resume", "--continue", "--add-dir"]
+    /// Why Noon refuses an option it sets itself (the runtime refuses the same).
+    public static func refusal(_ arguments: [String], agent: String) -> String? {
+        var owned = ["--plugin-dir", "--session-id", "--mcp-config", "--resume", "--continue", "--add-dir"]
+        // Claude Code's short forms of --continue and --resume.
+        if agent == "Claude Code" { owned += ["-c", "-r"] }
         for (index, argument) in arguments.enumerated() {
             if argument == "--" { return "Other options can't hold a bare --: the instructions follow it." }
             let name = argument.split(separator: "=", maxSplits: 1).first.map(String.init) ?? argument
-            if owned.contains(name) { return "Noon sets \(name) itself." }
-            if argument == "-c" || argument == "--config" {
-                let value = index + 1 < arguments.count ? arguments[index + 1] : ""
-                if ["hooks", "mcp_servers.noon", "projects"].contains(where: { value.hasPrefix($0) }) {
-                    return "Noon sets that part of Codex's configuration itself."
+            if owned.contains(name) || (agent == "Claude Code" && (argument.hasPrefix("-c") || argument.hasPrefix("-r")) && !argument.hasPrefix("--")) {
+                return "Noon sets \(name) itself."
+            }
+            if agent == "Codex" {
+                // `-c KEY=VALUE`, `-c=KEY=VALUE`, `-cKEY=VALUE`, `--config[=]KEY=VALUE`.
+                var value: String?
+                if argument == "-c" || argument == "--config" { value = index + 1 < arguments.count ? arguments[index + 1] : "" }
+                else if argument.hasPrefix("--config=") { value = String(argument.dropFirst("--config=".count)) }
+                else if argument.hasPrefix("-c") && !argument.hasPrefix("--") { value = String(argument.dropFirst(2)) }
+                if let value {
+                    let key = value.drop(while: { $0 == "=" || $0 == "\"" || $0 == "'" || $0 == " " })
+                    if ["hooks", "mcp_servers.noon", "projects", "tui.terminal_title"].contains(where: { key.hasPrefix($0) }) {
+                        return "Noon sets that part of Codex's configuration itself."
+                    }
                 }
             }
         }
@@ -98,7 +110,7 @@ public struct AgentOptions: Codable, Equatable, Sendable {
         }
         if let mode { result += Self.modeArguments(agent: agent, mode: mode) }
         let extra = try Self.words(other)
-        if let refusal = Self.refusal(extra) { throw RuntimeFailure(refusal) }
+        if let refusal = Self.refusal(extra, agent: agent) { throw RuntimeFailure(refusal) }
         result += extra
         return result
     }

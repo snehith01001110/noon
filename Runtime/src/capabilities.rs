@@ -81,6 +81,8 @@ pub const ALL: &[&str] = &[
     "task_copies_v1",
     // PL1: `starts.recent` and the snapshot's `starting`.
     "start_timings_v1",
+    // PL5: `session.start` takes `agent_options`.
+    "agent_options_v1",
     // PL3: `project.task_setup.get`/`.set`, `session.setup.retry`/`.skip`, the
     // snapshot's `setup`.
     crate::task_setup::CAPABILITY,

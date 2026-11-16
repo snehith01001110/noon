@@ -30,6 +30,8 @@ import Foundation
     private(set) var taskContextAvailable = false
     /// XP9: the runtime makes a task's copies of other projects (`task_copies_v1`).
     private(set) var taskCopiesAvailable = false
+    /// PL5: `session.start` takes the agent's options (an older host's helper refuses them).
+    private(set) var agentOptionsAvailable = false
     private(set) var filesWritable = false
     private(set) var workspaceCommitsAvailable = false
     private(set) var repositoryOperationsAvailable = false
@@ -66,6 +68,9 @@ import Foundation
                 mergeAvailable = await client.supportsIntegrationMerge()
                 taskContextAvailable = await client.supportsTaskContext()
                 taskCopiesAvailable = await client.supportsTaskCopies()
+                if case .array(let capabilities) = hello["capabilities"] {
+                    agentOptionsAvailable = capabilities.contains(.string("agent_options_v1"))
+                }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()
                 repositoryOperationsAvailable = await client.supportsRepositoryOperations()

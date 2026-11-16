@@ -330,12 +330,17 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
     alone, covered = agent_trust_probe.asks_in_worktree('claude', False), agent_trust_probe.asks_in_worktree('claude', True)
     check(alone and not covered, "trusting the repository's folder covers a task's workspace (PL4)",
           json.dumps({'asks_untrusted': alone, 'asks_with_root_trusted': covered}))
-    # PL5: the options Noon's Model and Mode menus pass are still in the agent's help
-    # (Core/Sources/AtlasCore/AgentOptions.swift, checked on Claude Code 2.1.325 and Codex 0.169.0).
-    import subprocess as _subprocess
-    help_text = _subprocess.run(['claude', '--help'], capture_output=True, text=True, timeout=30).stdout
-    missing = [flag for flag in ['--model', '--permission-mode', 'plan', 'acceptEdits', 'auto', 'manual', 'fable', 'opus', 'sonnet'] if flag not in help_text]
-    check(not missing, "the agent's help still offers the model and mode options Noon passes (PL5)", json.dumps(missing))
+    # PL5: the options Noon's Model and Mode menus pass are still offered
+    # (Core/Sources/AtlasCore/AgentOptions.swift, checked on Claude Code 2.1.325).
+    import re as _re, subprocess as _subprocess
+    help_text = ' '.join(_subprocess.run(['claude', '--help'], capture_output=True, text=True, timeout=30).stdout.split())
+    modes = _re.search(r'--permission-mode <mode>.*?\(choices: ([^)]*)\)', help_text)
+    choices = set(_re.findall(r'"([A-Za-z]+)"', modes.group(1))) if modes else set()
+    aliases = _re.search(r'--model <model>.*?\(e\.g\. ([^)]*)\)', help_text)
+    named = set(_re.findall(r"'([a-z]+)'", aliases.group(1))) if aliases else set()
+    check({'plan', 'manual', 'acceptEdits', 'auto'} <= choices and {'fable', 'opus', 'sonnet'} <= named,
+          "Claude Code still offers the permission modes and model names Noon passes (PL5)",
+          json.dumps({'choices': sorted(choices), 'aliases': sorted(named)}))
     print('All checks passed.' if not failures else f'{len(failures)} check(s) failed.')
     sys.exit(1 if failures else 0)
 

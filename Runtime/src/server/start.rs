@@ -122,7 +122,7 @@ impl Server {
             if p.integration.is_none() {
                 bail!("Agent options are for Claude Code and Codex; a command takes its own arguments");
             }
-            crate::agent_options::validate(&p.agent_options)?;
+            crate::agent_options::validate(&p.agent_options, &p.provider)?;
         }
         let program = Path::new(&p.program);
         if !program.is_absolute() || !executable(program) {

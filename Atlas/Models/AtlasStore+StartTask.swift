@@ -39,7 +39,9 @@ import Foundation
         } catch { runtimeError = error.localizedDescription; return }
         let projectID = destination.uuidString.lowercased()
         // PL5: the agent's options (given, else the project's remembered ones).
-        let chosen = options ?? agentOptions(projectID: projectID, agent: agent.name)
+        // An older host's helper refuses them: its tasks start with the agent's defaults.
+        let chosen = connection(forProject: projectID)?.agentOptionsAvailable == true
+            ? options ?? agentOptions(projectID: projectID, agent: agent.name) : AgentOptions()
         let agentArguments: [String]
         do { agentArguments = try chosen.arguments(agent: agent.name) } catch { runtimeError = error.localizedDescription; return }
         // The same submission keeps its IDs until it starts or definitively fails, so

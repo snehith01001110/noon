@@ -55,13 +55,10 @@ struct NewTaskView: View {
     private var graph: ProjectGraphSnapshot? { projectID.flatMap { connection.inspections.graphs[$0.uuidString.lowercased()]?.snapshot } }
     /// Target areas are sent only from the legacy picker; with Systems shown, a
     /// preselected area becomes its system instead (`adoptAreas`).
-    private var requestedScope: TaskScope? {
-        guard !usesSystems, let id = projectID, let graph, !selectedAreas.isEmpty else { return nil }
-        let areas = graph.areas.filter { selectedAreas.contains($0.id) }.sorted { $0.id < $1.id }
-        guard areas.count == selectedAreas.count else { return nil }
-        return TaskScope(projectID: id.uuidString.lowercased(), areas: areas.map { TaskScope.Area(id: $0.id, name: $0.name) })
-    }
-    private var scopeValid: Bool { usesSystems || selectedAreas.isEmpty || requestedScope.map { (try? $0.validate(projectID: $0.projectID)) != nil } == true }
+    /// P1.14b: no target areas are sent any more; an area a task was started from
+    /// becomes its system when the map is loaded (`adoptAreas`), else nothing.
+    private var requestedScope: TaskScope? { nil }
+    private var scopeValid: Bool { true }
     /// Moves selected target areas to the systems that carry their legacy area key
     /// (SM06.0 source groups), so nothing hidden is sent when Systems replaces areas.
     private func adoptAreas() {
@@ -102,7 +99,7 @@ struct NewTaskView: View {
     }
     /// PL5: Model, Mode and Other options beside the agent menu.
     @ViewBuilder private var agentOptionsFields: some View {
-        if taskAgent.name == "Claude Code" || taskAgent.name == "Codex" {
+        if (taskAgent.name == "Claude Code" || taskAgent.name == "Codex") && connection.agentOptionsAvailable {
             HStack(spacing: AtlasTheme.Space.l) {
                 Picker("Model", selection: Binding(get: { customModel ? "\u{1}" : (options.model ?? "") }, set: { value in
                     if value == "\u{1}" { customModel = true; options.model = options.model ?? "" }
