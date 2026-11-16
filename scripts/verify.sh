@@ -86,6 +86,8 @@ if runs runtime; then
   # XP6–XP8: a task's copies of other projects; PL3: a project's setup for new tasks.
   python3 scripts/test_task_copies.py
   python3 scripts/test_task_setup.py
+  # PL5: the agent's model, mode and other options.
+  python3 scripts/test_agent_options.py
   python3 scripts/test_operation_lock.py
   python3 scripts/test_workspace_ownership.py
   python3 scripts/test_workspace_inspection.py

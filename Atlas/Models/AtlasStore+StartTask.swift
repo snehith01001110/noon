@@ -14,8 +14,21 @@ import Foundation
 
     /// Starts a task with a supported agent (Claude Code or Codex): saves its draft,
     /// then launches it in an isolated workspace with the agent's launch mode.
+    /// PL5: the options remembered for a project's agent.
+    func agentOptions(projectID: String?, agent: String) -> AgentOptions {
+        guard let projectID, let data = UserDefaults.standard.data(forKey: AgentOptions.key(project: projectID, agent: agent)),
+              let options = try? JSONDecoder().decode(AgentOptions.self, from: data) else { return AgentOptions() }
+        return options
+    }
+    func rememberAgentOptions(_ options: AgentOptions, projectID: String, agent: String) {
+        let key = AgentOptions.key(project: projectID, agent: agent)
+        if options.isDefault { UserDefaults.standard.removeObject(forKey: key) }
+        else if let data = try? JSONEncoder().encode(options) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
     func runTask(agent: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
-                 requestedContext: ArchitectureTaskContext? = nil, also: [String] = [], onStarted: (() -> Void)? = nil) {
+                 requestedContext: ArchitectureTaskContext? = nil, also: [String] = [], options: AgentOptions? = nil,
+                 onStarted: (() -> Void)? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo,
               agent.available, let program = agent.program, let mode = agent.mode else { return }
@@ -25,11 +38,15 @@ import Foundation
             try requestedContext?.validate(projectID: destination.uuidString.lowercased())
         } catch { runtimeError = error.localizedDescription; return }
         let projectID = destination.uuidString.lowercased()
+        // PL5: the agent's options (given, else the project's remembered ones).
+        let chosen = options ?? agentOptions(projectID: projectID, agent: agent.name)
+        let agentArguments: [String]
+        do { agentArguments = try chosen.arguments(agent: agent.name) } catch { runtimeError = error.localizedDescription; return }
         // The same submission keeps its IDs until it starts or definitively fails, so
         // repeating it while a slow launch is pending cannot start a second agent: the
         // client refuses it, and once the launch lands the runtime returns that session.
         let submission = [projectID, agent.name, title, Self.canonical(requestedScope), Self.canonical(requestedContext),
-                          also.joined(separator: ",")].joined(separator: "\u{1F}")
+                          also.joined(separator: ","), agentArguments.joined(separator: "\u{1E}")].joined(separator: "\u{1F}")
         let ids = launchIDs[submission] ?? (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
         launchIDs[submission] = ids
         let (draftID, sessionID) = ids
@@ -49,6 +66,8 @@ import Foundation
             ]
             // The launch carries exactly what the draft saved.
             if let context = draft["requested_context"] { start["requested_context"] = context }
+            // PL5: sent only when chosen, so a default launch is what it was.
+            if !agentArguments.isEmpty { start["agent_options"] = .array(agentArguments.map { .string($0) }) }
             // AC4: sent only when off, so a default launch is what it was.
             if !AtlasSettingsView.agentToolsOn { start["agent_tools"] = .bool(false) }
             // XP9: sent only when it isn't empty (`task_copies_v1`); the copies' ids are

@@ -213,6 +213,15 @@ up, and does nothing until you click **Set Up and Add**:
 
 ## Working with tasks
 
+- **Model and mode:** New Task has **Model** (the agent's default, the
+  names its help offers, or Other… for any name) and **Mode**: Plan first,
+  Ask before edits, Edit without asking, or Work without asking (Claude
+  Code's `--permission-mode` plan, manual, acceptEdits or auto; Codex's
+  sandbox and approval options). **Other options** takes any further
+  arguments; the modes that turn an agent's safeguards off are only there.
+  The composer's agent menu has Model and Mode too. Both are remembered per
+  project and agent, and Resume keeps a task's. **Other Command…** runs
+  another agent or your own command with the same instructions.
 - **Starting:** a new task's row and terminal say what it waits for:
   **Waiting for another task's workspace** (another task's checkout, a merge or
   a cleanup is using the repository), **Checking out**, **Preparing its other

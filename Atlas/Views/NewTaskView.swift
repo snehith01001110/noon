@@ -19,6 +19,9 @@ struct NewTaskView: View {
     @State private var systemQuery = ""
     /// Preselected target areas that no system carries (shown, not sent).
     @State private var unmatchedAreas = 0
+    /// PL5: the agent's model, mode and other options (remembered per project and agent).
+    @State private var options = AgentOptions()
+    @State private var customModel = false
     /// UI6: the fields' measured height; they scroll past `fieldsCap`.
     @State private var fieldsHeight: CGFloat = 0
     /// UI6: a 720 pt window leaves a sheet about 650 pt; the title, the buttons and the
@@ -78,7 +81,7 @@ struct NewTaskView: View {
         return (try? context.validate(projectID: context.projectID)) == nil ? "The selected systems are too large to save. Choose fewer." : nil
     }
     private var canSubmit: Bool {
-        canSave && taskAgent.available
+        canSave && taskAgent.available && optionsProblem == nil
     }
     private var canSave: Bool {
         projectID != nil && scopeValid && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -86,9 +89,47 @@ struct NewTaskView: View {
     }
     private func submitTask() {
         guard canSubmit else { return }
-        if let key = projectKey { UserDefaults.standard.set(also, forKey: AlsoWorksIn.key(project: key)) }
+        if let key = projectKey {
+            UserDefaults.standard.set(also, forKey: AlsoWorksIn.key(project: key))
+            store.rememberAgentOptions(options, projectID: key, agent: taskAgent.name)
+        }
         store.runTask(agent: taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext,
-                      also: alsoShown ? also : [])
+                      also: alsoShown ? also : [], options: options)
+    }
+    private func loadOptions() {
+        options = store.agentOptions(projectID: projectKey, agent: taskAgent.name)
+        customModel = options.model.map { !AgentOptions.modelAliases(agent: taskAgent.name).contains($0) } ?? false
+    }
+    /// PL5: Model, Mode and Other options beside the agent menu.
+    @ViewBuilder private var agentOptionsFields: some View {
+        if taskAgent.name == "Claude Code" || taskAgent.name == "Codex" {
+            HStack(spacing: AtlasTheme.Space.l) {
+                Picker("Model", selection: Binding(get: { customModel ? "\u{1}" : (options.model ?? "") }, set: { value in
+                    if value == "\u{1}" { customModel = true; options.model = options.model ?? "" }
+                    else { customModel = false; options.model = value.isEmpty ? nil : value }
+                })) {
+                    Text("Agent's default").tag("")
+                    ForEach(AgentOptions.modelAliases(agent: taskAgent.name), id: \.self) { Text($0).tag($0) }
+                    Text("Other…").tag("\u{1}")
+                }
+                Picker("Mode", selection: $options.mode) {
+                    Text("Agent's default").tag(nil as AgentMode?)
+                    ForEach(AgentMode.allCases) { Text($0.label).tag(Optional($0)) }
+                }
+            }
+            if customModel {
+                TextField("Model name", text: Binding(get: { options.model ?? "" }, set: { options.model = $0 }))
+                    .textFieldStyle(.roundedBorder)
+            }
+            TextField("Other options, like --verbose", text: $options.other).textFieldStyle(.roundedBorder)
+                .font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced))
+            if let problem = optionsProblem {
+                Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber)
+            }
+        }
+    }
+    private var optionsProblem: String? {
+        do { _ = try options.arguments(agent: taskAgent.name); return nil } catch { return error.localizedDescription }
     }
     /// XP9: the other projects of the starting project's computer, in sidebar order.
     private var alsoCandidates: [MapScopeProject] {
@@ -151,12 +192,8 @@ struct NewTaskView: View {
                 adoptAreas()
             }
             .onChange(of: usesSystems) { _, _ in adoptAreas() }
-            .onChange(of: projectID, initial: true) { _, _ in loadAlso() }
-            // The legacy area picker reads its project's area graph only while it shows.
-            .task(id: usesSystems ? nil : projectKey) {
-                guard !usesSystems, let key = projectKey else { return }
-                await connection.inspections.holdGraph(projectID: key)
-            }
+            .onChange(of: projectID, initial: true) { _, _ in loadAlso(); loadOptions() }
+            .onChange(of: store.preferredAgent) { _, _ in loadOptions() }
             .onChange(of: projectID) { old, new in
                 if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = ""; unmatchedAreas = 0 }
             }
@@ -175,7 +212,10 @@ struct NewTaskView: View {
                     Text(choice.available ? choice.name : "\(choice.name) (not available)").tag(choice.name)
                 }
             }
-            if usesSystems { systemsPicker } else { areasPicker }
+            agentOptionsFields
+            // P1.14b (the user's decision, November 16): the legacy "target areas"
+            // picker is gone; the map's systems are the one way to give context.
+            if usesSystems { systemsPicker }
             PromptEditor(text: $title, canSubmit: canSubmit, focusOnAppear: true, onSubmit: submitTask)
                 .frame(height: 130).atlasPanel()
             Text("Return to run · Shift-Return for a new line")
@@ -190,8 +230,11 @@ struct NewTaskView: View {
             } else if taskAgent.available {
                 Text(taskAgent.summary).font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted)
             }
-            Text("To run another agent or your own command, save a draft and open it from Drafts.")
-                .font(.caption).foregroundStyle(AtlasTheme.muted)
+            Button("Other Command…") {
+                store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedContext: requestedContext, openLaunch: true)
+            }
+            .buttonStyle(.atlasLink).font(.caption).disabled(!canSave)
+            .help("Run another agent or your own command with these instructions")
         }
     }
 
@@ -224,28 +267,6 @@ struct NewTaskView: View {
             }
             if !selectedSystems.isEmpty { Button("Clear systems") { selectedSystems.removeAll() }.font(.caption) }
             Text("Optional context for the agent from the map. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
-        }.font(.system(size: AtlasTheme.TextSize.small))
-    }
-
-    private var areasPicker: some View {
-        DisclosureGroup(selectedAreas.isEmpty ? "Target areas (optional)" : "Target areas (\(selectedAreas.count))") {
-            TextField("Find target area", text: $areaQuery).textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Find target area")
-            if let graph {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
-                        ForEach(graph.areas.filter { areaQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(areaQuery) }.prefix(200)) { area in
-                            Toggle(area.name, isOn: Binding(get: { selectedAreas.contains(area.id) }, set: { on in
-                                if on { selectedAreas.insert(area.id) } else { selectedAreas.remove(area.id) }
-                            })).toggleStyle(.checkbox).disabled(!selectedAreas.contains(area.id) && selectedAreas.count >= 16)
-                                .accessibilityLabel("Target area \(area.name)")
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 120)
-            } else { Text("Target areas become available when this project’s map is loaded.").font(.caption) }
-            if !scopeValid { Label("Some selected areas are unavailable. Clear the selection or choose current areas.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
-            if !selectedAreas.isEmpty { Button("Clear target areas") { selectedAreas.removeAll() }.font(.caption) }
-            Text("Optional context for the agent. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
         }.font(.system(size: AtlasTheme.TextSize.small))
     }
 

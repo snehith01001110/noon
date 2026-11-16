@@ -29,6 +29,9 @@ impl Server {
             /// XP6: the other projects it also works in, each its own copy.
             #[serde(default)]
             also: Vec<crate::copies::Also>,
+            /// PL5: the agent's own options (model, mode, others) before Noon's.
+            #[serde(default)]
+            agent_options: Vec<String>,
         }
         let began = Instant::now();
         let p: Start = serde_json::from_value(value)?;
@@ -67,6 +70,7 @@ impl Server {
                 || existing.requested_context != p.requested_context
                 || existing.effective_prompt != effective_prompt
                 || existing.agent_tools != (p.agent_tools == Some(false)).then_some(false)
+                || existing.agent_options != p.agent_options
                 || crate::copies::is_copy(&existing)
                 || !self.same_copies(&id, &p.also)?
             {
@@ -112,6 +116,13 @@ impl Server {
         }
         if p.args.len() > 128 || p.args.iter().any(|s| s.contains('\0') || s.len() > 8192) {
             bail!("invalid command arguments");
+        }
+        // PL5: only for the agents Noon starts itself, and never an option Noon sets.
+        if !p.agent_options.is_empty() {
+            if p.integration.is_none() {
+                bail!("Agent options are for Claude Code and Codex; a command takes its own arguments");
+            }
+            crate::agent_options::validate(&p.agent_options)?;
         }
         let program = Path::new(&p.program);
         if !program.is_absolute() || !executable(program) {
@@ -182,6 +193,7 @@ impl Server {
             // Stored only when off, so a default launch's record is as before.
             agent_tools: (p.agent_tools == Some(false)).then_some(false),
             copy_of: None,
+            agent_options: p.agent_options,
         };
         if serde_json::to_vec(&session)?.len() > crate::database::SESSION_START_LIMIT {
             bail!("These task instructions are too large to store; shorten them");

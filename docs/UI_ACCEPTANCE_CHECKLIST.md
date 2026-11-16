@@ -181,6 +181,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   first line; the agent receives all of it. Paste more than 32 KB: a plain
   message appears under the composer, Send stays off and the text is kept.
 - [ ] **New Task:** Return and Run behave the same; the agent picker works.
+- [ ] **Model and mode (PL5):** in New Task choose Model opus and Mode Plan
+  first, run a Claude Code task: its terminal shows plan mode and the model.
+  Start another task in the project: the same choices are remembered. Set
+  Mode in the composer's agent menu. A Codex task with Ask before edits asks
+  before its first edit. Other options `--plugin-dir /x` is refused with a
+  plain line. Other Command… opens the launch sheet with the instructions.
+  There's no "Target areas" picker.
 - [ ] **Trust once per project (PL4):** in a project where you've never run
   Claude Code, start a Claude Code task: it asks once whether to trust the
   project; answer yes. A second task starts without asking. The same with

@@ -572,6 +572,11 @@ fn run_owned() -> Result<()> {
             }
         }
     }
+    // PL5: the user's options for the agent (its model, its mode, others), before
+    // Noon's own; a resumed Codex takes them after `resume --last`.
+    if !(resume && codex) {
+        command.args(&session.agent_options);
+    }
     if resume {
         // The task's conversation continues without its prompt being sent again:
         // Claude Code by the session id Atlas gave it, Codex by its latest
@@ -580,9 +585,14 @@ fn run_owned() -> Result<()> {
             Some(Observer::Claude(observer)) => command.args(observer.resume_args()),
             Some(Observer::Codex(observer)) => {
                 command.args(["resume", "--last"]);
+                command.args(&session.agent_options);
                 command.args(observer.hook_args()?);
             }
-            None if codex => command.args(["resume", "--last", "--no-daemon"]),
+            None if codex => {
+                command.args(["resume", "--last"]);
+                command.args(&session.agent_options);
+                command.args(["--no-daemon"]);
+            }
             None => anyhow::bail!("This task's agent can't be resumed"),
         }
     } else if let Some(observer) = &observer {

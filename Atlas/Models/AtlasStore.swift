@@ -207,6 +207,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
         set { workspace.select(newValue.map(WorkspaceSelection.session) ?? .none) }
     }
     @Published var runtimeError: String?
+    /// PL5: a draft whose launch sheet opens now (New Task's Other Command…).
+    @Published var launchDraftRequest: TaskDraft?
     var mergeAvailable: Bool { displayedConnection.mergeAvailable }
     /// The runtime accepts selected systems with a task (SM12).
     var taskContextAvailable: Bool { displayedConnection.taskContextAvailable }
@@ -485,7 +487,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
                                      context: context, contextSupported: supported)
     }
     func saveDraft(title: String, provider: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
-                   requestedContext: ArchitectureTaskContext? = nil) {
+                   requestedContext: ArchitectureTaskContext? = nil, openLaunch: Bool = false) {
         let destination = requestedProjectID ?? selectedProjectID
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo else { runtimeError = "Choose a registered Git project."; return }
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -494,12 +496,18 @@ final class AtlasStore: ObservableObject, TickPublishing {
             try requestedContext?.validate(projectID: destination.uuidString.lowercased())
         } catch { runtimeError = error.localizedDescription; return }
         let projectID = destination.uuidString.lowercased()
+        let draftID = UUID()
         perform(.project(projectID)) { client in
-            let params = try await self.draftParams(id: UUID().uuidString.lowercased(), projectID: projectID, title: title, provider: provider,
+            let params = try await self.draftParams(id: draftID.uuidString.lowercased(), projectID: projectID, title: title, provider: provider,
                                                     scope: requestedScope, context: requestedContext, client: client)
             do { _ = try await client.request("draft.save", params: .object(params)) }
             catch { throw Self.explainingSize(error) }
             self.showNewTask = false; self.workspace.showTasks()
+            // PL5: Other Command… opens the saved draft's launch at once.
+            if openLaunch {
+                self.launchDraftRequest = TaskDraft(id: draftID, projectID: destination, title: title, provider: provider, createdAt: Date(),
+                                                    requestedScope: requestedScope, requestedContext: requestedContext)
+            }
         }
     }
     /// A launch or draft too large for the request frame, said plainly (RG2):

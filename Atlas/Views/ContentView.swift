@@ -135,6 +135,9 @@ struct ContentView: View {
         .sheet(isPresented: $store.showRemoveAllData) { RemoveAtlasDataView().atlasStore(store).atlasSheet() }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().atlasStore(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).atlasStore(store).atlasSheet() }
+        .onChange(of: store.launchDraftRequest) { _, draft in
+            if let draft { launchDraft = draft; store.launchDraftRequest = nil }
+        }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().atlasStore(store).atlasSheet() }
         .modifier(GoToFileSheet(isPresented: $showGoToFile, store: store, scopes: { goToFileScopes.scope })).modifier(ProjectSetupPresenter(model: store.projectSetup))
     }
@@ -496,6 +499,28 @@ private struct QuickTaskComposer: View {
                 Button { store.preferredAgent = choice.name } label: {
                     if choice.name == store.taskAgent.name { Label(choice.available ? choice.name : "\(choice.name) (not available)", systemImage: "checkmark") }
                     else { Text(choice.available ? choice.name : "\(choice.name) (not available)") }
+                }
+            }
+            // PL5: the agent's model and mode for this project (remembered; New Task
+            // has Other options).
+            if let key = projectID?.uuidString.lowercased(), ["Claude Code", "Codex"].contains(store.taskAgent.name) {
+                let agent = store.taskAgent.name
+                let options = store.agentOptions(projectID: key, agent: agent)
+                Divider()
+                Menu("Model: \(options.model ?? "Agent's default")") {
+                    ForEach([nil] + AgentOptions.modelAliases(agent: agent).map(Optional.some), id: \.self) { model in
+                        Button { var next = options; next.model = model; store.rememberAgentOptions(next, projectID: key, agent: agent) } label: {
+                            if model == options.model { Label(model ?? "Agent's default", systemImage: "checkmark") } else { Text(model ?? "Agent's default") }
+                        }
+                    }
+                    Button("Other…") { store.beginTask(projectID: key, title: draft.text) }
+                }
+                Menu("Mode: \(options.mode?.label ?? "Agent's default")") {
+                    ForEach([nil] + AgentMode.allCases.map(Optional.some), id: \.self) { mode in
+                        Button { var next = options; next.mode = mode; store.rememberAgentOptions(next, projectID: key, agent: agent) } label: {
+                            if mode == options.mode { Label(mode?.label ?? "Agent's default", systemImage: "checkmark") } else { Text(mode?.label ?? "Agent's default") }
+                        }
+                    }
                 }
             }
             Divider()

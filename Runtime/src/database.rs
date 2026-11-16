@@ -55,6 +55,10 @@ pub struct Session {
     /// XP6: the task this record is a copy for (`copies`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<String>,
+    /// PL5: the agent's own options the user chose (model, mode, others), placed
+    /// before Noon's; kept for Resume. Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_options: Vec<String>,
 }
 fn is_zero(value: &u32) -> bool {
     *value == 0

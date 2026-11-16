@@ -387,6 +387,12 @@ trust_level = "trusted"
     alone, covered = agent_trust_probe.asks_in_worktree('codex', False), agent_trust_probe.asks_in_worktree('codex', True)
     check(alone and not covered, "trusting the repository's folder covers a task's workspace (PL4)",
           json.dumps({'asks_untrusted': alone, 'asks_with_root_trusted': covered}))
+    # PL5: the options Noon's Model and Mode menus pass are still in the agent's help
+    # (Core/Sources/AtlasCore/AgentOptions.swift, checked on Claude Code 2.1.325 and Codex 0.169.0).
+    import subprocess as _subprocess
+    help_text = _subprocess.run(['codex', '--help'], capture_output=True, text=True, timeout=30).stdout
+    missing = [flag for flag in ['--model', '--sandbox', 'read-only', 'workspace-write', '--ask-for-approval', 'untrusted', 'on-request', 'never'] if flag not in help_text]
+    check(not missing, "the agent's help still offers the model and mode options Noon passes (PL5)", json.dumps(missing))
     print('All checks passed.' if not failures else f'{len(failures)} check(s) failed.')
     return 0 if not failures else 1
 
