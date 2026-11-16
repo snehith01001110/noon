@@ -91,6 +91,8 @@ pub const ALL: &[&str] = &[
     "workspace_update_v1",
     // PL12: `session.branch.push` and `session.branch.status`.
     "branch_push_v1",
+    // PL13: freeing merged workspaces automatically (`workspace.auto_free.*`).
+    "auto_free_v1",
     // PL3: `project.task_setup.get`/`.set`, `session.setup.retry`/`.skip`, the
     // snapshot's `setup`.
     crate::task_setup::CAPABILITY,

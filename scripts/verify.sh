@@ -131,6 +131,8 @@ if runs runtime; then
   python3 scripts/test_workspace_cleanup_commit.py
   python3 scripts/test_workspace_cleanup_full.py
   python3 scripts/test_workspace_cleanup_finish.py
+  # PL13: merged workspaces freed by themselves, only under every rule.
+  python3 scripts/test_auto_free.py
   python3 scripts/test_private_tmp.py
   python3 scripts/test_graph.py
   python3 scripts/test_js_graph.py

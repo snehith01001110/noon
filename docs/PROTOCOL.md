@@ -1140,6 +1140,29 @@ a cleanup journal that hasn't completed; retrying an interrupted Forgetting
 recreates the lock if it is gone. Waiters on the removed lock fail its identity
 check; a later Atlas recreates both.
 
+### Freeing merged workspaces automatically (PL13, `auto_free_v1`)
+
+`workspace.auto_free.get` replies `{days, finished_bytes, finished, can_free, kept:
+[{session_id, reason}], freed: [{session_id, title, project_id, bytes, at}]}`;
+`days` is null until the user chooses, 0 for never, else 1, 3 or 7, set with
+`workspace.auto_free.set {days}`. `workspace.auto_free.unsaved {sessions}` names the
+tasks whose workspaces hold a file open and unsaved in the app (replacing the last
+list). The runtime looks at one finished workspace a minute (never in its first five
+minutes, nor while a task prepares or stops, a merge, cleanup, Git write, save or
+repository operation runs), with this section's version 2 preview; the looks give the
+standing total. With `days` set and the task merged (a completed Noon merge, else
+the look that first found its preview eligible) at least `days` ago, its agent ended
+and the task not unsaved in the app, it commits a version 2 request (external
+writers taken as closed) with an admission rule applied to the commit's own fresh
+preview: every disposable entry is `litter`, a folder the folder-setup list names
+(`project_setup::known_folder`), or a file the project's setup brought along and
+unchanged since (PL3's record: size, inode, change time), with nothing omitted;
+otherwise the commit refuses before any removal, and the workspace is kept with the
+reason. A journal left by an interrupted freeing excludes the workspace from later
+looks (CL8). Freed workspaces are listed for 30 days (`auto_freed`). Debug builds
+shorten the pace (`ATLAS_TEST_AUTO_FREE_START_MS`, `ATLAS_TEST_AUTO_FREE_EVERY_MS`)
+and move the clock (`ATLAS_TEST_NOW_OFFSET_MS`) for tests.
+
 ### Finishing an interrupted cleanup (CL8)
 
 Negotiate `workspace_cleanup_finish_v1`. `session.workspace.cleanup.finish

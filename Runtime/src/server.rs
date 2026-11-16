@@ -68,6 +68,8 @@ enum Message {
     /// A project's repository operation (GP3): `operate`'s reply once its
     /// checks are done (Some), or the operation ended (None).
     Repository(String, Option<Response>),
+    /// PL13: a look at a finished workspace (and maybe its freeing) ended.
+    AutoFree(Box<auto_free::Looked>),
 }
 /// A project's running or last repository operation (GP3).
 // SH1: a host runtime's idle and shutdown decisions.
@@ -89,6 +91,8 @@ mod copying;
 pub(crate) mod start_timing;
 // PL3: a project's setup for new tasks.
 mod task_setups;
+// PL13: freeing merged workspaces without a click.
+mod auto_free;
 // GP3's operations, and PL12's push of a task's branch.
 mod repository;
 
@@ -217,6 +221,7 @@ struct Server {
     repository_operations: HashMap<String, RepositoryOperation>,
     setups: crate::project_setup::job::Setups,
     startup: startup::Startup,
+    auto_free: auto_free::AutoFree,
     /// When shutdown stops waiting for Git writes and repository operations.
     stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
@@ -282,6 +287,9 @@ impl Server {
             "hello" => Ok(self.hello()),
             "snapshot" => self.host_snapshot(),
             "starts.recent" => Ok(self.start_times.recent()),
+            "workspace.auto_free.get"
+            | "workspace.auto_free.set"
+            | "workspace.auto_free.unsaved" => self.auto_free_request(request),
             // PL7: the user's own name for a task; empty clears it.
             "session.rename" => {
                 let id = field(&request.params, "id")?;
@@ -2965,6 +2973,7 @@ pub fn run() -> Result<()> {
         forecasted: HashMap::new(),
         forecast_check: None,
         startup: Default::default(),
+        auto_free: Default::default(),
     };
     server.restore()?;
     timer.lap("restore_ms");
@@ -3068,7 +3077,14 @@ pub fn run() -> Result<()> {
                         let _ = thread.join();
                     }
                 }
-                server.branch_pushed(&project)?;
+                if let Err(error) = server.branch_pushed(&project) {
+                    diag!("recording a task's push failed: {error:#}");
+                }
+            }
+            Ok(Message::AutoFree(looked)) => {
+                if let Err(error) = server.auto_free_done(*looked) {
+                    diag!("recording a workspace's look failed: {error:#}");
+                }
             }
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Codegraph(event)) => server.codegraph.event(event),
@@ -3165,6 +3181,9 @@ pub fn run() -> Result<()> {
         server.codegraph.tick(server.architecture.is_busy());
         server.dispatch_live();
         server.settle_setups();
+        if let Err(error) = server.auto_free_tick() {
+            diag!("looking at finished workspaces failed: {error:#}");
+        }
         // SK2b: 45 s for the checkout once its lock is held; a task still
         // waiting its turn behind other checkouts has the queue's limit.
         let timed_out: Vec<_> = server

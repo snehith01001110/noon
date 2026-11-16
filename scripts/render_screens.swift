@@ -199,7 +199,7 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
         Screen(name: "cleanup", summary: "Workspace Cleanup", size: CGSize(width: 900, height: 600), prepare: { _ in },
                view: { _ in AnyView(WorkspaceCleanupView().atlasSheet()) }),
         Screen(name: "settings", summary: "Settings", size: CGSize(width: 520, height: 420), prepare: { _ in },
-               view: { store in AnyView(AtlasSettingsView(notifications: store.notifications)) }),
+               view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree)) }),
         Screen(name: "attention", summary: "The Attention list", size: CGSize(width: 420, height: 360), prepare: { _ in },
                view: { _ in AnyView(AttentionInboxView()) }),
     ]

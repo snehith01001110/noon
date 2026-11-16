@@ -108,6 +108,9 @@ final class AtlasStore: ObservableObject, TickPublishing {
     let mergeFlows = MergeFlowModel()
     /// PL12: the one timer reading pushed tasks' status.
     var pushedStatusTimer: Timer?
+    /// PL13: freeing merged workspaces by themselves, and the unsaved files that keep them.
+    let autoFree = AutoFreeModel()
+    var autoFreeUnsaved: AnyCancellable?
     /// SP4a: the Tasks list's row models and what a row does (`AtlasStore+TaskRows`).
     let taskRows = TaskRowModels(), taskRowActions = TaskRowActions()
     /// Locate on Map from the Tasks list: the map centers on the agent's token.

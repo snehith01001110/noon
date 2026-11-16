@@ -85,7 +85,11 @@ including ignored ones, then its worktree registration, its exact ISO entry
 cleanup is left, `remove_empty_home` and the runtime remove `atlas-iso` and
 `atlas-operation.lock` from `.git`. Version 1 requests keep the older
 files-only behavior. External editors and terminals must stay closed until
-cleanup finishes. There is no automatic cleanup, GC or recovery copy.
+cleanup finishes. There is no GC or recovery copy. Since PL13 the runtime may
+free a merged workspace by itself when the user turned it on (Settings →
+Workspaces): through this same version 2 commit and proof, with its rules added
+on the commit's own admission (`auto_free.rs`); see PROTOCOL's "Freeing merged
+workspaces automatically".
 
 ## Hardening in iso-code 0.2.0
 

@@ -252,6 +252,8 @@ struct ContentView: View {
             case .projects: projectRail
             case .explorer: explorerRail
             }
+            // PL13: finished workspaces' total, and the one-time choice.
+            FinishedWorkspacesFoot(model: store.autoFree)
         }.background(AtlasTheme.sidebar)
     }
     private var explorerRail: some View { ExplorerRail(realProjects: realProjects) }

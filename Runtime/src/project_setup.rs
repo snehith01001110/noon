@@ -63,6 +63,18 @@ const BUILD_MANIFESTS: [&str; 5] = [
 /// Finder's files, proposed as a pattern (one line, any depth).
 pub const DS_STORE: &str = ".DS_Store";
 
+/// PL13: whether `relative` (a folder in `root`) is one Noon knows as dependencies
+/// or build output: the folder-setup list, judged where it stands.
+pub fn known_folder(root: &Path, relative: &str) -> bool {
+    let path = root.join(relative.trim_end_matches('/'));
+    let (Some(name), Some(parent)) = (path.file_name(), path.parent()) else {
+        return false;
+    };
+    let parent_name = parent.file_name().map(|n| n.as_bytes());
+    use std::os::unix::ffi::OsStrExt;
+    heavy_folder(name.as_bytes(), parent, parent_name)
+}
+
 /// Whether a folder named `name` inside `parent` (whose own name is
 /// `parent_name`) is one Noon proposes to leave out.
 fn heavy_folder(name: &[u8], parent: &Path, parent_name: Option<&[u8]>) -> bool {

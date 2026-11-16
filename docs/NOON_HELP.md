@@ -64,8 +64,9 @@ agent installs or creates what it needs there, unless the project's setup
 brings them along (below). Commit what the agent should start from before you
 start the task. Making the checkout runs your Git filters (Git LFS fetches its
 files) but never your repository's Git hooks; only Merge runs those. Each
-workspace takes disk space until you free it, in Workspace Cleanup or when you
-remove a merged task.
+workspace takes disk space until it is freed: in Workspace Cleanup, when you
+remove a merged task, or by itself once you turn that on (below, "Cleaning up
+workspaces").
 
 **Setup for new tasks:** in a project's details (select the project), **Setup
 for new tasks** chooses once what each new task starts with:
@@ -614,6 +615,25 @@ branch, or right-click it, for Switch… and Show Task. The sidebar shows ⇡ an
   too (**Clean Up and Remove**), or **Remove Only**.
 
 ## Cleaning up workspaces
+
+**Freed by themselves:** with Settings → Workspaces → "Free merged workspaces"
+on (after 1, 3 or 7 days; Never is the other choice), Noon frees a workspace
+whose work is merged into your branch without you opening Workspace Cleanup,
+but only when all of these hold: its agent has ended and the merge is that many
+days old (Noon never stops an agent to free its workspace); everything Workspace
+Cleanup itself proves; the only files Git ignores in it are what the project's
+setup brought along (unchanged since), folders Noon knows as dependencies or
+build output (`node_modules`, `.venv`, `build` beside a `package.json` and so
+on), `.DS_Store` and Claude's `.claude/settings.local.json`; and no file of it
+is open and unsaved in Noon. Any other ignored file keeps it, and Cleanup says
+which. The first time a workspace qualifies, Noon asks with **Turn On** and **Not
+Now**. The foot of the sidebar shows "12.4 GB in finished workspaces · 3 can be
+freed" and opens Cleanup, which lists what was freed by itself for 30 days.
+Noon frees at most one workspace a minute, never while anything starts,
+merges or cleans, and never in its first five minutes. A freeing that was
+interrupted needs your attention in Cleanup and is never tried again by
+itself. Work merged only on your remote (a pull request merged, squashed or
+rebased, and not yet in your local branch) isn't freed by itself yet.
 
 File → Workspace Cleanup… shows how much space finished tasks' workspaces
 take and frees it with one button. It checks each finished workspace against

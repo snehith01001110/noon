@@ -359,6 +359,8 @@ struct WorkspaceCleanupView: View {
             HStack(alignment: .top, spacing: AtlasTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                     list
+                    // PL13: what freed itself (30 days).
+                    FreedAutomaticallyList(model: store.autoFree)
                     if runningCount > 0 {
                         Text("\(runningCount) task\(runningCount == 1 ? " is" : "s are") still running and kept until \(runningCount == 1 ? "it stops" : "they stop").")
                             .font(.caption).foregroundStyle(AtlasTheme.muted)

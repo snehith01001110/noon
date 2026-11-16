@@ -21,6 +21,15 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL13:** the runtime frees a merged workspace by itself (off until the user
+  chooses; then 1, 3 or 7 days after the merge) through Workspace Cleanup's own
+  version 2 commit, with rule 3 (only recognised ignored files) applied to the
+  commit's fresh admission (`commit_with`), the agent ended, nothing unsaved in
+  Noon; one a minute, never in the first five minutes nor beside other work; the
+  sidebar's total, the one-time Turn On / Not Now, Settings → Workspaces, Cleanup's
+  "Freed automatically". Not done: work contained only on the remote (a squash or
+  rebase merge not yet in the local branch) isn't freed by itself, since the
+  cleanup's proof is local ancestry; the SSH fixture wasn't run.
 - **PL12:** Push Branch… pushes a task's branch at the commit shown to
   `noon/<slug>-<id>` (never forced, no tags, pre-push hooks run) as a project
   repository operation (`session.branch.push`); Open Pull Request opens the host's

@@ -31,6 +31,7 @@ use atlas_syntax::{
 // Analysis worker (SM04); the publication store and methods arrive in SM05.
 #[cfg_attr(not(test), allow(dead_code))]
 mod architecture;
+mod auto_free;
 mod background;
 mod branch_status;
 mod busy;

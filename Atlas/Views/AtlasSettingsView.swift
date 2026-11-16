@@ -4,6 +4,8 @@ import SwiftUI
 /// Noon's settings (AC4).
 struct AtlasSettingsView: View {
     @ObservedObject var notifications: AgentNotificationService
+    /// PL13: Settings → Workspaces.
+    var autoFree: AutoFreeModel? = nil
     @AppStorage(AgentNotificationService.enabledKey) private var notificationsEnabled = true
     @AppStorage(AgentNotificationService.completionKey) private var completion = true
     @AppStorage(AgentNotificationService.attentionKey) private var attention = true
@@ -49,6 +51,7 @@ struct AtlasSettingsView: View {
                     }
                 }
             }
+            if let autoFree { AutoFreeSettingsSection(model: autoFree) }
             Section("Agent coordination") {
                 Toggle("Agents may ask Noon about other tasks", isOn: $agentTools)
                 Text("Claude Code and Codex tasks get three read-only tools that say which other tasks work where, "

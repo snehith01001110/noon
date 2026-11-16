@@ -38,6 +38,8 @@ import Foundation
     private(set) var workspaceUpdateAvailable = false
     /// PL12: the runtime pushes a task's branch and says where it stands.
     private(set) var branchPushAvailable = false
+    /// PL13: the runtime frees merged workspaces by itself when allowed.
+    private(set) var autoFreeAvailable = false
     private(set) var filesWritable = false
     private(set) var workspaceCommitsAvailable = false
     private(set) var repositoryOperationsAvailable = false
@@ -79,6 +81,7 @@ import Foundation
                     sessionRenameAvailable = capabilities.contains(.string("session_rename_v1"))
                     workspaceUpdateAvailable = capabilities.contains(.string("workspace_update_v1"))
                     branchPushAvailable = capabilities.contains(.string("branch_push_v1"))
+                    autoFreeAvailable = capabilities.contains(.string("auto_free_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()

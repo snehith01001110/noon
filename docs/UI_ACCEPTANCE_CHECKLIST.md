@@ -423,6 +423,14 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Merged workspaces freed by themselves (PL13, pending):** with a merged
+  task, the sidebar's foot shows the finished workspaces' size and "can be
+  freed", and once, the Turn On / Not Now card; Settings → Workspaces offers
+  Never, 1, 3 or 7 days; after the days (or with the clock moved in a test
+  build) the workspace goes and Workspace Cleanup lists it under "Freed
+  automatically"; a workspace with an unknown ignored file, an unsaved file in
+  Noon, uncommitted or unmerged work, or a running agent stays, with the reason
+  in Cleanup.
 - [ ] **Pull requests (PL12, pending):** on a repository with a GitHub (or GitLab)
   remote: Push Branch… shows the command, commit and `noon/<slug>-<id>` name;
   Push; Open Pull Request opens the compare page in the browser with the branch;

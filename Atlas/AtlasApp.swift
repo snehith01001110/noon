@@ -75,7 +75,7 @@ struct AtlasApp: App {
         }
         // AC4: Noon → Settings… (⌘,).
         Settings {
-            AtlasSettingsView(notifications: store.notifications)
+            AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree)
                 .preferredColorScheme(.dark)
         }
 

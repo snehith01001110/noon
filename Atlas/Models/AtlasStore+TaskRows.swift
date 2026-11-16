@@ -30,6 +30,15 @@ import Foundation
         actions.renameTask = { [weak self] id in self?.taskRenameRequest = id }
         actions.merge = { [weak self] id in self?.mergeFlows.request = id }
         actions.push = { [weak self] id in self?.mergeFlows.pushRequest = id }
+        // PL13: each computer's freeing status, and which workspaces hold unsaved files.
+        autoFree.start { [weak self] in self?.connections ?? [] }
+        if autoFreeUnsaved == nil {
+            autoFreeUnsaved = workspace.workbench.$dirtyDocuments.sink { [weak self] dirty in
+                guard let self else { return }
+                let sessions = Array(Set(dirty.compactMap { $0.root.sessionID }))
+                autoFree.reportUnsaved(sessions, connections: connections) { [weak self] in self?.connection(forSession: $0) }
+            }
+        }
         // PL12: tasks pushed before are asked now and then whether their work landed
         // (one timer, however often the rows are attached).
         if pushedStatusTimer == nil {

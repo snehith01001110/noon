@@ -60,6 +60,7 @@ import Foundation
             switch root { case .project(let id): projectIDs.contains(id); case .session(let id): started.contains(id) }
         }
         reconcileAgents(sessions)
+        autoFree.refreshIfDue(connections)
         notifications.observe(sessions, names: agents.identities.mapValues(\.displayName),
                               projects: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, projectName(for: $0)) }))
         openPendingNotification()
