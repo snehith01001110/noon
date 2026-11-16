@@ -296,7 +296,7 @@ struct WorkingCapsulePulse: View {
     var body: some View {
         Group {
             if reduceMotion {
-                Capsule().strokeBorder(color.opacity(0.7), lineWidth: 2).padding(-AtlasTheme.Space.xxs)
+                Capsule().strokeBorder(color.opacity(0.7), lineWidth: 2).padding(-3)
             } else {
                 PulseOutline(color: color, reach: reach).modifier(PulseClockReader())
             }

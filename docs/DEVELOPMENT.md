@@ -89,7 +89,8 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full|linux|remote]`:
 `scripts/check_spacing.py` (in `fast`) refuses a bare number in `.padding(`,
 `spacing:`, `cornerRadius:` and `.system(size:` there, except in the theme and the
 map's drawing files (`WholeMap*.swift`, `MapAgentTokens.swift`,
-`MapGroupLabels.swift`, `ArchitectureMapViews.swift`, `AgentPresenceViews.swift`),
+`MapGroupLabels.swift`, `ArchitectureMapViews.swift`, `AgentPresenceViews.swift`,
+`PulseClock.swift`),
 a value that depends on the map's zoom (`scale`), a computed choice (a comparison
 or `?:`) and a canvas path (`Path(roundedRect:…)`);
 `--rewrite` replaces each with its nearest step (ties to the smaller).

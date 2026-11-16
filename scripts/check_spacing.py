@@ -6,7 +6,7 @@ Refuses a bare number in `.padding(`, `spacing:`, `cornerRadius:` and
 `.system(size:` under Atlas/Views, outside the theme itself and the map's drawing
 files, whose sizes MAP_ZOOM_SPRINT.md measured (WholeMap*.swift, MapAgentTokens.swift,
 MapGroupLabels.swift, ArchitectureMapViews.swift's cards, AgentPresenceViews.swift's
-tokens and dots). Also left alone: a value that depends on the map's zoom
+tokens and dots, PulseClock.swift's pulses). Also left alone: a value that depends on the map's zoom
 (`scale`), a computed choice (a comparison or `?:`, whose numbers aren't all
 sizes), and a canvas path (`Path(roundedRect:…)`).
 
@@ -20,7 +20,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VIEWS = ROOT / 'Atlas/Views'
-EXEMPT = re.compile(r'^(AtlasTheme|WholeMap.*|MapAgentTokens|MapGroupLabels|ArchitectureMapViews|AgentPresenceViews)\.swift$')
+EXEMPT = re.compile(r'^(AtlasTheme|WholeMap.*|MapAgentTokens|MapGroupLabels|ArchitectureMapViews|AgentPresenceViews|PulseClock)\.swift$')
 # A computed choice or the map's zoom: its numbers aren't all sizes on the scale.
 COMPUTED = re.compile(r'\?|<|>|==|!=|\bscale\b')
 

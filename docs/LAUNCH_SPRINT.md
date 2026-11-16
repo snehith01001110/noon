@@ -25,7 +25,10 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   (`AtlasTheme.Space`, `.Radius`, `.TextSize`, `.Glyph`); `check_spacing.py` in
   `verify.sh fast`. The scale adds 6 and 1 to the spacing steps and 10 to the text
   sizes, and has a glyph size of 8: without them the change cut row text (PL0's
-  pictures). Before and after in `build/PL17/`.
+  pictures). Before and after in `build/PL17/`. Left on literals for now: the
+  map's drawing files, whose window parts (the map inspector, its sheet, hover
+  cards, the Structure outline in ArchitectureMapViews.swift and
+  AgentPresenceViews.swift) PL19–PL20 bring onto the scale.
 - **PL1:** on `main`. Every start is timed by phase (`starts.recent`, the log line,
   Save Performance Report); a starting row says what it waits for; "As measured"
   below.
