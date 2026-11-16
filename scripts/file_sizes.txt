@@ -30,7 +30,6 @@
 2005 Runtime/src/codegraph/store.rs
 1277 Runtime/src/codegraph/tests.rs
 1231 Runtime/src/coordination/forecast.rs
-1158 Runtime/src/database.rs
 1192 Runtime/src/files.rs
 1241 Runtime/src/git_activity.rs
 1413 Runtime/src/git_ops.rs
