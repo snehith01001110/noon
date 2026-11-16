@@ -361,8 +361,20 @@ class RepositoryIdentityTests(unittest.TestCase):
         spec = dict(ended, program=str(program), args=[], provider='Claude Code', integration='claude_hooks',
                     repository_identity=repository, worktree_identity=worktree,
                     git_common_dir=repository['common']['path'], atlas_owner_record=owner)
-        result = subprocess.run([str(runtime.BINARY), 'supervise'], input=json.dumps(spec).encode()+b'\n', capture_output=True, timeout=15)
-        self.assertNotEqual(result.returncode, 0)
+        # The control pipe stays open, as the runtime keeps it: a closed pipe is a
+        # Stop, which ends a supervisor before it launches (PL2: the workspace is
+        # checked under the launch lock, not before it).
+        process = subprocess.Popen([str(runtime.BINARY), 'supervise'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        process.stdin.write(json.dumps(spec).encode()+b'\n'); process.stdin.flush()
+        try:
+            process.wait(timeout=15)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.stdin.close()
+        output = process.stdout.read(); process.stdout.close(); process.stderr.close()
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn(b'"kind":"error"', output)
         self.assertFalse(marker.exists())
         self.assertEqual(self.binding(), before)
 
