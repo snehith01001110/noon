@@ -277,6 +277,8 @@ struct SessionInspector: View {
             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .session(sessionID)) }
                 .disabled(!store.inspections(forSession: sessionID).filesAvailable)
             Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }
+            Button("Rename Task…") { store.taskRenameRequest = sessionID }
+                .disabled(store.connection(forSession: sessionID)?.sessionRenameAvailable != true)
             Button("Rename Agent…") { store.agentRenameRequest = sessionID }.disabled(store.agent(sessionID) == nil)
             Button("Locate on Map") { store.locateAgent(session) }
             // Requests wait for the task service; while it is busy or disconnected they'd do nothing.

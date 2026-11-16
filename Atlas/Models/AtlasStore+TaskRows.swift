@@ -27,6 +27,7 @@ import Foundation
         actions.revealWorkspace = { [weak self] in self?.revealRoot(.session($0)) }
         actions.openTerminal = { [weak self] in self?.openTerminal(root: .session($0)) }
         actions.rename = { [weak self] id in self?.agentRenameRequest = id }
+        actions.renameTask = { [weak self] id in self?.taskRenameRequest = id }
         actions.showProjectOnMap = { [weak self] id in self?.listedSession(id).map { self?.showProjectOnMap($0.projectID) } }
         actions.shown = { [weak self] id, shown in self?.connection(forSession: id)?.inspections.rowVisibility.setShown(id, shown) }
     }
@@ -43,6 +44,7 @@ import Foundation
             told: ActivityObservation.noonToldCount(inspections(forSession: id).activity.observations, of: session), outside: agentBoard.outside[id],
             coordination: note.lines(names: agentNames), coordinationWarns: note.warns, integrated: integratedTargets[id],
             canRemove: !busy && connection(forSession: id)?.ready == true,
+            canRename: !busy && connection(forSession: id)?.ready == true && connection(forSession: id)?.sessionRenameAvailable == true,
             hostAlias: connection(forSession: id)?.endpoint.hostID.map { hostAliases[$0] ?? $0 },
             whereabouts: session.state.isActive ? agentWhereLine(session) : nil,
             starting: session.state == .preparing ? TaskStartText.phrase(starting: agentBoard.starting[id], queued: agentBoard.queued.contains(id),
@@ -62,7 +64,17 @@ import Foundation
 
     /// The Tasks list's order for its project filter (nil: every project).
     func taskOrder(projectID: String?) -> TaskListOrder {
-        workspace.taskOrder(projectID: projectID, slots: agents.identities.mapValues(\.slot))
+        workspace.taskOrder(projectID: projectID, slots: agents.identities.mapValues(\.slot),
+                            merged: Set(integratedTargets.filter { !$0.value.isEmpty }.keys))
+    }
+
+    /// PL7: the user's own name for a task; empty goes back to the agent's title or
+    /// the instructions' first line.
+    func renameTask(sessionID: String, to name: String) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        perform(.session(sessionID)) { client in
+            _ = try await client.request("session.rename", params: .object(["id": .string(sessionID), "title": .string(title)]))
+        }
     }
 
     func projectName(for session: SessionRecord) -> String { projectName(projectID: session.projectID) }

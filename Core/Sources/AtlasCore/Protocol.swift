@@ -147,9 +147,17 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     /// where it was read (`terminal`). Nil until it gives one, and from older runtimes.
     public var agentTitle: String? = nil
     public var agentTitleSource: String? = nil
+    /// PL7: the user's own name for the task (Rename Task…), and when it last ended
+    /// (Unix ms; nil while it runs and for tasks that ended before PL7).
+    public var userTitle: String? = nil
+    public var endedAt: Int64? = nil
     public var isArchived: Bool { archived == true }
-    /// The name the task goes by: the first line of its instructions.
-    public var headline: String { TaskInstructions.headline(title) }
+    /// PL7: the name the task goes by everywhere (its row, the map's card, the
+    /// Attention list, notifications): the user's name for it, else its agent's
+    /// title, else the first line of its instructions.
+    public var headline: String { TaskTitle.resolve(user: userTitle, agent: agentTitle, instructions: title) }
+    /// The first line of its instructions, whatever it is called.
+    public var instructionsHeadline: String { TaskInstructions.headline(title) }
     public var statusLabel: String {
         guard state == .running else { return state.displayName }
         let observedProvider = integration == "codex_hooks" ? "Codex" : "Claude"
@@ -175,7 +183,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
             ? "Noon isn't hearing from Codex's hooks now. See its terminal: Codex may ask to trust the folder or Noon's hooks, or wait for your next prompt (Codex reports again from it)."
             : "Noon isn't hearing from \(provider)'s hooks now. See its terminal: \(provider) may ask whether you trust the folder."
     }
-    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated", copyOf = "copy_of", agentTitle = "agent_title", agentTitleSource = "agent_title_source" }
+    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated", copyOf = "copy_of", agentTitle = "agent_title", agentTitleSource = "agent_title_source", userTitle = "user_title", endedAt = "ended_at" }
 }
 extension SessionRecord {
     /// SK2b: what a task whose workspace waits its turn for the project's lock
@@ -189,7 +197,8 @@ extension SessionRecord {
                       error: error, attention: false, baseCommit: baseCommit, draftID: draftID, integration: integration,
                       agentState: agentState, archived: archived, requestedScope: requestedScope,
                       requestedContext: requestedContext, effectivePrompt: effectivePrompt, resumes: resumes,
-                      instructionsTruncated: instructionsTruncated, copyOf: copyOf, agentTitle: agentTitle, agentTitleSource: agentTitleSource)
+                      instructionsTruncated: instructionsTruncated, copyOf: copyOf, agentTitle: agentTitle, agentTitleSource: agentTitleSource,
+                      userTitle: userTitle, endedAt: endedAt)
     }
     /// An ended Claude Code or Codex task whose agent can start again in its workspace,
     /// continuing its conversation (`session.resume`).
@@ -656,4 +665,14 @@ public struct OutputPage: Decodable, Sendable {
     public let more: Bool?
     public var hasMore: Bool { more ?? (chunks.count >= 32) }
     enum CodingKeys: String, CodingKey { case chunks, truncated, more; case firstAvailable = "first_available", retentionBytes = "retention_bytes" }
+}
+
+/// PL7: which title a task goes by.
+public enum TaskTitle {
+    public static func resolve(user: String?, agent: String?, instructions: String) -> String {
+        for candidate in [user, agent] {
+            if let text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
+        }
+        return TaskInstructions.headline(instructions)
+    }
 }

@@ -15,7 +15,7 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
 }
 private func session(_ agent: String, id: String = "a", error: String? = nil) throws -> SessionRecord {
     var json: [String: Any] = [
-        "id": id, "project_id": "p", "title": "secret prompt", "provider": "Codex", "program": "codex",
+        "id": id, "project_id": "p", "title": "Fix the login bug\nsecret prompt", "provider": "Codex", "program": "codex",
         "args": [], "workspace": "/fixture", "branch": "atlas/a", "state": "running", "created_at": 0,
         "attention": true, "agent_state": agent]
     json["error"] = error
@@ -73,7 +73,9 @@ private func session(_ agent: String, id: String = "a", error: String? = nil) th
         try check(Set(delivery.requests.map(\.identifier)).count == 2, "permission wait replayed an old input request")
         let input = delivery.requests.first { $0.identifier == "noon.agent.a" }!.content
         try check(input.title == "Agent 1 needs input" && input.subtitle == "fixture", "missing task identity")
-        try check(!input.body.contains("secret") && input.userInfo["sessionID"] as? String == "a", "prompt exposed or routing lost")
+        // PL7: the task's title (its instructions' first line here) leads the text; the rest of the prompt never shows.
+        try check(input.body.hasPrefix("Fix the login bug\n") && !input.body.contains("secret") && input.userInfo["sessionID"] as? String == "a",
+                  "title missing, prompt exposed or routing lost: \(input.body)")
         try observe(["input", "review"])
         for _ in 0..<20 { await Task.yield() }
         try check(delivery.requests.count == 2, "poll repeated a notification")
@@ -153,5 +155,15 @@ private func session(_ agent: String, id: String = "a", error: String? = nil) th
         service.observe(try [session("review", error: "Terminal input queue is full; input was not delivered")], names: [:], projects: [:])
         try check(delivery.visible.isEmpty, "continued provider phase retained an obsolete runtime error alert")
         print("PASS runtime error delivery without provider-state change and later recovery")
+
+        // PL7: "Show task titles in notifications" off: only what happened.
+        defaults.set(false, forKey: AgentNotificationService.titlesKey)
+        let titled = delivery.requests.count
+        service.observe(try [session("working")], names: [:], projects: [:])
+        service.observe(try [session("input")], names: [:], projects: [:])
+        try await eventually { delivery.requests.count == titled + 1 }
+        let quiet = delivery.requests.last!.content.body
+        try check(!quiet.contains("Fix the login bug") && !quiet.isEmpty, "a title shown with titles off: \(quiet)")
+        print("PASS task titles lead a notification's text, and stay out with the setting off")
     }
 }

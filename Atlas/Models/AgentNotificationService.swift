@@ -28,6 +28,8 @@ import UserNotifications
     static let attentionKey = "noon.notifications.attention"
     static let errorKey = "noon.notifications.errors"
     static let soundKey = "noon.notifications.sound"
+    /// PL7: "Show task titles in notifications" (on by default).
+    static let titlesKey = "noon.notifications.titles"
     @Published private(set) var permissionText = "macOS will ask permission before the first notification."
     @Published private(set) var deliveryError: String?
     var onOpen: ((String) -> Void)? { didSet { forwardOpen() } }
@@ -69,11 +71,13 @@ import UserNotifications
         delivery.remove(cleared.map(Self.identifier))
         for id in cleared { tokens[id] = nil }
         latest = current
+        let titles = enabled(Self.titlesKey) ? Dictionary(sessions.map { ($0.id, $0.headline) }, uniquingKeysWith: { first, _ in first }) : [:]
         let notifications = events.filter { accepts($0.kind) }.map { event in
             let content = UNMutableNotificationContent()
             content.title = "\(names[event.sessionID] ?? "Agent") \(event.kind.title)"
             content.subtitle = projects[event.sessionID] ?? ""
-            content.body = event.kind.detail
+            // PL7: the task's title first, as its row names it.
+            content.body = titles[event.sessionID].map { "\($0)\n\(event.kind.detail)" } ?? event.kind.detail
             content.threadIdentifier = Self.identifier(event.sessionID)
             let token = UUID()
             content.userInfo = ["sessionID": event.sessionID, "eventToken": token.uuidString, "kind": event.kind.rawValue]

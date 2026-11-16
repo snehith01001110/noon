@@ -280,6 +280,21 @@ impl Server {
             "hello" => Ok(self.hello()),
             "snapshot" => self.host_snapshot(),
             "starts.recent" => Ok(self.start_times.recent()),
+            // PL7: the user's own name for a task; empty clears it.
+            "session.rename" => {
+                let id = field(&request.params, "id")?;
+                self.refuse_copy(id)?;
+                let title = request.params["title"]
+                    .as_str()
+                    .context("title must be text")?;
+                if title.chars().count() > 200 {
+                    bail!("A task's name can be at most 200 characters");
+                }
+                let mut session = self.db.session(id)?;
+                session.user_title = crate::agent_title::clean_name(title);
+                self.db.save_session(&session)?;
+                Ok(serde_json::to_value(session)?)
+            }
             "project.task_setup.get" => self.task_setup_get(&request.params),
             "project.task_setup.set" => self.task_setup_set(&request.params),
             "logs.tail" => Ok(crate::listen::logs_tail(&self.dir, &request.params)),

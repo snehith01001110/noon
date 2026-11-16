@@ -9,6 +9,7 @@ struct AtlasSettingsView: View {
     @AppStorage(AgentNotificationService.attentionKey) private var attention = true
     @AppStorage(AgentNotificationService.errorKey) private var errors = true
     @AppStorage(AgentNotificationService.soundKey) private var sound = true
+    @AppStorage(AgentNotificationService.titlesKey) private var titles = true
     /// Whether new tasks' agents may ask Noon about the project's other tasks
     /// (Noon's read-only MCP tools). Read when a task starts; a running task
     /// keeps what it started with.
@@ -29,6 +30,7 @@ struct AtlasSettingsView: View {
                     Toggle("Input and approval requests", isOn: $attention)
                     Toggle("Agent and process errors", isOn: $errors)
                     Toggle("Play notification sounds", isOn: $sound)
+                    Toggle("Show task titles in notifications", isOn: $titles)
                 }
                 .disabled(!notificationsEnabled)
                 Text(notifications.permissionText)

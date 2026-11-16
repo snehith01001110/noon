@@ -227,9 +227,21 @@ up, and does nothing until you click **Set Up and Add**:
   a cleanup is using the repository), **Checking out**, **Preparing its other
   projects**, then **Starting Claude Code** (or Codex). Help → Save Performance
   Report… includes how long each of your last starts took, phase by phase.
-- **The Tasks list** shows running and recent tasks, and your saved drafts.
-  To run another agent or your own command, save a draft and open it from
-  Drafts.
+- **The Tasks list** shows your tasks in four sections, each with a count:
+  **Needs you** (an agent waiting for an answer or an approval), **Working**,
+  **Finished**, and **Merged** (tasks whose work is merged, folded until you
+  open it), then your saved drafts. Each row starts with the task's title,
+  marked with its agent's number in its colour: the name you gave it, else
+  the title its agent gave the conversation, else your instruction's first
+  line. Under it, what the task is doing or waiting for ("Waiting for you",
+  "Needs approval", "Edited server.rs in Runtime", "Finished 4 min ago · 6
+  files"), then its agent, project and agent kind. **Rename Task…** (the
+  row's context menu or the task's actions menu) gives it your own name;
+  leave it empty to go back. The map's agent card, the Attention list and
+  notifications use the same title (Settings → "Show task titles in
+  notifications" turns it off in notifications). Search matches titles,
+  instructions, projects and agent names. To run another agent or your own
+  command, save a draft and open it from Drafts.
 - **Opening a task:** its details pane has a **Terminal** tab (⌘1) and a
   **Changes** tab (⌘2); View → Reveal Task in Explorer (⌘3) shows its files
   in the sidebar. The Attention Inbox (⌘⇧I) lists tasks that are waiting for

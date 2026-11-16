@@ -101,6 +101,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     let architectureMap = ArchitectureMapController()
     /// The task whose agent the Rename Agent dialog is renaming.
     @Published var agentRenameRequest: String?
+    /// PL7: the task Rename Task… is naming.
+    @Published var taskRenameRequest: String?
     let agentBoard = AgentActivityBoard()
     /// SP4a: the Tasks list's row models and what a row does (`AtlasStore+TaskRows`).
     let taskRows = TaskRowModels(), taskRowActions = TaskRowActions()

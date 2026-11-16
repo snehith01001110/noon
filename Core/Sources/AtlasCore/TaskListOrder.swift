@@ -1,25 +1,47 @@
 import Foundation
 
-/// SP4a: the Tasks list's order, as task IDs: running agents by their number (a row
-/// stays where it is as its state changes), then finished tasks newest first. Archived
-/// tasks are never listed. `WorkspaceModel` computes it once per change of the
-/// sessions (or of the agents' numbers or the project filter), not per window pass.
+/// SP4a, PL7: the Tasks list's order, as task IDs, in four sections: Needs you (a
+/// running agent waiting for an answer or an approval), Working (the other running
+/// tasks), both by their agent's number so a row keeps its place within its section;
+/// Finished (ended, not merged) and Merged (ended, its work merged somewhere), each
+/// newest first. Archived tasks are never listed. `WorkspaceModel` computes it once
+/// per change of the sessions (or of the agents' numbers, the merged tasks or the
+/// project filter), not per window pass.
 public struct TaskListOrder: Equatable, Sendable {
-    public var running: [String] = []
-    public var recent: [String] = []
-    public init(running: [String] = [], recent: [String] = []) { self.running = running; self.recent = recent }
+    public var needsYou: [String] = []
+    public var working: [String] = []
+    public var finished: [String] = []
+    public var merged: [String] = []
+    public init(needsYou: [String] = [], working: [String] = [], finished: [String] = [], merged: [String] = []) {
+        self.needsYou = needsYou; self.working = working; self.finished = finished; self.merged = merged
+    }
+    /// The running tasks (Needs you, then Working).
+    public var running: [String] { needsYou + working }
+    /// The ended tasks (Finished, then Merged).
+    public var recent: [String] { finished + merged }
     public var all: [String] { running + recent }
-    public var isEmpty: Bool { running.isEmpty && recent.isEmpty }
+    public var isEmpty: Bool { all.isEmpty }
 
     /// `projectID`: the list's project filter (nil lists every project); `slots`: each
-    /// task's agent number (a task without one sorts after those with one).
-    public static func make(_ sessions: [SessionRecord], projectID: String?, slots: [String: Int]) -> TaskListOrder {
+    /// task's agent number (a task without one sorts after those with one); `merged`:
+    /// the tasks whose work was merged into a branch.
+    public static func make(_ sessions: [SessionRecord], projectID: String?, slots: [String: Int], merged: Set<String> = []) -> TaskListOrder {
         let listed = WorkspaceQueries.projectSessions(projectID, in: sessions).filter { !$0.isArchived }
+        let bySlot: (SessionRecord, SessionRecord) -> Bool = {
+            (slots[$0.id] ?? .max, $0.createdAt, $0.id) < (slots[$1.id] ?? .max, $1.createdAt, $1.id)
+        }
+        // Newest first by when it ended (else began).
+        let newest: (SessionRecord, SessionRecord) -> Bool = {
+            let a = $0.endedAt ?? $0.createdAt, b = $1.endedAt ?? $1.createdAt
+            return a == b ? $0.id < $1.id : a > b
+        }
         let running = listed.filter { $0.state.isActive }
-            .sorted { (slots[$0.id] ?? .max, $0.createdAt, $0.id) < (slots[$1.id] ?? .max, $1.createdAt, $1.id) }
-        let recent = listed.filter { !$0.state.isActive }
-            .sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt }
-        return TaskListOrder(running: running.map(\.id), recent: recent.map(\.id))
+        let ended = listed.filter { !$0.state.isActive }
+        return TaskListOrder(
+            needsYou: running.filter(\.awaitsUser).sorted(by: bySlot).map(\.id),
+            working: running.filter { !$0.awaitsUser }.sorted(by: bySlot).map(\.id),
+            finished: ended.filter { !merged.contains($0.id) }.sorted(by: newest).map(\.id),
+            merged: ended.filter { merged.contains($0.id) }.sorted(by: newest).map(\.id))
     }
 }
 

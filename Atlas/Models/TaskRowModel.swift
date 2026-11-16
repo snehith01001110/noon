@@ -21,6 +21,9 @@ func agentStatus(_ session: SessionRecord, busy: Bool = false) -> (text: String,
 /// pass), so a row compares one value and redraws only when it changed.
 struct TaskRowContent: Equatable {
     var id: String
+    /// PL7: what the task is called (`SessionRecord.headline`: the user's name for it,
+    /// else its agent's title, else its instructions' first line).
+    var title = ""
     var name = "Agent"
     var slot: Int?
     var hasAgent = false
@@ -32,6 +35,11 @@ struct TaskRowContent: Equatable {
     /// On the map: a running or attention task, or the selected one (`mapSessions`).
     var onMap = false
     var canRemove = false
+    var canRename = false
+    /// PL7: an ended task's word ("Finished") and when it ended (Unix ms), so its
+    /// state line reads "Finished 4 min ago · 6 files" on the 30 s tick.
+    var endedAt: Int64?
+    var endedFiles: Int?
     /// What it is doing while it works (or runs unobserved), else its state.
     var line = ""
     var lineColor = AtlasTheme.muted
@@ -56,26 +64,36 @@ struct TaskRowContent: Equatable {
     /// about the others recently (AC5), `coordination` the CO4 lines.
     static func make(session: SessionRecord, agent: AgentIdentity?, project: String, selected: Bool, busy: Bool,
                      activity mapActivity: String?, changed: Int?, told: Int, outside: SessionOutside?,
-                     coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool, hostAlias: String? = nil,
+                     coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool, canRename: Bool = false, hostAlias: String? = nil,
                      whereabouts: (text: String, warns: Bool)? = nil, starting: String? = nil) -> TaskRowContent {
         let name = agent?.displayName ?? "Agent"
         // PL1: a starting task says what it waits for (TaskStartText).
         var status = agentStatus(session, busy: busy)
         if session.state == .preparing, let starting { status = (text: starting, color: AtlasTheme.muted) }
+        // PL7: the state in words.
+        if session.awaitsUser && session.agentState == "input" { status.text = "Waiting for you" }
+        if session.state == .exited || session.state == .stopped { status.text = "Finished" }
         let activity = session.isWorking || (session.state == .running && session.agentState == nil) ? mapActivity : nil
         let statusHelp = session.statusHelp.map { [$0] } ?? []
         var content = TaskRowContent(id: session.id)
+        content.title = session.headline
         content.name = name; content.slot = agent?.slot; content.hasAgent = agent != nil
         content.selected = selected; content.busy = busy; content.awaitsUser = session.awaitsUser
         content.attention = session.attention; content.isActive = session.state.isActive
         content.onMap = session.state.isActive || session.attention || selected
-        content.canRemove = canRemove
+        content.canRemove = canRemove; content.canRename = canRename
+        if !session.state.isActive {
+            content.endedAt = session.endedAt
+            content.endedFiles = changed.flatMap { $0 > 0 ? $0 : nil }
+        }
         content.line = activity ?? status.text
         content.lineColor = activity == nil ? status.color : AtlasTheme.muted
         content.project = project; content.hostAlias = hostAlias
         // AC5 review: the app keeps the newest 512 records of every task, so this is a
         // recent count, and says so.
-        content.metaParts = (hostAlias.map { ["on " + $0] } ?? []) + [session.provider] + (changed.map { $0 == 0 ? [] : [Plural.count($0, "file") + " changed"] } ?? [])
+        // An ended task's changed files are on its state line.
+        content.metaParts = (hostAlias.map { ["on " + $0] } ?? []) + [session.provider]
+            + (session.state.isActive ? (changed.map { $0 == 0 ? [] : [Plural.count($0, "file") + " changed"] } ?? []) : [])
             + (told > 0 ? ["Noon told it \(told)× recently"] : [])
         content.outsideAt = outside?.at
         content.whereabouts = whereabouts?.text; content.whereaboutsWarns = whereabouts?.warns ?? false
@@ -84,9 +102,9 @@ struct TaskRowContent: Equatable {
         }
         content.coordinationWarns = coordinationWarns
         content.integrated = integrated.map { "Merged into \($0.joined(separator: ", "))" }
-        content.help = ([session.headline, "\(project) · \(session.provider) · \(status.text)"] + statusHelp + coordination)
+        content.help = ([session.headline, "\(name) · \(project) · \(session.provider) · \(status.text)"] + statusHelp + coordination)
             .joined(separator: "\n")
-        let spoken = [name, hostAlias.map { "on " + $0 }, session.attention ? "new" : nil, session.headline, activity ?? status.text, project, session.provider,
+        let spoken = [session.headline, name, hostAlias.map { "on " + $0 }, session.attention ? "new" : nil, activity ?? status.text, project, session.provider,
                       changed.map { Plural.count($0, "file") + " changed" },
                       told > 0 ? "Noon told it \(told) \(told == 1 ? "time" : "times") recently" : nil].compactMap { $0 }
         content.accessibilityLabel = ([spoken.joined(separator: ", ")] + statusHelp + coordination).joined(separator: ", ")
@@ -100,7 +118,15 @@ struct TaskRowContent: Equatable {
     func meta(showsProject: Bool, now: Date) -> String {
         let outside = outsideAt.map { SessionOutside(reads: 0, searches: 0, edits: 0, at: $0).isRecent(now: Int64(now.timeIntervalSince1970 * 1000)) } == true
         let place = whereabouts.map { [$0] } ?? (outside ? ["working outside its workspace"] : [])
-        return ((showsProject ? [project] : []) + metaParts + place).joined(separator: " · ")
+        return ([name] + (showsProject ? [project] : []) + metaParts + place).joined(separator: " · ")
+    }
+
+    /// PL7: the second line: what it is doing or waiting for, or "Finished 4 min ago ·
+    /// 6 files" once it ended.
+    func stateLine(now: Date) -> String {
+        guard isActive == false else { return line }
+        let when = endedAt.map { " " + RepositoryText.relative(milliseconds: $0, now: now) } ?? ""
+        return ([line + when] + (endedFiles.map { [Plural.count($0, "file")] } ?? [])).joined(separator: " · ")
     }
 }
 
@@ -186,6 +212,8 @@ struct TaskRowContent: Equatable {
     var remove: (String) -> Void = { _ in }
     var showChanges: (String) -> Void = { _ in }
     var rename: (String) -> Void = { _ in }
+    /// PL7: Rename Task….
+    var renameTask: (String) -> Void = { _ in }
     var revealWorkspace: (String) -> Void = { _ in }
     var openTerminal: (String) -> Void = { _ in }
     var showProjectOnMap: (String) -> Void = { _ in }

@@ -152,6 +152,19 @@ pub fn last_unsent(pending: &mut Option<String>, sent: Option<&str>) -> Option<S
     pending.take().filter(|title| Some(title.as_str()) != sent)
 }
 
+/// PL7: a name the user gives a task: one line without control or bidirectional
+/// characters, at most 200 characters; empty clears it.
+pub fn clean_name(raw: &str) -> Option<String> {
+    let text: String = raw
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}') { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!text.is_empty()).then(|| text.chars().take(200).collect())
+}
+
 /// Codex's option to put its thread's title on the terminal (checked on 0.169.0).
 pub fn codex_args() -> [String; 2] {
     ["-c".into(), r#"tui.terminal_title=["thread-title"]"#.into()]

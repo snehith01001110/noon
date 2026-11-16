@@ -24,7 +24,7 @@ final class WorkspaceModel: ObservableObject {
     }
     /// SP4a: bumped by every change of `sessions`; keys the Tasks list's order.
     private(set) var sessionsRevision = 0
-    private var taskOrderCache: (revision: Int, projectID: String?, slots: [String: Int], order: TaskListOrder)?
+    private var taskOrderCache: (revision: Int, projectID: String?, slots: [String: Int], merged: Set<String>, order: TaskListOrder)?
     @Published private(set) var layoutError: String?
     @Published private(set) var panes = WorkspacePaneState()
     @Published private(set) var presentationError: String?
@@ -488,12 +488,13 @@ final class WorkspaceModel: ObservableObject {
 
     /// SP4a: the Tasks list's order (`TaskListOrder`), computed once per change of the
     /// sessions, the project filter or the agents' numbers, not on every window pass.
-    func taskOrder(projectID: String?, slots: [String: Int]) -> TaskListOrder {
-        if let cache = taskOrderCache, cache.revision == sessionsRevision, cache.projectID == projectID, cache.slots == slots {
+    func taskOrder(projectID: String?, slots: [String: Int], merged: Set<String> = []) -> TaskListOrder {
+        if let cache = taskOrderCache, cache.revision == sessionsRevision, cache.projectID == projectID, cache.slots == slots,
+           cache.merged == merged {
             return cache.order
         }
-        let order = TaskListOrder.make(sessions, projectID: projectID, slots: slots)
-        taskOrderCache = (sessionsRevision, projectID, slots, order)
+        let order = TaskListOrder.make(sessions, projectID: projectID, slots: slots, merged: merged)
+        taskOrderCache = (sessionsRevision, projectID, slots, merged, order)
         return order
     }
 

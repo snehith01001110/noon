@@ -1,5 +1,5 @@
 {
- "_note": "Made-up data for scripts/render_screens.sh (PL0): no real task or person. The project 'noon' shows this repository's own committed map (Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas); its tasks are invented.",
+ "_note": "Made-up data for scripts/render_screens.sh (PL0): no real task or person. The project 'noon' shows this repository's own committed map (Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas); its tasks are invented. PL7: tasks 01 and 05 carry an agent's title, 03 the user's name; 06 is merged into main (its section folds).",
  "hello": {
   "protocol_version": 1,
   "runtime_version": "fixture",
@@ -86,7 +86,9 @@
     "integration": "claude_hooks",
     "agent_state": "working",
     "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
-    "exit_code": null
+    "exit_code": null,
+    "agent_title": "Rate limits for the public API",
+    "agent_title_source": "terminal"
    },
    {
     "id": "00000000-0000-4000-8000-000000000002",
@@ -120,7 +122,8 @@
     "integration": "claude_hooks",
     "agent_state": "approval",
     "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
-    "exit_code": null
+    "exit_code": null,
+    "user_title": "Settings form migration"
    },
    {
     "id": "00000000-0000-4000-8000-000000000004",
@@ -154,7 +157,10 @@
     "integration": "codex_hooks",
     "agent_state": "review",
     "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
-    "exit_code": 0
+    "exit_code": 0,
+    "agent_title": "Document the webhook retries, their backoff limits and the dead-letter queue",
+    "agent_title_source": "terminal",
+    "ended_at": 1794800900000
    },
    {
     "id": "00000000-0000-4000-8000-000000000006",
@@ -171,7 +177,8 @@
     "integration": "claude_hooks",
     "agent_state": null,
     "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
-    "exit_code": 0
+    "exit_code": 0,
+    "ended_at": 1794800800000
    }
   ],
   "login_environment_ready": true,
@@ -202,7 +209,13 @@
     "at": 1794800100000,
     "seq": 12
    }
-  }
+  },
+  "integrated": [
+   {
+    "session_id": "00000000-0000-4000-8000-000000000006",
+    "target_ref": "refs/heads/main"
+   }
+  ]
  },
  "providers": [
   {

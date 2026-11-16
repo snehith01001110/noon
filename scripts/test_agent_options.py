@@ -116,5 +116,37 @@ for chunk, pause in ((b'\\x1b]0;Claude Code\\x07', .3), (b'\\x1b]0;01a1e61b-b52e
         self.assertIsNone(self.state(identity).get('agent_title'))
         self.assertIn(b'\x1b]0;user@host', self.output(identity))
 
+    def test_rename_names_the_task_and_an_ended_task_keeps_when_it_ended(self):
+        # PL7: `session.rename` stores the user's own name (cleaned; empty clears it;
+        # too long or a copy refused), and a task records when it ended, kept across
+        # later saves (a rename) and cleared when it runs again.
+        fake = self.root / 'claude'
+        fake.write_text(FAKE_CLAUDE)
+        fake.chmod(0o700)
+        identity = str(uuid.uuid4())
+        self.client.call('session.start', dict(id=identity, project_id=self.project, title='fix it', provider='Claude Code',
+                                               program=str(fake), args=[], integration='claude_hooks'))
+        self.wait_state(identity, {'running'})
+        self.assertIsNone(self.state(identity).get('ended_at'))
+        renamed = self.client.call('session.rename', {'id': identity, 'title': '  Auth\u202e week\n  '})
+        self.assertEqual(renamed['user_title'], 'Auth week')
+        self.assertEqual(self.state(identity)['user_title'], 'Auth week')
+        self.assertIn('200', self.client.call('session.rename', {'id': identity, 'title': 'x' * 201}, error=True))
+        self.assertTrue(self.client.call('session.rename', {'id': 'nope', 'title': 'x'}, error=True))
+        before = int(time.time() * 1000)
+        self.client.call('session.stop', {'id': identity})
+        ended = self.wait_state(identity, {'stopped', 'exited'})
+        self.assertGreaterEqual(ended['ended_at'], before)
+        self.assertEqual(ended['user_title'], 'Auth week')
+        time.sleep(.05)
+        self.client.call('session.rename', {'id': identity, 'title': ''})
+        cleared = self.state(identity)
+        self.assertNotIn('user_title', cleared)
+        self.assertEqual(cleared['ended_at'], ended['ended_at'], 'a later save keeps when it ended')
+        self.assertEqual(self.client.call('session.resume', {'id': identity})['state'], 'running')
+        self.assertIsNone(self.state(identity).get('ended_at'))
+        self.client.call('session.stop', {'id': identity})
+        self.wait_state(identity, {'stopped', 'exited'})
+
 if __name__ == '__main__':
     unittest.main()

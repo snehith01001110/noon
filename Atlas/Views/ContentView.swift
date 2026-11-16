@@ -24,6 +24,7 @@ struct ContentView: View {
     /// SP3: the live pane widths, observed only by the pane container (never read here).
     @State private var paneLayout = PaneLayout()
     @State private var agentRenameText = ""
+    @State private var taskRenameText = ""
     private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
     /// The details pane has something to show: a selection, or a project's Repository (WB2).
     private var hasDetail: Bool { store.workspace.hasDetailContent }
@@ -130,6 +131,18 @@ struct ContentView: View {
             Button("Cancel", role: .cancel) { store.agentRenameRequest = nil }
         } message: { Text("Leave it empty to use \(renameDefault). Names are kept in Noon only.") }
         .onChange(of: store.agentRenameRequest) { _, id in agentRenameText = id.flatMap { store.agent($0)?.name } ?? "" }
+        // PL7: the user's own name for a task, shown wherever the task is named.
+        .alert("Rename Task", isPresented: Binding(get: { store.taskRenameRequest != nil }, set: { if !$0 { store.taskRenameRequest = nil } })) {
+            TextField(taskRenameDefault, text: $taskRenameText)
+            Button("Rename") {
+                if let id = store.taskRenameRequest { store.renameTask(sessionID: id, to: taskRenameText) }
+                store.taskRenameRequest = nil
+            }
+            Button("Cancel", role: .cancel) { store.taskRenameRequest = nil }
+        } message: { Text("Leave it empty to use “\(taskRenameDefault)”.") }
+        .onChange(of: store.taskRenameRequest) { _, id in
+            taskRenameText = id.flatMap { id in store.liveSessions.first { $0.id == id }?.userTitle } ?? ""
+        }
         .sheet(isPresented: $store.showAddHostProject, onDismiss: { store.addHostProjectHostID = nil }) { AddHostProjectSheet(store: store) }
         .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().atlasStore(store).atlasSheet() }
         .sheet(isPresented: $store.showRemoveAllData) { RemoveAtlasDataView().atlasStore(store).atlasSheet() }
@@ -268,13 +281,15 @@ struct ContentView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                    // Running agents in their number order, so a row stays where it is as
-                    // its state changes; finished tasks newest first. SP4a: the rows observe
-                    // their own models; the list (its own lazy stack) runs only when the order changes.
+                    // PL7: Needs you and Working by agent number, so a row stays where it is
+                    // within its section; Finished and Merged newest first. SP4a: the rows
+                    // observe their own models; the list runs only when the order changes.
                     let order = store.taskOrder(projectID: agentProjectID)
-                    TaskListSection(running: matchingTasks(order.running), recent: matchingTasks(order.recent),
+                    TaskListSection(order: TaskListOrder(needsYou: matchingTasks(order.needsYou), working: matchingTasks(order.working),
+                                                         finished: matchingTasks(order.finished), merged: matchingTasks(order.merged)),
                                     notesFor: agentQuery.isEmpty ? order.running : [],
-                                    showsProject: agentProjectID == nil && realProjects.count > 1, multipleProjects: realProjects.count > 1)
+                                    showsProject: agentProjectID == nil && realProjects.count > 1, multipleProjects: realProjects.count > 1,
+                                    searching: !agentQuery.isEmpty)
                     let launched = WorkspaceQueries.launchedDraftIDs(store.liveSessions)
                     let availableDrafts = store.drafts.filter { draft in
                         (agentProjectID == nil || draft.projectID.uuidString.lowercased() == agentProjectID)
@@ -325,10 +340,17 @@ struct ContentView: View {
         let sessions = Dictionary(store.liveSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.filter { sessions[$0].map(matchesAgentQuery) == true }
     }
-    /// The Tasks filter: a task's prompt, project or agent name.
+    /// The Tasks filter: a task's title (PL7: the user's name, the agent's title), its
+    /// prompt, project or agent name.
     private func matchesAgentQuery(_ session: SessionRecord) -> Bool {
-        session.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: session).localizedCaseInsensitiveContains(agentQuery)
+        [session.title, session.userTitle ?? "", session.agentTitle ?? ""].contains { $0.localizedCaseInsensitiveContains(agentQuery) }
+            || store.projectName(for: session).localizedCaseInsensitiveContains(agentQuery)
             || (store.agent(session.id)?.displayName.localizedCaseInsensitiveContains(agentQuery) ?? false)
+    }
+    /// What a task goes by without the user's name: its agent's title or first line.
+    private var taskRenameDefault: String {
+        guard let id = store.taskRenameRequest, let session = store.liveSessions.first(where: { $0.id == id }) else { return "" }
+        return TaskTitle.resolve(user: nil, agent: session.agentTitle, instructions: session.title)
     }
     private var renameDefault: String { store.agentRenameRequest.flatMap { store.agent($0) }.map { "Agent \($0.slot)" } ?? "Agent" }
     private var quickProjectID: UUID? {

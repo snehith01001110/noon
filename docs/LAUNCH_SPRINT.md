@@ -21,6 +21,12 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL7:** rows read as the task: title (the user's name, the agent's title,
+  the instruction's first line) with the agent's number; the state in words
+  ("Waiting for you", "Finished 4 min ago · 6 files"); Needs you, Working,
+  Finished and Merged (folded); Rename Task… (`session.rename`); the same
+  title on the map's card, the Attention list and notifications (a Settings
+  switch). "· merges cleanly" on a finished row comes with PL10's forecast.
 - **PL6:** on `main`. Claude Code's and Codex's tasks carry the title the agent
   sets on Noon's terminal (OSC 0/2, cleaned; Codex started with
   `tui.terminal_title`), kept on the task and sent to the app; the newest title

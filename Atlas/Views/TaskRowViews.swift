@@ -11,21 +11,24 @@ struct MergeNoteItem: Equatable, Identifiable {
     var id: String { projectID }
 }
 
-/// SP4a: the Tasks list's rows: Running (with each project's merge order) and Recent.
-/// It observes no store: the window hands it task IDs and the merge notes, and it is
-/// compared by those (`Equatable`), so a tick that leaves the order alone doesn't run
-/// it; each row observes only its own model (`TaskRowModel`).
+/// SP4a, PL7: the Tasks list's rows in four sections: Needs you, Working (then each
+/// project's merge order), Finished, and Merged, folded until opened (or while
+/// searching). It observes no store: the window hands it task IDs and the merge notes,
+/// and it is compared by those (`Equatable`), so a tick that leaves the order alone
+/// doesn't run it; each row observes only its own model (`TaskRowModel`).
 struct TaskListView: View, Equatable {
-    let running: [String]
-    let recent: [String]
+    let order: TaskListOrder
     let mergeNotes: [MergeNoteItem]
     /// Whether rows name their project (the list shows more than one).
     let showsProject: Bool
+    /// Merged tasks show without opening their section (a search).
+    var showsMerged = false
     let rows: TaskRowModels
     let actions: TaskRowActions
+    @State private var mergedOpen = false
 
     nonisolated static func == (a: TaskListView, b: TaskListView) -> Bool {
-        a.running == b.running && a.recent == b.recent && a.mergeNotes == b.mergeNotes && a.showsProject == b.showsProject
+        a.order == b.order && a.mergeNotes == b.mergeNotes && a.showsProject == b.showsProject && a.showsMerged == b.showsMerged
             && a.rows === b.rows && a.actions === b.actions
     }
 
@@ -34,9 +37,23 @@ struct TaskListView: View, Equatable {
         // Its own lazy stack: a lazy stack doesn't make the rows of a child view's body
         // lazily, so the rows are this stack's direct children.
         LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-            section("Running", running)
+            section("Needs you", order.needsYou)
+            section("Working", order.working)
             ForEach(mergeNotes) { note in MergeOrderNote(lines: note.lines, project: note.project) }
-            section("Recent", recent)
+            section("Finished", order.finished)
+            if !order.merged.isEmpty {
+                let open = mergedOpen || showsMerged
+                Button { mergedOpen.toggle() } label: {
+                    Label("Merged · \(order.merged.count)", systemImage: open ? "chevron.down" : "chevron.right")
+                        .font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(showsMerged)
+                .padding(.top, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xs)
+                .help(open ? "Fold the merged tasks" : "Show the tasks whose work is merged")
+                .accessibilityValue(open ? "Expanded" : "Collapsed")
+                if open { taskRows("Merged", order.merged) }
+            }
         }
     }
 
@@ -44,12 +61,17 @@ struct TaskListView: View, Equatable {
         if !ids.isEmpty {
             Text("\(title) · \(ids.count)").font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
                 .padding(.top, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xs)
-            // LazyVStack flattens these sections. A session moving from Running to
-            // Recent must not reuse a row carrying its old status/actions. Terminal
-            // presentation identity remains owned by TerminalRegistry.
-            ForEach(ids, id: \.self) { id in
-                AgentTaskRow(model: rows.model(id), showsProject: showsProject, actions: actions).id("\(title):\(id)")
-            }
+                .accessibilityAddTraits(.isHeader)
+            taskRows(title, ids)
+        }
+    }
+
+    @ViewBuilder private func taskRows(_ title: String, _ ids: [String]) -> some View {
+        // LazyVStack flattens these sections. A session moving between sections must
+        // not reuse a row carrying its old status/actions. Terminal presentation
+        // identity remains owned by TerminalRegistry.
+        ForEach(ids, id: \.self) { id in
+            AgentTaskRow(model: rows.model(id), showsProject: showsProject, actions: actions).id("\(title):\(id)")
         }
     }
 }
@@ -97,6 +119,17 @@ struct AgentRowMark: View {
     }
 }
 
+/// PL7: a row's second line, what it is doing or waiting for, or "Finished 4 min ago
+/// · 6 files", redrawn on the clock's 30 s tick (only this line reads it).
+struct TaskRowStateLine: View {
+    let row: TaskRowContent
+    var body: some View {
+        Text(row.isActive ? row.line : row.stateLine(now: PulseClock.shared.relativeNow))
+            .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(row.lineColor)
+            .lineLimit(1).truncationMode(.middle)
+    }
+}
+
 /// A row's relative line ("Agent 1 · 2 min ago"), redrawn on the clock's 30 s tick
 /// (`PulseClock.relativeNow`); only this line reads it, so the tick never redraws the row.
 struct TaskRowMetaLine: View {
@@ -129,16 +162,20 @@ struct AgentTaskRow: View {
             Button { actions.select(id) } label: {
                 HStack(alignment: .top, spacing: AtlasTheme.Space.m) {
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
-                        HStack(spacing: AtlasTheme.Space.s) {
-                            Text(row.name).font(.system(size: AtlasTheme.TextSize.body, weight: .semibold)).lineLimit(1)
+                        // PL7: the task's title, marked with its agent's number in its color.
+                        HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.s) {
+                            if let slot = row.slot {
+                                Text("\(slot)").font(.system(size: AtlasTheme.TextSize.caption, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(AtlasTheme.agentColor(slot: slot)).fixedSize()
+                            }
+                            Text(row.title).font(.system(size: AtlasTheme.TextSize.body, weight: .semibold)).lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                             if row.awaitsUser {
-                                Image(systemName: "hand.raised.fill").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.amber)
+                                Image(systemName: "hand.raised.fill").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.amber).fixedSize()
                             }
                             Spacer(minLength: 0)
                         }
-                        Text(row.line)
-                            .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(row.lineColor)
-                            .lineLimit(1).truncationMode(.middle)
+                        TaskRowStateLine(row: row)
                         // UI5: redrawn each 30 s, so "working outside its workspace" ends on time.
                         // SP7: on the window's one 30 s tick, not a timeline per row.
                         TaskRowMetaLine(row: row, showsProject: showsProject)
@@ -162,6 +199,7 @@ struct AgentTaskRow: View {
             .accessibilityLabel(row.accessibilityLabel)
             .accessibilityAddTraits(row.selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(named: Text("Locate on Map")) { actions.locate(id) }
+            .accessibilityAction(named: Text("Rename Task")) { if row.canRename { actions.renameTask(id) } }
             .accessibilityAction(named: Text(row.isActive ? "Stop and Remove" : "Remove")) { actions.remove(id) }
             // Trailing: the hover actions, and the new-attention dot beside them, never
             // in Remove's place (UI4: aiming at the dot landed on Remove).
@@ -201,6 +239,7 @@ struct AgentTaskRow: View {
             Button("Open Task") { actions.select(id) }
             Button("Show Changes") { actions.showChanges(id) }
             Button("Locate on Map") { actions.locate(id) }.disabled(!row.onMap)
+            Button("Rename Task…") { actions.renameTask(id) }.disabled(!row.canRename)
             Button("Rename Agent…") { actions.rename(id) }.disabled(!row.hasAgent)
             Divider()
             Button("Show Project on Map") { actions.showProjectOnMap(id) }

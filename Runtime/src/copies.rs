@@ -91,6 +91,8 @@ pub fn record(task: &Session, also: &Also, data: &std::path::Path) -> Session {
         agent_options: Vec::new(),
         agent_title: None,
         agent_title_source: None,
+        user_title: None,
+        ended_at: None,
     }
 }
 

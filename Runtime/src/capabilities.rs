@@ -83,6 +83,8 @@ pub const ALL: &[&str] = &[
     "start_timings_v1",
     // PL5: `session.start` takes `agent_options`.
     "agent_options_v1",
+    // PL7: `session.rename` (the user's name for a task, `user_title`).
+    "session_rename_v1",
     // PL3: `project.task_setup.get`/`.set`, `session.setup.retry`/`.skip`, the
     // snapshot's `setup`.
     crate::task_setup::CAPABILITY,

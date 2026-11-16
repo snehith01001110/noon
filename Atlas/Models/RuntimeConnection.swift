@@ -32,6 +32,8 @@ import Foundation
     private(set) var taskCopiesAvailable = false
     /// PL5: `session.start` takes the agent's options (an older host's helper refuses them).
     private(set) var agentOptionsAvailable = false
+    /// PL7: the runtime renames tasks (`session.rename`).
+    private(set) var sessionRenameAvailable = false
     private(set) var filesWritable = false
     private(set) var workspaceCommitsAvailable = false
     private(set) var repositoryOperationsAvailable = false
@@ -70,6 +72,7 @@ import Foundation
                 taskCopiesAvailable = await client.supportsTaskCopies()
                 if case .array(let capabilities) = hello["capabilities"] {
                     agentOptionsAvailable = capabilities.contains(.string("agent_options_v1"))
+                    sessionRenameAvailable = capabilities.contains(.string("session_rename_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()

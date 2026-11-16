@@ -55,7 +55,7 @@ private struct ContentStandIn: View {
                         ForEach(order.all, id: \.self) { id in StoreRowStandIn(store: store, id: id) }
                     }
                 } else {
-                    TaskListView(running: order.running, recent: order.recent, mergeNotes: [], showsProject: false,
+                    TaskListView(order: order, mergeNotes: [], showsProject: false,
                                  rows: rows, actions: actions).equatable()
                 }
                 Text("Drafts").font(.caption)
@@ -157,16 +157,28 @@ private func sessions(replacing id: String? = nil, with record: SessionRecord? =
     print("lazy rows: \(shown.count) of 30 on screen reported shown; t29 off screen → Changes every 15 s, t00 every 3 s")
 
     // 1. A snapshot changing one task's agent state: that row +1, others +0, the list +0.
+    // PL7: a change that keeps it in its section (Working: working → ready).
     var before = Passes(rows)
-    fixture.store.sessions = sessions(replacing: "t03", with: task("t03", state: .running, agentState: "approval", created: 3))
+    fixture.store.sessions = sessions(replacing: "t03", with: task("t03", state: .running, agentState: "ready", created: 3))
     pump(host)
     var after = Passes(rows)
     var changed = after.rowsChanged(since: before)
-    try check(rows.models["t03"]?.content.awaitsUser == true, "t03's row shows it waiting")
+    try check(rows.models["t03"]?.content.line == "Claude ready", "t03's row says it is ready: \(rows.models["t03"]?.content.line ?? "")")
     try check(changed == ["t03": 1], "rows redrawn by t03's state: \(changed) (want t03 +1 only)")
     try check(after.list == before.list, "body.TaskList for a state change: +\(after.list - before.list) (want 0)")
     try check(after.rows - before.rows == 1, "body.AgentTaskRow: +\(after.rows - before.rows) (want 1)")
-    print("snapshot (t03 → waiting): body.AgentTaskRow +\(after.rows - before.rows) (t03), body.TaskList +0, body.ContentView +\(after.content - before.content) (the stand-in observes the store, as the window does until SP4b)")
+    print("snapshot (t03 → ready): body.AgentTaskRow +\(after.rows - before.rows) (t03), body.TaskList +0, body.ContentView +\(after.content - before.content) (the stand-in observes the store, as the window does until SP4b)")
+
+    // PL7: waiting for the user moves it to Needs you: the list once, no other row's model.
+    before = Passes(rows)
+    fixture.store.sessions = sessions(replacing: "t03", with: task("t03", state: .running, agentState: "approval", created: 3))
+    pump(host)
+    after = Passes(rows)
+    changed = after.rowsChanged(since: before)
+    try check(rows.models["t03"]?.content.awaitsUser == true, "t03's row shows it waiting")
+    try check(after.list - before.list == 1, "moving to Needs you re-runs the list once: +\(after.list - before.list)")
+    try check(Set(changed.keys).isSubset(of: ["t03"]), "only t03's model redrawn: \(changed)")
+    print("t03 → waiting: in Needs you, body.TaskList +1, rows \(changed)")
 
     // 2. A Changes result for t05: t05's row +1 only.
     before = Passes(rows)
@@ -210,7 +222,7 @@ private func sessions(replacing id: String? = nil, with record: SessionRecord? =
               "an unchanged tick: rows +\(after.rows - before.rows), list +\(after.list - before.list)")
     print("unchanged snapshot: body.AgentTaskRow +0, body.TaskList +0 (refreshed and compared)")
 
-    // 6. t03 ends: it moves to Recent (the list +1); its model stays one; a removed
+    // 6. t03 ends: it moves to Finished (the list +1); its model stays one; a removed
     // task loses its model.
     before = Passes(rows)
     var next = fixture.store.sessions.map { $0.id == "t03" ? task("t03", state: .exited, agentState: nil, created: 3) : $0 }

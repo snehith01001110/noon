@@ -302,6 +302,26 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Focus Map, Focus Details and Restore Workspace: panes switch at once, with
     no animation and no flash;
   - in the performance report, `body.ContentView` during the drag gesture is 0.
+- [ ] **Rows that say what a task is (PL7, pending):**
+  - sections Needs you, Working, Finished and Merged with counts; Merged is
+    folded until clicked and opens while searching; a working task moving to
+    Needs you (an approval) and back keeps its place within each section;
+  - each row's first line is its title with the agent's number in its colour:
+    a Claude Code task takes the title Claude gives its conversation within a
+    few seconds, a Codex task about 5 s in; until then the instruction's first
+    line; a long title wraps to two lines and ends in "…", the full title in
+    the tooltip;
+  - the second line: "Waiting for you", "Needs approval", what it last did
+    while working, "Finished 4 min ago · 6 files" once ended (the time
+    advances every 30 s);
+  - **Rename Task…** from the row's context menu and the task's actions menu:
+    the new name shows on the row, the map's agent card and the Attention
+    list; an empty name goes back to the agent's title; search finds the
+    renamed task by its new name and by its instruction;
+  - a notification's text starts with the task's title; Settings → "Show
+    task titles in notifications" off leaves only what happened;
+  - with VoiceOver, a row reads its title first, and Rename Task is among its
+    actions.
 - [ ] **The Tasks list redraws only what changed (SP4a, pending):**
   - with several tasks, two working: each row's status, activity line, Changes
     count, coordination line and the amber dot update as before; selecting a

@@ -58,6 +58,13 @@ pub struct Session {
     pub agent_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_title_source: Option<String>,
+    /// PL7: the user's own name for the task (Rename Task…), which wins over the
+    /// agent's title and the instructions' first line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_title: Option<String>,
+    /// PL7: when it last ended (Unix ms), kept while it stays ended; set on save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
 }
 fn is_zero(value: &u32) -> bool {
     *value == 0
@@ -343,8 +350,18 @@ impl Database {
         } else {
             validate_transition(old_state, &session.state)?;
         }
+        // PL7: the moment it ended, kept while it stays ended (a later save from a
+        // copy read before it ended keeps it), cleared when it runs again.
+        let mut stored = session.clone();
+        let ended = |state: &str| matches!(state, "stopped" | "exited" | "failed" | "interrupted");
+        stored.ended_at = match old.as_ref() {
+            _ if !ended(&session.state) => None,
+            // Already ended: its time stays (none for a task that ended before PL7).
+            Some(o) if ended(&o.state) => session.ended_at.or(o.ended_at),
+            _ => Some(now()),
+        };
         tx.execute("INSERT INTO sessions(id,project_id,data) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-            params![session.id,session.project_id,serde_json::to_string(session)?])?;
+            params![session.id,session.project_id,serde_json::to_string(&stored)?])?;
         crate::copies::mirror(&tx, session, resume)?;
         tx.execute(
             "INSERT INTO events(session_id,at,state,detail) VALUES(?1,?2,?3,?4)",

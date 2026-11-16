@@ -54,15 +54,16 @@ struct TaskListSection: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
     @EnvironmentObject private var observedInspections: InspectionCoordinator
-    let running: [String]
-    let recent: [String]
+    /// PL7: the list's sections (already filtered by a search).
+    let order: TaskListOrder
     /// Running tasks whose projects' merge orders show (none while searching).
     let notesFor: [String]
     let showsProject: Bool
     let multipleProjects: Bool
+    var searching = false
 
     var body: some View {
-        TaskListView(running: running, recent: recent, mergeNotes: mergeNotes(notesFor), showsProject: showsProject,
+        TaskListView(order: order, mergeNotes: mergeNotes(notesFor), showsProject: showsProject, showsMerged: searching,
                      rows: store.taskRows, actions: store.taskRowActions).equatable()
     }
     /// ND1: each project's suggested merge order for its running tasks, in project
