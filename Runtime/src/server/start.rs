@@ -30,6 +30,7 @@ impl Server {
             #[serde(default)]
             also: Vec<crate::copies::Also>,
         }
+        let began = Instant::now();
         let p: Start = serde_json::from_value(value)?;
         self.db.require_visible_project(&p.project_id)?;
         let id = uuid::Uuid::parse_str(&p.id)?.to_string();
@@ -117,10 +118,16 @@ impl Server {
             bail!("choose an installed executable using its absolute path");
         }
         let identity = crate::repository_identity::load(&self.db.0, &p.project_id)?;
+        // PL1: a repeated request returned above; this start is timed from here.
+        let together = self.start_times.preparing();
+        self.start_times.begin(&id, &p.provider, began, together);
+        self.start_times.mark(&id, start_timing::Phase::Checks);
         // Validate the entire launch before invoking the selected executable,
         // even for a read-only capability probe (with the login environment
         // read first, RG1, so the probe's deadline doesn't run meanwhile).
         crate::login_env::environment();
+        self.start_times
+            .mark(&id, start_timing::Phase::LoginEnvironment);
         if let Some(integration) = &p.integration {
             match integration.as_str() {
                 "claude_hooks" if p.provider == "Claude Code" && p.args.is_empty() => {}
@@ -142,6 +149,7 @@ impl Server {
                 ),
             }
         }
+        self.start_times.mark(&id, start_timing::Phase::AgentCheck);
         identity.validate()?;
         let workspace = self.dir.join("workspaces").join(&id);
         let session = Session {
@@ -341,6 +349,7 @@ impl Server {
     ) -> Result<()> {
         let (session, owner_record) =
             self.prove_prepared(id, &identity, &worktree, &owner_intent)?;
+        self.start_times.mark(id, start_timing::Phase::Baseline);
         self.supervise(
             &session,
             identity,

@@ -26,10 +26,19 @@ impl Server {
         let queued: Vec<&String> = self
             .runners
             .iter()
-            .filter(|(_, r)| r.preparing && r.waiting && !r.locked)
+            .filter(|(id, r)| {
+                r.preparing && r.waiting && !r.locked
+                    // PL1: or its supervisor waits for the lock to launch.
+                    || self.start_times.is_launch_waiting(id)
+            })
             .map(|(id, _)| self.copies.task_of(id).unwrap_or(id))
             .collect();
         snapshot["queued"] = json!(queued);
+        // PL1: what each starting task is doing (`checkout`, `copies`, `agent`).
+        let (runners, copies) = (&self.runners, &self.copies);
+        self.start_times
+            .retain(|id| runners.contains_key(id) || copies.is_pending(id));
+        snapshot["starting"] = self.start_times.starting();
         snapshot["login_environment_ready"] = json!(crate::login_env::ready());
         // One stat per project per snapshot. This is on the computer owning
         // the path; the Mac must never test a remote path on its local disk.

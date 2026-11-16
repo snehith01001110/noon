@@ -18,6 +18,7 @@ import Foundation
         var records: [AtlasProject] = [], savedDrafts: [TaskDraft] = [], sessions: [SessionRecord] = []
         var confirming: Set<UUID> = [], touches: [String: ArchitectureTouch] = [:]
         var busyIDs: Set<String> = [], hasBusy = false, queued: Set<String> = [], outside: [String: SessionOutside] = [:]
+        var starting: [String: String] = [:]
         var integrations: [IntegrationAttempt] = [], integrated: [RuntimeSnapshot.IntegratedTarget] = []
         for connection in connections {
             guard let snapshot = connection.snapshot else { continue }
@@ -37,6 +38,7 @@ import Foundation
             touches.merge(SessionLastTouch.touches(snapshot.lastTouches, of: Set(connection.sessions.map(\.id)))) { _, next in next }
             if let busy = snapshot.busy { busyIDs.formUnion(busy); hasBusy = true }
             queued.formUnion(snapshot.queued ?? [])
+            starting.merge(snapshot.starting ?? [:]) { _, next in next }
             outside.merge((snapshot.outside ?? [:]).filter { entry in connection.sessions.contains { $0.id == entry.key } }) { _, next in next }
             integrations += snapshot.integrations; integrated += snapshot.integrated ?? []
         }
@@ -65,6 +67,9 @@ import Foundation
         let busy = hasBusy ? busyIDs : nil
         if busy != agentBoard.terminalBusy { agentBoard.terminalBusy = busy }
         if queued != agentBoard.queued { agentBoard.queued = queued }
+        if starting != agentBoard.starting { agentBoard.starting = starting }
+        // PL1: a started task's row is listed.
+        for session in sessions { PerformanceLog.shared.taskRowShown(session.id) }
         if outside != agentBoard.outside { agentBoard.outside = outside }
         absorb(integrations, integrated: integrated)
         syncConnections(); updateDockBadge(); acknowledgeViewed()

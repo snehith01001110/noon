@@ -35,6 +35,10 @@ pub(super) struct Copies {
 
 impl Copies {
     /// The task a preparing copy belongs to.
+    /// A task whose copies are being prepared (PL1 keeps its start's clock).
+    pub(super) fn is_pending(&self, task: &str) -> bool {
+        self.pending.contains_key(task)
+    }
     pub(super) fn task_of(&self, id: &str) -> Option<&String> {
         self.task_of.get(id)
     }
@@ -134,6 +138,10 @@ impl Server {
             // Bound and saved now, so a copy that fails leaves it inspectable.
             return match self.prove_prepared(id, &identity, &worktree, &owner_intent) {
                 Ok((session, owner_record)) => {
+                    self.start_times
+                        .mark(id, super::start_timing::Phase::Baseline);
+                    self.start_times
+                        .doing(id, super::start_timing::Doing::Copies);
                     if let Some(pending) = self.copies.pending.get_mut(id) {
                         pending.launch =
                             Some((session, identity, worktree, owner_intent, owner_record));
@@ -170,6 +178,8 @@ impl Server {
         };
         // The task's record now (its copies saved their own meanwhile).
         let session = self.db.session(task)?;
+        self.start_times
+            .mark(task, super::start_timing::Phase::Copies);
         if let Err(error) = self.supervise(
             &session,
             identity,

@@ -79,4 +79,6 @@ pub const ALL: &[&str] = &[
     "activity_places_v1",
     // XP6: `session.start` with `also`; copies' records (`copy_of`).
     "task_copies_v1",
+    // PL1: `starts.recent` and the snapshot's `starting`.
+    "start_timings_v1",
 ];

@@ -185,6 +185,8 @@ public final class PerformanceLog: @unchecked Sendable {
         set { runtimeLock.withLock { $0 = newValue } }
     }
     private let runtimeLock = OSAllocatedUnfairLock<Int32?>(initialState: nil)
+    /// PL1: the last starts' stamps (TaskStartTiming.swift).
+    let startStamps = OSAllocatedUnfairLock(initialState: TaskStartStamps())
     private let sampling = DispatchQueue(label: "dev.thenoonlight.atlas.performance", qos: .utility)
     private var probe: MainThreadWatchdog?
     private var cpuTimer: DispatchSourceTimer?
@@ -262,6 +264,8 @@ public final class PerformanceLog: @unchecked Sendable {
     /// A terminal is about to draw (`viewWillDraw`).
     public func terminalWillDraw(sessionID: String?, hasContent: Bool) {
         let now = clock.now
+        // PL1: a starting task's terminal's first frame with text.
+        if hasContent, let sessionID { startStamps.withLock { $0.terminalFrame(sessionID, at: now) } }
         state.withLock { state in
             if hasContent, state.launch[PerformanceLaunchStamp.terminal.rawValue] == nil {
                 state.launch[PerformanceLaunchStamp.terminal.rawValue] = Self.milliseconds(launchStartInstant.duration(to: now))

@@ -363,6 +363,15 @@ on offline harnesses. Agents never launch the app.
     (`ATLAS_RUNTIME=Runtime/target/aarch64-apple-darwin/release/atlas-runtime`
     after a Release build) for numbers comparable with the app's.
 
+
+**A task's start (PL1).** Every start is timed by phase in the runtime (the log
+line `session <id>: started (<provider>) in <s> s: …` and `starts.recent`);
+Save Performance Report adds the app's stamps (Return, row listed, terminal's
+first frame). `python3 scripts/measure_task_start.py [--alone 10] [--together 4]
+[REPO …]` starts tasks with a stand-in Claude Code on disposable clones (default:
+this repository, excalidraw and cal.com from `build/SM17/repos`) and writes the
+medians to `build/PL1/table.md` and `starts.json`; it fails when a start's phases
+are more than 5 % off its total.
 ## Testing beside a running Atlas
 
 Build with a separate bundle identifier, or give a Debug build an absolute

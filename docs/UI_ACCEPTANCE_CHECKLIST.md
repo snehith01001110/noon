@@ -181,6 +181,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   first line; the agent receives all of it. Paste more than 32 KB: a plain
   message appears under the composer, Send stays off and the text is kept.
 - [ ] **New Task:** Return and Run behave the same; the agent picker works.
+- [ ] **A start says what it waits for (PL1):** start a task on a large
+  repository: its row and terminal read "Checking out", then "Starting Claude
+  Code". Start four at once: the later ones read "Waiting for another task's
+  workspace" until their turn. Save Performance Report…: its text lists
+  "Task starts", each with its phases and "from Return: row …, terminal …".
 
 ## Working with a task
 

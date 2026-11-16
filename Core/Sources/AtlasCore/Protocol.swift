@@ -483,6 +483,9 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     /// SP6: the runtime has read the login shell's environment (or given up on it);
     /// a `tools.check` made before is asked again. `nil` from runtimes before it.
     public let loginEnvironmentReady: Bool?
+    /// PL1: what each starting task is doing (`checkout`, `copies`, `agent`). `nil`
+    /// from runtimes before it.
+    public let starting: [String: String]?
     public struct IntegratedTarget: Decodable, Sendable, Equatable {
         public let sessionID: String; public let targetRef: String
         public init(sessionID: String, targetRef: String) { self.sessionID = sessionID; self.targetRef = targetRef }
@@ -504,9 +507,11 @@ public struct RuntimeSnapshot: Decodable, Sendable {
         outside = try container.decodeIfPresent([String: Lenient<SessionOutside>].self, forKey: .outside)?
             .compactMapValues(\.value)
         loginEnvironmentReady = try? container.decodeIfPresent(Bool.self, forKey: .loginEnvironmentReady)
+        starting = (try? container.decodeIfPresent([String: Lenient<String>].self, forKey: .starting))??
+            .compactMapValues(\.value)
     }
     enum CodingKeys: String, CodingKey {
-        case projects, drafts, sessions, integrations, integrated, busy, queued, outside
+        case projects, drafts, sessions, integrations, integrated, busy, queued, outside, starting
         case lastTouches = "last_touches", loginEnvironmentReady = "login_environment_ready"
     }
 }

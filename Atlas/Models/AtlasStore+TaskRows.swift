@@ -44,7 +44,9 @@ import Foundation
             coordination: note.lines(names: agentNames), coordinationWarns: note.warns, integrated: integratedTargets[id],
             canRemove: !busy && connection(forSession: id)?.ready == true,
             hostAlias: connection(forSession: id)?.endpoint.hostID.map { hostAliases[$0] ?? $0 },
-            whereabouts: session.state.isActive ? agentWhereLine(session) : nil)
+            whereabouts: session.state.isActive ? agentWhereLine(session) : nil,
+            starting: session.state == .preparing ? TaskStartText.phrase(starting: agentBoard.starting[id], queued: agentBoard.queued.contains(id),
+                                                                          provider: session.provider) : nil)
         // XP9: the other projects it also works in.
         let also = (taskCopies.copies[id] ?? []).map { projectName(projectID: $0.projectID) }
         if !also.isEmpty { content.metaParts.append(TaskCopiesText.alsoIn(also)) }

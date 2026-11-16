@@ -191,6 +191,11 @@ up, and does nothing until you click **Set Up and Add**:
 
 ## Working with tasks
 
+- **Starting:** a new task's row and terminal say what it waits for:
+  **Waiting for another task's workspace** (another task's checkout, a merge or
+  a cleanup is using the repository), **Checking out**, **Preparing its other
+  projects**, then **Starting Claude Code** (or Codex). Help → Save Performance
+  Report… includes how long each of your last starts took, phase by phase.
 - **The Tasks list** shows running and recent tasks, and your saved drafts.
   To run another agent or your own command, save a draft and open it from
   Drafts.

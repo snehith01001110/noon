@@ -84,6 +84,8 @@ public struct PerformanceReport: Codable, Sendable, Equatable {
     public var launch: [String: Double]
     public var cpu: CPU
     public var bars: [Bar]
+    /// PL1: the last task starts, newest first (absent from reports before it).
+    public var starts: [Start]? = nil
 }
 
 extension PerformanceLog {
@@ -133,6 +135,8 @@ extension PerformanceLog {
             decode_ms: snapshot.decodes.mapValues(Self.summary),
             main_thread_probe: probes, hitch_activities: snapshot.hitchActivities, launch: launch, cpu: cpu, bars: [])
         report.bars = Self.bars(report)
+        let stamps = taskStarts
+        if !stamps.isEmpty { report.starts = PerformanceReport.starts(stamps: stamps, timings: []) }
         return report
     }
 
@@ -231,6 +235,16 @@ extension PerformanceLog {
             "  \($0.key): n \($0.value.count), p50 \($0.value.p50.map { "\($0)" } ?? "–"), p95 \($0.value.p95.map { "\($0)" } ?? "–"), max \($0.value.max)"
         }
         lines += ["", "Launch (ms after the process started):"] + report.launch.sorted { $0.key < $1.key }.map { "  \($0.key) \($0.value)" }
+        if let starts = report.starts, !starts.isEmpty {
+            // PL1: each start, newest first: the runtime's phases and the app's stamps.
+            lines += ["", "Task starts (newest first):"] + starts.map { start in
+                let phases = (start.phase_order ?? []).compactMap { name in start.phases_s?[name].map { "\(name) \($0)" } }
+                let app = [start.row_shown_ms.map { "row \($0) ms" }, start.terminal_first_frame_ms.map { "terminal \($0) ms" }].compactMap { $0 }
+                return "  \(start.provider ?? "?"): " + (start.runtime_total_s.map { "\($0) s" } ?? "not timed by the runtime")
+                    + (phases.isEmpty ? "" : " (" + phases.joined(separator: ", ") + ")")
+                    + (app.isEmpty ? "" : "; from Return: " + app.joined(separator: ", "))
+            }
+        }
         return lines.joined(separator: "\n") + "\n"
     }
 

@@ -85,6 +85,8 @@ mod startup;
 mod start;
 // XP6: preparing a task's copies of other projects.
 mod copying;
+// PL1: how long each task's start took, phase by phase.
+pub(crate) mod start_timing;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -235,6 +237,8 @@ struct Server {
     output_last_stored: HashMap<String, Instant>,
     /// XP6: tasks preparing their copies, and those copies.
     copies: copying::Copies,
+    /// PL1: each start's phases, and the last starts.
+    start_times: start_timing::StartTimes,
 }
 /// How long terminal output may wait to be stored with what follows it. A
 /// busy agent's many small redraws become a few writes a second, so several
@@ -273,6 +277,7 @@ impl Server {
         match request.method.as_str() {
             "hello" => Ok(self.hello()),
             "snapshot" => self.host_snapshot(),
+            "starts.recent" => Ok(self.start_times.recent()),
             "logs.tail" => Ok(crate::listen::logs_tail(&self.dir, &request.params)),
             "agents.identities.set" => self.set_agent_identities(&request.params),
             "activity.read" => {
@@ -1480,6 +1485,7 @@ impl Server {
         specification["worktree_identity"] = serde_json::to_value(worktree)?;
         specification["atlas_owner_record"] = serde_json::to_value(owner_record)?;
         writeln!(input, "{}", specification)?;
+        self.start_times.doing(id, start_timing::Doing::Agent);
         let (tx, rx) = mpsc::sync_channel(32);
         std::thread::spawn(move || control_writer(&mut input, rx));
         runner.input = Some(tx);
@@ -2368,9 +2374,14 @@ impl Server {
         self.flush_output(id)?;
         let mut session = self.db.session(id)?;
         match event {
-            Event::Started => {
+            Event::Waiting => self.start_times.launch_waiting(id),
+            Event::Started { phases } => {
                 if session.state == "preparing" {
-                    diag!("session {id}: started ({})", session.provider);
+                    // PL1: the start's phases (no path, no instruction).
+                    match self.start_times.finish(id, phases) {
+                        Some(line) => diag!("session {id}: {line}"),
+                        None => diag!("session {id}: started ({})", session.provider),
+                    }
                     session.state = "running".into();
                     self.copies_live(id, true)?;
                     // LM4: its worktree's changes go to the code graph.
@@ -2931,6 +2942,7 @@ pub fn run() -> Result<()> {
         dir,
         runners: HashMap::new(),
         copies: Default::default(),
+        start_times: Default::default(),
         reaping: Vec::new(),
         tx,
         inspections: HashMap::new(),
@@ -3089,6 +3101,7 @@ pub fn run() -> Result<()> {
                 }
             }
             Ok(Message::WorkspaceLocked(id)) => {
+                server.start_times.mark(&id, start_timing::Phase::Waiting);
                 if let Some(runner) = server.runners.get_mut(&id).filter(|r| r.preparing) {
                     runner.since = Instant::now();
                     runner.locked = true;
@@ -3104,6 +3117,7 @@ pub fn run() -> Result<()> {
                     let identity = runner.repository_identity.clone();
                     let owner_intent = runner.owner_intent.clone();
                     server.runners.remove(&id);
+                    server.start_times.mark(&id, start_timing::Phase::Checkout);
                     if status.success() {
                         if let Err(error) = diagnostic.and_then(|worktree| {
                             server.workspace_prepared(&id, identity, worktree, owner_intent)

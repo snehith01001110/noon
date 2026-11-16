@@ -57,8 +57,11 @@ struct TaskRowContent: Equatable {
     static func make(session: SessionRecord, agent: AgentIdentity?, project: String, selected: Bool, busy: Bool,
                      activity mapActivity: String?, changed: Int?, told: Int, outside: SessionOutside?,
                      coordination: [String], coordinationWarns: Bool, integrated: [String]?, canRemove: Bool, hostAlias: String? = nil,
-                     whereabouts: (text: String, warns: Bool)? = nil) -> TaskRowContent {
-        let name = agent?.displayName ?? "Agent", status = agentStatus(session, busy: busy)
+                     whereabouts: (text: String, warns: Bool)? = nil, starting: String? = nil) -> TaskRowContent {
+        let name = agent?.displayName ?? "Agent"
+        // PL1: a starting task says what it waits for (TaskStartText).
+        var status = agentStatus(session, busy: busy)
+        if session.state == .preparing, let starting { status = (text: starting, color: AtlasTheme.muted) }
         let activity = session.isWorking || (session.state == .running && session.agentState == nil) ? mapActivity : nil
         let statusHelp = session.statusHelp.map { [$0] } ?? []
         var content = TaskRowContent(id: session.id)

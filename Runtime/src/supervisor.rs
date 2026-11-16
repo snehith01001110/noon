@@ -40,7 +40,14 @@ pub enum Control {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
-    Started,
+    /// The agent's process runs; PL1: with the supervisor's own phases.
+    Started {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        phases: Option<crate::server::start_timing::SupervisorPhases>,
+    },
+    /// PL1: the project's lock is held (another task's checkout, a merge or a
+    /// cleanup); the agent launches when its turn comes.
+    Waiting,
     Output {
         data: String,
     },
@@ -372,8 +379,25 @@ fn run_owned() -> Result<()> {
         }
         Ok(())
     };
-    let launch_lock =
-        match identity.locked_unless(crate::repository_identity::PREPARATION_LOCK_WAIT, stop) {
+    // PL1: the supervisor's phases, timed from here.
+    let lock_began = std::time::Instant::now();
+    // At once when it's free; otherwise the runtime is told it waits its turn.
+    let immediate = match identity.locked_unless(std::time::Duration::from_millis(1), &stop) {
+        Ok(lock) => Some(Ok(lock)),
+        Err(error)
+            if matches!(
+                error.downcast_ref::<iso_code::WorktreeError>(),
+                Some(iso_code::WorktreeError::StateLockContention { .. })
+            ) =>
+        {
+            emit(Event::Waiting)?;
+            None
+        }
+        Err(error) => Some(Err(error)),
+    };
+    let launch_lock = match immediate.unwrap_or_else(|| {
+        identity.locked_unless(crate::repository_identity::PREPARATION_LOCK_WAIT, &stop)
+    }) {
             Ok(lock) => lock,
             Err(error) if error.to_string() == crate::repository_identity::STOPPED_WAITING => {
                 return before_launch();
@@ -387,6 +411,7 @@ fn run_owned() -> Result<()> {
                 })
             }
         };
+    let locked_at = std::time::Instant::now();
     worktree.validate_locked(&identity)?;
     let owner_record: iso_code::restricted::OwnerRecord =
         serde_json::from_value(spec["atlas_owner_record"].clone())?;
@@ -590,6 +615,7 @@ fn run_owned() -> Result<()> {
         return before_launch();
     }
     let mut early = early.into_inner();
+    let spawn_began = std::time::Instant::now();
     let child = pair.slave.spawn_command(command)?;
     drop(launch_lock);
     let pid = child.process_id().context("PTY child has no PID")? as i32;
@@ -639,7 +665,14 @@ fn run_owned() -> Result<()> {
             }
         }
     });
-    emit(Event::Started)?;
+    let milliseconds = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    emit(Event::Started {
+        phases: Some(crate::server::start_timing::SupervisorPhases {
+            launch_lock_ms: milliseconds(locked_at - lock_began),
+            agent_setup_ms: milliseconds(spawn_began - locked_at),
+            spawn_ms: milliseconds(spawn_began.elapsed()),
+        }),
+    })?;
     if workspace_watch.is_none() {
         emit(Event::Workspace {
             copy: None,

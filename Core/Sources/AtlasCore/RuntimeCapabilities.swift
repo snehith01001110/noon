@@ -69,4 +69,5 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case projectSetupV1 = "project_setup_v1"
     case activityPlacesV1 = "activity_places_v1"
     case taskCopiesV1 = "task_copies_v1"
+    case startTimingsV1 = "start_timings_v1"
 }

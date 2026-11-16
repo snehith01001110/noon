@@ -28,6 +28,8 @@ import SwiftUI
     var terminalBusy: Set<String>?
     /// SK2b: tasks whose workspace waits its turn for the project's lock.
     var queued: Set<String> = []
+    /// PL1: what each starting task is doing (the snapshot's `starting`).
+    var starting: [String: String] = [:]
     /// N10: each task's work in another checkout of its repository, which the map
     /// can't place.
     var outside: [String: SessionOutside] = [:]

@@ -24,6 +24,8 @@ import Foundation
         let ids = launchIDs[submission] ?? (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
         launchIDs[submission] = ids
         let (draftID, sessionID) = ids
+        // PL1: Return, for the start's stamps (once per task).
+        PerformanceLog.shared.taskStartBegan(sessionID)
         perform(.project(projectID)) { client in
           do {
             guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }

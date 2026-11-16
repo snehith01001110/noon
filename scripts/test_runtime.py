@@ -634,6 +634,100 @@ class RuntimeTests(unittest.TestCase):
             self.client.call('session.stop', {'id':session['id']})
         for session in started:
             self.wait_state(session['id'], {'exited', 'stopped'})
+    def test_a_start_is_timed_phase_by_phase(self):
+        # PL1: each start's phases add up to its total (within 5 %), the log line
+        # names no path or instruction, the last 20 are kept newest first, and a
+        # starting task says what it does (`starting`): its checkout here, slowed.
+        self.git('config', 'filter.slow.smudge', 'sleep 1.5; cat')
+        self.git('config', 'filter.slow.clean', 'cat')
+        (self.repo/'.gitattributes').write_text('slow.txt filter=slow\n')
+        (self.repo/'slow.txt').write_text('slow checkout\n')
+        self.git('add', '.gitattributes', 'slow.txt')
+        self.git('commit', '-qm', 'slow checkout')
+        session, _ = self.launch('sleep 30')
+        seen = set()
+        deadline = time.monotonic() + 20
+        while self.state(session['id'])['state'] == 'preparing' and time.monotonic() < deadline:
+            seen.add(self.client.call('snapshot')['starting'].get(session['id']))
+            time.sleep(.05)
+        self.assertIn('checkout', seen)
+        self.assertEqual(self.state(session['id'])['state'], 'running')
+        self.assertEqual(self.client.call('snapshot')['starting'], {})
+        starts = self.client.call('starts.recent')['starts']
+        self.assertEqual(starts[0]['session_id'], session['id'])
+        record = starts[0]
+        names = [p['name'] for p in record['phases']]
+        self.assertEqual(names, ['checks', 'login_environment', 'agent_check', 'waiting', 'checkout', 'baseline',
+                                 'supervisor_start', 'launch_lock', 'agent_setup', 'spawn'])
+        total, phases = record['total_s'], sum(p['s'] for p in record['phases'])
+        self.assertGreater(total, 1.4)
+        self.assertLessEqual(abs(total - phases), total * .05 + .003, record)
+        checkout = next(p['s'] for p in record['phases'] if p['name'] == 'checkout')
+        self.assertGreater(checkout, 1.4, record)
+        line = next(l for l in self.client.diagnostic_text().splitlines() if session['id'] in l and 'started (' in l)
+        self.assertRegex(line, r'started \(Shell\) in \d+\.\d\d s: checks ')
+        self.assertNotIn(str(self.repo), line); self.assertNotIn('Fixture task', line); self.assertNotIn('/', line.split(': ', 1)[1])
+        self.client.call('session.stop', {'id': session['id']})
+        self.wait_state(session['id'], {'exited', 'stopped'})
+        # Newest first (the 20-start cap is the unit tests'); a start that fails
+        # before its agent runs isn't one.
+        self.git('config', 'filter.slow.smudge', 'cat')
+        for _ in range(2):
+            started, _ = self.launch('true')
+            self.wait_state(started['id'], {'exited'})
+        failing = str(uuid.uuid4())
+        (self.directory/'workspaces'/failing).mkdir()
+        (self.directory/'workspaces'/failing/'kept.txt').write_text('kept')
+        self.launch(identity=failing)
+        self.wait_state(failing, {'failed'})
+        starts = self.client.call('starts.recent')['starts']
+        self.assertEqual(starts[0]['session_id'], started['id'])
+        self.assertEqual(len(starts), 3)
+        self.assertNotIn(failing, [s['session_id'] for s in starts])
+        self.assertEqual(self.client.call('snapshot')['starting'], {})
+    def test_a_launch_waiting_for_the_lock_after_its_checkout_says_so(self):
+        # PL1: the supervisor waits for the project's lock before it launches
+        # (another checkout, a merge or a cleanup holds it): the task is listed
+        # `queued` with `starting: agent`, and its start times the wait as
+        # `launch_lock`. As SK2b's test above, this takes the lock the moment the
+        # checkout lets go of it.
+        import fcntl
+        self.git('config', 'filter.slow.smudge', 'sleep 2; cat')
+        self.git('config', 'filter.slow.clean', 'cat')
+        (self.repo/'.gitattributes').write_text('slow.txt filter=slow\n')
+        (self.repo/'slow.txt').write_text('slow checkout\n')
+        self.git('add', '.gitattributes', 'slow.txt')
+        self.git('commit', '-qm', 'slow checkout')
+        session, _ = self.launch('sleep 60')
+        lock = self.repo/'.git'/'atlas-operation.lock'
+        workspace = Path(session['workspace'])
+        deadline = time.monotonic() + 30
+        while not (lock.exists() and workspace.exists()) and time.monotonic() < deadline:
+            time.sleep(.001)
+        held = os.open(lock, os.O_RDWR)
+        try:
+            while True:
+                try:
+                    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    self.assertLess(time.monotonic(), deadline, 'never got the lock')
+                    time.sleep(.0005)
+            time.sleep(1.5)
+            snapshot = self.client.call('snapshot')
+            self.assertEqual(self.state(session['id'])['state'], 'preparing')
+            self.assertIn(session['id'], snapshot['queued'])
+            self.assertEqual(snapshot['starting'].get(session['id']), 'agent')
+        finally:
+            os.close(held)
+        self.wait_state(session['id'], {'running'})
+        self.assertNotIn(session['id'], self.client.call('snapshot')['queued'])
+        record = self.client.call('starts.recent')['starts'][0]
+        self.assertEqual(record['session_id'], session['id'])
+        launch_lock = next(p['s'] for p in record['phases'] if p['name'] == 'launch_lock')
+        self.assertGreater(launch_lock, 1.2, record)
+        self.client.call('session.stop', {'id': session['id']})
+        self.wait_state(session['id'], {'stopped', 'exited'})
     def test_a_task_started_alone_is_never_said_to_wait_its_turn(self):
         # SK2b review: only a creator that found the lock held is `queued`.
         session, _ = self.launch('sleep 30')

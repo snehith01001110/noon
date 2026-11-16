@@ -71,12 +71,21 @@ import Foundation
         panel.prompt = "Save Report"
         panel.message = "Noon saves its performance report here: counts and timings only, no file names, task text or terminal output."
         guard panel.runModal() == .OK, let directory = panel.url else { return }
-        let report = PerformanceLog.shared.report(performanceContext)
-        do {
-            let file = try PerformanceLog.write(report, to: directory)
-            NSWorkspace.shared.activateFileViewerSelecting([file])
-        } catch {
-            runtimeError = "Noon couldn’t save the performance report: \(error.localizedDescription)"
+        var report = PerformanceLog.shared.report(performanceContext)
+        Task { @MainActor in
+            // PL1: the runtimes' timed starts beside the app's stamps.
+            var timings: [TaskStartTiming] = []
+            for connection in connections where connection.ready {
+                if let client = connection.client { timings += await client.recentStarts() }
+            }
+            let starts = PerformanceReport.starts(stamps: PerformanceLog.shared.taskStarts, timings: timings)
+            report.starts = starts.isEmpty ? nil : starts
+            do {
+                let file = try PerformanceLog.write(report, to: directory)
+                NSWorkspace.shared.activateFileViewerSelecting([file])
+            } catch {
+                runtimeError = "Noon couldn’t save the performance report: \(error.localizedDescription)"
+            }
         }
     }
 }

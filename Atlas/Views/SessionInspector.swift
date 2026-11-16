@@ -66,7 +66,8 @@ struct SessionInspector: View {
                         ManagedTerminal(registry: store.terminalRegistry, client: client, sessionID: sessionID, state: session.state,
                             focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil,
                             startingText: store.agentBoard.queued.contains(sessionID) ? SessionRecord.waitingForWorkspaceTurn
-                                : session.state == .preparing ? "Setting up the workspace…" : "Starting \(session.provider)…",
+                                : TaskStartText.phrase(starting: store.agentBoard.starting[sessionID], queued: false, provider: session.provider).map { $0 + "…" }
+                                    ?? (session.state == .preparing ? "Setting up the workspace…" : "Starting \(session.provider)…"),
                             generation: session.resumes ?? 0, onColumns: { terminalColumns = $0 })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(8).background(AtlasTheme.background)

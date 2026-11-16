@@ -21,6 +21,9 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL1:** on `main`. Every start is timed by phase (`starts.recent`, the log line,
+  Save Performance Report); a starting row says what it waits for; "As measured"
+  below.
 - **PL0:** on `main`. `scripts/render_screens.sh` draws 19 pictures (the window
   at both sizes, sheets and the Attention list at their own); `--check` in
   `verify.sh app`; the first set in `build/PL0/before/`.
@@ -1115,4 +1118,25 @@ sixty to ninety seconds for the site.
 
 ## As measured
 
-Empty until PL1 runs.
+**PL1, November 16** (`scripts/measure_task_start.py`, this Mac, a stand-in Claude
+Code that answers the SessionStart hook; disposable local clones; ten starts one at
+a time, then four at once; medians of the runtime's own phases in seconds;
+`build/PL1/`):
+
+| Repository (files) | Starts | Median total | Max | checks | login_environment | agent_check | waiting | checkout | baseline | copies | supervisor_start | launch_lock | agent_setup | spawn |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| atlas (1,095) | 10 alone | 1.58 s | 2.51 s | 0.04 | 0.00 | 0.00 | 0.21 | 0.60 | 0.17 | 0.00 | 0.17 | 0.05 | 0.36 | 0.00 |
+| atlas (1,095) | 4 together | 2.75 s | 4.47 s | 0.05 | 0.00 | 0.00 | 0.91 | 0.56 | 0.12 | 0.00 | 0.15 | 0.58 | 0.30 | 0.00 |
+| excalidraw (1,315) | 10 alone | 1.27 s | 1.90 s | 0.04 | 0.00 | 0.00 | 0.15 | 0.54 | 0.11 | 0.00 | 0.10 | 0.05 | 0.27 | 0.00 |
+| excalidraw (1,315) | 4 together | 3.64 s | 4.63 s | 0.03 | 0.00 | 0.00 | 1.33 | 0.65 | 0.14 | 0.00 | 0.13 | 0.77 | 0.32 | 0.00 |
+| calcom (7,702) | 10 alone | 2.35 s | 2.50 s | 0.03 | 0.00 | 0.00 | 0.15 | 1.54 | 0.11 | 0.00 | 0.11 | 0.05 | 0.29 | 0.00 |
+| calcom (7,702) | 4 together | 6.74 s | 9.54 s | 0.03 | 0.00 | 0.00 | 3.11 | 1.83 | 0.12 | 0.00 | 0.17 | 0.89 | 0.34 | 0.00 |
+
+Read: alone, the checkout is the largest phase (0.5–1.5 s, the most on cal.com),
+then the agent's setup (0.3 s, its `claude --version` included) and the waits
+around the worker and supervisor processes (`waiting` about 0.15 s alone, and
+`baseline` and `supervisor_start` about 0.1 s each, which look like the control
+loop's 50 ms tick). Together, starts queue for the project's lock twice: before
+the checkout (`waiting`, up to 3 s on cal.com) and again before the launch
+(`launch_lock`, up to 0.9 s). PL2's bars (1 s on this repository, 3 s on cal.com)
+hold for cal.com alone and are 0.6 s short on this repository.
