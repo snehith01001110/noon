@@ -381,13 +381,12 @@ trust_level = "trusted"
     finally:
         model.shutdown()
         shutil.rmtree(root, ignore_errors=True)
-    # PL4: the way Noon records folder trust still works on this codex.
+    # PL4: trusting the repository's folder covers Noon's task workspaces (worktrees),
+    # so the agent asks once per project and Noon records no trust itself.
     import agent_trust_probe
-    plain, _ = agent_trust_probe.asks('codex', False)
-    trusted, untouched = agent_trust_probe.asks('codex', True)
-    check(plain and not trusted and untouched,
-          'trust recorded by Noon (PL4) skips the folder question; without it the question shows',
-          json.dumps({'asks_without': plain, 'asks_with': trusted, 'settings_as_expected': untouched}))
+    alone, covered = agent_trust_probe.asks_in_worktree('codex', False), agent_trust_probe.asks_in_worktree('codex', True)
+    check(alone and not covered, "trusting the repository's folder covers a task's workspace (PL4)",
+          json.dumps({'asks_untrusted': alone, 'asks_with_root_trusted': covered}))
     print('All checks passed.' if not failures else f'{len(failures)} check(s) failed.')
     return 0 if not failures else 1
 

@@ -1,14 +1,12 @@
-"""PL4: whether the installed agents still honour the way Noon records folder trust.
-Each runs its own terminal interface in a pseudo-terminal, in a fresh repository,
-with a private home (never the user's settings, no account, no model request):
+"""PL4: Noon's task workspaces are Git worktrees, and each agent trusts a worktree
+when it trusts the repository's own folder: one "yes" per project (or none, when
+the user already runs the agent there), so Noon records no trust itself. This
+checks that the installed agents still behave so. Each runs its own terminal
+interface in a pseudo-terminal, in a worktree of a fresh repository, with a
+private home (CLAUDE_CONFIG_DIR, CODEX_HOME: never the user's settings, no
+account, no model request), and the folders are removed after.
 
-- Claude Code: with `projects[<folder>].hasTrustDialogAccepted` set in its
-  `.claude.json` it starts without "Is this a project you created or one you
-  trust?"; without it, it asks.
-- Codex: with `-c projects={"<folder>"={trust_level="trusted"}}` it starts without
-  "Trust this folder?" and writes nothing to its `config.toml`; without, it asks.
-
-`asks(agent, trusted)` returns (asked, settings_untouched)."""
+`asks_in_worktree(agent, root_trusted)` is whether it asks to trust the folder."""
 import fcntl
 import json
 import os
@@ -50,37 +48,41 @@ def screen(args, cwd, env, seconds=10):
     return re.sub(r'\s+', ' ', plain)
 
 
-def asks(agent, trusted, program=None):
+def asks_in_worktree(agent, root_trusted, program=None):
+    import shutil
     root = Path(tempfile.mkdtemp(prefix=f'noon-trust-probe-{agent}-')).resolve()
-    repo = root / 'repo'
-    repo.mkdir()
-    subprocess.run(['/usr/bin/git', '-C', str(repo), 'init', '-q'], check=True)
-    env = dict(os.environ, TERM='xterm-256color')
-    for name in ('ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CODEX_API_KEY'):
-        env.pop(name, None)
-    if agent == 'claude':
-        config = root / 'config'
-        config.mkdir()
-        state = {'hasCompletedOnboarding': True, 'theme': 'dark', 'numStartups': 3}
-        if trusted:
-            state['projects'] = {str(repo): {'hasTrustDialogAccepted': True}}
-        (config / '.claude.json').write_text(json.dumps(state))
-        before = (config / '.claude.json').read_text()
-        env.update(CLAUDE_CONFIG_DIR=str(config), DISABLE_AUTOUPDATER='1')
-        text = screen([program or 'claude'], repo, env).lower()
-        asked = 'is this a project you created or one you trust' in text or 'trust this folder' in text
-        return asked, True if not trusted else json.loads((config / '.claude.json').read_text()).get('projects', {}).get(str(repo), {}).get('hasTrustDialogAccepted') is True
-    home = root / 'home'
-    home.mkdir()
-    settings = ('model = "x"\nmodel_provider = "stand-in"\ncheck_for_update_on_startup = false\n'
-                '[model_providers.stand-in]\nname = "stand-in"\nbase_url = "http://127.0.0.1:9/v1"\n'
-                'wire_api = "responses"\nrequires_openai_auth = false\n')
-    (home / 'config.toml').write_text(settings)
-    env.update(CODEX_HOME=str(home))
-    args = [program or 'codex']
-    if trusted:
-        path = json.dumps(str(repo))
-        args += ['-c', f'projects={{{path}={{trust_level="trusted"}}}}']
-    text = screen(args, repo, env).lower()
-    # Codex rewrites its own settings as it starts; what matters is no trust in them.
-    return 'trust this folder?' in text, 'trust_level' not in (home / 'config.toml').read_text()
+    try:
+        repo = root / 'repo'
+        repo.mkdir()
+        git = lambda *a: subprocess.run(['/usr/bin/git', *a], cwd=repo, check=True, capture_output=True)
+        git('init', '-q', '-b', 'main')
+        (repo / 'README').write_text('x\n')
+        git('add', '.')
+        git('-c', 'user.email=probe@example.invalid', '-c', 'user.name=probe', 'commit', '-qm', 'x')
+        workspace = root / 'workspaces' / 'task'
+        git('worktree', 'add', '-q', '-b', 'atlas/task', str(workspace))
+        env = dict(os.environ, TERM='xterm-256color', HOME=str(root))
+        for name in ('ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CODEX_API_KEY'):
+            env.pop(name, None)
+        if agent == 'claude':
+            config = root / 'config'
+            config.mkdir()
+            state = {'hasCompletedOnboarding': True, 'theme': 'dark', 'numStartups': 3}
+            if root_trusted:
+                state['projects'] = {str(repo): {'hasTrustDialogAccepted': True}}
+            (config / '.claude.json').write_text(json.dumps(state))
+            env.update(CLAUDE_CONFIG_DIR=str(config), DISABLE_AUTOUPDATER='1')
+            text = screen([program or 'claude'], workspace, env).lower()
+            return 'is this a project you created or one you trust' in text or 'trust this folder' in text
+        home = root / 'codex-home'
+        home.mkdir()
+        settings = ('model = "x"\nmodel_provider = "stand-in"\ncheck_for_update_on_startup = false\n'
+                    '[model_providers.stand-in]\nname = "stand-in"\nbase_url = "http://127.0.0.1:9/v1"\n'
+                    'wire_api = "responses"\nrequires_openai_auth = false\n')
+        if root_trusted:
+            settings += f'[projects.{json.dumps(str(repo))}]\ntrust_level = "trusted"\n'
+        (home / 'config.toml').write_text(settings)
+        env.update(CODEX_HOME=str(home))
+        return 'trust this folder?' in screen([program or 'codex'], workspace, env).lower()
+    finally:
+        shutil.rmtree(root, ignore_errors=True)

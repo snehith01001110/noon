@@ -25,8 +25,7 @@ import Foundation
             for record in snapshot.projects {
                 guard let id = UUID(uuidString: record.id) else { throw RuntimeFailure("Invalid project identity in storage") }
                 records.append(AtlasProject(id: id, name: record.name, path: record.path, isDemo: false,
-                                            hostID: connection.endpoint.hostID, folderPresent: record.folderPresent,
-                                            agentTrust: record.agentTrust))
+                                            hostID: connection.endpoint.hostID, folderPresent: record.folderPresent))
                 if record.requiresFolderConfirmation == true { confirming.insert(id) }
             }
             for record in snapshot.drafts {

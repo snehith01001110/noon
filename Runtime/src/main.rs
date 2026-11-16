@@ -19,7 +19,6 @@ macro_rules! diag {
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod activity;
-mod agent_trust;
 // AC1: what Noon tells an agent about the other tasks.
 mod agents;
 // EN1: the parsers, in their own crate.

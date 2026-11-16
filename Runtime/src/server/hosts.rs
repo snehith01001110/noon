@@ -50,12 +50,6 @@ impl Server {
                     .as_str()
                     .is_some_and(|p| Path::new(p).is_dir());
                 project["folder_present"] = json!(present);
-                // PL4: whether its agents trust Noon's workspaces (`unset`: not asked).
-                if let Some(id) = project["id"].as_str() {
-                    let trust = crate::agent_trust::load(&self.db.0, id)?;
-                    project["agent_trust"] =
-                        json!(trust.map_or("unset", |t| if t { "trusted" } else { "ask" }));
-                }
             }
         }
         Ok(snapshot)

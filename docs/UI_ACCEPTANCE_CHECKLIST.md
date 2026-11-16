@@ -181,13 +181,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   first line; the agent receives all of it. Paste more than 32 KB: a plain
   message appears under the composer, Send stays off and the text is kept.
 - [ ] **New Task:** Return and Run behave the same; the agent picker works.
-- [ ] **Trust once per project (PL4):** in a project with no tasks yet, start
-  a Claude Code task: Noon asks "Let agents trust Noon's workspaces of …?".
-  Trust for This Project: the agent starts without asking to trust its
-  folder; a second task too; a Codex task too (it may still ask to review
-  Noon's hooks once). The project's details show the switch on; turn it off:
-  the next task's agent asks again. Clean up a finished Claude task's
-  workspace: its folder's entry is gone from `~/.claude.json`.
+- [ ] **Trust once per project (PL4):** in a project where you've never run
+  Claude Code, start a Claude Code task: it asks once whether to trust the
+  project; answer yes. A second task starts without asking. The same with
+  Codex (which may also ask once to review Noon's hooks).
 - [ ] **Setup for new tasks (PL3):** in a project with an ignored `.env` and a
   lock file, select the project: Setup for new tasks suggests `.env` ticked,
   `node_modules/` unticked and the install command. Save; start a task: its

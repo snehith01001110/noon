@@ -521,42 +521,6 @@ fn run_owned() -> Result<()> {
         Some(Observer::Codex(o)) => o.add_dirs(folders.clone()),
         None => {}
     }
-    // PL4: the project's agents trust Noon's workspaces of it: this workspace (its
-    // ownership just proven under the lock) is trusted before the agent starts.
-    // Any failure leaves the agent's own question.
-    let trusted = spec["agent_trust"].as_bool() == Some(true);
-    if trusted {
-        match &mut observer {
-            Some(Observer::Codex(o)) => o.trust_workspace(),
-            Some(Observer::Claude(_)) => {
-                let environment: Vec<(String, String)> = spec["login_environment"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|pair| {
-                        Some((pair[0].as_str()?.to_owned(), pair[1].as_str()?.to_owned()))
-                    })
-                    .collect();
-                if let Some(config) = crate::agent_trust::claude_config(&environment) {
-                    let _ = crate::agent_trust::claude_edit(
-                        &config,
-                        std::path::Path::new(&session.workspace),
-                        true,
-                    );
-                }
-            }
-            None => {}
-        }
-    }
-    let codex_trust = |workspace: &str| {
-        if trusted {
-            crate::agent_trust::codex_args(
-                &std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.into()),
-            )
-        } else {
-            Vec::new()
-        }
-    };
     // AC4: Noon's read-only MCP server for the agent, its tools pre-approved,
     // unless the task was started with them off (never for a terminal task).
     let declared = match (
@@ -618,26 +582,19 @@ fn run_owned() -> Result<()> {
                 command.args(["resume", "--last"]);
                 command.args(observer.hook_args()?);
             }
-            None if codex => {
-                command.args(["resume", "--last", "--no-daemon"]);
-                command.args(codex_trust(&session.workspace));
-            }
+            None if codex => command.args(["resume", "--last", "--no-daemon"]),
             None => anyhow::bail!("This task's agent can't be resumed"),
         }
     } else if let Some(observer) = &observer {
         match observer.args(prompt) {
             Ok(args) => command.args(args),
             Err(_) if session.integration.as_deref() == Some("codex_hooks") => {
-                command.args(["--no-daemon"]);
-                command.args(codex_trust(&session.workspace));
-                command.args(["--", prompt])
+                command.args(["--no-daemon", "--", prompt])
             }
             Err(e) => return Err(e),
         }
     } else if codex {
-        command.args(["--no-daemon"]);
-        command.args(codex_trust(&session.workspace));
-        command.args(["--", prompt]);
+        command.args(["--no-daemon", "--", prompt]);
     }
     if let Some(Observer::Codex(observer)) = &observer {
         for (name, value) in observer.environment() {

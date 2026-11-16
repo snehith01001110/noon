@@ -324,13 +324,12 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
         finally:
             tests.tearDown()
     server.shutdown()
-    # PL4: the way Noon records folder trust still works on this claude.
+    # PL4: trusting the repository's folder covers Noon's task workspaces (worktrees),
+    # so the agent asks once per project and Noon records no trust itself.
     import agent_trust_probe
-    plain, _ = agent_trust_probe.asks('claude', False)
-    trusted, untouched = agent_trust_probe.asks('claude', True)
-    check(plain and not trusted and untouched,
-          'trust recorded by Noon (PL4) skips the folder question; without it the question shows',
-          json.dumps({'asks_without': plain, 'asks_with': trusted, 'settings_as_expected': untouched}))
+    alone, covered = agent_trust_probe.asks_in_worktree('claude', False), agent_trust_probe.asks_in_worktree('claude', True)
+    check(alone and not covered, "trusting the repository's folder covers a task's workspace (PL4)",
+          json.dumps({'asks_untrusted': alone, 'asks_with_root_trusted': covered}))
     print('All checks passed.' if not failures else f'{len(failures)} check(s) failed.')
     sys.exit(1 if failures else 0)
 

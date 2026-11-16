@@ -84,6 +84,4 @@ pub const ALL: &[&str] = &[
     // PL3: `project.task_setup.get`/`.set`, `session.setup.retry`/`.skip`, the
     // snapshot's `setup`.
     crate::task_setup::CAPABILITY,
-    // PL4: `project.agent_trust.set`, projects' `agent_trust`.
-    crate::agent_trust::CAPABILITY,
 ];
