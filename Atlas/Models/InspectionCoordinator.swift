@@ -815,7 +815,8 @@ final class InspectionCoordinator: ObservableObject {
             schedule(.changes(id), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
         let presented = isPresented()
-        if let file = selectedDiff, presented, workspace.detailsVisible, let session = sessions.first(where: { $0.id == file.sessionID }),
+        // PL8: in Diff mode the scroll reads its files (`schedulePatches`); the one diff is File mode's.
+        if let file = selectedDiff, presented, workspace.detailsVisible, reviews.previewMode == .file, let session = sessions.first(where: { $0.id == file.sessionID }),
            session.state != .preparing {
             schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }

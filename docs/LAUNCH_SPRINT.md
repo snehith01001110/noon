@@ -25,12 +25,16 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   it), old and new numbers, syntax colours from the runtime's spans on the patch
   (`diff_highlights_v1`), changed words marked, unchanged stretches folded and
   opened on a click, the file list as outline, ⌥↓ ⌥↑ ⌥⇧↓ ⌥⇧↑ in the scroll.
-  Measured off screen (`scripts/measure_changes.sh`, in `verify.sh app`): the
-  nine-file fixture paints in 10 ms and scrolls at 2 ms a frame at most; 300
-  files and 20,850 changed lines open in about 40 ms after 75 ms of parsing
-  (`build/PL8/changes-measure.json`). The keys aren't menu keys, so an editor
-  beside Changes keeps ⌥↑ and ⌥↓; text in the scroll isn't selectable (per-row
-  selection cost 40 ms frames), File mode is.
+  Measured off screen (`scripts/measure_changes.sh`, in `verify.sh app`; a frame
+  is the main thread's update, layout, display and commit), three runs at load
+  1.7–2.7: the nine-file fixture paints in 16–39 ms, its scroll frames' p95 is
+  1.7–6.0 ms (max 10 ms, none over 16.7); 300 files and 20,850 changed lines open
+  in 18–31 ms after about 75 ms of parsing, and scroll at 240 pt a frame with a
+  p95 of 13–16 ms (`build/PL8/changes-measure.json`). The gate is the p95. A file
+  is read when its bar shows and again when its Changes entry changes, else every
+  30 s. The keys aren't menu keys, and the scroll takes focus only on a click, so
+  an editor beside Changes keeps its keys; text in the scroll isn't selectable
+  (per-row selection made frames several times slower), File mode's is.
 - **PL7:** rows read as the task: title (the user's name, the agent's title,
   the instruction's first line) with the agent's number; the state in words
   ("Waiting for you", "Finished 4 min ago · 6 files"); Needs you, Working,

@@ -25,6 +25,9 @@ struct ReviewFileKey: Hashable {
     var closed = false
     @ObservationIgnored private(set) var patch = ""
     @ObservationIgnored private(set) var cost = 0
+    /// The file's Changes entry when this patch was read (status and counts): a new
+    /// entry means the patch is read again at once, else every 30 s.
+    @ObservationIgnored var readFor: String?
     init(key: ReviewFileKey) { self.key = key }
 
     func publish(_ diff: FileDiff, file: PatchFile) {
@@ -46,7 +49,7 @@ struct ReviewFileKey: Hashable {
     }
     func failOpening(_ hunk: Int) { opening.remove(hunk) }
     /// Drops the parsed patch (cache pressure); it is read again when shown.
-    func evict() { file = nil; rows = []; patch = ""; cost = 0; opened = [:] }
+    func evict() { file = nil; rows = []; patch = ""; cost = 0; opened = [:]; readFor = nil }
 }
 
 /// One drawn row of a file's patch.
@@ -100,8 +103,10 @@ enum ChangesStep: Equatable, Sendable {
 @MainActor @Observable final class ChangesPatchModel {
     @ObservationIgnored private var sections: [ReviewFileKey: PatchSection] = [:]
     @ObservationIgnored private var order: [ReviewFileKey] = []
-    /// On screen, by task.
-    @ObservationIgnored private(set) var shown: [String: [String: Int]] = [:]
+    /// On screen, by task (a set: a bar appearing twice is still one file).
+    @ObservationIgnored private(set) var shown: [String: Set<String>] = [:]
+    /// The scroll's files in order, by task, so reads go to the files on screen top first.
+    @ObservationIgnored private var listed: [String: [String]] = [:]
     /// A request the scroll answers: go to a file, or take a step.
     private(set) var request: Request?
     /// The file at the top of the scroll, by task (the outline marks it).
@@ -122,14 +127,19 @@ enum ChangesStep: Equatable, Sendable {
     func existing(_ key: ReviewFileKey) -> PatchSection? { sections[key] }
 
     func setShown(_ key: ReviewFileKey, _ isShown: Bool) {
-        var files = shown[key.sessionID] ?? [:]
-        let count = (files[key.fileID] ?? 0) + (isShown ? 1 : -1)
-        files[key.fileID] = count > 0 ? count : nil
+        var files = shown[key.sessionID] ?? []
+        if isShown { files.insert(key.fileID) } else { files.remove(key.fileID) }
         shown[key.sessionID] = files.isEmpty ? nil : files
     }
-    func isShown(_ key: ReviewFileKey) -> Bool { shown[key.sessionID]?[key.fileID] != nil }
-    /// The files of `sessionID` on screen, at most `limit`.
-    func shownFiles(_ sessionID: String, limit: Int = 12) -> [String] { Array((shown[sessionID] ?? [:]).keys.sorted().prefix(limit)) }
+    func isShown(_ key: ReviewFileKey) -> Bool { shown[key.sessionID]?.contains(key.fileID) == true }
+    func setListed(_ fileIDs: [String], sessionID: String) { if listed[sessionID] != fileIDs { listed[sessionID] = fileIDs } }
+    /// The open files of `sessionID` on screen, in the scroll's order, at most `limit`
+    /// (a closed file's bar shows, but nothing of it needs reading).
+    func shownFiles(_ sessionID: String, limit: Int = 12) -> [String] {
+        guard let files = shown[sessionID] else { return [] }
+        let order = listed[sessionID] ?? files.sorted()
+        return Array(order.filter { files.contains($0) && sections[ReviewFileKey(sessionID: sessionID, fileID: $0)]?.closed != true }.prefix(limit))
+    }
 
     func publish(_ diff: FileDiff, file: PatchFile, key: ReviewFileKey) {
         section(key).publish(diff, file: file)
@@ -150,6 +160,7 @@ enum ChangesStep: Equatable, Sendable {
         sections = sections.filter { sessionIDs.contains($0.key.sessionID) }
         order = order.filter { sessionIDs.contains($0.sessionID) }
         shown = shown.filter { sessionIDs.contains($0.key) }
+        listed = listed.filter { sessionIDs.contains($0.key) }
         current = current.filter { sessionIDs.contains($0.key) }
     }
 

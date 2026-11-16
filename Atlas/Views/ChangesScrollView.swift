@@ -53,10 +53,13 @@ struct ChangesScrollView: View {
                 answer(.step(file ? (down ? .nextFile : .previousFile) : (down ? .nextChange : .previousChange)), proxy: proxy)
                 return .handled
             }
-            .onAppear { focused = true }
+            // Focus on a click only: taken on appearing, it would pull keys away from an
+            // editor the user went back to while Changes loaded.
             .simultaneousGesture(TapGesture().onEnded { focused = true })
         }
         .font(.system(size: fontSize, design: .monospaced))
+        .onAppear { model.setListed(files.map(\.id), sessionID: sessionID) }
+        .onChange(of: files.map(\.id)) { _, ids in model.setListed(ids, sessionID: sessionID) }
     }
 
     @ViewBuilder private func content(_ file: ChangedFile, section: PatchSection) -> some View {

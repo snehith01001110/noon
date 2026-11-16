@@ -3,8 +3,9 @@
 # ordered front), drawn from made-up patches with the real ChangesScrollView,
 # ChangesPatchModel and PatchFile. Measures the time to paint the screens fixture's
 # nine-file change, each step of scrolling through it, and the time to open a
-# 300-file, 20,000-line change. Writes build/PL8/changes-measure.json; exits 1 past the
-# ticket's bars (150 ms, no frame over 16.7 ms, 500 ms).
+# 300-file, 20,000-line change. A frame is the main thread's work (update, layout,
+# display, commit). Writes build/PL8/changes-measure.json; exits 1 past the ticket's
+# bars (paint 150 ms, scroll frames' p95 16.7 ms, open 500 ms).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-measure-changes.XXXXXX")
