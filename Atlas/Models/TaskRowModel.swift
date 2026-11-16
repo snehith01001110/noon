@@ -36,6 +36,8 @@ struct TaskRowContent: Equatable {
     var onMap = false
     var canRemove = false
     var canRename = false
+    /// PL10: Commit and Merge… on hover and in the menu.
+    var canMerge = false
     /// PL7: an ended task's word ("Finished") and when it ended (Unix ms), so its
     /// state line reads "Finished 4 min ago · 6 files" on the 30 s tick.
     var endedAt: Int64?
@@ -214,6 +216,8 @@ struct TaskRowContent: Equatable {
     var rename: (String) -> Void = { _ in }
     /// PL7: Rename Task….
     var renameTask: (String) -> Void = { _ in }
+    /// PL10: Commit and Merge….
+    var merge: (String) -> Void = { _ in }
     var revealWorkspace: (String) -> Void = { _ in }
     var openTerminal: (String) -> Void = { _ in }
     var showProjectOnMap: (String) -> Void = { _ in }

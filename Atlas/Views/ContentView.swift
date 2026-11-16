@@ -91,6 +91,7 @@ struct ContentView: View {
             saveAll: { Task { await store.workspace.workbench.saveAll() } }),
             scope: store.workspace.state.canvasScope, selection: store.workspace.state.selection))
         .background(WindowEditedMarker(edited: !store.workspace.workbench.dirtyDocuments.isEmpty))
+        .background(MergeFlowPresenter(flows: store.mergeFlows, store: store))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         // A task started from New Task (More Options…) with the composer's prompt clears it,
         // so Return can't start the same task twice. Read here only in this action, so the

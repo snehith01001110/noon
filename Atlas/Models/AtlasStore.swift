@@ -104,6 +104,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     /// PL7: the task Rename Task… is naming.
     @Published var taskRenameRequest: String?
     let agentBoard = AgentActivityBoard()
+    /// PL10: Commit and Merge's sheet and runs.
+    let mergeFlows = MergeFlowModel()
     /// SP4a: the Tasks list's row models and what a row does (`AtlasStore+TaskRows`).
     let taskRows = TaskRowModels(), taskRowActions = TaskRowActions()
     /// Locate on Map from the Tasks list: the map centers on the agent's token.

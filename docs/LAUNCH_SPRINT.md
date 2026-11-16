@@ -21,6 +21,14 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL10:** Commit and Merge… in Changes and on a row whenever the agent isn't
+  working: commit (message from the task's title), a fresh check, merge, then
+  stop and free the workspace or keep it, and push (off); one button, each step
+  shown, a failure stops the rest and says what was and wasn't done
+  (`MergeFlow` in Core over the existing requests and their guards); a run Noon
+  stops in is reported in Changes on reopening. Two clicks from a finished row
+  (was about 14). Freeing uses Workspace Cleanup's proof (PL13 adds automatic
+  freeing).
 - **PL9:** Unified | Side by side in Changes when its pane is 900 pt or more,
   remembered: PL8's model drawn twice (`PatchHunk.pairs`: context on both sides,
   removed lines facing the added lines that follow them). Pictures at 900 and

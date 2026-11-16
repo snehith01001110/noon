@@ -191,10 +191,9 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
                prepare: sideBySide, view: { store in changesPane(store, CGSize(width: 900, height: 700)) }),
         Screen(name: "changes-side-by-side-1400", summary: "Changes side by side at 1,400 pt", size: CGSize(width: 1400, height: 850),
                prepare: sideBySide, view: { store in changesPane(store, CGSize(width: 1400, height: 850)) }),
-        Screen(name: "merge", summary: "The Merge sheet", size: CGSize(width: 520, height: 470), prepare: { _ in }, view: { store in
-            AnyView(MergeConfirmationSheet(check: fixtureCheck(), title: store.recordTitle(taskFinished) ?? "This task", running: false,
-                                           overlappingFiles: 0, overlapWith: "", confirm: { _ in }))
-        }),
+        Screen(name: "merge", summary: "Commit and Merge", size: CGSize(width: 520, height: 560), prepare: { store in
+            store.workspace.showTasks(); store.workspace.select(.session(taskFinished))
+        }, view: { store in AnyView(MergeFlowSheet(flows: store.mergeFlows, sessionID: taskFinished)) }),
         Screen(name: "new-task", summary: "New Task", size: CGSize(width: 620, height: 560), prepare: { _ in },
                view: { _ in AnyView(NewTaskView()) }),
         Screen(name: "cleanup", summary: "Workspace Cleanup", size: CGSize(width: 900, height: 600), prepare: { _ in },

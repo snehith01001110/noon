@@ -423,6 +423,15 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **One step to merged (PL10, pending):** a finished task with uncommitted
+  files: point at its row, click the merge button (1), Commit and Merge (2):
+  committed with the task's title, merged, the agent stopped and the workspace
+  freed, with each step shown as it ran: two clicks, was about 14. Also: the
+  message edited; Keep the workspace; Push ticked with an upstream; a commit
+  hook that refuses (nothing merged, the sheet says so); a conflict found after
+  the commit (not merged); quitting Noon during the merge (on reopening, Changes
+  says the run didn't finish and what to check). The Merge… button is absent
+  while the agent works.
 - [ ] **Side by side (PL9, pending):** with Focus Details (or a pane of 900 pt
   or more), Unified | Side by side appears beside Diff | File, and not below
   900 pt; side by side shows old lines left and new right, a changed line

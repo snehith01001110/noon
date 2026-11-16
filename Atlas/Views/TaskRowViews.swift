@@ -199,6 +199,7 @@ struct AgentTaskRow: View {
             .accessibilityLabel(row.accessibilityLabel)
             .accessibilityAddTraits(row.selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(named: Text("Locate on Map")) { actions.locate(id) }
+            .accessibilityAction(named: Text("Commit and Merge")) { if row.canMerge { actions.merge(id) } }
             .accessibilityAction(named: Text("Rename Task")) { if row.canRename { actions.renameTask(id) } }
             .accessibilityAction(named: Text(row.isActive ? "Stop and Remove" : "Remove")) { actions.remove(id) }
             // Trailing: the hover actions, and the new-attention dot beside them, never
@@ -206,6 +207,9 @@ struct AgentTaskRow: View {
             HStack(alignment: .top, spacing: AtlasTheme.Space.zero) {
                 if hovering {
                     VStack(spacing: AtlasTheme.Space.xxs) {
+                        if row.canMerge {
+                            rowButton("arrow.triangle.merge", help: "Commit and Merge…") { actions.merge(id) }
+                        }
                         if row.onMap {
                             rowButton("scope", help: "Show \(row.name) on the map") { actions.locate(id) }
                         }
@@ -238,6 +242,7 @@ struct AgentTaskRow: View {
         .contextMenu {
             Button("Open Task") { actions.select(id) }
             Button("Show Changes") { actions.showChanges(id) }
+            Button("Commit and Merge…") { actions.merge(id) }.disabled(!row.canMerge)
             Button("Locate on Map") { actions.locate(id) }.disabled(!row.onMap)
             Button("Rename Task…") { actions.renameTask(id) }.disabled(!row.canRename)
             Button("Rename Agent…") { actions.rename(id) }.disabled(!row.hasAgent)

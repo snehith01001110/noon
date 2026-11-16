@@ -28,6 +28,12 @@ import Foundation
         actions.openTerminal = { [weak self] in self?.openTerminal(root: .session($0)) }
         actions.rename = { [weak self] id in self?.agentRenameRequest = id }
         actions.renameTask = { [weak self] id in self?.taskRenameRequest = id }
+        actions.merge = { [weak self] id in self?.mergeFlows.request = id }
+        // A finished Commit and Merge refreshes the task's Changes and its check.
+        mergeFlows.onFinish = { [weak self] id in
+            self?.connection(forSession: id)?.reviews.clearIntegration(sessionID: id)
+            self?.connection(forSession: id)?.inspections.refreshReview(sessionID: id)
+        }
         actions.showProjectOnMap = { [weak self] id in self?.listedSession(id).map { self?.showProjectOnMap($0.projectID) } }
         actions.shown = { [weak self] id, shown in self?.connection(forSession: id)?.inspections.rowVisibility.setShown(id, shown) }
     }
@@ -49,6 +55,8 @@ import Foundation
             whereabouts: session.state.isActive ? agentWhereLine(session) : nil,
             starting: session.state == .preparing ? TaskStartText.phrase(starting: agentBoard.starting[id], queued: agentBoard.queued.contains(id),
                                                                           provider: session.provider) : nil)
+        // PL10: Commit and Merge… while the agent isn't working and there is work to merge.
+        content.canMerge = canOfferMergeFlow(session)
         // XP9: the other projects it also works in.
         let also = (taskCopies.copies[id] ?? []).map { projectName(projectID: $0.projectID) }
         if !also.isEmpty { content.metaParts.append(TaskCopiesText.alsoIn(also)) }
@@ -60,6 +68,16 @@ import Foundation
             TaskWhereaboutsResolver.resolve(ownProject: session.projectID, touches: [$0])
         } ?? nil
         return TaskWhereText.line(whereabouts, ownProject: session.projectID, name: { projectName(projectID: $0) })
+    }
+
+    /// PL10: Commit and Merge is offered while the agent isn't working (stopped, ended
+    /// or waiting at rest) and the task has commits ahead or uncommitted files.
+    func canOfferMergeFlow(_ session: SessionRecord) -> Bool {
+        guard let connection = connection(forSession: session.id), connection.ready, connection.mergeAvailable,
+              connection.commits.available, session.state != .preparing, !CommitPlan.blockedByAgent(session),
+              session.copyOf == nil, !mergeFlows.isRunning(session.id) else { return false }
+        let changes = reviews(forSession: session.id).snapshot(sessionID: session.id).changes
+        return (changes?.ahead ?? 0) > 0 || changes?.sections.contains { [.staged, .unstaged, .untracked].contains($0.kind) && !$0.files.isEmpty } == true
     }
 
     /// The Tasks list's order for its project filter (nil: every project).

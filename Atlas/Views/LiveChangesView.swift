@@ -139,7 +139,7 @@ struct SessionChangesContent: View {
             }
             if let changes {
                 if let line = changes.branchStatus { Text(line).foregroundStyle(AtlasTheme.text) }
-                if store.inspections(forSession: sessionID).integrationAvailable { MergeLine(sessionID: sessionID, changes: changes, snapshot: snapshot) }
+                if store.inspections(forSession: sessionID).integrationAvailable { MergeLine(sessionID: sessionID, changes: changes, snapshot: snapshot, flows: store.mergeFlows) }
                 if changes.workingTreeClean, changes.hasStatusDetail {
                     Text("nothing to commit, working tree clean").foregroundStyle(AtlasTheme.muted)
                 }
@@ -379,7 +379,10 @@ private struct MergeLine: View {
     let changes: WorkspaceChanges
     let snapshot: SessionReviewSnapshot
     @State private var showsConflicts = false
-    @State private var confirming: IntegrationPreflight?
+    @ObservedObject private var flows: MergeFlowModel
+    init(sessionID: String, changes: WorkspaceChanges, snapshot: SessionReviewSnapshot, flows: MergeFlowModel) {
+        self.sessionID = sessionID; self.changes = changes; self.snapshot = snapshot; self.flows = flows
+    }
 
     private var check: IntegrationPreflight? {
         guard let check = snapshot.integration, check.sessionID == sessionID,
@@ -387,12 +390,15 @@ private struct MergeLine: View {
         return check
     }
     private var attempt: IntegrationAttempt? { store.mergeAttempts[sessionID] }
-    /// Merging needs a current clean check: never one the session branch has moved past.
-    private var mergeableCheck: IntegrationPreflight? {
-        guard store.mergeAvailable, let check, check.canMerge, attempt?.state.isPending != true else { return nil }
-        return check
-    }
     private var target: String { check?.targetName ?? changes.targetName ?? "the project's branch" }
+    /// PL10: Commit and Merge…, whenever the agent isn't working.
+    private var offered: Bool { store.record(sessionID).map(store.canOfferMergeFlow) == true }
+    @ViewBuilder private var mergeButton: some View {
+        if offered {
+            Button("Merge…", systemImage: "arrow.triangle.merge") { flows.request = sessionID }.controlSize(.small)
+                .help("Commit what's uncommitted, merge into '\(target)' with the repository's hooks, and, if you choose, free the workspace and push.")
+        }
+    }
 
     var body: some View {
         let ahead = changes.ahead ?? 0
@@ -417,10 +423,7 @@ private struct MergeLine: View {
                         Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.failure).lineLimit(2)
                     }
                     Spacer(minLength: 0)
-                    if let mergeable = mergeableCheck {
-                        Button("Merge…", systemImage: "arrow.triangle.merge") { confirming = mergeable }.controlSize(.small)
-                            .help("git merge \(mergeable.sourceRef.replacingOccurrences(of: "refs/heads/", with: "")) into '\(target)', with the repository's hooks.")
-                    }
+                    mergeButton
                 }
                 .accessibilityElement(children: .combine)
                 if let check {
@@ -442,6 +445,26 @@ private struct MergeLine: View {
                     }
                 }
             }
+            // PL10: nothing committed yet: Commit and Merge… still takes it all the way.
+            if ahead == 0, offered {
+                HStack { Text("Uncommitted work only").foregroundStyle(AtlasTheme.muted); Spacer(minLength: 0); mergeButton }
+            }
+            if let run = flows.interrupted[sessionID] {
+                HStack(alignment: .top) {
+                    Label("Commit and Merge didn't finish when Noon stopped. " + run.progress.summary(run.plan).joined(separator: " "),
+                          systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Dismiss") { flows.dismiss(sessionID) }.controlSize(.small)
+                }
+            }
+            if let run = flows.runs[sessionID], !run.progress.finished, let step = run.progress.running {
+                HStack(spacing: AtlasTheme.Space.m) {
+                    ProgressView().controlSize(.mini)
+                    Text(MergeFlowText.label(step, plan: run.plan) + "…").foregroundStyle(AtlasTheme.muted)
+                    Spacer(minLength: 0)
+                    Button("Show") { flows.request = sessionID }.controlSize(.small)
+                }
+            }
             // CO5: with its uncommitted changes too (CO3), a prediction.
             if let session = store.record(sessionID) {
                 let note = store.coordinationNote(session)
@@ -456,14 +479,6 @@ private struct MergeLine: View {
             if let error = store.mergeErrors[sessionID] {
                 Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.failure).textSelection(.enabled)
             }
-        }
-        .sheet(item: $confirming) { check in
-            MergeConfirmationSheet(check: check, title: store.recordTitle(sessionID) ?? "This task",
-                                   running: store.record(sessionID)?.state.isActive == true,
-                                   overlappingFiles: store.inspections(forSession: sessionID).overlappingFileCounts[sessionID] ?? 0,
-                                   overlapWith: store.agentNames(store.overlapPartners(of: sessionID))) { skipHooks in
-                store.merge(check: check, skipHooks: skipHooks)
-            }.atlasSheet()
         }
     }
 }
@@ -548,59 +563,6 @@ private struct MergeAttemptView: View {
         case .failed: AtlasTheme.failure
         case .needsAttention, .unknown: AtlasTheme.amber
         case .requested, .merging, .rejected, .abandoned: AtlasTheme.muted
-        }
-    }
-}
-
-/// Confirms an explicit merge. Merging runs the repository's hooks like the user's own
-/// `git merge`; Skip hooks maps to `--no-verify`.
-struct MergeConfirmationSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let check: IntegrationPreflight
-    let title: String
-    let running: Bool
-    let overlappingFiles: Int
-    let overlapWith: String
-    let confirm: (Bool) -> Void
-    @State private var skipHooks = false
-
-    var body: some View {
-        let target = check.targetName ?? "the target branch"
-        let source = check.sourceRef.replacingOccurrences(of: "refs/heads/", with: "")
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text("git merge \(source)").font(.system(.title2, design: .monospaced)).lineLimit(2).truncationMode(.middle)
-            Text(title).font(.headline).lineLimit(2)
-            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-                row("Merge", "\(source) at \(check.sourceCommit.map { String($0.prefix(10)) } ?? "?")")
-                row("Into", "\(target) at \(check.targetCommit.map { String($0.prefix(10)) } ?? "?")")
-                if let worktree = check.targetWorktree { row("Worktree", worktree) }
-            }.font(.system(.caption, design: .monospaced))
-            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-                Label("Creates a merge commit on \(target). Nothing is pushed.", systemImage: "arrow.triangle.merge")
-                Label(running ? "Only these commits merge. The task keeps running on its branch."
-                      : "Only these commits merge. The task keeps its branch.", systemImage: "info.circle")
-                ForEach(check.notes, id: \.self) { Label($0, systemImage: "info.circle") }
-                if overlappingFiles > 0 {
-                    Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by \(overlapWith).", systemImage: "square.on.square")
-                }
-            }.font(.caption).foregroundStyle(AtlasTheme.muted)
-            Toggle("--no-verify (skip hooks)", isOn: $skipHooks)
-            Text(skipHooks
-                 ? "Skips pre-merge-commit and commit-msg. prepare-commit-msg, post-merge and reference-transaction still run."
-                 : "Runs the repository's merge hooks, as your own git merge would. If a hook fails, the merge is aborted and its output shown.")
-                .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Merge") { confirm(skipHooks); dismiss() }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(AtlasTheme.Space.xxl).frame(width: 520)
-    }
-    private func row(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
-            Text(label).foregroundStyle(AtlasTheme.muted).frame(width: 72, alignment: .leading)
-            Text(value).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
         }
     }
 }
