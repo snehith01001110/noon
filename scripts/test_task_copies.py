@@ -281,7 +281,9 @@ class TaskCopiesTests(unittest.TestCase):
         self.assertNotIn('copy_of', stored)
         self.assertEqual(set(stored) - {'base_commit', 'exit_code', 'error', 'attention'},
                          {'id', 'project_id', 'title', 'provider', 'program', 'args', 'workspace', 'branch', 'state',
-                          'created_at', 'archived', 'draft_id', 'integration', 'agent_state'})
+                          'created_at', 'archived', 'draft_id', 'integration', 'agent_state',
+                          # PL7: when it ended.
+                          'ended_at'})
         self.assertEqual(self.copies(task), [])
 
 
