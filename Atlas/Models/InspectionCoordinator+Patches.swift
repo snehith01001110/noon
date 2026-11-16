@@ -5,8 +5,9 @@ import Foundation
 /// first four in the scroll ahead of the rest), while the selected task's Changes show
 /// in Diff mode: once, then again when its Changes entry (status, counts) changes, and
 /// every 30 s for an edit that keeps them. An untracked file's entry has no counts, so
-/// it is read every 3 s (its read is the file, no diff). A file scrolled away is read
-/// again when it comes back and its patch was dropped.
+/// the first four on screen are read every 3 s (an agent writing a new file shows it
+/// growing); the rest every 30 s, since each read runs the task's whole review. A
+/// file scrolled away is read again when it comes back and its patch was dropped.
 extension InspectionCoordinator {
     func schedulePatches(now: Date) {
         guard isPresented(), workspace.detailsVisible, reviews.previewMode == .diff, let id = selectedSessionID,
@@ -19,7 +20,7 @@ extension InspectionCoordinator {
             let read = section?.file != nil && section?.readFor != nil && section?.readFor == entry.map(Self.entrySignature)
             let untracked = entry?.status == "?"
             schedule(.patch(sessionID: id, fileID: fileID), projectID: session.projectID, priority: index < 4 ? .selected : .background,
-                     interval: read ? (untracked ? 3 : 30) : (section?.error == nil ? 0 : 3), now: now)
+                     interval: read ? (untracked && index < 4 ? 3 : 30) : (section?.error == nil ? 0 : 3), now: now)
         }
     }
     /// What a Changes entry says about its file's patch.
