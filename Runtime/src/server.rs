@@ -290,6 +290,16 @@ impl Server {
                 if title.chars().count() > 200 {
                     bail!("A task's name can be at most 200 characters");
                 }
+                // PL7 review: a cleanup keeps the task's exact record (its journal
+                // compares it, CL8), so a task a cleanup holds or has a record of keeps
+                // its name, as archive and acknowledge wait for a running one.
+                if self.reconciling.values().any(|held| held == id) {
+                    bail!("Workspace operation in progress; rename the task after it finishes");
+                }
+                let cleanup = crate::workspace_cleanup_journal::status(&self.db.0, id)?;
+                if cleanup["kind"] != "not_requested" {
+                    bail!("This task's workspace has a cleanup record, so its name can't change");
+                }
                 let mut session = self.db.session(id)?;
                 session.user_title = crate::agent_title::clean_name(title);
                 self.db.save_session(&session)?;

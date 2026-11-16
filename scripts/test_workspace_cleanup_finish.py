@@ -120,6 +120,20 @@ class FinishCleanupTests(unittest.TestCase):
         self.client.call('session.delete', {'id': s['id']})
         self.assert_erasable()
 
+    def test_a_task_with_a_cleanup_record_keeps_its_name(self):
+        # PL7 review: a rename would change the bytes the journal compares, so an
+        # interrupted cleanup could never be finished: the rename is refused and
+        # finishing still works; a cleaned-up task keeps its name too.
+        s, r, files = self.interrupted()
+        self.assertIn('cleanup record', self.client.call('session.rename', {'id': s['id'], 'title': 'Mine'}, error=True))
+        self.assertNotIn('user_title', self.state(s['id']))
+        self.assertEqual(self.finish(s)['kind'], 'readmitted')
+        renamed = self.client.call('session.rename', {'id': s['id'], 'title': 'Mine'})
+        self.assertEqual(renamed['user_title'], 'Mine')
+        self.client.call('session.rename', {'id': s['id'], 'title': ''})
+        self.clean_normally(s)
+        self.assertIn('cleanup record', self.client.call('session.rename', {'id': s['id'], 'title': 'Later'}, error=True))
+
     def test_a_deletion_stopped_by_a_killed_runtime_is_finished_the_same_way(self):
         s, r, files = self.interrupted()
         self.client.close()
