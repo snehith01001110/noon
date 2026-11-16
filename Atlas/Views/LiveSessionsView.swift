@@ -9,21 +9,22 @@ struct LaunchSessionView: View {
     let draft: TaskDraft
     @State private var provider = "Shell"
     @State private var program = "/bin/zsh"
-    @State private var arguments = "[]"
+    /// Arguments as typed after the command (split like a shell's words, never run).
+    @State private var arguments = ""
     @State private var advanced = false
     @State private var observeClaude = true
     @State private var observeCodex = true
     @State private var error: String?
     @State private var launchID = UUID()
     private var usesClaudeObservation: Bool {
-        provider == "Claude Code" && observeClaude && !advanced && arguments.trimmingCharacters(in: .whitespacesAndNewlines) == "[]"
+        provider == "Claude Code" && observeClaude && !advanced && arguments.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && program == connection.providers.first(where: { $0.name == "Claude Code" })?.program
     }
     private var codexSupported: Bool {
         connection.providers.first(where: { $0.name == "Codex" })?.capabilities.contains("codex_hooks_v1") == true
     }
     private var usesCodexObservation: Bool {
-        provider == "Codex" && codexSupported && observeCodex && !advanced && arguments.trimmingCharacters(in: .whitespacesAndNewlines) == "[]"
+        provider == "Codex" && codexSupported && observeCodex && !advanced && arguments.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && program == connection.providers.first(where: { $0.name == "Codex" })?.program
     }
     private var codexTerminalSupported: Bool {
@@ -31,7 +32,7 @@ struct LaunchSessionView: View {
     }
     private var usesCodexTerminal: Bool {
         provider == "Codex" && codexTerminalSupported && observeCodex && !usesCodexObservation && !advanced
-            && arguments.trimmingCharacters(in: .whitespacesAndNewlines) == "[]"
+            && arguments.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && program == connection.providers.first(where: { $0.name == "Codex" })?.program
     }
     @State private var connectionRevision = 0
@@ -67,7 +68,7 @@ struct LaunchSessionView: View {
             }
             DisclosureGroup("Advanced launch options", isExpanded: $advanced) {
                 TextField("Absolute executable path", text: $program)
-                TextField("Arguments as a JSON array", text: $arguments)
+                TextField("Arguments, as you'd type them after the command", text: $arguments)
                     .font(.system(.body, design: .monospaced))
             }
             if usesCodexTerminal {
@@ -97,7 +98,7 @@ struct LaunchSessionView: View {
                 Button("Create Workspace and Launch") {
                     error = nil; store.runtimeError = nil
                     do {
-                        let args = try JSONDecoder().decode([String].self, from: Data(arguments.utf8))
+                        let args = try AgentOptions.words(arguments)
                         guard program.hasPrefix("/") else { throw RuntimeFailure("Choose an absolute executable path.") }
                         store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation, submitCodexPrompt: usesCodexTerminal, onStarted: { dismiss() })
                     } catch { self.error = error.localizedDescription }
@@ -112,7 +113,7 @@ struct LaunchSessionView: View {
             .onChange(of: provider) { _, value in
                 if let selected = connection.providers.first(where: { $0.name == value }) {
                     // An agent starts from its own defaults: no hidden arguments carried over.
-                    program = selected.program ?? ""; arguments = "[]"; advanced = false
+                    program = selected.program ?? ""; arguments = ""; advanced = false
                 }
                 // A custom command starts empty, with its fields shown.
                 else if value == "Custom" { program = ""; advanced = true }

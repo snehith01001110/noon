@@ -323,7 +323,7 @@ struct MapEdgeHoverCard: View {
             }
             if summary.evidenceCount > 0 {
                 Divider()
-                Text("Evidence (\(summary.evidenceCount))").font(.caption.weight(.semibold))
+                Text("Where it's found (\(summary.evidenceCount))").font(.caption.weight(.semibold))
                 ForEach(Array(summary.evidence.enumerated()), id: \.offset) { _, location in
                     Text(location).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.head)
                 }
@@ -921,7 +921,7 @@ struct ArchitectureInspector: View {
     }
 
     @ViewBuilder private func evidence(_ proof: [ArchitectureProofItem], entityID: String?, relationID: String?) -> some View {
-        section("Evidence (\(proof.count))") {
+        section("Where it's found (\(proof.count))") {
             capped(proof, "evidence") { item in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {

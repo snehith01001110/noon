@@ -1403,7 +1403,7 @@ final class InspectionCoordinator: ObservableObject {
     private func publishEvidence(_ page: GraphEvidencePage, key: GraphEvidenceKey, cost: Int) throws {
         guard evidenceMatches(key), var value = evidence, page.projectID == key.projectID,
               page.revision == key.revision, page.edgeID == key.edgeID, key.cursor == value.nextCursor else {
-            throw RuntimeFailure("Evidence returned a different owner, revision or cursor.")
+            throw RuntimeFailure("The connection's details changed while loading. Try again.")
         }
         guard page.evidence.count <= 200, page.totalCount >= page.evidence.count,
               value.records.count + page.evidence.count <= page.totalCount,
@@ -1411,18 +1411,18 @@ final class InspectionCoordinator: ObservableObject {
               Set(page.evidence.map(\.id)).count == page.evidence.count,
               Set(value.records.map(\.id)).isDisjoint(with: Set(page.evidence.map(\.id))),
               page.evidence.allSatisfy({ $0.sourceFileID.hasPrefix("file:\(key.projectID):") && $0.targetFileID.hasPrefix("file:\(key.projectID):") }) else {
-            throw RuntimeFailure("Evidence page contains invalid or repeated records.")
+            throw RuntimeFailure("Noon couldn't read the connection's details. Try again.")
         }
         guard value.records.count + page.evidence.count <= 2000, value.cost + cost <= 2 * 1024 * 1024 - 6144 else {
-            throw RuntimeFailure("Evidence preview limit reached. Narrow the relationship for further inspection.")
+            throw RuntimeFailure("Too many places to list here. Choose a narrower connection to see them.")
         }
         if let next = page.nextCursor {
             guard !page.evidence.isEmpty, next != key.cursor, !value.seenCursors.contains(next) else {
-                throw RuntimeFailure("Evidence page cursor did not advance.")
+                throw RuntimeFailure("Noon couldn't read the rest of the connection's details. Try again.")
             }
             value.seenCursors.insert(next)
         } else if value.records.count + page.evidence.count != page.totalCount {
-            throw RuntimeFailure("Evidence ended before all records were returned.")
+            throw RuntimeFailure("Noon couldn't read all of the connection's details. Try again.")
         }
         value.records.append(contentsOf: page.evidence); value.total = page.totalCount
         value.nextCursor = page.nextCursor; value.loaded = true; value.error = nil; value.cost += cost
@@ -1431,32 +1431,32 @@ final class InspectionCoordinator: ObservableObject {
 
     private func publishPage(_ page: GraphFilesPage, key: GraphPageKey, cost: Int) throws {
         guard page.projectID == key.projectID, page.revision == key.revision, page.areaID == key.areaID,
-              graphs[key.projectID]?.snapshot?.revision == key.revision else { throw RuntimeFailure("Membership returned a different project, revision or area.") }
+              graphs[key.projectID]?.snapshot?.revision == key.revision else { throw RuntimeFailure("The area's files changed while loading. Try again.") }
         var membership = memberships[key.projectID] ?? ProjectMembership(revision: key.revision)
         let previousErrorCost = (membership.errors[key.areaID]?.utf8.count ?? 0) * 3
         guard page.files.count <= 200, page.totalCount <= 50_000, page.totalCount >= page.files.count,
               membership.cost - previousErrorCost + cost <= projectMembershipByteLimit else {
-            membership.limitError = "Membership cache limit reached. Unmatched edits remain in the workspace area."
+            membership.limitError = "Too many files to place now; edits Noon can't place show under the workspace."
             memberships[key.projectID] = membership
             return
         }
         if let cursor = page.nextCursor, membership.seenCursors[key.areaID, default: []].contains(cursor) {
-            throw RuntimeFailure("Membership returned a repeated page cursor.")
+            throw RuntimeFailure("Noon couldn't read the rest of the area's files. Try again.")
         }
         let existing = membership.filesByArea[key.areaID] ?? []
         guard Set(existing.map(\.id)).isDisjoint(with: Set(page.files.map(\.id))),
               Set(page.files.map(\.id)).count == page.files.count,
               page.files.allSatisfy({ $0.id.hasPrefix("file:\(key.projectID):") }),
-              existing.count + page.files.count <= page.totalCount else { throw RuntimeFailure("Membership contains invalid or repeated file identities.") }
+              existing.count + page.files.count <= page.totalCount else { throw RuntimeFailure("Noon couldn't read the area's files. Try again.") }
         membership.filesByArea[key.areaID, default: []].append(contentsOf: page.files)
         membership.cost = membership.cost - previousErrorCost + cost
         membership.startedAreas.insert(key.areaID); membership.errors[key.areaID] = nil
         if let cursor = page.nextCursor {
-            guard !page.files.isEmpty else { throw RuntimeFailure("Membership did not advance its page.") }
+            guard !page.files.isEmpty else { throw RuntimeFailure("Noon couldn't read the rest of the area's files. Try again.") }
             membership.nextCursors[key.areaID] = cursor
             membership.seenCursors[key.areaID, default: []].insert(cursor)
         } else {
-            guard existing.count + page.files.count == page.totalCount else { throw RuntimeFailure("Membership ended before all files were returned.") }
+            guard existing.count + page.files.count == page.totalCount else { throw RuntimeFailure("Noon couldn't read all of the area's files. Try again.") }
             membership.nextCursors[key.areaID] = nil; membership.completeAreas.insert(key.areaID)
         }
         memberships[key.projectID] = membership
@@ -1492,7 +1492,7 @@ final class InspectionCoordinator: ObservableObject {
             if cost <= projectMembershipByteLimit {
                 membership.errors[page.areaID] = message; membership.cost = cost
             } else {
-                membership.limitError = "Membership error cache limit reached. Unmatched edits remain in the workspace area."
+                membership.limitError = "Too many files to place now; edits Noon can't place show under the workspace."
             }
             memberships[page.projectID] = membership
         case .architecture(let id):

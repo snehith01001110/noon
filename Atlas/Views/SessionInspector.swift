@@ -382,7 +382,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                         Text(error).font(.caption).foregroundStyle(AtlasTheme.failure)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     }
-                    Text("Current evidence only. Files and task history are kept.")
+                    Text("As it stands now. Files and task history are kept.")
                         .font(.caption).foregroundStyle(AtlasTheme.muted)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 300)
@@ -408,7 +408,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Label(captured.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
                     Text(captured.explanation).font(.body).fixedSize(horizontal: false, vertical: true)
-                    Text("No provider will start and no files will be removed. Your workspace files, branch and task history will be kept.")
+                    Text("No agent will start and no files will be removed. Your workspace files, branch and task history will be kept.")
                         .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Spacer()
@@ -441,13 +441,13 @@ private struct SessionActivityButton: View {
 
     var body: some View {
         Button { showingActivity.toggle() } label: {
-            Label("Recent observations", systemImage: activity.notices.isEmpty ? "clock" : "exclamationmark.circle").labelStyle(.iconOnly)
+            Label("Recent activity", systemImage: activity.notices.isEmpty ? "clock" : "exclamationmark.circle").labelStyle(.iconOnly)
         }.buttonStyle(.plain).foregroundStyle(activity.notices.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)
-            .accessibilityLabel("Recent observations")
+            .accessibilityLabel("Recent activity")
             .help("Inspect the agent’s observed activity and Git changes for this task")
             .popover(isPresented: $showingActivity, arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
-                    Text("Recent observations").font(.headline)
+                    Text("Recent activity").font(.headline)
                     Text(session.headline).font(.subheadline).lineLimit(2)
                     Text(activity.fileSummary).font(.caption)
                     if let note = activity.fileActivityNote {
@@ -455,12 +455,12 @@ private struct SessionActivityButton: View {
                     }
                     Text(activity.gitStatusSummary).font(.caption)
                     Text(activity.gitCommandSummary).font(.caption)
-                    Text("Retained history only. Git file transitions do not describe the whole worktree. Changes compares with the task’s starting commit.")
+                    Text("The activity Noon kept. It doesn't describe every file in the workspace; Changes compares with the task’s starting commit.")
                         .font(.caption).foregroundStyle(AtlasTheme.muted)
                     ForEach(activity.notices, id: \.self) { Text($0).font(.caption).foregroundStyle(AtlasTheme.amber) }
                     Divider()
                     if activity.rows.isEmpty {
-                        Text("No provider or Git observations retained.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                        Text("No agent or Git activity recorded.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.l) {

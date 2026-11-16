@@ -23,7 +23,7 @@ struct RemoveHostSheet: View {
             }
             Toggle("Also remove ~/.noon on \(host.alias)", isOn: $removeFiles).disabled(connection?.ready != true || working)
             if removeFiles {
-                Text("This permanently deletes Noon's helper, history and settings on this computer. Retained workspaces must be cleaned up first. There is no recovery copy.")
+                Text("This permanently deletes Noon's helper, history and settings on this computer. Workspaces still kept there must be cleaned up first. There is no recovery copy.")
                     .font(.callout).foregroundStyle(AtlasTheme.amber)
             } else if connection?.ready != true {
                 Text("Connect first to remove the helper and its saved data.").font(.caption).foregroundStyle(AtlasTheme.muted)

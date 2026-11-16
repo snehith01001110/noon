@@ -68,7 +68,7 @@ final class SessionReviewModel: ObservableObject {
     }
 
     func publishChanges(_ value: WorkspaceChanges, sessionID: String, cost: Int = 0) throws {
-        guard value.sessionID == sessionID else { throw RuntimeFailure("Workspace review returned a different session identity.") }
+        guard value.sessionID == sessionID else { throw RuntimeFailure("Changes came back for another task. Refresh to try again.") }
         var record = snapshot(sessionID: sessionID)
         // A poll that found nothing new publishes nothing, so the window doesn't redraw;
         // after a newer merge check, it publishes once so the check can see a moved branch.
@@ -110,7 +110,7 @@ final class SessionReviewModel: ObservableObject {
         record.diffError = error.localizedDescription; snapshots[sessionID] = record
     }
     func publishIntegration(_ value: IntegrationPreflight, sessionID: String, cost: Int = 0) throws {
-        guard value.sessionID == sessionID else { throw RuntimeFailure("Integration check returned a different session identity.") }
+        guard value.sessionID == sessionID else { throw RuntimeFailure("The merge check came back for another task. Check again.") }
         var record = snapshot(sessionID: sessionID)
         record.integration = value; record.integrationError = nil; record.integrationCost = cost
         record.integrationChecking = false

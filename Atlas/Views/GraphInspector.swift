@@ -30,7 +30,7 @@ struct GraphInspector: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                    Text(area?.name ?? (workspaceOnly ? "Workspace-only changes" : edge != nil || recoveryError != nil ? "Relationship evidence" : "Selection unavailable"))
+                    Text(area?.name ?? (workspaceOnly ? "Workspace-only changes" : edge != nil || recoveryError != nil ? "Where this connection is found" : "Selection unavailable"))
                         .font(.system(size: AtlasTheme.TextSize.title, weight: .semibold)).textSelection(.enabled)
                     Text(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "Unavailable project")
                         .font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -53,13 +53,13 @@ struct GraphInspector: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
                     if store.inspections(forProject: projectID).staleAttributionProjects.contains(projectID) {
-                        Label("Changes attribution is stale while source membership refreshes.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
+                        Label("Which changes belong here is being worked out again; it may be out of date for a moment.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
                     }
                     if let error = store.inspections(forProject: projectID).graphs[projectID]?.error { Text("Map stale: \(error)").foregroundStyle(AtlasTheme.failure) }
                     if let edge { evidenceContent(edge) }
                     else if let error = recoveryError {
                         Text(error).foregroundStyle(AtlasTheme.failure)
-                        Button("Retry evidence") { store.inspections(forProject: projectID).retryEvidence() }
+                        Button("Try Again") { store.inspections(forProject: projectID).retryEvidence() }
                     }
                     else if area != nil || workspaceOnly { areaContent }
                     else { Text("This area or relationship is no longer in the current map. Choose another from Search.").foregroundStyle(AtlasTheme.muted) }
@@ -155,7 +155,7 @@ struct GraphInspector: View {
             let owners = store.liveSessions.filter { !$0.isArchived && $0.projectID == projectID }
             let attached = (attribution?.unmatchedFilesBySession ?? [:]).filter { entry in owners.contains { $0.id == entry.key } }
             let sessions = owners.filter { attached[$0.id]?.isEmpty == false }
-            Text("New, deleted, or awaiting verified source membership. These files are not added to the source graph.").foregroundStyle(AtlasTheme.muted)
+            Text("New or deleted files, or files Noon hasn't placed yet. They aren't on the map yet.").foregroundStyle(AtlasTheme.muted)
             ForEach(sessions) { session in
                 let files = store.reviews(forSession: session.id).snapshot(sessionID: session.id).changes?.files.filter { attached[session.id]?.contains($0.id) == true } ?? []
                 ForEach(files) { file in
@@ -175,7 +175,7 @@ struct GraphInspector: View {
             }
             if let error = membership?.errors[area.id] { Text(error).foregroundStyle(AtlasTheme.failure) }
             else if let limit = membership?.limitError { Text(limit).foregroundStyle(AtlasTheme.amber) }
-            else if membership?.completeAreas.contains(area.id) != true { ProgressView("Loading source membership…") }
+            else if membership?.completeAreas.contains(area.id) != true { ProgressView("Finding which files belong here…") }
             HStack { Text("Relationships").font(.headline); Spacer(); RelationshipFilterMenu() }
             Text("Source → referenced area").foregroundStyle(AtlasTheme.muted)
             if let graph, !graph.edges.contains(where: { ($0.sourceAreaID == area.id || $0.targetAreaID == area.id) && store.workspace.showsRelationship($0, projectID: projectID) }) {
@@ -230,17 +230,17 @@ struct GraphInspector: View {
                     Text("Configuration: \(configs.map(displayPath).joined(separator: ", "))").foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                 }
                 if record.resolverKind == "swift_indexstoredb_imported" {
-                    Text("Imported compiler evidence · \(record.targetModule ?? "Swift target")").foregroundStyle(AtlasTheme.muted)
+                    Text("From the compiler's index · \(record.targetModule ?? "Swift target")").foregroundStyle(AtlasTheme.muted)
                     if let usr = record.symbolUSR { Text(usr).font(.system(size: AtlasTheme.TextSize.footnote, design: .monospaced)).foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
                 }
                 if let module = record.targetModule, let manifest = record.moduleEvidenceFileID {
-                    Text("Target \(module) · membership from \(displayPath(manifest))").foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
+                    Text("Target \(module) · files listed in \(displayPath(manifest))").foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                 }
             }.padding(AtlasTheme.Space.l).frame(maxWidth: .infinity, alignment: .leading).atlasPanel()
         }
-        if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.failure); Button("Retry evidence") { store.inspections(forProject: projectID).retryEvidence() } }
+        if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.failure); Button("Try Again") { store.inspections(forProject: projectID).retryEvidence() } }
         else if matches, value?.nextCursor != nil { Button("Load more references") { store.inspections(forProject: projectID).loadMoreEvidence() } }
-        else if matches, value?.loaded == false { ProgressView("Loading evidence…") }
+        else if matches, value?.loaded == false { ProgressView("Loading where it's found…") }
     }
     private func displayPath(_ id: String) -> String {
         // Decode only for display; no source file is opened using this potentially lossy text.
@@ -258,7 +258,7 @@ struct GraphCoverageContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             if let state = graph.indexState, state.state != "ready" {
-                Label(state.state == "refresh_pending" ? "Refreshing; showing the previous scan" : "Scan is stale; showing retained coverage", systemImage: "clock.arrow.circlepath")
+                Label(state.state == "refresh_pending" ? "Refreshing; showing the previous scan" : "The scan is out of date; showing what it last covered", systemImage: "clock.arrow.circlepath")
                     .foregroundStyle(AtlasTheme.amber)
                 if let error = state.error { Text(error).foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
             }
@@ -286,7 +286,7 @@ struct GraphCoverageContent: View {
                                 VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                                     Text(language.supportedScope).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                                     if language.nonregularCount > 0 {
-                                        Text("\(language.nonregularCount) symlink/submodule \(language.nonregularCount == 1 ? "entry is" : "entries are") retained without following contents.").foregroundStyle(AtlasTheme.muted)
+                                        Text("\(language.nonregularCount) symlink/submodule \(language.nonregularCount == 1 ? "entry is" : "entries are") kept without reading what they point to.").foregroundStyle(AtlasTheme.muted)
                                     }
                                     ForEach(Array(language.diagnostics.enumerated()), id: \.offset) { _, issue in
                                         Text("\(issue.message) (\(issue.count))")
@@ -313,7 +313,7 @@ struct GraphCoverageContent: View {
             if let cacheError = graph.indexState?.cacheError { Text(cacheError).foregroundStyle(AtlasTheme.failure).textSelection(.enabled) }
             if !graph.diagnostics.isEmpty {
                 DisclosureGroup("Project-wide diagnostics") {
-                    Text("These are aggregate observations. Source-specific issues are attributed above where available.").foregroundStyle(AtlasTheme.muted)
+                    Text("These are totals. Problems with one source are shown above where Noon can tell.").foregroundStyle(AtlasTheme.muted)
                     ForEach(Array(graph.diagnostics.enumerated()), id: \.offset) { _, diagnostic in
                         Text("\(diagnostic.message) (\(diagnostic.count))").foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                     }

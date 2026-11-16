@@ -21,6 +21,11 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL16:** the window's words without Noon's internals: about forty strings
+  rewritten (evidence, membership, retained, observations, provider, session
+  identity) and `scripts/check_user_text.py` in `verify.sh fast` keeping it so;
+  Changes says "On this task's branch" (the real name on hover and Copy Branch
+  Name); a command's arguments are typed as after the command, not as JSON.
 - **PL13:** the runtime frees a merged workspace by itself (off until the user
   chooses; then 1, 3 or 7 days after the merge) through Workspace Cleanup's own
   version 2 commit, with rule 3 (only recognised ignored files) applied to the

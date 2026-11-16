@@ -62,7 +62,7 @@ struct WorkspaceRecoveryConfirmation: Identifiable {
         case .adopt: "Record ownership of this original workspace after checking its saved identity."
         case .reconcile: "Repair this workspace’s saved metadata after checking its original identity."
         case .recordIncomplete: "Record that workspace creation is incomplete. This does not complete creation or authorize cleanup."
-        case .inspect: "Read the current workspace evidence."
+        case .inspect: "Check the workspace again."
         }
     }
 }
@@ -172,8 +172,8 @@ final class WorkspaceRecoveryModel: ObservableObject {
                     throw RuntimeFailure("Workspace recovery returned a different session or action.")
                 }
                 var result = snapshot(sessionID: captured.sessionID)
-                result.outcome = outcome.mutationPerformed ? "Workspace metadata updated. Files and history are retained."
-                    : "Workspace metadata is already current. Files and history are retained."
+                result.outcome = outcome.mutationPerformed ? "Workspace records updated. Files and history are kept."
+                    : "Workspace records were already up to date. Files and history are kept."
                 snapshots[captured.sessionID] = result; completed = true
             }
         } catch {

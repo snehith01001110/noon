@@ -129,13 +129,17 @@ struct SessionChangesContent: View {
 
     // MARK: `git status`
 
-    /// "On branch …", the comparison with the project's branch, the merge, and the
+    /// "On this task's branch", the comparison with the project's branch, the merge, and the
     /// working tree, in git's words. Refreshes by itself.
     @ViewBuilder private var status: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
             if let session {
-                Text("On branch \(session.branch)").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold, design: .monospaced))
-                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                // PL16: the task's branch by the task, its real name a hover and a click away.
+                Text("On this task's branch").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
+                    .lineLimit(1).help(session.branch)
+                    .contextMenu {
+                        Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }
+                    }
             }
             if let changes {
                 if let line = changes.branchStatus { Text(line).foregroundStyle(AtlasTheme.text) }
