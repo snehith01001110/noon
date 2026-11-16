@@ -214,10 +214,16 @@ pub fn matching(root: &Path, patterns: &[String]) -> Result<Vec<Vec<u8>>> {
         .into_iter()
         .filter(|p| p.ends_with(b"/"))
         .collect();
-    let ignored_folders = repository_ignores(root, &wanted_folders)?;
+    // Whole only where the repository's own listing has the folder (or one above
+    // it) wholly ignored: `check-ignore` calls `dir/` ignored under `dir/*` even
+    // when `!dir/keep` keeps a file in it, which a whole copy would bring.
+    let wholly: Vec<Vec<u8>> = ignored(root, None, true)?
+        .into_iter()
+        .filter(|p| p.ends_with(b"/"))
+        .collect();
     let mut folders: Vec<Vec<u8>> = wanted_folders
         .into_iter()
-        .filter(|f| ignored_folders.contains(f) || ignored_folders.contains(&f[..f.len() - 1]))
+        .filter(|f| wholly.iter().any(|w| f.starts_with(w)))
         .collect();
     folders.sort();
     // An inner folder under one already taken whole adds nothing.
@@ -768,6 +774,23 @@ mod tests {
             "never what the repository doesn't ignore"
         );
         assert!(copied.unmatched.is_empty(), "{:?}", copied.unmatched);
+    }
+
+    #[test]
+    fn a_folder_whose_rules_keep_a_file_is_copied_file_by_file() {
+        let project = repo();
+        let root = project.path();
+        std::fs::write(root.join(".gitignore"), "mix/*\n!mix/keep.txt\n").unwrap();
+        std::fs::create_dir_all(root.join("mix")).unwrap();
+        std::fs::write(root.join("mix/o"), "ignored").unwrap();
+        std::fs::write(root.join("mix/keep.txt"), "not ignored").unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        bring(root, workspace.path(), &["mix/".into()], &|| false).unwrap();
+        assert!(workspace.path().join("mix/o").exists());
+        assert!(
+            !workspace.path().join("mix/keep.txt").exists(),
+            "a file the repository doesn't ignore was brought"
+        );
     }
 
     #[test]
