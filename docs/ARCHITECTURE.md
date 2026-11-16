@@ -497,7 +497,9 @@ enforced in `verify.sh app`).
 ## Agent observation
 
 Atlas never reads transcripts, prompts or credentials, and never infers
-status from screen text.
+status from screen text. The one thing it reads from the terminal's output is
+the title Claude Code or Codex sets on it (OSC 0 and 2, PL6): the task's
+title, never its state (`Runtime/src/agent_title.rs`).
 
 - **Claude Code** runs with a session-only hook plugin. **Codex** runs with
   hook definitions that are identical for every task, so the user trusts them

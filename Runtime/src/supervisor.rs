@@ -772,6 +772,7 @@ fn run_owned() -> Result<()> {
     let mut exit_code = None;
     // PL6: the title the agent sets on its terminal, sent at most every 2 s.
     let mut titles = crate::agent_title::Scanner::default();
+    let titled = crate::agent_title::titled(session.integration.as_deref());
     let mut title_pending: Option<String> = None;
     let mut title_sent: Option<(String, Instant)> = None;
     let mut drain_deadline = None;
@@ -936,7 +937,7 @@ fn run_owned() -> Result<()> {
         for _ in 0..16 {
             match output_rx.try_recv() {
                 Ok(bytes) => {
-                    if let Some(title) = titles.feed(&bytes) {
+                    if let Some(title) = titled.then(|| titles.feed(&bytes)).flatten() {
                         title_pending = Some(title);
                     }
                     if merged.len() + bytes.len() > MERGED_OUTPUT {
@@ -946,6 +947,14 @@ fn run_owned() -> Result<()> {
                 }
                 Err(mpsc::TryRecvError::Disconnected) if exit_code.is_some() => {
                     flush(&mut merged)?;
+                    // PL6 review: the newest title, even within 2 s of the last.
+                    let sent = title_sent.as_ref().map(|(t, _)| t.as_str());
+                    if let Some(title) = crate::agent_title::last_unsent(&mut title_pending, sent) {
+                        emit(Event::Title {
+                            title,
+                            source: "terminal".into(),
+                        })?;
+                    }
                     emit(Event::Exited {
                         code: exit_code.unwrap(),
                     })?;
@@ -971,6 +980,13 @@ fn run_owned() -> Result<()> {
             }
         }
         if drain_deadline.is_some_and(|at| Instant::now() >= at) {
+            let sent = title_sent.as_ref().map(|(t, _)| t.as_str());
+            if let Some(title) = crate::agent_title::last_unsent(&mut title_pending, sent) {
+                emit(Event::Title {
+                    title,
+                    source: "terminal".into(),
+                })?;
+            }
             emit(Event::Exited {
                 code: exit_code.unwrap(),
             })?;

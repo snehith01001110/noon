@@ -82,25 +82,39 @@ class AgentOptionsTests(unittest.TestCase):
 
 
     def test_the_agents_terminal_title_becomes_the_tasks_title(self):
-        # PL6: an OSC title the agent sets (split across writes, with a spinner
-        # glyph) is kept on the task; a bare product name and an id aren't titles.
+        # PL6: an OSC title Claude sets (split across writes, with a spinner glyph)
+        # is kept on the task; a bare product name and an id aren't titles; the
+        # newest title is kept even when the agent ends within 2 s of the last one
+        # sent (the review's case), and the terminal's bytes are unchanged.
+        fake = self.root / 'claude'
+        fake.write_text(FAKE_CLAUDE.replace("for line in sys.stdin: pass\n", """import time
+out = sys.stdout.buffer
+for chunk, pause in ((b'\\x1b]0;Claude Code\\x07', .3), (b'\\x1b]0;01a1e61b-b52e-74c2-92ab-dfb9d24f9baf\\x07', .3),
+                     (b'\\x1b]2;\\xe2\\x9c\\xb3 Fix the lo', .2), (b'gin bug\\x1b\\\\', 1.0),
+                     (b'\\x1b]0;\\xe2\\x9c\\xb3 Fix the login bug and its test\\x07', 0)):
+    out.write(chunk); out.flush(); time.sleep(pause)
+"""))
+        fake.chmod(0o700)
+        identity = str(uuid.uuid4())
+        self.client.call('session.start', dict(id=identity, project_id=self.project, title='fix it', provider='Claude Code',
+                                               program=str(fake), args=[], integration='claude_hooks'))
+        self.wait_state(identity, {'exited', 'stopped'})
+        record = self.state(identity)
+        self.assertEqual((record.get('agent_title'), record.get('agent_title_source')), ('Fix the login bug and its test', 'terminal'))
+        self.assertIn(b'\x1b]2;\xe2\x9c\xb3 Fix the login bug\x1b\\', self.output(identity))
+
+    def test_a_plain_commands_terminal_title_is_not_a_task_title(self):
+        # PL6 review: a shell's or another program's tab title (a folder, a command)
+        # isn't the agent's title; only Claude Code's and Codex's count.
         script = self.root / 'titled'
-        script.write_text("#!/bin/sh\nprintf '\\033]0;Claude Code\\007'; sleep 0.3\n"
-                          "printf '\\033]0;01a1e61b-b52e-74c2-92ab-dfb9d24f9baf\\007'; sleep 0.3\n"
-                          "printf '\\033]2;\\342\\234\\263 Fix the lo'; sleep 0.2; printf 'gin bug\\033\\\\'; sleep 30\n")
+        script.write_text("#!/bin/sh\nprintf '\\033]0;user@host: ~/workspaces/x\\007'; sleep 0.5\n")
         script.chmod(0o700)
         identity = str(uuid.uuid4())
-        self.client.call('session.start', dict(id=identity, project_id=self.project, title='fix it', provider='Shell',
+        self.client.call('session.start', dict(id=identity, project_id=self.project, title='fix it', provider='Gemini CLI',
                                                program=str(script), args=[]))
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and not self.state(identity).get('agent_title'):
-            time.sleep(.1)
-        record = self.state(identity)
-        self.assertEqual((record.get('agent_title'), record.get('agent_title_source')), ('Fix the login bug', 'terminal'))
-        # The bytes the terminal shows are unchanged.
-        self.assertIn(b'\x1b]2;\xe2\x9c\xb3 Fix the login bug\x1b\\', self.output(identity))
-        self.client.call('session.stop', {'id': identity})
-        self.wait_state(identity, {'stopped', 'exited'})
+        self.wait_state(identity, {'exited', 'stopped'})
+        self.assertIsNone(self.state(identity).get('agent_title'))
+        self.assertIn(b'\x1b]0;user@host', self.output(identity))
 
 if __name__ == '__main__':
     unittest.main()

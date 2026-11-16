@@ -2402,6 +2402,9 @@ impl Server {
             Event::Waiting => self.start_times.launch_waiting(id),
             // PL6: the agent's own title for its conversation, kept on the task.
             Event::Title { title, source } => {
+                if !crate::agent_title::titled(session.integration.as_deref()) {
+                    return Ok(());
+                }
                 let Some(title) = crate::agent_title::clean(&title) else {
                     return Ok(());
                 };

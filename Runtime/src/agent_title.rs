@@ -137,6 +137,21 @@ pub fn clean(raw: &str) -> Option<String> {
     (!text.is_empty() && !id && !bare.contains(&text.to_lowercase().as_str())).then_some(text)
 }
 
+/// Whether a task's terminal title is its agent's title: Claude Code's and Codex's
+/// only (a shell's prompt or another program's tab title, a folder or a command, isn't).
+pub fn titled(integration: Option<&str>) -> bool {
+    matches!(
+        integration,
+        Some("claude_hooks" | "codex_hooks" | "codex_terminal")
+    )
+}
+
+/// The title still to send when the agent ends: the newest one, if it isn't the
+/// one sent last (the 2 s limit doesn't hold it back any more).
+pub fn last_unsent(pending: &mut Option<String>, sent: Option<&str>) -> Option<String> {
+    pending.take().filter(|title| Some(title.as_str()) != sent)
+}
+
 /// Codex's option to put its thread's title on the terminal (checked on 0.169.0).
 pub fn codex_args() -> [String; 2] {
     ["-c".into(), r#"tui.terminal_title=["thread-title"]"#.into()]
@@ -182,6 +197,25 @@ mod tests {
         assert_eq!(clean("bad\u{202E}text\nnext"), Some("bad text next".into()));
         let long = clean(&"word ".repeat(40)).unwrap();
         assert!(long.chars().count() <= 80 && long.ends_with('…'), "{long}");
+    }
+
+    #[test]
+    fn only_claude_and_codex_titles_count_and_the_last_is_sent_at_exit() {
+        assert!(
+            titled(Some("claude_hooks"))
+                && titled(Some("codex_hooks"))
+                && titled(Some("codex_terminal"))
+        );
+        assert!(!titled(None) && !titled(Some("other")));
+        let mut pending = Some("Ok reply".to_string());
+        assert_eq!(
+            last_unsent(&mut pending, Some("Ok")),
+            Some("Ok reply".into())
+        );
+        assert_eq!(pending, None);
+        let mut same = Some("Ok".to_string());
+        assert_eq!(last_unsent(&mut same, Some("Ok")), None);
+        assert_eq!(last_unsent(&mut None, Some("Ok")), None);
     }
 
     #[test]
