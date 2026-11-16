@@ -137,7 +137,7 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertEqual(argv[-2:], ['--', args['title']])
         self.assertEqual(argv[0], '--no-daemon')
         # `--no-daemon`, AC4's five `-c mcp_servers.noon.*`, seven hooks, `--`, the prompt.
-        self.assertEqual(len(argv), 27)
+        self.assertEqual(len(argv), 29)  # PL6: and the title option
         servers = [argv[i + 1] for i, a in enumerate(argv) if a == '-c' and argv[i + 1].startswith('mcp_servers.noon.')]
         self.assertEqual(len(servers), 5)
         self.assertIn('mcp_servers.noon.default_tools_approval_mode="approve"', servers)
@@ -421,7 +421,7 @@ exec python3 BODY \"$0\" \"$@\"
         deadline = time.monotonic()+5
         while not fake.with_suffix('.argv').exists() and time.monotonic()<deadline: time.sleep(.02)
         argv = json.loads(fake.with_suffix('.argv').read_text())
-        self.assertEqual(argv, ['--no-daemon', '--', running['effective_prompt']])
+        self.assertEqual(argv, ['--no-daemon', '-c', 'tui.terminal_title=["thread-title"]', '--', running['effective_prompt']])
         self.assertTrue(argv[-1].startswith(title+'\n\nNoon requested areas'))
         self.assertFalse((Path(running['workspace'])/'injected').exists())
         self.assertEqual(running['integration'], 'codex_terminal')
@@ -462,7 +462,7 @@ exec python3 BODY \"$0\" \"$@\"
         self.wait_state(session['id'], {'running'})
         deadline = time.monotonic()+5
         while not fake.with_suffix('.argv').exists() and time.monotonic()<deadline: time.sleep(.02)
-        self.assertEqual(json.loads(fake.with_suffix('.argv').read_text()), ['--no-daemon', '--', 'fixture'])
+        self.assertEqual(json.loads(fake.with_suffix('.argv').read_text()), ['--no-daemon', '-c', 'tui.terminal_title=["thread-title"]', '--', 'fixture'])
         self.client.call('session.stop', {'id':session['id']})
         self.wait_state(session['id'], {'stopped','exited'})
 
