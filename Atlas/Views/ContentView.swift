@@ -587,7 +587,7 @@ private struct TaskListWelcome: View {
 }
 
 /// A focused list keeps attention actionable without requiring canvas or pointer input.
-private struct AttentionInboxView: View {
+struct AttentionInboxView: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
     @State private var query = ""

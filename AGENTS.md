@@ -37,8 +37,11 @@ and contact them only when needed.
 
 - **Ownership:** agents implement backend and UI code and run meaningful
   automated checks. The user does visual and hands-on UI acceptance.
-  Screenshots and app automation are denied here; don't build GUI test
-  frameworks. Record manual acceptance as pending; never invent a pass.
+  Agents look at the UI only through off-screen renders drawn from made-up
+  data: the screens' (`scripts/render_screens.sh`, PL0) and the map's
+  (`scripts/render_map.sh`). Screenshots, app automation and GUI test
+  frameworks stay denied. Record manual acceptance as pending; never invent
+  a pass.
 - **Small deliverables:** define one observable result and its checks before
   implementing. One implementation task at a time, except that while a
   task is in review the next may be implemented in its own worktree or Noon

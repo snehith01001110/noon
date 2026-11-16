@@ -164,6 +164,11 @@ if runs app; then
   render_out="$(mktemp -d "${TMPDIR:-/tmp}/atlas-render-map.XXXXXX")"
   bash scripts/render_map.sh --check --agents 6 --out "${render_out}" Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas > /dev/null
   rm -rf "${render_out}"
+  # PL0: every screen drawn off screen from made-up data (builds a private Debug
+  # build in build/PrivateDebug when it's missing or older than the sources).
+  screens_out="$(mktemp -d "${TMPDIR:-/tmp}/atlas-render-screens.XXXXXX")"
+  bash scripts/render_screens.sh --check --out "${screens_out}" > /dev/null
+  rm -rf "${screens_out}"
   # SP0: the terminal path (SP1's bars) and the client's decode (SP2's bar),
   # measured, printed and enforced.
   bash scripts/measure_terminal_path.sh --enforce > /dev/null

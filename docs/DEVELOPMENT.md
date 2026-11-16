@@ -80,7 +80,27 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full|linux|remote]`:
   needs `build/remote` and Linux as root with `openssh-server`, so on a Mac
   run it inside the Linux tier's container).
 - `app`: the layout helper, the Core and Terminal Swift tests and the
-  harness scripts.
+  harness scripts, including `render_screens.sh --check` (below).
+
+**Seeing the screens (PL0).** `bash scripts/render_screens.sh [--out DIR]
+[--only a,b] [--check]` draws each screen of the window off screen and writes
+`DIR/<screen>-<width>x<height>.png` (the window at 1120 × 720 and 1360 × 850
+points, drawn at 2×) or `DIR/<screen>.png` (a sheet or popover, at the size it
+asks for), with `DIR/report.json` (each picture's time, how much is drawn,
+and the requests the made-up data didn't answer). The default `DIR` is
+`build/PL0/screens`. It links the objects of a private Debug build
+(`$ATLAS_PRIVATE_BUILD`, else `build/PrivateDebug`, built when missing or
+older than the sources) into `scripts/render_screens.swift`, which drives the
+real store and views against a stand-in runtime
+(`scripts/render_screens_runtime.py`) answering from the committed, made-up
+`scripts/fixtures/screens/` (two projects, six tasks in each state, a
+nine-file change; the project `noon` shows this repository's committed map).
+Nothing is launched, put on screen or captured from the display: each view is
+drawn into a bitmap (`cacheDisplay`). `--check` fails when a screen doesn't
+draw, is blank or takes over 10 s; it doesn't judge taste. Open the pictures
+with the Read tool. A new screen is a `Screen` in the driver; a request the
+fixture doesn't answer is listed under `unanswered` in the report. The first
+set is kept in `build/PL0/before/` for comparisons.
 - `full` (the default): all three in that order, exactly the steps before
   the tiers; the release checkpoint's regression.
 - `soak` (SK1, opt-in, never part of `full`; by hand or nightly): the release

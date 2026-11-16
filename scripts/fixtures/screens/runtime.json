@@ -1,0 +1,807 @@
+{
+ "_note": "Made-up data for scripts/render_screens.sh (PL0): no real task or person. The project 'noon' shows this repository's own committed map (Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas); its tasks are invented.",
+ "hello": {
+  "protocol_version": 1,
+  "runtime_version": "fixture",
+  "max_sessions": 20,
+  "capabilities": [
+   "isolated_workspaces",
+   "pty",
+   "resize",
+   "interrupt",
+   "durable_sessions",
+   "crash_recovery",
+   "workspace_review",
+   "activity_stream_v1",
+   "integration_preflight_v1",
+   "integration_merge_v1",
+   "workspace_cleanup_preview_v1",
+   "workspace_cleanup_v1",
+   "workspace_cleanup_v2",
+   "tools_check_v1",
+   "session_resume_v1",
+   "files_v1",
+   "files_find_v1",
+   "workspace_commit_v1",
+   "frames_v2",
+   "files_highlight_v1",
+   "repository_panel_v1",
+   "repository_operations_v1",
+   "repository_operations_v2",
+   "agent_identities_v1",
+   "project_setup_v1",
+   "task_copies_v1",
+   "architecture_map_v1",
+   "architecture_settings_v1",
+   "architecture_cancel_v1",
+   "architecture_runs_v1",
+   "architecture_files_v1",
+   "whole_map_v1",
+   "whole_map_live_v1",
+   "whole_map_live_edges_v1",
+   "whole_map_edge_summary_v1",
+   "map_communities_v1",
+   "map_file_edges_v1",
+   "coordination_v1",
+   "coordination_forecast_v1",
+   "session_footprint_v1",
+   "map_symbols_v1",
+   "session_symbols_v1",
+   "activity_places_v1"
+  ]
+ },
+ "snapshot": {
+  "projects": [
+   {
+    "id": "f0466c34-c3d9-4295-9d38-04c3cf415f9c",
+    "name": "noon",
+    "path": "/Users/demo/code/noon",
+    "folder_present": true,
+    "requires_folder_confirmation": false
+   },
+   {
+    "id": "00000000-0000-4000-8000-00000000a002",
+    "name": "shop-web",
+    "path": "/Users/demo/code/shop-web",
+    "folder_present": true,
+    "requires_folder_confirmation": false
+   }
+  ],
+  "drafts": [],
+  "sessions": [
+   {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "project_id": "f0466c34-c3d9-4295-9d38-04c3cf415f9c",
+    "title": "Add rate limiting to the public API\nUse a token bucket per API key.",
+    "provider": "Claude Code",
+    "program": "/usr/local/bin/claude",
+    "args": [],
+    "workspace": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000001",
+    "branch": "atlas/00000000-0000-4000-8000-000000000001",
+    "state": "running",
+    "created_at": 1794800060000,
+    "attention": false,
+    "integration": "claude_hooks",
+    "agent_state": "working",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "exit_code": null
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "project_id": "f0466c34-c3d9-4295-9d38-04c3cf415f9c",
+    "title": "Fix the flaky checkout test",
+    "provider": "Codex",
+    "program": "/usr/local/bin/codex",
+    "args": [],
+    "workspace": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000002",
+    "branch": "atlas/00000000-0000-4000-8000-000000000002",
+    "state": "running",
+    "created_at": 1794800120000,
+    "attention": true,
+    "integration": "codex_hooks",
+    "agent_state": "input",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "exit_code": null
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "project_id": "00000000-0000-4000-8000-00000000a002",
+    "title": "Migrate the settings page to the new form library",
+    "provider": "Claude Code",
+    "program": "/usr/local/bin/claude",
+    "args": [],
+    "workspace": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000003",
+    "branch": "atlas/00000000-0000-4000-8000-000000000003",
+    "state": "running",
+    "created_at": 1794800180000,
+    "attention": true,
+    "integration": "claude_hooks",
+    "agent_state": "approval",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "exit_code": null
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000004",
+    "project_id": "f0466c34-c3d9-4295-9d38-04c3cf415f9c",
+    "title": "Profile the search endpoint and cut its p95",
+    "provider": "Claude Code",
+    "program": "/usr/local/bin/claude",
+    "args": [],
+    "workspace": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000004",
+    "branch": "atlas/00000000-0000-4000-8000-000000000004",
+    "state": "running",
+    "created_at": 1794800240000,
+    "attention": false,
+    "integration": "claude_hooks",
+    "agent_state": "background",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "exit_code": null
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000005",
+    "project_id": "00000000-0000-4000-8000-00000000a002",
+    "title": "Write docs for the webhook retries",
+    "provider": "Codex",
+    "program": "/usr/local/bin/codex",
+    "args": [],
+    "workspace": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000005",
+    "branch": "atlas/00000000-0000-4000-8000-000000000005",
+    "state": "exited",
+    "created_at": 1794800300000,
+    "attention": false,
+    "integration": "codex_hooks",
+    "agent_state": "review",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "exit_code": 0
+   },
+   {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "project_id": "f0466c34-c3d9-4295-9d38-04c3cf415f9c",
+    "title": "Rename the billing module",
+    "provider": "Claude Code",
+    "program": "/usr/local/bin/claude",
+    "args": [],
+    "workspace": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000006",
+    "branch": "atlas/00000000-0000-4000-8000-000000000006",
+    "state": "exited",
+    "created_at": 1794800360000,
+    "attention": false,
+    "integration": "claude_hooks",
+    "agent_state": null,
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "exit_code": 0
+   }
+  ],
+  "login_environment_ready": true,
+  "busy": [],
+  "queued": [],
+  "last_touches": {
+   "00000000-0000-4000-8000-000000000001": {
+    "file_id": "UnVudGltZS9zcmMvc2VydmVyLnJz",
+    "kind": "edit",
+    "at": 1794800596000,
+    "seq": 40
+   },
+   "00000000-0000-4000-8000-000000000002": {
+    "file_id": "QXRsYXMvVmlld3MvQ29udGVudFZpZXcuc3dpZnQ=",
+    "kind": "read",
+    "at": 1794800580000,
+    "seq": 38
+   },
+   "00000000-0000-4000-8000-000000000004": {
+    "file_id": "UnVudGltZS9zcmMvc3VwZXJ2aXNvci5ycw==",
+    "kind": "edit",
+    "at": 1794800540000,
+    "seq": 30
+   },
+   "00000000-0000-4000-8000-000000000006": {
+    "file_id": "Q29yZS9Tb3VyY2VzL0F0bGFzQ29yZS9Qcm90b2NvbC5zd2lmdA==",
+    "kind": "edit",
+    "at": 1794800100000,
+    "seq": 12
+   }
+  }
+ },
+ "providers": [
+  {
+   "name": "Claude Code",
+   "program": "/usr/local/bin/claude",
+   "capabilities": [
+    "pty"
+   ],
+   "structured_attention": true,
+   "resume": true
+  },
+  {
+   "name": "Codex",
+   "program": "/usr/local/bin/codex",
+   "capabilities": [
+    "pty",
+    "codex_hooks_v1"
+   ],
+   "structured_attention": true,
+   "resume": true
+  }
+ ],
+ "tools.check": {
+  "git": {
+   "available": true,
+   "version": "2.54.0"
+  },
+  "providers": [
+   {
+    "name": "Claude Code",
+    "program": "/usr/local/bin/claude",
+    "capabilities": [
+     "pty"
+    ],
+    "structured_attention": true,
+    "resume": true
+   },
+   {
+    "name": "Codex",
+    "program": "/usr/local/bin/codex",
+    "capabilities": [
+     "pty",
+     "codex_hooks_v1"
+    ],
+    "structured_attention": true,
+    "resume": true
+   }
+  ],
+  "login_environment_pending": false
+ },
+ "agents.identities.set": {
+  "saved": true
+ },
+ "activity.read": {
+  "events": [],
+  "cursor": "c1"
+ },
+ "_maps": {
+  "f0466c34-c3d9-4295-9d38-04c3cf415f9c": "../../../Core/Tests/AtlasCoreTests/Fixtures/WholeMap/atlas"
+ },
+ "project.architecture.read": {
+  "_by": "id",
+  "values": {},
+  "default": {
+   "job": {
+    "generation": 1,
+    "state": "running",
+    "tier_running": "structure"
+   },
+   "settings": {
+    "read_everything": true
+   }
+  }
+ },
+ "project.architecture.refresh": {
+  "generation": 1,
+  "job": {
+   "generation": 1,
+   "state": "running"
+  }
+ },
+ "project.architecture.runs": {
+  "runs": []
+ },
+ "_live": {
+  "f0466c34-c3d9-4295-9d38-04c3cf415f9c": [
+   {
+    "session": "00000000-0000-4000-8000-000000000001",
+    "live": true,
+    "revision": 3,
+    "overlay_digest": "a1",
+    "tracking_limited": false,
+    "stale": 0,
+    "listed_at": 1794800600000,
+    "truncated": false,
+    "files": [
+     [
+      "Runtime/src/server.rs",
+      "modified"
+     ],
+     [
+      "Runtime/src/server/start.rs",
+      "modified"
+     ],
+     [
+      "Runtime/src/rate_limit.rs",
+      "added"
+     ]
+    ]
+   },
+   {
+    "session": "00000000-0000-4000-8000-000000000004",
+    "live": true,
+    "revision": 2,
+    "overlay_digest": "a2",
+    "tracking_limited": false,
+    "stale": 0,
+    "listed_at": 1794800600000,
+    "truncated": false,
+    "files": [
+     [
+      "Runtime/src/supervisor.rs",
+      "modified"
+     ],
+     [
+      "Runtime/src/server.rs",
+      "modified"
+     ]
+    ]
+   }
+  ]
+ },
+ "session.changes": {
+  "_by": "id",
+  "values": {
+   "00000000-0000-4000-8000-000000000005": {
+    "session_id": "00000000-0000-4000-8000-000000000005",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "head_commit": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+    "files": [
+     {
+      "id": "untracked:ZG9jcy93ZWJob29rcy9yZXRyaWVzLm1k",
+      "path": "docs/webhooks/retries.md",
+      "status": "?",
+      "additions": 48,
+      "deletions": 0,
+      "binary": false,
+      "head_status": null,
+      "index_status": null,
+      "worktree_status": "?"
+     },
+     {
+      "id": "ZG9jcy93ZWJob29rcy9SRUFETUUubWQ=",
+      "path": "docs/webhooks/README.md",
+      "status": "M",
+      "additions": 12,
+      "deletions": 3,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "ZG9jcy93ZWJob29rcy9zaWduaW5nLm1k",
+      "path": "docs/webhooks/signing.md",
+      "status": "M",
+      "additions": 6,
+      "deletions": 6,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "c3JjL3dlYmhvb2tzL3JldHJ5LnRz",
+      "path": "src/webhooks/retry.ts",
+      "status": "M",
+      "additions": 31,
+      "deletions": 9,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "c3JjL3dlYmhvb2tzL2JhY2tvZmYudHM=",
+      "path": "src/webhooks/backoff.ts",
+      "status": "A",
+      "additions": 22,
+      "deletions": 0,
+      "binary": false,
+      "head_status": "A",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "c3JjL3dlYmhvb2tzL3JldHJ5LnRlc3QudHM=",
+      "path": "src/webhooks/retry.test.ts",
+      "status": "M",
+      "additions": 40,
+      "deletions": 2,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "c3JjL3dlYmhvb2tzL3R5cGVzLnRz",
+      "path": "src/webhooks/types.ts",
+      "status": "M",
+      "additions": 4,
+      "deletions": 1,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "Q0hBTkdFTE9HLm1k",
+      "path": "CHANGELOG.md",
+      "status": "M",
+      "additions": 3,
+      "deletions": 0,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "ZG9jcy9vbGQtcmV0cmllcy5tZA==",
+      "path": "docs/old-retries.md",
+      "status": "D",
+      "additions": 0,
+      "deletions": 27,
+      "binary": false,
+      "head_status": "D",
+      "index_status": null,
+      "worktree_status": null
+     }
+    ],
+    "observed_at": 1794800600000,
+    "target_ref": "refs/heads/main",
+    "target_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "ahead": 2,
+    "behind": 0
+   },
+   "00000000-0000-4000-8000-000000000001": {
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "head_commit": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+    "files": [
+     {
+      "id": "UnVudGltZS9zcmMvc2VydmVyLnJz",
+      "path": "Runtime/src/server.rs",
+      "status": "M",
+      "additions": 58,
+      "deletions": 12,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "UnVudGltZS9zcmMvc2VydmVyL3N0YXJ0LnJz",
+      "path": "Runtime/src/server/start.rs",
+      "status": "M",
+      "additions": 14,
+      "deletions": 3,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "UnVudGltZS9zcmMvcmF0ZV9saW1pdC5ycw==",
+      "path": "Runtime/src/rate_limit.rs",
+      "status": "A",
+      "additions": 120,
+      "deletions": 0,
+      "binary": false,
+      "head_status": "A",
+      "index_status": null,
+      "worktree_status": null
+     }
+    ],
+    "observed_at": 1794800600000,
+    "target_ref": "refs/heads/main",
+    "target_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "ahead": 2,
+    "behind": 0
+   },
+   "00000000-0000-4000-8000-000000000006": {
+    "session_id": "00000000-0000-4000-8000-000000000006",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "head_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "files": [],
+    "observed_at": 1794800600000,
+    "target_ref": "refs/heads/main",
+    "target_commit": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+    "ahead": 0,
+    "behind": 0
+   },
+   "00000000-0000-4000-8000-000000000002": {
+    "session_id": "00000000-0000-4000-8000-000000000002",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "head_commit": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+    "files": [
+     {
+      "id": "c3JjL2FwcC50cw==",
+      "path": "src/app.ts",
+      "status": "M",
+      "additions": 8,
+      "deletions": 2,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "c3JjL2FwcC50ZXN0LnRz",
+      "path": "src/app.test.ts",
+      "status": "M",
+      "additions": 15,
+      "deletions": 0,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     }
+    ],
+    "observed_at": 1794800600000,
+    "target_ref": "refs/heads/main",
+    "target_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "ahead": 2,
+    "behind": 0
+   },
+   "00000000-0000-4000-8000-000000000003": {
+    "session_id": "00000000-0000-4000-8000-000000000003",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "head_commit": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+    "files": [
+     {
+      "id": "c3JjL2FwcC50cw==",
+      "path": "src/app.ts",
+      "status": "M",
+      "additions": 8,
+      "deletions": 2,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "c3JjL2FwcC50ZXN0LnRz",
+      "path": "src/app.test.ts",
+      "status": "M",
+      "additions": 15,
+      "deletions": 0,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     }
+    ],
+    "observed_at": 1794800600000,
+    "target_ref": "refs/heads/main",
+    "target_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "ahead": 2,
+    "behind": 0
+   },
+   "00000000-0000-4000-8000-000000000004": {
+    "session_id": "00000000-0000-4000-8000-000000000004",
+    "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "head_commit": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+    "files": [
+     {
+      "id": "c3JjL2FwcC50cw==",
+      "path": "src/app.ts",
+      "status": "M",
+      "additions": 8,
+      "deletions": 2,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     },
+     {
+      "id": "c3JjL2FwcC50ZXN0LnRz",
+      "path": "src/app.test.ts",
+      "status": "M",
+      "additions": 15,
+      "deletions": 0,
+      "binary": false,
+      "head_status": "M",
+      "index_status": null,
+      "worktree_status": null
+     }
+    ],
+    "observed_at": 1794800600000,
+    "target_ref": "refs/heads/main",
+    "target_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+    "ahead": 2,
+    "behind": 0
+   }
+  }
+ },
+ "project.repository.status": {
+  "_by": "id",
+  "values": {},
+  "default": {
+   "head": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+   "branch": "main",
+   "detached": false,
+   "upstream": {
+    "remote": "origin",
+    "branch": "main",
+    "ref": "origin/main",
+    "ahead": 0,
+    "behind": 2,
+    "gone": false
+   },
+   "remotes": [
+    {
+     "name": "origin",
+     "url": "https://github.example/demo/noon.git"
+    }
+   ],
+   "dirty": {
+    "staged": 0,
+    "unstaged": 1,
+    "unmerged": 0,
+    "untracked": 2
+   },
+   "commits": [
+    {
+     "sha": "7c1e2d3000000000000000000000000000000000",
+     "short": "7c1e2d3",
+     "subject": "Retry webhook deliveries with backoff",
+     "author": "Demo Author",
+     "time": 1794800600,
+     "parents": [],
+     "refs": [
+      "HEAD -> main",
+      "origin/main"
+     ]
+    },
+    {
+     "sha": "1f3a9c0000000000000000000000000000000000",
+     "short": "1f3a9c0",
+     "subject": "Sign webhook payloads",
+     "author": "Demo Author",
+     "time": 1794795200,
+     "parents": [],
+     "refs": []
+    },
+    {
+     "sha": "4d2b8e1000000000000000000000000000000000",
+     "short": "4d2b8e1",
+     "subject": "Add the orders export",
+     "author": "Sample Person",
+     "time": 1794789800,
+     "parents": [],
+     "refs": []
+    },
+    {
+     "sha": "9a0c3f7000000000000000000000000000000000",
+     "short": "9a0c3f7",
+     "subject": "Fix the cart total rounding",
+     "author": "Demo Author",
+     "time": 1794784400,
+     "parents": [],
+     "refs": []
+    },
+    {
+     "sha": "2e6f1b4000000000000000000000000000000000",
+     "short": "2e6f1b4",
+     "subject": "Upgrade the HTTP client",
+     "author": "Sample Person",
+     "time": 1794779000,
+     "parents": [],
+     "refs": [
+      "tag: v2.3.0"
+     ]
+    },
+    {
+     "sha": "8b7a6c5000000000000000000000000000000000",
+     "short": "8b7a6c5",
+     "subject": "Cache product lookups",
+     "author": "Demo Author",
+     "time": 1794773600,
+     "parents": [],
+     "refs": []
+    },
+    {
+     "sha": "5c4d3e2000000000000000000000000000000000",
+     "short": "5c4d3e2",
+     "subject": "Paginate the search endpoint",
+     "author": "Sample Person",
+     "time": 1794768200,
+     "parents": [],
+     "refs": []
+    }
+   ],
+   "commits_truncated": false,
+   "branches": [
+    {
+     "name": "main",
+     "sha": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+     "upstream": "origin/main",
+     "ahead": 0,
+     "behind": 2,
+     "current": true,
+     "checked_out_at": "/Users/demo/code/noon"
+    },
+    {
+     "name": "atlas/00000000-0000-4000-8000-000000000001",
+     "sha": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+     "current": false,
+     "checked_out_at": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000001",
+     "task_id": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+     "name": "atlas/00000000-0000-4000-8000-000000000002",
+     "sha": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+     "current": false,
+     "checked_out_at": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000002",
+     "task_id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+     "name": "atlas/00000000-0000-4000-8000-000000000004",
+     "sha": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+     "current": false,
+     "checked_out_at": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000004",
+     "task_id": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+     "name": "atlas/00000000-0000-4000-8000-000000000006",
+     "sha": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+     "current": false,
+     "checked_out_at": "/Users/demo/Library/Application Support/Noon/workspaces/00000000-0000-4000-8000-000000000006",
+     "task_id": "00000000-0000-4000-8000-000000000006"
+    }
+   ],
+   "branches_truncated": false,
+   "remote_branches": 3,
+   "last_fetch": 1794798800000,
+   "operation": null,
+   "observed_at": 1794800600000
+  }
+ },
+ "session.integration.preflight": {
+  "_by": "id",
+  "values": {},
+  "default": {
+   "session_id": "00000000-0000-4000-8000-000000000005",
+   "source_ref": "refs/heads/atlas/00000000-0000-4000-8000-000000000005",
+   "source_commit": "7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+   "base_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+   "target_ref": "refs/heads/main",
+   "target_commit": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+   "target_checkout": "project_root",
+   "target_worktree": "/Users/demo/code/shop-web",
+   "merge_base": "1f3a9c0d2b7e4f5a6c8d9e0f1a2b3c4d5e6f7a8b",
+   "target_worktree_dirty": false,
+   "workspace_on_session_branch": true,
+   "excluded_uncommitted": 0,
+   "result": "clean",
+   "conflicts": [],
+   "conflicts_truncated": false,
+   "observed_at": 1794800600000
+  }
+ },
+ "_patches": {
+  "src/webhooks/retry.ts": "diff --git a/src/webhooks/retry.ts b/src/webhooks/retry.ts\nindex 3b18e51..a9c4f02 100644\n--- a/src/webhooks/retry.ts\n+++ b/src/webhooks/retry.ts\n@@ -1,24 +1,46 @@\n-import { sleep } from \"../util/sleep\";\n+import { nextDelay } from \"./backoff\";\n import type { Delivery, DeliveryResult } from \"./types\";\n \n-const MAX_ATTEMPTS = 3;\n+/** How many times a delivery is tried before it is given up. */\n+export const MAX_ATTEMPTS = 8;\n \n export async function deliver(delivery: Delivery): Promise<DeliveryResult> {\n-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {\n-    const response = await post(delivery);\n-    if (response.ok) return { ok: true, attempts: attempt };\n-    await sleep(1000);\n+  let attempt = 0;\n+  while (attempt < MAX_ATTEMPTS) {\n+    attempt += 1;\n+    const response = await post(delivery);\n+    if (response.ok) {\n+      return { ok: true, attempts: attempt };\n+    }\n+    if (!isRetryable(response.status)) {\n+      return { ok: false, attempts: attempt, status: response.status };\n+    }\n+    await wait(nextDelay(attempt, delivery.id));\n   }\n-  return { ok: false, attempts: MAX_ATTEMPTS };\n+  return { ok: false, attempts: attempt, gaveUp: true };\n+}\n+\n+/** 408, 429 and 5xx are worth another try; other answers are final. */\n+export function isRetryable(status: number): boolean {\n+  return status === 408 || status === 429 || status >= 500;\n }\n"
+ },
+ "_cleanup": {
+  "00000000-0000-4000-8000-000000000006": {
+   "kind": "ready",
+   "reason": "clean_integrated_owned",
+   "message": "Its work is in main.",
+   "bytes": 1843200000,
+   "disposable": [
+    {
+     "path": "node_modules",
+     "bytes": 1610000000,
+     "entries": 48211,
+     "kind": "dependency"
+    },
+    {
+     "path": "target",
+     "bytes": 220000000,
+     "entries": 3120,
+     "kind": "build"
+    }
+   ]
+  },
+  "00000000-0000-4000-8000-000000000005": {
+   "kind": "refused",
+   "reason": "unmerged_commits",
+   "message": "Its 2 commits aren't in main yet.",
+   "bytes": 312000000
+  }
+ }
+}

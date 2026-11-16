@@ -1,0 +1,10 @@
+> Write docs for the webhook retries
+
+• I read the retry code and the existing webhook docs, then wrote
+  docs/webhooks/retries.md and updated the README's table of contents.
+
+• Also fixed: retries now stop on 4xx answers other than 408 and 429.
+
+  Tests: 40 passed.
+
+› 

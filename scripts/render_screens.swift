@@ -1,0 +1,259 @@
+import AppKit
+import AtlasCore
+import Foundation
+import SwiftUI
+import UserNotifications
+@testable import Atlas
+
+// PL0: the window's screens drawn off screen from made-up data (docs/LAUNCH_SPRINT.md).
+// Linked to a private Debug build's objects by scripts/render_screens.sh; the store talks
+// to scripts/render_screens_runtime.py, which answers from scripts/fixtures/screens/.
+// Nothing is launched, no window is put on screen and nothing is captured from the display:
+// each view is drawn into a bitmap with `cacheDisplay`.
+
+@MainActor private final class NoNotifications: AgentNotificationDelivering {
+    func authorization() async -> UNAuthorizationStatus { .denied }
+    func requestAuthorization() async throws -> Bool { false }
+    func add(_ request: UNNotificationRequest) async throws {}
+    func remove(_ identifiers: [String]) {}
+}
+
+private struct RenderFailure: Error, CustomStringConvertible { let description: String }
+
+private struct Options {
+    var fixture = URL(fileURLWithPath: "scripts/fixtures/screens")
+    var out = URL(fileURLWithPath: "build/PL0/screens")
+    var data = URL(fileURLWithPath: NSTemporaryDirectory())
+    var check = false
+    var only: Set<String> = []
+    init() throws {
+        var arguments = CommandLine.arguments.dropFirst().makeIterator()
+        while let argument = arguments.next() {
+            switch argument {
+            case "--fixture": fixture = URL(fileURLWithPath: arguments.next() ?? "")
+            case "--out": out = URL(fileURLWithPath: arguments.next() ?? "")
+            case "--data": data = URL(fileURLWithPath: arguments.next() ?? "")
+            case "--only": only.formUnion((arguments.next() ?? "").split(separator: ",").map(String.init))
+            case "--check": check = true
+            default: throw RenderFailure(description: "unknown argument \(argument)")
+            }
+        }
+    }
+}
+
+/// One picture of one screen at one size.
+private struct Rendered: Encodable {
+    let screen: String
+    let width: Int, height: Int
+    let file: String
+    let milliseconds: Double
+    /// The share of pixels that differ from the most common colour: a blank render is ~0.
+    let inked: Double
+    let colours: Int
+}
+
+/// A screen: how to put the store in its state, then the view to draw.
+private struct Screen {
+    let name: String
+    let summary: String
+    /// Sheets and popovers: the most room they get (they're drawn at the size they ask
+    /// for, as a sheet window is); nil: the window's two sizes.
+    var size: CGSize? = nil
+    var empty = false
+    let prepare: @MainActor (AtlasStore) async throws -> Void
+    let view: @MainActor (AtlasStore) -> AnyView
+}
+
+private let windowSizes = [CGSize(width: 1120, height: 720), CGSize(width: 1360, height: 850)]
+
+@MainActor private func wait(_ what: String, seconds: Double = 10, _ condition: () -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !condition() {
+        if Date() > deadline { throw RenderFailure(description: "timed out waiting for \(what)") }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+/// Lets SwiftUI and AppKit settle: the main queue runs while this sleeps.
+@MainActor private func settle(_ seconds: Double = 0.4) async {
+    try? await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
+}
+
+@MainActor private func draw(_ view: AnyView, store: AtlasStore, size: CGSize, windowed: Bool, to url: URL) async throws -> (Double, Int, Double, CGSize) {
+    let started = Date()
+    // A sheet's window draws the system's dark window background under the view.
+    let backed = windowed ? view : AnyView(view.background(Color(nsColor: .windowBackgroundColor)))
+    let host = NSHostingView(rootView: backed.atlasStore(store).preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark).frame(width: windowed ? size.width : nil, height: windowed ? size.height : nil))
+    host.appearance = NSAppearance(named: .darkAqua)
+    // The window's own toolbar and title bar come from the SwiftUI scene's toolbar.
+    if windowed { host.sceneBridgingOptions = [.toolbars, .title] }
+    let window = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: size.width, height: size.height),
+                          styleMask: windowed ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.titled, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+    if windowed { window.title = "Noon"; window.toolbarStyle = .unified }
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    host.frame = NSRect(origin: .zero, size: size)
+    await settle(0.6)
+    // A sheet then takes the size its view asks for, as a sheet window does.
+    var drawnSize = size
+    if !windowed {
+        let fitting = host.fittingSize
+        drawnSize = CGSize(width: max(1, fitting.width.rounded(.up)), height: max(1, fitting.height.rounded(.up)))
+        window.setContentSize(drawnSize)
+        host.frame = NSRect(origin: .zero, size: drawnSize)
+    }
+    host.layoutSubtreeIfNeeded()
+    await settle(0.2)
+    // The window's frame view draws the title bar and toolbar too.
+    let drawn: NSView = windowed ? (host.superview ?? host) : host
+    guard let rep = drawn.bitmapImageRepForCachingDisplay(in: drawn.bounds) else { throw RenderFailure(description: "no bitmap") }
+    drawn.cacheDisplay(in: drawn.bounds, to: rep)
+    window.close()
+    guard let png = rep.representation(using: .png, properties: [:]) else { throw RenderFailure(description: "no PNG") }
+    try png.write(to: url)
+    let milliseconds = Date().timeIntervalSince(started) * 1000
+    // How much is drawn: pixels unlike the most common colour, and how many colours (sampled).
+    var counts: [UInt32: Int] = [:]
+    let step = 4
+    var samples = 0
+    if let data = rep.bitmapData {
+        let bytesPerRow = rep.bytesPerRow, bpp = rep.bitsPerPixel / 8
+        for y in stride(from: 0, to: rep.pixelsHigh, by: step) {
+            for x in stride(from: 0, to: rep.pixelsWide, by: step) {
+                let p = data + y * bytesPerRow + x * bpp
+                let key = (UInt32(p[0]) >> 3) << 10 | (UInt32(p[1]) >> 3) << 5 | (UInt32(p[2]) >> 3)
+                counts[key, default: 0] += 1; samples += 1
+            }
+        }
+    }
+    let common = counts.values.max() ?? 0
+    let inked = samples == 0 ? 0 : Double(samples - common) / Double(samples)
+    return (milliseconds, counts.count, inked, drawnSize)
+}
+
+private let taskWorking = "00000000-0000-4000-8000-000000000001"
+private let taskInput = "00000000-0000-4000-8000-000000000002"
+private let taskFinished = "00000000-0000-4000-8000-000000000005"
+private let taskMerged = "00000000-0000-4000-8000-000000000006"
+private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
+
+/// The fixture's merge check, as the runtime would send it.
+@MainActor private var fixturePath = URL(fileURLWithPath: "scripts/fixtures/screens")
+@MainActor private func fixtureCheck() -> IntegrationPreflight {
+    let data = try! Data(contentsOf: fixturePath.appendingPathComponent("runtime.json"))
+    let object = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+    let check = (object["session.integration.preflight"] as! [String: Any])["default"]!
+    return try! JSONDecoder().decode(IntegrationPreflight.self, from: JSONSerialization.data(withJSONObject: check))
+}
+
+@MainActor private func screens() -> [Screen] {
+    func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
+    return [
+        Screen(name: "welcome", summary: "The first screen, with no project", empty: true, prepare: { _ in }, view: window),
+        Screen(name: "tasks", summary: "The Tasks list with six tasks", prepare: { store in
+            store.workspace.select(.none); store.workspace.showTasks()
+        }, view: window),
+        Screen(name: "task-terminal", summary: "A working task's Terminal", prepare: { store in
+            store.workspace.showTasks(); store.workspace.select(.session(taskWorking))
+            store.workspace.setDetailTab(.terminal, sessionID: taskWorking)
+        }, view: window),
+        Screen(name: "task-changes", summary: "A finished task's Changes with a diff", prepare: { store in
+            store.workspace.showTasks(); store.workspace.select(.session(taskFinished))
+            store.workspace.setDetailTab(.changes, sessionID: taskFinished)
+        }, view: window),
+        Screen(name: "repository", summary: "A project's Repository tab", prepare: { store in
+            store.workspace.showProject(projectAPI, tab: .repository)
+        }, view: window),
+        Screen(name: "document", summary: "A file open in the document tabs", prepare: { store in
+            store.workspace.select(.none)
+            store.workspace.workbench.open(.file(.session(taskFinished), fileID: Data("src/webhooks/retry.ts".utf8).base64EncodedString()))
+        }, view: window),
+        Screen(name: "merge", summary: "The Merge sheet", size: CGSize(width: 520, height: 470), prepare: { _ in }, view: { store in
+            AnyView(MergeConfirmationSheet(check: fixtureCheck(), title: store.recordTitle(taskFinished) ?? "This task", running: false,
+                                           overlappingFiles: 0, overlapWith: "", confirm: { _ in }))
+        }),
+        Screen(name: "new-task", summary: "New Task", size: CGSize(width: 620, height: 560), prepare: { _ in },
+               view: { _ in AnyView(NewTaskView()) }),
+        Screen(name: "cleanup", summary: "Workspace Cleanup", size: CGSize(width: 900, height: 600), prepare: { _ in },
+               view: { _ in AnyView(WorkspaceCleanupView().atlasSheet()) }),
+        Screen(name: "settings", summary: "Settings", size: CGSize(width: 520, height: 420), prepare: { _ in },
+               view: { store in AnyView(AtlasSettingsView(notifications: store.notifications)) }),
+        Screen(name: "attention", summary: "The Attention list", size: CGSize(width: 420, height: 360), prepare: { _ in },
+               view: { _ in AnyView(AttentionInboxView()) }),
+    ]
+}
+
+@main private struct RenderScreens {
+    @MainActor static func main() async {
+        do { try await run() } catch {
+            FileHandle.standardError.write(Data("render_screens: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    @MainActor static func run() async throws {
+        let options = try Options()
+        fixturePath = options.fixture
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        try FileManager.default.createDirectory(at: options.out, withIntermediateDirectories: true)
+        let log = options.out.appendingPathComponent("runtime-requests.log")
+        try? FileManager.default.removeItem(at: log)
+        var rendered: [Rendered] = []
+        var failures: [String] = []
+        var stores: [Bool: AtlasStore] = [:]
+        var clients: [RuntimeClient] = []
+        defer { clients.forEach { $0.disconnect() } }
+        let chosen = screens().filter { options.only.isEmpty || options.only.contains($0.name) }
+        for screen in chosen {
+            let store: AtlasStore
+            if let existing = stores[screen.empty] { store = existing } else {
+                let defaultsName = "noon-render-screens-\(UUID().uuidString)"
+                let defaults = UserDefaults(suiteName: defaultsName)!
+                defaults.set(false, forKey: AgentNotificationService.enabledKey)
+                store = AtlasStore(startLocal: false, notifications: AgentNotificationService(delivery: NoNotifications(), defaults: defaults))
+                store.inspections.isPresented = { true }
+                let data = options.data.appendingPathComponent(screen.empty ? "empty" : "full")
+                try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+                store.agentStorage = AgentIdentityStorage(dataDirectory: data)
+                store.hostsLoaded = true
+                var arguments = [options.fixture.deletingLastPathComponent().deletingLastPathComponent()
+                    .appendingPathComponent("render_screens_runtime.py").path, options.fixture.path, log.path]
+                if screen.empty { arguments.append("--empty") }
+                let client = try RuntimeClient(transport: .process(executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                    arguments: arguments, environment: [:], dataDirectory: data, logName: "runtime.log"))
+                clients.append(client)
+                store.local.start(client: client)
+                try await wait("the stand-in runtime") { store.local.ready }
+                try await store.local.loadTools()
+                await settle(0.5)
+                stores[screen.empty] = store
+            }
+            try await screen.prepare(store)
+            await settle(0.3)
+            for size in screen.size.map({ [$0] }) ?? windowSizes {
+                let file = screen.size == nil ? "\(screen.name)-\(Int(size.width))x\(Int(size.height)).png" : "\(screen.name).png"
+                do {
+                    let (ms, colours, inked, drawnSize) = try await draw(screen.view(store), store: store, size: size, windowed: screen.size == nil,
+                                                              to: options.out.appendingPathComponent(file))
+                    rendered.append(Rendered(screen: screen.name, width: Int(drawnSize.width), height: Int(drawnSize.height),
+                                             file: file, milliseconds: (ms * 10).rounded() / 10, inked: (inked * 1000).rounded() / 1000, colours: colours))
+                    print(String(format: "%@ %@ %d×%d, %.0f ms, %.1f%% drawn, %d colours", screen.name, file,
+                                 Int(drawnSize.width), Int(drawnSize.height), ms, inked * 100, colours))
+                    if inked < 0.01 || colours < 4 { failures.append("\(file) is blank (\(colours) colours)") }
+                    if ms > 10_000 { failures.append("\(file) took \(Int(ms)) ms") }
+                } catch { failures.append("\(file): \(error)") }
+            }
+        }
+        let unanswered = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        struct Report: Encodable { let screens: [Rendered]; let failures: [String]; let unanswered: [String] }
+        let report = Report(screens: rendered, failures: failures,
+                            unanswered: Array(Set(unanswered.split(separator: "\n").map(String.init))).sorted())
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(report).write(to: options.out.appendingPathComponent("report.json"))
+        for failure in failures { print("FAIL \(failure)") }
+        if options.check && !failures.isEmpty { exit(1) }
+    }
+}

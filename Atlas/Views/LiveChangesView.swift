@@ -505,7 +505,7 @@ private struct MergeAttemptView: View {
 
 /// Confirms an explicit merge. Merging runs the repository's hooks like the user's own
 /// `git merge`; Skip hooks maps to `--no-verify`.
-private struct MergeConfirmationSheet: View {
+struct MergeConfirmationSheet: View {
     @Environment(\.dismiss) private var dismiss
     let check: IntegrationPreflight
     let title: String

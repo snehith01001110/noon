@@ -1,0 +1,31 @@
+╭──────────────────────────────────────────────────────╮
+│ ✻ Welcome to the agent (made-up output for renders)  │
+╰──────────────────────────────────────────────────────╯
+
+> Add rate limiting to the public API
+  Use a token bucket per API key.
+
+⏺ I'll look at how requests reach the handlers first.
+
+⏺ Read(Runtime/src/server.rs)
+  ⎿  Read 412 lines
+
+⏺ Search(pattern: "fn handle_request", path: "Runtime/src")
+  ⎿  Found 3 files
+
+⏺ The handlers share one entry point, so a limiter there covers every route.
+  I'll add a token bucket keyed by API key, refilled once a second.
+
+⏺ Write(Runtime/src/rate_limit.rs)
+  ⎿  Wrote 120 lines to Runtime/src/rate_limit.rs
+
+⏺ Update(Runtime/src/server.rs)
+  ⎿  Updated Runtime/src/server.rs with 58 additions and 12 removals
+
+⏺ Bash(cargo test rate_limit)
+  ⎿  running 6 tests
+     test rate_limit::refills_once_a_second ... ok
+     test rate_limit::separate_keys_separate_buckets ... ok
+     test result: ok. 6 passed; 0 failed
+
+✻ Wiring the limiter into the request path… (esc to interrupt)

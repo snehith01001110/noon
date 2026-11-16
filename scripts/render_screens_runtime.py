@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""PL0: a stand-in runtime for scripts/render_screens.sh. It answers the app's requests
+from made-up data (scripts/fixtures/screens/runtime.json) and never touches a repository,
+a process or the user's data.
+
+    render_screens_runtime.py FIXTURE_DIR LOG [--empty]
+
+A response in runtime.json is either the result itself or {"_by": PARAM, "values":
+{VALUE: result}, "default": result} to answer by one of the request's parameters.
+`session.output` sends the task's terminal/<id>.txt once. A project named in "_maps" gets
+its map from a scripts/dump_map.py dump (publication.json, files.json, summary.json,
+file_edges.json), served as the runtime serves them. Methods the fixture lacks are
+answered with an error and named in LOG (render_screens --check reads it)."""
+import base64
+import json
+import sys
+from pathlib import Path
+
+fixture_dir, log_path = Path(sys.argv[1]), Path(sys.argv[2])
+empty = '--empty' in sys.argv[3:]
+fixture = json.loads((fixture_dir / 'runtime.json').read_text())
+log = log_path.open('a')
+RECORDS = ('entities', 'relations', 'evidence', 'contexts', 'coverage', 'occurrences')
+maps = {}
+for project, folder in fixture.get('_maps', {}).items():
+    dump = (fixture_dir / folder).resolve()
+    publication = json.loads((dump / 'publication.json').read_text())
+    maps[project] = {'publication': publication, 'files': json.loads((dump / 'files.json').read_text()),
+                     'summary': json.loads((dump / 'summary.json').read_text()),
+                     'file_edges': json.loads((dump / 'file_edges.json').read_text()) if (dump / 'file_edges.json').exists() else None}
+
+
+def map_answer(method, params):
+    """The map methods for a project with a dump; None for any other request."""
+    found = maps.get(params.get('id'))
+    if method == 'activity.read':
+        return None
+    if not found:
+        return None
+    publication = found['publication']
+    if method == 'project.architecture.read':
+        header = {k: v for k, v in publication.items() if k not in RECORDS}
+        return {'full': header, 'job': {'generation': publication['generation'], 'state': 'idle'},
+                'settings': {'read_everything': True}}
+    if method == 'project.architecture.records':
+        return {'records': publication[params['collection']]}
+    if method == 'project.map.files':
+        return found['files'][0]
+    if method == 'project.map.edge_summary':
+        return found['summary']
+    if method == 'project.map.file_edges' and found['file_edges']:
+        return found['file_edges']
+    if method == 'project.map.edges':
+        return {'revision': found['files'][0]['revision'], 'edges': [], 'truncated': False}
+    if method == 'project.map.live':
+        return {'status': 'complete', 'revision': 1, 'sessions': fixture.get('_live', {}).get(params['id'], [])}
+    return None
+
+
+def answer(method, params):
+    if method == 'snapshot' and empty:
+        return {'projects': [], 'drafts': [], 'sessions': [], 'login_environment_ready': True}
+    if method == 'session.output':
+        if params.get('after', 0):
+            return {'chunks': [], 'first_available': 1, 'retention_bytes': 1048576, 'truncated': False, 'more': False}
+        path = fixture_dir / 'terminal' / f"{params['id']}.txt"
+        text = path.read_text().replace('\n', '\r\n') if path.exists() else ''
+        data = base64.b64encode(text.encode()).decode()
+        return {'chunks': [{'seq': 1, 'data': data}] if text else [], 'first_available': 1,
+                'retention_bytes': 1048576, 'truncated': False, 'more': False}
+    if method == 'session.diff':
+        # The file asked for, by its id (base64 of its path, `untracked:` for a new file).
+        file_id = params['file_id']
+        path = base64.b64decode(file_id.removeprefix('untracked:')).decode()
+        patch = fixture.get('_patches', {}).get(path)
+        if patch is None:
+            body = ''.join(f'+{line}\n' for line in [f'# {path}', '', 'Made-up content for the renders.'])
+            patch = f'diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,3 @@\n{body}'
+        return {'session_id': params['id'], 'file_id': file_id, 'path': path, 'patch': patch,
+                'binary': False, 'truncated': False, 'observed_at': 1794800600000}
+    if method == 'files.read':
+        # A file's text: the new side of its patch in "_patches", else a made-up line.
+        file_id = params['id']
+        path = base64.b64decode(file_id.removeprefix('untracked:')).decode()
+        patch = fixture.get('_patches', {}).get(path)
+        if patch:
+            body = patch.split('\n@@', 1)[1].split('\n', 1)[1]
+            text = ''.join(line[1:] + '\n' for line in body.split('\n') if line and line[0] in ' +')
+        else:
+            text = f'// {path}: made-up content for the renders.\n'
+        return {'id': file_id, 'path': path, 'size': len(text.encode()), 'kind': 'text', 'truncated': False,
+                'lossy': False, 'observed_at': 1794800600000, 'content': text, 'line_count': text.count('\n'),
+                'language': 'typescript' if path.endswith('.ts') else None, 'highlights_truncated': False}
+    if method == 'session.workspace.cleanup.status':
+        return {'version': 1, 'session_id': params['id'], 'kind': 'not_requested'}
+    if method == 'session.workspace.cleanup.preview':
+        # From the fixture's "_cleanup": {session id: {kind, reason, message, bytes}}.
+        sid = params['id']
+        session = next(s for s in fixture['snapshot']['sessions'] if s['id'] == sid)
+        found = fixture.get('_cleanup', {}).get(sid) or {'kind': 'refused', 'reason': 'running', 'message': 'The task is running.'}
+        ready = found['kind'] == 'ready'
+        head = '7c1e2d3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d'
+        return {'version': 1, 'session_id': sid, 'target_ref': 'refs/heads/main', 'target_source': 'project_branch',
+                'mutation_performed': False, 'cleanup_authorized': False, 'kind': found['kind'], 'eligible': ready,
+                'workspace': session['workspace'], 'branch': session['branch'], 'reason': found['reason'],
+                'message': found['message'], 'observed_at': 1794800600000, 'base_commit': session['base_commit'],
+                'workspace_head': head, 'target_commit': head, 'workspace_bytes': found.get('bytes', 0),
+                'disposable': found.get('disposable', []), 'disposable_omitted': 0,
+                'disposable_bytes': sum(d['bytes'] for d in found.get('disposable', []))}
+    mapped = map_answer(method, params)
+    if mapped is not None:
+        return mapped
+    if method == 'activity.read':
+        page = dict(fixture.get('activity.read') or {'events': []})
+        page['architecture'] = {p: {'generation': m['publication']['generation'], 'state': 'idle'} for p, m in maps.items()}
+        page['codegraph'] = {p: {'state': 'complete', 'generation': m['publication']['generation'],
+                                 'files_done': m['files'][0]['files_total'], 'files_total': m['files'][0]['files_total']}
+                             for p, m in maps.items()}
+        return page
+    if method not in fixture:
+        raise KeyError(method)
+    result = fixture[method]
+    if isinstance(result, dict) and '_by' in result:
+        key = params.get(result['_by'])
+        key = json.dumps(key, sort_keys=True) if isinstance(key, (dict, list)) else key
+        if key in result['values']:
+            return result['values'][key]
+        if 'default' in result:
+            return result['default']
+        raise KeyError(f'{method} {key}')
+    return result
+
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method, params = request['method'], request.get('params') or {}
+    reply = {'version': 1, 'id': request['id']}
+    try:
+        reply['result'] = answer(method, params)
+    except KeyError as missing:
+        log.write(f'unanswered {missing.args[0]}\n'); log.flush()
+        reply['error'] = {'code': 'operation_failed', 'message': 'Not in the made-up data.'}
+    print(json.dumps(reply), flush=True)
+    if method == 'shutdown':
+        break
