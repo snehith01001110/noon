@@ -282,6 +282,15 @@ impl Server {
             "starts.recent" => Ok(self.start_times.recent()),
             "project.task_setup.get" => self.task_setup_get(&request.params),
             "project.task_setup.set" => self.task_setup_set(&request.params),
+            "project.agent_trust.set" => {
+                let id = field(&request.params, "id")?;
+                self.db.require_visible_project(id)?;
+                let trusted = request.params["trusted"]
+                    .as_bool()
+                    .context("trusted must be true or false")?;
+                crate::agent_trust::save(&self.db.0, id, trusted)?;
+                Ok(json!({"saved": true}))
+            }
             "logs.tail" => Ok(crate::listen::logs_tail(&self.dir, &request.params)),
             "agents.identities.set" => self.set_agent_identities(&request.params),
             "activity.read" => {
@@ -1495,6 +1504,10 @@ impl Server {
         specification["login_environment"] = json!(crate::login_env::environment());
         // AC2: the hook commands read the agents' facts from here.
         specification["data_dir"] = json!(self.dir);
+        // PL4: the project's agents trust Noon's workspaces of it.
+        if crate::agent_trust::load(&self.db.0, &session.project_id)? == Some(true) {
+            specification["agent_trust"] = json!(true);
+        }
         // PL2: Claude Code's batch hook from this runtime's answer for the binary,
         // asked once per binary rather than by every supervisor.
         if session.integration.as_deref() == Some("claude_hooks") {
@@ -1597,8 +1610,16 @@ impl Server {
                 crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
             let data = self.dir.clone();
             let key = self.next_inspection;
+            // PL4: a Claude Code task's workspace leaves Claude's settings with it.
+            let forget = (session.integration.as_deref() == Some("claude_hooks"))
+                .then(|| {
+                    let environment = crate::login_env::environment().unwrap_or_default();
+                    crate::agent_trust::claude_config(&environment)
+                        .map(|config| (config, PathBuf::from(&session.workspace)))
+                })
+                .flatten();
             self.queue_inspection(request.id.clone(), move || {
-                crate::inspection::retained_operation(|| {
+                let result = crate::inspection::retained_operation(|| {
                     crate::workspace_cleanup_journal::commit(
                         session,
                         repository,
@@ -1607,7 +1628,14 @@ impl Server {
                         params.request,
                         params.external_writers_closed,
                     )
-                })
+                });
+                if let (Ok(reply), Some((config, workspace))) = (&result, &forget) {
+                    if matches!(reply["kind"].as_str(), Some("removed" | "completed")) {
+                        // Best effort: a settings file Noon can't edit safely is left.
+                        let _ = crate::agent_trust::claude_edit(config, workspace, false);
+                    }
+                }
+                result
             })?;
             self.reconciling.insert(key, id);
             return Ok(());

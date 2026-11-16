@@ -483,6 +483,8 @@ struct PendingApproval {
 }
 
 pub struct Observer {
+    /// PL4: its workspace trusted for this run.
+    trusted: bool,
     directory: crate::private_tmp::Folder,
     socket: UnixDatagram,
     owner: String,
@@ -511,6 +513,7 @@ impl Observer {
         socket.set_nonblocking(true)?;
         Ok(Self {
             add_dirs: Vec::new(),
+            trusted: false,
             directory,
             socket,
             owner: owner.into(),
@@ -554,9 +557,16 @@ impl Observer {
     pub fn add_dirs(&mut self, folders: Vec<std::path::PathBuf>) {
         self.add_dirs = folders;
     }
+    /// PL4: its workspace trusted for this run (the project's choice).
+    pub fn trust_workspace(&mut self) {
+        self.trusted = true;
+    }
     pub fn hook_args(&self) -> Result<Vec<String>> {
         let command = toml::Value::String(HOOK_COMMAND.into()).to_string();
         let mut args = vec!["--no-daemon".into()];
+        if self.trusted {
+            args.extend(crate::agent_trust::codex_args(&self.workspace));
+        }
         // XP8: `--add-dir` once per copy (`codex resume` takes it after `resume`).
         for folder in &self.add_dirs {
             args.extend(["--add-dir".into(), folder.to_string_lossy().into_owned()]);

@@ -70,6 +70,8 @@ struct ProjectInspector: View {
             hubs
             // PL3: the files and the command each new task starts with.
             ProjectTaskSetupSection(projectID: projectID)
+            // PL4: whether its agents trust Noon's workspaces of it.
+            ProjectAgentTrustToggle(projectID: projectID)
         }
         .padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
     }

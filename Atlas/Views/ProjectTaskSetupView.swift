@@ -117,3 +117,37 @@ struct ProjectTaskSetupSection: View {
         }
     }
 }
+
+/// PL4: "Let agents trust Noon's workspaces" in a project's details: the answer to
+/// the question its first task asked, changeable at any time.
+struct ProjectAgentTrustToggle: View {
+    @EnvironmentObject private var store: AtlasStore
+    let projectID: String
+    @State private var saving = false
+
+    private var project: AtlasProject? { store.projects.first { $0.id.uuidString.lowercased() == projectID } }
+
+    var body: some View {
+        if let project, let trust = project.agentTrust {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                Toggle("Let agents trust Noon's workspaces", isOn: Binding(get: { trust == "trusted" }, set: { set($0) }))
+                    .toggleStyle(.switch).controlSize(.small).disabled(saving)
+                Text(AgentTrustText.explanation + " It covers neither Codex's one-time hook review nor any permission prompt.")
+                    .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.padding(.top, AtlasTheme.Space.xs)
+        }
+    }
+
+    private func set(_ trusted: Bool) {
+        guard let client = store.client(forProject: projectID) else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await client.setAgentTrust(projectID: projectID, trusted: trusted)
+                try? await store.refresh()
+            } catch { store.runtimeError = error.localizedDescription }
+        }
+    }
+}

@@ -106,13 +106,18 @@ public struct ProjectRecord: Codable, Identifiable, Sendable {
     public let id: String; public let name: String; public let path: String
     public let requiresFolderConfirmation: Bool?
     public let folderPresent: Bool?
-    public init(id: String, name: String, path: String, requiresFolderConfirmation: Bool? = nil, folderPresent: Bool? = nil) {
+    /// PL4: whether its agents trust Noon's workspaces: `trusted`, `ask`, `unset`
+    /// (not asked yet), or nil (a runtime before it: never asked).
+    public var agentTrust: String? = nil
+    public init(id: String, name: String, path: String, requiresFolderConfirmation: Bool? = nil, folderPresent: Bool? = nil,
+                agentTrust: String? = nil) {
         self.id = id; self.name = name; self.path = path
         self.requiresFolderConfirmation = requiresFolderConfirmation; self.folderPresent = folderPresent
+        self.agentTrust = agentTrust
     }
     enum CodingKeys: String, CodingKey {
         case id, name, path
-        case requiresFolderConfirmation = "requires_folder_confirmation", folderPresent = "folder_present"
+        case requiresFolderConfirmation = "requires_folder_confirmation", folderPresent = "folder_present", agentTrust = "agent_trust"
     }
 }
 public struct DraftRecord: Codable, Identifiable, Sendable {

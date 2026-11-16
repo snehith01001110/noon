@@ -233,9 +233,19 @@ up, and does nothing until you click **Set Up and Add**:
   Codex, its newest conversation there). A task that can be resumed, such
   as one that stopped when Noon closed, also shows **Resume**.
 - **What Noon shows about an agent:**
-  - Claude Code: what it reads, edits and asks. Each task has a folder of
-    its own, and Claude may ask whether you trust it, with "No, exit"
-    selected: choose "Yes, I trust this folder" in the task's terminal.
+  - **Trust, once per project:** Claude Code and Codex ask whether to trust
+    every new folder, and each task has a fresh one. At a project's first
+    task Noon asks once, "Let agents trust Noon's workspaces of this
+    project?"; with **Trust for This Project**, Noon records that trust for
+    each task's workspace as it creates it (Claude Code: that folder's entry
+    in its `.claude.json`, removed when the workspace is cleaned up; Codex: an
+    option for that run, nothing written), so neither asks. Change it any time
+    in the project's details. It never covers Codex's one-time "Hooks need
+    review" or any permission prompt, and if Noon can't record it safely the
+    agent simply asks.
+  - Claude Code: what it reads, edits and asks. Without that trust, Claude
+    asks whether you trust each task's folder, with "No, exit" selected:
+    choose "Yes, I trust this folder" in the task's terminal.
     Until Claude's hooks report, the task reads "Waiting for Claude".
   - Codex: its tools and when it needs you, through Codex hooks. Codex first
     asks "Trust this folder?" for the project (with "Trust and continue"

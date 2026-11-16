@@ -324,6 +324,13 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
         finally:
             tests.tearDown()
     server.shutdown()
+    # PL4: the way Noon records folder trust still works on this claude.
+    import agent_trust_probe
+    plain, _ = agent_trust_probe.asks('claude', False)
+    trusted, untouched = agent_trust_probe.asks('claude', True)
+    check(plain and not trusted and untouched,
+          'trust recorded by Noon (PL4) skips the folder question; without it the question shows',
+          json.dumps({'asks_without': plain, 'asks_with': trusted, 'settings_as_expected': untouched}))
     print('All checks passed.' if not failures else f'{len(failures)} check(s) failed.')
     sys.exit(1 if failures else 0)
 

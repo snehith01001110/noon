@@ -8,6 +8,8 @@ struct AtlasProject: Identifiable, Codable, Equatable {
     let isDemo: Bool
     var hostID: HostID? = nil
     var folderPresent: Bool? = nil
+    /// PL4: `trusted`, `ask`, `unset` (not asked yet), or nil (a runtime before it).
+    var agentTrust: String? = nil
 
     static let demo = AtlasProject(
         id: UUID(uuidString: "A71A5000-0000-0000-0000-000000000001")!,

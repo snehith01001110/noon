@@ -1,8 +1,19 @@
+import AppKit
 import AtlasCore
 import Foundation
 
 // Starting a task: `runTask` (moved whole out of AtlasStore.swift for XP9).
 @MainActor extension AtlasStore {
+    /// PL4: the question at a project's first task: true to trust, false to keep asking.
+    static func askAgentTrust(project: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = AgentTrustText.question(project: project)
+        alert.informativeText = AgentTrustText.explanation
+        alert.addButton(withTitle: AgentTrustText.trust)
+        alert.addButton(withTitle: AgentTrustText.keepAsking)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     /// PL3: after a task's setup failed: run its command again, or start the agent anyway.
     func answerTaskSetup(sessionID: String, runAgain: Bool) {
         guard let client = client(forSession: sessionID) else { return }
@@ -35,8 +46,13 @@ import Foundation
         let (draftID, sessionID) = ids
         // PL1: Return, for the start's stamps (once per task).
         PerformanceLog.shared.taskStartBegan(sessionID)
+        // PL4: a project's first task asks once whether its agents trust Noon's
+        // workspaces of it (Claude Code and Codex ask about every new folder).
+        let askTrust = project.agentTrust == "unset"
+        let trusted = askTrust ? Self.askAgentTrust(project: project.name) : nil
         perform(.project(projectID)) { client in
           do {
+            if let trusted { try await client.setAgentTrust(projectID: projectID, trusted: trusted) }
             guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
             let launchMode = try await self.refreshedLaunchMode(mode, program: program, launchID: sessionID, client: client) ?? mode
             let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: agent.name,

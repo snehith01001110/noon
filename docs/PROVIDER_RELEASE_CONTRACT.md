@@ -193,6 +193,13 @@ the next prompt; the terminal keeps working. A change that keeps the same form
 but changes what an event means can't be detected this way, which is what the
 two checks above are for. [Official OpenAI hooks documentation](https://learn.chatgpt.com/docs/hooks)
 requires review/trust of non-managed hooks; Atlas does not bypass that policy.
+PL4: folder trust is another matter: with a project's agents trusted (the
+user's one yes), Codex gets `-c projects={"<workspace>"={trust_level="trusted"}}`
+(checked on 0.169.0: the dotted form `projects."<path>".trust_level` is
+ignored) and Claude Code's `.claude.json` gets the workspace's
+`hasTrustDialogAccepted` (2.1.325's own advice; it has no option for it).
+`scripts/agent_trust_probe.py`, run by both installed-agent checks, catches an
+agent update that stops honouring either.
 
 **A new conversation in the task's terminal (N11).** Claude Code runs
 with `--session-id <task id>`, and Noon's hooks follow one conversation at

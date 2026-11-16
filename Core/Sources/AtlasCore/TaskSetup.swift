@@ -75,7 +75,19 @@ public enum TaskSetupChecklist {
     }
 }
 
+/// PL4: the question at a project's first task, and its switch's words.
+public enum AgentTrustText {
+    public static func question(project: String) -> String { "Let agents trust Noon's workspaces of \(project)?" }
+    public static let explanation = "Each task works in a fresh copy of this project that Noon makes, and Claude Code and Codex ask whether to trust every new folder. If you say yes, Noon records that trust for each task's workspace as it creates it."
+    public static let trust = "Trust for This Project"
+    public static let keepAsking = "Keep Asking"
+}
+
 extension RuntimeClient {
+    /// PL4: the project's agents trust Noon's workspaces of it (or keep asking).
+    public func setAgentTrust(projectID: String, trusted: Bool) async throws {
+        _ = try await request("project.agent_trust.set", params: .object(["id": .string(projectID), "trusted": .bool(trusted)]))
+    }
     public func taskSetup(projectID: String) async throws -> TaskSetupState {
         try await request("project.task_setup.get", params: .object(["id": .string(projectID)]), timeout: 20, as: TaskSetupState.self)
     }
