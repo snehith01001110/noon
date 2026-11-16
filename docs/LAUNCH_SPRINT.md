@@ -21,6 +21,10 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL9:** Unified | Side by side in Changes when its pane is 900 pt or more,
+  remembered: PL8's model drawn twice (`PatchHunk.pairs`: context on both sides,
+  removed lines facing the added lines that follow them). Pictures at 900 and
+  1,400 pt in `build/PL9/screens/` (two new render screens).
 - **PL8:** Changes shows the whole change in one scroll: a bar per file (closes
   it), old and new numbers, syntax colours from the runtime's spans on the patch
   (`diff_highlights_v1`), changed words marked, unchanged stretches folded and

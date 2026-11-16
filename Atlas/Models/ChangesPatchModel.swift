@@ -15,6 +15,8 @@ struct ReviewFileKey: Hashable {
     let key: ReviewFileKey
     private(set) var file: PatchFile?
     private(set) var rows: [PatchRow] = []
+    /// PL9: the same, side by side.
+    private(set) var pairedRows: [PatchRow] = []
     private(set) var error: String?
     /// The patch said it was cut at the runtime's 256 KiB.
     private(set) var truncated = false
@@ -38,6 +40,7 @@ struct ReviewFileKey: Hashable {
         // Lines may have moved: opened stretches are read again on a click.
         opened = [:]; opening = []
         rows = PatchRow.rows(file, opened: opened)
+        pairedRows = PatchRow.rows(file, opened: opened, paired: true)
     }
     func fail(_ message: String) { if error != message { error = message } }
     func beginOpening(_ hunk: Int) { opening.insert(hunk) }
@@ -46,10 +49,11 @@ struct ReviewFileKey: Hashable {
         guard let file else { return }
         opened[hunk] = lines
         rows = PatchRow.rows(file, opened: opened)
+        pairedRows = PatchRow.rows(file, opened: opened, paired: true)
     }
     func failOpening(_ hunk: Int) { opening.remove(hunk) }
     /// Drops the parsed patch (cache pressure); it is read again when shown.
-    func evict() { file = nil; rows = []; patch = ""; cost = 0; opened = [:]; readFor = nil }
+    func evict() { file = nil; rows = []; pairedRows = []; patch = ""; cost = 0; opened = [:]; readFor = nil }
 }
 
 /// One drawn row of a file's patch.
@@ -60,6 +64,8 @@ enum PatchRow: Identifiable, Equatable {
     case unchanged(hunk: Int, index: Int, old: Int, new: Int, text: String)
     case header(hunk: Int, text: String)
     case line(hunk: Int, index: Int, PatchLine)
+    /// PL9: a side-by-side row.
+    case pair(hunk: Int, index: Int, PatchPair)
 
     var id: String {
         switch self {
@@ -67,10 +73,11 @@ enum PatchRow: Identifiable, Equatable {
         case .unchanged(let hunk, let index, _, _, _): "u\(hunk).\(index)"
         case .header(let hunk, _): "h\(hunk)"
         case .line(let hunk, let index, _): "l\(hunk).\(index)"
+        case .pair(let hunk, let index, _): "p\(hunk).\(index)"
         }
     }
 
-    static func rows(_ file: PatchFile, opened: [Int: [String]]) -> [PatchRow] {
+    static func rows(_ file: PatchFile, opened: [Int: [String]], paired: Bool = false) -> [PatchRow] {
         var rows: [PatchRow] = []
         rows.reserveCapacity(file.lineCount + file.hunks.count * 2)
         for (index, hunk) in file.hunks.enumerated() {
@@ -86,7 +93,11 @@ enum PatchRow: Identifiable, Equatable {
             // A hunk's row names the function or section Git found; without one the
             // fold or the change itself starts the hunk.
             if !hunk.section.isEmpty { rows.append(.header(hunk: index, text: hunk.section)) }
-            for (offset, line) in hunk.lines.enumerated() { rows.append(.line(hunk: index, index: offset, line)) }
+            if paired {
+                for (offset, pair) in hunk.pairs.enumerated() { rows.append(.pair(hunk: index, index: offset, pair)) }
+            } else {
+                for (offset, line) in hunk.lines.enumerated() { rows.append(.line(hunk: index, index: offset, line)) }
+            }
         }
         return rows
     }

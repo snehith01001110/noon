@@ -485,7 +485,11 @@ show as "42 unchanged lines": click to open them. The file list beside it is
 the outline: click a file to go there; the file at the top of the scroll is
 marked. With the scroll focused (click it), **⌥↓** and **⌥↑** go to the next
 and previous change, **⌥⇧↓** and **⌥⇧↑** to the next and previous file (also
-in the Navigate menu). **File** mode still shows one whole file with its
+in the Navigate menu). When the Changes pane is 900 points wide or more
+(View → Focus Details gives it that), **Unified** or **Side by side** shows
+beside Diff and File: side by side puts the old lines on the left and the new
+on the right, with the same colours, marks, folds and keys. Noon remembers
+the choice. **File** mode still shows one whole file with its
 changed lines tinted, where text can be selected and copied.
 
 **Committing in Changes:** when the agent isn't working (it has stopped, or

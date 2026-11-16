@@ -338,3 +338,35 @@ public enum WordMarks {
         return (keptA, keptB)
     }
 }
+
+/// PL9: one row of a side-by-side diff: the old side's line on the left, the new
+/// side's on the right. A context line is on both; a run of removed lines pairs in
+/// order with the added lines that follow it (the same pairing as `WordMarks`), and
+/// what one side has more of faces nothing.
+public struct PatchPair: Equatable, Sendable {
+    public var left: PatchLine?
+    public var right: PatchLine?
+    public init(left: PatchLine?, right: PatchLine?) { self.left = left; self.right = right }
+}
+
+extension PatchHunk {
+    public var pairs: [PatchPair] {
+        var result: [PatchPair] = []
+        result.reserveCapacity(lines.count)
+        var index = 0
+        while index < lines.count {
+            switch lines[index].kind {
+            case .context:
+                result.append(PatchPair(left: lines[index], right: lines[index])); index += 1
+            case .removed, .added:
+                var removed: [PatchLine] = [], added: [PatchLine] = []
+                while index < lines.count, lines[index].kind == .removed { removed.append(lines[index]); index += 1 }
+                while index < lines.count, lines[index].kind == .added { added.append(lines[index]); index += 1 }
+                for row in 0..<max(removed.count, added.count) {
+                    result.append(PatchPair(left: row < removed.count ? removed[row] : nil, right: row < added.count ? added[row] : nil))
+                }
+            }
+        }
+        return result
+    }
+}

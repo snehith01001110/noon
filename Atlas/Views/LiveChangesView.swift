@@ -16,6 +16,10 @@ struct SessionChangesContent: View {
     /// Stage, discard and commit (GP2).
     @ObservedObject var commits: WorkspaceCommitModel
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
+    /// PL9: Unified or Side by side, remembered; side by side needs 900 pt.
+    @AppStorage("noon.changes.sideBySide") private var sideBySide = false
+    @State private var paneWidth: CGFloat = 0
+    private var showsSideBySide: Bool { sideBySide && paneWidth >= 900 }
     /// The files a Discard… waits to have confirmed.
     @State private var discarding: DiscardRequest?
 
@@ -99,6 +103,11 @@ struct SessionChangesContent: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { Spacer() }
         }.padding(AtlasTheme.Space.xl)
+        // PL9: the Changes pane's width decides whether side by side is offered.
+        .background(GeometryReader { proxy in
+            Color.clear.onAppear { paneWidth = proxy.size.width }
+                .onChange(of: proxy.size.width) { _, width in paneWidth = width }
+        })
         .alert(discarding.map { GitWriteText.discardTitle(paths: $0.paths) } ?? "", isPresented: Binding(
             get: { discarding != nil }, set: { if !$0 { discarding = nil } }), presenting: discarding) { request in
             Button("Discard", role: .destructive) { commits.discard(sessionID: sessionID, fileIDs: request.ids) }
@@ -284,6 +293,13 @@ struct SessionChangesContent: View {
                             Label(store.isLocalRoot(.session(sessionID)) ? "Open in Editor" : "Open in Terminal", systemImage: store.isLocalRoot(.session(sessionID)) ? "arrow.up.forward.app" : "terminal")
                         }.controlSize(.small).labelStyle(.iconOnly).help(store.isLocalRoot(.session(sessionID)) ? "Open this file in your editor" : "Open its folder in Terminal")
                     }
+                    // PL9: the diff's layout, offered when there's room for two columns.
+                    if !showsFile && paneWidth >= 900 {
+                        AtlasSegmentedControl(segments: [.init(value: false, title: "Unified"), .init(value: true, title: "Side by side")],
+                                              selection: $sideBySide, label: "Show the diff unified or side by side",
+                                              hint: "Side by side shows the old file on the left and the new on the right", small: true)
+                            .fixedSize()
+                    }
                     modePicker(file)
                 }
             }
@@ -292,7 +308,7 @@ struct SessionChangesContent: View {
             } else if let changes {
                 // PL8: the whole change in one scroll.
                 ChangesScrollView(sessionID: sessionID, files: changes.files, model: review.patches,
-                                  fontSize: CGFloat(store.terminalFontSize - 1),
+                                  fontSize: CGFloat(store.terminalFontSize - 1), sideBySide: showsSideBySide,
                                   openGap: store.inspections(forSession: sessionID).filesAvailable ? { key, gap in openGap(key, gap) } : nil)
             } else {
                 diffPreview

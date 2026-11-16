@@ -86,3 +86,24 @@ private func corpus(_ name: String) throws -> String {
     let cut = PatchFile.parse("@@ -1,5 +1,5 @@\n a\n-b\n+c\n", truncated: true)
     #expect(cut.truncated && cut.hunks[0].lines.count == 3)
 }
+
+// PL9: side by side.
+@Test func sideBySidePairsRemovedWithAddedLinesAndContextWithItself() throws {
+    let hunk = PatchFile.parse("@@ -1,6 +1,6 @@\n a\n-b\n-c\n+B\n d\n+e\n+f\n-g\n").hunks[0]
+    let rows = hunk.pairs.map { ($0.left?.text, $0.left?.old, $0.right?.text, $0.right?.new) }
+    #expect(rows.count == 7)
+    #expect(rows[0] == ("a", 1, "a", 1))
+    #expect(rows[1] == ("b", 2, "B", 2) && rows[2] == ("c", 3, nil, nil), "two removed, one added: the extra faces nothing")
+    #expect(rows[3] == ("d", 4, "d", 3))
+    #expect(rows[4] == (nil, nil, "e", 4) && rows[5] == (nil, nil, "f", 5), "added with nothing removed before")
+    #expect(rows[6] == ("g", 5, nil, nil), "a removal after them stands alone")
+    // A removal after them stands alone on the left.
+    let tail = PatchFile.parse("@@ -1,2 +1,1 @@\n a\n-g\n").hunks[0].pairs
+    #expect(tail.count == 2 && tail[1].left?.text == "g" && tail[1].right == nil)
+    // On the corpus, every line appears once on its side, in order.
+    let file = PatchFile.parse(try corpus("main-rs"))
+    for hunk in file.hunks {
+        #expect(hunk.pairs.compactMap(\.left).map(\.old) == hunk.lines.filter { $0.kind != .added }.map(\.old))
+        #expect(hunk.pairs.compactMap(\.right).map(\.new) == hunk.lines.filter { $0.kind != .removed }.map(\.new))
+    }
+}

@@ -149,6 +149,18 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
     return try! JSONDecoder().decode(IntegrationPreflight.self, from: JSONSerialization.data(withJSONObject: check))
 }
 
+/// PL9: the finished task's Changes in Diff mode, side by side chosen.
+@MainActor private func sideBySide(_ store: AtlasStore) async throws {
+    store.workspace.showTasks(); store.workspace.select(.session(taskFinished))
+    store.workspace.setDetailTab(.changes, sessionID: taskFinished)
+    UserDefaults.standard.set(true, forKey: "noon.changes.sideBySide")
+}
+@MainActor private func changesPane(_ store: AtlasStore, _ size: CGSize) -> AnyView {
+    AnyView(SessionChangesContent(sessionID: taskFinished, review: store.reviews(forSession: taskFinished),
+                                  commits: (store.connection(forSession: taskFinished) ?? store.unavailable).commits)
+        .frame(width: size.width, height: size.height).background(AtlasTheme.background))
+}
+
 @MainActor private func screens() -> [Screen] {
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
     return [
@@ -174,6 +186,11 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
             store.workspace.select(.none)
             store.workspace.workbench.open(.file(.session(taskFinished), fileID: Data("src/webhooks/retry.ts".utf8).base64EncodedString()))
         }, view: window),
+        // PL9: Changes side by side, at the two widths a details pane gets (Focus Details).
+        Screen(name: "changes-side-by-side-900", summary: "Changes side by side at 900 pt", size: CGSize(width: 900, height: 700),
+               prepare: sideBySide, view: { store in changesPane(store, CGSize(width: 900, height: 700)) }),
+        Screen(name: "changes-side-by-side-1400", summary: "Changes side by side at 1,400 pt", size: CGSize(width: 1400, height: 850),
+               prepare: sideBySide, view: { store in changesPane(store, CGSize(width: 1400, height: 850)) }),
         Screen(name: "merge", summary: "The Merge sheet", size: CGSize(width: 520, height: 470), prepare: { _ in }, view: { store in
             AnyView(MergeConfirmationSheet(check: fixtureCheck(), title: store.recordTitle(taskFinished) ?? "This task", running: false,
                                            overlappingFiles: 0, overlapWith: "", confirm: { _ in }))

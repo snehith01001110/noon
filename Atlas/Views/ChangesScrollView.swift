@@ -13,6 +13,8 @@ struct ChangesScrollView: View {
     let files: [ChangedFile]
     let model: ChangesPatchModel
     let fontSize: CGFloat
+    /// PL9: old on the left, new on the right.
+    var sideBySide = false
     /// Opens a folded stretch (reads the file); nil when the file can't be read.
     var openGap: ((ReviewFileKey, PatchGap) -> Void)?
     /// Anchors (a file's bar, a hunk's first row) on screen, by their place in `anchors`.
@@ -70,7 +72,7 @@ struct ChangesScrollView: View {
                 note([patch.modeChange.map { "Mode changed: \($0)" }, patch.isRename ? "Renamed" : nil].compactMap { $0 }.first ?? "No changed lines.")
             } else {
                 if let mode = patch.modeChange { note("Mode changed: \(mode)") }
-                ForEach(section.rows) { row in
+                ForEach(sideBySide ? section.pairedRows : section.rows) { row in
                     rowView(row, file: file, section: section)
                         .id("\(file.id)/\(row.id)")
                 }
@@ -104,7 +106,12 @@ struct ChangesScrollView: View {
             .onAppear { anchor(anchorID(file.id, hunk: gap.hunk), true) }
             .onDisappear { anchor(anchorID(file.id, hunk: gap.hunk), false) }
         case .unchanged(_, _, let old, let new, let text):
-            PatchLineRow(kind: .context, old: old, new: new, text: text, syntax: [], marks: [], digits: digits)
+            if sideBySide {
+                PatchPairRow(left: PatchLine(kind: .context, old: old, new: new, text: text),
+                             right: PatchLine(kind: .context, old: old, new: new, text: text), digits: digits)
+            } else {
+                PatchLineRow(kind: .context, old: old, new: new, text: text, syntax: [], marks: [], digits: digits)
+            }
         case .header(let hunk, let text):
             Text(text.isEmpty ? " " : text).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
@@ -117,6 +124,10 @@ struct ChangesScrollView: View {
             PatchLineRow(kind: line.kind, old: line.old, new: line.new, text: line.text, syntax: line.syntax, marks: line.marks,
                          digits: digits, noNewline: line.noNewline)
                 // A hunk without a section row starts at its first line.
+                .onAppear { if index == 0, section.file?.hunks[hunk].section.isEmpty == true { anchor(anchorID(file.id, hunk: hunk), true) } }
+                .onDisappear { if index == 0, section.file?.hunks[hunk].section.isEmpty == true { anchor(anchorID(file.id, hunk: hunk), false) } }
+        case .pair(let hunk, let index, let pair):
+            PatchPairRow(left: pair.left, right: pair.right, digits: digits)
                 .onAppear { if index == 0, section.file?.hunks[hunk].section.isEmpty == true { anchor(anchorID(file.id, hunk: hunk), true) } }
                 .onDisappear { if index == 0, section.file?.hunks[hunk].section.isEmpty == true { anchor(anchorID(file.id, hunk: hunk), false) } }
         }
@@ -147,7 +158,8 @@ struct ChangesScrollView: View {
             if let patch = section?.file, section?.closed == false {
                 for (index, hunk) in patch.hunks.enumerated() {
                     // A hunk is reached at its folded stretch, else its header or first line.
-                    let first = patch.gap(before: index).map { _ in "g\(index)" } ?? (hunk.section.isEmpty ? "l\(index).0" : "h\(index)")
+                    let firstLine = sideBySide ? "p\(index).0" : "l\(index).0"
+                    let first = patch.gap(before: index).map { _ in "g\(index)" } ?? (hunk.section.isEmpty ? firstLine : "h\(index)")
                     result.append((id: anchorID(file.id, hunk: index), file: file.id, isFile: false, scrollID: "\(file.id)/\(first)"))
                 }
             }
@@ -240,10 +252,12 @@ struct PatchLineRow: View, Equatable {
     let marks: [Range<Int>]
     let digits: Int
     var noNewline = false
+    /// PL9: side by side, each half shows its own side's number only.
+    var oneNumber = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.zero) {
-            number(old); number(new)
+            if oneNumber { number(old ?? new) } else { number(old); number(new) }
             Text(sign).foregroundStyle(signColor).frame(width: Self.signWidth, alignment: .center)
             (Text(Self.styled(text, syntax: syntax, marks: marks, kind: kind))
                 + (noNewline ? Text("  ⏎̸").foregroundStyle(AtlasTheme.muted) : Text("")))
@@ -294,5 +308,34 @@ struct PatchLineRow: View, Equatable {
         let mark = kind == .added ? AtlasTheme.success.opacity(0.32) : AtlasTheme.danger.opacity(0.32)
         for marked in marks { if let r = range(marked) { styled[r].backgroundColor = mark } }
         return styled
+    }
+}
+
+/// PL9: one side-by-side row: the old line on the left, the new on the right, each
+/// with its number, sign, colours and marked words; a side with no line is blank.
+struct PatchPairRow: View {
+    let left: PatchLine?
+    let right: PatchLine?
+    let digits: Int
+
+    var body: some View {
+        HStack(alignment: .top, spacing: AtlasTheme.Space.zero) {
+            half(left, old: true)
+            Rectangle().fill(AtlasTheme.line).frame(width: AtlasTheme.Space.hairline)
+            half(right, old: false)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func half(_ line: PatchLine?, old: Bool) -> some View {
+        if let line {
+            PatchLineRow(kind: line.kind, old: old ? line.old : nil, new: old ? nil : line.new, text: line.text, syntax: line.syntax,
+                         marks: line.marks, digits: digits, noNewline: line.noNewline, oneNumber: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            AtlasTheme.raised.opacity(0.25).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityHidden(true)
+        }
     }
 }

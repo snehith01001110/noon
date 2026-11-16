@@ -423,6 +423,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Side by side (PL9, pending):** with Focus Details (or a pane of 900 pt
+  or more), Unified | Side by side appears beside Diff | File, and not below
+  900 pt; side by side shows old lines left and new right, a changed line
+  facing its new version, extra lines facing a blank, the same colours,
+  marks, folds and keys; the choice is kept after quitting.
 - [ ] **The whole change in one scroll (PL8, pending):** a task with several
   changed files in Diff mode: every file one after another, each under a bar
   (path, status, +/−) that stays at the top while its file scrolls and folds
