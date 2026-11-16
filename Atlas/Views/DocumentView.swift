@@ -13,7 +13,7 @@ struct WorkbenchDocumentArea: View {
     @Binding var collapsed: Set<String>
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: AtlasTheme.Space.zero) {
             DocumentTabBar(tabs: tabs, active: workbench.active, activate: workbench.activate, close: workbench.close,
                            closeOthers: workbench.closeOthers, reveal: store.inspections.filesAvailable ? { document in
                                if case .file(let root, let fileID) = document { store.workspace.revealInExplorer(root: root, fileID: fileID) }
@@ -146,7 +146,7 @@ struct FileViewerPane: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             if let fileID {
                 Text(content?.path ?? entryPath ?? FilesNavigation.rawPath(fileID: fileID).map { String(decoding: $0, as: UTF8.self) } ?? "")
                     .font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
@@ -179,14 +179,14 @@ struct FileViewerPane: View {
                 EmptyState(icon: "doc.text.magnifyingglass", title: "No file open", detail: FilesText.noFile)
             }
         }
-        .padding(12).background(AtlasTheme.background)
+        .padding(AtlasTheme.Space.l).background(AtlasTheme.background)
         .onAppear { editors = FileActions.launcher.candidates() }
     }
 
     private var primaryEditor: EditorOption { editors.first ?? EditorLauncher.defaultApp }
 
     private var toolbar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: AtlasTheme.Space.m) {
             if store.isLocalRoot(root) {
             Menu {
                 ForEach(editors) { option in
@@ -275,7 +275,7 @@ struct DocumentEditorBody: View {
     private var workbench: WorkbenchModel { store.workspace.workbench }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
             notices
             if let content = document.content {
                 if content.kind == .text, let buffer = document.buffer {
@@ -354,11 +354,11 @@ struct DocumentEditorBody: View {
     }
     private func notice<Actions: View>(_ text: String, icon: String, tone: Color = AtlasTheme.amber,
                                        @ViewBuilder actions: () -> Actions) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
             Label(text, systemImage: icon).font(.caption).foregroundStyle(tone)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 .lineLimit(4)
-            HStack(spacing: 6) { actions() }.controlSize(.small)
+            HStack(spacing: AtlasTheme.Space.s) { actions() }.controlSize(.small)
         }
     }
 }

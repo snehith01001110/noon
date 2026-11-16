@@ -12,7 +12,7 @@ struct AddHostProjectSheet: View {
         SetupProgressObserver(setup: model.setup) { setupRunning in content(setupRunning: setupRunning) }
     }
     @ViewBuilder private func content(setupRunning: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
             HStack {
                 Text("Add Project over SSH").font(.title2)
                 Spacer()
@@ -26,7 +26,7 @@ struct AddHostProjectSheet: View {
             }
             if let error = model.error { Text(error).font(.callout).foregroundStyle(AtlasTheme.failure).textSelection(.enabled) }
         }
-        .padding(24).frame(width: 760, height: model.step == .computer ? 480 : 560)
+        .padding(AtlasTheme.Space.xxl).frame(width: 760, height: model.step == .computer ? 480 : 560)
         .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
         .interactiveDismissDisabled(model.adding || setupRunning)
         .onAppear {
@@ -36,17 +36,17 @@ struct AddHostProjectSheet: View {
         .onDisappear { model.cancel() }
     }
     private var computers: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             Text("Choose an SSH alias or enter user@host[:port].").foregroundStyle(AtlasTheme.muted)
             HStack {
                 TextField("SSH alias or user@host[:port]", text: $model.address).textFieldStyle(.roundedBorder).onSubmit { model.connect() }
                 Button("Connect") { model.connect() }.buttonStyle(.atlasProminent).disabled(model.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                     ForEach(model.suggestions) { host in
                         Button { model.connect(host) } label: {
-                            Label(host.alias, systemImage: "server.rack").frame(maxWidth: .infinity, alignment: .leading).padding(9).contentShape(Rectangle())
+                            Label(host.alias, systemImage: "server.rack").frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.m).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }
@@ -56,11 +56,11 @@ struct AddHostProjectSheet: View {
         }
     }
     private var authentication: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             Text("SSH's own prompts appear below. Noon never stores a password.").font(.callout).foregroundStyle(AtlasTheme.muted)
             if let console = model.console {
                 SSHAuthenticationView(console: console).id(model.host?.id)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 6))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
             HStack {
                 if model.error == nil { ProgressView().controlSize(.small) }
@@ -71,7 +71,7 @@ struct AddHostProjectSheet: View {
         }
     }
     private var folders: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             Text("Choose a project folder on \(model.host?.alias ?? "this computer"). It does not need to use Git yet.").foregroundStyle(AtlasTheme.muted)
             HStack {
                 TextField("Absolute folder path", text: $model.path).textFieldStyle(.roundedBorder).onSubmit { model.goToPath() }
@@ -80,12 +80,12 @@ struct AddHostProjectSheet: View {
                     .onChange(of: model.showsHidden) { _, _ in model.reload() }
             }
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 1) {
+                HStack(alignment: .top, spacing: AtlasTheme.Space.hairline) {
                     ForEach(Array(model.columns.enumerated()), id: \.offset) { index, listing in
                         folderColumn(listing, index: index)
                     }
                 }
-            }.background(AtlasTheme.sidebar).clipShape(RoundedRectangle(cornerRadius: 6))
+            }.background(AtlasTheme.sidebar).clipShape(RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
             HStack {
                 if model.loading || model.adding { ProgressView().controlSize(.small) }
                 if model.columns.last?.truncated == true {
@@ -97,19 +97,19 @@ struct AddHostProjectSheet: View {
         }
     }
     private func folderColumn(_ listing: HostFolders, index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(listing.path).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle).padding(8)
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+            Text(listing.path).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle).padding(AtlasTheme.Space.m)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
+                LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.hairline) {
                     ForEach(listing.folders) { folder in
                         Button { model.browse(folder, column: index) } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: AtlasTheme.Space.s) {
                                 Image(systemName: folder.gitRepository ? "arrow.triangle.branch" : "folder")
                                 Text(folder.name).lineLimit(1).truncationMode(.middle)
                                 if folder.symlink { Image(systemName: "arrow.turn.up.right").font(.caption) }
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.right").font(.caption)
-                            }.padding(8).frame(maxWidth: .infinity).contentShape(Rectangle())
+                            }.padding(AtlasTheme.Space.m).frame(maxWidth: .infinity).contentShape(Rectangle())
                                 .background(model.selectedPath == folder.path ? AtlasTheme.selection : .clear)
                         }.buttonStyle(.plain).disabled(!folder.readable || model.adding)
                             .help(folder.readable ? folder.path : "This folder can't be read by the SSH user.")

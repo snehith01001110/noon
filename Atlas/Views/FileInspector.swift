@@ -37,8 +37,8 @@ struct FileInspector: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 4) {
+        VStack(spacing: AtlasTheme.Space.zero) {
+            HStack(spacing: AtlasTheme.Space.xs) {
                 Spacer(minLength: 0)
                 Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
                     Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
@@ -47,13 +47,13 @@ struct FileInspector: View {
                     .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus details (⌘⇧Return)")
                 Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
                     .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide details").help("Hide details (⌘⇧W)")
-            }.padding(.horizontal, 12).padding(.top, 10)
+            }.padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.m)
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                         Label(name, systemImage: FileIcon.cardSymbol(name: name, kind: file?.kind ?? .file))
                             .font(.title3.weight(.semibold)).lineLimit(2).truncationMode(.middle)
-                        Text(display).font(.system(size: 11, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
+                        Text(display).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).lineLimit(4)
                         if let folderName {
                             Button { store.workspace.select(.entity(projectID: projectID, entityID: entityID)) } label: {
@@ -64,13 +64,13 @@ struct FileInspector: View {
                             Text(ArchitectureFileText.notSource).font(.caption).foregroundStyle(AtlasTheme.muted)
                         }
                     }
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+                        HStack(spacing: AtlasTheme.Space.s) {
                             Button("Open") { store.workspace.showFile(projectID: projectID, path: path) }
                                 .help("Open in a tab beside the map")
                             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .project(projectID), path: path) }
                         }
-                        HStack(spacing: 6) {
+                        HStack(spacing: AtlasTheme.Space.s) {
                             if store.isLocalRoot(.project(projectID)) {
                                 Button("Open in \(editorName)") { if let url { FileActions.open(url, with: FileActions.primaryEditor, store: store, root: .project(projectID)) } }.disabled(url == nil)
                             } else {
@@ -80,14 +80,14 @@ struct FileInspector: View {
                         }
                     }.controlSize(.small)
                     connections
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                         Text("Agents here").font(.headline)
                         if agents.isEmpty {
                             Text(ArchitectureFileText.noAgents).font(.caption).foregroundStyle(AtlasTheme.muted)
                         }
                         ForEach(agents, id: \.id) { session in
                             Button { store.selectLiveSession(session) } label: {
-                                HStack(spacing: 6) {
+                                HStack(spacing: AtlasTheme.Space.s) {
                                     AgentDot(slot: store.agent(session.id)?.slot)
                                     Text(store.agent(session.id)?.displayName ?? "Task").lineLimit(1)
                                     if let activity = store.agentBoard.activity[session.id] {
@@ -97,7 +97,7 @@ struct FileInspector: View {
                             }.buttonStyle(.plain).help("Open this agent’s task")
                         }
                     }
-                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(AtlasTheme.Space.xl).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .background(AtlasTheme.sidebar)
@@ -131,7 +131,7 @@ struct FileInspector: View {
 
     @ViewBuilder private var connections: some View {
         if let edges {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 Text("Connections").font(.headline)
                 if edges.importsCount == 0 && edges.importedByCount == 0 {
                     Text("No resolved imports to or from this file.").font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -147,11 +147,11 @@ struct FileInspector: View {
     @ViewBuilder private func edgeRows(_ title: String, _ list: [WholeMapFileEdges.Edge], total: Int) -> some View {
         if total > 0 {
             DisclosureGroup("\(title) \(total.formatted())") {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                     ForEach(list, id: \.path) { edge in
                         Button { open(edge) } label: {
-                            HStack(spacing: 4) {
-                                Text(edge.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                            HStack(spacing: AtlasTheme.Space.xs) {
+                                Text(edge.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                 if edge.likely { Text("likely").font(.caption2).foregroundStyle(AtlasTheme.muted) }
                             }
                         }.buttonStyle(.atlasLink).help(edge.likely ? "A likely connection: not proved by the strict rules" : "Show this file")
@@ -159,7 +159,7 @@ struct FileInspector: View {
                     if total > list.count {
                         Text("\((total - list.count).formatted()) more").font(.caption2).foregroundStyle(AtlasTheme.muted)
                     }
-                }.padding(.leading, 4)
+                }.padding(.leading, AtlasTheme.Space.xs)
             }.font(.callout)
         }
     }

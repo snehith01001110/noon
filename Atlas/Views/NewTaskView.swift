@@ -103,7 +103,7 @@ struct NewTaskView: View {
     }
     @ViewBuilder private var alsoWorksIn: some View {
         if alsoShown {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                 Menu {
                     ForEach(alsoCandidates, id: \.id) { project in
                         Toggle(project.name, isOn: Binding(get: { also.contains(project.id) }, set: { on in
@@ -127,18 +127,18 @@ struct NewTaskView: View {
     @State private var connectionRevision = 0
     var body: some View {
         let _ = connectionRevision
-        VStack(alignment: .leading, spacing: 20) {
-            Text("New Task").font(.system(size: 24, weight: .semibold))
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
+            Text("New Task").font(.system(size: AtlasTheme.TextSize.largeTitle, weight: .semibold))
             // UI6: the fields scroll when they pass the cap; the title and buttons stay.
             ScrollView {
-                fields.padding(.trailing, 6)
+                fields.padding(.trailing, AtlasTheme.Space.s)
                     .background(GeometryReader { proxy in Color.clear.preference(key: NewTaskFieldsHeight.self, value: proxy.size.height) })
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(max(fieldsHeight, 1), Self.fieldsCap))
             .onPreferenceChange(NewTaskFieldsHeight.self) { fieldsHeight = $0 }
             buttons
-        }.padding(28).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.controlTint).preferredColorScheme(.dark)
+        }.padding(AtlasTheme.Space.xxl).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.controlTint).preferredColorScheme(.dark)
             .onReceive(connection.objectWillChange) { _ in connectionRevision &+= 1 }
             .onReceive(connection.inspections.objectWillChange) { _ in connectionRevision &+= 1 }
             .onAppear {
@@ -163,7 +163,7 @@ struct NewTaskView: View {
     }
 
     private var fields: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
             Picker("Project", selection: $projectID) {
                 Text("Choose a project").tag(nil as UUID?)
                 ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
@@ -188,7 +188,7 @@ struct NewTaskView: View {
             if connection.ready, let problem = taskAgent.problem {
                 ToolsProblemView(problem: problem, connection: connection)
             } else if taskAgent.available {
-                Text(taskAgent.summary).font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
+                Text(taskAgent.summary).font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted)
             }
             Text("To run another agent or your own command, save a draft and open it from Drafts.")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -200,13 +200,13 @@ struct NewTaskView: View {
             TextField("Find system", text: $systemQuery).textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Find system")
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                     ForEach(systemRows.filter { systemQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(systemQuery) }.prefix(200)) { row in
                         Toggle(isOn: Binding(get: { selectedSystems.contains(row.entityID) }, set: { on in
                             if on { if !selectedSystems.contains(row.entityID) { selectedSystems.append(row.entityID) } }
                             else { selectedSystems.removeAll { $0 == row.entityID } }
                         })) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: AtlasTheme.Space.s) {
                                 Text(row.title).lineLimit(1)
                                 Text(row.detail).font(.caption).foregroundStyle(AtlasTheme.muted)
                             }
@@ -224,7 +224,7 @@ struct NewTaskView: View {
             }
             if !selectedSystems.isEmpty { Button("Clear systems") { selectedSystems.removeAll() }.font(.caption) }
             Text("Optional context for the agent from the map. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
-        }.font(.system(size: 12))
+        }.font(.system(size: AtlasTheme.TextSize.small))
     }
 
     private var areasPicker: some View {
@@ -233,7 +233,7 @@ struct NewTaskView: View {
                 .accessibilityLabel("Find target area")
             if let graph {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                         ForEach(graph.areas.filter { areaQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(areaQuery) }.prefix(200)) { area in
                             Toggle(area.name, isOn: Binding(get: { selectedAreas.contains(area.id) }, set: { on in
                                 if on { selectedAreas.insert(area.id) } else { selectedAreas.remove(area.id) }
@@ -246,7 +246,7 @@ struct NewTaskView: View {
             if !scopeValid { Label("Some selected areas are unavailable. Clear the selection or choose current areas.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
             if !selectedAreas.isEmpty { Button("Clear target areas") { selectedAreas.removeAll() }.font(.caption) }
             Text("Optional context for the agent. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
-        }.font(.system(size: 12))
+        }.font(.system(size: AtlasTheme.TextSize.small))
     }
 
     private var buttons: some View {

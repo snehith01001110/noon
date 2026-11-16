@@ -42,6 +42,30 @@ enum AtlasTheme {
     static let ember = hex(0xe78a4e)        // button.hoverBackground
     /// An agent at work: never amber, which means it's waiting for you.
     static let working = link
+
+    // PL17: one scale for the window (the map's drawing files keep MAP_ZOOM_SPRINT.md's
+    // measured sizes). scripts/check_spacing.py refuses a bare number in a padding, a
+    // stack's spacing, a corner radius or a font size under Atlas/Views.
+    /// Spacing and padding. 6 stays a step (the window's most common stack spacing);
+    /// `hairline` is for a pill's one-point inset.
+    enum Space {
+        static let zero: CGFloat = 0, hairline: CGFloat = 1, xxs: CGFloat = 2, xs: CGFloat = 4, s: CGFloat = 6
+        static let m: CGFloat = 8, l: CGFloat = 12, xl: CGFloat = 16, xxl: CGFloat = 24, xxxl: CGFloat = 32
+    }
+    /// Corners: none for panes, small for controls and rows, larger for cards, sheets and popovers.
+    enum Radius {
+        static let pane: CGFloat = 0, control: CGFloat = 4, card: CGFloat = 8
+    }
+    /// Text sizes, in points. 10 stays a step for the Tasks rows' and the details'
+    /// small print, which 11 would cut (PL0's pictures).
+    enum TextSize {
+        static let footnote: CGFloat = 10, caption: CGFloat = 11, small: CGFloat = 12, body: CGFloat = 13, title: CGFloat = 15, largeTitle: CGFloat = 20
+    }
+    /// A symbol's glyph smaller than text (a disclosure chevron).
+    enum Glyph {
+        static let xs: CGFloat = 8
+    }
+
     /// A `git status --short` code's color, in Changes and Files.
     static func statusColor(_ code: String) -> Color {
         if code.contains("U") { return amber }

@@ -57,7 +57,7 @@ struct MapScopeEyeButton: View {
         let last = shown && scope.shown(in: store.mapScopeProjects.map(\.id)) == [projectID]
         Button { store.setShownOnMap(projectID, !shown) } label: {
             Image(systemName: shown ? "eye" : "eye.slash")
-                .font(.system(size: 11))
+                .font(.system(size: AtlasTheme.TextSize.caption))
                 .foregroundStyle(shown ? AtlasTheme.muted : AtlasTheme.muted.opacity(0.45))
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }

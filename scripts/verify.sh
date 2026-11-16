@@ -44,6 +44,8 @@ if runs fast; then
   # N9: the hot files stop growing (split, then --lower; never raise).
   python3 scripts/check_file_sizes.py
   python3 scripts/check_failure_colours.py
+  # PL17: spacing, radii and text sizes under Atlas/Views come from the theme's scale.
+  python3 scripts/check_spacing.py
   python3 scripts/check_plurals.py
   # SP4b: a view reading a sub-model through the store observes it (no forwards).
   python3 scripts/check_store_observers.py

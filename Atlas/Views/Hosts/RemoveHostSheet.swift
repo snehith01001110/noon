@@ -13,7 +13,7 @@ struct RemoveHostSheet: View {
     private var projects: Int { connection?.snapshot?.projects.count ?? 0 }
     private var running: Int { connection?.sessions.activeTaskCount ?? 0 }
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
             Text("Remove \(host.alias)?").font(.title2)
             Text("Noon forgets this computer and closes its connection. Its helper and saved data stay there unless you choose to remove them below.")
                 .font(.callout).foregroundStyle(AtlasTheme.muted)
@@ -42,6 +42,6 @@ struct RemoveHostSheet: View {
                     }
                 }.disabled(working || projects > 0 || running > 0 || (removeFiles && connection?.ready != true))
             }
-        }.padding(24).frame(width: 520).interactiveDismissDisabled(working)
+        }.padding(AtlasTheme.Space.xxl).frame(width: 520).interactiveDismissDisabled(working)
     }
 }

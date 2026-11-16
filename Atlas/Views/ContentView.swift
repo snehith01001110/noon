@@ -32,14 +32,14 @@ struct ContentView: View {
 
     var body: some View {
         let _ = PerformanceLog.pass(.bodyContentView)
-        VStack(spacing: 0) {
+        VStack(spacing: AtlasTheme.Space.zero) {
             if store.workspace.layoutError != nil || store.workspace.presentationError != nil || store.workspace.workbench.storageError != nil {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                     if let error = store.workspace.layoutError { Text(error) }
                     if let error = store.workspace.presentationError { Text(error) }
                     if let error = store.workspace.workbench.storageError { Text(error) }
                     Button("Reset Layout") { store.workspace.resetLayout() }
-                }.font(.caption).foregroundStyle(AtlasTheme.failure).padding(10)
+                }.font(.caption).foregroundStyle(AtlasTheme.failure).padding(AtlasTheme.Space.m)
                     .frame(maxWidth: .infinity, alignment: .leading).background(AtlasTheme.sidebar)
             }
             WorkspacePanesView(layout: paneLayout, state: paneState, hasSelection: hasDetail,
@@ -51,7 +51,7 @@ struct ContentView: View {
         }
 
         .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
-        .font(.system(size: 13)).controlSize(.regular)
+        .font(.system(size: AtlasTheme.TextSize.body)).controlSize(.regular)
         .toolbar { toolbar }
         .toolbarBackground(AtlasTheme.sidebar, for: .windowToolbar)
         .toolbarRole(.editor)
@@ -226,10 +226,10 @@ struct ContentView: View {
             .disabled(realProjects.isEmpty || !store.runtimeReady).help("Create a task (⌘N)")
     }
     private var navigator: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: AtlasTheme.Space.zero) {
             NavigatorTabPicker(tab: paneState.preferences.navigatorTab, runningTasks: store.activeSessionCount,
                                select: store.workspace.setNavigatorTab)
-                .padding(12)
+                .padding(AtlasTheme.Space.l)
             switch paneState.preferences.navigatorTab {
             case .agents: agentsRail
             case .projects: projectRail
@@ -239,14 +239,14 @@ struct ContentView: View {
     }
     private var explorerRail: some View { ExplorerRail(realProjects: realProjects) }
     private var agentsRail: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             RailHeader(title: "Tasks") {
                 Button { store.beginTask(projectID: agentProjectID) } label: { Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle()) }
                     .buttonStyle(AtlasIconButtonStyle()).help("New Task (⌘N)").accessibilityLabel("New task")
                     .disabled(!store.runtimeReady || realProjects.isEmpty)
             }
             TextField("Search tasks", text: $agentQuery)
-                .textFieldStyle(.roundedBorder).padding(.horizontal, 12)
+                .textFieldStyle(.roundedBorder).padding(.horizontal, AtlasTheme.Space.l)
             if let project = taskProject {
                 HStack {
                     Label(project.name, systemImage: "folder").lineLimit(1)
@@ -254,17 +254,17 @@ struct ContentView: View {
                     Button { agentProjectID = nil } label: { Image(systemName: "xmark.circle.fill").frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Show tasks from all projects")
                         .accessibilityLabel("Show tasks from all projects")
-                }.font(.caption).padding(.horizontal, 14)
+                }.font(.caption).padding(.horizontal, AtlasTheme.Space.l)
             }
             if let error = store.agentIdentityError {
-                HStack(alignment: .top, spacing: 6) {
-                    Text(error).font(.system(size: 11)).foregroundStyle(AtlasTheme.failure).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: AtlasTheme.Space.s) {
+                    Text(error).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.failure).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button("OK") { store.dismissAgentIdentityError() }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(AtlasTheme.link)
-                }.padding(.horizontal, 14)
+                    Button("OK") { store.dismissAgentIdentityError() }.font(.system(size: AtlasTheme.TextSize.caption)).buttonStyle(.plain).foregroundStyle(AtlasTheme.link)
+                }.padding(.horizontal, AtlasTheme.Space.l)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                     // Running agents in their number order, so a row stays where it is as
                     // its state changes; finished tasks newest first. SP4a: the rows observe
                     // their own models; the list (its own lazy stack) runs only when the order changes.
@@ -282,12 +282,12 @@ struct ContentView: View {
                             || (store.projects.first(where: { $0.id == draft.projectID })?.name.localizedCaseInsensitiveContains(agentQuery) == true)
                     }
                     if !drafts.isEmpty {
-                        Text("Drafts · \(drafts.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-                            .padding(.top, 8).padding(.leading, 4)
+                        Text("Drafts · \(drafts.count)").font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                            .padding(.top, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xs)
                         ForEach(drafts) { draft in
                             Button { launchDraft = draft } label: {
-                                Label(draft.headline, systemImage: "square.and.pencil").font(.system(size: 12))
-                                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(9).contentShape(Rectangle())
+                                Label(draft.headline, systemImage: "square.and.pencil").font(.system(size: AtlasTheme.TextSize.small))
+                                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.m).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                                 .contextMenu {
                                     Button("Remove Draft", role: .destructive) { store.removeDraft(draft.id) }
@@ -300,9 +300,9 @@ struct ContentView: View {
                     }
                     if !agentQuery.isEmpty && drafts.isEmpty && matchingTasks(order.all).isEmpty {
                         Text("No matching tasks.")
-                            .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, 12)
+                            .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, AtlasTheme.Space.l)
                     }
-                }.padding(.horizontal, 10).padding(.bottom, 12)
+                }.padding(.horizontal, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.l)
             }
             QuickTaskComposer(draft: composerText, projectID: quickProjectID, projects: realProjects,
                               selectProject: { quickProjectSelection = $0; agentProjectID = nil })
@@ -412,9 +412,9 @@ private struct QuickTaskComposer: View {
         let names = also.map(\.name)
         if !names.isEmpty {
             Button { alsoOff.toggle() } label: {
-                Text(TaskCopiesText.chip(names)).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+                Text(TaskCopiesText.chip(names)).font(.system(size: AtlasTheme.TextSize.caption)).lineLimit(1).truncationMode(.tail)
                     .strikethrough(alsoOff).foregroundStyle(alsoOff ? AtlasTheme.muted : AtlasTheme.text)
-                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xxs)
                     .background(AtlasTheme.raised, in: Capsule())
             }
             .buttonStyle(.plain).frame(maxWidth: 140, alignment: .leading)
@@ -441,29 +441,29 @@ private struct QuickTaskComposer: View {
         return project.map { "Describe a task for \($0.name)…" } ?? "Choose a project, then describe a task…"
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             if let id = projectID, store.projectsNeedingConfirmation.contains(id) {
                 ProjectFolderConfirmation(projectID: id)
             }
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
                 PromptEditor(text: $draft.text, placeholder: placeholder, canSubmit: canSendQuickTask, focusRequest: draft.focusRequest,
                              onSubmit: sendQuickTask, onHeightChange: { editorHeight = $0 }, onFocusChange: { focused = $0 })
                     .frame(height: min(max(editorHeight, 40), 168))
-                HStack(spacing: 6) {
+                HStack(spacing: AtlasTheme.Space.s) {
                     // Fits a narrow sidebar: the agent chip drops its name, then the
                     // project name truncates. Fixed-size chips made the row wider than
                     // the sidebar, which shifted and clipped the whole Tasks list.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { projectChip; agentChip(showsName: true); alsoChip }
-                        HStack(spacing: 6) { projectChip; agentChip(showsName: false); alsoChip }
-                        HStack(spacing: 6) { projectChip; agentChip(showsName: false) }
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: true); alsoChip }
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: false); alsoChip }
+                        HStack(spacing: AtlasTheme.Space.s) { projectChip; agentChip(showsName: false) }
                     }
                     Spacer(minLength: 4)
                     sendButton
-                }.padding(.horizontal, 8).padding(.bottom, 8)
+                }.padding(.horizontal, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.m)
             }
-            .background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? AtlasTheme.accent.opacity(0.55) : AtlasTheme.line))
+            .background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(focused ? AtlasTheme.accent.opacity(0.55) : AtlasTheme.line))
             if let problem = instructionsProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
@@ -471,7 +471,7 @@ private struct QuickTaskComposer: View {
             if store.runtimeReady, let problem = store.taskAgent.problem {
                 ToolsProblemView(problem: problem)
             }
-        }.padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 10)
+        }.padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.xs).padding(.bottom, AtlasTheme.Space.m)
     }
 
     private var projectChip: some View {
@@ -517,7 +517,7 @@ private struct QuickTaskComposer: View {
                 if store.busy {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
+                    Image(systemName: "arrow.up").font(.system(size: AtlasTheme.TextSize.body, weight: .bold))
                         .foregroundStyle(canSendQuickTask ? AtlasTheme.onAccent : AtlasTheme.muted)
                 }
             }.frame(width: 28, height: 28).contentShape(Circle())
@@ -536,13 +536,13 @@ private struct ComposerChip: View {
     /// Amber: nothing chosen yet, or the choice can't run.
     var attention = false
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
-            if let title { Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle) }
-            Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).opacity(0.7)
+        HStack(spacing: AtlasTheme.Space.xs) {
+            Image(systemName: symbol).font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold))
+            if let title { Text(title).font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).lineLimit(1).truncationMode(.middle) }
+            Image(systemName: "chevron.down").font(.system(size: AtlasTheme.Glyph.xs, weight: .bold)).opacity(0.7)
         }
         .foregroundStyle(attention ? AtlasTheme.amber : AtlasTheme.muted)
-        .padding(.horizontal, 8).frame(height: 24)
+        .padding(.horizontal, AtlasTheme.Space.m).frame(height: 24)
         .background(AtlasTheme.raised.opacity(0.7), in: Capsule())
         .contentShape(Capsule())
     }
@@ -560,29 +560,29 @@ private struct TaskListWelcome: View {
         "Review recent changes for bugs",
     ]
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             NoonMark().frame(width: 24, height: 24)
-            Text("Your agents work here").font(.system(size: 13, weight: .semibold))
+            Text("Your agents work here").font(.system(size: AtlasTheme.TextSize.body, weight: .semibold))
             if hasProjects {
                 Text("Each task runs in its own workspace: a fresh checkout of the project’s current commit, without uncommitted edits or ignored files like .env. Describe one below, or start from an idea:")
-                    .font(.system(size: 12)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 6) {
+                    .font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                     ForEach(Self.suggestions, id: \.self) { suggestion in
                         Button { suggest(suggestion) } label: {
-                            Text(suggestion).font(.system(size: 12)).multilineTextAlignment(.leading)
+                            Text(suggestion).font(.system(size: AtlasTheme.TextSize.small)).multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 10).padding(.vertical, 7)
-                                .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 8))
-                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(AtlasTheme.line))
+                                .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.s)
+                                .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+                                .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(AtlasTheme.line))
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain).help("Put this in the composer")
                     }
                 }
             } else {
-                Text("Add a project to start a task.").font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
+                Text("Add a project to start a task.").font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted)
                 Button("Add Project…") { store.addProject() }.buttonStyle(.atlasProminent).disabled(!store.runtimeReady)
             }
-        }.padding(.horizontal, 6).padding(.vertical, 14)
+        }.padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.l)
     }
 }
 
@@ -599,7 +599,7 @@ struct AttentionInboxView: View {
             || (store.agent($0.id)?.displayName.localizedCaseInsensitiveContains(query) ?? false) }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             HStack {
                 Text("Attention inbox").font(.headline)
                 Spacer()
@@ -612,11 +612,11 @@ struct AttentionInboxView: View {
             if sessions.isEmpty { Text(store.inboxSessions.isEmpty ? "Nothing needs you right now." : "No matching attention requests.").foregroundStyle(AtlasTheme.muted) }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                         ForEach(sessions) { session in
                             Button { open(session) } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(spacing: 6) {
+                                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+                                    HStack(spacing: AtlasTheme.Space.s) {
                                         AgentNameLabel(sessionID: session.id)
                                         Spacer(minLength: 4)
                                         // New until opened; a waiting agent stays listed after.
@@ -624,8 +624,8 @@ struct AttentionInboxView: View {
                                     }
                                     Text(session.headline)
                                     Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)").foregroundStyle(session.awaitsUser ? AtlasTheme.amber : AtlasTheme.muted)
-                                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(selectedID == session.id ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+                                }.padding(AtlasTheme.Space.l).frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(selectedID == session.id ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
                             }.buttonStyle(.plain).id(session.id)
                                 .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.attention ? "new, " : "")\(session.headline), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
                                 .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
@@ -633,7 +633,7 @@ struct AttentionInboxView: View {
                     }
                 }.onChange(of: selectedID) { _, value in if let value { proxy.scrollTo(value) } }
             }
-        }.font(.system(size: 12)).padding(18).frame(width: 380, height: 350).background(AtlasTheme.sidebar)
+        }.font(.system(size: AtlasTheme.TextSize.small)).padding(AtlasTheme.Space.xl).frame(width: 380, height: 350).background(AtlasTheme.sidebar)
             .onAppear { focused = true; selectedID = sessions.first?.id }
             .onChange(of: query) { _, _ in selectedID = sessions.first?.id }
             .onChange(of: sessions.map(\.id)) { _, ids in if !ids.contains(selectedID ?? "") { selectedID = ids.first } }
@@ -690,23 +690,23 @@ struct WorkspaceSearchView: View {
         }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             HStack { Text("Find in Workspace").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
             TextField("Search systems, connections or tasks", text: $query).textFieldStyle(.roundedBorder).focused($focused)
                 .onSubmit { if let first = entries.first(where: { $0.id == selectedID }) ?? entries.first { select(first) } }
                 .onKeyPress(.downArrow) { moveSelection(1); return .handled }
                 .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
-            if entries.isEmpty { Text("No matching systems, connections or tasks.").foregroundStyle(AtlasTheme.muted).padding(.vertical, 12) }
+            if entries.isEmpty { Text("No matching systems, connections or tasks.").foregroundStyle(AtlasTheme.muted).padding(.vertical, AtlasTheme.Space.l) }
             ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
+                LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                     ForEach(entries.prefix(200)) { entry in
                         Button { select(entry) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                                 Text(entry.title).lineLimit(2)
                                 Text(entry.subtitle).font(.caption).foregroundStyle(AtlasTheme.muted)
-                            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(selectedID == entry.id ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+                            }.padding(AtlasTheme.Space.m).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(selectedID == entry.id ? AtlasTheme.selection : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
                         }.buttonStyle(.plain).id(entry.id).accessibilityLabel("\(entry.title), \(entry.subtitle)")
                             .accessibilityAddTraits(selectedID == entry.id ? .isSelected : [])
                     }
@@ -716,7 +716,7 @@ struct WorkspaceSearchView: View {
             }
             Text(entries.count > 200 ? "Showing 200 of \(entries.count). Refine search to find any item." : Plural.count(entries.count, "item"))
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
-        }.padding(20).frame(width: 580, height: 520).background(AtlasTheme.background)
+        }.padding(AtlasTheme.Space.xl).frame(width: 580, height: 520).background(AtlasTheme.background)
             .onAppear { focused = true; searchMap(); selectedID = entries.first?.id }
             .onChange(of: query) { _, _ in searchMap(); selectedID = entries.first?.id }
             .onChange(of: entries.map(\.id)) { _, ids in if !ids.contains(selectedID ?? "") { selectedID = ids.first } }
@@ -761,13 +761,13 @@ struct ToolsProblemView: View {
     var connection: RuntimeConnection? = nil
     private var active: RuntimeConnection { connection ?? store.displayedConnection }
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
             Label(problem, systemImage: "exclamationmark.triangle")
                 .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             // Side by side, or stacked in a narrow sidebar.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { toolActions }
-                VStack(alignment: .leading, spacing: 6) { toolActions }
+                HStack(spacing: AtlasTheme.Space.m) { toolActions }
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.s) { toolActions }
             }
         }
     }
@@ -787,14 +787,14 @@ struct ProjectFolderConfirmation: View {
     @EnvironmentObject private var store: AtlasStore
     let projectID: UUID
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             Label("Confirm this project’s folder", systemImage: "folder.badge.questionmark")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: AtlasTheme.TextSize.small, weight: .semibold))
             Text("Added with an older version of Noon. Confirm its original folder once to run tasks and merge.")
-                .font(.system(size: 12)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             Button("Confirm Project Folder…") { store.confirmProjectFolder(projectID) }
                 .disabled(store.busy || !store.runtimeReady)
-        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(AtlasTheme.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }.padding(AtlasTheme.Space.l).frame(maxWidth: .infinity, alignment: .leading)
+            .background(AtlasTheme.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
     }
 }

@@ -30,7 +30,7 @@ struct WorkspacePanesView<Navigator: View, Documents: View, Inspector: View>: Vi
         GeometryReader { geometry in
             let widths = layout.widths(available: geometry.size.width, saved: state, hasSelection: hasSelection)
             let showMap = state.mapVisible(hasSelection: hasSelection)
-            HStack(spacing: 0) {
+            HStack(spacing: AtlasTheme.Space.zero) {
                 if state.navigatorVisible {
                     navigator.frame(width: widths.navigator, alignment: .leading).clipped()
                     PaneDivider(layout: layout, divider: .navigator, label: "Resize project navigator", width: widths.navigator,

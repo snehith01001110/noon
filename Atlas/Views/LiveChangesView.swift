@@ -45,7 +45,7 @@ struct SessionChangesContent: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             status
             // ND4: the systems its changes touch, read again when they move.
             if let changes, let session, store.inspections(forSession: sessionID).footprintAvailable, !changes.files.isEmpty {
@@ -77,7 +77,7 @@ struct SessionChangesContent: View {
             } else if snapshot.changesError == nil {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { Spacer() }
-        }.padding(16)
+        }.padding(AtlasTheme.Space.xl)
         .alert(discarding.map { GitWriteText.discardTitle(paths: $0.paths) } ?? "", isPresented: Binding(
             get: { discarding != nil }, set: { if !$0 { discarding = nil } }), presenting: discarding) { request in
             Button("Discard", role: .destructive) { commits.discard(sessionID: sessionID, fileIDs: request.ids) }
@@ -102,9 +102,9 @@ struct SessionChangesContent: View {
     /// "On branch …", the comparison with the project's branch, the merge, and the
     /// working tree, in git's words. Refreshes by itself.
     @ViewBuilder private var status: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
             if let session {
-                Text("On branch \(session.branch)").font(.system(size: 12, weight: .semibold, design: .monospaced))
+                Text("On branch \(session.branch)").font(.system(size: AtlasTheme.TextSize.small, weight: .semibold, design: .monospaced))
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
             }
             if let changes {
@@ -122,19 +122,19 @@ struct SessionChangesContent: View {
                 Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.failure).textSelection(.enabled)
             }
         }
-        .font(.system(size: 12))
+        .font(.system(size: AtlasTheme.TextSize.small))
     }
 
     private func fileList(_ changes: WorkspaceChanges) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 1) {
+            LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.hairline) {
                 ForEach(changes.sections, id: \.title) { section in
-                    HStack(spacing: 6) {
-                        Text(section.title).font(.system(size: 11, weight: .semibold))
-                        Text("\(section.files.count)").font(.system(size: 10, weight: .semibold)).monospacedDigit()
-                            .padding(.horizontal, 5).padding(.vertical, 1).background(AtlasTheme.raised, in: Capsule())
+                    HStack(spacing: AtlasTheme.Space.s) {
+                        Text(section.title).font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold))
+                        Text("\(section.files.count)").font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold)).monospacedDigit()
+                            .padding(.horizontal, AtlasTheme.Space.xs).padding(.vertical, AtlasTheme.Space.hairline).background(AtlasTheme.raised, in: Capsule())
                     }
-                    .foregroundStyle(AtlasTheme.muted).padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 4)
+                    .foregroundStyle(AtlasTheme.muted).padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.xs)
                     .accessibilityAddTraits(.isHeader)
                     ForEach(section.files) { item in
                         row(item, code: section.committed ? (item.headStatus ?? " ") : item.shortStatus, kind: section.kind)
@@ -148,27 +148,27 @@ struct SessionChangesContent: View {
     private func row(_ item: ChangedFile, code: String, kind: WorkspaceChanges.Section.Kind) -> some View {
         let partners = store.inspections(forSession: sessionID).overlapPartners[sessionID]?[item.id] ?? []
         let action = commits.available ? CommitPlan.rowAction(kind) : nil
-        return HStack(spacing: 4) {
+        return HStack(spacing: AtlasTheme.Space.xs) {
             Button { store.workspace.setSelectedFile(item.id, sessionID: sessionID) } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
                     Text(code.padding(toLength: 2, withPad: " ", startingAt: 0))
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(statusColor(code))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                        .font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold, design: .monospaced)).foregroundStyle(statusColor(code))
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                        Text(item.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                         if !partners.isEmpty {
-                            Text("also changed by \(store.agentNames(partners))").font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(1)
+                            Text("also changed by \(store.agentNames(partners))").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.amber).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 4)
-                    if item.binary { Text("binary").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted) }
+                    if item.binary { Text("binary").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted) }
                     else if let added = item.additions, let deleted = item.deletions {
-                        HStack(spacing: 4) {
+                        HStack(spacing: AtlasTheme.Space.xs) {
                             Text("+\(added)").foregroundStyle(AtlasTheme.success)
                             Text("−\(deleted)").foregroundStyle(AtlasTheme.danger)
-                        }.font(.system(size: 10, design: .monospaced))
+                        }.font(.system(size: AtlasTheme.TextSize.footnote, design: .monospaced))
                     }
                 }
-                .padding(.leading, 8).padding(.vertical, 5)
+                .padding(.leading, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.xs)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
             .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")"
@@ -184,8 +184,8 @@ struct SessionChangesContent: View {
                 .accessibilityLabel(action == .stage ? "Stage \(item.path)" : "Unstage \(item.path)")
             }
         }
-        .padding(.trailing, 8)
-        .background(file?.id == item.id ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .padding(.trailing, AtlasTheme.Space.m)
+        .background(file?.id == item.id ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
         .contextMenu { rowMenu(item, kind: kind) }
     }
 
@@ -243,9 +243,9 @@ struct SessionChangesContent: View {
     }
 
     private var preview: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             if let file {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
                     Text(file.path).font(.system(.caption, design: .monospaced)).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(file.path)
                     Spacer(minLength: 4)
                     if showsFile {
@@ -264,7 +264,7 @@ struct SessionChangesContent: View {
             } else {
                 diffPreview
             }
-        }.padding(12).background(AtlasTheme.background)
+        }.padding(AtlasTheme.Space.l).background(AtlasTheme.background)
     }
 
     /// File mode: the working-tree file, read like a document's (`files.read`, every
@@ -292,7 +292,7 @@ struct SessionChangesContent: View {
         }
         if let diff = displayedDiff {
             if diff.truncated {
-                HStack(spacing: 8) {
+                HStack(spacing: AtlasTheme.Space.m) {
                     Label(viewFile == nil ? "Diff limited to 256 KiB. Open the workspace for the full file." : "Diff limited to 256 KiB.",
                           systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(AtlasTheme.amber)
@@ -347,9 +347,9 @@ private struct MergeLine: View {
 
     var body: some View {
         let ahead = changes.ahead ?? 0
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
             if ahead > 0 {
-                HStack(spacing: 8) {
+                HStack(spacing: AtlasTheme.Space.m) {
                     if snapshot.integrationChecking || (check == nil && snapshot.integrationError == nil) {
                         ProgressView().controlSize(.mini)
                         Text("Checking merge into '\(target)'…").foregroundStyle(AtlasTheme.muted)
@@ -378,17 +378,17 @@ private struct MergeLine: View {
                     ForEach(check.notes, id: \.self) { Label($0, systemImage: "info.circle").foregroundStyle(AtlasTheme.muted) }
                     if !check.conflicts.isEmpty {
                         DisclosureGroup(isExpanded: $showsConflicts) {
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                                 ForEach(check.conflicts) { conflict in
                                     HStack(alignment: .firstTextBaseline) {
-                                        Text("UU").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(AtlasTheme.amber)
-                                        Text(conflict.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                        Text("UU").font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold, design: .monospaced)).foregroundStyle(AtlasTheme.amber)
+                                        Text(conflict.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                         Spacer(minLength: 4)
                                         Text(conflict.kinds.joined(separator: ", ")).foregroundStyle(AtlasTheme.muted)
                                     }.textSelection(.enabled)
                                 }
                                 if check.conflictsTruncated { Text("…and more").foregroundStyle(AtlasTheme.muted) }
-                            }.padding(.top, 2)
+                            }.padding(.top, AtlasTheme.Space.xxs)
                         } label: { Text("Unmerged paths").foregroundStyle(AtlasTheme.muted) }
                     }
                 }
@@ -432,8 +432,8 @@ private struct MergeAttemptView: View {
     @State private var showsOutput = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+            HStack(spacing: AtlasTheme.Space.s) {
                 if attempt.state.isPending { ProgressView().controlSize(.mini) }
                 Label(attempt.summary, systemImage: symbol).foregroundStyle(color).lineLimit(2)
             }
@@ -463,7 +463,7 @@ private struct MergeAttemptView: View {
             if let output = attempt.output, !output.isEmpty {
                 DisclosureGroup(isExpanded: $showsOutput) {
                     ScrollView {
-                        Text(output).font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
+                        Text(output).font(.system(size: AtlasTheme.TextSize.footnote, design: .monospaced)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 160)
                     if attempt.outputTruncated { Text("Output shortened; the beginning and end are kept.").foregroundStyle(AtlasTheme.muted) }
@@ -518,15 +518,15 @@ struct MergeConfirmationSheet: View {
     var body: some View {
         let target = check.targetName ?? "the target branch"
         let source = check.sourceRef.replacingOccurrences(of: "refs/heads/", with: "")
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             Text("git merge \(source)").font(.system(.title2, design: .monospaced)).lineLimit(2).truncationMode(.middle)
             Text(title).font(.headline).lineLimit(2)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 row("Merge", "\(source) at \(check.sourceCommit.map { String($0.prefix(10)) } ?? "?")")
                 row("Into", "\(target) at \(check.targetCommit.map { String($0.prefix(10)) } ?? "?")")
                 if let worktree = check.targetWorktree { row("Worktree", worktree) }
             }.font(.system(.caption, design: .monospaced))
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 Label("Creates a merge commit on \(target). Nothing is pushed.", systemImage: "arrow.triangle.merge")
                 Label(running ? "Only these commits merge. The task keeps running on its branch."
                       : "Only these commits merge. The task keeps its branch.", systemImage: "info.circle")
@@ -546,10 +546,10 @@ struct MergeConfirmationSheet: View {
                 Button("Merge") { confirm(skipHooks); dismiss() }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24).frame(width: 520)
+        .padding(AtlasTheme.Space.xxl).frame(width: 520)
     }
     private func row(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
             Text(label).foregroundStyle(AtlasTheme.muted).frame(width: 72, alignment: .leading)
             Text(value).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
         }
@@ -581,7 +581,7 @@ private struct FootprintLine: View {
 
     var body: some View {
         if let footprint, !footprint.systems.isEmpty {
-            HStack(spacing: 6) {
+            HStack(spacing: AtlasTheme.Space.s) {
                 Image(systemName: "square.stack.3d.up").foregroundStyle(AtlasTheme.muted)
                 ForEach(Array(footprint.systems.prefix(Self.shown).enumerated()), id: \.offset) { _, system in
                     systemButton(system)
@@ -607,7 +607,7 @@ private struct FootprintLine: View {
                 }
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 11))
+            .font(.system(size: AtlasTheme.TextSize.caption))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Systems changed: " + (FootprintText.summary(footprint, name: name) ?? ""))
         }
@@ -615,11 +615,11 @@ private struct FootprintLine: View {
 
     private func systemButton(_ system: SessionFootprint.System) -> some View {
         Button { select(system) } label: {
-            HStack(spacing: 3) {
+            HStack(spacing: AtlasTheme.Space.xxs) {
                 Text(name(system.owner)).lineLimit(1)
                 Text("\(system.changed)").foregroundStyle(AtlasTheme.muted)
             }
-            .padding(.horizontal, 6).padding(.vertical, 2)
+            .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xxs)
             .background(AtlasTheme.raised.opacity(0.6), in: Capsule())
         }
         .buttonStyle(.plain)

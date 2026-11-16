@@ -20,12 +20,12 @@ struct HostSectionHeader: View {
     private var connecting: Bool { if case .connecting = state { return true }; return false }
     private var running: Int { store.hosts[host.id]?.sessions.activeTaskCount ?? 0 }
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: AtlasTheme.Space.s) {
             Circle().fill(colour).frame(width: 6, height: 6).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                 ComputerName(name: host.alias, host: host.id)
                 if !connected {
-                    Text(HostText.status(state, alias: host.alias)).font(.system(size: 10)).lineLimit(2)
+                    Text(HostText.status(state, alias: host.alias)).font(.system(size: AtlasTheme.TextSize.footnote)).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
@@ -44,7 +44,7 @@ struct HostSectionHeader: View {
             } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .disabled(working).accessibilityLabel("Actions for \(host.alias)")
         }
-        .foregroundStyle(AtlasTheme.muted).padding(.top, 14).padding(.horizontal, 8)
+        .foregroundStyle(AtlasTheme.muted).padding(.top, AtlasTheme.Space.l).padding(.horizontal, AtlasTheme.Space.m)
         .help(HostText.status(state, alias: host.alias))
         .accessibilityElement(children: .contain).accessibilityLabel("\(host.alias), \(HostText.status(state, alias: host.alias))")
         .confirmationDialog("Stop Noon's helper on \(host.alias)?", isPresented: $stopping) {
@@ -70,10 +70,10 @@ struct ComputerName: View {
         let selected = MapScopePresentation.showsOnly(computer: host, scope: store.workspace.state.canvasScope, in: store.mapScopeProjects)
         let empty = store.projectIDs(onComputer: host).isEmpty
         Button { store.showOnlyComputer(host) } label: {
-            Text(name).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            Text(name).font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(selected ? AtlasTheme.text : AtlasTheme.muted)
-                .padding(.horizontal, 4).padding(.vertical, 2)
-                .background(selected ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 4)).contentShape(Rectangle())
+                .padding(.horizontal, AtlasTheme.Space.xs).padding(.vertical, AtlasTheme.Space.xxs)
+                .background(selected ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control)).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(empty)
         .accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
@@ -85,8 +85,8 @@ struct ComputerName: View {
 struct ComputerSectionHeader: View {
     @EnvironmentObject private var store: AtlasStore
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "laptopcomputer").font(.system(size: 9)).accessibilityHidden(true)
+        HStack(spacing: AtlasTheme.Space.s) {
+            Image(systemName: "laptopcomputer").font(.system(size: AtlasTheme.Glyph.xs)).accessibilityHidden(true)
             ComputerName(name: MapScopeText.thisMac, host: nil)
             Spacer(minLength: 0)
             Menu {
@@ -94,7 +94,7 @@ struct ComputerSectionHeader: View {
             } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("Actions for \(MapScopeText.thisMac)")
         }
-        .foregroundStyle(AtlasTheme.muted).padding(.top, 14).padding(.horizontal, 8)
+        .foregroundStyle(AtlasTheme.muted).padding(.top, AtlasTheme.Space.l).padding(.horizontal, AtlasTheme.Space.m)
         .accessibilityElement(children: .contain)
     }
 }

@@ -21,6 +21,11 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL17:** on `main`. 748 numbers in 33 view files now name the theme's scale
+  (`AtlasTheme.Space`, `.Radius`, `.TextSize`, `.Glyph`); `check_spacing.py` in
+  `verify.sh fast`. The scale adds 6 and 1 to the spacing steps and 10 to the text
+  sizes, and has a glyph size of 8: without them the change cut row text (PL0's
+  pictures). Before and after in `build/PL17/`.
 - **PL1:** on `main`. Every start is timed by phase (`starts.recent`, the log line,
   Save Performance Report); a starting row says what it waits for; "As measured"
   below.

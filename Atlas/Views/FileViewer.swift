@@ -17,7 +17,7 @@ struct FileContentView: View {
     var body: some View {
         switch content.kind {
         case .text:
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 if content.truncated { notice(FilesText.tooLargeText) }
                 if content.lossy { notice(FilesText.lossy) }
                 FileTextViewer(text: content.content ?? "", fontSize: fontSize, wraps: wraps,
@@ -67,7 +67,7 @@ struct ChangesFilePreview: View {
 
     var body: some View {
         if let content {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 if diffTruncated {
                     Label(FilesText.highlightsTruncated, systemImage: "info.circle").font(.caption).foregroundStyle(AtlasTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)

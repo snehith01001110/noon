@@ -33,7 +33,7 @@ struct TaskListView: View, Equatable {
         let _ = PerformanceLog.pass(.bodyTaskList)
         // Its own lazy stack: a lazy stack doesn't make the rows of a child view's body
         // lazily, so the rows are this stack's direct children.
-        LazyVStack(alignment: .leading, spacing: 4) {
+        LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
             section("Running", running)
             ForEach(mergeNotes) { note in MergeOrderNote(lines: note.lines, project: note.project) }
             section("Recent", recent)
@@ -42,8 +42,8 @@ struct TaskListView: View, Equatable {
 
     @ViewBuilder private func section(_ title: String, _ ids: [String]) -> some View {
         if !ids.isEmpty {
-            Text("\(title) · \(ids.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-                .padding(.top, 8).padding(.leading, 4)
+            Text("\(title) · \(ids.count)").font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                .padding(.top, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xs)
             // LazyVStack flattens these sections. A session moving from Running to
             // Recent must not reuse a row carrying its old status/actions. Terminal
             // presentation identity remains owned by TerminalRegistry.
@@ -66,10 +66,10 @@ struct AgentRowMark: View {
         let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
         let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
         ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: AtlasTheme.Radius.card)
                 .fill(LinearGradient(colors: [color.opacity(0.16), color.opacity(0)], startPoint: .leading, endPoint: .trailing))
             bar(color: color, hollow: hollow)
-                .padding(.vertical, 8).padding(.leading, 5)
+                .padding(.vertical, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xs)
         }
         .allowsHitTesting(false).accessibilityHidden(true)
     }
@@ -104,7 +104,7 @@ struct TaskRowMetaLine: View {
     let showsProject: Bool
     var body: some View {
         Text(row.meta(showsProject: showsProject, now: PulseClock.shared.relativeNow))
-            .font(.system(size: 10)).foregroundStyle(row.whereaboutsWarns ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(1)
+            .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(row.whereaboutsWarns ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(1)
     }
 }
 
@@ -125,19 +125,19 @@ struct AgentTaskRow: View {
         let _ = PerformanceLog.pass(.bodyAgentTaskRow)
         let _ = model.countPass()
         let row = model.content, id = row.id
-        HStack(alignment: .top, spacing: 0) {
+        HStack(alignment: .top, spacing: AtlasTheme.Space.zero) {
             Button { actions.select(id) } label: {
-                HStack(alignment: .top, spacing: 9) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(row.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                HStack(alignment: .top, spacing: AtlasTheme.Space.m) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                        HStack(spacing: AtlasTheme.Space.s) {
+                            Text(row.name).font(.system(size: AtlasTheme.TextSize.body, weight: .semibold)).lineLimit(1)
                             if row.awaitsUser {
-                                Image(systemName: "hand.raised.fill").font(.system(size: 10)).foregroundStyle(AtlasTheme.amber)
+                                Image(systemName: "hand.raised.fill").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.amber)
                             }
                             Spacer(minLength: 0)
                         }
                         Text(row.line)
-                            .font(.system(size: 11)).foregroundStyle(row.lineColor)
+                            .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(row.lineColor)
                             .lineLimit(1).truncationMode(.middle)
                         // UI5: redrawn each 30 s, so "working outside its workspace" ends on time.
                         // SP7: on the window's one 30 s tick, not a timeline per row.
@@ -145,16 +145,16 @@ struct AgentTaskRow: View {
                         // CO4: where its changes meet another task's, the most serious first.
                         if let coordination = row.coordination {
                             Label(coordination, systemImage: row.coordinationWarns ? "exclamationmark.triangle.fill" : "arrow.triangle.merge")
-                                .font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(1).truncationMode(.tail)
+                                .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.amber).lineLimit(1).truncationMode(.tail)
                         }
                         if let integrated = row.integrated {
                             Label(integrated, systemImage: "checkmark.circle")
-                                .font(.system(size: 10)).foregroundStyle(AtlasTheme.success).lineLimit(1)
+                                .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.success).lineLimit(1)
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8).padding(.leading, 16).padding(.trailing, hovering && row.attention ? 14 : 0).contentShape(Rectangle()) // FB1 review: room for the dot
+                .padding(.vertical, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xl).padding(.trailing, hovering && row.attention ? AtlasTheme.Space.l : AtlasTheme.Space.zero).contentShape(Rectangle()) // FB1 review: room for the dot
             }
             .buttonStyle(.plain)
             .help(row.help)
@@ -165,9 +165,9 @@ struct AgentTaskRow: View {
             .accessibilityAction(named: Text(row.isActive ? "Stop and Remove" : "Remove")) { actions.remove(id) }
             // Trailing: the hover actions, and the new-attention dot beside them, never
             // in Remove's place (UI4: aiming at the dot landed on Remove).
-            HStack(alignment: .top, spacing: 0) {
+            HStack(alignment: .top, spacing: AtlasTheme.Space.zero) {
                 if hovering {
-                    VStack(spacing: 2) {
+                    VStack(spacing: AtlasTheme.Space.xxs) {
                         if row.onMap {
                             rowButton("scope", help: "Show \(row.name) on the map") { actions.locate(id) }
                         }
@@ -182,17 +182,17 @@ struct AgentTaskRow: View {
                         }
                     }
                 } else if row.attention {
-                    Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).padding(.top, 11).padding(.trailing, 9)
+                    Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).padding(.top, AtlasTheme.Space.l).padding(.trailing, AtlasTheme.Space.m)
                         .help("New since you last opened this task").accessibilityHidden(true)
                 }
             }
-            .frame(minWidth: 30, alignment: .topTrailing).padding(.top, 4).padding(.trailing, 2)
+            .frame(minWidth: 30, alignment: .topTrailing).padding(.top, AtlasTheme.Space.xs).padding(.trailing, AtlasTheme.Space.xxs)
         }
         // The agent's color: a wash from the left edge and a bar (dashed for hollow colors),
         // in front of the selected and hover fill (an earlier `.background` draws in front).
         .background(AgentRowMark(slot: row.slot, working: row.busy))
         .background(row.selected ? AtlasTheme.selection : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
-                    in: RoundedRectangle(cornerRadius: 7))
+                    in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
         .onHover { hovering = $0 }
         // Decision 5: a task whose row shows has its Changes read every 3 s, others every 15 s.
         .onAppear { actions.shown(id, true) }
@@ -215,7 +215,7 @@ struct AgentTaskRow: View {
 
     private func rowButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).frame(width: 24, height: 22).contentShape(Rectangle())
+            Image(systemName: symbol).font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold)).frame(width: 24, height: 22).contentShape(Rectangle())
         }
         .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).help(help).accessibilityHidden(true)
     }
@@ -230,18 +230,18 @@ struct MergeOrderNote: View {
     var project: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
             Label(project.map { "Suggested merge order · \($0)" } ?? "Suggested merge order", systemImage: "arrow.triangle.merge")
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                .font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+                Text(line).font(.system(size: AtlasTheme.TextSize.caption)).fixedSize(horizontal: false, vertical: true)
             }
             Text("Predicted from the tasks' files as they are now; not a merge verdict.")
-                .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AtlasTheme.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
+        .background(AtlasTheme.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
         .accessibilityElement(children: .combine)
     }
 }

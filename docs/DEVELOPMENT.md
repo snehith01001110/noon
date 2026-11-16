@@ -82,6 +82,16 @@ tiers (P0.10), `scripts/verify.sh [fast|runtime|app|full|linux|remote]`:
 - `app`: the layout helper, the Core and Terminal Swift tests and the
   harness scripts, including `render_screens.sh --check` (below).
 
+**One scale (PL17).** Spacing, padding, corner radii and text sizes under
+`Atlas/Views` come from `AtlasTheme.Space` (0, 1, 2, 4, 6, 8, 12, 16, 24, 32),
+`.Radius` (0 panes, 4 controls and rows, 8 cards, sheets and popovers),
+`.TextSize` (10, 11, 12, 13, 15, 20) and `.Glyph` (8, a symbol smaller than text).
+`scripts/check_spacing.py` (in `fast`) refuses a bare number in `.padding(`,
+`spacing:`, `cornerRadius:` and `.system(size:` there, except in the theme and the
+map's drawing files (`WholeMap*.swift`, `MapAgentTokens.swift`,
+`MapGroupLabels.swift`) and a size times the map's zoom (`N * scale`);
+`--rewrite` replaces each with its nearest step (ties to the smaller).
+
 **Seeing the screens (PL0).** `bash scripts/render_screens.sh [--out DIR]
 [--only a,b] [--check]` draws each screen of the window off screen and writes
 `DIR/<screen>-<width>x<height>.png` (the window at 1120 × 720 and 1360 × 850

@@ -16,7 +16,7 @@ struct ProjectInspector: View {
     private var project: AtlasProject? { store.projects.first { $0.id.uuidString.lowercased() == projectID } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
             if let project {
                 header(project)
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
@@ -40,9 +40,9 @@ struct ProjectInspector: View {
     }
 
     private func header(_ project: AtlasProject) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                Label(project.name, systemImage: "folder").font(.system(size: 15, weight: .semibold)).lineLimit(1)
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+            HStack(alignment: .center, spacing: AtlasTheme.Space.m) {
+                Label(project.name, systemImage: "folder").font(.system(size: AtlasTheme.TextSize.title, weight: .semibold)).lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
                 Button { store.workspace.revealInExplorer(root: .project(projectID)) } label: { Image(systemName: "sidebar.left") }
@@ -65,29 +65,29 @@ struct ProjectInspector: View {
                 Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
                     .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide project details").help("Hide details (⌘⇧W)")
             }
-            Text(project.path).font(.system(size: 11, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
+            Text(project.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
                 .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(project.path)
             hubs
         }
-        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+        .padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
     }
 
     /// MS9: the project's most imported files, from the whole map's summary.
     @ViewBuilder private var hubs: some View {
         if let summary = store.architectureMap.currentSummary(projectID), !summary.hubs.isEmpty {
             DisclosureGroup("Most imported files") {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                     ForEach(summary.hubs, id: \.path) { hub in
                         Button { store.workspace.showFile(projectID: projectID, path: Array(hub.path.utf8)) } label: {
-                            HStack(spacing: 4) {
-                                Text(hub.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                            HStack(spacing: AtlasTheme.Space.xs) {
+                                Text(hub.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                 Spacer(minLength: 4)
                                 Text(hub.importers.formatted()).font(.caption2).foregroundStyle(AtlasTheme.muted)
                             }
                         }.buttonStyle(.atlasLink).help("Imported by \(Plural.count(hub.importers, "file")). Open it beside the map.")
                     }
-                }.padding(.leading, 4)
-            }.font(.callout).padding(.top, 4)
+                }.padding(.leading, AtlasTheme.Space.xs)
+            }.font(.callout).padding(.top, AtlasTheme.Space.xs)
         }
     }
 }

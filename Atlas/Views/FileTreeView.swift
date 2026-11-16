@@ -45,28 +45,28 @@ struct FileTreeView<RowMenu: View>: View {
         let entry = row.entry
         let isSelected = entry.id == selected
         return Button { if entry.isDirectory { onToggle(row) } else { onOpen(entry) } } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: AtlasTheme.Space.xs) {
                 // Deep folders indent at most 12 levels, so names keep room in a narrow sidebar.
                 if row.depth > 0 { Color.clear.frame(width: CGFloat(min(row.depth, 12)) * 10, height: 1) }
                 Group {
                     if entry.isDirectory {
-                        Image(systemName: row.expanded ? "chevron.down" : "chevron.right").font(.system(size: 8, weight: .bold))
+                        Image(systemName: row.expanded ? "chevron.down" : "chevron.right").font(.system(size: AtlasTheme.Glyph.xs, weight: .bold))
                     } else { Color.clear }
                 }.frame(width: 9).foregroundStyle(AtlasTheme.muted)
-                Image(systemName: Self.icon(entry)).font(.system(size: 11))
+                Image(systemName: Self.icon(entry)).font(.system(size: AtlasTheme.TextSize.caption))
                     .foregroundStyle(entry.isDirectory ? AtlasTheme.link : AtlasTheme.muted).frame(width: 14)
-                Text(row.showsPath ? entry.path : entry.name).font(.system(size: 11, design: .monospaced))
+                Text(row.showsPath ? entry.path : entry.name).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 if let status = row.status {
-                    Text(status).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    Text(status).font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold, design: .monospaced))
                         .foregroundStyle(AtlasTheme.statusColor(status)).fixedSize()
                 }
             }
             .opacity(entry.ignored ? 0.5 : 1)
-            .padding(.horizontal, 6).padding(.vertical, 3)
+            .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xxs)
             .background(isSelected ? AtlasTheme.raised : (cursor == entry.id ? AtlasTheme.raised.opacity(0.5) : .clear),
-                        in: RoundedRectangle(cornerRadius: 4))
+                        in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).id(Self.rowID(root, entry.id))
@@ -94,7 +94,7 @@ struct FileTreeView<RowMenu: View>: View {
         if let error = files.listingErrors[""], listings[""] == nil {
             FileTreeNote(text: FilesText.error(error), color: AtlasTheme.failure, symbol: "exclamationmark.triangle")
         } else if listings[""] == nil {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, AtlasTheme.Space.m)
         } else if rowCount == 0 {
             let query = filter.trimmingCharacters(in: .whitespaces)
             FileTreeNote(text: query.isEmpty ? FilesText.emptyFolder : FilesText.explorerNoMatch(query), color: AtlasTheme.muted, symbol: nil)
@@ -134,9 +134,9 @@ struct FileTreeNote: View {
         Group {
             if let symbol { Label(text, systemImage: symbol) } else { Text(text) }
         }
-        .font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+        .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8).padding(.vertical, 6)
+        .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.s)
     }
 }
 

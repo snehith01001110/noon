@@ -29,7 +29,7 @@ struct CommitControls: View {
                     CommitPanel(sessionID: sessionID, session: session, summary: summary, activity: model.activity(sessionID),
                                 banner: banner, revision: model.revision(sessionID), model: model)
                         // Room for the field's focus ring inside the scroll view's clip.
-                        .padding(3)
+                        .padding(AtlasTheme.Space.xxs)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -52,7 +52,7 @@ struct CommitPanel: View {
     let model: WorkspaceCommitModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             if summary.uncommitted, let session {
                 if CommitPlan.blockedByAgent(session) {
                     Label(session.state == .preparing ? GitWriteText.preparing : GitWriteText.agentWorking, systemImage: "hourglass")
@@ -65,7 +65,7 @@ struct CommitPanel: View {
                 CommitBannerView(sessionID: sessionID, banner: banner, model: model).equatable()
             }
         }
-        .font(.system(size: 12))
+        .font(.system(size: AtlasTheme.TextSize.small))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -92,23 +92,23 @@ struct CommitForm: View {
     private var canCommit: Bool { model.canCommit(sessionID: sessionID, hasStaged: summary.staged, message: draft) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             TextField("Commit message", text: $draft, axis: .vertical)
                 .lineLimit(1...4)
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 12))
+                .font(.system(size: AtlasTheme.TextSize.small))
                 .focused($messageFocused)
                 .disabled(running)
                 .accessibilityLabel("Commit message")
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
+                HStack(spacing: AtlasTheme.Space.m) {
                     stageAllButton
                     skipHooksToggle
                     Spacer(minLength: 0)
                     commitButton
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+                    HStack(spacing: AtlasTheme.Space.m) {
                         stageAllButton
                         Spacer(minLength: 0)
                         commitButton
@@ -125,7 +125,7 @@ struct CommitForm: View {
                     .lineLimit(1)
             }
             if let activity {
-                HStack(spacing: 6) {
+                HStack(spacing: AtlasTheme.Space.s) {
                     ProgressView().controlSize(.small)
                     Text(activity.label).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 }
@@ -181,8 +181,8 @@ struct CommitBannerView: View, Equatable {
         #if DEBUG
         let _ = Self.evaluations += 1
         #endif
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.s) {
                 Label(banner.headline, systemImage: symbol).foregroundStyle(color)
                     .lineLimit(3).help(banner.headline).textSelection(.enabled)
                 Spacer(minLength: 4)
@@ -229,7 +229,7 @@ struct GitOutputPopover: View {
     let truncated: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             HStack {
                 Text(title).font(.headline)
                 Spacer()
@@ -241,7 +241,7 @@ struct GitOutputPopover: View {
             ReadOnlyOutputText(text: output)
             if truncated { Text("Output shortened; the end is kept.").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
-        .padding(12)
+        .padding(AtlasTheme.Space.l)
         .frame(width: 560, height: 340)
     }
 }
@@ -280,7 +280,7 @@ struct NarrowChangesStack<List: View, Preview: View>: View {
     let preview: Preview
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             list.frame(maxWidth: .infinity, minHeight: 60, idealHeight: 180, maxHeight: 200)
                 .layoutPriority(1)
             Divider()

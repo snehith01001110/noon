@@ -26,7 +26,7 @@ struct ProjectSetupSheet: View {
 
     var body: some View {
         if let form = model.form {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
                 Text(ProjectSetupText.title(form.folderName)).font(.title3.weight(.semibold))
                     .lineLimit(2).help(form.root)
                 if let operation = model.operation {
@@ -36,7 +36,7 @@ struct ProjectSetupSheet: View {
                 }
                 buttons(form)
             }
-            .padding(22).frame(width: 520, alignment: .leading)
+            .padding(AtlasTheme.Space.xxl).frame(width: 520, alignment: .leading)
             .interactiveDismissDisabled(model.isRunning)
         }
     }
@@ -62,10 +62,10 @@ struct ProjectSetupSheet: View {
     }
 
     private func exclusions(_ form: ProjectSetupForm) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
             Text(ProjectSetupText.leaveOut).fontWeight(.medium)
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                     ForEach(form.plan.heavyFolders) { folder in
                         Toggle(ProjectSetupText.heavy(folder), isOn: excluded(folder.path)).toggleStyle(.checkbox)
                             .help(folder.path)
@@ -81,7 +81,7 @@ struct ProjectSetupSheet: View {
     }
 
     private func identity(_ form: ProjectSetupForm) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
             Text(ProjectSetupText.identityPrompt).font(.callout).foregroundStyle(AtlasTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Name", text: Binding(get: { model.form?.name ?? "" }, set: { model.form?.name = $0 }))
@@ -102,7 +102,7 @@ struct ProjectSetupSheet: View {
             if let output = operation.outputTail {
                 DisclosureGroup("Git’s output") {
                     ScrollView {
-                        Text(output).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                        Text(output).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 180)
                     if operation.outputTruncated {

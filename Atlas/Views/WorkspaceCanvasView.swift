@@ -357,7 +357,7 @@ struct WorkspaceCanvasView: View {
                         let rect = block.world(frame)
                         let point = layout.viewPoint(from: GraphPoint(x: rect.maxX, y: rect.minY))
                         // UI6: its right edge 8 pt inside the group's, whatever its width (it grew past 120).
-                        ArchitectureAgentBadge(badge: badge).fixedSize().padding(.trailing, 8)
+                        ArchitectureAgentBadge(badge: badge).fixedSize().padding(.trailing, AtlasTheme.Space.m)
                             .frame(width: 0, height: 0, alignment: .topTrailing).offset(x: point.x, y: point.y + 6)
                     }
                 }
@@ -379,12 +379,12 @@ struct WorkspaceCanvasView: View {
                                                    dash: link.link.clash ? [] : [4, 4]))
                         .allowsHitTesting(false).accessibilityHidden(true)
                     if link.link.files > 0 || link.link.clash {
-                        HStack(spacing: 2) {
+                        HStack(spacing: AtlasTheme.Space.xxs) {
                             if link.link.clash { Image(systemName: "exclamationmark.triangle.fill") }
                             if link.link.files > 0 { Text("\(link.link.files)") }
                         }
-                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(AtlasTheme.onAccent)
-                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold)).foregroundStyle(AtlasTheme.onAccent)
+                        .padding(.horizontal, AtlasTheme.Space.xs).padding(.vertical, AtlasTheme.Space.hairline)
                         .background(AtlasTheme.amber, in: Capsule())
                         .fixedSize()
                         .position(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2)
@@ -480,21 +480,21 @@ struct WorkspaceCanvasView: View {
                         .modifier(MapHoverPlacement(anchor: at, width: AgentHoverCard.width, canvas: geometry.size))
                 }
                 if !store.runtimeReady {
-                    VStack(spacing: 10) {
+                    VStack(spacing: AtlasTheme.Space.m) {
                         if store.connecting {
-                            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting Noon’s task service…").foregroundStyle(AtlasTheme.muted) }
+                            HStack(spacing: AtlasTheme.Space.m) { ProgressView().controlSize(.small); Text("Starting Noon’s task service…").foregroundStyle(AtlasTheme.muted) }
                         } else {
                             Text("Noon isn’t connected to its task service.").foregroundStyle(AtlasTheme.failure)
                             Button("Reconnect") { store.reconnect() }
                         }
-                    }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }.padding(AtlasTheme.Space.xxl).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if showingWelcome {
-                    ScrollView { FirstRunView().padding(.vertical, 40) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ScrollView { FirstRunView().padding(.vertical, AtlasTheme.Space.xxxl) }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if store.projectsLoaded, !store.inspections.architectureAvailable {
-                    VStack(spacing: 8) {
+                    VStack(spacing: AtlasTheme.Space.m) {
                         Label("This copy of Noon can’t map projects", systemImage: "map").font(.headline)
                         Text("Reinstall Noon from the download to map your projects.").foregroundStyle(AtlasTheme.muted)
-                    }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }.padding(AtlasTheme.Space.xxl).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             // Display-sized cards can exceed the pane at high zoom. Keep drawing,
@@ -689,10 +689,10 @@ struct WorkspaceCanvasView: View {
             let groupRect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
             guard groupRect.intersects(view) else { continue }
             let selected = selectedEntity.map { $0.project == block.projectID && $0.entity == laidOut.scene.group?.entityID } ?? false
-            context.fill(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(AtlasTheme.panel.opacity(0.45)))
-            context.stroke(Path(roundedRect: groupRect, cornerRadius: 12), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
+            context.fill(Path(roundedRect: groupRect, cornerRadius: AtlasTheme.Radius.card), with: .color(AtlasTheme.panel.opacity(0.45)))
+            context.stroke(Path(roundedRect: groupRect, cornerRadius: AtlasTheme.Radius.card), with: .color(selected ? AtlasTheme.accent : AtlasTheme.line), lineWidth: selected ? 2 : 1)
             if let group = laidOut.scene.group, viewport.scale >= 0.3, !moving {
-                context.draw(Text(group.title).font(.system(size: max(13 * viewport.scale, SceneCardDetail.nameSize), weight: .semibold)), // MZ11
+                context.draw(Text(group.title).font(.system(size: max(AtlasTheme.TextSize.body * viewport.scale, SceneCardDetail.nameSize), weight: .semibold)), // MZ11
                              at: CGPoint(x: groupRect.minX + 12 * viewport.scale, y: groupRect.minY + 16 * viewport.scale), anchor: .leading)
             }
             for port in node.ports {
@@ -742,7 +742,7 @@ struct WorkspaceCanvasView: View {
                 let world = block.world(frame)
                 let origin = viewport.viewPoint(from: world.origin)
                 let rect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
-                context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(AtlasTheme.background.opacity(0.92)))
+                context.fill(Path(roundedRect: rect, cornerRadius: AtlasTheme.Radius.control), with: .color(AtlasTheme.background.opacity(0.92)))
                 context.draw(Text(label).font(.system(size: SceneTypography.edgeLabelPointSize * viewport.scale)).foregroundColor(selected || hovered ? AtlasTheme.accent : AtlasTheme.muted),
                              in: rect.insetBy(dx: 4 * viewport.scale, dy: 0))
             }
@@ -1241,7 +1241,7 @@ struct WorkspaceCanvasView: View {
 
     /// Follow and Fit: pinch, scroll and the keyboard (+, -, F) zoom.
     private var canvasControls: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: AtlasTheme.Space.s) {
             // UI4: the 30 pt target inside the label, where a plain button takes clicks.
             Button { toggleFollow() } label: {
                 Label("Follow", systemImage: following ? "location.fill" : "location").labelStyle(.titleAndIcon)
@@ -1254,8 +1254,8 @@ struct WorkspaceCanvasView: View {
             Divider().frame(height: 16)
             Button { fit() } label: { Text("Fit").frame(minWidth: 32, minHeight: 30).contentShape(Rectangle()) }
                 .help("Fit the map (F with canvas focus)")
-        }.fixedSize().font(.system(size: 12, weight: .medium)).buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 4)
-            .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9)).padding(size.width <= 340 ? 10 : 16)
+        }.fixedSize().font(.system(size: AtlasTheme.TextSize.small, weight: .medium)).buttonStyle(.plain).padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.xs)
+            .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card)).padding(size.width <= AtlasTheme.Space.xxxl ? AtlasTheme.Space.m : AtlasTheme.Space.xl)
     }
 
     // MARK: Follow

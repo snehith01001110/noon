@@ -125,28 +125,28 @@ struct ExplorerView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
             RailHeader(title: "Explorer") {
                 if showsIgnored {
-                    Text("Ignored shown").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                    Text("Ignored shown").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 }
-            }.padding(.bottom, 6)
+            }.padding(.bottom, AtlasTheme.Space.s)
             TextField("Filter loaded files", text: $filter)
-                .textFieldStyle(.roundedBorder).controlSize(.small).font(.system(size: 11))
-                .padding(.horizontal, 12).padding(.bottom, 6)
+                .textFieldStyle(.roundedBorder).controlSize(.small).font(.system(size: AtlasTheme.TextSize.caption))
+                .padding(.horizontal, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
                 .accessibilityLabel("Filter loaded files by name")
             Rectangle().fill(AtlasTheme.line).frame(height: 1)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
+                    LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.hairline) {
                         if sections.isEmpty {
-                            FileTreeNote(text: FilesText.explorerNoSections, color: AtlasTheme.muted, symbol: nil).padding(.top, 8)
+                            FileTreeNote(text: FilesText.explorerNoSections, color: AtlasTheme.muted, symbol: nil).padding(.top, AtlasTheme.Space.m)
                         }
                         ForEach(sections) { section in
                             header(section)
                             if section.open { content(section) }
                         }
-                    }.padding(.horizontal, 6).padding(.vertical, 6)
+                    }.padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.s)
                 }
                 .focusable()
                 .focusEffectDisabled()
@@ -179,17 +179,17 @@ struct ExplorerView: View {
     }
 
     private func header(_ section: ExplorerSectionItem) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: AtlasTheme.Space.s) {
             Button { actions.setOpen(section.root, !section.open) } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: AtlasTheme.Space.s) {
                     Image(systemName: section.open ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .bold)).foregroundStyle(AtlasTheme.muted).frame(width: 10)
+                        .font(.system(size: AtlasTheme.TextSize.footnote, weight: .bold)).foregroundStyle(AtlasTheme.muted).frame(width: 10)
                     if let color = section.color {
                         Circle().fill(color).frame(width: 8, height: 8)
                     } else {
-                        Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).frame(width: 12)
+                        Image(systemName: "folder").font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).frame(width: 12)
                     }
-                    Text(section.title).font(.system(size: 11, weight: .semibold))
+                    Text(section.title).font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold))
                         .foregroundStyle(AtlasTheme.text) // UI3: the dot carries the agent's colour
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
@@ -211,9 +211,9 @@ struct ExplorerView: View {
                 .foregroundStyle(AtlasTheme.muted)
                 .accessibilityLabel("\(section.title) options").help("Show ignored files, refresh, collapse all")
         }
-        .padding(.leading, 4).padding(.trailing, 6)
-        .background(AtlasTheme.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 5))
-        .padding(.top, 4)
+        .padding(.leading, AtlasTheme.Space.xs).padding(.trailing, AtlasTheme.Space.s)
+        .background(AtlasTheme.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+        .padding(.top, AtlasTheme.Space.xs)
         .id(ExplorerSectionItem.headerID(section.root))
     }
 
@@ -293,10 +293,10 @@ struct RailHeader<Trailing: View>: View {
     let title: String
     @ViewBuilder let trailing: () -> Trailing
     var body: some View {
-        HStack(spacing: 6) {
-            Text(title).font(.system(size: 12, weight: .semibold)).accessibilityAddTraits(.isHeader)
+        HStack(spacing: AtlasTheme.Space.s) {
+            Text(title).font(.system(size: AtlasTheme.TextSize.small, weight: .semibold)).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
             trailing()
-        }.frame(minHeight: 28).padding(.horizontal, 14).padding(.top, 2)
+        }.frame(minHeight: 28).padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.xxs)
     }
 }

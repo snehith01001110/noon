@@ -37,7 +37,7 @@ struct LaunchSessionView: View {
     @State private var connectionRevision = 0
     var body: some View {
         let _ = connectionRevision
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
             Text("Run Task").font(.title2)
             Text(draft.headline).font(.headline).lineLimit(3)
             Text(store.projects.first { $0.id == draft.projectID }?.name ?? "Unavailable project")
@@ -103,7 +103,7 @@ struct LaunchSessionView: View {
                     } catch { self.error = error.localizedDescription }
                 }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction).disabled(!connection.ready || store.busy || program.isEmpty)
             }
-        }.padding(28).frame(width: 540).tint(AtlasTheme.controlTint)
+        }.padding(AtlasTheme.Space.xxl).frame(width: 540).tint(AtlasTheme.controlTint)
             .onReceive(connection.objectWillChange) { _ in connectionRevision &+= 1 }
             .onAppear {
                 store.runtimeError = nil
@@ -343,7 +343,7 @@ struct WorkspaceCleanupView: View {
     private var shownID: String? { selectedID ?? (freeable + kept + checkingRows).first?.id }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             HStack {
                 Text("Workspace Cleanup").font(.headline).foregroundStyle(AtlasTheme.muted)
                 Spacer()
@@ -356,8 +356,8 @@ struct WorkspaceCleanupView: View {
                 }.disabled(model.working)
             }
             header
-            HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: AtlasTheme.Space.xl) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                     list
                     if runningCount > 0 {
                         Text("\(runningCount) task\(runningCount == 1 ? " is" : "s are") still running and kept until \(runningCount == 1 ? "it stops" : "they stop").")
@@ -368,7 +368,7 @@ struct WorkspaceCleanupView: View {
                 detail.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(20).frame(width: 900, height: 600)
+        .padding(AtlasTheme.Space.xl).frame(width: 900, height: 600)
         .interactiveDismissDisabled(model.working)
         .onAppear {
             selectedID = store.workspaceCleanupSelection; store.workspaceCleanupSelection = nil
@@ -433,9 +433,9 @@ struct WorkspaceCleanupView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
+            HStack(alignment: .center, spacing: AtlasTheme.Space.l) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                     Text(headline).font(.title.bold())
                     Text(subtitle).font(.callout).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                 }
@@ -521,13 +521,13 @@ struct WorkspaceCleanupView: View {
 
     private var list: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
+            LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                 section("Can be freed", freeable)
                 section("Kept", kept, note: "Kept so no work is lost. Select one to see why.")
                 section("Checking", checkingRows)
                 if model.items.isEmpty || (freeable.isEmpty && kept.isEmpty && checkingRows.isEmpty) {
                     Text(model.items.isEmpty ? "Noon has no task workspaces stored." : "Every finished workspace is cleaned up.")
-                        .font(.callout).foregroundStyle(AtlasTheme.muted).padding(8)
+                        .font(.callout).foregroundStyle(AtlasTheme.muted).padding(AtlasTheme.Space.m)
                 }
             }
         }
@@ -535,10 +535,10 @@ struct WorkspaceCleanupView: View {
 
     @ViewBuilder private func section(_ title: String, _ rows: [WorkspaceCleanupItem], note: String? = nil) -> some View {
         if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                 Text("\(title.uppercased()) · \(rows.count)").font(.caption.weight(.semibold)).foregroundStyle(AtlasTheme.muted)
                 if let note { Text(note).font(.caption).foregroundStyle(AtlasTheme.muted) }
-            }.padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 2)
+            }.padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.xxs)
             ForEach(rows) { item in
                 Button { selectedID = item.id; branch = "" } label: { row(item) }
                     .buttonStyle(.plain)
@@ -550,7 +550,7 @@ struct WorkspaceCleanupView: View {
     private func row(_ item: WorkspaceCleanupItem) -> some View {
         let session = store.record(item.id)
         let reason = item.section == .kept || item.isResumable ? WorkspaceCleanupText.shortReason(item.state) : nil
-        return VStack(alignment: .leading, spacing: 3) {
+        return VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
             HStack(alignment: .firstTextBaseline) {
                 Text(session?.headline ?? "Task").lineLimit(1)
                 Spacer(minLength: 8)
@@ -560,13 +560,13 @@ struct WorkspaceCleanupView: View {
                     Text(WorkspaceCleanupFormat.size(bytes)).monospacedDigit().foregroundStyle(AtlasTheme.muted)
                 }
             }
-            HStack(spacing: 6) {
+            HStack(spacing: AtlasTheme.Space.s) {
                 AgentNameLabel(sessionID: item.id, size: 11)
                 if let session { Text(store.projectName(for: session)).foregroundStyle(AtlasTheme.muted) }
                 if let reason { Text(reason).foregroundStyle(AtlasTheme.amber) }
             }.font(.caption).lineLimit(1)
         }
-        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(AtlasTheme.Space.m).frame(maxWidth: .infinity, alignment: .leading)
         .background(shownID == item.id ? AtlasTheme.selection : Color.clear)
         .contentShape(Rectangle())
         .help(session?.headline ?? "")
@@ -578,7 +578,7 @@ struct WorkspaceCleanupView: View {
     @ViewBuilder private var detail: some View {
         if let item = model.item(shownID), let session = store.record(item.id) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                     Text(session.headline).font(.headline).lineLimit(3)
                     switch item.state {
                     case .checking: ProgressView("Checking this workspace…").controlSize(.small)
@@ -623,7 +623,7 @@ struct WorkspaceCleanupView: View {
             Text("Size: \(WorkspaceCleanupFormat.size(bytes))").font(.callout).foregroundStyle(AtlasTheme.muted)
         }
         if preview.eligible && !preview.disposable.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                 Text("Also removed: \(WorkspaceCleanupFormat.size(preview.disposableBytes)) of ignored and settings files").font(.callout.weight(.semibold))
                 ForEach(preview.disposable.prefix(8), id: \.path) { entry in
                     Text("\(entry.path) — \(WorkspaceCleanupFormat.size(entry.bytes))").font(.caption.monospaced())
@@ -634,7 +634,7 @@ struct WorkspaceCleanupView: View {
             }
         }
         DisclosureGroup("Details") {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                 Text(session.workspace).font(.caption.monospaced()).textSelection(.enabled)
                 if !preview.targetRef.isEmpty {
                     Text("Checked against \(preview.targetRef.replacingOccurrences(of: "refs/heads/", with: ""))\(targetSource(preview.targetSource)).")
@@ -706,7 +706,7 @@ struct RemoveAtlasDataView: View {
     private var checking: Bool { pending == nil || model.checking }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             Text("Remove All Noon Data").font(.title2.bold())
             Text("This removes everything Noon keeps on this Mac: every task’s workspace and build output, Noon’s records of your projects and tasks, the maps, its settings, and the folder and lock Noon keeps inside each project’s .git. Branches of tasks whose work is merged are deleted. Your project folders and their commits are not touched. Noon quits when it’s done; you can then move the app to the Trash.")
                 .fixedSize(horizontal: false, vertical: true)
@@ -717,7 +717,7 @@ struct RemoveAtlasDataView: View {
             } else if !blocking.isEmpty {
                 Text("\(blocking.count) task\(blocking.count == 1 ? " keeps" : "s keep") Noon’s data from being removed:").font(.headline)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                         ForEach(blocking, id: \.id) { entry in
                             Text("• " + (store.record(entry.id)?.headline ?? "Task") + " — " + entry.reason)
                                 .lineLimit(3)
@@ -745,7 +745,7 @@ struct RemoveAtlasDataView: View {
                               || store.workspace.workbench.eraseRefusal != nil)
             }
         }
-        .padding(20).frame(width: 620)
+        .padding(AtlasTheme.Space.xl).frame(width: 620)
         .interactiveDismissDisabled(erasing)
         .onAppear { refresh() }
         .onDisappear { model.stop() }

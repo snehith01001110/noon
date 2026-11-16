@@ -33,12 +33,12 @@ struct DocumentTabBar: View {
     var reveal: ((WorkbenchDocument) -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: AtlasTheme.Space.zero) {
             mapTab
             Rectangle().fill(AtlasTheme.line).frame(width: 1)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
+                    HStack(spacing: AtlasTheme.Space.zero) {
                         ForEach(tabs) { tab in
                             DocumentTabView(tab: tab, active: tab.document == active, activate: { activate(tab.document) },
                                             close: { close(tab.document) }, closeOthers: { closeOthers(tab.document) },
@@ -67,10 +67,10 @@ struct DocumentTabBar: View {
         let selected = active == .map
         return Button { activate(.map) } label: {
             Label("Map", systemImage: "map")
-                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .font(.system(size: AtlasTheme.TextSize.small, weight: selected ? .semibold : .regular))
                 .labelStyle(.titleAndIcon)
                 .foregroundStyle(selected ? AtlasTheme.text : AtlasTheme.muted)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, AtlasTheme.Space.l)
                 .frame(maxHeight: .infinity)
                 .background(selected ? AtlasTheme.background : Color.clear)
                 .overlay(alignment: .top) { if selected { Rectangle().fill(AtlasTheme.accent).frame(height: 2) } }
@@ -97,16 +97,16 @@ private struct DocumentTabView: View {
     @State private var hovered = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: AtlasTheme.Space.xs) {
             Button(action: activate) {
-                HStack(spacing: 5) {
-                    Image(systemName: "doc.text").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted)
-                    Text(tab.title.name).font(.system(size: 12, weight: active ? .semibold : .regular))
+                HStack(spacing: AtlasTheme.Space.xs) {
+                    Image(systemName: "doc.text").font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted)
+                    Text(tab.title.name).font(.system(size: AtlasTheme.TextSize.small, weight: active ? .semibold : .regular))
                         .foregroundStyle(active ? AtlasTheme.text : AtlasTheme.muted)
                         .lineLimit(1).truncationMode(.middle)
                         .layoutPriority(1)
                     if let qualifier = tab.title.qualifier {
-                        Text(qualifier).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted.opacity(0.8))
+                        Text(qualifier).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted.opacity(0.8))
                             .lineLimit(1).truncationMode(.head)
                     }
                 }
@@ -118,9 +118,9 @@ private struct DocumentTabView: View {
             .accessibilityAddTraits(active ? .isSelected : [])
             Button(action: close) {
                 Image(systemName: tab.dirty && !hovered ? "circle.fill" : "xmark")
-                    .font(.system(size: tab.dirty && !hovered ? 7 : 9, weight: .bold))
+                    .font(.system(size: tab.dirty && !hovered ? AtlasTheme.TextSize.footnote : AtlasTheme.TextSize.footnote, weight: .bold))
                     .frame(width: 16, height: 16)
-                    .background(hovered ? AtlasTheme.raised : Color.clear, in: RoundedRectangle(cornerRadius: 3))
+                    .background(hovered ? AtlasTheme.raised : Color.clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -131,7 +131,7 @@ private struct DocumentTabView: View {
             .help(tab.dirty ? "Unsaved changes · Close (⌘W)" : "Close (⌘W)")
             .accessibilityLabel(tab.dirty ? "Close \(tab.title.name), unsaved changes" : "Close \(tab.title.name)")
         }
-        .padding(.leading, 10).padding(.trailing, 6)
+        .padding(.leading, AtlasTheme.Space.m).padding(.trailing, AtlasTheme.Space.s)
         .frame(minWidth: Self.minimumWidth, maxWidth: Self.maximumWidth, maxHeight: .infinity)
         .fixedSize(horizontal: true, vertical: false)
         .background(active ? AtlasTheme.background : Color.clear)

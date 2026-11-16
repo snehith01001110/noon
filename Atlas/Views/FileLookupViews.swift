@@ -42,13 +42,13 @@ struct FileLookupRow: View {
     var selected = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: FileIcon.symbol(name: name, kind: kind)).font(.system(size: 11))
+        HStack(spacing: AtlasTheme.Space.s) {
+            Image(systemName: FileIcon.symbol(name: name, kind: kind)).font(.system(size: AtlasTheme.TextSize.caption))
                 .foregroundStyle(AtlasTheme.muted).frame(width: 14)
-            Text(name).font(.system(size: 12, weight: boldName ? .semibold : .regular))
+            Text(name).font(.system(size: AtlasTheme.TextSize.small, weight: boldName ? .semibold : .regular))
                 .lineLimit(1).truncationMode(.middle).layoutPriority(1)
             if !folder.isEmpty {
-                Text(folder).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                Text(folder).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 0)
             if let detail {
@@ -56,9 +56,9 @@ struct FileLookupRow: View {
                     .frame(maxWidth: 140, alignment: .trailing)
             }
         }
-        .padding(.horizontal, 6).padding(.vertical, 3)
+        .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xxs)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? AtlasTheme.selection : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .background(selected ? AtlasTheme.selection : .clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
         .contentShape(Rectangle())
     }
 }
@@ -88,12 +88,12 @@ struct EntityFilesSection: View {
     var body: some View {
         let listing = listing
         let count = listing?.count(fileCount: fileCount) ?? fileCount.map { Int(clamping: $0) }
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
             Text(count.map { "Files (\($0))" } ?? "Files").font(.headline)
             if let note { Text(note).font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true) }
             if let listing {
                 if !listing.files.isEmpty {
-                    LazyVStack(alignment: .leading, spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
                         ForEach(listing.files) { file in row(file) }
                     }
                 }
@@ -134,14 +134,14 @@ struct EntityFilesSection: View {
                 .fixedSize(horizontal: false, vertical: true)
             Button("Try Again") { model.retry() }.controlSize(.small)
         } else if listing.isLoading {
-            HStack(spacing: 6) {
+            HStack(spacing: AtlasTheme.Space.s) {
                 ProgressView().controlSize(.small)
                 Text(EntityFilesText.loading).font(.caption).foregroundStyle(AtlasTheme.muted)
             }
         } else if listing.isComplete, listing.files.isEmpty {
             Text(EntityFilesText.empty).font(.caption).foregroundStyle(AtlasTheme.muted)
         } else {
-            HStack(spacing: 8) {
+            HStack(spacing: AtlasTheme.Space.m) {
                 Text(EntityFilesText.shown(listing.files.count, of: total)).font(.caption).foregroundStyle(AtlasTheme.muted)
                 if listing.canLoadMore { Button("Load More") { model.loadMore() }.controlSize(.small) }
             }
@@ -183,8 +183,8 @@ struct GoToFilePanel: View {
 
     var body: some View {
         let rows = model.rows
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
+            HStack(spacing: AtlasTheme.Space.m) {
                 Text("Go to File").font(.headline)
                 Spacer(minLength: 8)
                 Menu {
@@ -209,12 +209,12 @@ struct GoToFilePanel: View {
             status(rows: rows)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                         ForEach(rows) { row in
                             Button { choose(row, false) } label: {
                                 FileLookupRow(name: row.name, folder: row.folder, boldName: true,
                                               detail: row.root == model.root ? nil : title(row.root), selected: row.id == model.selectedID)
-                                    .padding(.vertical, 2)
+                                    .padding(.vertical, AtlasTheme.Space.xxs)
                                     // An older query's rows, narrowed to the new query, until its reply.
                                     .opacity(model.rowsAreStale ? 0.55 : 1)
                             }
@@ -226,7 +226,7 @@ struct GoToFilePanel: View {
                 }
                 .onChange(of: model.selectedID) { _, value in if let value { proxy.scrollTo(value) } }
             }
-            HStack(spacing: 8) {
+            HStack(spacing: AtlasTheme.Space.m) {
                 Text(GoToFileText.hint).font(.caption2).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 // ⌘Return as a key equivalent too, so it works whatever the field does with Return.
@@ -234,7 +234,7 @@ struct GoToFilePanel: View {
                     .keyboardShortcut(.return, modifiers: .command).controlSize(.small).disabled(rows.isEmpty)
             }
         }
-        .padding(20).frame(width: 580, height: 460).background(AtlasTheme.background)
+        .padding(AtlasTheme.Space.xl).frame(width: 580, height: 460).background(AtlasTheme.background)
         .onAppear { focused = true; model.onChoose = choose }
     }
 

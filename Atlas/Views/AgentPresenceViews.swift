@@ -161,9 +161,9 @@ struct AgentTokenView: View {
     private var compactDot: some View {
         Circle().fill(AtlasTheme.background.opacity(0.94))
             .overlay(Circle().strokeBorder(color, lineWidth: selected ? 2.5 : 2))
-            .overlay(Circle().fill(color).padding(3.5))
+            .overlay(Circle().fill(color).padding(AtlasTheme.Space.xs))
             .background {
-                if busy { Circle().strokeBorder(color.opacity(0.35), lineWidth: 3).padding(-3) }
+                if busy { Circle().strokeBorder(color.opacity(0.35), lineWidth: 3).padding(-AtlasTheme.Space.xxs) }
             }
             .frame(width: ArchitectureTokenPlacement.dot, height: ArchitectureTokenPlacement.dot)
             .contentShape(Circle().inset(by: -3))
@@ -254,25 +254,25 @@ struct AgentHoverCard: View {
         let identity = store.agent(session.id), busy = store.isBusy(session), status = agentStatus(session, busy: busy)
         let changed = store.reviews(forSession: session.id).snapshot(sessionID: session.id).changes?.listedCount ?? 0
         let shared = store.inspections(forSession: session.id).overlapPartners[session.id] ?? [:]
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+            HStack(spacing: AtlasTheme.Space.s) {
                 AgentDot(slot: identity?.slot, size: 9, working: busy)
-                Text(identity?.displayName ?? "Agent").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(identity?.displayName ?? "Agent").font(.system(size: AtlasTheme.TextSize.body, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 8)
-                if let glyph = agentStateGlyph(session, busy: busy) { Image(systemName: glyph.symbol).font(.system(size: 11)).foregroundStyle(glyph.color) }
-                Text(status.text).font(.system(size: 11, weight: .medium)).foregroundStyle(status.color).lineLimit(1)
+                if let glyph = agentStateGlyph(session, busy: busy) { Image(systemName: glyph.symbol).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(glyph.color) }
+                Text(status.text).font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(status.color).lineLimit(1)
             }
             // AG-R4b: why Noon hasn't heard from the agent, where to look.
             if let help = session.statusHelp {
-                Text(help).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+                Text(help).font(.system(size: AtlasTheme.TextSize.footnote)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(session.headline).font(.system(size: 12)).lineLimit(2)
-                Text("\(store.projectName(for: session)) · \(session.provider)").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                Text(session.headline).font(.system(size: AtlasTheme.TextSize.small)).lineLimit(2)
+                Text("\(store.projectName(for: session)) · \(session.provider)").font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
             }
             Divider()
             Label {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.hairline) {
                     Text(agentActivity(touch: touch, place: place)).lineLimit(2).truncationMode(.middle)
                     if let touch {
                         Text("\(Text(Date(timeIntervalSince1970: Double(touch.at) / 1000), style: .relative)) ago").foregroundStyle(AtlasTheme.muted)
@@ -300,19 +300,19 @@ struct AgentHoverCard: View {
             if !shared.isEmpty {
                 let paths = shared.keys.compactMap(ArchitectureOverlaySession.path(fileID:)).sorted { $0.lexicographicallyPrecedes($1) }
                 Label {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                         Text("Also changed by \(store.agentNames(Array(Set(shared.values.joined())))):")
                         // Each name opens that file of this task in a document tab (WB1); the
                         // icon beside it reveals it in the Explorer (WB2).
                         ForEach(paths.prefix(Self.sharedFileLimit), id: \.self) { path in
-                            HStack(spacing: 4) {
+                            HStack(spacing: AtlasTheme.Space.xs) {
                                 Button { store.workspace.showFile(sessionID: session.id, path: path) } label: {
                                     Text(ArchitectureHoverText.fileNames([path])).underline().lineLimit(1).truncationMode(.middle)
                                 }
                                 .buttonStyle(.plain)
                                 .help("Open \(String(decoding: path, as: UTF8.self))")
                                 Button { store.workspace.revealInExplorer(root: .session(session.id), path: path) } label: {
-                                    Image(systemName: "sidebar.left").font(.system(size: 9))
+                                    Image(systemName: "sidebar.left").font(.system(size: AtlasTheme.Glyph.xs))
                                 }
                                 .buttonStyle(.plain)
                                 .help("Reveal \(String(decoding: path, as: UTF8.self)) in the Explorer")
@@ -330,7 +330,7 @@ struct AgentHoverCard: View {
             // CO5: predicted conflicts (CO3), not a merge verdict.
             if !note.forecastConflicts.isEmpty || note.targetConflicts != nil {
                 Label {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                         ForEach(CoordinationNote(forecastsOf: note).lines(names: names), id: \.self) { Text($0) }
                         Text("Predicted from the tasks' files as they are now").foregroundStyle(AtlasTheme.muted)
                     }
@@ -339,7 +339,7 @@ struct AgentHoverCard: View {
             }
             if note.deleteModify {
                 Label {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                         ForEach(CoordinationNote(warningsOf: note).lines(names: names), id: \.self) { Text($0) }
                         // Each path once; none when the runtime left them out for its budget.
                         let paths = Set(note.deleteModifyPaths.values.joined()).sorted()
@@ -354,7 +354,7 @@ struct AgentHoverCard: View {
             // CO6: definitions this task and another both changed.
             if !note.sharedSymbols.isEmpty {
                 Label {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                         ForEach(note.sharedSymbols.sorted { $0.key < $1.key }, id: \.key) { entry in
                             let listed = (note.sharedSymbolNames[entry.key] ?? []).prefix(3).joined(separator: ", ")
                             Text("\(CoordinationText.definitionsSentence(entry.value, atLeast: note.sharedSymbolsAtLeast)) also changed by \(names([entry.key]))"
@@ -367,7 +367,7 @@ struct AgentHoverCard: View {
             }
             if !note.importsFrom.isEmpty || !note.importedBy.isEmpty {
                 Label {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                         ForEach(CoordinationNote(importsOf: note).lines(names: names), id: \.self) { Text($0) }
                         ForEach(note.dependencies.prefix(2), id: \.self) { dependency in
                             Text(CoordinationText.chain(dependency))
@@ -380,19 +380,19 @@ struct AgentHoverCard: View {
             // TR1: what wasn't checked or isn't shown, so the card never reads as clean.
             if note.unchecked {
                 Label {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                         ForEach(CoordinationNote(uncheckedOf: note).lines(names: names), id: \.self) { Text($0) }
                     }
                 } icon: { Image(systemName: "questionmark.circle") }
                     .foregroundStyle(AtlasTheme.muted)
             }
             NoonExchangesSection(session: session)
-            HStack(spacing: 8) {
+            HStack(spacing: AtlasTheme.Space.m) {
                 Button("Open Task", action: open)
                 Button("Show Changes", action: showChanges)
-            }.controlSize(.small).padding(.top, 2)
+            }.controlSize(.small).padding(.top, AtlasTheme.Space.xxs)
         }
-        .font(.system(size: 11))
+        .font(.system(size: AtlasTheme.TextSize.caption))
         .modifier(MapHoverCardChrome(width: Self.width))
     }
 }
@@ -406,7 +406,7 @@ struct AgentNameLabel: View {
     var size: CGFloat = 12
     var body: some View {
         if let identity = store.agent(sessionID) {
-            HStack(spacing: 5) {
+            HStack(spacing: AtlasTheme.Space.xs) {
                 AgentDot(slot: identity.slot, size: max(7, size * 0.62), working: store.isBusy(sessionID: sessionID))
                 Text(identity.displayName).font(.system(size: size, weight: .semibold)).lineLimit(1)
             }
@@ -428,11 +428,11 @@ struct AgentNameField: View {
 
     var body: some View {
         let identity = store.agent(sessionID)
-        HStack(spacing: 6) {
+        HStack(spacing: AtlasTheme.Space.s) {
             AgentDot(slot: identity?.slot, size: 10, working: store.isBusy(sessionID: sessionID))
             if editing != nil {
                 TextField(identity.map { "Agent \($0.slot)" } ?? "Agent", text: $text)
-                    .textFieldStyle(.plain).font(.system(size: 15, weight: .semibold)).focused($focused)
+                    .textFieldStyle(.plain).font(.system(size: AtlasTheme.TextSize.title, weight: .semibold)).focused($focused)
                     .onSubmit { commit() }
                     .onExitCommand { editing = nil }
                     .onChange(of: focused) { _, value in if !value { commit() } }
@@ -445,9 +445,9 @@ struct AgentNameField: View {
                     text = identity?.name ?? ""
                     editing = sessionID
                 } label: {
-                    HStack(spacing: 5) {
-                        Text(identity?.displayName ?? "Agent").font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                        Image(systemName: "pencil").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
+                    HStack(spacing: AtlasTheme.Space.xs) {
+                        Text(identity?.displayName ?? "Agent").font(.system(size: AtlasTheme.TextSize.title, weight: .semibold)).lineLimit(1)
+                        Image(systemName: "pencil").font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
                     }.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).disabled(identity == nil)
@@ -477,10 +477,10 @@ struct NoonExchangesSection: View {
         let agent = store.agent(session.id)?.displayName ?? "the agent"
         let lines = ActivityObservation.noonExchanges(store.inspections(forSession: session.id).activity.observations, of: session, agent: agent)
         if !lines.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Recently, Noon and the agent").font(.system(size: 11, weight: .semibold))
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                Text("Recently, Noon and the agent").font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold))
                 ForEach(lines) { line in
-                    Text(line.text).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
+                    Text(line.text).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 }
             }

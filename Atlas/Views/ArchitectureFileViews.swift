@@ -51,7 +51,7 @@ struct ArchitectureFileCardView: View, @MainActor Equatable {
                 Text(subfolder).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.head)
             }
         }
-        .padding(.horizontal, full ? 8 * scale : 6)
+        .padding(.horizontal, full ? 8 * scale : AtlasTheme.Space.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(selected ? AtlasTheme.selection : file.source ? AtlasTheme.panel : AtlasTheme.panel.opacity(0.55), in: shape)
         .overlay(shape.stroke(selected ? AtlasTheme.accent : hovered ? AtlasTheme.accent.opacity(0.75) : AtlasTheme.line,
@@ -92,7 +92,7 @@ struct ArchitectureFolderFilesStatus: View {
     let available: Bool
     let retry: () -> Void
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: AtlasTheme.Space.m) {
             if !available {
                 Text(EntityFilesText.unavailable).foregroundStyle(AtlasTheme.muted)
             } else if let error = listing?.error {
@@ -105,8 +105,8 @@ struct ArchitectureFolderFilesStatus: View {
                 Text(EntityFilesText.loading).foregroundStyle(AtlasTheme.muted)
             }
         }
-        .font(.callout).padding(.horizontal, 10).padding(.vertical, 6)
-        .background(AtlasTheme.background.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
+        .font(.callout).padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.s)
+        .background(AtlasTheme.background.opacity(0.9), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
         .frame(maxWidth: 420, alignment: .leading).fixedSize(horizontal: false, vertical: true)
     }
 }

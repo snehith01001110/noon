@@ -9,9 +9,9 @@ struct FirstRunView: View {
     private var toolsReady: Bool { store.runtimeReady && store.git?.available != false && store.agentChoices.contains(where: \.available) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Welcome to Noon").font(.system(size: 24, weight: .semibold))
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+                Text("Welcome to Noon").font(.system(size: AtlasTheme.TextSize.largeTitle, weight: .semibold))
                 Text("Noon runs the coding agents you install on your projects, each task in its own workspace, and keeps a live map of every project’s systems.")
                     .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
@@ -26,9 +26,9 @@ struct FirstRunView: View {
                     .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(28).frame(maxWidth: 540, alignment: .leading)
-        .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AtlasTheme.line))
+        .padding(AtlasTheme.Space.xxl).frame(maxWidth: 540, alignment: .leading)
+        .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(AtlasTheme.line))
         .frame(maxWidth: .infinity)
     }
 
@@ -42,7 +42,7 @@ struct FirstRunView: View {
             }
             Text("You need Git and at least one agent. Install and sign in to agents with their makers’ instructions.")
                 .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
+            HStack(spacing: AtlasTheme.Space.m) {
                 if let host = store.displayedConnection.endpoint.hostID, store.git?.available == false {
                     Text("Install Git on \(store.hostAliases[host] ?? host).").font(.caption).foregroundStyle(AtlasTheme.muted)
                 } else if AgentLaunch.needsCommandLineTools(store.git) {
@@ -54,10 +54,10 @@ struct FirstRunView: View {
     }
 
     private func toolRow(_ name: String, ready: Bool, detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
             Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(ready ? AtlasTheme.success : AtlasTheme.amber)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                 Text(name).fontWeight(.medium)
                 Text(detail).font(.caption).foregroundStyle(ready ? AtlasTheme.muted : AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
@@ -65,13 +65,13 @@ struct FirstRunView: View {
     }
 
     private func step<Content: View>(_ number: Int, _ title: String, done: Bool, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: AtlasTheme.Space.l) {
             ZStack {
                 Circle().fill(done ? AtlasTheme.success.opacity(0.2) : AtlasTheme.raised).frame(width: 26, height: 26)
-                if done { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(AtlasTheme.success) }
-                else { Text("\(number)").font(.system(size: 13, weight: .semibold)) }
+                if done { Image(systemName: "checkmark").font(.system(size: AtlasTheme.TextSize.small, weight: .bold)).foregroundStyle(AtlasTheme.success) }
+                else { Text("\(number)").font(.system(size: AtlasTheme.TextSize.body, weight: .semibold)) }
             }.accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                 Text(title).font(.headline)
                 content()
             }

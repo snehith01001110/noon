@@ -27,11 +27,11 @@ struct GraphInspector: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                     Text(area?.name ?? (workspaceOnly ? "Workspace-only changes" : edge != nil || recoveryError != nil ? "Relationship evidence" : "Selection unavailable"))
-                        .font(.system(size: 15, weight: .semibold)).textSelection(.enabled)
+                        .font(.system(size: AtlasTheme.TextSize.title, weight: .semibold)).textSelection(.enabled)
                     Text(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "Unavailable project")
                         .font(.caption).foregroundStyle(AtlasTheme.muted)
                 }
@@ -43,15 +43,15 @@ struct GraphInspector: View {
                 Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
                     .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide graph details")
                     .help("Hide details (⌘⇧W)") // UI4: never Escape window-wide (it hid details from a search field)
-            }.padding(16)
+            }.padding(AtlasTheme.Space.xl)
             if let area {
                 Button("New Task in This Area…") { store.beginTask(projectID: projectID, areaID: area.id) }
-                    .font(.caption).padding(.horizontal, 16).padding(.bottom, 12)
+                    .font(.caption).padding(.horizontal, AtlasTheme.Space.xl).padding(.bottom, AtlasTheme.Space.l)
                     .accessibilityLabel("New task in \(area.name), \(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "project")")
             }
             Divider().overlay(AtlasTheme.line)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
                     if store.inspections(forProject: projectID).staleAttributionProjects.contains(projectID) {
                         Label("Changes attribution is stale while source membership refreshes.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
                     }
@@ -69,7 +69,7 @@ struct GraphInspector: View {
                             GraphCoverageContent(graph: graph)
                         }
                     }
-                }.font(.system(size: 12)).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                }.font(.system(size: AtlasTheme.TextSize.small)).padding(AtlasTheme.Space.xl).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.background(AtlasTheme.sidebar)
             .onAppear { updateMembershipInterest() }
@@ -97,11 +97,11 @@ struct GraphInspector: View {
             Text("Task context; reads, edits and changes are shown separately below.").foregroundStyle(AtlasTheme.muted)
             ForEach(requested) { session in
                 Button { store.focusTerminal(sessionID: session.id) } label: {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                         AgentNameLabel(sessionID: session.id)
                         Text(session.headline).lineLimit(2)
                         Text("\(session.provider) · \(session.statusLabel)").foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(11).atlasPanel()
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).atlasPanel()
                 }.buttonStyle(.plain).accessibilityLabel("Requested by \(store.agent(session.id)?.displayName ?? "an agent"), \(session.headline), \(session.provider) · \(session.statusLabel)")
             }
         }
@@ -109,7 +109,7 @@ struct GraphInspector: View {
         if sessions.isEmpty { Text("No reads, edits or workspace changes observed in this area.").foregroundStyle(AtlasTheme.muted) }
         ForEach(sessions) { session in
             Button { store.selectLiveSession(session) } label: {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                     AgentNameLabel(sessionID: session.id)
                     Text(session.headline).lineLimit(2)
                     Text("\(session.provider) · \(session.statusLabel)")
@@ -118,7 +118,7 @@ struct GraphInspector: View {
                         Text(activity.summary).foregroundStyle(AtlasTheme.working)
                     }
                     Text("\(attached[session.id]?.count ?? 0) changed files").foregroundStyle(AtlasTheme.muted)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(11).atlasPanel()
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).atlasPanel()
             }.buttonStyle(.plain)
         }
         if let overlaps = attribution?.potentialOverlaps, !overlaps.isEmpty {
@@ -139,7 +139,7 @@ struct GraphInspector: View {
 
     @ViewBuilder private var areaContent: some View {
         if let area, !workspaceOnly {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                 Label(area.groupingLabel, systemImage: area.mapSymbol).font(.headline)
                 if let parent = area.parentPath { Text("Parent: \(parent)").foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
                 if let grouping = area.groupingDescription { Text(grouping).foregroundStyle(AtlasTheme.muted) }
@@ -218,8 +218,8 @@ struct GraphInspector: View {
         Text("\(records.count) of \(edge.evidenceCount) \(edge.evidenceCount == 1 ? "reference" : "references") shown\(matches && value?.loaded == true ? "" : " · snapshot sample")")
             .foregroundStyle(AtlasTheme.muted)
         ForEach(records) { record in
-            VStack(alignment: .leading, spacing: 7) {
-                Text(record.importSpecifier).font(.system(size: 12, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+                Text(record.importSpecifier).font(.system(size: AtlasTheme.TextSize.small, weight: .semibold, design: .monospaced)).textSelection(.enabled)
                 Text("\(displayPath(record.sourceFileID))\(record.sourceLocation.map { ":\($0.line):\($0.column)" } ?? "") → \(displayPath(record.targetFileID))\(record.targetLocation.map { ":\($0.line):\($0.column)" } ?? "")")
                     .textSelection(.enabled)
                 if record.resolverKind != "swift_indexstoredb_imported" {
@@ -231,12 +231,12 @@ struct GraphInspector: View {
                 }
                 if record.resolverKind == "swift_indexstoredb_imported" {
                     Text("Imported compiler evidence · \(record.targetModule ?? "Swift target")").foregroundStyle(AtlasTheme.muted)
-                    if let usr = record.symbolUSR { Text(usr).font(.system(size: 10, design: .monospaced)).foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
+                    if let usr = record.symbolUSR { Text(usr).font(.system(size: AtlasTheme.TextSize.footnote, design: .monospaced)).foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
                 }
                 if let module = record.targetModule, let manifest = record.moduleEvidenceFileID {
                     Text("Target \(module) · membership from \(displayPath(manifest))").foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                 }
-            }.padding(12).frame(maxWidth: .infinity, alignment: .leading).atlasPanel()
+            }.padding(AtlasTheme.Space.l).frame(maxWidth: .infinity, alignment: .leading).atlasPanel()
         }
         if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.failure); Button("Retry evidence") { store.inspections(forProject: projectID).retryEvidence() } }
         else if matches, value?.nextCursor != nil { Button("Load more references") { store.inspections(forProject: projectID).loadMoreEvidence() } }
@@ -256,7 +256,7 @@ struct GraphInspector: View {
 struct GraphCoverageContent: View {
     let graph: ProjectGraphSnapshot
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
             if let state = graph.indexState, state.state != "ready" {
                 Label(state.state == "refresh_pending" ? "Refreshing; showing the previous scan" : "Scan is stale; showing retained coverage", systemImage: "clock.arrow.circlepath")
                     .foregroundStyle(AtlasTheme.amber)
@@ -275,7 +275,7 @@ struct GraphCoverageContent: View {
                 }
                 if report.fileCount == 0 { Text("No eligible files in this scan.").foregroundStyle(AtlasTheme.muted) }
                 ForEach(report.scopes) { scope in
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
                         Text(scope.path == "." ? "Repository root" : scope.path).fontWeight(.semibold).textSelection(.enabled)
                         if !scope.configurationFileIDs.isEmpty {
                             Text("\(scope.configurationFileIDs.count) observed configuration \(scope.configurationFileIDs.count == 1 ? "file" : "files")\(scope.configurationSamplesTruncated ? " · sample limited" : "")")
@@ -283,7 +283,7 @@ struct GraphCoverageContent: View {
                         }
                         ForEach(scope.languages) { language in
                             DisclosureGroup {
-                                VStack(alignment: .leading, spacing: 7) {
+                                VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                                     Text(language.supportedScope).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                                     if language.nonregularCount > 0 {
                                         Text("\(language.nonregularCount) symlink/submodule \(language.nonregularCount == 1 ? "entry is" : "entries are") retained without following contents.").foregroundStyle(AtlasTheme.muted)
@@ -293,9 +293,9 @@ struct GraphCoverageContent: View {
                                             .foregroundStyle(issue.category == "limit" || issue.category == "unavailable" ? AtlasTheme.amber : AtlasTheme.muted)
                                             .textSelection(.enabled)
                                     }
-                                }.padding(.vertical, 4)
+                                }.padding(.vertical, AtlasTheme.Space.xs)
                             } label: {
-                                VStack(alignment: .leading, spacing: 2) {
+                                VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                                     Text(language.name)
                                     Text("\(language.fileCount) \(language.fileCount == 1 ? "file" : "files") · \(language.statusLabel)\(language.verifiedReferenceCount > 0 ? " · \(language.verifiedReferenceCount) located \(language.verifiedReferenceCount == 1 ? "reference" : "references")" : "")")
                                         .font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -303,7 +303,7 @@ struct GraphCoverageContent: View {
                                     .accessibilityLabel("\(scope.path), \(language.name), \(Plural.count(language.fileCount, "file")), \(language.statusLabel), \(language.verifiedReferenceCount) located references")
                             }
                         }
-                    }.padding(10).atlasPanel()
+                    }.padding(AtlasTheme.Space.m).atlasPanel()
                 }
             } else {
                 Text(graph.coverage == .inventoryOnly ? "File inventory only" : "Analysis for a supported subset").fontWeight(.medium)
@@ -319,7 +319,7 @@ struct GraphCoverageContent: View {
                     }
                 }
             }
-        }.font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+        }.font(.system(size: AtlasTheme.TextSize.small)).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

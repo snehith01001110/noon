@@ -65,7 +65,7 @@ struct AtlasSettingsView: View {
         .onChange(of: completion) { notifications.settingsChanged() }
         .onChange(of: attention) { notifications.settingsChanged() }
         .onChange(of: errors) { notifications.settingsChanged() }
-        .padding(20)
+        .padding(AtlasTheme.Space.xl)
         .frame(width: 460)
     }
 }
