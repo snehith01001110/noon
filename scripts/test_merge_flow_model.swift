@@ -16,7 +16,7 @@ private struct Quick: MergeFlowRunning {
     }
     func merge(_ check: IntegrationPreflight, skipHooks: Bool) async throws -> IntegrationAttempt { throw RuntimeFailure("unused") }
     func stopAndFree(sessionID: String, targetRef: String) async throws -> String { "Freed its workspace." }
-    func push(projectID: String, branch: String) async throws -> String { "Pushed." }
+    func push(projectID: String, branch: String, expectedHead: String) async throws -> String { "Pushed." }
 }
 
 @main struct MergeFlowModelFixture {

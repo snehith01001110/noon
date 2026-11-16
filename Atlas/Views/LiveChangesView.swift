@@ -396,7 +396,7 @@ private struct MergeLine: View {
     @ViewBuilder private var mergeButton: some View {
         if offered {
             Button("Merge…", systemImage: "arrow.triangle.merge") { flows.request = sessionID }.controlSize(.small)
-                .help("Commit what's uncommitted, merge into '\(target)' with the repository's hooks, and, if you choose, free the workspace and push.")
+                .help("Commit what's uncommitted and merge into '\(target)' (with the repository's hooks unless you choose otherwise), then, if you choose, free the workspace and push.")
         }
     }
 

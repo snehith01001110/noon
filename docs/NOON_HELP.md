@@ -471,9 +471,12 @@ without hooks can report process exits, but not response completion or input.
    it: offered whenever the agent isn't working, uncommitted files or not).
    The **Commit and Merge** sheet lists each step with a tick: commit the
    uncommitted files (named; the message is the task's title, editable),
-   merge into your branch (with the check's answer), then stop the agent and
-   free the workspace or keep it, and push your branch (off unless you tick
-   it). One button runs them in order; each shows as it runs, and one that
+   merge into your branch (with the check's answer; its hooks run unless you
+   tick to skip them), then stop the agent and free the workspace or keep it
+   (a workspace holding files Git ignores, such as `.env`, is kept and the
+   files named: free it from Workspace Cleanup, which lists them), and push
+   your branch (off unless you tick it; only the merge and what was already
+   waiting for the upstream, never to a new remote branch). One button runs them in order; each shows as it runs, and one that
    fails stops the rest and says what was and wasn't done. If Noon stops in
    the middle, Changes says so when it opens again. Noon creates a merge
    commit on your project's branch. Merge never pushes: push from the project's

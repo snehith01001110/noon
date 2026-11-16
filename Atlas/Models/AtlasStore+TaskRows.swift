@@ -71,11 +71,13 @@ import Foundation
     }
 
     /// PL10: Commit and Merge is offered while the agent isn't working (stopped, ended
-    /// or waiting at rest) and the task has commits ahead or uncommitted files.
+    /// or waiting at rest) and the task has commits ahead or uncommitted files; for a
+    /// task's copy (XP9), while its task's agent isn't working.
     func canOfferMergeFlow(_ session: SessionRecord) -> Bool {
+        let agent = record(taskCopies.task(of: session.id)) ?? session
         guard let connection = connection(forSession: session.id), connection.ready, connection.mergeAvailable,
-              connection.commits.available, session.state != .preparing, !CommitPlan.blockedByAgent(session),
-              session.copyOf == nil, !mergeFlows.isRunning(session.id) else { return false }
+              connection.commits.available, session.state != .preparing, !CommitPlan.blockedByAgent(agent),
+              !mergeFlows.isRunning(session.id) else { return false }
         let changes = reviews(forSession: session.id).snapshot(sessionID: session.id).changes
         return (changes?.ahead ?? 0) > 0 || changes?.sections.contains { [.staged, .unstaged, .untracked].contains($0.kind) && !$0.files.isEmpty } == true
     }

@@ -21,14 +21,19 @@ public struct MergeFlowPlan: Equatable, Codable, Sendable {
     /// The uncommitted files to stage and commit (none: nothing to commit).
     public var fileIDs: [String]
     public var message: String
+    /// The commit's `--no-verify` (Changes' own choice, said in the sheet).
     public var skipHooks: Bool
+    /// The merge's `--no-verify`: its own tick in the sheet, off unless chosen.
+    public var skipMergeHooks = false
     /// Then stop the agent and free the workspace.
     public var free: Bool
     /// Then push the project's branch (its upstream).
     public var push: Bool
     public var targetName: String
-    public init(fileIDs: [String], message: String, skipHooks: Bool = false, free: Bool, push: Bool, targetName: String) {
-        self.fileIDs = fileIDs; self.message = message; self.skipHooks = skipHooks; self.free = free; self.push = push
+    public init(fileIDs: [String], message: String, skipHooks: Bool = false, skipMergeHooks: Bool = false, free: Bool, push: Bool,
+                targetName: String) {
+        self.fileIDs = fileIDs; self.message = message; self.skipHooks = skipHooks; self.skipMergeHooks = skipMergeHooks
+        self.free = free; self.push = push
         self.targetName = targetName
     }
     public var steps: [MergeFlowStep] {
@@ -72,8 +77,10 @@ public protocol MergeFlowRunning: Sendable {
     func merge(_ check: IntegrationPreflight, skipHooks: Bool) async throws -> IntegrationAttempt
     /// Stops the agent if it runs, then frees the workspace; what was done, or throws why not.
     func stopAndFree(sessionID: String, targetRef: String) async throws -> String
-    /// Pushes the project's branch to its upstream; what was done, or throws why not.
-    func push(projectID: String, branch: String) async throws -> String
+    /// Pushes the project's branch to its upstream, only while it is at `expectedHead`
+    /// (the merge's commit: nothing the user didn't see goes with it); what was done,
+    /// or throws why not.
+    func push(projectID: String, branch: String, expectedHead: String) async throws -> String
 }
 
 public enum MergeFlow {
@@ -83,6 +90,8 @@ public enum MergeFlow {
         var progress = MergeFlowProgress(plan: plan)
         var check: IntegrationPreflight?
         var nothingToMerge = false
+        // The project's branch as the merge left it: what Push may push.
+        var mergedHead: String?
         func set(_ step: MergeFlowStep, _ state: MergeFlowState) async {
             progress.states[step] = state
             await report(progress)
@@ -100,12 +109,14 @@ public enum MergeFlow {
                     if found.result == .stale { found = try await runner.check(sessionID: sessionID) }
                     check = found
                     nothingToMerge = found.result == .upToDate
+                    if nothingToMerge { mergedHead = found.targetCommit }
                     outcome = found.canMerge || nothingToMerge ? .done(found.summary + ".") : .failed(MergeFlowText.notMergeable(found))
                 case .merge:
                     if nothingToMerge {
                         outcome = .done("Nothing to merge: \(plan.targetName) already has these commits.")
                     } else if let check {
-                        let attempt = try await runner.merge(check, skipHooks: plan.skipHooks)
+                        let attempt = try await runner.merge(check, skipHooks: plan.skipMergeHooks)
+                        mergedHead = attempt.resultCommit
                         outcome = attempt.state == .completed ? .done(attempt.summary + ".")
                             : .failed([attempt.summary + ".", attempt.detail].compactMap { $0 }.joined(separator: " "))
                     } else {
@@ -114,7 +125,8 @@ public enum MergeFlow {
                 case .free:
                     outcome = .done(try await runner.stopAndFree(sessionID: sessionID, targetRef: check?.targetRef ?? "refs/heads/" + plan.targetName))
                 case .push:
-                    outcome = .done(try await runner.push(projectID: projectID, branch: plan.targetName))
+                    guard let mergedHead else { throw RuntimeFailure("The merge's commit isn't known, so nothing is pushed.") }
+                    outcome = .done(try await runner.push(projectID: projectID, branch: plan.targetName, expectedHead: mergedHead))
                 }
             } catch {
                 outcome = .failed(MergeFlowText.failed(step, plan: plan, error: AtlasIssue(error.localizedDescription).message))

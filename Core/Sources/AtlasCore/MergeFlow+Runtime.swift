@@ -47,7 +47,17 @@ public struct RuntimeMergeFlowRunner: MergeFlowRunning {
     }
     public func stopAndFree(sessionID: String, targetRef: String) async throws -> String {
         var stopped = false
-        if try await client.snapshot().sessions.first(where: { $0.id == sessionID })?.state.isActive == true {
+        let sessions = try await client.snapshot().sessions
+        guard let record = sessions.first(where: { $0.id == sessionID }) else { throw RuntimeFailure("The task is gone.") }
+        // A copy has no agent of its own: its task's is the one that writes there.
+        let agent = record.copyOf.flatMap { task in sessions.first { $0.id == task } } ?? record
+        // The agent may have started a turn while the merge ran: it is never stopped mid-work.
+        if CommitPlan.blockedByAgent(agent) {
+            throw RuntimeFailure("The agent is working again, so it wasn't stopped and its workspace is kept.")
+        }
+        if record.copyOf != nil {
+            if agent.state.isActive { throw RuntimeFailure("Its task's agent still runs; free this copy once the task stops.") }
+        } else if record.state.isActive {
             _ = try await client.request("session.stop", params: .object(["id": .string(sessionID)]))
             stopped = true
             var active = true
@@ -62,6 +72,13 @@ public struct RuntimeMergeFlowRunner: MergeFlowRunning {
         guard preview.eligible else {
             throw RuntimeFailure((stopped ? "The agent stopped, but its workspace is kept: " : "Its workspace is kept: ") + preview.message)
         }
+        // Files Git ignores would go with it and nobody saw them listed: kept, and named.
+        let ignored = preview.disposable.filter { !$0.isSettings }
+        if !ignored.isEmpty || preview.disposableOmitted > 0 {
+            let names = ignored.prefix(5).map(\.path).joined(separator: ", ") + (ignored.count > 5 || preview.disposableOmitted > 0 ? ", …" : "")
+            throw RuntimeFailure((stopped ? "The agent stopped, but its workspace is kept" : "Its workspace is kept")
+                + ": it holds files Git ignores (\(names)) that freeing would delete. Free it from File → Workspace Cleanup, which lists them.")
+        }
         let result = try await client.commitWorkspaceCleanup(request: try workspaceCleanupRequest(preview), externalWritersClosed: true,
                                                              timeout: WorkspaceCleanupFormat.commitTimeout)
         guard result["kind"].string != "needs_attention" else {
@@ -70,12 +87,19 @@ public struct RuntimeMergeFlowRunner: MergeFlowRunning {
         let size = preview.workspaceBytes.map { " (\(WorkspaceCleanupFormat.size($0)))" } ?? ""
         return (stopped ? "Stopped the agent and freed its workspace" : "Freed its workspace") + size + "."
     }
-    public func push(projectID: String, branch: String) async throws -> String {
+    public func push(projectID: String, branch: String, expectedHead: String) async throws -> String {
         let status = try await client.repositoryStatus(projectID: projectID)
         guard status.branch == branch, !status.detached else {
             throw RuntimeFailure("The project's checkout isn't on \(branch), so Noon doesn't push it from here.")
         }
-        guard RepositoryCommandPreview.push(status) != nil else { throw RuntimeFailure("\(branch) has no remote to push to.") }
+        // Only what the merge left: another commit since (the user's, another task's merge) waits.
+        guard status.head == expectedHead else {
+            throw RuntimeFailure("\(branch) moved after the merge, so nothing was pushed; push it from the Repository tab.")
+        }
+        // Never creates a branch on a remote: that's the Repository tab's, with its own confirmation.
+        guard status.upstream?.remote != nil, !(status.upstream?.isLocal ?? true), RepositoryCommandPreview.push(status) != nil else {
+            throw RuntimeFailure("\(branch) has no upstream to push to; push it from the Repository tab the first time.")
+        }
         let reply = try await client.operate(projectID: projectID, operation: .push, branch: nil,
                                              expected: RepositoryExpectation(confirming: status))
         if case .refused(let reason, let detail, _, _) = reply {

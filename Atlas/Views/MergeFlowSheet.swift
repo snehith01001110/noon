@@ -16,9 +16,16 @@ struct MergeFlowSheet: View {
     @State private var message = ""
     @State private var free = true
     @State private var push = false
+    /// The merge's own `--no-verify`, off unless ticked (never the commit's).
+    @State private var skipMergeHooks = false
+    /// Freeing deletes the folder: editors and terminals using it must be closed.
+    @State private var writersClosed = false
     @State private var prepared = false
 
     private var session: SessionRecord? { store.record(sessionID) }
+    /// Whose agent writes here: a copy's is its task's.
+    private var agentRecord: SessionRecord? { store.record(store.taskCopies.task(of: sessionID)) }
+    private var isCopy: Bool { session?.copyOf != nil }
     private var snapshot: SessionReviewSnapshot { store.reviews(forSession: sessionID).snapshot(sessionID: sessionID) }
     private var changes: WorkspaceChanges? { snapshot.changes?.sessionID == sessionID ? snapshot.changes : nil }
     /// The uncommitted files (staged, unstaged, untracked; never unmerged ones).
@@ -37,11 +44,22 @@ struct MergeFlowSheet: View {
             return "Open the project's Repository tab once to see where it pushes."
         }
         guard status.branch == target else { return "The project's checkout is on \(status.branch ?? "no branch"), not \(target)." }
-        return RepositoryCommandPreview.push(status) == nil ? "\(target) has no remote to push to." : nil
+        guard let upstream = status.upstream, !upstream.isLocal, upstream.remote != nil, RepositoryCommandPreview.push(status) != nil else {
+            return "\(target) has no upstream; push it from the Repository tab the first time."
+        }
+        return nil
+    }
+    /// Where Push goes and what goes: the merge's commit, and what was already waiting.
+    private var pushLine: String? {
+        guard let projectID = session?.projectID, let status = store.inspections(forSession: sessionID).repository.status(projectID),
+              let upstream = status.upstream, let ref = upstream.ref else { return nil }
+        let waiting = upstream.ahead ?? 0
+        return "To \(ref): the merge" + (waiting > 0 ? ", and \(Plural.count(waiting, "commit")) already waiting there" : "")
+            + ". Only if \(target) is still at the merge's commit; never forced."
     }
     private var plan: MergeFlowPlan {
         MergeFlowPlan(fileIDs: commit ? uncommitted.map(\.id) : [], message: message, skipHooks: commits.skipsHooks(sessionID),
-                      free: free && freeRefusal == nil, push: push && pushRefusal == nil, targetName: target)
+                      skipMergeHooks: skipMergeHooks, free: free && freeRefusal == nil, push: push && pushRefusal == nil, targetName: target)
     }
 
     var body: some View {
@@ -73,6 +91,10 @@ struct MergeFlowSheet: View {
                         .lineLimit(7).padding(.leading, AtlasTheme.Space.xl)
                     TextField("Commit message", text: $message, axis: .vertical).lineLimit(1...4)
                         .textFieldStyle(.roundedBorder).padding(.leading, AtlasTheme.Space.xl)
+                    if commits.skipsHooks(sessionID) {
+                        Text("The commit skips the repository's hooks (Skip hooks in Changes).")
+                            .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.amber).padding(.leading, AtlasTheme.Space.xl)
+                    }
                 } else {
                     Text("Only commits merge: the uncommitted files stay in the workspace.")
                         .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).padding(.leading, AtlasTheme.Space.xl)
@@ -84,14 +106,20 @@ struct MergeFlowSheet: View {
             Spacer()
             Text(checkLine).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(checkColor).multilineTextAlignment(.trailing)
         }
+        Toggle("Skip the repository's hooks for the merge (--no-verify)", isOn: $skipMergeHooks)
+            .font(.system(size: AtlasTheme.TextSize.caption)).padding(.leading, AtlasTheme.Space.xl)
         Toggle(isOn: $free) {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
-                Text("Then stop the agent and free this workspace")
-                Text(freeRefusal ?? "Close editors and terminals open in it first. Its merged branch goes too; there is no recovery copy.")
+                Text(isCopy ? "Then free this copy" : "Then stop the agent and free this workspace")
+                Text(freeRefusal ?? "Its merged branch goes too; there is no recovery copy. A workspace holding files Git ignores is kept, and they're named.")
                     .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(freeRefusal == nil ? AtlasTheme.muted : AtlasTheme.amber)
             }
         }
         .disabled(freeRefusal != nil)
+        if free && freeRefusal == nil {
+            Toggle("Editors and terminals using its workspace are closed", isOn: $writersClosed)
+                .font(.system(size: AtlasTheme.TextSize.caption)).padding(.leading, AtlasTheme.Space.xl)
+        }
         if !free || freeRefusal != nil {
             Text("Keep the workspace: the agent and its files stay as they are.")
                 .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).padding(.leading, AtlasTheme.Space.xl)
@@ -100,6 +128,7 @@ struct MergeFlowSheet: View {
             VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                 Text("Push \(target)")
                 if let pushRefusal { Text(pushRefusal).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted) }
+                else if push, let pushLine { Text(pushLine).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted) }
             }
         }
         .disabled(pushRefusal != nil)
@@ -167,7 +196,8 @@ struct MergeFlowSheet: View {
         }
     }
     private var canStart: Bool {
-        guard let session, store.connection(forSession: sessionID)?.client != nil, !CommitPlan.blockedByAgent(session) else { return false }
+        guard let agentRecord, store.connection(forSession: sessionID)?.client != nil, !CommitPlan.blockedByAgent(agentRecord) else { return false }
+        if free && freeRefusal == nil && !writersClosed { return false }
         return !(commit && !uncommitted.isEmpty) || GitWriteLimits.messageAccepted(message)
     }
     private func start() {

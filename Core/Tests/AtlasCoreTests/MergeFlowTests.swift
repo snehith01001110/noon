@@ -37,7 +37,7 @@ private actor StandIn: MergeFlowRunning {
         await record("check"); return await nextCheck()
     }
     nonisolated func merge(_ check: IntegrationPreflight, skipHooks: Bool) async throws -> IntegrationAttempt {
-        await record("merge \(check.sourceCommit ?? "")")
+        await record("merge \(check.sourceCommit ?? "")" + (skipHooks ? " --no-verify" : ""))
         return try attempt(await mergeState, detail: await mergeState == "completed" ? "null" : #""the pre-merge-commit hook exited 1""#)
     }
     nonisolated func stopAndFree(sessionID: String, targetRef: String) async throws -> String {
@@ -45,8 +45,8 @@ private actor StandIn: MergeFlowRunning {
         if let error = await freeError { throw RuntimeFailure(error) }
         return "Stopped the agent and freed its workspace."
     }
-    nonisolated func push(projectID: String, branch: String) async throws -> String {
-        await record("push \(branch)")
+    nonisolated func push(projectID: String, branch: String, expectedHead: String) async throws -> String {
+        await record("push \(branch) at \(expectedHead)")
         if let error = await pushError { throw RuntimeFailure(error) }
         return "Pushed \(branch)."
     }
@@ -66,7 +66,9 @@ private func run(_ plan: MergeFlowPlan, _ standIn: StandIn) async -> (MergeFlowP
     let plan = MergeFlowPlan(fileIDs: ["a", "b"], message: "Fix the login bug", free: true, push: true, targetName: "main")
     #expect(plan.steps == [.commit, .check, .merge, .free, .push])
     let (progress, calls, reports) = await run(plan, StandIn(checks: [try check("clean")]))
-    #expect(calls == ["stage 2", "commit Fix the login bug", "check", "merge aaaaaaaaaaaa", "free refs/heads/main", "push main"])
+    // Push is bound to the merge's own commit.
+    #expect(calls == ["stage 2", "commit Fix the login bug", "check", "merge aaaaaaaaaaaa", "free refs/heads/main",
+                      "push main at dddddddddddddddd"])
     #expect(progress.finished && !progress.failed && plan.steps.allSatisfy { progress.state($0).isDone })
     #expect(progress.summary(plan).first == "Committed 9c2e1f4 · Fix the login bug (2 files).")
     // Each step was seen running, then done, in order.
@@ -75,6 +77,21 @@ private func run(_ plan: MergeFlowPlan, _ standIn: StandIn) async -> (MergeFlowP
     let short = MergeFlowPlan(fileIDs: [], message: "", free: false, push: false, targetName: "main")
     let (done, calls2, _) = await run(short, StandIn(checks: [try check("clean")]))
     #expect(calls2 == ["check", "merge aaaaaaaaaaaa"] && !done.failed)
+}
+
+@Test func theCommitsSkippedHooksNeverCarryToTheMerge() async throws {
+    // Skipping hooks for the commit (Changes' choice) doesn't skip the merge's; the
+    // merge skips them only when its own tick says so.
+    var plan = MergeFlowPlan(fileIDs: ["a"], message: "x", skipHooks: true, free: false, push: false, targetName: "main")
+    let (_, calls, _) = await run(plan, StandIn(checks: [try check("clean")]))
+    #expect(calls.last == "merge aaaaaaaaaaaa")
+    plan.skipMergeHooks = true
+    let (_, skipped, _) = await run(plan, StandIn(checks: [try check("clean")]))
+    #expect(skipped.last == "merge aaaaaaaaaaaa --no-verify")
+    // Up to date, Push goes at the branch's checked commit.
+    let (_, upToDate, _) = await run(MergeFlowPlan(fileIDs: [], message: "", free: false, push: true, targetName: "main"),
+                                     StandIn(checks: [try check("up_to_date")]))
+    #expect(upToDate == ["check", "push main at cccccccccccc"])
 }
 
 @Test func aRefusedCommitMergesNothing() async throws {
