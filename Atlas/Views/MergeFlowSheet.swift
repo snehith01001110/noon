@@ -14,7 +14,10 @@ struct MergeFlowSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var commit = true
     @State private var message = ""
-    @State private var free = true
+    /// Off until chosen, then remembered: freeing deletes the folder, needs editors and
+    /// terminals closed (a tick), and keeps a workspace holding files Git ignores, so
+    /// most workspaces are kept until PL13's known build folders.
+    @AppStorage("noon.mergeFlow.free") private var free = false
     @State private var push = false
     /// The merge's own `--no-verify`, off unless ticked (never the commit's).
     @State private var skipMergeHooks = false

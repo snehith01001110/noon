@@ -27,8 +27,10 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   shown, a failure stops the rest and says what was and wasn't done
   (`MergeFlow` in Core over the existing requests and their guards); a run Noon
   stops in is reported in Changes on reopening. Two clicks from a finished row
-  (was about 14). Freeing uses Workspace Cleanup's proof (PL13 adds automatic
-  freeing).
+  to merged (was about 14); freeing is off until ticked (then remembered) and
+  adds the "editors and terminals are closed" tick, a third click (a decision
+  taken for the user); it keeps a workspace holding files Git ignores, naming
+  them, so most are kept until PL13's known build folders.
 - **PL9:** Unified | Side by side in Changes when its pane is 900 pt or more,
   remembered: PL8's model drawn twice (`PatchHunk.pairs`: context on both sides,
   removed lines facing the added lines that follow them). Pictures at 900 and

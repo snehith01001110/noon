@@ -425,8 +425,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 - [ ] **One step to merged (PL10, pending):** a finished task with uncommitted
   files: point at its row, click the merge button (1), Commit and Merge (2):
-  committed with the task's title, merged, the agent stopped and the workspace
-  freed, with each step shown as it ran: two clicks, was about 14. Also: the
+  committed with the task's title and merged, each step shown as it ran: two
+  clicks, was about 14. With "Then stop the agent and free this workspace"
+  ticked (remembered), the "editors and terminals are closed" tick makes it
+  three, and a workspace holding files Git ignores is kept with them named. Also: the
   message edited; Keep the workspace; Push ticked with an upstream; a commit
   hook that refuses (nothing merged, the sheet says so); a conflict found after
   the commit (not merged); quitting Noon during the merge (on reopening, Changes
