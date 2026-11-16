@@ -581,6 +581,8 @@ impl Observer {
             // adds hooks alongside existing lower-layer hooks. Trust stays normal.
             args.extend(["-c".into(),format!("hooks.{event}=[{{matcher=\"\",hooks=[{{type=\"command\",command={command},timeout=2}}]}}]")]);
         }
+        // PL6: its thread's title on Noon's terminal (where Noon reads it).
+        args.extend(crate::agent_title::codex_args());
         Ok(args)
     }
     /// The variables the hook reads; see `EVENTS_ENV`.

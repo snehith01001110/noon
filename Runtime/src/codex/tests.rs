@@ -415,7 +415,12 @@ fn helper_arguments_are_literal_additive_configs_without_permission_overrides() 
     let args = o.args(prompt).unwrap();
     assert_eq!(args.first().unwrap(), "--no-daemon");
     assert_eq!(&args[args.len() - 2..], ["--", prompt]);
-    assert_eq!(args.len(), 17);
+    assert_eq!(args.len(), 19);
+    // PL6: the title option comes after the hooks.
+    assert_eq!(
+        &args[15..17],
+        ["-c", r#"tui.terminal_title=["thread-title"]"#]
+    );
     for pair in args[1..15].chunks(2) {
         assert_eq!(pair[0], "-c");
         let config: toml::Value = pair[1].parse().unwrap();

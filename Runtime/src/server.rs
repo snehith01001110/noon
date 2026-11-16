@@ -2400,6 +2400,21 @@ impl Server {
         let mut session = self.db.session(id)?;
         match event {
             Event::Waiting => self.start_times.launch_waiting(id),
+            // PL6: the agent's own title for its conversation, kept on the task.
+            Event::Title { title, source } => {
+                let Some(title) = crate::agent_title::clean(&title) else {
+                    return Ok(());
+                };
+                if session.agent_title.as_deref() == Some(title.as_str()) {
+                    return Ok(());
+                }
+                session.agent_title = Some(title);
+                session.agent_title_source = Some(if source == "terminal" {
+                    source
+                } else {
+                    "terminal".into()
+                });
+            }
             // PL3: the task's setup, shown on its row and terminal (`setup`).
             Event::Setup {
                 state,

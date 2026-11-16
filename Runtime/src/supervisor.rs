@@ -60,6 +60,12 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         timed_out: bool,
     },
+    /// PL6: the title the agent gives its conversation (cleaned, at most 80
+    /// characters), and where it was read (`terminal`).
+    Title {
+        title: String,
+        source: String,
+    },
     /// PL3: what a workspace's setup brought along (PL13 checks it unchanged).
     SetupCopied {
         session: String,
@@ -592,6 +598,7 @@ fn run_owned() -> Result<()> {
                 command.args(["resume", "--last"]);
                 command.args(&session.agent_options);
                 command.args(["--no-daemon"]);
+                command.args(crate::agent_title::codex_args());
             }
             None => anyhow::bail!("This task's agent can't be resumed"),
         }
@@ -599,12 +606,16 @@ fn run_owned() -> Result<()> {
         match observer.args(prompt) {
             Ok(args) => command.args(args),
             Err(_) if session.integration.as_deref() == Some("codex_hooks") => {
-                command.args(["--no-daemon", "--", prompt])
+                command.args(["--no-daemon"]);
+                command.args(crate::agent_title::codex_args());
+                command.args(["--", prompt])
             }
             Err(e) => return Err(e),
         }
     } else if codex {
-        command.args(["--no-daemon", "--", prompt]);
+        command.args(["--no-daemon"]);
+        command.args(crate::agent_title::codex_args());
+        command.args(["--", prompt]);
     }
     if let Some(Observer::Codex(observer)) = &observer {
         for (name, value) in observer.environment() {
@@ -759,6 +770,10 @@ fn run_owned() -> Result<()> {
     }
     let mut stopping: Option<Instant> = None;
     let mut exit_code = None;
+    // PL6: the title the agent sets on its terminal, sent at most every 2 s.
+    let mut titles = crate::agent_title::Scanner::default();
+    let mut title_pending: Option<String> = None;
+    let mut title_sent: Option<(String, Instant)> = None;
     let mut drain_deadline = None;
     // Codex's hooks don't list the commands a finished turn left running (Claude's
     // Stop does): its "review" waits for them, checked from the process tree. Ones
@@ -921,6 +936,9 @@ fn run_owned() -> Result<()> {
         for _ in 0..16 {
             match output_rx.try_recv() {
                 Ok(bytes) => {
+                    if let Some(title) = titles.feed(&bytes) {
+                        title_pending = Some(title);
+                    }
                     if merged.len() + bytes.len() > MERGED_OUTPUT {
                         flush(&mut merged)?;
                     }
@@ -937,6 +955,21 @@ fn run_owned() -> Result<()> {
             }
         }
         flush(&mut merged)?;
+        if let Some(title) = title_pending.take() {
+            match &title_sent {
+                Some((sent, _)) if *sent == title => {}
+                Some((_, at)) if at.elapsed() < Duration::from_secs(2) => {
+                    title_pending = Some(title)
+                }
+                _ => {
+                    emit(Event::Title {
+                        title: title.clone(),
+                        source: "terminal".into(),
+                    })?;
+                    title_sent = Some((title, Instant::now()));
+                }
+            }
+        }
         if drain_deadline.is_some_and(|at| Instant::now() >= at) {
             emit(Event::Exited {
                 code: exit_code.unwrap(),

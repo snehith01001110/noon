@@ -59,6 +59,11 @@ pub struct Session {
     /// before Noon's; kept for Resume. Absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_options: Vec<String>,
+    /// PL6: the title the agent gave its conversation, and its source (`terminal`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_title_source: Option<String>,
 }
 fn is_zero(value: &u32) -> bool {
     *value == 0

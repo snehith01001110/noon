@@ -331,10 +331,12 @@ map are context, not an operating-system access sandbox. Review provider approva
 granting access.
 
 Supported activity hooks use a temporary local Unix socket and normalized event
-metadata. Noon's side channel excludes transcripts, prompt/tool contents and
-credentials: the hook reads a finished shell command only to find the workspace
-files it read, and sends just those paths; terminal output is still retained separately and can contain
-sensitive information. Source indexing reads supported files locally and does
+metadata. Noon's side channel excludes prompt/tool contents and credentials:
+the hook reads a finished shell command only to find the workspace files it
+read, and sends just those paths. Noon also reads the title an agent gives its
+conversation, from the title the agent sets on Noon's terminal (shown on the
+task's row); terminal output is retained separately and can contain sensitive
+information. Source indexing reads supported files locally and does
 not run project package scripts to infer relationships. The map stores names,
 locations and short descriptions, never the values of environment files, and
 an image's command shows only the program it runs. Explicit merges run the

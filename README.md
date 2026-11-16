@@ -28,8 +28,10 @@ support is deferred; future macOS versions are checked as they become available.
   Input, resizing, interrupt and stop all work, and output is kept across
   navigation and relaunch. After Noon quits, an ended Claude Code or Codex
   task can be resumed in its workspace.
-- **Agent activity.** Atlas reads Claude Code and Codex hook events, never
-  transcripts or prompts. It shows Working, Running in background (a reply
+- **Agent activity.** Noon reads Claude Code and Codex hook events, the
+  terminal output it stores, and the title an agent gives its conversation
+  (which it sets on Noon's terminal); nothing else of its prompts or
+  conversation. It shows Working, Running in background (a reply
   that left a command running), Needs input, Needs approval and Response
   finished, plus the files each agent reads and edits. When hooks
   aren't available, it shows only the process status and never guesses from

@@ -194,6 +194,8 @@ impl Server {
             agent_tools: (p.agent_tools == Some(false)).then_some(false),
             copy_of: None,
             agent_options: p.agent_options,
+            agent_title: None,
+            agent_title_source: None,
         };
         if serde_json::to_vec(&session)?.len() > crate::database::SESSION_START_LIMIT {
             bail!("These task instructions are too large to store; shorten them");

@@ -1126,6 +1126,17 @@ sixty to ninety seconds for the site.
 
 ## As measured
 
+**PL6, November 16** (two real runs of each agent, a one-word prompt, in a
+worktree of this repository, which both already trust; `build/PL6/real-runs.jsonl`):
+the terminal title is the source for both, so Claude's transcript isn't read.
+
+| Agent | Titles set, seconds from start | Noon keeps |
+| --- | --- | --- |
+| Claude Code 2.1.325, run 1 | 0.7 "✳ Claude Code", 1.8 "✳ Ok" | "Ok" |
+| Claude Code 2.1.325, run 2 | 0.2 "✳ Claude Code", 1.2 "✳ Ok reply" | "Ok reply" |
+| Codex 0.169.0 (`tui.terminal_title=["thread-title"]`), run 1 | 0.9 its thread's id, 4.8 "Reply with ok" | "Reply with ok" |
+| Codex 0.169.0, run 2 | 0.7 its thread's id, 4.9 "Reply with ok" | "Reply with ok" |
+
 **PL1, November 16** (`scripts/measure_task_start.py`, this Mac, a stand-in Claude
 Code that answers the SessionStart hook; disposable local clones; ten starts one at
 a time, then four at once; medians of the runtime's own phases in seconds;

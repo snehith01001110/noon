@@ -688,6 +688,11 @@ and what it says when a map is partial.
   don't copy your repository once per task. A workspace's commits live in
   your repository and are backed up with it; its uncommitted changes aren't,
   so commit or merge work you want in your backups.
+- **What Noon reads from an agent:** its hook events (what it reads, edits,
+  runs and asks), the output of its terminal, which Noon stores, and the
+  title it gives its conversation, which it sets on Noon's terminal (as any
+  terminal app shows on its tab) and Noon shows on the task's row. Nothing
+  else of its prompts or conversation is read.
 - **What agents send:** Noon starts your installed agents with your
   instructions in the task's workspace. Those agents may send prompts, code
   and other information to their providers, under each provider's settings
@@ -698,8 +703,7 @@ and what it says when a map is partial.
   your instruction to them, where they changed files); at a prompt, what
   changed since; and when it reads or is about to edit a file another task
   changed, a one-line note saying who and when, and whether a merge is
-  predicted to conflict there. Noon never reads prompts or transcripts, and
-  agents never message each other. Each note shows in the task's activity.
+  predicted to conflict there. Agents never message each other. Each note shows in the task's activity.
   Agents can also ask Noon (three read-only tools: who works where, one
   file's story, where a name lives). To start tasks without those tools,
   turn off Noon → Settings… → "Agents may ask Noon about other tasks"; the

@@ -193,6 +193,13 @@ the next prompt; the terminal keeps working. A change that keeps the same form
 but changes what an event means can't be detected this way, which is what the
 two checks above are for. [Official OpenAI hooks documentation](https://learn.chatgpt.com/docs/hooks)
 requires review/trust of non-managed hooks; Atlas does not bypass that policy.
+Conversation titles (PL6, November 16): Noon reads the title an agent sets on
+its terminal (OSC 0 and 2, never changing the bytes; cleaned of spinners and
+control characters, at most 80 characters, never used in a path or command).
+Claude Code 2.1.325 sets it within 1–2 s of the first prompt ("✳ <title>");
+Codex 0.169.0 does with `-c tui.terminal_title=["thread-title"]`, which Noon
+passes (its thread's id first, the title about 5 s in). Noon reads nothing
+else of a conversation; transcripts aren't read.
 Folder trust (PL4, November 16): a task's workspace is a Git worktree, and both
 agents trust a worktree when they trust the repository's own folder (checked on
 Claude Code 2.1.325 and Codex 0.169.0), so each asks once per project and Noon

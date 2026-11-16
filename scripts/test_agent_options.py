@@ -81,5 +81,26 @@ class AgentOptionsTests(unittest.TestCase):
         self.assertIn('Claude Code and Codex', self.client.call('session.start', plain, error=True))
 
 
+    def test_the_agents_terminal_title_becomes_the_tasks_title(self):
+        # PL6: an OSC title the agent sets (split across writes, with a spinner
+        # glyph) is kept on the task; a bare product name and an id aren't titles.
+        script = self.root / 'titled'
+        script.write_text("#!/bin/sh\nprintf '\\033]0;Claude Code\\007'; sleep 0.3\n"
+                          "printf '\\033]0;01a1e61b-b52e-74c2-92ab-dfb9d24f9baf\\007'; sleep 0.3\n"
+                          "printf '\\033]2;\\342\\234\\263 Fix the lo'; sleep 0.2; printf 'gin bug\\033\\\\'; sleep 30\n")
+        script.chmod(0o700)
+        identity = str(uuid.uuid4())
+        self.client.call('session.start', dict(id=identity, project_id=self.project, title='fix it', provider='Shell',
+                                               program=str(script), args=[]))
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not self.state(identity).get('agent_title'):
+            time.sleep(.1)
+        record = self.state(identity)
+        self.assertEqual((record.get('agent_title'), record.get('agent_title_source')), ('Fix the login bug', 'terminal'))
+        # The bytes the terminal shows are unchanged.
+        self.assertIn(b'\x1b]2;\xe2\x9c\xb3 Fix the login bug\x1b\\', self.output(identity))
+        self.client.call('session.stop', {'id': identity})
+        self.wait_state(identity, {'stopped', 'exited'})
+
 if __name__ == '__main__':
     unittest.main()
