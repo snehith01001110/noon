@@ -76,8 +76,13 @@ def answer(method, params):
         if patch is None:
             body = ''.join(f'+{line}\n' for line in [f'# {path}', '', 'Made-up content for the renders.'])
             patch = f'diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,3 @@\n{body}'
-        return {'session_id': params['id'], 'file_id': file_id, 'path': path, 'patch': patch,
-                'binary': False, 'truncated': False, 'observed_at': 1794800600000}
+        reply = {'session_id': params['id'], 'file_id': file_id, 'path': path, 'patch': patch,
+                 'binary': False, 'truncated': False, 'observed_at': 1794800600000}
+        # PL8: spans the real runtime computed for the patch (diff_highlights_v1).
+        spans = fixture.get('_patch_highlights', {}).get(path)
+        if params.get('highlight') and spans:
+            reply.update(language='typescript', highlights=spans, highlights_truncated=False)
+        return reply
     if method == 'files.read':
         # A file's text: the new side of its patch in "_patches", else a made-up line.
         file_id = params['id']

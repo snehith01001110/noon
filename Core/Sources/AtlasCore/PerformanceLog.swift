@@ -26,6 +26,8 @@ public enum PerformanceCounter: Int, CaseIterable, Sendable {
     /// SP7: frames of the window's one pulse clock (none while nothing pulses or the
     /// window is hidden).
     case pulseClockFrames
+    /// PL8: Changes' whole-change scroll (its rows are lazy and counted nowhere).
+    case bodyChangesScroll
 
     public var name: String {
         switch self {
@@ -48,6 +50,7 @@ public enum PerformanceCounter: Int, CaseIterable, Sendable {
         case .terminalSwitchBlankDraws: "terminal.switch.blank_draws"
         case .bodyTaskList: "body.TaskList"
         case .pulseClockFrames: "pulse.clock.frames"
+        case .bodyChangesScroll: "body.ChangesScroll"
         }
     }
 }

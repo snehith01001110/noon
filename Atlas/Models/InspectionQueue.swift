@@ -19,6 +19,9 @@ enum InspectionKey: Hashable, Sendable {
     case graph(String)
     case changes(String)
     case diff(sessionID: String, fileID: String)
+    /// PL8: one file of Changes' whole-change scroll, with syntax spans when the runtime
+    /// has them (`diff_highlights_v1`); scheduled while its bar is on screen.
+    case patch(sessionID: String, fileID: String)
     /// On demand only; never scheduled by the refresh timer.
     case integration(String)
     case files(GraphPageKey)
@@ -108,6 +111,9 @@ struct RuntimeInspectionLoader: InspectionLoading {
             method = "session.changes"; params = .object(["id": .string(id)])
         case .diff(let id, let fileID):
             method = "session.diff"; params = .object(["id": .string(id), "file_id": .string(fileID)])
+        case .patch(let id, let fileID):
+            method = "session.diff"
+            params = .object(["id": .string(id), "file_id": .string(fileID)].merging(await client.supportsDiffHighlights() ? ["highlight": .bool(true)] : [:]) { $1 })
         case .integration(let id):
             method = "session.integration.preflight"; params = .object(["id": .string(id)])
         case .evidence(let page):
@@ -256,6 +262,8 @@ struct InspectionReply: Sendable {
     let diff: Result<FileDiff, any Error>?
     /// The diff's tinted lines for Changes' File mode (FV3), parsed here, off the main actor.
     var diffHighlights: [Int: LineHighlight]? = nil
+    /// PL8: a file's patch for the whole-change scroll, parsed here, off the main actor.
+    var patch: Result<(FileDiff, PatchFile), any Error>? = nil
     var fileList: Result<FileListing, any Error>? = nil
     var file: Result<FileContent, any Error>? = nil
     var repository: Result<RepositoryStatus, any Error>? = nil
@@ -297,6 +305,7 @@ struct InspectionReply: Sendable {
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
             var fileList: Result<FileListing, any Error>?, file: Result<FileContent, any Error>?
             var highlights: [Int: LineHighlight]?
+            var patch: Result<(FileDiff, PatchFile), any Error>?
             var repository: Result<RepositoryStatus, any Error>?
             var entityFiles: Result<ArchitectureEntityFiles, any Error>?, found: Result<FileFindResult, any Error>?
             var highlight: Result<HighlightResult, any Error>?
@@ -313,6 +322,11 @@ struct InspectionReply: Sendable {
             case .evidence: evidence = Result { try json.decode(GraphEvidencePage.self) }
             case .files: graphFiles = Result { try json.decode(GraphFilesPage.self) }
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
+            case .patch:
+                patch = Result {
+                    let value = try json.decode(FileDiff.self)
+                    return (value, PatchFile.parse(value.binary ? "" : value.patch, spans: value.highlights ?? [], truncated: value.truncated))
+                }
             case .diff:
                 diff = Result { try json.decode(FileDiff.self) }
                 if case .success(let value) = diff { highlights = value.binary ? [:] : UnifiedPatch.highlights(value.patch) }
@@ -333,7 +347,7 @@ struct InspectionReply: Sendable {
             case .footprint: footprint = Result { try SessionFootprint(json) }
             default: break
             }
-            return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
+            return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights, patch: patch,
                                    fileList: fileList, file: file, repository: repository, entityFiles: entityFiles, found: found,
                                    wholeMapFiles: wholeMapFiles, wholeMapFileLines: wholeMapFileLines, wholeMapLive: wholeMapLive,
                                    coordination: coordination, footprint: footprint, highlight: highlight,

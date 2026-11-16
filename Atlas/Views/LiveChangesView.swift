@@ -37,6 +37,27 @@ struct SessionChangesContent: View {
         store.inspections(forSession: sessionID).filesAvailable && FilesNavigation.existsInWorkingTree(file)
     }
     private var showsFile: Bool { review.previewMode == .file && file.map(canShowFile) == true }
+    /// The file the outline marks: in Diff mode the one at the top of the scroll (PL8).
+    private var outlineCurrent: String? { showsFile ? file?.id : (review.patches.current[sessionID] ?? file?.id) }
+    /// PL8: a folded stretch's lines, read from the workspace's file (they're unchanged,
+    /// so the new side's lines are the old side's too).
+    private func openGap(_ key: ReviewFileKey, _ gap: PatchGap) {
+        let section = review.patches.section(key)
+        guard let client = store.connection(forSession: sessionID)?.client else { section.failOpening(gap.hunk); return }
+        let fileID = FilesNavigation.fileID(changesID: key.fileID)
+        Task { @MainActor in
+            do {
+                let reply = try await client.request("files.read", params: .object(["root": RuntimeInspectionLoader.rootParam(.session(sessionID)), "id": .string(fileID)]))
+                let content = try reply.decode(FileContent.self)
+                guard content.kind == .text, !content.truncated, let text = content.content else { section.failOpening(gap.hunk); return }
+                // On the byte: "\r\n" is one Character.
+                let lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Substring($0) }
+                let start = gap.newStart - 1, end = start + gap.count
+                guard start >= 0, end <= lines.count else { section.failOpening(gap.hunk); return }
+                section.open(gap.hunk, lines: lines[start..<end].map { String($0.hasSuffix("\r") ? $0.dropLast() : $0) })
+            } catch { section.failOpening(gap.hunk) }
+        }
+    }
     private var root: FilesRoot { .session(sessionID) }
     /// The working-tree file of a change, on disk.
     private func url(_ item: ChangedFile) -> URL? {
@@ -149,7 +170,11 @@ struct SessionChangesContent: View {
         let partners = store.inspections(forSession: sessionID).overlapPartners[sessionID]?[item.id] ?? []
         let action = commits.available ? CommitPlan.rowAction(kind) : nil
         return HStack(spacing: AtlasTheme.Space.xs) {
-            Button { store.workspace.setSelectedFile(item.id, sessionID: sessionID) } label: {
+            Button {
+                store.workspace.setSelectedFile(item.id, sessionID: sessionID)
+                // PL8: in Diff mode the list is the scroll's outline: go to the file.
+                if !showsFile { review.patches.go(to: item.id, sessionID: sessionID) }
+            } label: {
                 HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
                     Text(code.padding(toLength: 2, withPad: " ", startingAt: 0))
                         .font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold, design: .monospaced)).foregroundStyle(statusColor(code))
@@ -173,7 +198,7 @@ struct SessionChangesContent: View {
             }.buttonStyle(.plain)
             .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")"
                 + (partners.isEmpty ? "" : ", also changed by \(store.agentNames(partners))"))
-            .accessibilityAddTraits(file?.id == item.id ? .isSelected : [])
+            .accessibilityAddTraits(outlineCurrent == item.id ? .isSelected : [])
             // Stage or unstage in place (GP2); Discard… is in the menu.
             if let action {
                 Button { commits.stage(sessionID: sessionID, fileIDs: [item.id], unstage: action == .unstage) } label: {
@@ -185,7 +210,7 @@ struct SessionChangesContent: View {
             }
         }
         .padding(.trailing, AtlasTheme.Space.m)
-        .background(file?.id == item.id ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+        .background(outlineCurrent == item.id ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
         .contextMenu { rowMenu(item, kind: kind) }
     }
 
@@ -246,7 +271,10 @@ struct SessionChangesContent: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
             if let file {
                 HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
-                    Text(file.path).font(.system(.caption, design: .monospaced)).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(file.path)
+                    // In Diff mode each file's bar names it (PL8).
+                    if showsFile {
+                        Text(file.path).font(.system(.caption, design: .monospaced)).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(file.path)
+                    }
                     Spacer(minLength: 4)
                     if showsFile {
                         Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
@@ -261,6 +289,11 @@ struct SessionChangesContent: View {
             }
             if let file, showsFile {
                 filePreview(file)
+            } else if let changes {
+                // PL8: the whole change in one scroll.
+                ChangesScrollView(sessionID: sessionID, files: changes.files, model: review.patches,
+                                  fontSize: CGFloat(store.terminalFontSize - 1),
+                                  openGap: store.inspections(forSession: sessionID).filesAvailable ? { key, gap in openGap(key, gap) } : nil)
             } else {
                 diffPreview
             }

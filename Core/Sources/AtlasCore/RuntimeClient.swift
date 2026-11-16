@@ -48,6 +48,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var connectedRuntimeVersion: String?
     private var taskContextAvailable = false
     private var taskCopiesAvailable = false
+    private var diffHighlightsAvailable = false
     private var toolsCheckAvailable = false
     private var filesAvailable = false
     private var filesFindAvailable = false
@@ -587,7 +588,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     return
                 }
                 graphVersion = version
-                taskContextAvailable = false; taskCopiesAvailable = false
+                taskContextAvailable = false; taskCopiesAvailable = false; diffHighlightsAvailable = false
                 toolsCheckAvailable = false
                 filesAvailable = false
                 filesFindAvailable = false
@@ -642,6 +643,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     footprintAvailable = capabilities.contains(.string(RuntimeCapability.sessionFootprintV1.rawValue))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
                     taskCopiesAvailable = capabilities.contains(.string(RuntimeCapability.taskCopiesV1.rawValue))
+                    diffHighlightsAvailable = capabilities.contains(.string(RuntimeCapability.diffHighlightsV1.rawValue))
                     toolsCheckAvailable = capabilities.contains(.string(RuntimeCapability.toolsCheckV1.rawValue))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string(RuntimeCapability.projectGraphScopeCoverageV1.rawValue))
                 }
@@ -777,6 +779,10 @@ public final class RuntimeClient: @unchecked Sendable {
     /// Whether the runtime accepts selected systems with a task (SM12). Without
     /// it a task carries no systems; they are never turned into a scope.
     /// XP6: `session.start` takes `also` (a task's copies of other projects).
+    /// PL8: `session.diff` takes `highlight` (spans on the patch).
+    public func supportsDiffHighlights() async -> Bool {
+        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: diffHighlightsAvailable) } }
+    }
     public func supportsTaskCopies() async -> Bool {
         await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: taskCopiesAvailable) } }
     }

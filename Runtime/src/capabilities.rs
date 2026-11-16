@@ -85,6 +85,8 @@ pub const ALL: &[&str] = &[
     "agent_options_v1",
     // PL7: `session.rename` (the user's name for a task, `user_title`).
     "session_rename_v1",
+    // PL8: `session.diff` with `highlight` (syntax spans on the patch).
+    "diff_highlights_v1",
     // PL3: `project.task_setup.get`/`.set`, `session.setup.retry`/`.skip`, the
     // snapshot's `setup`.
     crate::task_setup::CAPABILITY,

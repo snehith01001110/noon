@@ -63,6 +63,7 @@ mod outside;
 // XP6: a task's copies of other projects.
 mod copies;
 // XP4: where a file outside the task's workspace is.
+mod patch_spans;
 mod place;
 // SH0: what differs between macOS and Linux.
 mod platform;

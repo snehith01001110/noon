@@ -65,4 +65,25 @@ import Foundation
         onExternalFileFind?(.failure(error), request)
     }
 
+    /// Sends the active document's buffer to `files.highlight` once its typing pause has
+    /// passed: one request at a time (a newer edit waits for the one in flight, and
+    /// replaces one still queued), behind every other inspection (`Priority.idle`), and
+    /// never into the queue's last `queueHeadroom` places, so Changes, the active
+    /// document and forced refreshes are always accepted. Called when a pause ends,
+    /// on each tick and after each reply, while the document is shown.
+    func scheduleBufferHighlight() {
+        // Only while the document shows (a window, its center): hidden, it waits.
+        let shown = isPresented() && documentAreaVisible
+        let model = shown ? activeDocument.flatMap { workspace.workbench.existingDocument($0) } : nil
+        let isHighlight: (InspectionKey) -> Bool = { if case .highlight = $0 { return true }; return false }
+        // A queued one for another document, an older text, or a hidden one is dropped.
+        queue.cancelPending {
+            guard case .highlight(let request) = $0 else { return false }
+            return request.document != activeDocument || model?.wantsBufferHighlight(version: request.version) != true
+        }
+        guard bufferHighlightsAvailable, let key = activeDocument, let model, let projectID = queueProjectID(key.root),
+              !queue.contains(where: isHighlight), queue.pendingCount < queue.maximumPending - Self.queueHeadroom,
+              let request = model.bufferHighlightRequest() else { return }
+        queue.enqueue(.highlight(request), projectID: projectID, priority: .idle)
+    }
 }

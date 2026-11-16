@@ -7,10 +7,6 @@ protocol SessionReviewLoading: Sendable {
     func diff(sessionID: String, fileID: String) async throws -> FileDiff
 }
 
-struct ReviewFileKey: Hashable {
-    let sessionID: String
-    let fileID: String
-}
 
 struct SessionReviewSnapshot {
     var changes: WorkspaceChanges? {
@@ -54,6 +50,8 @@ final class SessionReviewModel: ObservableObject {
     /// Changes' Diff | File choice, for every task (FV3); the app remembers it
     /// (`ChangesPreviewMode.preferenceKey`), and File mode reads the file.
     @Published var previewMode: ChangesPreviewMode = .diff
+    /// PL8: the files of Changes' whole-change scroll (observed per file, never published here).
+    let patches = ChangesPatchModel()
     private var changesGeneration: [String: UUID] = [:]
     private var diffGeneration: [String: UUID] = [:]
     private var scrollPositions: [ReviewFileKey: CGPoint] = [:]
@@ -175,5 +173,6 @@ final class SessionReviewModel: ObservableObject {
         diffGeneration = diffGeneration.filter { sessionIDs.contains($0.key) }
         scrollPositions = scrollPositions.filter { sessionIDs.contains($0.key.sessionID) }
         scrollOrder = scrollOrder.filter { sessionIDs.contains($0.sessionID) }
+        patches.reconcile(sessionIDs: sessionIDs)
     }
 }

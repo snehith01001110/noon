@@ -2,7 +2,7 @@
 """Black-box tests: real Git repositories, ISO workspaces, PTYs, pipes, and crashes.
 No installed agent is invoked and no user repository is modified.
 """
-import base64
+import base64, struct
 from contextlib import closing
 import errno
 import hashlib
@@ -1144,6 +1144,28 @@ class RuntimeTests(unittest.TestCase):
         return self.client.call('session.changes', {'id':session['id']})
     def diff(self, session, file):
         return self.client.call('session.diff', {'id':session['id'], 'file_id':file['id']})
+    def test_diff_carries_syntax_spans_on_the_patch_only_when_asked(self):
+        # PL8: `highlight` adds spans whose offsets are into the patch (a Rust file's
+        # keyword lands on "fn"); without it, or for a language Noon doesn't colour,
+        # there are none; an untracked file's runtime-made patch is coloured too.
+        self.assertIn('diff_highlights_v1', self.client.call('hello')['capabilities'])
+        session, workspace = self.review_fixture()
+        (workspace/'lib.rs').write_text('fn main() {\n    let x = "two";\n}\n')
+        (workspace/'README.md').write_text('changed\n')
+        files = {f['path']: f for f in self.changes(session)['files']}
+        plain = self.diff(session, files['lib.rs'])
+        self.assertNotIn('highlights', plain)
+        coloured = self.client.call('session.diff', {'id': session['id'], 'file_id': files['lib.rs']['id'], 'highlight': True})
+        self.assertEqual((coloured['patch'], coloured['language'], coloured['highlights_truncated']), (plain['patch'], 'rust', False))
+        packed = base64.b64decode(coloured['highlights'])
+        spans = [struct.unpack('<IIB', packed[i:i + 9]) for i in range(0, len(packed), 9)]
+        patch = coloured['patch'].encode()
+        texts = {(patch[a:b].decode(), kind) for a, b, kind in spans}
+        self.assertIn(('fn', 0), texts)        # keyword
+        self.assertIn(('"two"', 1), texts)     # string
+        markdown = self.client.call('session.diff', {'id': session['id'], 'file_id': files['README.md']['id'], 'highlight': True})
+        self.assertNotIn('highlights', markdown)
+
     def test_review_includes_committed_staged_unstaged_and_untracked_edits(self):
         session, workspace = self.review_fixture()
         base = self.git('rev-parse', 'HEAD')

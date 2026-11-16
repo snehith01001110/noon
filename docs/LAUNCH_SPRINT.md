@@ -21,6 +21,16 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL8:** Changes shows the whole change in one scroll: a bar per file (closes
+  it), old and new numbers, syntax colours from the runtime's spans on the patch
+  (`diff_highlights_v1`), changed words marked, unchanged stretches folded and
+  opened on a click, the file list as outline, ⌥↓ ⌥↑ ⌥⇧↓ ⌥⇧↑ in the scroll.
+  Measured off screen (`scripts/measure_changes.sh`, in `verify.sh app`): the
+  nine-file fixture paints in 10 ms and scrolls at 2 ms a frame at most; 300
+  files and 20,850 changed lines open in about 40 ms after 75 ms of parsing
+  (`build/PL8/changes-measure.json`). The keys aren't menu keys, so an editor
+  beside Changes keeps ⌥↑ and ⌥↓; text in the scroll isn't selectable (per-row
+  selection cost 40 ms frames), File mode is.
 - **PL7:** rows read as the task: title (the user's name, the agent's title,
   the instruction's first line) with the agent's number; the state in words
   ("Waiting for you", "Finished 4 min ago · 6 files"); Needs you, Working,

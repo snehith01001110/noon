@@ -58,6 +58,10 @@ struct AtlasWorkspaceActions {
     var save: () -> Void = {}
     var canSaveAll = false
     var saveAll: () -> Void = {}
+    /// PL8: a task's Changes show as a diff: ⌥↓ ⌥↑ go from change to change, ⌥⇧↓ ⌥⇧↑
+    /// from file to file.
+    var changesShown = false
+    var stepChanges: (ChangesStep) -> Void = { _ in }
     /// ⌘W closes the active file tab; on the map it closes the window, as before.
     var closesTab: Bool { documentsVisible && activeFileTab }
     var switchesTabs: Bool { documentsVisible && hasOtherTabs }

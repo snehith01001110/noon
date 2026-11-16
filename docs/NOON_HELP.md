@@ -475,6 +475,19 @@ without hooks can report process exits, but not response completion or input.
    ignored file such as `.env`), Noon won't merge, because Git would
    replace your copy: move it aside, then check again.
 
+**Reading the change:** in **Diff** mode, Changes shows every changed file
+one after another in one scroll, each under a bar with its path, status and
++/− counts; click a bar to fold that file away. Lines carry their old and new
+numbers and their code colours over the green and red (for JavaScript,
+TypeScript, HTML, CSS, Swift, Python, Go and Rust), and the words that
+changed inside a changed line are marked. Unchanged stretches Git leaves out
+show as "42 unchanged lines": click to open them. The file list beside it is
+the outline: click a file to go there; the file at the top of the scroll is
+marked. With the scroll focused (click it), **⌥↓** and **⌥↑** go to the next
+and previous change, **⌥⇧↓** and **⌥⇧↑** to the next and previous file (also
+in the Navigate menu). **File** mode still shows one whole file with its
+changed lines tinted, where text can be selected and copied.
+
 **Committing in Changes:** when the agent isn't working (it has stopped, or
 it's waiting for you), Changes shows a message field with **Stage All**,
 **Skip hooks** and **Commit** (⌘↩ in the field). Each file has **Stage** or

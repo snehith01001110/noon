@@ -2260,6 +2260,9 @@ impl Server {
             id: String,
             #[serde(default)]
             file_id: Option<String>,
+            /// PL8: syntax spans on the patch (`diff_highlights_v1`).
+            #[serde(default)]
+            highlight: bool,
         }
         let p: Inspect = serde_json::from_value(request.params.clone())?;
         let session = self.db.session(&p.id)?;
@@ -2279,7 +2282,11 @@ impl Server {
         self.queue_inspection(id, move || {
             let review = review::Review::new(session, Path::new(&common), Path::new(&root))?;
             if patch {
-                review.patch(p.file_id.as_deref().unwrap())
+                let mut reply = review.patch(p.file_id.as_deref().unwrap())?;
+                if p.highlight {
+                    crate::patch_spans::add(&mut reply);
+                }
+                Ok(reply)
             } else {
                 crate::review_retry::retrying(|| review.summary())
             }

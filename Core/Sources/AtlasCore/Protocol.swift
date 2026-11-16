@@ -373,7 +373,17 @@ public struct WorkspaceChanges: Decodable, Sendable {
 public struct FileDiff: Decodable, Sendable {
     public let sessionID: String; public let fileID: String; public let path: String
     public let patch: String; public let binary: Bool; public let truncated: Bool; public let observedAt: Int64
-    enum CodingKeys: String, CodingKey { case path, patch, binary, truncated; case sessionID = "session_id", fileID = "file_id", observedAt = "observed_at" }
+    /// PL8: syntax spans on the patch (byte offsets into it), asked with `highlight`.
+    public var highlights: [HighlightSpan]? = nil
+    enum CodingKeys: String, CodingKey { case path, patch, binary, truncated, highlights; case sessionID = "session_id", fileID = "file_id", observedAt = "observed_at" }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionID = try c.decode(String.self, forKey: .sessionID); fileID = try c.decode(String.self, forKey: .fileID)
+        path = try c.decode(String.self, forKey: .path); patch = try c.decode(String.self, forKey: .patch)
+        binary = try c.decode(Bool.self, forKey: .binary); truncated = try c.decode(Bool.self, forKey: .truncated)
+        observedAt = try c.decode(Int64.self, forKey: .observedAt)
+        highlights = (try? c.decodeIfPresent(HighlightSpans.self, forKey: .highlights))?.spans
+    }
     public func sameContent(as other: FileDiff) -> Bool {
         sessionID == other.sessionID && fileID == other.fileID && path == other.path && patch == other.patch
             && binary == other.binary && truncated == other.truncated

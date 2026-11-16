@@ -1,0 +1,22 @@
+diff --git a/long.txt b/long.txt
+index 8b2034d..7915b2e 100644
+--- a/long.txt
++++ b/long.txt
+@@ -2,7 +2,7 @@ line 1
+ line 2
+ line 3
+ line 4
+-line 5
++line five, changed
+ line 6
+ line 7
+ line 8
+@@ -47,7 +47,7 @@ line 46
+ line 47
+ line 48
+ line 49
+-line 50
++line fifty
+ line 51
+ line 52
+ line 53

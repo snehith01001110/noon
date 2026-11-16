@@ -1,0 +1,9 @@
+diff --git a/tail.txt b/tail.txt
+index 2802503..cd77cc6 100644
+--- a/tail.txt
++++ b/tail.txt
+@@ -1 +1 @@
+-no newline at end
+\ No newline at end of file
++no newline at the end
+\ No newline at end of file

@@ -194,6 +194,14 @@ struct AtlasWorkspaceCommands: Commands {
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(actions?.hasTasks != true)
             Button("Previous Task") { actions?.selectAdjacentTask(-1) }
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(actions?.hasTasks != true)
+            Divider()
+            // PL8: in Changes itself ⌥↓ ⌥↑ and ⌥⇧↓ ⌥⇧↑ do these; not as menu keys, which
+            // would take ⌥↑ and ⌥↓ from an editor or terminal beside it.
+            Button("Next Change") { actions?.stepChanges(.nextChange) }.disabled(actions?.changesShown != true)
+            Button("Previous Change") { actions?.stepChanges(.previousChange) }.disabled(actions?.changesShown != true)
+            Button("Next Changed File") { actions?.stepChanges(.nextFile) }.disabled(actions?.changesShown != true)
+            Button("Previous Changed File") { actions?.stepChanges(.previousFile) }.disabled(actions?.changesShown != true)
+            Divider()
             Button("Attention Inbox") { actions?.showAttention() }
                 .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(actions == nil)
             Button("All Tasks…") { actions?.showTasks() }

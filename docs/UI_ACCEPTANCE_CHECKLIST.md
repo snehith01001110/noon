@@ -423,6 +423,19 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **The whole change in one scroll (PL8, pending):** a task with several
+  changed files in Diff mode: every file one after another, each under a bar
+  (path, status, +/−) that stays at the top while its file scrolls and folds
+  the file on a click; old and new line numbers; syntax colours on a Swift,
+  TypeScript or Rust file over the green and red; a changed line's changed
+  words marked, and none on two different lines; "N unchanged lines" between
+  far-apart changes, opening on a click to the file's lines; the file list
+  marks the file at the top and a click there scrolls to it; ⌥↓ ⌥↑ and ⌥⇧↓
+  ⌥⇧↑ after clicking the scroll, and ⌥↑ in an editor beside it still moving
+  by paragraph; a new untracked file, a deleted file, a binary file and a
+  mode change each said plainly; scrolling a 300-file change stays smooth
+  (the harness: `scripts/measure_changes.sh`, `build/PL8/`).
+
 - [ ] **File viewer (FV2):** open a file from the Explorer or View File.
   - A text file shows line numbers that stay on their lines with Wrap on and
     off (Wrap is remembered after a relaunch); text selects and copies; ⌘F

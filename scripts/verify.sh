@@ -189,6 +189,8 @@ if runs app; then
   bash scripts/test_panes.sh
   # SP4a: a tick redraws only the rows whose task changed, not the Tasks list.
   bash scripts/test_task_rows.sh
+  # PL8: Changes' whole-change scroll against its bars (paint, scroll, open).
+  bash scripts/measure_changes.sh > /dev/null
   # SP4b: idle ticks don't run the window; a changed snapshot publishes the store once.
   bash scripts/test_store_idle.sh
   # SP7: one clock for the pulses, paused when nothing pulses, hidden or Reduce Motion.

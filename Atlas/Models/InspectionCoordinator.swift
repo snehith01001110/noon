@@ -625,6 +625,7 @@ final class InspectionCoordinator: ObservableObject {
             case .architecture(let id): !knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: !filesKeyWanted($0)
             case .repository(let id): !knownProjects.contains(id)
+            case .patch: !patchWanted($0)
             // Managed by `scheduleLookups` (and `scheduleBufferHighlight`): a reply in
             // flight is dropped there, not here.
             case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: false
@@ -640,6 +641,7 @@ final class InspectionCoordinator: ObservableObject {
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: filesKeyWanted($0.key)
             case .repository(let id): knownProjects.contains(id)
+            case .patch: patchWanted($0.key)
             case .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: false
             }
         }
@@ -647,7 +649,7 @@ final class InspectionCoordinator: ObservableObject {
             switch $0.key {
             case .graph(let id): knownProjects.contains(id)
             case .changes(let id): eligibleSessionIDs.contains(id) || reviews.snapshots[id] != nil
-            case .diff, .integration: false
+            case .diff, .integration, .patch: false
             case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file, .highlightedFile: false
@@ -731,7 +733,7 @@ final class InspectionCoordinator: ObservableObject {
     /// selected task's Changes in File mode (the selected changed file, while it is in
     /// the working tree; read while the details pane shows).
     /// Whether the window's center (the document area) shows: not under Focus Details.
-    private var documentAreaVisible: Bool { workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent) }
+    var documentAreaVisible: Bool { workspace.panes.mapVisible(hasSelection: workspace.hasDetailContent) }
     /// The document whose file is read every 3 s (fixtures).
     var shownDocument: FilesKey? { activeDocument }
     /// Whether Files reads are scheduled, and for which roots and file (fixtures).
@@ -817,6 +819,7 @@ final class InspectionCoordinator: ObservableObject {
            session.state != .preparing {
             schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
+        schedulePatches(now: now)
         // Changes' File mode: its file every 3 s while the details show. (The Explorer's
         // listings come after the other reads on screen: `scheduleExplorer`.)
         let detailsShown = presented && workspace.detailsVisible
@@ -988,28 +991,6 @@ final class InspectionCoordinator: ObservableObject {
         return workspace.workbench.existingDocument(key)?.wantsReadHighlights ?? true
     }
 
-    /// Sends the active document's buffer to `files.highlight` once its typing pause has
-    /// passed: one request at a time (a newer edit waits for the one in flight, and
-    /// replaces one still queued), behind every other inspection (`Priority.idle`), and
-    /// never into the queue's last `queueHeadroom` places, so Changes, the active
-    /// document and forced refreshes are always accepted. Called when a pause ends,
-    /// on each tick and after each reply, while the document is shown.
-    func scheduleBufferHighlight() {
-        // Only while the document shows (a window, its center): hidden, it waits.
-        let shown = isPresented() && documentAreaVisible
-        let model = shown ? activeDocument.flatMap { workspace.workbench.existingDocument($0) } : nil
-        let isHighlight: (InspectionKey) -> Bool = { if case .highlight = $0 { return true }; return false }
-        // A queued one for another document, an older text, or a hidden one is dropped.
-        queue.cancelPending {
-            guard case .highlight(let request) = $0 else { return false }
-            return request.document != activeDocument || model?.wantsBufferHighlight(version: request.version) != true
-        }
-        guard bufferHighlightsAvailable, let key = activeDocument, let model, let projectID = queueProjectID(key.root),
-              !queue.contains(where: isHighlight), queue.pendingCount < queue.maximumPending - Self.queueHeadroom,
-              let request = model.bufferHighlightRequest() else { return }
-        queue.enqueue(.highlight(request), projectID: projectID, priority: .idle)
-    }
-
     // MARK: The Explorer's listings (WB2)
 
     /// At most this many Explorer listings wait in the queue at once.
@@ -1098,13 +1079,13 @@ final class InspectionCoordinator: ObservableObject {
         checkIntegration(sessionID: id)
     }
 
-    private func schedule(_ key: InspectionKey, projectID: String, priority: InspectionQueue.Priority, interval: TimeInterval, now: Date) {
+    func schedule(_ key: InspectionKey, projectID: String, priority: InspectionQueue.Priority, interval: TimeInterval, now: Date) {
         let missingSelected: Bool
         switch key {
         case .graph(let id): missingSelected = priority == .selected && graphs[id]?.snapshot == nil && graphs[id]?.error == nil
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
-        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: missingSelected = false
+        case .files, .evidence, .integration, .entityFiles, .fileFind, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint, .patch: missingSelected = false
         case .highlightedFile(let root, let fileID):
             // A changed file's spans are due at once; a first read as `.file`'s (a failed one waits).
             let document = FilesKey(root: root, id: fileID)
@@ -1167,7 +1148,7 @@ final class InspectionCoordinator: ObservableObject {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
-        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: break
+        case .files, .evidence, .fileList, .file, .repository, .entityFiles, .fileFind, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint, .patch: break
         case .highlightedFile(let root, let fileID):
             // It serves as the document's poll too.
             finishedAt[.file(root: root, fileID: fileID)] = finishedAt[key]
@@ -1219,6 +1200,7 @@ final class InspectionCoordinator: ObservableObject {
                 let value = try reply.diff?.get() ?? json.decode(FileDiff.self)
                 guard cost + reviews.snapshot(sessionID: id).changesCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Diff exceeds the application cache budget.") }
                 try reviews.publishDiff(value, sessionID: id, fileID: fileID, cost: cost, highlights: reply.diffHighlights)
+            case .patch(let id, let fileID): try publishPatch(reply, key: ReviewFileKey(sessionID: id, fileID: fileID))
             case .integration(let id):
                 let value = try reply.integration?.get() ?? json.decode(IntegrationPreflight.self)
                 let other = reviews.snapshot(sessionID: id).changesCost + reviews.snapshot(sessionID: id).diffCost
@@ -1495,6 +1477,7 @@ final class InspectionCoordinator: ObservableObject {
             }
         case .changes(let id): reviews.failChanges(sessionID: id, error: RuntimeFailure(message))
         case .diff(let id, let fileID): reviews.failDiff(sessionID: id, fileID: fileID, error: RuntimeFailure(message))
+        case .patch(let id, let fileID): reviews.patches.fail(ReviewFileKey(sessionID: id, fileID: fileID), message: message)
         case .integration(let id): reviews.failIntegration(sessionID: id, error: RuntimeFailure(message))
         case .evidence(let page):
             if evidenceMatches(page) {

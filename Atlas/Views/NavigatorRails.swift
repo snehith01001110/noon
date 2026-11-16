@@ -27,6 +27,14 @@ struct WorkspaceActionsPublisher: View {
         filled.repositoryAvailable = observedInspections.repositoryAvailable
         filled.canGoBack = mapProjectForBack.flatMap { observedMap.navigation[$0]?.canGoBack } == true
         filled.canOpenSystem = canOpenSelectedSystem
+        // PL8: the shown Changes (a copy's when one is chosen) in Diff mode.
+        if let task = store.selectedLiveSessionID, store.workspace.state.detailTabBySessionID[task] == .changes,
+           store.workspace.detailsVisible {
+            let shown = store.workspace.shownChanges(task: task)
+            let reviews = store.reviews(forSession: shown)
+            filled.changesShown = reviews.previewMode == .diff
+            filled.stepChanges = { reviews.patches.step($0, sessionID: shown) }
+        }
         return Color.clear.allowsHitTesting(false).accessibilityHidden(true)
             .focusedSceneValue(\.atlasWorkspaceActions, filled)
             .onReceive(store.hostInspectionChanges) { _ in hostRevision &+= 1 }
