@@ -38,6 +38,10 @@ struct AskAgentSheet: View {
             }
         }
         .padding(AtlasTheme.Space.xl).frame(width: 520)
-        .onAppear { if message.isEmpty { message = AskAgentText.resolve(target: request.target, files: request.files) } }
+        .onAppear {
+            if message.isEmpty {
+                message = AskAgentText.resolve(target: request.target, files: request.files, copy: request.copy.map { ($0.project, $0.path) })
+            }
+        }
     }
 }

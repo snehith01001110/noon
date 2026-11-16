@@ -7,10 +7,14 @@ import Foundation
 /// into the agent's input, never sent for them.
 public enum AskAgentText {
     /// The message asking the agent to resolve a conflict with the project's branch.
-    public static func resolve(target: String, files: [String]) -> String {
+    /// For a task's copy of another project (XP9), `copy` names it and its folder: the
+    /// agent works in its own workspace, so "this branch" would be the wrong one.
+    public static func resolve(target: String, files: [String], copy: (project: String, path: String)? = nil) -> String {
         let listed = files.prefix(20).map { "- \($0)" }.joined(separator: "\n")
             + (files.count > 20 ? "\n- …and \(files.count - 20) more" : "")
-        return "Merge `\(target)` into this branch and resolve the conflicts in these files, keeping what both sides intended:\n"
+        let place = copy.map { "In your copy of \($0.project) at `\($0.path)`, merge `\(target)` into its branch" }
+            ?? "Merge `\(target)` into this branch"
+        return place + " and resolve the conflicts in these files, keeping what both sides intended:\n"
             + listed + "\nRun the tests if you can, commit, and tell me what you chose."
     }
     public static let updated = "Updated from"
@@ -21,7 +25,9 @@ public enum UpdateOffer {
     /// Nil when Update can run now, else why not. Offered at all only when the task's
     /// branch is behind the project's (`changes.behind`).
     public static func updateRefusal(agent: SessionRecord, changes: WorkspaceChanges) -> String? {
-        if CommitPlan.blockedByAgent(agent) { return "The agent is working; update once it finishes its turn." }
+        if CommitPlan.blockedByAgent(agent) || (agent.state == .running && agent.agentState == "approval") {
+            return "The agent is working; update once it finishes its turn."
+        }
         let uncommitted = changes.sections.contains { [.staged, .unstaged, .untracked, .unmerged].contains($0.kind) && !$0.files.isEmpty }
         if uncommitted { return "Commit the uncommitted files first: only a clean workspace is updated." }
         if changes.targetCommit == nil || changes.targetRef == nil { return "The project's branch isn't known yet." }

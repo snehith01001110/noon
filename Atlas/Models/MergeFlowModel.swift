@@ -18,10 +18,17 @@ import Foundation
     @Published private(set) var interrupted: [String: Run] = [:]
     /// PL11: Update from the project's branch, by task: running, or how it ended.
     enum Update: Equatable { case running, updated(String), conflicts([String]), refused(String) }
-    @Published var updates: [String: Update] = [:]
+    /// An outcome holds for the commits it was for; Changes shows it only while the
+    /// task's branch and the project's are still there.
+    struct UpdateRecord: Equatable { var state: Update; let head: String; let target: String }
+    @Published var updates: [String: UpdateRecord] = [:]
+    func update(_ sessionID: String, at head: String, target: String) -> Update? {
+        guard let record = updates[sessionID] else { return nil }
+        return record.state == .running || (record.head == head && record.target == target) ? record.state : nil
+    }
     /// PL11: the task whose Ask Agent to Resolve sheet shows, and its conflicting files.
     @Published var askRequest: AskRequest?
-    struct AskRequest: Identifiable, Equatable { let id: String; let files: [String]; let target: String }
+    struct AskRequest: Identifiable, Equatable { let id: String; let files: [String]; let target: String; var copy: CopyPlace? = nil }
     private let defaults: UserDefaults
     static let key = "noon.mergeFlows"
     /// Called when a run ends (refresh the task's Changes and merge check).
@@ -73,3 +80,6 @@ import Foundation
         if let data = try? JSONEncoder().encode(unfinished) { defaults.set(data, forKey: Self.key) }
     }
 }
+
+/// PL11: a task's copy of another project, named in the message to its agent.
+struct CopyPlace: Equatable { let project: String; let path: String }

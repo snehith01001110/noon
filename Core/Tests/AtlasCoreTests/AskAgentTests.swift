@@ -30,6 +30,7 @@ private func changes(behind: Int, untracked: Bool = false) throws -> WorkspaceCh
     #expect(UpdateOffer.updateRefusal(agent: working, changes: behind)?.contains("working") == true)
     #expect(UpdateOffer.updateRefusal(agent: rest, changes: dirty)?.contains("Commit") == true)
     #expect(UpdateOffer.updateRefusal(agent: ended, changes: behind) == nil)
+    #expect(UpdateOffer.updateRefusal(agent: try session(agent: "approval"), changes: behind) != nil, "an approval is mid-turn")
 }
 
 @Test func askingIsOffAsAnApprovalWaitsAndAnEndedAgentIsResumedFirst() throws {
@@ -45,4 +46,6 @@ private func changes(behind: Int, untracked: Bool = false) throws -> WorkspaceCh
     let message = AskAgentText.resolve(target: "main", files: ["src/a.ts", "src/b.ts"])
     #expect(message == "Merge `main` into this branch and resolve the conflicts in these files, keeping what both sides intended:\n- src/a.ts\n- src/b.ts\nRun the tests if you can, commit, and tell me what you chose.")
     #expect(AskAgentText.resolve(target: "main", files: (1...25).map { "f\($0)" }).contains("…and 5 more"))
+    // A copy's message names the copy's project and folder.
+    #expect(AskAgentText.resolve(target: "main", files: ["a"], copy: ("backend", "/w/copy")).hasPrefix("In your copy of backend at `/w/copy`, merge `main` into its branch"))
 }

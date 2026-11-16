@@ -394,13 +394,14 @@ private struct MergeLine: View {
     /// PL11: Update from the project's branch, and Ask Agent to Resolve when it conflicts.
     @ViewBuilder private var updateLine: some View {
         let agent = store.record(store.taskCopies.task(of: sessionID))
+        let outcome = changes.targetCommit.flatMap { flows.update(sessionID, at: changes.headCommit, target: $0) }
         let conflicts: [String]? = {
-            if case .conflicts(let paths) = flows.updates[sessionID] { return paths }
+            if case .conflicts(let paths) = outcome { return paths }
             return check?.result == .conflicts ? check?.conflicts.map(\.path) : nil
         }()
         if store.connection(forSession: sessionID)?.workspaceUpdateAvailable == true, UpdateOffer.offersUpdate(changes) || conflicts != nil {
             HStack(spacing: AtlasTheme.Space.m) {
-                switch flows.updates[sessionID] {
+                switch outcome {
                 case .running?: ProgressView().controlSize(.mini); Text("Updating from '\(target)'…").foregroundStyle(AtlasTheme.muted)
                 case .updated(let text)?: Label(text, systemImage: "checkmark.circle").foregroundStyle(AtlasTheme.success)
                 case .refused(let text)?: Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).lineLimit(2)
@@ -411,12 +412,14 @@ private struct MergeLine: View {
                 if UpdateOffer.offersUpdate(changes), conflicts == nil, let agent {
                     let refusal = UpdateOffer.updateRefusal(agent: agent, changes: changes)
                     Button("Update from '\(target)'") { store.updateFromTarget(sessionID) }.controlSize(.small)
-                        .disabled(refusal != nil || flows.updates[sessionID] == .running)
+                        .disabled(refusal != nil || outcome == .running)
                         .help(refusal ?? "Merge '\(target)' into this task's branch, when that merge is clean.")
                 }
                 if let conflicts, let agent {
                     Button("Ask Agent to Resolve…") {
-                        flows.askRequest = MergeFlowModel.AskRequest(id: sessionID, files: conflicts, target: target)
+                        // A copy's message names its project and folder (the agent works elsewhere).
+                        let copy = store.record(sessionID).flatMap { $0.copyOf == nil ? nil : (store.projectName(projectID: $0.projectID), $0.workspace) }
+                        flows.askRequest = MergeFlowModel.AskRequest(id: sessionID, files: conflicts, target: target, copy: copy.map { CopyPlace(project: $0.0, path: $0.1) })
                     }.controlSize(.small)
                     .disabled(UpdateOffer.askRefusal(agent: agent) != nil)
                     .help(UpdateOffer.askRefusal(agent: agent) ?? "Paste a message into the agent's input asking it to merge '\(target)' and resolve these files. You send it.")

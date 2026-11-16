@@ -5,7 +5,8 @@
 //! resolve), and with the merge check's own safeguards (no custom merge driver runs,
 //! no content filter is bypassed). The commit is built from `merge-tree`'s tree
 //! (`commit-tree`, with the user's name, no hooks), then the branch moves to it with
-//! `merge --ff-only`, which leaves any file Git would overwrite alone. Interrupted
+//! `merge --ff-only --no-overwrite-ignore`, which leaves any file Git would overwrite
+//! alone, ignored ones included. Interrupted
 //! before that last step, nothing visible changed (an unreachable commit object);
 //! during it, Git's own fast-forward is all or nothing for the branch.
 
@@ -153,6 +154,12 @@ pub fn update(
             "detail":"Git didn't make the merge commit; see its output (is your name and email set?)",
             "output":ran.output,"output_truncated":ran.truncated}));
     };
+    // Tests (debug builds) hold the update here, after the commit object and before
+    // the branch moves, to stop the runtime in the middle.
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("ATLAS_TEST_UPDATE_PAUSE_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
     // The branch moves only if it is still where it was; Git refuses to overwrite a file.
     if reader.text(&["rev-parse", "--verify", "HEAD^{commit}"])? != head {
         return Ok(refused(
@@ -166,6 +173,9 @@ pub fn update(
         "core.hooksPath=/dev/null",
         "merge",
         "--ff-only",
+        // An ignored file (a local `.env`, a build) the project's branch now tracks
+        // is never replaced: Git refuses instead (it overwrites them by default).
+        "--no-overwrite-ignore",
         "--no-edit",
         &commit,
     ]);

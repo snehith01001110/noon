@@ -21,11 +21,13 @@ public final class TerminalRegistry {
 
     /// PL11: pastes into a task's running terminal (`TerminalPresentation.paste`); nil
     /// when queued, else why not.
-    public func paste(_ text: String, client: RuntimeClient, sessionID: String) -> String? {
-        guard let entry = entries[Key(client: ObjectIdentifier(client), sessionID: sessionID)] else {
+    /// Only into the emulator of the agent's current run (`generation`, its resumes),
+    /// and only inside paste marks.
+    public func paste(_ text: String, client: RuntimeClient, sessionID: String, generation: Int) -> String? {
+        guard let entry = entries[Key(client: ObjectIdentifier(client), sessionID: sessionID)], entry.generation == generation else {
             return "Open the task's terminal first."
         }
-        return entry.presentation.paste(text)
+        return entry.presentation.paste(text, requireMarks: true)
     }
 
     public func presentation(client: RuntimeClient, sessionID: String, state: SessionState, generation: Int = 0) -> TerminalPresentation {

@@ -65,6 +65,11 @@ struct TerminalPresentationTests {
         #expect(terminal.paste("one\ntwo\n") == nil)
         try await eventually { !transport.inputs.isEmpty }
         #expect(String(decoding: transport.inputs.reduce(Data(), +), as: UTF8.self) == "one two")
+        // Asked to require the marks, a terminal without them takes nothing.
+        transport.inputs.removeAll()
+        #expect(terminal.paste("y", requireMarks: true) != nil)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(transport.inputs.isEmpty)
         // An ended agent takes no paste.
         let ended = registry.presentation(identity: transport, transport: transport, sessionID: "ended", state: .exited)
         #expect(ended.paste("x") != nil)

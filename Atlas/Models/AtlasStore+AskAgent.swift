@@ -9,22 +9,26 @@ import Foundation
         let changes = reviews(forSession: sessionID).snapshot(sessionID: sessionID).changes
         guard let client = connection(forSession: sessionID)?.client, let changes, changes.sessionID == sessionID,
               let targetRef = changes.targetRef, let target = changes.targetCommit,
-              mergeFlows.updates[sessionID] != .running else { return }
+              mergeFlows.updates[sessionID]?.state != .running else { return }
         let name = targetRef.hasPrefix("refs/heads/") ? String(targetRef.dropFirst(11)) : targetRef
-        mergeFlows.updates[sessionID] = .running
+        let head = changes.headCommit
+        func set(_ state: MergeFlowModel.Update) { mergeFlows.updates[sessionID] = .init(state: state, head: head, target: target) }
+        set(.running)
         Task {
             do {
                 let (result, conflicts) = try await client.updateWorkspace(sessionID: sessionID, targetRef: targetRef,
                                                                            expectedTarget: target, expectedHead: changes.headCommit)
                 if result.succeeded {
-                    mergeFlows.updates[sessionID] = .updated("\(AskAgentText.updated) '\(name)': \(String((result.commit ?? "").prefix(7)))")
+                    // Said against the commits it made, so it shows once Changes catches up.
+                    mergeFlows.updates[sessionID] = .init(state: .updated("\(AskAgentText.updated) '\(name)': \(String((result.commit ?? "").prefix(7)))"),
+                                                          head: result.commit ?? head, target: target)
                 } else if result.reason == "conflicts" {
-                    mergeFlows.updates[sessionID] = .conflicts(conflicts)
+                    set(.conflicts(conflicts))
                 } else {
-                    mergeFlows.updates[sessionID] = .refused(GitWriteText.reasonText(reason: result.reason, detail: result.detail))
+                    set(.refused(GitWriteText.reasonText(reason: result.reason, detail: result.detail)))
                 }
             } catch {
-                mergeFlows.updates[sessionID] = .refused(AtlasIssue(error.localizedDescription).message)
+                set(.refused(AtlasIssue(error.localizedDescription).message))
             }
             connection(forSession: sessionID)?.reviews.clearIntegration(sessionID: sessionID)
             connection(forSession: sessionID)?.inspections.refreshReview(sessionID: sessionID)
@@ -42,18 +46,18 @@ import Foundation
         let resume = !record.state.isActive
         if resume { resumeSession(record) }
         Task {
-            if resume {
-                // The resumed agent draws its input box after it starts.
-                let deadline = Date().addingTimeInterval(30)
-                while Date() < deadline, self.record(taskID)?.state != .running { try? await Task.sleep(for: .milliseconds(200)) }
-                try? await Task.sleep(for: .seconds(2))
-            }
-            // The terminal's emulator exists once its tab draws.
-            var refusal: String? = "Open the task's terminal first."
-            for _ in 0..<30 {
-                refusal = terminalRegistry.paste(message, client: client, sessionID: taskID)
-                guard refusal == "Open the task's terminal first." else { break }
-                try? await Task.sleep(for: .milliseconds(100))
+            // The agent at rest by its hooks (a resumed one too, once it started), and its
+            // current run's terminal taking pastes (the marks on): never keystrokes into a
+            // startup prompt or menu. Waits up to 45 s, then says why not.
+            let deadline = Date().addingTimeInterval(resume ? 45 : 5)
+            var refusal: String? = "The agent isn't ready for a message yet."
+            while Date() < deadline {
+                if let current = self.record(taskID), current.state == .running, current.agentState != nil,
+                   UpdateOffer.askRefusal(agent: current) == nil {
+                    refusal = terminalRegistry.paste(message, client: client, sessionID: taskID, generation: current.resumes ?? 0)
+                    if refusal == nil { break }
+                }
+                try? await Task.sleep(for: .milliseconds(250))
             }
             if let refusal { runtimeError = refusal } else { focusTerminal(sessionID: taskID) }
         }

@@ -367,9 +367,12 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     /// without them a line break would submit, so lines are joined with spaces. Control
     /// characters (an escape that would end the paste early among them) are dropped.
     /// Through the input queue, 4 KiB a request. Nil when queued, else why not.
-    public func paste(_ text: String) -> String? {
+    public func paste(_ text: String, requireMarks: Bool = false) -> String? {
         guard !disposed, state == .running else { return "The agent isn't running." }
         let bracketed = terminalView.getTerminal().bracketedPasteMode
+        // Without the marks the text would arrive as keystrokes, and a menu or a
+        // prompt could take a letter or a digit as an answer.
+        if requireMarks && !bracketed { return "The agent's input isn't taking pastes yet; try again in a moment." }
         var body = ""
         for scalar in text.unicodeScalars {
             switch scalar {

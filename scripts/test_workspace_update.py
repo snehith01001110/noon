@@ -4,6 +4,7 @@ its workspace when that merge is clean, and refuses (nothing changed) on a confl
 uncommitted files, a moved branch, or an agent at work. Disposable repositories and
 private runtime data only; no installed agent runs."""
 from pathlib import Path
+import time
 import unittest
 
 import test_workspace_commit as commit
@@ -110,6 +111,49 @@ class WorkspaceUpdateTests(unittest.TestCase):
         self.wgit(workspace, 'switch', '-q', '--detach')
         reply = self.update(session, workspace)
         self.assertEqual((reply['result'], reply['reason']), ('refused', 'not_on_task_branch'), reply)
+
+    def test_an_ignored_file_the_branch_now_tracks_is_never_replaced(self):
+        # PL11 review: Git overwrites ignored files by default; the update refuses
+        # instead, and nothing changes.
+        session, workspace = self.task()
+        (workspace / 'build.log').write_text('MY LOCAL LOG\n')  # ignored (*.log)
+        self.commit_on_main('forced.txt', 'x\n')
+        self.git('add', '-f', '.')
+        (self.repo / 'build.log').write_text('upstream\n')
+        self.git('add', '-f', 'build.log')
+        self.git('commit', '-qm', 'main tracks build.log')
+        before = self.wgit(workspace, 'rev-parse', 'HEAD').strip()
+        reply = self.update(session, workspace)
+        self.assertEqual((reply['result'], reply['reason']), ('failed', 'update_failed'), reply)
+        self.assertEqual((workspace / 'build.log').read_text(), 'MY LOCAL LOG\n')
+        self.assertEqual(self.wgit(workspace, 'rev-parse', 'HEAD').strip(), before)
+
+    def test_a_runtime_stopped_in_the_middle_changes_nothing_and_a_new_one_updates(self):
+        # Stopped after the merge commit was made and before the branch moved: only an
+        # unreachable commit object exists; the next update works.
+        import os, signal, threading
+        import test_runtime as runtime
+        session, workspace = self.task()
+        self.commit_on_main('upstream.txt', 'upstream\n')
+        before = self.wgit(workspace, 'rev-parse', 'HEAD').strip()
+        self.client.close()
+        self.client = runtime.Client(self.directory, env=dict(os.environ, ATLAS_TEST_UPDATE_PAUSE_MS='3000'))
+        self.client.call('hello')
+        result = {}
+        def call():
+            try: result['reply'] = self.update(session, workspace)
+            except Exception as error: result['error'] = error
+        thread = threading.Thread(target=call); thread.start()
+        time.sleep(1.5)
+        self.client.process.kill(); self.client.process.wait(10)
+        thread.join(10)
+        self.assertEqual(self.wgit(workspace, 'rev-parse', 'HEAD').strip(), before)
+        self.assertEqual(self.short(workspace), '')
+        self.assertFalse((workspace / 'upstream.txt').exists())
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        self.assertEqual(self.update(session, workspace)['result'], 'ok')
+        self.assertTrue((workspace / 'upstream.txt').exists())
 
     def test_an_agent_at_work_is_never_updated_under_it(self):
         session, _ = self.start_codex()
