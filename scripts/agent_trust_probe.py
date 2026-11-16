@@ -83,6 +83,16 @@ def asks_in_worktree(agent, root_trusted, program=None):
             settings += f'[projects.{json.dumps(str(repo))}]\ntrust_level = "trusted"\n'
         (home / 'config.toml').write_text(settings)
         env.update(CODEX_HOME=str(home))
-        return 'trust this folder?' in screen([program or 'codex'], workspace, env).lower()
+        # --no-daemon, as Noon starts it: otherwise Codex starts an app-server daemon
+        # from this private home that outlives the probe.
+        return 'trust this folder?' in screen([program or 'codex', '--no-daemon'], workspace, env).lower()
     finally:
+        # Anything still running from this private home (it shouldn't be) is ended
+        # before the folder goes.
+        found = subprocess.run(['/usr/bin/pgrep', '-f', str(root)], capture_output=True, text=True).stdout.split()
+        for pid in found:
+            try:
+                os.kill(int(pid), 9)
+            except (ProcessLookupError, ValueError):
+                pass
         shutil.rmtree(root, ignore_errors=True)
