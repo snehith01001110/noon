@@ -486,6 +486,16 @@ without hooks can report process exits, but not response completion or input.
    ignored file such as `.env`), Noon won't merge, because Git would
    replace your copy: move it aside, then check again.
 
+**Behind or in conflict with your branch:** when your branch has commits the
+task's doesn't, Changes offers **Update from 'main'**: Noon merges your branch
+into the task's in its workspace, but only when that merge is clean, the
+agent isn't working and nothing is uncommitted (it makes one merge commit as
+you, without hooks). When the merge would conflict, **Ask Agent to
+Resolve…** shows a message naming the branch and the files, for you to edit;
+Noon opens the task's terminal (resuming an ended agent first) and pastes it
+into the agent's input. Read it there and press Return: Noon never sends it
+for you. It's off while the agent waits for an approval or is working.
+
 **Reading the change:** in **Diff** mode, Changes shows every changed file
 one after another in one scroll, each under a bar with its path, status and
 +/− counts; click a bar to fold that file away. Lines carry their old and new

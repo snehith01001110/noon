@@ -34,6 +34,8 @@ import Foundation
     private(set) var agentOptionsAvailable = false
     /// PL7: the runtime renames tasks (`session.rename`).
     private(set) var sessionRenameAvailable = false
+    /// PL11: the runtime updates a task from the project's branch (`session.git.update`).
+    private(set) var workspaceUpdateAvailable = false
     private(set) var filesWritable = false
     private(set) var workspaceCommitsAvailable = false
     private(set) var repositoryOperationsAvailable = false
@@ -73,6 +75,7 @@ import Foundation
                 if case .array(let capabilities) = hello["capabilities"] {
                     agentOptionsAvailable = capabilities.contains(.string("agent_options_v1"))
                     sessionRenameAvailable = capabilities.contains(.string("session_rename_v1"))
+                    workspaceUpdateAvailable = capabilities.contains(.string("workspace_update_v1"))
                 }
                 filesWritable = await client.supportsFilesWrite()
                 workspaceCommitsAvailable = await client.supportsWorkspaceCommit()

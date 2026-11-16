@@ -423,6 +423,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Update and Ask Agent to Resolve (PL11, pending):** a task behind
+  `main` with no conflict: Update from 'main' makes one merge commit and Changes
+  shows the branch even; with uncommitted files or the agent working it is off
+  with the reason. A conflicting task: Ask Agent to Resolve… shows the message
+  naming the branch and files, editable; Paste opens the Terminal tab and the
+  text appears in the agent's input, not sent (Claude Code and Codex; an ended
+  agent is resumed first); off while an approval is pending.
 - [ ] **One step to merged (PL10, pending):** a finished task with uncommitted
   files: point at its row, click the merge button (1), Commit and Merge (2):
   committed with the task's title and merged, each step shown as it ran: two

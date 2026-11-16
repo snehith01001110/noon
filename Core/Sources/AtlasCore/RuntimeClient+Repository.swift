@@ -78,6 +78,20 @@ extension RuntimeClient {
         return reply["cancelled"] == .bool(true)
     }
 }
+extension RuntimeClient {
+    /// PL11: merges the project's branch into the task's, only at the commits shown
+    /// (`session.git.update`); a conflict's reply lists its files (`paths`).
+    public func updateWorkspace(sessionID: String, targetRef: String, expectedTarget: String,
+                                expectedHead: String) async throws -> (result: GitWriteResult, conflicts: [String]) {
+        let reply = try await request("session.git.update", params: .object([
+            "id": .string(sessionID), "target_ref": .string(targetRef),
+            "expected_target": .string(expectedTarget), "expected_head": .string(expectedHead)]), timeout: 180)
+        let paths: [String]
+        if case .array(let values) = reply["paths"] { paths = values.compactMap(\.string) } else { paths = [] }
+        return (try reply.decode(GitWriteResult.self), paths)
+    }
+}
+
 extension RuntimeClient: RepositoryOperating {
     public func operate(projectID: String, operation: RepositoryOperationKind, branch: String?,
                         expected: RepositoryExpectation?) async throws -> RepositoryOperateReply {

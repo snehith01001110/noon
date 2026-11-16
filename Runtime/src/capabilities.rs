@@ -87,6 +87,8 @@ pub const ALL: &[&str] = &[
     "session_rename_v1",
     // PL8: `session.diff` with `highlight` (syntax spans on the patch).
     "diff_highlights_v1",
+    // PL11: `session.git.update` (merge the project's branch into a task's).
+    "workspace_update_v1",
     // PL3: `project.task_setup.get`/`.set`, `session.setup.retry`/`.skip`, the
     // snapshot's `setup`.
     crate::task_setup::CAPABILITY,

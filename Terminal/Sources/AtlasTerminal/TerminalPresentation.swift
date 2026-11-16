@@ -361,6 +361,37 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         pumpInput()
     }
 
+    /// PL11: puts prepared text into the agent's input as a paste, for the user to read
+    /// and send: never a line ending at its end, so nothing is submitted for them. Inside
+    /// bracketed-paste marks when the agent's terminal asked for them (lines stay lines);
+    /// without them a line break would submit, so lines are joined with spaces. Control
+    /// characters (an escape that would end the paste early among them) are dropped.
+    /// Through the input queue, 4 KiB a request. Nil when queued, else why not.
+    public func paste(_ text: String) -> String? {
+        guard !disposed, state == .running else { return "The agent isn't running." }
+        let bracketed = terminalView.getTerminal().bracketedPasteMode
+        var body = ""
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "\r": continue
+            case "\n": body.unicodeScalars.append(bracketed ? "\n" : " ")
+            case "\t": body.unicodeScalars.append(scalar)
+            default:
+                if scalar.properties.generalCategory == .control { continue }
+                body.unicodeScalars.append(scalar)
+            }
+        }
+        while body.last == "\n" || body.last == " " { body.removeLast() }
+        guard !body.isEmpty else { return "There is nothing to paste." }
+        var bytes: [UInt8] = bracketed ? Array("\u{1b}[200~".utf8) : []
+        bytes += Array(body.utf8)
+        if bracketed { bytes += Array("\u{1b}[201~".utf8) }
+        guard queuedInput.count + bytes.count <= 65_536 else { return "The message is too long to paste (64 KiB at most)." }
+        queuedInput.append(contentsOf: bytes)
+        pumpInput()
+        return nil
+    }
+
     /// SP1: sends queued input, at most 4 KiB a request and up to `inputsInFlight`
     /// requests awaiting their answer. One chunk is submitted at a time, each after the
     /// previous is on its way (the transport encodes off the main actor and the client

@@ -21,6 +21,13 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL11:** Update from 'main' (`session.git.update`: Noon's own merge of the
+  project's branch into a task's, only when `merge-tree` says clean, at the
+  commits shown, nothing uncommitted, the agent at rest) and Ask Agent to
+  Resolve… (a message in `UserText`, editable, pasted inside bracketed-paste
+  marks with no line ending into the agent's input; an ended agent resumed
+  first; off while an approval waits). Real runs: the text lands in Claude
+  Code's and Codex's input and isn't sent (`build/PL11/real-paste.md`).
 - **PL10:** Commit and Merge… in Changes and on a row whenever the agent isn't
   working: commit (message from the task's title), a fresh check, merge, then
   stop and free the workspace or keep it, and push (off); one button, each step

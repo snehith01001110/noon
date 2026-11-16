@@ -16,6 +16,12 @@ import Foundation
     @Published private(set) var runs: [String: Run] = [:]
     /// Runs found unfinished when Noon opened (it quit or stopped in the middle).
     @Published private(set) var interrupted: [String: Run] = [:]
+    /// PL11: Update from the project's branch, by task: running, or how it ended.
+    enum Update: Equatable { case running, updated(String), conflicts([String]), refused(String) }
+    @Published var updates: [String: Update] = [:]
+    /// PL11: the task whose Ask Agent to Resolve sheet shows, and its conflicting files.
+    @Published var askRequest: AskRequest?
+    struct AskRequest: Identifiable, Equatable { let id: String; let files: [String]; let target: String }
     private let defaults: UserDefaults
     static let key = "noon.mergeFlows"
     /// Called when a run ends (refresh the task's Changes and merge check).

@@ -19,6 +19,15 @@ public final class TerminalRegistry {
     public init(stoppedCacheLimit: Int = 4) { self.stoppedCacheLimit = max(0, stoppedCacheLimit) }
     public var presentationCount: Int { entries.count }
 
+    /// PL11: pastes into a task's running terminal (`TerminalPresentation.paste`); nil
+    /// when queued, else why not.
+    public func paste(_ text: String, client: RuntimeClient, sessionID: String) -> String? {
+        guard let entry = entries[Key(client: ObjectIdentifier(client), sessionID: sessionID)] else {
+            return "Open the task's terminal first."
+        }
+        return entry.presentation.paste(text)
+    }
+
     public func presentation(client: RuntimeClient, sessionID: String, state: SessionState, generation: Int = 0) -> TerminalPresentation {
         presentation(identity: client, transport: RuntimeTerminalTransport(client), sessionID: sessionID, state: state, generation: generation)
     }

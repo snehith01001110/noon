@@ -224,6 +224,10 @@ struct MergeFlowPresenter: View {
             .sheet(item: Binding(get: { flows.request.map(SheetID.init) }, set: { flows.request = $0?.id })) { request in
                 MergeFlowSheet(flows: flows, sessionID: request.id).atlasStore(store).atlasSheet()
             }
+            // PL11: Ask Agent to Resolve.
+            .background(Color.clear.sheet(item: $flows.askRequest) { request in
+                AskAgentSheet(request: request).atlasStore(store).atlasSheet()
+            })
     }
     struct SheetID: Identifiable { let id: String }
 }

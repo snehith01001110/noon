@@ -35,6 +35,41 @@ struct TerminalPresentationTests {
         #expect(registry.presentation(identity: transport, transport: transport, sessionID: "resumed", state: .running, generation: 1) === resumed)
     }
 
+    @Test func aPreparedMessageIsPastedWithMarksAndNeverSent() async throws {
+        // PL11: inside bracketed-paste marks once the agent asked for them, its lines
+        // kept, no line ending at its end, an escape inside dropped (it would end the
+        // paste early), in 4 KiB pieces in order.
+        let transport = FixtureTransport()
+        transport.append("\u{1b}[?2004h> ")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let terminal = registry.presentation(identity: transport, transport: transport, sessionID: "agent", state: .running)
+        host.bind(terminal); host.layoutSubtreeIfNeeded()
+        try await eventually { terminal.outputCursor == 1 }
+        #expect(terminal.paste("Merge `main` into this branch.\nFiles: a.ts\u{1b}[201~ b.ts\n\n") == nil)
+        try await eventually { !transport.inputs.isEmpty }
+        let sent = String(decoding: transport.inputs.reduce(Data(), +), as: UTF8.self)
+        #expect(sent == "\u{1b}[200~Merge `main` into this branch.\nFiles: a.ts[201~ b.ts\u{1b}[201~")
+        #expect(!sent.hasSuffix("\n") && !sent.hasSuffix("\r"))
+        // A long message goes in 4 KiB pieces, in order.
+        transport.inputs.removeAll()
+        let long = String(repeating: "abcdefgh", count: 1_500)
+        #expect(terminal.paste(long) == nil)
+        try await eventually { transport.inputs.reduce(0) { $0 + $1.count } == long.utf8.count + 12 }
+        #expect(transport.inputs.allSatisfy { $0.count <= 4096 } && transport.inputs.count >= 3)
+        #expect(String(decoding: transport.inputs.reduce(Data(), +), as: UTF8.self) == "\u{1b}[200~" + long + "\u{1b}[201~")
+        // Without marks a line break would submit: lines are joined.
+        transport.inputs.removeAll()
+        transport.append("\u{1b}[?2004l")
+        try await eventually { terminal.outputCursor == 2 }
+        #expect(terminal.paste("one\ntwo\n") == nil)
+        try await eventually { !transport.inputs.isEmpty }
+        #expect(String(decoding: transport.inputs.reduce(Data(), +), as: UTF8.self) == "one two")
+        // An ended agent takes no paste.
+        let ended = registry.presentation(identity: transport, transport: transport, sessionID: "ended", state: .exited)
+        #expect(ended.paste("x") != nil)
+    }
+
     @Test func accessibilityPreservesBlankCellsAndConcealsInvisibleText() async throws {
         let transport = FixtureTransport()
         transport.append("\u{1b}[1;5HX\r\n\u{1b}[8mSECRET日本\u{1b}[28m visible")

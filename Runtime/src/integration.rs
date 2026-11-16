@@ -278,7 +278,7 @@ pub(crate) fn parse(raw: &[u8], truncated: bool) -> Result<Conflicts> {
     })
 }
 
-fn changed_paths(git: &GitReader, from: &str, to: &str) -> Result<Vec<u8>> {
+pub(crate) fn changed_paths(git: &GitReader, from: &str, to: &str) -> Result<Vec<u8>> {
     git.bytes(&[
         "diff",
         "--name-only",

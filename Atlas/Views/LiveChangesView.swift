@@ -391,6 +391,39 @@ private struct MergeLine: View {
     }
     private var attempt: IntegrationAttempt? { store.mergeAttempts[sessionID] }
     private var target: String { check?.targetName ?? changes.targetName ?? "the project's branch" }
+    /// PL11: Update from the project's branch, and Ask Agent to Resolve when it conflicts.
+    @ViewBuilder private var updateLine: some View {
+        let agent = store.record(store.taskCopies.task(of: sessionID))
+        let conflicts: [String]? = {
+            if case .conflicts(let paths) = flows.updates[sessionID] { return paths }
+            return check?.result == .conflicts ? check?.conflicts.map(\.path) : nil
+        }()
+        if store.connection(forSession: sessionID)?.workspaceUpdateAvailable == true, UpdateOffer.offersUpdate(changes) || conflicts != nil {
+            HStack(spacing: AtlasTheme.Space.m) {
+                switch flows.updates[sessionID] {
+                case .running?: ProgressView().controlSize(.mini); Text("Updating from '\(target)'…").foregroundStyle(AtlasTheme.muted)
+                case .updated(let text)?: Label(text, systemImage: "checkmark.circle").foregroundStyle(AtlasTheme.success)
+                case .refused(let text)?: Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).lineLimit(2)
+                case .conflicts?: Label("Merging '\(target)' into this branch conflicts.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
+                case nil: if let behind = changes.behind, behind > 0 { Text("\(Plural.count(behind, "commit")) on '\(target)' this branch doesn't have.").foregroundStyle(AtlasTheme.muted) }
+                }
+                Spacer(minLength: 0)
+                if UpdateOffer.offersUpdate(changes), conflicts == nil, let agent {
+                    let refusal = UpdateOffer.updateRefusal(agent: agent, changes: changes)
+                    Button("Update from '\(target)'") { store.updateFromTarget(sessionID) }.controlSize(.small)
+                        .disabled(refusal != nil || flows.updates[sessionID] == .running)
+                        .help(refusal ?? "Merge '\(target)' into this task's branch, when that merge is clean.")
+                }
+                if let conflicts, let agent {
+                    Button("Ask Agent to Resolve…") {
+                        flows.askRequest = MergeFlowModel.AskRequest(id: sessionID, files: conflicts, target: target)
+                    }.controlSize(.small)
+                    .disabled(UpdateOffer.askRefusal(agent: agent) != nil)
+                    .help(UpdateOffer.askRefusal(agent: agent) ?? "Paste a message into the agent's input asking it to merge '\(target)' and resolve these files. You send it.")
+                }
+            }
+        }
+    }
     /// PL10: Commit and Merge…, whenever the agent isn't working.
     private var offered: Bool { store.record(sessionID).map(store.canOfferMergeFlow) == true }
     @ViewBuilder private var mergeButton: some View {
@@ -445,6 +478,9 @@ private struct MergeLine: View {
                     }
                 }
             }
+            // PL11: behind the project's branch: Update (Noon's own clean merge); a
+            // conflict: Ask Agent to Resolve… (a message pasted, never sent).
+            updateLine
             // PL10: nothing committed yet: Commit and Merge… still takes it all the way.
             if ahead == 0, offered {
                 HStack { Text("Uncommitted work only").foregroundStyle(AtlasTheme.muted); Spacer(minLength: 0); mergeButton }
