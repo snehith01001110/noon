@@ -47,7 +47,9 @@
    "session_footprint_v1",
    "map_symbols_v1",
    "session_symbols_v1",
-   "activity_places_v1"
+   "activity_places_v1",
+   "start_timings_v1",
+   "task_setup_v1"
   ]
  },
  "snapshot": {
@@ -803,5 +805,41 @@
    "message": "Its 2 commits aren't in main yet.",
    "bytes": 312000000
   }
+ },
+ "project.task_setup.get": {
+  "_by": "id",
+  "values": {},
+  "default": {
+   "setup": {
+    "bring": [
+     ".env",
+     ".env.local"
+    ],
+    "command": "npm ci"
+   },
+   "suggestions": {
+    "bring": [
+     {
+      "pattern": ".env",
+      "ticked": true,
+      "reason": "Local settings Git ignores"
+     },
+     {
+      "pattern": "node_modules/",
+      "ticked": false,
+      "reason": "A copied node_modules usually works, but your setup command can install it fresh"
+     }
+    ],
+    "commands": [
+     {
+      "command": "npm ci",
+      "reason": "package-lock.json is here"
+     }
+    ]
+   }
+  }
+ },
+ "starts.recent": {
+  "starts": []
  }
 }

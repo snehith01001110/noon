@@ -181,6 +181,14 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   first line; the agent receives all of it. Paste more than 32 KB: a plain
   message appears under the composer, Send stays off and the text is kept.
 - [ ] **New Task:** Return and Run behave the same; the agent picker works.
+- [ ] **Setup for new tasks (PL3):** in a project with an ignored `.env` and a
+  lock file, select the project: Setup for new tasks suggests `.env` ticked,
+  `node_modules/` unticked and the install command. Save; start a task: its
+  terminal says what was brought along, shows the command's output, then the
+  agent starts; the row reads "Setting up" meanwhile. Make the command fail
+  (`exit 1`): the task shows Run Again and Start the Agent Anyway, and each
+  does what it says. Stop during a long command: nothing it started keeps
+  running.
 - [ ] **A start says what it waits for (PL1):** start a task on a large
   repository: its row and terminal read "Checking out", then "Starting Claude
   Code". Start four at once: the later ones read "Waiting for another task's

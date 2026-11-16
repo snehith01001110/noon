@@ -36,6 +36,9 @@ pub enum Control {
         path: String,
         until: i64,
     },
+    /// PL3: after a failed setup, run its command again, or start the agent anyway.
+    SetupRetry,
+    SetupSkip,
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -48,6 +51,20 @@ pub enum Event {
     /// PL1: the project's lock is held (another task's checkout, a merge or a
     /// cleanup); the agent launches when its turn comes.
     Waiting,
+    /// PL3: the task's setup is `running`, `failed` (waiting for Run Again or
+    /// Start the Agent Anyway) or `done`.
+    Setup {
+        state: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        timed_out: bool,
+    },
+    /// PL3: what a workspace's setup brought along (PL13 checks it unchanged).
+    SetupCopied {
+        session: String,
+        entries: serde_json::Value,
+    },
     Output {
         data: String,
     },
@@ -355,6 +372,8 @@ fn run_owned() -> Result<()> {
     // (an old Ctrl-C would end a resumed one as it starts).
     let early = std::cell::RefCell::new(std::collections::VecDeque::new());
     let stopped = std::cell::Cell::new(false);
+    // PL3: the answer to a failed setup.
+    let setup_choice = std::cell::Cell::new(None);
     let stop = || {
         while let Ok(control) = control_rx.try_recv() {
             match control {
@@ -366,6 +385,8 @@ fn run_owned() -> Result<()> {
                     early.push_back(control);
                 }
                 Control::OwnWrite { .. } => early.borrow_mut().push_back(control),
+                Control::SetupRetry => setup_choice.set(Some(crate::setup_run::Choice::RunAgain)),
+                Control::SetupSkip => setup_choice.set(Some(crate::setup_run::Choice::StartAnyway)),
                 _ => {}
             }
         }
@@ -380,6 +401,25 @@ fn run_owned() -> Result<()> {
         }
         Ok(())
     };
+    // PL3: a new task's setup (files brought along, then its project's command)
+    // before the agent, and before the launch lock: a long install never holds
+    // the project's lock. A resumed task's workspace is already set up.
+    let setup_began = std::time::Instant::now();
+    if spec["resume"].as_bool() != Some(true) {
+        let steps: Vec<crate::setup_run::Step> =
+            serde_json::from_value(spec["setups"].clone()).unwrap_or_default();
+        match crate::setup_run::run(
+            &steps,
+            &spec["login_environment"],
+            &stop,
+            &setup_choice,
+            &emit,
+        )? {
+            crate::setup_run::Outcome::Stopped => return before_launch(),
+            crate::setup_run::Outcome::Done => {}
+        }
+    }
+    let setup_ms = setup_began.elapsed().as_secs_f64() * 1000.0;
     // PL1: the supervisor's phases, timed from here.
     let lock_began = std::time::Instant::now();
     // At once when it's free; otherwise the runtime is told it waits its turn.
@@ -671,6 +711,7 @@ fn run_owned() -> Result<()> {
     let milliseconds = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
     emit(Event::Started {
         phases: Some(crate::server::start_timing::SupervisorPhases {
+            setup_ms,
             launch_lock_ms: milliseconds(locked_at - lock_began),
             agent_setup_ms: milliseconds(spawn_began - locked_at),
             spawn_ms: milliseconds(spawn_began.elapsed()),

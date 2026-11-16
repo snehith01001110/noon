@@ -658,7 +658,7 @@ class RuntimeTests(unittest.TestCase):
         record = starts[0]
         names = [p['name'] for p in record['phases']]
         self.assertEqual(names, ['checks', 'login_environment', 'agent_check', 'waiting', 'checkout', 'baseline',
-                                 'supervisor_start', 'launch_lock', 'agent_setup', 'spawn'])
+                                 'supervisor_start', 'setup', 'launch_lock', 'agent_setup', 'spawn'])
         total, phases = record['total_s'], sum(p['s'] for p in record['phases'])
         self.assertGreater(total, 1.4)
         self.assertLessEqual(abs(total - phases), total * .05 + .003, record)

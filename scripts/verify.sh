@@ -83,6 +83,9 @@ if runs runtime; then
   python3 scripts/test_repository_identity.py
   # FD1–FD2: a folder becomes a project (`project.inspect`, `project.setup`).
   python3 scripts/test_project_setup.py
+  # XP6–XP8: a task's copies of other projects; PL3: a project's setup for new tasks.
+  python3 scripts/test_task_copies.py
+  python3 scripts/test_task_setup.py
   python3 scripts/test_operation_lock.py
   python3 scripts/test_workspace_ownership.py
   python3 scripts/test_workspace_inspection.py

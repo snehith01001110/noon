@@ -30,6 +30,8 @@ import SwiftUI
     var queued: Set<String> = []
     /// PL1: what each starting task is doing (the snapshot's `starting`).
     var starting: [String: String] = [:]
+    /// PL3: starting tasks whose setup failed and waits for an answer.
+    var setupFailures: [String: TaskSetupFailure] = [:]
     /// N10: each task's work in another checkout of its repository, which the map
     /// can't place.
     var outside: [String: SessionOutside] = [:]

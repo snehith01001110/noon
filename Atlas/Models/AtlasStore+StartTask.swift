@@ -3,6 +3,15 @@ import Foundation
 
 // Starting a task: `runTask` (moved whole out of AtlasStore.swift for XP9).
 @MainActor extension AtlasStore {
+    /// PL3: after a task's setup failed: run its command again, or start the agent anyway.
+    func answerTaskSetup(sessionID: String, runAgain: Bool) {
+        guard let client = client(forSession: sessionID) else { return }
+        Task {
+            do { try await client.answerTaskSetup(sessionID: sessionID, runAgain: runAgain) }
+            catch { runtimeError = error.localizedDescription }
+        }
+    }
+
     /// Starts a task with a supported agent (Claude Code or Codex): saves its draft,
     /// then launches it in an isolated workspace with the agent's launch mode.
     func runTask(agent: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,

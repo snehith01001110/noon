@@ -179,6 +179,20 @@ struct SessionInspector: View {
     /// What needs the user now, above the terminal: an agent waiting for an answer, an
     /// error, or a task that ended with changes to review.
     @ViewBuilder private func banners(_ session: SessionRecord) -> some View {
+        // PL3: the project's setup failed; the agent waits for an answer.
+        if session.state == .preparing, let failure = store.agentBoard.setupFailures[sessionID] {
+            HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(AtlasTheme.amber)
+                Text(failure.message).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: AtlasTheme.Space.xs)
+                Button("Run Again") { store.answerTaskSetup(sessionID: sessionID, runAgain: true) }.controlSize(.small)
+                Button("Start the Agent Anyway") { store.answerTaskSetup(sessionID: sessionID, runAgain: false) }.controlSize(.small)
+            }
+            .font(.system(size: AtlasTheme.TextSize.small))
+            .padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.m)
+            .frame(maxWidth: .infinity, alignment: .leading).background(AtlasTheme.amber.opacity(0.09))
+            .overlay(alignment: .bottom) { Rectangle().fill(AtlasTheme.line).frame(height: 1) }
+        }
         if session.awaitsUser {
             SessionBanner(symbol: "hand.raised.fill", color: AtlasTheme.amber,
                           text: "\(session.provider) is waiting for your \(session.agentState == "approval" ? "approval" : "answer"). Reply in the terminal.",

@@ -39,6 +39,8 @@ impl Server {
         self.start_times
             .retain(|id| runners.contains_key(id) || copies.is_pending(id));
         snapshot["starting"] = self.start_times.starting();
+        // PL3: tasks whose setup failed, waiting for Run Again or Start the Agent Anyway.
+        snapshot["setup"] = self.start_times.setups();
         snapshot["login_environment_ready"] = json!(crate::login_env::ready());
         // One stat per project per snapshot. This is on the computer owning
         // the path; the Mac must never test a remote path on its local disk.

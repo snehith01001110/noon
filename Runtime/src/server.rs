@@ -87,6 +87,8 @@ mod start;
 mod copying;
 // PL1: how long each task's start took, phase by phase.
 pub(crate) mod start_timing;
+// PL3: a project's setup for new tasks.
+mod task_setups;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -278,6 +280,8 @@ impl Server {
             "hello" => Ok(self.hello()),
             "snapshot" => self.host_snapshot(),
             "starts.recent" => Ok(self.start_times.recent()),
+            "project.task_setup.get" => self.task_setup_get(&request.params),
+            "project.task_setup.set" => self.task_setup_set(&request.params),
             "logs.tail" => Ok(crate::listen::logs_tail(&self.dir, &request.params)),
             "agents.identities.set" => self.set_agent_identities(&request.params),
             "activity.read" => {
@@ -603,7 +607,12 @@ impl Server {
             }
             "session.start" => self.start(request.params.clone()),
             "session.resume" => self.resume(request.params.clone()),
-            "session.input" | "session.resize" | "session.interrupt" | "session.stop" => {
+            "session.input"
+            | "session.resize"
+            | "session.interrupt"
+            | "session.stop"
+            | "session.setup.retry"
+            | "session.setup.skip" => {
                 let id = field(&request.params, "id")?;
                 self.refuse_copy(id)?;
                 if request.method == "session.stop"
@@ -658,6 +667,9 @@ impl Server {
                         Control::Resize { rows, cols }
                     }
                     "session.interrupt" => Control::Interrupt,
+                    // PL3: after a failed setup (read only while it waits).
+                    "session.setup.retry" => Control::SetupRetry,
+                    "session.setup.skip" => Control::SetupSkip,
                     _ => Control::Stop,
                 };
                 runner
@@ -1473,6 +1485,13 @@ impl Server {
         };
         let mut specification = serde_json::to_value(session)?;
         specification["resume"] = json!(resume);
+        // PL3: a new task's setup steps (none saved: none sent).
+        if !resume {
+            let steps = self.setup_steps(session)?;
+            if !steps.is_empty() {
+                specification["setups"] = serde_json::to_value(steps)?;
+            }
+        }
         specification["login_environment"] = json!(crate::login_env::environment());
         // AC2: the hook commands read the agents' facts from here.
         specification["data_dir"] = json!(self.dir);
@@ -2381,6 +2400,33 @@ impl Server {
         let mut session = self.db.session(id)?;
         match event {
             Event::Waiting => self.start_times.launch_waiting(id),
+            // PL3: the task's setup, shown on its row and terminal (`setup`).
+            Event::Setup {
+                state,
+                exit_code,
+                timed_out,
+            } => {
+                self.start_times.setup(id, &state, exit_code, timed_out);
+                return Ok(());
+            }
+            // PL3: what a workspace's setup brought along, for PL13's check that
+            // it is unchanged; the task's own workspace or one of its copies only.
+            Event::SetupCopied {
+                session: copied,
+                entries,
+            } => {
+                let owned = copied == id
+                    || crate::copies::of(&self.db.0, id)?
+                        .iter()
+                        .any(|copy| copy.id == copied);
+                if owned && uuid::Uuid::parse_str(&copied).is_ok() {
+                    self.db.0.execute(
+                        "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        rusqlite::params![format!("task_setup_copied:{copied}"), entries.to_string()],
+                    )?;
+                }
+                return Ok(());
+            }
             Event::Started { phases } => {
                 if session.state == "preparing" {
                     // PL1: the start's phases (no path, no instruction).

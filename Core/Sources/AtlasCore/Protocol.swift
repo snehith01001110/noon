@@ -486,6 +486,9 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     /// PL1: what each starting task is doing (`checkout`, `copies`, `agent`). `nil`
     /// from runtimes before it.
     public let starting: [String: String]?
+    /// PL3: starting tasks whose setup failed and waits for an answer. `nil` from
+    /// runtimes before it.
+    public let setup: [String: TaskSetupFailure]?
     public struct IntegratedTarget: Decodable, Sendable, Equatable {
         public let sessionID: String; public let targetRef: String
         public init(sessionID: String, targetRef: String) { self.sessionID = sessionID; self.targetRef = targetRef }
@@ -509,9 +512,11 @@ public struct RuntimeSnapshot: Decodable, Sendable {
         loginEnvironmentReady = try? container.decodeIfPresent(Bool.self, forKey: .loginEnvironmentReady)
         starting = (try? container.decodeIfPresent([String: Lenient<String>].self, forKey: .starting))??
             .compactMapValues(\.value)
+        setup = (try? container.decodeIfPresent([String: Lenient<TaskSetupFailure>].self, forKey: .setup))??
+            .compactMapValues(\.value)
     }
     enum CodingKeys: String, CodingKey {
-        case projects, drafts, sessions, integrations, integrated, busy, queued, outside, starting
+        case projects, drafts, sessions, integrations, integrated, busy, queued, outside, starting, setup
         case lastTouches = "last_touches", loginEnvironmentReady = "login_environment_ready"
     }
 }

@@ -68,6 +68,8 @@ struct ProjectInspector: View {
             Text(project.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
                 .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(project.path)
             hubs
+            // PL3: the files and the command each new task starts with.
+            ProjectTaskSetupSection(projectID: projectID)
         }
         .padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
     }

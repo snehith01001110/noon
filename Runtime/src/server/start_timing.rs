@@ -27,6 +27,7 @@ pub(crate) enum Phase {
     Baseline,
     Copies,
     SupervisorStart,
+    Setup,
     LaunchLock,
     AgentSetup,
     Spawn,
@@ -43,6 +44,7 @@ impl Phase {
             Phase::Baseline => "baseline",
             Phase::Copies => "copies",
             Phase::SupervisorStart => "supervisor_start",
+            Phase::Setup => "setup",
             Phase::LaunchLock => "launch_lock",
             Phase::AgentSetup => "agent_setup",
             Phase::Spawn => "spawn",
@@ -58,6 +60,7 @@ impl Phase {
             Phase::Baseline => "baseline",
             Phase::Copies => "copies",
             Phase::SupervisorStart => "supervisor start",
+            Phase::Setup => "setup",
             Phase::LaunchLock => "launch lock",
             Phase::AgentSetup => "agent setup",
             Phase::Spawn => "spawn",
@@ -72,6 +75,8 @@ pub(crate) enum Doing {
     Checkout,
     /// Its copies of other projects.
     Copies,
+    /// PL3: its project's setup (files brought along, its command).
+    Setup,
     /// Its agent: the supervisor, the launch lock, the setup, the spawn.
     Agent,
 }
@@ -81,6 +86,7 @@ impl Doing {
         match self {
             Doing::Checkout => "checkout",
             Doing::Copies => "copies",
+            Doing::Setup => "setup",
             Doing::Agent => "agent",
         }
     }
@@ -89,6 +95,9 @@ impl Doing {
 /// The supervisor's own part, in milliseconds, sent with its `started` event.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct SupervisorPhases {
+    /// PL3: the task's setup (files brought along, its command); absent before.
+    #[serde(default)]
+    pub setup_ms: f64,
     pub launch_lock_ms: f64,
     pub agent_setup_ms: f64,
     pub spawn_ms: f64,
@@ -104,6 +113,8 @@ struct Clock {
     doing: Doing,
     /// The supervisor waits for the project's lock before it launches (SK2b).
     launch_waiting: bool,
+    /// PL3: its setup failed and waits for Run Again or Start the Agent Anyway.
+    setup: Option<Value>,
 }
 
 #[derive(Default)]
@@ -130,6 +141,7 @@ impl StartTimes {
                 phases: Vec::new(),
                 doing: Doing::Checkout,
                 launch_waiting: false,
+                setup: None,
             },
         );
     }
@@ -157,6 +169,27 @@ impl StartTimes {
     pub(crate) fn is_launch_waiting(&self, id: &str) -> bool {
         self.clocks.get(id).is_some_and(|c| c.launch_waiting)
     }
+    /// PL3: a task's setup state (`running`, `failed`, `done`).
+    pub(crate) fn setup(&mut self, id: &str, state: &str, exit_code: Option<i32>, timed_out: bool) {
+        if let Some(clock) = self.clocks.get_mut(id) {
+            clock.doing = if state == "done" {
+                Doing::Agent
+            } else {
+                Doing::Setup
+            };
+            clock.setup = (state == "failed")
+                .then(|| json!({"state": state, "exit_code": exit_code, "timed_out": timed_out}));
+        }
+    }
+    /// PL3: `setup`: the starting tasks whose setup failed and waits for an answer.
+    pub(crate) fn setups(&self) -> Value {
+        Value::Object(
+            self.clocks
+                .iter()
+                .filter_map(|(id, clock)| clock.setup.clone().map(|s| (id.clone(), s)))
+                .collect(),
+        )
+    }
     /// `starting`: what each preparing task with a clock is doing.
     pub(crate) fn starting(&self) -> Value {
         Value::Object(
@@ -181,6 +214,7 @@ impl StartTimes {
         // always add up to the total.
         let reported = supervisor.unwrap_or_default();
         let parts = [
+            (Phase::Setup, reported.setup_ms),
             (Phase::LaunchLock, reported.launch_lock_ms),
             (Phase::AgentSetup, reported.agent_setup_ms),
             (Phase::Spawn, reported.spawn_ms),
@@ -254,6 +288,7 @@ mod tests {
             .finish(
                 "t1",
                 Some(SupervisorPhases {
+                    setup_ms: 0.0,
                     launch_lock_ms: 1.0,
                     agent_setup_ms: 2.0,
                     spawn_ms: 3.0,
@@ -289,6 +324,7 @@ mod tests {
         let _ = times.finish(
             "t1",
             Some(SupervisorPhases {
+                setup_ms: 0.0,
                 launch_lock_ms: 5_000.0,
                 agent_setup_ms: 5_000.0,
                 spawn_ms: 0.0,

@@ -60,11 +60,33 @@ npm, nvm, Volta and bun folders.
 fresh checkout of your project's current commit on its own branch (a Git
 worktree). Edits you haven't committed aren't in it, and neither are files
 Git ignores, such as `.env`, `node_modules`, `.venv` or build output, so the
-agent installs or creates what it needs there. Commit what the agent should
-start from before you start the task. Making the checkout runs your Git
-filters (Git LFS fetches its files) but never your repository's Git hooks;
-only Merge runs those. Each workspace takes disk space until you free it, in
-Workspace Cleanup or when you remove a merged task.
+agent installs or creates what it needs there, unless the project's setup
+brings them along (below). Commit what the agent should start from before you
+start the task. Making the checkout runs your Git filters (Git LFS fetches its
+files) but never your repository's Git hooks; only Merge runs those. Each
+workspace takes disk space until you free it, in Workspace Cleanup or when you
+remove a merged task.
+
+**Setup for new tasks:** in a project's details (select the project), **Setup
+for new tasks** chooses once what each new task starts with:
+- **Bring along:** files Git ignores that are copied from the project's folder
+  into each new workspace, such as `.env`. Noon suggests local settings files
+  it finds and what a `.worktreeinclude` file lists; dependency folders are
+  offered unticked (a copied `node_modules` usually works; `.venv` is never
+  suggested, it holds paths of the folder it was made in). Patterns are
+  gitignore patterns, relative to the project's folder. Only ignored files are
+  copied, never over a file the workspace already has, never from outside the
+  project; links stay links, and on APFS each copy is a clone that takes no
+  space until it changes.
+- **Then run:** a command run in the workspace before the agent starts, such
+  as `npm ci` (Noon suggests one from the lock file it finds, or a
+  `conductor.json` setup script). Its output is the first thing in the task's
+  terminal, with `NOON_PROJECT_ROOT`, `NOON_WORKSPACE` and `NOON_TASK_ID` set.
+  If it fails or runs past ten minutes, the task says so and offers **Run
+  Again** and **Start the Agent Anyway**; Stop ends it and everything it
+  started. Noon never runs a command it finds in the repository: you choose
+  and save it. A task's copies of other projects get their own project's
+  setup. A resumed task isn't set up again.
 
 ## Working on another computer (SSH)
 
