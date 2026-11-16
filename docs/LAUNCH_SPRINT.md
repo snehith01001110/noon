@@ -21,6 +21,30 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL6:** on `main`. Claude Code's and Codex's tasks carry the title the agent
+  sets on Noon's terminal (OSC 0/2, cleaned; Codex started with
+  `tui.terminal_title`), kept on the task and sent to the app; the newest title
+  survives the agent's exit; other programs' tab titles aren't read. The promise
+  never to read prompts or transcripts is gone from the docs (the site in PL27);
+  "As measured" has the real runs.
+- **PL5:** on `main`. Model, Mode (Plan first, Ask before edits, Edit without
+  asking, Work without asking) and Other options in New Task and the composer,
+  remembered per project and agent, kept for Resume; options Noon sets itself
+  refused (both agents' short forms); `agent_options_v1`. The target areas picker
+  is gone (P1.14b, the user's yes).
+- **PL4:** on `main`. Measured with both agents' installed versions: a task's
+  workspace inherits the trust given to the project's folder, so the agents ask
+  once per project, not per task; no mechanism was needed. Help says so;
+  `agent_trust_probe.py` rechecks it from the installed-agent checks.
+- **PL3:** on `main`. A project's setup for new tasks: files and folders Git
+  ignores copied in whole (cloned), then a command run in the task's workspace
+  before the agent, with Run Again and Start Anyway when it fails; never read from
+  the repository; `task_setup_v1`.
+- **PL2:** on `main`. Probe answers remembered per binary (and Codex's
+  `config.toml`), asked again on Rescan; copies prepared together; duplicate
+  checks before the launch lock removed. Medians from Return to the agent's
+  process: this repository 0.96 s (was 1.58 s; bar 1 s), cal.com 1.95 s (was
+  2.35 s; bar 3 s). The ready workspace (candidate 3) wasn't needed.
 - **PL17:** on `main`. 616 numbers in 31 view files now name the theme's scale
   (`AtlasTheme.Space`, `.Radius`, `.TextSize`, `.Glyph`); `check_spacing.py` in
   `verify.sh fast`. The scale adds 6 and 1 to the spacing steps and 10 to the text
@@ -1125,6 +1149,22 @@ sixty to ninety seconds for the site.
   PL16 and PL24 hide the local one in Noon. For the user to decide later.
 
 ## As measured
+
+**PL2, November 16** (`scripts/measure_task_start.py`, ten starts alone and
+three together, stand-in agent; `build/PL2/`). Load average 6-7 while measured
+(other gates ran); this repository was measured again at about 6.
+
+| Repository (files) | Starts | Median total (PL1) | Median total | Max | checkout | waiting |
+| --- | --- | --- | --- | --- | --- | --- |
+| atlas (1,115) | 10 alone | 1.58 s | 0.96 s | 1.04 s | 0.45 | 0.12 |
+| atlas | 3 together (PL1: 4) | 2.75 s | 2.12 s | 2.49 s | 0.43 | 0.60 |
+| excalidraw (1,315) | 10 alone | 1.27 s | 1.05 s | 1.06 s | 0.53 | 0.12 |
+| excalidraw | 3 together (PL1: 4) | 3.64 s | 2.30 s | 2.66 s | 0.49 | 0.60 |
+| cal.com (7,702) | 10 alone | 2.35 s | 1.95 s | 3.00 s | 1.40 | 0.13 |
+| cal.com | 3 together (PL1: 4) | 6.74 s | 6.38 s | 6.84 s | 1.61 | 2.01 |
+
+The checkout is now about half of a start (0.45 of 0.96 s here, 1.40 of 1.95 s
+on cal.com); both bars are met without preparing workspaces ahead.
 
 **PL6, November 16** (two real runs of each agent, a one-word prompt, in a
 worktree of this repository, which both already trust; `build/PL6/real-runs.jsonl`):

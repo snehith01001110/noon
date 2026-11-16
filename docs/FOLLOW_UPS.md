@@ -9,6 +9,12 @@ map tickets.
 
 ## Open follow-ups
 
+- From PL6's review (November 16): the title cleaner removes control and the
+  common bidirectional characters, not every invisible one (U+061C, U+180E);
+  each stored title adds an `events` row (at most one every 2 s while titles
+  change); AC_SPRINT.md still states the old scope (a historical sprint file).
+- From PL5's review (November 16): Claude Code's combined short flags (`-pc`,
+  read as `-p -c`) pass the refusal; `-p` already breaks an interactive task.
 - From PL2's review (November 16): a cached probe answer is keyed on the file
   the agent's command resolves to, so a version manager's shim (mise, Volta,
   asdf) that doesn't change while the agent behind it is updated keeps the
