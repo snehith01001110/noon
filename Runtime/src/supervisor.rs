@@ -63,7 +63,7 @@ pub enum Event {
     /// PL3: what a workspace's setup brought along (PL13 checks it unchanged).
     SetupCopied {
         session: String,
-        entries: serde_json::Value,
+        files: u64,
     },
     Output {
         data: String,
@@ -410,6 +410,7 @@ fn run_owned() -> Result<()> {
             serde_json::from_value(spec["setups"].clone()).unwrap_or_default();
         match crate::setup_run::run(
             &steps,
+            spec["data_dir"].as_str().map(std::path::Path::new),
             &spec["login_environment"],
             &stop,
             &setup_choice,

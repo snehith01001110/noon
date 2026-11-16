@@ -76,6 +76,7 @@ fn limit() -> Duration {
 /// after a failure (both read from the supervisor's control pipe).
 pub fn run(
     steps: &[Step],
+    data: Option<&Path>,
     login_environment: &Value,
     stop: &dyn Fn() -> bool,
     choice: &Cell<Option<Choice>>,
@@ -90,14 +91,25 @@ pub fn run(
         timed_out: false,
     })?;
     for step in steps {
+        if stop() {
+            return Ok(Outcome::Stopped);
+        }
         let workspace = Path::new(&step.workspace);
         // Files brought along; a failure waits for Run Again (copy again: what
         // is already there is kept) or Start the Agent Anyway (this step's
         // command is skipped too).
         let mut skip_command = false;
         while !step.bring.is_empty() {
-            match crate::task_setup::bring(Path::new(&step.root), workspace, &step.bring) {
+            match crate::task_setup::bring(Path::new(&step.root), workspace, &step.bring, stop) {
                 Ok(copied) => {
+                    // What it got, file by file, kept in Noon's data for PL13.
+                    if let Some(data) = data {
+                        if let Err(error) =
+                            crate::task_setup::save_record(data, &step.session_id, &copied)
+                        {
+                            say(&format!("Noon: couldn't record what was brought along ({error:#}); Noon won't free this workspace by itself.\n"), emit)?;
+                        }
+                    }
                     let into = if steps.len() > 1 {
                         format!(" into your copy of {}", step.name)
                     } else {
@@ -123,9 +135,12 @@ pub fn run(
                     }
                     emit(Event::SetupCopied {
                         session: step.session_id.clone(),
-                        entries: Value::Array(copied.entries),
+                        files: copied.files,
                     })?;
                     break;
+                }
+                Err(error) if error.downcast_ref::<crate::task_setup::Stopped>().is_some() => {
+                    return Ok(Outcome::Stopped)
                 }
                 Err(error) => {
                     say(
@@ -265,6 +280,10 @@ fn command_run(
         "GIT_COMMON_DIR",
     ] {
         builder_shell.env_remove(name);
+    }
+    // A Stop that came while files were copied: the command never starts.
+    if stop() {
+        return Ok(CommandEnd::Stopped);
     }
     say(&format!("Noon: running {command}\n"), emit)?;
     let mut child = pair.slave.spawn_command(builder_shell)?;

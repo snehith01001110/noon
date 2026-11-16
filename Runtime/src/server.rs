@@ -2409,24 +2409,9 @@ impl Server {
                 self.start_times.setup(id, &state, exit_code, timed_out);
                 return Ok(());
             }
-            // PL3: what a workspace's setup brought along, for PL13's check that
-            // it is unchanged; the task's own workspace or one of its copies only.
-            Event::SetupCopied {
-                session: copied,
-                entries,
-            } => {
-                let owned = copied == id
-                    || crate::copies::of(&self.db.0, id)?
-                        .iter()
-                        .any(|copy| copy.id == copied);
-                if owned && uuid::Uuid::parse_str(&copied).is_ok() {
-                    self.db.0.execute(
-                        "INSERT INTO metadata(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                        rusqlite::params![format!("task_setup_copied:{copied}"), entries.to_string()],
-                    )?;
-                }
-                return Ok(());
-            }
+            // PL3: a workspace's setup brought files along; the supervisor keeps
+            // their record in `task-setup/<session>.json` (PL13 reads it).
+            Event::SetupCopied { .. } => return Ok(()),
             Event::Started { phases } => {
                 if session.state == "preparing" {
                     // PL1: the start's phases (no path, no instruction).

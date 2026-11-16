@@ -92,6 +92,12 @@ class TaskSetupTests(unittest.TestCase):
         self.assertIn('Noon: brought along 604 files', text)
         self.assertIn('as clones', text)  # APFS (this Mac's temporary folder)
         self.assertIn('nothing matched .gitignore, nothing-here', text)  # a tracked file is never brought
+        # PL13's record: every brought-along file and link, one by one, in Noon's data.
+        import json as _json
+        record = _json.loads((self.directory / 'task-setup' / f'{task}.json').read_text())
+        self.assertEqual(len(record), 604)
+        self.assertIn(['node_modules/pkg/f7.js', 'file', 1], [r[:3] for r in record])
+        self.assertIn('linked', [r[0] for r in record if r[1] == 'link'])
         record = self.until(lambda: next((s for s in self.client.call('starts.recent')['starts'] if s['session_id'] == task), None), 'the start')
         self.assertIn('setup', [p['name'] for p in record['phases']])
         self.client.call('session.stop', {'id': task})
