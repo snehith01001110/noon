@@ -207,7 +207,7 @@ impl ClaudeObserver {
         std::fs::write(
             directory.path().join(".claude-plugin/plugin.json"),
             serde_json::to_vec(
-                &json!({"name":"atlas-observer","version":"0.1.0","description":"Local Atlas session status"}),
+                &json!({"name":"noon","version":"0.1.0","description":"Noon's view of this task (local)"}),
             )?,
         )?;
         std::fs::write(

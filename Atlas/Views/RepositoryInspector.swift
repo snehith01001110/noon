@@ -6,6 +6,8 @@ import SwiftUI
 struct RepositoryAgentLabel: Equatable {
     let slot: Int
     let name: String
+    /// PL24: the task's title, shown for its branch instead of `atlas/<id>`.
+    var title: String? = nil
 }
 
 /// Pull and Push ask first, in a sheet that shows what runs.
@@ -613,7 +615,7 @@ struct RepositoryBranchRow: View {
             marker
             if let agent {
                 Text(agent.name).lineLimit(1).layoutPriority(1)
-                Text(RepositoryText.branchLabel(branch.name)).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
+                Text(agent.title ?? RepositoryText.branchLabel(branch.name)).font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
                     .lineLimit(1).truncationMode(.middle)
             } else {
                 Text(RepositoryText.branchLabel(branch.name)).fontWeight(branch.current ? .semibold : .regular)
@@ -690,7 +692,7 @@ struct RepositoryBranchRow: View {
     }
     /// What VoiceOver reads: everything the row shows, as its label replaces the row's text.
     static func spokenName(_ branch: RepositoryStatus.Branch, agent: RepositoryAgentLabel?, removed: Bool) -> String {
-        var parts = [RepositoryText.branchLabel(branch.name)]
+        var parts = [agent?.title ?? RepositoryText.branchLabel(branch.name)]
         if let agent { parts.insert(agent.name, at: 0) }
         if branch.current { parts.append("checked out") }
         if removed { parts.append("removed task") }

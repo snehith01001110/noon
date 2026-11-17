@@ -438,6 +438,8 @@ class IntegrationMergeTests(unittest.TestCase):
         self.assertIn('worktree ' + str(workspace), locked)
         for name in self.HOOKS:
             self.hook(name)
+        # PL24: the merge commit names the task as the user named it.
+        self.client.call('session.rename', {'id': session['id'], 'title': 'Fix the login bug'})
         check = self.preflight(session)
         self.assertEqual((check['result'], check['target_worktree']), ('clean', str(self.repo)))
         params = self.request(session, check)
@@ -451,7 +453,11 @@ class IntegrationMergeTests(unittest.TestCase):
         self.assertTrue(row['tree_matches_preflight'], row)
         self.assertEqual(row['worktree'], str(self.repo))
         self.assertEqual(self.git('status', '--porcelain'), '')
-        self.assertIn(f'Atlas-Session: {session["id"]}', self.git('log', '-1', '--format=%B'))
+        message = self.git('log', '-1', '--format=%B')
+        self.assertTrue(message.startswith('Merge Noon task "Fix the login bug" into main\n'), message)
+        self.assertIn(f'Noon-Task: {session["id"]}', message)
+        self.assertIn(f'Noon-Source: {check["source_commit"]}', message)
+        self.assertNotIn('Atlas', message)
         # The integrated session keeps its workspace, branch, ISO lock, record and baseline.
         self.assertTrue((workspace/'feature.txt').exists())
         self.assertEqual(self.git('rev-parse', 'refs/heads/' + session['branch']), check['source_commit'])

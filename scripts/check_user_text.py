@@ -12,6 +12,9 @@ import pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORDS = re.compile(r"\b(providers?|observations?|evidence|retained|membership|session identity|runtime)\b", re.I)
+# PL24: the old name, as a reader sees it (lowercase file and branch names that tools
+# read, `.git/atlas-iso`, `atlas/<id>`, stay).
+NAME = re.compile(r"\bAtlas\b")
 FILES = sorted(list((ROOT / 'Atlas').rglob('*.swift')) + list((ROOT / 'Core/Sources/AtlasCore').rglob('*.swift')))
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
@@ -44,7 +47,7 @@ def scan(lines, name):
             text = words_of(match.group(1))
             if ' ' not in text.strip() and not any(c.isupper() for c in text):
                 continue
-            found = WORDS.search(text)
+            found = WORDS.search(text) or NAME.search(text)
             if found:
                 found_hits.append(f"{name}:{number}: '{found.group(0)}' in \"{match.group(1)[:90]}\"")
     return found_hits
@@ -71,7 +74,7 @@ for path in FILES:
             text = words_of(match.group(1))
             if ' ' not in text.strip() and not any(c.isupper() for c in text):
                 continue  # a key or an identifier
-            found = WORDS.search(text)
+            found = WORDS.search(text) or NAME.search(text)
             if found:
                 hits.append(f"{path.relative_to(ROOT)}:{number}: '{found.group(0)}' in \"{match.group(1)[:90]}\"")
 if hits:

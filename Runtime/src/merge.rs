@@ -620,7 +620,18 @@ fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
         );
     }
     worktree_identity.validate(&job.repository_identity)?;
-    let title = commit_subject(&job.session.title);
+    // PL24: the task as the user reads it: their own name, else the agent's title,
+    // else the instructions' first line.
+    let named = |t: &Option<String>| {
+        t.as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .map(str::to_owned)
+    };
+    let title = commit_subject(
+        &named(&job.session.user_title)
+            .or_else(|| named(&job.session.agent_title))
+            .unwrap_or_else(|| job.session.title.clone()),
+    );
     Ok(Ok(Plan {
         target: Target {
             worktree,
@@ -633,7 +644,7 @@ fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
         },
         preflight_tree: inspection.tree,
         message: format!(
-            "Merge Noon session \"{}\" into {name}\n\nAtlas-Session: {}\nAtlas-Source: {}",
+            "Merge Noon task \"{}\" into {name}\n\nNoon-Task: {}\nNoon-Source: {}",
             title, job.session.id, request.expected_source
         ),
         skip_hooks: request.skip_hooks,

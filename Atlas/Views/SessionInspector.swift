@@ -273,7 +273,7 @@ struct SessionInspector: View {
 
     private func controls(_ session: SessionRecord) -> some View {
         Menu {
-            Text(session.branch)
+            Text("This task's branch").help(session.branch)
             if store.isLocalRoot(.session(session.id)) { Button("Open Workspace in Finder") { store.revealRoot(.session(session.id)) } }
             Button("Open in Terminal") { store.openTerminal(root: .session(session.id)) }
             Button("Reveal in Explorer") { store.workspace.revealInExplorer(root: .session(sessionID)) }

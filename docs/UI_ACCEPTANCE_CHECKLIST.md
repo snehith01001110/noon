@@ -423,6 +423,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Names a user reads (PL24, pending):** a merge commit reads
+  `Merge Noon task "<the task's name>" into main` with `Noon-Task:` and
+  `Noon-Source:` lines; the Git panel shows a task's branch as the task's name;
+  the task's menu says "This task's branch" (its real name on hover and Copy
+  Branch Name); Claude Code's plugin list shows `noon`, and no new question.
 - [ ] **Stop ends what the agent started (PL22, pending):** ask a real agent to
   start a dev server in the background; Stop Task… says it also ends one
   command; after Stop, nothing it started still runs (`ps`), and your own

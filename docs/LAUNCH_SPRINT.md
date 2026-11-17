@@ -21,6 +21,16 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL24:** merge commits read `Merge Noon task "<title>" into main` (the user's
+  name for the task, else the agent's title, else the instructions' first line)
+  with `Noon-Task:` and `Noon-Source:` trailers (nothing reads the old
+  `Atlas-Session:`/`Atlas-Source:`, so no reader had to accept both; old commits
+  keep theirs); the Git panel names a task's branch by its title; the task's menu
+  says "This task's branch"; Claude Code's plugin is `noon` ("Noon's view of this
+  task"), and a real Claude Code run asked nothing new (only its usual folder
+  trust; `build/PL24/real-claude/`); `check_user_text.py` also refuses "Atlas" in
+  what the window says. What tools read stays (the bundle id and data folder,
+  `atlas-runtime`, `ATLAS_*`, `.git/atlas-iso`, `atlas/<id>`, Codex's hook command).
 - **PL22:** Stop ends what the agent started: the supervisor records every process
   of the agent's (each fork as it happens on macOS, the tree every 500 ms, what
   holds the task's marker descriptor, the task's environment on Linux) by its ID
