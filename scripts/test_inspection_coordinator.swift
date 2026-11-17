@@ -570,9 +570,7 @@ private actor FixtureActivityLoader: ActivityLoading {
                   coordinator.attributions["c"]?.filesByArea["dir:c:Lg"]?.count == 2, "project overlays were incomplete")
         print("PASS three projects/eight sessions share changes and membership without redraw-triggered requests")
 
-        // PL8: Diff mode's scroll reads its files as patches; the one selected diff is File mode's.
-        reviews.previewMode = .file
-        workspace.select(.session("s0")); workspace.setDetailTab(.changes, sessionID: "s0")
+        reviews.previewMode = .file; workspace.select(.session("s0")); workspace.setDetailTab(.changes, sessionID: "s0")  // PL8: File mode reads the one diff
         try await settle(coordinator)
         try check(reviews.snapshot(sessionID: "s0").diff?.sessionID == "s0", "selected diff was not loaded")
         await loader.fail(.graph("a"))
