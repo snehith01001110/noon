@@ -938,7 +938,7 @@ impl Server {
                 .copy_of
                 .as_deref()
                 .and_then(|id| self.db.session(id).ok());
-            let name = crate::merge::task_name(&session, task.as_ref());
+            let name = crate::merge_name::task_name(&session, task.as_ref());
             let job = crate::merge::Job {
                 request,
                 name,

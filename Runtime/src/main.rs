@@ -62,6 +62,7 @@ mod integration;
 mod lfs;
 mod login_env;
 mod merge;
+mod merge_name;
 mod outside;
 mod stop_tree;
 mod workspace_holders;
