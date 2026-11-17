@@ -19,6 +19,8 @@ struct FeedbackSheet: View {
     @State private var attach = true
     @State private var working = false
     @State private var problem: String?
+    /// The send being prepared; Cancel stops it before anything goes.
+    @State private var sending: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
@@ -39,7 +41,7 @@ struct FeedbackSheet: View {
             if let problem { Text(problem).font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.failure) }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { sending?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 Button(working ? "Preparing…" : "Send…") { send() }.keyboardShortcut(.defaultAction)
                     .buttonStyle(.atlasProminent).disabled(working || (what.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && request.crashes.isEmpty))
             }
@@ -61,8 +63,9 @@ struct FeedbackSheet: View {
 
     private func send() {
         working = true; problem = nil
-        Task {
-            var items: [Any] = []
+        sending = Task {
+            var diagnostics: URL?
+            var reports: [URL] = []
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("noon-feedback-\(UUID().uuidString)")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             if attach {
@@ -73,14 +76,17 @@ struct FeedbackSheet: View {
                     problem = "The diagnostics are larger than 10 MB; untick Attach diagnostics, or save them and send them another way."
                     working = false; return
                 }
-                items.append(zip)
+                diagnostics = zip
             }
             for report in request.crashes {
                 guard let text = try? String(contentsOf: report, encoding: .utf8) else { continue }
                 let copy = folder.appendingPathComponent(report.lastPathComponent)
                 try? Feedback.homeWritten(text, home: NSHomeDirectory()).write(to: copy, atomically: true, encoding: .utf8)
-                items.append(copy)
+                reports.append(copy)
             }
+            // Cancelled while it was prepared: nothing goes.
+            guard !Task.isCancelled else { return }
+            let items: [URL] = (diagnostics.map { [$0] } ?? []) + reports
             let message = Feedback.message(what: what, replyTo: replyTo, versions: store.versionsLine)
             switch FeedbackDestination.current {
             case .email(let address):
@@ -94,7 +100,7 @@ struct FeedbackSheet: View {
             case .endpoint(let url):
                 do {
                     try await FeedbackPost.send(to: url, fields: ["what": what, "reply_to": replyTo, "versions": store.versionsLine],
-                                                zip: items.first as? URL)
+                                                zip: diagnostics, reports: reports)
                 } catch { problem = "Couldn’t send it: \(error.localizedDescription)"; working = false; return }
             }
             working = false

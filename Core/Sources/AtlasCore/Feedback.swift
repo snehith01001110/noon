@@ -22,16 +22,21 @@ public enum Feedback {
     public static func fits(_ bytes: Int) -> Bool { bytes > 0 && bytes <= maximumBytes }
 
     /// `text` with the home folder written `~` (every occurrence, and only as a whole
-    /// path: `/Users/sam` in `/Users/samuel` stays).
+    /// path: `/Users/sam` in `/Users/samuel` stays), plain and as JSON escapes it
+    /// (`\/Users\/sam`, as macOS's `.ips` crash reports write every path).
     public static func homeWritten(_ text: String, home: String) -> String {
         let home = home.hasSuffix("/") ? String(home.dropLast()) : home
         guard !home.isEmpty, home != "/" else { return text }
+        return replaced(replaced(text, home), home.replacingOccurrences(of: "/", with: "\\/"))
+    }
+
+    private static func replaced(_ text: String, _ home: String) -> String {
         var out = ""
         var rest = Substring(text)
         while let range = rest.range(of: home) {
             let after = rest[range.upperBound...].first
             out += rest[..<range.lowerBound]
-            out += (after == nil || after == "/" || after == "\"" || after == "'" || after == " " || after == "\n") ? "~" : String(rest[range])
+            out += (after == nil || after == "/" || after == "\\" || after == "\"" || after == "'" || after == " " || after == "\n") ? "~" : String(rest[range])
             rest = rest[range.upperBound...]
         }
         return out + rest
@@ -62,7 +67,9 @@ public enum Feedback {
 public enum CrashReports {
     public static let prefixes = ["Noon-", "Noon_", "atlas-runtime-", "atlas-runtime_"]
 
-    public static func find(in folder: URL, since: Date, files: FileManager = .default) -> [URL] {
+    /// With `coalition` (the app's bundle id), only reports of processes Noon started
+    /// count: a test run's runtime started from Terminal doesn't.
+    public static func find(in folder: URL, since: Date, coalition: String? = nil, files: FileManager = .default) -> [URL] {
         guard let entries = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey]) else {
             return []
         }
@@ -70,7 +77,11 @@ public enum CrashReports {
             let name = url.lastPathComponent
             guard prefixes.contains(where: { name.hasPrefix($0) }), name.hasSuffix(".ips") || name.hasSuffix(".crash") else { return false }
             let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
-            return values?.isRegularFile == true && (values?.contentModificationDate ?? .distantPast) > since
+            guard values?.isRegularFile == true, (values?.contentModificationDate ?? .distantPast) > since else { return false }
+            guard let coalition else { return true }
+            let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            return text.range(of: #""coalitionName"\s*:\s*""# + NSRegularExpression.escapedPattern(for: coalition) + "\"",
+                              options: .regularExpression) != nil
         }
         .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
@@ -90,7 +101,9 @@ public enum CrashReports {
 public enum FeedbackPost {
     public enum Failure: Error, Equatable { case notHTTPS, tooLarge, refused(Int) }
 
-    public static func send(to url: URL, fields: [String: String], zip: URL?, session: URLSession = .shared) async throws {
+    /// `zip` is the diagnostics; `reports` the crash reports, each its own part.
+    public static func send(to url: URL, fields: [String: String], zip: URL?, reports: [URL] = [],
+                            session: URLSession = .shared) async throws {
         let local = ["127.0.0.1", "localhost"].contains(url.host ?? "")
         guard url.scheme == "https" || (url.scheme == "http" && local) else { throw Failure.notHTTPS }
         let boundary = "noon-\(UUID().uuidString)"
@@ -105,6 +118,10 @@ public enum FeedbackPost {
             let data = try Data(contentsOf: zip)
             guard Feedback.fits(data.count) else { throw Failure.tooLarge }
             part("Content-Disposition: form-data; name=\"diagnostics\"; filename=\"diagnostics.zip\"\r\nContent-Type: application/zip", data)
+        }
+        for report in reports {
+            let data = try Data(contentsOf: report)
+            part("Content-Disposition: form-data; name=\"crash\"; filename=\"\(report.lastPathComponent)\"\r\nContent-Type: application/json", data)
         }
         body.append(Data("--\(boundary)--\r\n".utf8))
         guard body.count <= Feedback.maximumBytes + 64 * 1024 else { throw Failure.tooLarge }

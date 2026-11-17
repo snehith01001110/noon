@@ -132,7 +132,9 @@ import Foundation
         UserDefaults.standard.set(Date(), forKey: key)
         guard let last else { return }
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports")
-        let reports = CrashReports.find(in: folder, since: last)
+        // Only reports of processes Noon started (a test run's runtime started from
+        // Terminal is another coalition).
+        let reports = CrashReports.find(in: folder, since: last, coalition: Bundle.main.bundleIdentifier)
         guard !reports.isEmpty else { return }
         while true {
             let alert = NSAlert()

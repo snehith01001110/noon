@@ -23,6 +23,13 @@ struct FeedbackTests {
         #expect(found == ["Noon-2026-11-16-101112.ips", "atlas-runtime-2026-11-16-101113.ips"])
         #expect(CrashReports.who(CrashReports.find(in: folder, since: opened)) == "Noon and its background service")
         #expect(CrashReports.find(in: folder.appendingPathComponent("missing"), since: opened).isEmpty)
+        // Only Noon's own: a report whose coalition is Terminal (a test run) doesn't count.
+        try Data(#"{"app_name":"atlas-runtime"}\n{"coalitionName" : "dev.thenoonlight.atlas"}"#.utf8)
+            .write(to: folder.appendingPathComponent("atlas-runtime-2026-11-16-111111.ips"))
+        try Data(#"{"app_name":"atlas-runtime"}\n{"coalitionName" : "com.apple.Terminal"}"#.utf8)
+            .write(to: folder.appendingPathComponent("atlas-runtime-2026-11-16-111112.ips"))
+        #expect(CrashReports.find(in: folder, since: opened, coalition: "dev.thenoonlight.atlas").map(\.lastPathComponent)
+            == ["atlas-runtime-2026-11-16-111111.ips"])
     }
 
     @Test func theHomeFolderIsWrittenTildeOnlyAsAWholePath() {
@@ -32,6 +39,11 @@ struct FeedbackTests {
         #expect(Feedback.homeWritten("/Users/samuel/x", home: home) == "/Users/samuel/x")
         #expect(Feedback.homeWritten("nothing here", home: home) == "nothing here")
         #expect(Feedback.homeWritten("/a", home: "/") == "/a")
+        // A macOS .ips report escapes every slash.
+        let ips = #"{"asi":{"libswiftCore.dylib":["Fatal error: \/Users\/sam\/Projects\/app\/x.swift:12"]},"procPath":"\/Users\/sam\/Apps\/Noon.app"}"#
+        let written = Feedback.homeWritten(ips, home: home)
+        #expect(!written.contains("sam"), "\(written)")
+        #expect(written.contains(#"~\/Projects\/app"#))
     }
 
     @Test func theSizeCapAndTheWordsSent() {
