@@ -110,6 +110,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     var pushedStatusTimer: Timer?
     /// PL13: freeing merged workspaces by themselves, and the unsaved files that keep them.
     let autoFree = AutoFreeModel()
+    /// PL14: the first session's guide.
+    let guide = GuideModel()
     var autoFreeUnsaved: AnyCancellable?
     /// SP4a: the Tasks list's row models and what a row does (`AtlasStore+TaskRows`).
     let taskRows = TaskRowModels(), taskRowActions = TaskRowActions()

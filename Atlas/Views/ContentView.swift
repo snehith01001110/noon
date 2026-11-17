@@ -48,8 +48,15 @@ struct ContentView: View {
                                setNavigatorWidth: store.workspace.setNavigatorWidth, setDetailWidth: store.workspace.setDetailWidth) {
                 navigator
             } documents: {
-                WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed)
+                WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed).guideAnchor(.map)
             } inspector: { inspector }
+        }
+        // PL14: the first session's guide, beside the control each step is about.
+        .guideCallouts(store.guide, store: store)
+        .onReceive(store.guide.$suggestion) { suggestion in
+            guard let suggestion else { return }
+            composerText.text = suggestion; composerText.focusRequest += 1
+            store.guide.suggestion = nil
         }
 
         .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
@@ -333,9 +340,10 @@ struct ContentView: View {
                             .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, AtlasTheme.Space.l)
                     }
                 }.padding(.horizontal, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.l)
-            }
+            }.guideAnchor(.taskList)
             QuickTaskComposer(draft: composerText, projectID: quickProjectID, projects: realProjects,
                               selectProject: { quickProjectSelection = $0; agentProjectID = nil })
+                .guideAnchor(.composer)
         }
     }
     /// Next Task / Previous Task (⌥⌘↓ / ⌥⌘↑), wrapping around, in the list's order.

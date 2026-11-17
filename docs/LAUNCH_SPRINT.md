@@ -21,6 +21,17 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL14:** a new install (no project, no task when the task service first
+  answers) is guided once, one callout at a time on the real controls (anchors:
+  the task box, the task list, the map): install an agent, add a project, the
+  map's boxes and tiles, two tasks (two suggestions for any repository; why
+  two), the first agent on the map or the row that needs you, Changes then
+  Commit and Merge…, a last card with Help. `FirstSessionGuide` in Core moves
+  only forward on the store's facts after each snapshot (no timers), so facts in
+  any order skip what's done; Skip Guide on every callout; Help → Show the Guide
+  Again reopens it where the user is; kept in `noon.guide`. Only the card takes
+  clicks; no animation. Pictures in `build/PL14/screens/` (guide-tools, -map,
+  -two, -token).
 - **PL15:** Help opens in its own window, drawn natively from the bundled
   Markdown (`HelpDocument` in Core: headings, paragraphs, nested lists, tables,
   code, quotes, rules; inline text is Foundation's Markdown): the sections on the

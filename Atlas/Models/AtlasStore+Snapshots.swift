@@ -61,6 +61,14 @@ import Foundation
         }
         reconcileAgents(sessions)
         autoFree.refreshIfDue(connections)
+        // PL14: the guide's facts, from what the window already shows.
+        let live = sessions.filter { !$0.isArchived && $0.copyOf == nil }
+        guide.update(FirstSessionGuide.Facts(
+            hasAgent: agentChoices.contains(where: \.available), projects: records.count,
+            mapReady: mergedArchitecture.values.contains { $0.read != nil }, tasks: live.count,
+            tokenOnMap: !touches.isEmpty, needsYou: live.contains { $0.attention },
+            finished: live.contains { $0.endedAt != nil },
+            merged: integratedTargets.contains { !$0.value.isEmpty }), ready: connections.contains { $0.snapshot != nil })
         notifications.observe(sessions, names: agents.identities.mapValues(\.displayName),
                               projects: Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, projectName(for: $0)) }))
         openPendingNotification()

@@ -22,6 +22,9 @@ branch); its changes reach your project's branch only when you merge them.
 A workspace isn't a sandbox: an agent can reach any files your permission
 settings allow, so review its approval requests.
 
+On a new install a short guide walks you through these steps on the real
+controls, once; Help → Show the Guide Again brings it back.
+
 The rest of Help is reference: what you need, each part of Noon in turn,
 and what to do when something goes wrong. Search it with ⌘F. The map has its
 own guide: [The systems map](MAP_GUIDE.md).

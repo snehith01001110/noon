@@ -423,6 +423,15 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **The first session, guided (PL14, pending):** on a new install (a
+  data folder with no project and no task), one callout at a time on the real
+  controls: install an agent (each maker's page, Rescan), Add Project…, the
+  map's boxes and tiles while it builds (Got It), start two tasks (two
+  suggestions put in the task box), the first agent on the map or a row under
+  Needs you, Changes then Commit and Merge… on the first finished task, a last
+  card with Help. **Skip Guide** on every one; it never comes back unless Help →
+  Show the Guide Again, which opens it where you are. A callout never covers
+  what it points at nor takes a click outside itself; VoiceOver reads it.
 - [ ] **Help in a window (PL15, pending):** Help → Noon Help (⌘?) opens a
   window on **Start here**, the sections on the left (Noon Help, The systems
   map, Third-party notices), ⌘F searches every page and marks what it found,

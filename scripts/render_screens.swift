@@ -177,6 +177,22 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
     return [
         Screen(name: "welcome", summary: "The first screen, with no project", empty: true, prepare: { _ in }, view: window),
+        // PL14: the first session's guide, one callout per placement.
+        Screen(name: "guide-tools", summary: "The guide: install an agent", empty: true, prepare: { store in
+            store.guide.preview(.tools, facts: .init())
+        }, view: window),
+        Screen(name: "guide-map", summary: "The guide: the map is building", prepare: { store in
+            store.workspace.select(.none); store.workspace.showTasks()
+            store.guide.preview(.readMap, facts: .init(hasAgent: true, projects: 1))
+        }, view: window),
+        Screen(name: "guide-two", summary: "The guide: start two tasks", prepare: { store in
+            store.workspace.select(.none); store.workspace.showTasks()
+            store.guide.preview(.startTwo, facts: .init(hasAgent: true, projects: 1, mapReady: true, tasks: 1))
+        }, view: window),
+        Screen(name: "guide-token", summary: "The guide: the first agent on the map", prepare: { store in
+            store.workspace.select(.none); store.workspace.showTasks()
+            store.guide.preview(.firstToken, facts: .init(hasAgent: true, projects: 1, mapReady: true, tasks: 2, tokenOnMap: true))
+        }, view: window),
         Screen(name: "tasks-empty", summary: "The Tasks list with no task", empty: true, prepare: { store in
             store.workspace.select(.none); store.workspace.showTasks()
         }, view: window),

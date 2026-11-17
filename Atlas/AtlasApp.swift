@@ -59,6 +59,7 @@ struct AtlasApp: App {
             }
             CommandGroup(replacing: .help) {
                 HelpMenuItems(notices: false)
+                Button("Show the Guide Again") { store.guide.reopen() }
                 Button("Reveal Logs") { store.revealLogs() }
                 Button("Save Diagnostics…") { store.saveDiagnostics() }
                 Divider()
