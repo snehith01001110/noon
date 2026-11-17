@@ -504,8 +504,12 @@ final class LineNumberRuler: NSRulerView {
                 FileTextView.color(highlight).setFill()
                 NSRect(x: ruleThickness - 3, y: label.rect.minY, width: 3, height: label.rect.height).fill()
             }
-            ("\(label.number)" as NSString).draw(in: NSRect(x: 0, y: label.rect.minY, width: ruleThickness - 8, height: label.rect.height),
-                                                  withAttributes: attributes)
+            // PL21: on the line's baseline. A taller line height adds its room above the
+            // text (TextKit), so the number sits as low as the text, not at the top.
+            let textFont = (textView.typingAttributes[.font] as? NSFont) ?? textView.font ?? font
+            let baseline = label.rect.maxY + textFont.descender
+            ("\(label.number)" as NSString).draw(in: NSRect(x: 0, y: baseline - font.ascender, width: ruleThickness - 8,
+                                                         height: font.ascender - font.descender), withAttributes: attributes)
         }
     }
 }

@@ -15,6 +15,9 @@ struct ChangesScrollView: View {
     let fontSize: CGFloat
     /// PL9: old on the left, new on the right.
     var sideBySide = false
+    /// PL21: the font when the view was made, so a change of family or line height
+    /// redraws the scroll even when nothing else it was given changed.
+    private let code = CodeFont.current
     /// Opens a folded stretch (reads the file); nil when the file can't be read.
     var openGap: ((ReviewFileKey, PatchGap) -> Void)?
     /// Anchors (a file's bar, a hunk's first row) on screen, by their place in `anchors`.
@@ -60,8 +63,8 @@ struct ChangesScrollView: View {
             .simultaneousGesture(TapGesture().onEnded { focused = true })
         }
         // PL21: the user's font and line height.
-        .font(Font(CodeFont.current.font(size: fontSize)))
-        .environment(\.codeLinePadding, CodeFont.current.linePadding(size: fontSize))
+        .font(Font(code.font(size: fontSize)))
+        .environment(\.codeLinePadding, code.linePadding(size: fontSize))
         .onAppear { model.setListed(files.map(\.id), sessionID: sessionID) }
         .onChange(of: files.map(\.id)) { _, ids in model.setListed(ids, sessionID: sessionID) }
     }
