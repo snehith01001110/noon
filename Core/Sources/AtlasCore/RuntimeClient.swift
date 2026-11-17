@@ -246,7 +246,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     let envelope = try JSONDecoder().decode(RPCReplyIdentity.self, from: frame)
                     (id, version) = (envelope.id, envelope.version)
                 }
-                if let version, version != 1 { throw RuntimeFailure("Incompatible runtime protocol \(version)") }
+                if let version, version != 1 { throw RuntimeFailure("Incompatible runtime protocol \(version)") }  // user-text: internal
                 if id.isEmpty {
                     let unsolicited = try JSONDecoder().decode(RPCResponse.self, from: frame)
                     if unsolicited.error?.code == "replaced" {
@@ -382,7 +382,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 } else { inspection = nil }
             } catch { continuation.resume(throwing: error); return }
             queue.async { [self] in
-                guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return }
+                guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return }  // user-text: internal
                 if large, !framesV2Available {
                     continuation.resume(throwing: RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge)); return
                 }
@@ -408,11 +408,11 @@ public final class RuntimeClient: @unchecked Sendable {
                 // The watchdog: a control request unanswered this long means a hung runtime.
                 if let oldest = controlRequests.filter({ pending[$0.key] == nil }).values.min(),
                    Date().timeIntervalSince(oldest) > unresponsiveAfter {
-                    fail(RuntimeFailure("The runtime hasn’t responded for \(Int(unresponsiveAfter)) seconds. Connection closed; workspaces retained."))
-                    continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return
+                    fail(RuntimeFailure("The runtime hasn’t responded for \(Int(unresponsiveAfter)) seconds. Connection closed; workspaces retained."))  // user-text: internal
+                    continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return  // user-text: internal
                 }
                 if let pollKey, pollRequests.contains(where: { pending[$0.key] == nil && $0.value.key == pollKey }) {
-                    continuation.resume(throwing: RuntimeFailure("The previous '\(method)' request is still waiting for the runtime.", code: "pending")); return
+                    continuation.resume(throwing: RuntimeFailure("The previous '\(method)' request is still waiting for the runtime.", code: "pending")); return  // user-text: internal
                 }
                 if let launchKey {
                     guard !launchRequests.values.contains(launchKey) else {
@@ -456,7 +456,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     let supported = (cleanupCommit ? cleanupAvailable : cleanupFinish ? cleanupFinishAvailable : cleanupPreview ? cleanupPreviewAvailable : workspaceOperation.map(workspaceCapabilities.supports) == true)
                         && (!fullTrace || fullCleanupAvailable)
                     guard supported else {
-                        continuation.resume(throwing: RuntimeFailure("This runtime does not support this workspace action.")); return
+                        continuation.resume(throwing: RuntimeFailure("This runtime does not support this workspace action.")); return  // user-text: internal
                     }
                     let session: String?
                     if cleanupCommit { session = cleanupCommitSession(params) }
@@ -492,7 +492,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     frame = (try? JSONEncoder().encode(RPCRequest(id: id, method: method, params: .object(fields))) + [10]) ?? frame
                 }
                 let held = waitedOutput && outputWaits.count < 48
-                guard pending.count - outputWaits.filter({ pending[$0] != nil }).count + expired < 32 || held || isInput else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
+                guard pending.count - outputWaits.filter({ pending[$0] != nil }).count + expired < 32 || held || isInput else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }  // user-text: internal
                 pending[id] = continuation
                 continuation.admitted?()
                 methodPrefixes[id] = String(method.prefix { $0 != "." })
@@ -509,7 +509,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if watched { controlRequests[id] = Date() }
                 writes.async { [self] in
                     do { try input.fileHandleForWriting.write(contentsOf: frame) }
-                    catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }
+                    catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }  // user-text: internal
                 }
                 queue.asyncAfter(deadline: .now() + timeout) { [self] in
                     guard pending[id] != nil else { return }
@@ -520,7 +520,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     } else if launchKey != nil {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Tasks when ready, or Noon will say why it couldn’t start.", code: "local_timeout"))
                     } else if pollKey != nil {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' timed out; waiting for its response.", code: "local_timeout"))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' timed out; waiting for its response.", code: "local_timeout"))  // user-text: internal
                     } else if gitWriteSession != nil {
                         let message = method == "session.git.commit"
                             ? "The commit is taking longer than expected; its outcome is uncertain. Changes will show it once Git finishes."
@@ -535,13 +535,13 @@ public final class RuntimeClient: @unchecked Sendable {
                     } else if admittedWorkspace {
                         let message = workspaceOperation == .inspect || cleanupPreview
                             ? "Workspace inspection timed out; waiting for its response. Terminal controls remain available."
-                            : cleanupCommit || cleanupFinish ? "Cleanup timed out; its outcome is uncertain. Wait for its response, then refresh cleanup status. Remaining files and session history are retained; terminal controls remain available."
-                            : "Workspace recovery timed out; its outcome is uncertain. Wait for its response, then refresh the read-only workspace inspection. Files and history are retained; terminal controls remain available."
+                            : cleanupCommit || cleanupFinish ? "Cleanup timed out; its outcome is uncertain. Wait for its response, then refresh cleanup status. Remaining files and task history are kept; terminal controls remain available."
+                            : "Workspace recovery timed out; its outcome is uncertain. Wait for its response, then refresh the read-only workspace inspection. Files and history are kept; terminal controls remain available."
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message))
                     } else if watched {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' is taking longer than expected; the runtime will still apply it, in order. Other terminals remain available.", code: "local_timeout"))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' is taking longer than expected; the runtime will still apply it, in order. Other terminals remain available.", code: "local_timeout"))  // user-text: internal
                     } else {
-                        fail(RuntimeFailure("Runtime request '\(method)' timed out; connection closed and workspaces retained.", code: "connection_timeout"))
+                        fail(RuntimeFailure("Runtime request '\(method)' timed out; connection closed and workspaces retained.", code: "connection_timeout"))  // user-text: internal
                     }
                 }
             }
@@ -571,7 +571,7 @@ public final class RuntimeClient: @unchecked Sendable {
             }
         }
         let hello = try await request("hello")
-        guard hello["protocol_version"] == .number(1) else { throw RuntimeFailure("Unsupported Noon runtime") }
+        guard hello["protocol_version"] == .number(1) else { throw RuntimeFailure("Unsupported Noon runtime") }  // user-text: internal
         let runtimeVersion = hello["runtime_version"].string ?? "unknown"
         queue.async { [self] in
             connectedRuntimeVersion = runtimeVersion

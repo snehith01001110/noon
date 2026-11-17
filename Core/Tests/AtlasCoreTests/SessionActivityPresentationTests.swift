@@ -70,7 +70,7 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
     #expect(value.fileSummary == "No file activity observed")
     #expect(value.fileActivityNote == "Edits are observed from the workspace; reads need hooks")
     let trimmed = SessionActivityPresentation(session: try session(), observations: [events[4]], historyTruncated: true)
-    #expect(trimmed.gitStatusSummary == "No Git status sample retained")
+    #expect(trimmed.gitStatusSummary == "No Git status recorded yet")
     #expect(!trimmed.notices.isEmpty)
     #expect(!trimmed.gitSummary.contains("clean"))
 }

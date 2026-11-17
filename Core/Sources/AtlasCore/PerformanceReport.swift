@@ -196,9 +196,9 @@ extension PerformanceLog {
         let idleRate = idleSeconds > 0 ? Double(idlePasses) / idleSeconds * 60 : nil
         bars.append(Bar(bar: "Idle: window redraws per minute", measured: idleRate.map { String(format: "%.1f (%d in %.0f s)", $0, idlePasses, idleSeconds) } ?? "–",
                         target: "≤ 2", status: status(idleSeconds >= 30, (idleRate ?? .infinity) <= 2)))
-        let idleCPU = "app \(report.cpu.idle_app_percent.map { String(format: "%.1f %%", $0) } ?? "–"), runtime \(report.cpu.idle_runtime_percent.map { String(format: "%.1f %%", $0) } ?? "–")"
+        let idleCPU = "app \(report.cpu.idle_app_percent.map { String(format: "%.1f %%", $0) } ?? "–"), runtime \(report.cpu.idle_runtime_percent.map { String(format: "%.1f %%", $0) } ?? "–")"  // user-text: internal
         let idleMeasured = report.cpu.idle_samples >= 6 && report.cpu.idle_app_percent != nil && report.cpu.idle_runtime_percent != nil
-        bars.append(Bar(bar: "Idle CPU, app + runtime (\(Plural.count(report.tasks, "task")))", measured: idleCPU, target: "≤ 2 % + ≤ 1 %",
+        bars.append(Bar(bar: "Idle CPU, app + runtime (\(Plural.count(report.tasks, "task")))", measured: idleCPU, target: "≤ 2 % + ≤ 1 %",  // user-text: internal
                         status: status(idleMeasured && report.running_tasks < 20,
                                        (report.cpu.idle_app_percent ?? .infinity) <= 2 && (report.cpu.idle_runtime_percent ?? .infinity) <= 1)))
         let total = (report.cpu.idle_app_percent ?? 0) + (report.cpu.idle_runtime_percent ?? 0)
@@ -240,7 +240,7 @@ extension PerformanceLog {
             lines += ["", "Task starts (newest first):"] + starts.map { start in
                 let phases = (start.phase_order ?? []).compactMap { name in start.phases_s?[name].map { "\(name) \($0)" } }
                 let app = [start.row_shown_ms.map { "row \($0) ms" }, start.terminal_first_frame_ms.map { "terminal \($0) ms" }].compactMap { $0 }
-                return "  \(start.provider ?? "?"): " + (start.runtime_total_s.map { "\($0) s" } ?? "not timed by the runtime")
+                return "  \(start.provider ?? "?"): " + (start.runtime_total_s.map { "\($0) s" } ?? "not timed by the runtime")  // user-text: internal
                     + (phases.isEmpty ? "" : " (" + phases.joined(separator: ", ") + ")")
                     + (app.isEmpty ? "" : "; from Return: " + app.joined(separator: ", "))
             }

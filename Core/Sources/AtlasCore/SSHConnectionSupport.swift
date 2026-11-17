@@ -48,7 +48,7 @@ public struct RemoteRuntimeBundle: Sendable {
     public func payload(machine: String) throws -> (data: Data, sha256: String) {
         let arch: String
         switch machine { case "x86_64": arch = "x86_64"; case "aarch64", "arm64": arch = "aarch64"; default: throw RuntimeFailure("Unsupported computer: \(machine)") }
-        let name = "atlas-runtime-linux-\(arch).gz"
+        let name = "atlas-runtime-linux-\(arch).gz"  // user-text: internal
         guard let file = manifest.files[name], (1...12 * 1024 * 1024).contains(file.size) else { throw RuntimeFailure("Noon's bundled helper is missing or too large.") }
         let data = try Data(contentsOf: directory.appendingPathComponent(name))
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

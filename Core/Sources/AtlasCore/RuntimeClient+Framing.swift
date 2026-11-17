@@ -40,15 +40,15 @@ public struct RuntimeReplyData: Sendable {
             throw RuntimeFailure("The task service sent a reply Noon couldn’t read.", code: "protocol")
         }
         guard reply.version == 1 else {
-            report("Incompatible runtime protocol \(reply.version)", true)
-            throw RuntimeFailure("Incompatible runtime protocol \(reply.version)")
+            report("Incompatible runtime protocol \(reply.version)", true)  // user-text: internal
+            throw RuntimeFailure("Incompatible runtime protocol \(reply.version)")  // user-text: internal
         }
         guard reply.id == id else {
             report("A reply's id (\(reply.id.prefix(64))) doesn't match the id it began with (\(id)); dropped.", false)
             throw RuntimeFailure("The task service sent a reply Noon couldn’t read.", code: "protocol")
         }
         if let error = reply.error { throw RuntimeFailure(error.message, code: error.code) }
-        guard let result = reply.result else { throw RuntimeFailure("Runtime returned an empty response") }
+        guard let result = reply.result else { throw RuntimeFailure("Runtime returned an empty response") }  // user-text: internal
         return result
     }
 

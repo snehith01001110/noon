@@ -224,7 +224,7 @@ private func member(_ path: Data) throws -> GraphFile {
         values["agent_state"] = .string("error")
         session = .object(values)
     }
-    #expect(try session.decode(SessionRecord.self).statusLabel == "Provider error")
+    #expect(try session.decode(SessionRecord.self).statusLabel == "Agent error")
 }
 
 @Test func activityPagingAndReplayRejectStaleOrMissingObservationsAtomically() throws {

@@ -71,7 +71,7 @@ private func notificationSession(_ state: String = "running", agent: String? = n
     var ledger = AgentNotificationLedger()
     _ = try ledger.observe([notificationSession("preparing")])
     let cancelled = try notificationSession("interrupted", error:
-        "Workspace preparation cancelled; any created checkout is retained.")
+        "Workspace preparation cancelled; any checkout it made is kept.")
     #expect(ledger.observe([cancelled]).isEmpty)
     #expect(ledger.current.isEmpty)
     #expect(ledger.observe([cancelled]).isEmpty)

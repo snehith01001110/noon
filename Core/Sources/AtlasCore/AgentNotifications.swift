@@ -74,7 +74,7 @@ public struct AgentNotificationLedger: Sendable {
         // `session.stop` during preparation records this exact cancellation
         // outcome as interrupted. Other interruptions still need attention.
         session.state == .interrupted && session.error ==
-            "Workspace preparation cancelled; any created checkout is retained."
+            "Workspace preparation cancelled; any checkout it made is kept."
     }
     private static func phaseKind(_ session: SessionRecord) -> Kind? {
         if silentStop(session) { return nil }

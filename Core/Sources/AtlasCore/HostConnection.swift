@@ -90,7 +90,7 @@ public actor HostConnection {
                 let stopped = try await connected.request("shutdown", params: .object(["if_idle": .bool(true)]), timeout: 30)
                 guard stopped["stopped"] == .bool(true) else { throw RuntimeFailure("This computer still has work in progress. Nothing was stopped or removed.") }
                 connected.disconnect()
-                let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")
+                let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")  // user-text: internal
                 var result = SSHCommandResult(status: 75)
                 for _ in 0..<50 {
                     result = try await command(arguments.channel("exec \(binary) remove-host-data", socket: socket), timeout: 30)
@@ -281,7 +281,7 @@ public actor HostConnection {
         guard let socket = activeSocket else { throw RuntimeFailure("The SSH connection closed.") }
         promptTail.removeAll(); prompt = false; terminalFailure = nil; terminalFailureIsPermanent = false
         publish(.connecting(.probe))
-        let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")
+        let binary = "\"$HOME\"/" + ShellQuote.quote(".noon/runtime/\(bundle.build)/atlas-runtime")  // user-text: internal
         let probe = try await command(arguments.channel("uname -s; uname -m; if test -x \(binary); then \(binary) version; fi", socket: socket))
         try verify(epoch)
         guard probe.status == 0 else { throw RuntimeFailure("Couldn't check \(host.alias): \(probe.diagnostic)") }

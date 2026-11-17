@@ -389,12 +389,12 @@ enum ArchitectureValidator {
     }
 
     static func evidenceGrammar(_ e: ArchitectureEvidence) throws {
-        try T.checkDerivedID(e.id, kind: "evidence", "evidence id")
+        try T.checkDerivedID(e.id, kind: "evidence", "evidence id")  // user-text: internal
         _ = try T.decodePath(e.path, allowRoot: false)
-        if !T.isDigest(e.digest) { throw invalid("evidence digest is not a sha256 digest") }
+        if !T.isDigest(e.digest) { throw invalid("evidence digest is not a sha256 digest") }  // user-text: internal
         let pathOnly = e.start == 0 && e.end == 0 && e.lineStart == 1 && e.lineEnd == 1
-        if !(e.start < e.end || pathOnly) { throw invalid("evidence \(T.clip(e.id)) has an empty or reversed range") }
-        if e.lineStart == 0 || e.lineStart > e.lineEnd { throw invalid("evidence \(T.clip(e.id)) has invalid lines") }
+        if !(e.start < e.end || pathOnly) { throw invalid("evidence \(T.clip(e.id)) has an empty or reversed range") }  // user-text: internal
+        if e.lineStart == 0 || e.lineStart > e.lineEnd { throw invalid("evidence \(T.clip(e.id)) has invalid lines") }  // user-text: internal
         try recordSize(ArchitectureCanonical.evidence(e), "evidence")
     }
 
@@ -448,7 +448,7 @@ enum ArchitectureValidator {
     static func uniqueProof(_ proof: [ArchitectureProofStep], _ at: String) throws {
         var seen = Set<[UInt8]>()
         if proof.contains(where: { !seen.insert(Array($0.evidenceID.utf8)).inserted }) {
-            throw ArchitectureError(.notCanonical, "\(at) proof repeats evidence")
+            throw ArchitectureError(.notCanonical, "\(at) proof repeats evidence")  // user-text: internal
         }
     }
 

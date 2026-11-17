@@ -23,8 +23,8 @@ import Testing
     func record(_ resolver: String) throws -> GraphEvidence {
         try JSONDecoder().decode(GraphEvidence.self, from: JSONSerialization.data(withJSONObject: ["id":"reference", "source_file_id":"source", "target_file_id":"target", "import_specifier":"module", "resolver_kind":resolver]))
     }
-    #expect(try record("swift_unique_explicit_type").provenanceLabel == "Swift syntax evidence")
-    #expect(try record("swift_indexstoredb_imported").provenanceLabel == "Imported compiler evidence")
+    #expect(try record("swift_unique_explicit_type").provenanceLabel == "From Swift's syntax")
+    #expect(try record("swift_indexstoredb_imported").provenanceLabel == "From the compiler's index")
     #expect(try record("typescript_paths").provenanceLabel.hasPrefix("Static"))
     #expect(try record("python_static_import").provenanceLabel == "Static Python module import")
     #expect(try record("commonjs_relative_exact").provenanceLabel == "Literal require · exact local file")

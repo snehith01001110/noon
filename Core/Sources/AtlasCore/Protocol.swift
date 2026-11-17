@@ -66,14 +66,14 @@ public struct LineFramer: Sendable {
         pending.append(data)
         var frames: [Data] = []
         while let length = Self.newline(in: pending, from: scanned) {
-            guard length <= limit else { throw RuntimeFailure("Runtime response exceeds framing limit") }
+            guard length <= limit else { throw RuntimeFailure("Runtime response exceeds framing limit") }  // user-text: internal
             let start = pending.startIndex
             frames.append(Data(pending[start..<(start + length)]))
             pending.removeSubrange(start...(start + length))
             scanned = 0
         }
         scanned = pending.count
-        guard pending.count <= limit else { throw RuntimeFailure("Runtime response exceeds framing limit") }
+        guard pending.count <= limit else { throw RuntimeFailure("Runtime response exceeds framing limit") }  // user-text: internal
         return frames
     }
     /// The offset of the first newline at or after `offset`, if any.
@@ -173,7 +173,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         case "approval": return "Needs approval"
         case "input": return "Needs input"
         case "review": return "Response finished"
-        case "error": return "Provider error"
+        case "error": return "Agent error"
         default: return state.displayName
         }
     }

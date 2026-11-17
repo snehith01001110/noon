@@ -332,12 +332,12 @@ extension RuntimeClient {
         if let entityID { params["entity_id"] = .string(entityID) }
         if let cursor { params["cursor"] = .string(cursor) }
         let page = try await request("project.architecture.evidence", params: .object(params), timeout: timeout)
-        guard case .array(let items) = page["items"] else { throw ArchitectureError(.invalidValue, "invalid evidence page") }
+        guard case .array(let items) = page["items"] else { throw ArchitectureError(.invalidValue, "invalid evidence page") }  // user-text: internal
         let decoded = try items.enumerated().map { offset, item in
             guard case .bool(let stale) = item["stale"], case .bool(let truncated) = item["truncated"] else {
-                throw ArchitectureError(.invalidValue, "invalid evidence item")
+                throw ArchitectureError(.invalidValue, "invalid evidence item")  // user-text: internal
             }
-            return ArchitectureEvidenceItem(evidence: try ArchitectureDecoder.evidence(ArchitectureJSON(item["evidence"]), "items[\(offset)].evidence"),
+            return ArchitectureEvidenceItem(evidence: try ArchitectureDecoder.evidence(ArchitectureJSON(item["evidence"]), "items[\(offset)].evidence"),  // user-text: internal
                                             claim: item["claim"].string, stale: stale, excerpt: item["excerpt"].string, truncated: truncated)
         }
         return ArchitectureEvidencePage(items: decoded, nextCursor: page["next_cursor"].string)

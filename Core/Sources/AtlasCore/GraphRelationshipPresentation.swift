@@ -44,8 +44,8 @@ public extension GraphEdge {
 public extension GraphEvidence {
     var provenanceLabel: String {
         switch resolverKind {
-        case "swift_unique_explicit_type": "Swift syntax evidence"
-        case "swift_indexstoredb_imported": "Imported compiler evidence"
+        case "swift_unique_explicit_type": "From Swift's syntax"
+        case "swift_indexstoredb_imported": "From the compiler's index"
         case "relative_explicit": "Literal import · exact local file"
         case "commonjs_relative_exact": "Literal require · exact local file"
         case "python_static_import": "Static Python module import"

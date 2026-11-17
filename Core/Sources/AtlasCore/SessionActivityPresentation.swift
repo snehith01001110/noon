@@ -45,7 +45,7 @@ public struct SessionActivityPresentation: Equatable, Sendable {
 
         let status = events.last { $0.source == "git_status" && $0.kind == "observer_state" }
         gitStatusSummary = status.map { $0.value == "available" ? "Git status sampled" : "Last Git status unavailable" }
-            ?? "No Git status sample retained"
+            ?? "No Git status recorded yet"
         let operation = events.last { $0.source == "git_trace2" && $0.kind == "git_operation" }
         let traceState = events.last { $0.source == "git_trace2" && $0.kind == "observer_state" }
         gitCommandSummary = operation.map { "Observed: " + Self.title($0, projectNames) }
@@ -54,11 +54,11 @@ public struct SessionActivityPresentation: Equatable, Sendable {
             : operation.map { "Observed: " + Self.title($0, projectNames) } ?? gitStatusSummary
 
         var messages: [String] = []
-        if feedError != nil { messages.append("Activity refresh unavailable; showing retained observations.") }
-        if hasMore { messages.append("Loading more recent observations.") }
-        if historyTruncated || observations.count > 512 { messages.append("Only part of this session’s history is retained.") }
+        if feedError != nil { messages.append("Couldn't refresh the activity; showing what Noon recorded.") }
+        if hasMore { messages.append("Loading more recent activity.") }
+        if historyTruncated || observations.count > 512 { messages.append("Noon kept only part of this task’s history.") }
         if events.contains(where: { $0.kind == "observer_gap" }) {
-            messages.append("The observer reported missing activity; observations are incomplete.")
+            messages.append("Noon missed some of this task’s activity; what’s shown is incomplete.")
         }
         notices = messages
         // A start is deliberately rendered in the past tense; a missing finish
@@ -88,9 +88,9 @@ public struct SessionActivityPresentation: Equatable, Sendable {
             case ("workspace_watch", _): return "Workspace writes unavailable"
             case ("git_status", "available"): return "Git status sampled"
             case ("git_status", _): return "Git status unavailable"
-            case (_, "enabled"): return "Git command observation enabled"
+            case (_, "enabled"): return "Noon sees the agent’s Git commands"
             case (_, "preserved_target"): return "Git commands unavailable: existing tracing preserved"
-            default: return "Git command observation unavailable"
+            default: return "Noon can’t see the agent’s Git commands"
             }
         }
         let name = event.source == "codex_hooks" ? "Codex" : event.source == "claude_hooks" ? "Claude"

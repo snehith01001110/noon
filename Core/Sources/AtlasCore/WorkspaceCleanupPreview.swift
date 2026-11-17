@@ -42,7 +42,7 @@ public struct WorkspaceCleanupPreview: Sendable, Equatable {
             if value == .null { return nil }
             guard let oid = value.string, [40, 64].contains(oid.utf8.count),
                   oid.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
-                throw RuntimeFailure("Unsupported cleanup preview commit; files are retained.")
+                throw RuntimeFailure("Unsupported cleanup preview commit; files are kept.")
             }
             return oid
         }
@@ -61,13 +61,13 @@ public struct WorkspaceCleanupPreview: Sendable, Equatable {
               let message = response["message"].string, message.unicodeScalars.count <= 2048,
               case .number(let observed) = response["observed_at"], observed.isFinite, observed >= 0,
               observed < Double(Int64.max), observed.rounded(.towardZero) == observed else {
-            throw RuntimeFailure("Unsupported or mismatched cleanup preview; files and history are retained.")
+            throw RuntimeFailure("Unsupported or mismatched cleanup preview; files and history are kept.")
         }
         let base = try commit(response["base_commit"])
         let head = try commit(response["workspace_head"])
         let target = try commit(response["target_commit"])
         guard kind != .ready || (reason == "clean_integrated_owned" && base != nil && head != nil && target != nil) else {
-            throw RuntimeFailure("Cleanup preview lacks exact commit evidence; files are retained.")
+            throw RuntimeFailure("Cleanup preview doesn't name the exact commits; files are kept.")
         }
         self.sessionID = sessionID; self.workspace = workspace; self.branch = branch
         self.baseCommit = base; self.workspaceHead = head; self.targetCommit = target
@@ -82,7 +82,7 @@ public struct WorkspaceCleanupPreview: Sendable, Equatable {
                 guard let path = entry["path"].string, !path.isEmpty, path.utf8.count <= 4096, !path.hasPrefix("/"),
                       !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
                       let bytes = count(entry["bytes"]), let entries = count(entry["entries"]) else {
-                    throw RuntimeFailure("Unsupported cleanup preview listing; files are retained.")
+                    throw RuntimeFailure("Unsupported cleanup preview listing; files are kept.")
                 }
                 listed.append(Disposable(path: path, bytes: bytes, entries: entries, isSettings: entry["kind"] == .string("litter")))
             }

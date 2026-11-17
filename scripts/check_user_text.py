@@ -12,7 +12,7 @@ import pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORDS = re.compile(r"\b(providers?|observations?|evidence|retained|membership|session identity|runtime)\b", re.I)
-FILES = sorted(list((ROOT / 'Atlas').rglob('*.swift')) + list((ROOT / 'Core/Sources/AtlasCore').glob('UserText*.swift')))
+FILES = sorted(list((ROOT / 'Atlas').rglob('*.swift')) + list((ROOT / 'Core/Sources/AtlasCore').rglob('*.swift')))
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
 
