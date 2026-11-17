@@ -22,13 +22,17 @@ import Foundation
     /// The step whose callout shows, if any.
     var step: FirstSessionGuide.Step? { guide?.showing == true ? guide?.step : nil }
 
-    /// After a snapshot: the facts now; `ready` once the task service has answered.
-    func update(_ next: FirstSessionGuide.Facts, ready: Bool) {
+    /// After a snapshot: the facts now; `ready` once this Mac's task service has
+    /// answered and the saved hosts are known; `existing` when anything says this isn't
+    /// a new install (a project, a task, archived or not, a saved host). The decision is
+    /// saved, so a later launch never makes it again.
+    func update(_ next: FirstSessionGuide.Facts, ready: Bool, existing: Bool) {
         guard !previewing else { return }
         if next != facts { facts = next }
         if guide == nil {
             guard ready else { return }
-            guide = .start(newInstall: next.projects == 0 && next.tasks == 0)
+            guide = .start(newInstall: !existing)
+            save()
         }
         change { $0.advance(next) }
     }

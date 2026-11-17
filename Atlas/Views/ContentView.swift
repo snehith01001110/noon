@@ -46,7 +46,7 @@ struct ContentView: View {
             }
             WorkspacePanesView(layout: paneLayout, state: paneState, hasSelection: hasDetail,
                                setNavigatorWidth: store.workspace.setNavigatorWidth, setDetailWidth: store.workspace.setDetailWidth) {
-                navigator
+                navigator.guideAnchor(.navigator)
             } documents: {
                 WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed).guideAnchor(.map)
             } inspector: { inspector }

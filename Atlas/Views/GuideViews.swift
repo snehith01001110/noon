@@ -2,7 +2,7 @@ import AtlasCore
 import SwiftUI
 
 /// PL14: where the guide's callouts point: the real controls, by anchor.
-enum GuideAnchor: Hashable { case composer, taskList, map }
+enum GuideAnchor: Hashable { case composer, taskList, map, navigator }
 
 struct GuideAnchors: PreferenceKey {
     static let defaultValue: [GuideAnchor: Anchor<CGRect>] = [:]
@@ -35,10 +35,15 @@ struct GuideOverlay: View {
             if let step = guide.step {
                 let place = GuideCallout.place(step, facts: guide.facts, anchors: anchors, in: geometry)
                 GuideCallout(step: step, guide: guide, store: store)
-                    .frame(width: GuideCallout.width)
-                    .offset(x: place.x, y: place.y)
+                    .frame(width: place.width)
+                    .offset(x: place.minX, y: place.minY)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+        }
+        // The steps about the task box and the list bring the Tasks tab forward, so what
+        // the callout points at is on screen.
+        .onChange(of: guide.step) { _, step in
+            if step == .startTwo || step == .firstFinished || (step == .firstToken && guide.facts.needsYou) { store.workspace.showTasks() }
         }
     }
 }
@@ -53,25 +58,35 @@ struct GuideCallout: View {
     /// Beside the control: right of the composer or the task list, inside the map's
     /// top left; kept in the window.
     static func place(_ step: FirstSessionGuide.Step, facts: FirstSessionGuide.Facts, anchors: [GuideAnchor: Anchor<CGRect>],
-                      in geometry: GeometryProxy) -> CGPoint {
+                      in geometry: GeometryProxy) -> CGRect {
         let target: GuideAnchor = switch step {
-        case .tools, .startTwo: .composer
-        case .addProject, .firstFinished: .taskList
+        // Before any project the sidebar is empty and the map shows the welcome card:
+        // these sit in the sidebar.
+        case .tools, .addProject: .navigator
+        case .startTwo: .composer
+        case .firstFinished: .taskList
         case .firstToken: facts.needsYou ? .taskList : .map
         case .readMap, .done: .map
         }
         let size = geometry.size
-        guard let anchor = anchors[target] ?? anchors[.map] else {
-            return CGPoint(x: max(AtlasTheme.Space.xl, (size.width - width) / 2), y: AtlasTheme.Space.xxxl * 3)
+        // A control not on screen: the card sits in the map's corner instead.
+        let shown: GuideAnchor = anchors[target] != nil ? target : .map
+        guard let anchor = anchors[shown] else {
+            return CGRect(x: max(AtlasTheme.Space.xl, (size.width - width) / 2), y: AtlasTheme.Space.xxxl * 3, width: width, height: 0)
         }
         let rect = geometry[anchor]
         let height: CGFloat = 230
-        var point = target == .map
+        if shown == .navigator {
+            let inside = min(width, rect.width - AtlasTheme.Space.l * 2)
+            return CGRect(x: rect.minX + AtlasTheme.Space.l, y: min(rect.minY + AtlasTheme.Space.xxxl * 4, size.height - height - AtlasTheme.Space.m),
+                          width: inside, height: 0)
+        }
+        var point = shown == .map
             ? CGPoint(x: rect.minX + AtlasTheme.Space.xxl, y: rect.minY + AtlasTheme.Space.xxxl * 3)
-            : CGPoint(x: rect.maxX + AtlasTheme.Space.l, y: target == .composer ? rect.maxY - height : rect.minY + AtlasTheme.Space.xxxl)
+            : CGPoint(x: rect.maxX + AtlasTheme.Space.l, y: shown == .composer ? rect.maxY - height : rect.minY + AtlasTheme.Space.xxxl)
         point.x = min(max(AtlasTheme.Space.m, point.x), size.width - width - AtlasTheme.Space.m)
         point.y = min(max(AtlasTheme.Space.m, point.y), size.height - height - AtlasTheme.Space.m)
-        return point
+        return CGRect(origin: point, size: CGSize(width: width, height: 0))
     }
 
     var body: some View {
@@ -97,11 +112,10 @@ struct GuideCallout: View {
     @ViewBuilder private var actions: some View {
         switch step {
         case .tools:
-            HStack(spacing: AtlasTheme.Space.m) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 ForEach(FirstSessionGuideText.installPages, id: \.name) { page in
                     Link("Get \(page.name)", destination: page.url).font(.system(size: AtlasTheme.TextSize.small))
                 }
-                Spacer()
                 Button("Rescan") { store.rescanTools() }.controlSize(.small)
             }
         case .addProject:
@@ -109,7 +123,7 @@ struct GuideCallout: View {
         case .startTwo:
             VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                 ForEach(FirstSessionGuideText.suggestions, id: \.self) { suggestion in
-                    Button { guide.suggestion = suggestion } label: {
+                    Button { store.workspace.showTasks(); guide.suggestion = suggestion } label: {
                         Text(suggestion).font(.system(size: AtlasTheme.TextSize.small)).multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.s)
