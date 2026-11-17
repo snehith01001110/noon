@@ -44,12 +44,13 @@ struct TaskListView: View, Equatable {
             if !order.merged.isEmpty {
                 let open = mergedOpen || showsMerged
                 Button { mergedOpen.toggle() } label: {
-                    Label("Merged · \(order.merged.count)", systemImage: open ? "chevron.down" : "chevron.right")
-                        .font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    HStack(spacing: AtlasTheme.Space.xs) {
+                        RowChevron(open: open)
+                        RowSectionHeader(title: "Merged", count: order.merged.count)
+                    }.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).disabled(showsMerged)
-                .padding(.top, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xs)
+                .padding(.top, AtlasTheme.Space.xs).padding(.leading, AtlasTheme.Space.xs)
                 .help(open ? "Fold the merged tasks" : "Show the tasks whose work is merged")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 if open { taskRows("Merged", order.merged) }
@@ -59,9 +60,8 @@ struct TaskListView: View, Equatable {
 
     @ViewBuilder private func section(_ title: String, _ ids: [String]) -> some View {
         if !ids.isEmpty {
-            Text("\(title) · \(ids.count)").font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-                .padding(.top, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xs)
-                .accessibilityAddTraits(.isHeader)
+            RowSectionHeader(title: title, count: ids.count)
+                .padding(.top, AtlasTheme.Space.xs).padding(.leading, AtlasTheme.Space.xs)
             taskRows(title, ids)
         }
     }
@@ -88,7 +88,7 @@ struct AgentRowMark: View {
         let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
         let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
         ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: AtlasTheme.Radius.card)
+            RoundedRectangle(cornerRadius: AtlasTheme.Radius.control)
                 .fill(LinearGradient(colors: [color.opacity(0.16), color.opacity(0)], startPoint: .leading, endPoint: .trailing))
             bar(color: color, hollow: hollow)
                 .padding(.vertical, AtlasTheme.Space.m).padding(.leading, AtlasTheme.Space.xs)
@@ -237,8 +237,8 @@ struct AgentTaskRow: View {
         // The agent's color: a wash from the left edge and a bar (dashed for hollow colors),
         // in front of the selected and hover fill (an earlier `.background` draws in front).
         .background(AgentRowMark(slot: row.slot, working: row.busy))
-        .background(row.selected ? AtlasTheme.selection : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
-                    in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+        .background(AtlasTheme.rowFill(selected: row.selected, hovering: hovering),
+                    in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
         .onHover { hovering = $0 }
         // Decision 5: a task whose row shows has its Changes read every 3 s, others every 15 s.
         .onAppear { actions.shown(id, true) }

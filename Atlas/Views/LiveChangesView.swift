@@ -163,13 +163,8 @@ struct SessionChangesContent: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.hairline) {
                 ForEach(changes.sections, id: \.title) { section in
-                    HStack(spacing: AtlasTheme.Space.s) {
-                        Text(section.title).font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold))
-                        Text("\(section.files.count)").font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold)).monospacedDigit()
-                            .padding(.horizontal, AtlasTheme.Space.xs).padding(.vertical, AtlasTheme.Space.hairline).background(AtlasTheme.raised, in: Capsule())
-                    }
-                    .foregroundStyle(AtlasTheme.muted).padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.xs)
-                    .accessibilityAddTraits(.isHeader)
+                    RowSectionHeader(title: section.title, count: section.files.count)
+                        .padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.xs)
                     ForEach(section.files) { item in
                         row(item, code: section.committed ? (item.headStatus ?? " ") : item.shortStatus, kind: section.kind)
                     }
@@ -206,7 +201,8 @@ struct SessionChangesContent: View {
                         }.font(.system(size: AtlasTheme.TextSize.footnote, design: .monospaced))
                     }
                 }
-                .padding(.leading, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.xs)
+                .padding(.leading, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.xxs)
+                .frame(minHeight: AtlasRowHeight.compact.minHeight)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
             .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")"
@@ -223,7 +219,7 @@ struct SessionChangesContent: View {
             }
         }
         .padding(.trailing, AtlasTheme.Space.m)
-        .background(outlineCurrent == item.id ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+        .atlasRow(selected: outlineCurrent == item.id)
         .contextMenu { rowMenu(item, kind: kind) }
     }
 

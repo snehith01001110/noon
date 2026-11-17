@@ -101,7 +101,7 @@ struct SessionInspector: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
             HStack(alignment: .center, spacing: AtlasTheme.Space.m) {
                 AgentNameField(sessionID: session.id).id(session.id)
-                SessionStatusPill(session: session)
+                SessionStatusBadge(session: session)
                 if let host = store.connection(forSession: session.id)?.endpoint.hostID {
                     Text("on \(store.hostAliases[host] ?? host)").font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 }
@@ -302,16 +302,14 @@ struct SessionInspector: View {
     }
 }
 
-/// The task's state in a small colored capsule beside its agent's name.
-private struct SessionStatusPill: View {
+/// The task's state beside its agent's name, in the one status pill (PL19).
+private struct SessionStatusBadge: View {
     @EnvironmentObject private var store: AtlasStore
     @EnvironmentObject private var observedWorkspace: WorkspaceModel
     let session: SessionRecord
     var body: some View {
         let status = agentStatus(session, busy: store.isBusy(session))
-        Text(status.text).font(.system(size: AtlasTheme.TextSize.footnote, weight: .medium)).foregroundStyle(status.color)
-            .lineLimit(1).padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xxs)
-            .background(status.color.opacity(0.13), in: Capsule())
+        StatusBadge(text: status.text, color: status.color)
             .help(session.statusHelp ?? status.text)
             .accessibilityLabel("Status: \(status.text)" + (session.statusHelp.map { ". \($0)" } ?? ""))
     }

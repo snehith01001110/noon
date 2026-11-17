@@ -197,10 +197,14 @@ struct ProjectRail: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
                     Button { store.workspace.focus(.allProjects) } label: {
-                        Label("All projects", systemImage: "square.grid.2x2")
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.m).contentShape(Rectangle())
+                        HStack(spacing: AtlasTheme.Space.s) {
+                            RowIcon(symbol: "square.grid.2x2")
+                            Text("All projects")
+                        }
+                            .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight, alignment: .leading)
+                            .padding(.horizontal, AtlasTheme.Space.s).contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                        .background(store.workspace.state.canvasScope == .allProjects ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+                        .atlasRow(selected: store.workspace.state.canvasScope == .allProjects)
                         .accessibilityAddTraits(store.workspace.state.canvasScope == .allProjects ? .isSelected : [])
                     if !store.hostRecords.isEmpty { ComputerSectionHeader() }
                     ForEach(realProjects.filter { $0.hostID == nil }) { project in projectRow(project) }
@@ -225,31 +229,27 @@ struct ProjectRail: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
             HStack(spacing: AtlasTheme.Space.zero) {
                 Button { if expandedNavigator.contains(id) { expandedNavigator.remove(id) } else { expandedNavigator.insert(id) } } label: {
-                    Image(systemName: expandedNavigator.contains(id) ? "chevron.down" : "chevron.right")
-                        .font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold)).frame(width: 24, height: 30)
-                        .padding(.leading, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xs).contentShape(Rectangle())
+                    RowChevron(open: expandedNavigator.contains(id))
+                        .frame(minHeight: AtlasRowHeight.regular.minHeight)
+                        .padding(.leading, AtlasTheme.Space.s).padding(.trailing, AtlasTheme.Space.xs).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") systems in \(project.name)") // plural-ok: not a count
                 // Focuses the map on the project, as before, and selects it, so the
                 // details show the project (its Files, FV3).
                 Button { selectProject(id) } label: {
                     HStack(spacing: AtlasTheme.Space.s) {
-                        Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
+                        RowIcon(symbol: "folder")
+                        Text(project.name).lineLimit(1).truncationMode(.middle)
                         // ⇡⇣ against its upstream, once the repository was read (GP4).
                         RepositoryAheadBehindBadge(projectID: id, model: store.inspections(forProject: id).repository)
                     }
-                        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                        .padding(.leading, AtlasTheme.Space.s).padding(.trailing, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xs).contentShape(Rectangle())
+                        .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight, alignment: .leading)
+                        .padding(.trailing, AtlasTheme.Space.s).contentShape(Rectangle())
                 }.buttonStyle(.plain).help(project.path).accessibilityLabel("Focus \(project.name)")
                     .accessibilityAddTraits(store.workspace.state.selection == .project(id) ? .isSelected : [])
                 MapScopeEyeButton(projectID: id, name: project.name).padding(.trailing, AtlasTheme.Space.xs)
             }
-                .background(store.workspace.state.canvasScope != .allProjects && store.workspace.state.canvasScope.shows(id) ? AtlasTheme.raised : .clear,
-                            in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
-                .overlay {
-                    if store.workspace.state.selection == .project(id) {
-                        RoundedRectangle(cornerRadius: AtlasTheme.Radius.control).strokeBorder(AtlasTheme.accent.opacity(0.6), lineWidth: 1)
-                    }
-                }
+                // PL19: the neutral selection (the map's scope is the eye's to show).
+                .atlasRow(selected: store.workspace.state.selection == .project(id))
                 .contextMenu {
                     projectContextMenu(project)
                 }
@@ -271,13 +271,13 @@ struct ProjectRail: View {
                         store.workspace.select(.entity(projectID: id, entityID: card.entityID))
                     } label: {
                         HStack(spacing: AtlasTheme.Space.s) {
-                            Image(systemName: card.kind.symbol).foregroundStyle(AtlasTheme.muted).frame(width: 14)
+                            RowIcon(symbol: card.kind.symbol)
                             Text(card.title).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 2)
-                        }.padding(.vertical, AtlasTheme.Space.s).padding(.leading, AtlasTheme.Space.xxl).padding(.trailing, AtlasTheme.Space.m)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(selected ? AtlasTheme.selection : .clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control)).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("\(card.title), \(project.name)")
+                            Spacer(minLength: 0)
+                        }.padding(.leading, AtlasTheme.Space.xxl).padding(.trailing, AtlasTheme.Space.m)
+                            .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).atlasRow(selected: selected).accessibilityLabel("\(card.title), \(project.name)")
                         .accessibilityAddTraits(selected ? .isSelected : []).help(card.basis.isEmpty ? card.title : card.basis)
                 }
             }

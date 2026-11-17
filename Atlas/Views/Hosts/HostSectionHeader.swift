@@ -73,9 +73,9 @@ struct ComputerName: View {
             Text(name).font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(selected ? AtlasTheme.text : AtlasTheme.muted)
                 .padding(.horizontal, AtlasTheme.Space.xs).padding(.vertical, AtlasTheme.Space.xxs)
-                .background(selected ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control)).contentShape(Rectangle())
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(empty)
+        .buttonStyle(.plain).disabled(empty).atlasRow(selected: selected)
         .accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
         .help(MapScopeText.showComputer(name))
     }

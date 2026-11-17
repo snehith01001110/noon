@@ -140,7 +140,7 @@ struct ExplorerView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.hairline) {
                         if sections.isEmpty {
-                            FileTreeNote(text: FilesText.explorerNoSections, color: AtlasTheme.muted, symbol: nil).padding(.top, AtlasTheme.Space.m)
+                            EmptyState(title: FilesText.explorerNoSections, compact: true)
                         }
                         ForEach(sections) { section in
                             header(section)
@@ -182,19 +182,18 @@ struct ExplorerView: View {
         HStack(spacing: AtlasTheme.Space.s) {
             Button { actions.setOpen(section.root, !section.open) } label: {
                 HStack(spacing: AtlasTheme.Space.s) {
-                    Image(systemName: section.open ? "chevron.down" : "chevron.right")
-                        .font(.system(size: AtlasTheme.Glyph.xs, weight: .bold)).foregroundStyle(AtlasTheme.muted).frame(width: 10)
+                    RowChevron(open: section.open)
                     if let color = section.color {
-                        Circle().fill(color).frame(width: 8, height: 8)
+                        Circle().fill(color).frame(width: 8, height: 8).frame(width: AtlasRowHeight.compact.iconWidth)
                     } else {
-                        Image(systemName: "folder").font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).frame(width: 12)
+                        RowIcon(symbol: "folder", height: .compact)
                     }
                     Text(section.title).font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold))
                         .foregroundStyle(AtlasTheme.text) // UI3: the dot carries the agent's colour
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }
-                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

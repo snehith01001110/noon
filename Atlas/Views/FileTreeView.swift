@@ -48,13 +48,8 @@ struct FileTreeView<RowMenu: View>: View {
             HStack(spacing: AtlasTheme.Space.xs) {
                 // Deep folders indent at most 12 levels, so names keep room in a narrow sidebar.
                 if row.depth > 0 { Color.clear.frame(width: CGFloat(min(row.depth, 12)) * 10, height: 1) }
-                Group {
-                    if entry.isDirectory {
-                        Image(systemName: row.expanded ? "chevron.down" : "chevron.right").font(.system(size: AtlasTheme.Glyph.xs, weight: .bold))
-                    } else { Color.clear }
-                }.frame(width: 9).foregroundStyle(AtlasTheme.muted)
-                Image(systemName: Self.icon(entry)).font(.system(size: AtlasTheme.TextSize.caption))
-                    .foregroundStyle(entry.isDirectory ? AtlasTheme.link : AtlasTheme.muted).frame(width: 14)
+                if entry.isDirectory { RowChevron(open: row.expanded) } else { Color.clear.frame(width: AtlasTheme.chevronWidth, height: 1) }
+                RowIcon(symbol: Self.icon(entry), height: .compact, color: entry.isDirectory ? AtlasTheme.link : AtlasTheme.muted)
                 Text(row.showsPath ? entry.path : entry.name).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -64,9 +59,9 @@ struct FileTreeView<RowMenu: View>: View {
                 }
             }
             .opacity(entry.ignored ? 0.5 : 1)
-            .padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xxs)
-            .background(isSelected ? AtlasTheme.raised : (cursor == entry.id ? AtlasTheme.raised.opacity(0.5) : .clear),
-                        in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.control))
+            .padding(.horizontal, AtlasTheme.Space.s)
+            .frame(minHeight: AtlasRowHeight.compact.minHeight)
+            .atlasRow(selected: isSelected, cursor: cursor == entry.id)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).id(Self.rowID(root, entry.id))
@@ -97,7 +92,7 @@ struct FileTreeView<RowMenu: View>: View {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, AtlasTheme.Space.m)
         } else if rowCount == 0 {
             let query = filter.trimmingCharacters(in: .whitespaces)
-            FileTreeNote(text: query.isEmpty ? FilesText.emptyFolder : FilesText.explorerNoMatch(query), color: AtlasTheme.muted, symbol: nil)
+            EmptyState(title: query.isEmpty ? FilesText.emptyFolder : FilesText.explorerNoMatch(query), compact: true)
         }
         ForEach(files.listingErrors.keys.filter { !$0.isEmpty }.sorted(), id: \.self) { dir in
             FileTreeNote(text: "\(FileTree.entry(dir, in: files.loadedListings)?.path ?? "A folder"): \(FilesText.error(files.listingErrors[dir] ?? ""))",

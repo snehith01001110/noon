@@ -338,8 +338,7 @@ struct ContentView: View {
                         TaskListWelcome(hasProjects: !realProjects.isEmpty, suggest: { composerText.text = $0; composerText.focusRequest += 1 })
                     }
                     if !agentQuery.isEmpty && drafts.isEmpty && matchingTasks(order.all).isEmpty {
-                        Text("No matching tasks.")
-                            .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, AtlasTheme.Space.l)
+                        EmptyState(title: "No matching tasks.", compact: true)
                     }
                 }.padding(.horizontal, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.l)
             }.guideAnchor(.taskList)
@@ -679,7 +678,7 @@ struct AttentionInboxView: View {
                 .onSubmit { if let session = sessions.first(where: { $0.id == selectedID }) ?? sessions.first { open(session) } }
                 .onKeyPress(.downArrow) { move(1); return .handled }
                 .onKeyPress(.upArrow) { move(-1); return .handled }
-            if sessions.isEmpty { Text(store.inboxSessions.isEmpty ? "Nothing needs you right now." : "No matching attention requests.").foregroundStyle(AtlasTheme.muted) }
+            if sessions.isEmpty { EmptyState(title: store.inboxSessions.isEmpty ? "Nothing needs you right now." : "No matching attention requests.", compact: true) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.m) {
@@ -766,7 +765,7 @@ struct WorkspaceSearchView: View {
                 .onSubmit { if let first = entries.first(where: { $0.id == selectedID }) ?? entries.first { select(first) } }
                 .onKeyPress(.downArrow) { moveSelection(1); return .handled }
                 .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
-            if entries.isEmpty { Text("No matching systems, connections or tasks.").foregroundStyle(AtlasTheme.muted).padding(.vertical, AtlasTheme.Space.l) }
+            if entries.isEmpty { EmptyState(title: "No matching systems, connections or tasks.", compact: true) }
             ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.s) {

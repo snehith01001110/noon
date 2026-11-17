@@ -129,17 +129,14 @@ enum AtlasTheme {
     }
 }
 
+/// PL19: the one status pill: its text in its colour on a faint capsule of it.
 struct StatusBadge: View {
     let text: String
     var color: Color = AtlasTheme.muted
     var body: some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 5, height: 5)
-            Text(text).font(.system(size: 11, weight: .medium))
-        }
-        .foregroundStyle(color)
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(color.opacity(0.09), in: Capsule())
+        Text(text).font(.system(size: AtlasTheme.TextSize.footnote, weight: .medium)).foregroundStyle(color)
+            .lineLimit(1).padding(.horizontal, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xxs)
+            .background(color.opacity(0.13), in: Capsule())
     }
 }
 
@@ -151,23 +148,46 @@ struct Eyebrow: View {
     }
 }
 
+/// The one empty state: a pane's (centred, filling it) or, `compact`, a list's (one
+/// muted line at the list's leading edge, with its detail under it).
 struct EmptyState: View {
-    let icon: String
+    var icon: String? = nil
     let title: String
-    let detail: String
+    var detail: String = ""
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
+    var compact = false
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: icon).font(.system(size: 34, weight: .light)).foregroundStyle(AtlasTheme.muted)
-            Text(title).font(.system(size: 21, weight: .semibold))
-            Text(detail).font(.system(size: 13)).foregroundStyle(AtlasTheme.muted)
-                .multilineTextAlignment(.center).frame(maxWidth: 390)
-            if let actionTitle, let action {
-                Button(actionTitle, action: action).buttonStyle(.atlasProminent)
+        if compact {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                Group {
+                    if let icon { Label(title, systemImage: icon) } else { Text(title) }
+                }.font(.system(size: AtlasTheme.TextSize.small))
+                if !detail.isEmpty {
+                    Text(detail).font(.system(size: AtlasTheme.TextSize.caption)).fixedSize(horizontal: false, vertical: true)
+                }
+                if let actionTitle, let action {
+                    Button(actionTitle, action: action).buttonStyle(.atlasLink).font(.system(size: AtlasTheme.TextSize.caption))
+                }
             }
+            .foregroundStyle(AtlasTheme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.l)
+            .accessibilityElement(children: .combine)
+        } else {
+            VStack(spacing: AtlasTheme.Space.l) {
+                if let icon { Image(systemName: icon).font(.system(size: 34, weight: .light)).foregroundStyle(AtlasTheme.muted) }
+                Text(title).font(.system(size: AtlasTheme.TextSize.largeTitle, weight: .semibold))
+                if !detail.isEmpty {
+                    Text(detail).font(.system(size: AtlasTheme.TextSize.body)).foregroundStyle(AtlasTheme.muted)
+                        .multilineTextAlignment(.center).frame(maxWidth: 390)
+                }
+                if let actionTitle, let action {
+                    Button(actionTitle, action: action).buttonStyle(.atlasProminent)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).padding(AtlasTheme.Space.xxxl)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).padding(30)
     }
 }
 

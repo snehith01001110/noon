@@ -104,14 +104,14 @@ struct AddHostProjectSheet: View {
                     ForEach(listing.folders) { folder in
                         Button { model.browse(folder, column: index) } label: {
                             HStack(spacing: AtlasTheme.Space.s) {
-                                Image(systemName: folder.gitRepository ? "arrow.triangle.branch" : "folder")
+                                RowIcon(symbol: folder.gitRepository ? "arrow.triangle.branch" : "folder", color: AtlasTheme.text)
                                 Text(folder.name).lineLimit(1).truncationMode(.middle)
                                 if folder.symlink { Image(systemName: "arrow.turn.up.right").font(.caption) }
                                 Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").font(.caption)
-                            }.padding(AtlasTheme.Space.m).frame(maxWidth: .infinity).contentShape(Rectangle())
-                                .background(model.selectedPath == folder.path ? AtlasTheme.selection : .clear)
-                        }.buttonStyle(.plain).disabled(!folder.readable || model.adding)
+                                RowChevron(open: false)
+                            }.padding(.horizontal, AtlasTheme.Space.m)
+                                .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight).contentShape(Rectangle())
+                        }.buttonStyle(.plain).atlasRow(selected: model.selectedPath == folder.path).disabled(!folder.readable || model.adding)
                             .help(folder.readable ? folder.path : "This folder can't be read by the SSH user.")
                     }
                 }
