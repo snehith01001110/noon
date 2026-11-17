@@ -3,7 +3,7 @@
 repositories with private data. The scheduler's pace is shortened for tests (debug
 builds: ATLAS_TEST_AUTO_FREE_START_MS, ATLAS_TEST_AUTO_FREE_EVERY_MS) and the clock
 moved (ATLAS_TEST_NOW_OFFSET_MS) for the day count."""
-import os, time, unittest
+import os, subprocess, time, unittest
 from pathlib import Path
 import test_runtime as runtime
 import test_workspace_cleanup_full as full
@@ -24,12 +24,28 @@ class AutoFreeTests(unittest.TestCase):
     output = full.FullCleanupTests.output
     build_output = full.FullCleanupTests.build_output
 
-    def restart(self, offset_days=0):
+    def restart(self, offset_days=0, report=True):
         self.client.close()
-        env = dict(os.environ, ATLAS_TEST_AUTO_FREE_START_MS='0', ATLAS_TEST_AUTO_FREE_EVERY_MS='100',
+        env = dict(os.environ, ATLAS_TEST_AUTO_FREE_START_MS='0', ATLAS_TEST_AUTO_FREE_EVERY_MS='100', ATLAS_TEST_AUTO_FREE_RELOOK_MS='0',
                    ATLAS_TEST_NOW_OFFSET_MS=str(offset_days * DAY_MS))
         self.client = runtime.Client(self.directory, env=env)
         self.client.call('hello')
+        if report:  # the app says which workspaces hold unsaved files (none)
+            self.client.call('workspace.auto_free.unsaved', {'sessions': []})
+
+    def merged(self, s, name=None):
+        """A commit in the task, merged into main (a merge commit, so several can be)."""
+        name = name or f'work-{s["id"][:8]}.txt'
+        (Path(s['workspace']) / name).write_text('work\n')
+        self.wgit(s, 'add', name); self.wgit(s, 'commit', '-qm', f'task: {name}')
+        self.git('merge', '-q', '--no-edit', s['branch'])
+        return s
+
+    def gone(self, path, seconds=20):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and path.exists():
+            time.sleep(.1)
+        return not path.exists()
 
     def status(self):
         return self.client.call('workspace.auto_free.get')
@@ -49,7 +65,7 @@ class AutoFreeTests(unittest.TestCase):
         self.assertIn('auto_free_v1', self.client.call('hello')['capabilities'])
         # What Noon recognises: a dependency folder and Finder's file.
         (self.repo / '.git/info/exclude').write_text('node_modules/\n')
-        s = self.ended('true'); p = Path(s['workspace'])
+        s = self.merged(self.ended('true')); p = Path(s['workspace'])
         (p / 'node_modules/pkg').mkdir(parents=True); (p / 'node_modules/pkg/index.js').write_text('x' * 5000)
         (p / '.DS_Store').write_bytes(b'finder')
         self.restart()
@@ -67,12 +83,13 @@ class AutoFreeTests(unittest.TestCase):
         # Two days later: still not.
         self.restart(offset_days=2); time.sleep(1.5)
         self.assertTrue(p.exists())
-        # Four days later: freed, its branch with it (merged by ancestry), listed.
-        self.restart(offset_days=4)
+        # Four days later, but the app hasn't said which files are unsaved: not yet.
+        self.restart(offset_days=4, report=False); time.sleep(1.5)
+        self.assertTrue(p.exists(), 'nothing is freed before the app reports')
+        # Once it has: freed, its branch with it (merged by ancestry), listed.
+        self.client.call('workspace.auto_free.unsaved', {'sessions': []})
+        self.assertTrue(self.gone(p), self.status())
         deadline = time.monotonic() + 20
-        while time.monotonic() < deadline and p.exists():
-            time.sleep(.1)
-        self.assertFalse(p.exists())
         while time.monotonic() < deadline and not self.status()['freed']:
             time.sleep(.1)
         freed = self.status()['freed']
@@ -87,42 +104,66 @@ class AutoFreeTests(unittest.TestCase):
     def test_each_rule_alone_keeps_its_workspace(self):
         (self.repo / '.git/info/exclude').write_text('*.sqlite\nnode_modules/\n')
         tasks = {}
+        # Each has merged work, and one thing that keeps it.
         # An ignored file Noon doesn't recognise.
-        s = self.ended('true'); (Path(s['workspace']) / 'dev.sqlite').write_text('data'); tasks['unknown'] = s
+        s = self.merged(self.ended('true')); (Path(s['workspace']) / 'dev.sqlite').write_text('data'); tasks['unknown'] = s
         # Uncommitted, untracked, an unmerged commit.
-        s = self.ended('true'); (Path(s['workspace']) / 'README.md').write_text('changed\n'); tasks['uncommitted'] = s
-        s = self.ended('true'); (Path(s['workspace']) / 'new.txt').write_text('new\n'); tasks['untracked'] = s
+        s = self.merged(self.ended('true')); (Path(s['workspace']) / 'README.md').write_text('changed\n'); tasks['uncommitted'] = s
+        s = self.merged(self.ended('true')); (Path(s['workspace']) / 'new.txt').write_text('new\n'); tasks['untracked'] = s
         s = self.ended('true'); p = Path(s['workspace']); (p / 'work.txt').write_text('work\n')
         self.wgit(s, 'add', 'work.txt'); self.wgit(s, 'commit', '-qm', 'unmerged work'); tasks['unmerged'] = s
         # Open and unsaved in Noon (the app says so).
-        s = self.ended('true'); tasks['unsaved'] = s
+        tasks['unsaved'] = self.merged(self.ended('true'))
+        # No commits at all: nothing was merged (a conversation, a task to come back to).
+        tasks['no_commits'] = self.ended('true')
+        # A process working in it (a terminal, a dev server).
+        tasks['in_use'] = self.merged(self.ended('true'))
+        holder = subprocess.Popen(['/bin/sleep', '600'], cwd=tasks['in_use']['workspace'])
+        self.addCleanup(lambda: (holder.kill(), holder.wait()))
         # One that may go, as the control: node_modules is known.
         s = self.ended('true'); (Path(s['workspace']) / 'node_modules/x').mkdir(parents=True)
         (Path(s['workspace']) / 'package.json').write_text('{}')
-        self.wgit(s, 'add', 'package.json'); self.wgit(s, 'commit', '-qm', 'pkg')
-        # (Committed, so it would be unmerged: merge it into main.)
-        self.git('merge', '-q', '--ff-only', s['branch']); tasks['control'] = s
+        tasks['control'] = self.merged(s, 'package.json')
         self.client.call('workspace.auto_free.set', {'days': 1})
         self.client.call('workspace.auto_free.unsaved', {'sessions': [tasks['unsaved']['id']]})
-        self.restart()
+        self.restart(report=False)
         self.client.call('workspace.auto_free.unsaved', {'sessions': [tasks['unsaved']['id']]})
         self.looked([t['id'] for t in tasks.values()], seconds=40)
-        self.restart(offset_days=2)
+        # The merged ones noted as merged (a look the cleanup's safeguards refused
+        # notes nothing; the next one does).
+        until = time.monotonic() + 60
+        while time.monotonic() < until and self.status()['can_free'] < 3:  # unsaved, in_use, control
+            time.sleep(.2)
+        self.assertEqual(self.status()['can_free'], 3, self.status())
+        self.restart(offset_days=2, report=False)
         self.client.call('workspace.auto_free.unsaved', {'sessions': [tasks['unsaved']['id']]})
         # A running agent is never stopped for it (started in this runtime).
         running, _ = self.launch('sleep 600'); self.wait_state(running['id'], {'running'})
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline and Path(tasks['control']['workspace']).exists():
             time.sleep(.1)
-        self.assertFalse(Path(tasks['control']['workspace']).exists(), 'the control is freed')
-        time.sleep(2)  # every candidate has had more looks
+        self.assertFalse(Path(tasks['control']['workspace']).exists(), f'the control is freed: {self.status()}')
+        # Each one's verdict in this runtime (a look is about a second: it hashes; a
+        # freeing refused by the cleanup's own safeguards is tried again).
+        expect = {'unknown': 'dev.sqlite', 'no_commits': 'no commits', 'in_use': 'in use by sleep',
+                  'uncommitted': '', 'untracked': '', 'unmerged': ''}
+        def kept_now():
+            return {k['session_id']: k['reason'] for k in self.status()['kept']}
+        until = time.monotonic() + 90
+        while time.monotonic() < until:
+            kept = kept_now()
+            if all(tasks[n]['id'] in kept and e in kept[tasks[n]['id']] for n, e in expect.items()):
+                break
+            time.sleep(.2)
+        kept = kept_now()
+        named = {n: kept.get(t['id']) for n, t in tasks.items()}
+        for n, e in expect.items():
+            self.assertIn(e, kept.get(tasks[n]['id'], f'<{n} never kept>'), named)
         for name, s in tasks.items():
-            if name == 'control':
-                continue
-            self.assertTrue(Path(s['workspace']).exists(), f'{name} kept')
+            if name != 'control':
+                self.assertTrue(Path(s['workspace']).exists(), f'{name} kept')
         self.assertEqual(self.state(running['id'])['state'], 'running')
-        kept = {k['session_id']: k['reason'] for k in self.status()['kept']}
-        self.assertIn('dev.sqlite', kept[tasks['unknown']['id']])
+        deadline = time.monotonic() + 20
         while time.monotonic() < deadline and not self.status()['freed']:
             time.sleep(.1)
         self.assertEqual([f['session_id'] for f in self.status()['freed']], [tasks['control']['id']])
@@ -153,6 +194,26 @@ class AutoFreeTests(unittest.TestCase):
             self.assertEqual(self.status()['freed'], [])
         finally:
             os.chmod(p / 'locked', 0o755)
+
+    def test_new_commits_after_a_merge_start_the_days_again(self):
+        s = self.merged(self.ended('true')); p = Path(s['workspace'])
+        self.client.call('workspace.auto_free.set', {'days': 3})
+        self.restart(); self.looked([s['id']])
+        # Two days on, the task gets more work (resumed): not merged, so the days stop.
+        self.restart(offset_days=2)
+        (p / 'more.txt').write_text('more\n'); self.wgit(s, 'add', 'more.txt'); self.wgit(s, 'commit', '-qm', 'more')
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and s['id'] not in {k['session_id'] for k in self.status()['kept']}:
+            time.sleep(.1)
+        self.git('merge', '-q', '--no-edit', s['branch'])
+        while time.monotonic() < deadline and self.status()['can_free'] < 1:
+            time.sleep(.1)
+        self.assertEqual(self.status()['can_free'], 1)
+        # Four days after the first merge is two after the second: kept.
+        self.restart(offset_days=4); time.sleep(1.5)
+        self.assertTrue(p.exists(), 'counted from the latest merge')
+        self.restart(offset_days=6)
+        self.assertTrue(self.gone(p), 'three days after the latest merge')
 
 
 if __name__ == '__main__':

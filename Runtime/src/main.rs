@@ -63,6 +63,7 @@ mod lfs;
 mod login_env;
 mod merge;
 mod outside;
+mod workspace_holders;
 // XP6: a task's copies of other projects.
 mod copies;
 // XP4: where a file outside the task's workspace is.

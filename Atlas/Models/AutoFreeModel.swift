@@ -5,16 +5,26 @@ import Foundation
 /// PL13: freeing merged workspaces without a click, as the app shows it: each
 /// computer's status (the runtime decides and frees), the setting, and which
 /// workspaces hold a file open and unsaved in Noon (never freed while they do).
+/// The setting is the app's (kept here) and is applied again to every computer each
+/// time it is asked, so one that was away when the user chose hears it on return;
+/// the unsaved list is sent again to every new connection (a restarted runtime or
+/// helper starts with none and frees nothing until it hears from the app).
 @MainActor final class AutoFreeModel: ObservableObject {
     @Published private(set) var statuses: [String: AutoFreeStatus] = [:]
+    @Published private(set) var chosenDays: Int? = UserDefaults.standard.object(forKey: AutoFreeModel.daysKey) as? Int
+    static let daysKey = "noon.autoFree.days"
     private var timer: Timer?
+    /// What each computer last acknowledged, and through which connection.
     private var lastUnsaved: [String: [String]] = [:]
+    private var lastClient: [String: ObjectIdentifier] = [:]
+    private var unsaved: [String] = []
+    private var owner: ((String) -> RuntimeConnection?)?
 
     var finishedBytes: UInt64 { statuses.values.reduce(0) { $0 + $1.finishedBytes } }
     var canFree: Int { statuses.values.reduce(0) { $0 + $1.canFree } }
-    /// The setting as this Mac's runtime holds it (nil until chosen).
-    var days: Int? { statuses.values.compactMap(\.days).max() }
-    var chosen: Bool { statuses.values.contains { $0.days != nil } }
+    /// The user's setting (nil until chosen); a computer's own value until the app holds one.
+    var days: Int? { chosenDays ?? statuses.values.compactMap(\.days).max() }
+    var chosen: Bool { days != nil }
     var freed: [AutoFreeStatus.Freed] { statuses.values.flatMap(\.freed).sorted { $0.at > $1.at } }
 
     /// Reads every connected computer's status now and each minute.
@@ -31,38 +41,62 @@ import Foundation
         }
     }
     private var refreshedAt: Date?
-    /// After a snapshot: at once the first time a computer is ready, then at most a minute apart.
+    /// After a snapshot: at once when a computer connects (again), then at most a minute apart.
     func refreshIfDue(_ connections: [RuntimeConnection]) {
-        guard refreshedAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true,
+        let reconnected = connections.contains { connection in
+            guard connection.autoFreeAvailable, let client = connection.client else { return false }
+            return lastClient[key(connection)] != ObjectIdentifier(client)
+        }
+        guard reconnected || refreshedAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true,
               connections.contains(where: { $0.client != nil && $0.autoFreeAvailable }) else { return }
         refresh(connections)
     }
+    private func key(_ connection: RuntimeConnection) -> String { connection.endpoint.hostID ?? "" }
+
     func refresh(_ connections: [RuntimeConnection]) {
         for connection in connections where connection.autoFreeAvailable {
             guard let client = connection.client else { continue }
             // Stamped only when asked: a refresh before any computer connects asks nothing.
             refreshedAt = Date()
-            let key = connection.endpoint.hostID ?? ""
+            let key = key(connection)
+            if lastClient[key] != ObjectIdentifier(client) {
+                lastClient[key] = ObjectIdentifier(client)
+                lastUnsaved[key] = nil
+            }
+            let chosen = chosenDays
             Task {
-                if let status = try? await client.autoFreeStatus(), statuses[key] != status { statuses[key] = status }
+                guard var status = try? await client.autoFreeStatus() else { return }
+                if let chosen, status.days != chosen, let applied = try? await client.setAutoFree(days: chosen) { status = applied }
+                if statuses[key] != status { statuses[key] = status }
+                sendUnsaved(connection)
             }
         }
     }
     func set(days: Int, connections: [RuntimeConnection]) {
+        chosenDays = days
+        UserDefaults.standard.set(days, forKey: Self.daysKey)
         for connection in connections where connection.autoFreeAvailable {
             guard let client = connection.client else { continue }
-            let key = connection.endpoint.hostID ?? ""
+            let key = key(connection)
             Task { if let status = try? await client.setAutoFree(days: days) { statuses[key] = status } }
         }
     }
     /// Tells each computer which of its tasks' workspaces hold an unsaved file in Noon.
-    func reportUnsaved(_ sessions: [String], connections: [RuntimeConnection], owner: (String) -> RuntimeConnection?) {
-        for connection in connections where connection.autoFreeAvailable {
-            let key = connection.endpoint.hostID ?? ""
-            let mine = sessions.filter { owner($0) === connection }.sorted()
-            guard lastUnsaved[key] != mine, let client = connection.client else { continue }
-            lastUnsaved[key] = mine
-            Task { try? await client.reportUnsaved(sessions: mine) }
+    func reportUnsaved(_ sessions: [String], connections: [RuntimeConnection], owner: @escaping (String) -> RuntimeConnection?) {
+        unsaved = sessions
+        self.owner = owner
+        for connection in connections where connection.autoFreeAvailable { sendUnsaved(connection) }
+    }
+    private func sendUnsaved(_ connection: RuntimeConnection) {
+        guard let client = connection.client else { return }
+        let key = key(connection)
+        guard let owner else { return }
+        let mine = unsaved.filter { owner($0) === connection }.sorted()
+        guard lastUnsaved[key] != mine else { return }
+        lastUnsaved[key] = mine
+        Task {
+            // Not acknowledged: sent again at the next refresh.
+            do { try await client.reportUnsaved(sessions: mine) } catch { if lastUnsaved[key] == mine { lastUnsaved[key] = nil } }
         }
     }
 }

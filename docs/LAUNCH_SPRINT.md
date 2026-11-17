@@ -27,7 +27,11 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   commit's fresh admission (`commit_with`), the agent ended, nothing unsaved in
   Noon; one a minute, never in the first five minutes nor beside other work; the
   sidebar's total, the one-time Turn On / Not Now, Settings → Workspaces, Cleanup's
-  "Freed automatically". Not done: work contained only on the remote (a squash or
+  "Freed automatically". After review: the days count from the latest merge,
+  new commits or the agent's end; a task with no commits is kept; nothing is freed
+  while a process works in the workspace or holds a file of it open (system
+  indexers aside) or before the app has reported its unsaved files since the
+  runtime started; a look holds nothing that stops a merge. Not done: work contained only on the remote (a squash or
   rebase merge not yet in the local branch) isn't freed by itself, since the
   cleanup's proof is local ancestry; the SSH fixture wasn't run.
 - **PL12:** Push Branch… pushes a task's branch at the commit shown to

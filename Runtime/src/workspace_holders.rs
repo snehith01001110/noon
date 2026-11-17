@@ -1,0 +1,257 @@
+//! PL13 (review): the processes still using a folder: their working folder, or a
+//! file they hold open, is inside it. Automatic freeing refuses a workspace any
+//! process uses (a terminal `cd`'d into it, a dev server, an editor holding a file),
+//! where a user's own cleanup asks them to close those instead. Only processes this
+//! account may inspect are seen; the runtime itself is left out, and so are the
+//! system's own readers, which only index, scan or back up what they read
+//! (`SYSTEM_READERS`): Spotlight reads every new file in a workspace.
+
+/// Processes that read files only to index, scan or back them up.
+const SYSTEM_READERS: &[&str] = &[
+    "mdworker",
+    "mdworker_shared",
+    "mds",
+    "mds_stores",
+    "mdsync",
+    "corespotlightd",
+    "fseventsd",
+    "backupd",
+    "revisiond",
+    "quicklookd",
+    "QuickLookUIService",
+    "com.apple.quicklook.ThumbnailsAgent",
+    "XprotectService",
+    "syspolicyd",
+    "tracker-miner-fs",
+    "tracker-miner-fs-3",
+    "baloo_file",
+];
+
+use std::path::{Path, PathBuf};
+
+/// Up to `limit` processes using `folder`, as `(pid, name)`.
+pub fn using(folder: &Path, limit: usize) -> Vec<(u32, String)> {
+    let Ok(folder) = folder.canonicalize() else {
+        return Vec::new();
+    };
+    let me = std::process::id();
+    let mut found = Vec::new();
+    for pid in pids() {
+        if pid == me || pid == 0 {
+            continue;
+        }
+        if paths_of(pid).iter().any(|p| p.starts_with(&folder)) {
+            let name = name_of(pid);
+            if SYSTEM_READERS.contains(&name.as_str()) {
+                continue;
+            }
+            found.push((pid, name));
+            if found.len() >= limit {
+                break;
+            }
+        }
+    }
+    found
+}
+
+#[cfg(target_os = "macos")]
+fn pids() -> Vec<u32> {
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if count <= 0 {
+        return Vec::new();
+    }
+    let mut buffer = vec![0i32; count as usize + 64];
+    let bytes = (buffer.len() * std::mem::size_of::<i32>()) as i32;
+    let read = unsafe { libc::proc_listallpids(buffer.as_mut_ptr().cast(), bytes) };
+    buffer.truncate(read.max(0) as usize);
+    buffer
+        .into_iter()
+        .filter(|p| *p > 0)
+        .map(|p| p as u32)
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn path_of(info: &libc::vnode_info_path) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes: &[u8] = unsafe {
+        std::slice::from_raw_parts(
+            info.vip_path.as_ptr().cast::<u8>(),
+            std::mem::size_of_val(&info.vip_path),
+        )
+    };
+    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+    (end > 0).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(&bytes[..end])))
+}
+
+/// `struct proc_fileinfo` and `struct vnode_fdinfowithpath` from `<sys/proc_info.h>`
+/// (not in the libc crate).
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct ProcFileInfo {
+    fi_openflags: u32,
+    fi_status: u32,
+    fi_offset: i64,
+    fi_type: i32,
+    fi_guardflags: u32,
+}
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct VnodeFdInfoWithPath {
+    pfi: ProcFileInfo,
+    pvip: libc::vnode_info_path,
+}
+#[cfg(target_os = "macos")]
+const PROC_PIDFDVNODEPATHINFO: i32 = 2;
+
+#[cfg(target_os = "macos")]
+fn paths_of(pid: u32) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let pid = pid as i32;
+    let mut cwd: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as i32;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            (&mut cwd as *mut libc::proc_vnodepathinfo).cast(),
+            size,
+        )
+    };
+    if read == size {
+        out.extend(path_of(&cwd.pvi_cdir));
+    }
+    let needed =
+        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+    if needed <= 0 {
+        return out;
+    }
+    let entry = std::mem::size_of::<libc::proc_fdinfo>();
+    let mut fds: Vec<libc::proc_fdinfo> = Vec::with_capacity(needed as usize / entry + 32);
+    let capacity = (fds.capacity() * entry) as i32;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDLISTFDS,
+            0,
+            fds.as_mut_ptr().cast(),
+            capacity,
+        )
+    };
+    if read <= 0 {
+        return out;
+    }
+    unsafe { fds.set_len(read as usize / entry) };
+    for fd in fds
+        .iter()
+        .filter(|f| f.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32)
+    {
+        let mut info: VnodeFdInfoWithPath = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<VnodeFdInfoWithPath>() as i32;
+        let read = unsafe {
+            libc::proc_pidfdinfo(
+                pid,
+                fd.proc_fd,
+                PROC_PIDFDVNODEPATHINFO,
+                (&mut info as *mut VnodeFdInfoWithPath).cast(),
+                size,
+            )
+        };
+        if read == size {
+            out.extend(path_of(&info.pvip));
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "macos")]
+fn name_of(pid: u32) -> String {
+    let mut name = [0u8; 256];
+    let read = unsafe { libc::proc_name(pid as i32, name.as_mut_ptr().cast(), name.len() as u32) };
+    String::from_utf8_lossy(&name[..read.max(0) as usize]).into_owned()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pids() -> Vec<u32> {
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn paths_of(pid: u32) -> Vec<PathBuf> {
+    let base = PathBuf::from(format!("/proc/{pid}"));
+    let mut out: Vec<PathBuf> = std::fs::read_link(base.join("cwd")).into_iter().collect();
+    for fd in std::fs::read_dir(base.join("fd"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if let Ok(target) = std::fs::read_link(fd.path()) {
+            if target.is_absolute() {
+                out.push(target);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(not(target_os = "macos"))]
+fn name_of(pid: u32) -> String {
+    std::fs::read_to_string(format!("/proc/{pid}/comm"))
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn a_process_in_the_folder_or_holding_a_file_there_is_seen() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("w");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("held.txt"), "x").unwrap();
+        assert!(using(&folder, 8).is_empty(), "nobody yet");
+        // Its working folder there.
+        let mut inside = Command::new("/bin/sleep")
+            .arg("30")
+            .current_dir(&folder)
+            .spawn()
+            .unwrap();
+        // A file held open there, working elsewhere.
+        let mut holder = Command::new("/bin/sh")
+            .args(["-c", "exec 3<\"$1\"; exec sleep 30", "sh"])
+            .arg(folder.join("held.txt"))
+            .current_dir(root.path())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut seen = Vec::new();
+        while std::time::Instant::now() < deadline {
+            seen = using(&folder, 8)
+                .into_iter()
+                .map(|(p, _)| p)
+                .collect::<Vec<_>>();
+            if seen.contains(&inside.id()) && seen.contains(&holder.id()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(seen.contains(&inside.id()), "{seen:?}");
+        assert!(seen.contains(&holder.id()), "{seen:?}");
+        // A sibling folder with a shared prefix isn't this one.
+        std::fs::create_dir(root.path().join("w2")).unwrap();
+        assert!(using(&root.path().join("w2"), 8).is_empty());
+        inside.kill().unwrap();
+        holder.kill().unwrap();
+        let _ = (inside.wait(), holder.wait());
+        assert!(using(&folder, 8).is_empty());
+    }
+}

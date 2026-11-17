@@ -49,8 +49,12 @@ pub struct Seen {
     pub can_free: bool,
     /// Why it is kept, in a sentence.
     pub kept: Option<String>,
-    /// When it was first seen merged (Unix ms).
+    /// When a look first found it merged at its current commit (Unix ms).
     pub merged_since: Option<i64>,
+    /// That commit: new commits (a resumed task's) start the days again.
+    pub head: Option<String>,
+    /// This look found it merged (the cleanup's preview was eligible).
+    pub eligible: bool,
     pub at: i64,
 }
 
@@ -114,10 +118,15 @@ fn brought_unchanged(workspace: &Path, path: &str, brought: &[Value]) -> bool {
         let Ok(meta) = std::fs::symlink_metadata(workspace.join(recorded)) else {
             return false;
         };
+        // PL3 writes the change time as a string (nanoseconds overflow a JSON
+        // number's exact range); an older record may hold a number.
+        let ctime = row.get(4).and_then(|v| {
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+        });
         let same = row.get(2).and_then(Value::as_u64) == Some(meta.size())
             && row.get(3).and_then(Value::as_u64) == Some(meta.ino())
-            && row.get(4).and_then(Value::as_i64)
-                == Some(meta.ctime() * 1_000_000_000 + meta.ctime_nsec());
+            && ctime == Some(meta.ctime() * 1_000_000_000 + meta.ctime_nsec());
         if !same {
             return false;
         }
@@ -133,7 +142,11 @@ fn brought_unchanged(workspace: &Path, path: &str, brought: &[Value]) -> bool {
             .iter()
             .filter_map(|r| r.as_array()?.first()?.as_str())
             .collect();
-        for entry in walkdir(&full) {
+        // A walk cut short or a folder it can't read: not judged, so kept.
+        let Some(entries) = walkdir(&full) else {
+            return false;
+        };
+        for entry in entries {
             let Ok(relative) = entry.strip_prefix(workspace) else {
                 return false;
             };
@@ -146,26 +159,26 @@ fn brought_unchanged(workspace: &Path, path: &str, brought: &[Value]) -> bool {
     true
 }
 
-fn walkdir(root: &Path) -> Vec<std::path::PathBuf> {
+/// Every non-folder entry under `root`; None past 20,000 entries or on any folder or
+/// entry it can't read, so nothing unseen passes.
+fn walkdir(root: &Path) -> Option<Vec<std::path::PathBuf>> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
+        for entry in std::fs::read_dir(&dir).ok()? {
+            let entry = entry.ok()?;
             let path = entry.path();
-            match entry.file_type() {
-                Ok(t) if t.is_dir() => stack.push(path),
-                Ok(_) => out.push(path),
-                Err(_) => {}
+            if entry.file_type().ok()?.is_dir() {
+                stack.push(path);
+            } else {
+                out.push(path);
             }
-            if out.len() > 20_000 {
-                return out;
+            if out.len() + stack.len() > 20_000 {
+                return None;
             }
         }
     }
-    out
+    Some(out)
 }
 
 /// The record of what the project's setup brought into this task's workspace.
@@ -176,13 +189,15 @@ pub fn brought(data: &Path, session: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// Whether a finished task's workspace qualifies on its days: merged (or first seen
-/// merged) at least `days` ago, its agent ended.
+/// Whether a finished task's workspace qualifies on its days: merged at least `days`
+/// ago, counted from the latest of its last Noon merge, the look that first found it
+/// merged since it last wasn't, and its agent's end; its agent ended.
 pub fn old_enough(session: &Session, merged_since: Option<i64>, days: i64, now: i64) -> bool {
     matches!(
         session.state.as_str(),
         "stopped" | "exited" | "failed" | "interrupted"
-    ) && merged_since.is_some_and(|since| now - since >= days * DAY_MS)
+    ) && merged_since
+        .is_some_and(|since| now - since.max(session.ended_at.unwrap_or(i64::MIN)) >= days * DAY_MS)
 }
 
 #[cfg(test)]
@@ -199,12 +214,13 @@ mod tests {
         std::fs::create_dir_all(w.join("dist")).unwrap();
         std::fs::write(w.join(".env"), "KEY=1").unwrap();
         let meta = std::fs::symlink_metadata(w.join(".env")).unwrap();
+        // As PL3 writes it (`task_setup::save_record`): the change time as a string.
         let record = vec![json!([
             ".env",
             "file",
             meta.size(),
             meta.ino(),
-            meta.ctime() * 1_000_000_000 + meta.ctime_nsec()
+            (meta.ctime() * 1_000_000_000 + meta.ctime_nsec()).to_string()
         ])];
         let preview = |entries: Value, omitted: u64| json!({"disposable": entries, "disposable_omitted": omitted});
         let known = json!([{"path":"node_modules/","kind":"ignored"},{"path":"dist/","kind":"ignored"},
@@ -244,6 +260,10 @@ mod tests {
         assert!(old_enough(&session, Some(0), 3, 3 * DAY_MS));
         assert!(!old_enough(&session, Some(0), 3, 3 * DAY_MS - 1));
         assert!(!old_enough(&session, None, 1, 100 * DAY_MS), "never merged");
+        // Counted from the agent's end when that came after the merge (a resume).
+        session.ended_at = Some(2 * DAY_MS);
+        assert!(!old_enough(&session, Some(0), 3, 3 * DAY_MS));
+        assert!(old_enough(&session, Some(0), 3, 5 * DAY_MS));
         session.state = "running".into();
         assert!(
             !old_enough(&session, Some(0), 1, 100 * DAY_MS),

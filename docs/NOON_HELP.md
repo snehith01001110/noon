@@ -620,13 +620,18 @@ branch, or right-click it, for Switch… and Show Task. The sidebar shows ⇡ an
 on (after 1, 3 or 7 days; Never is the other choice), Noon frees a workspace
 whose work is merged into your branch without you opening Workspace Cleanup,
 but only when all of these hold: its agent has ended and the merge is that many
-days old (Noon never stops an agent to free its workspace); everything Workspace
-Cleanup itself proves; the only files Git ignores in it are what the project's
+days old, counted again from the start when the task gets new commits or its agent
+runs again (Noon never stops an agent to free its workspace); the task made commits
+(one that changed nothing is yours to free); everything Workspace Cleanup itself
+proves; no program is working in it or holding one of its files open (a terminal, a
+dev server, an editor); the only files Git ignores in it are what the project's
 setup brought along (unchanged since), folders Noon knows as dependencies or
 build output (`node_modules`, `.venv`, `build` beside a `package.json` and so
 on), `.DS_Store` and Claude's `.claude/settings.local.json`; and no file of it
 is open and unsaved in Noon. Any other ignored file keeps it, and Cleanup says
-which. The first time a workspace qualifies, Noon asks with **Turn On** and **Not
+which. An editor outside Noon that holds unsaved text without keeping the file open
+can't be seen: save in your editor before the days pass, or keep the setting on
+Never. The first time a workspace qualifies, Noon asks with **Turn On** and **Not
 Now**. The foot of the sidebar shows "12.4 GB in finished workspaces · 3 can be
 freed" and opens Cleanup, which lists what was freed by itself for 30 days.
 Noon frees at most one workspace a minute, never while anything starts,
