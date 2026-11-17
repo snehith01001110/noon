@@ -94,3 +94,13 @@ private func notificationSession(_ state: String = "running", agent: String? = n
     #expect(try ledger.observe([failed]).map(\.kind) == [.completed])
     #expect(try ledger.observe([notificationSession(agent: "review", error: "PTY resize failed")]).map(\.kind) == [.error])
 }
+
+/// PL16: a runtime from before the wording change (an older SSH helper) still sends the
+/// old cancellation text; a stop during preparation stays silent either way.
+@Test func notificationPreparationStopIsSilentWithTheOlderRuntimesText() throws {
+    var ledger = AgentNotificationLedger()
+    _ = try ledger.observe([notificationSession("preparing")])
+    let cancelled = try notificationSession("interrupted", error:
+        "Workspace preparation cancelled; any created checkout is retained.")  // user-text: internal
+    #expect(try ledger.observe([cancelled]).isEmpty)
+}

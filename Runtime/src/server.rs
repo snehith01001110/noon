@@ -653,7 +653,7 @@ impl Server {
                 if request.method == "session.stop"
                     && self.cancel_copies(
                         id,
-                        "Workspace preparation cancelled; any created checkout is retained.",
+                        "Workspace preparation cancelled; any checkout it made is kept.",
                     )?
                 {
                     return Ok(json!({"accepted":true}));
@@ -670,7 +670,7 @@ impl Server {
                     let mut session = self.db.session(id)?;
                     session.state = "interrupted".into();
                     session.error = Some(
-                        "Workspace preparation cancelled; any created checkout is retained.".into(),
+                        "Workspace preparation cancelled; any checkout it made is kept.".into(),
                     );
                     session.attention = true;
                     self.db.save_session(&session)?;

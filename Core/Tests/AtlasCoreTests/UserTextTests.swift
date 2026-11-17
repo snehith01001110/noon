@@ -116,3 +116,23 @@ import Testing
     // A moved head is never the same content.
     #expect(!first.sameContent(as: try json(2, "h2").decode(WorkspaceChanges.self)))
 }
+
+/// PL16: the task service's raw failures (marked `user-text: internal`) never reach the
+/// window as they are: each is replaced by plain words.
+@Test func theTaskServicesRawFailuresAreAlwaysReplaced() {
+    let raw = [
+        "Incompatible runtime protocol 2", "Unsupported Noon runtime", "Runtime returned an empty response",
+        "Runtime response exceeds framing limit", "Runtime write failed: Broken pipe", "Runtime is disconnected. Click Reconnect.",
+        "The runtime hasn’t responded for 15 seconds. Connection closed; workspaces retained.",
+        "The previous 'snapshot' request is still waiting for the runtime.", "This runtime does not support this workspace action.",
+        "Too many pending runtime requests", "Runtime request 'snapshot' timed out; waiting for its response.",
+        "Runtime request 'snapshot' is taking longer than expected; the runtime will still apply it, in order. Other terminals remain available.",
+        "Runtime request 'snapshot' timed out; connection closed and workspaces retained.",
+    ]
+    let banned = #/(?i)\b(providers?|observations?|evidence|retained|membership|runtime)\b/#
+    for detail in raw {
+        let message = AtlasIssue(detail).message
+        #expect(message != detail, "\(detail)")
+        #expect(message.firstMatch(of: banned) == nil, "\(detail) → \(message)")
+    }
+}

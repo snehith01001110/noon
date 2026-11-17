@@ -73,8 +73,11 @@ public struct AgentNotificationLedger: Sendable {
     private static func silentStop(_ session: SessionRecord) -> Bool {
         // `session.stop` during preparation records this exact cancellation
         // outcome as interrupted. Other interruptions still need attention.
-        session.state == .interrupted && session.error ==
-            "Workspace preparation cancelled; any checkout it made is kept."
+        // The runtime's text; a runtime from before PL16 (an older SSH helper) sends the old one.
+        session.state == .interrupted && [
+            "Workspace preparation cancelled; any checkout it made is kept.",
+            "Workspace preparation cancelled; any created checkout is retained.",  // user-text: internal
+        ].contains(session.error ?? "")
     }
     private static func phaseKind(_ session: SessionRecord) -> Kind? {
         if silentStop(session) { return nil }

@@ -40,6 +40,17 @@ public struct AtlasIssue: Sendable {
         if detail.contains("Too many pending runtime requests") {
             return "Noon’s task service is busy and didn’t accept this request. Wait a moment, then try again; your other tasks keep running."
         }
+        // A task service of another version, or a reply Noon can't read (PL16: the
+        // client's own words for these are only the technical details).
+        if detail.contains("Unsupported Noon runtime") || detail.contains("Incompatible runtime protocol") {
+            return "This Noon and its task service are different versions. Quit and reopen Noon; on a computer over SSH, Noon updates its helper once no task runs there."
+        }
+        if detail.contains("exceeds framing limit") || detail.contains("returned an empty response") || detail.contains("Runtime write failed") {
+            return "Noon couldn’t read its task service’s reply. Your files and tasks are unchanged; click Reconnect."
+        }
+        if detail.contains("does not support this workspace action") {
+            return "This computer’s task service is older than this Noon and can’t do that yet; it updates once no task runs there."
+        }
         if detail.contains("isn’t connected to its task service yet") {
             return "Noon is still connecting to its task service. Try again in a moment."
         }

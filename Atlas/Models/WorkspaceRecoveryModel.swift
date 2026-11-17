@@ -151,7 +151,7 @@ final class WorkspaceRecoveryModel: ObservableObject {
             snapshots[sessionID] = result
         } catch {
             guard current(admission, sessionID: sessionID) else { return }
-            fail(sessionID, error.localizedDescription)
+            fail(sessionID, AtlasIssue(error.localizedDescription).message)
         }
     }
 
@@ -178,7 +178,7 @@ final class WorkspaceRecoveryModel: ObservableObject {
             }
         } catch {
             if current(admission, sessionID: captured.sessionID) {
-                fail(captured.sessionID, error.localizedDescription + " Refresh the inspection before another action.")
+                fail(captured.sessionID, AtlasIssue(error.localizedDescription).message + " Refresh the inspection before another action.")
             }
         }
         let stillCurrent = current(admission, sessionID: captured.sessionID)
