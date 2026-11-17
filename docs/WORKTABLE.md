@@ -19,7 +19,7 @@ below pass. No readiness percentage or date.
 | Hosts | Linux x86_64/aarch64 over SSH in the next release; macOS and Windows hosts unsupported. Manual SSH/real-agent acceptance pending. |
 | Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
 | Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`, and new Claude Code releases with `scripts/check_claude_hooks_installed.py`. |
-| Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. The user's decision, November 14: merged workspaces are also freed automatically, under PL13's added rules, once PL13 lands; until then cleanup is manual only. |
+| Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. The user's decision, November 14: merged workspaces are also freed automatically, under PL13's added rules (on `main` since November 16; off until the user chooses the days). |
 | Distribution | Signed, notarized direct download. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. |
 | Agent activity on the map | Shell reads (plain, literal commands only; the command is never stored) count for both providers. Each agent has its own token. Rules: [provider contract](PROVIDER_RELEASE_CONTRACT.md). |
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. Agents look at the UI through off-screen renders: the map's, and from PL0 the other screens' (the user's decision, November 14). The reference look is Zed and Ghostty. |
@@ -28,17 +28,30 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later, said plainly on the site (the user's decision, November 14). No accounts or billing before launch. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 14, 2026)
+## State (November 16, 2026)
 
-- **The public launch is planned** (the user's request, November 14: what
-  is missing before marketing to public users, asked one question at a
-  time, "dont execute the tickets, just make them"):
-  [LAUNCH_SPRINT.md](LAUNCH_SPRINT.md), PL0–PL28, nothing implemented. Its
-  "The decisions" holds the user's nineteen answers; its "What a stranger
-  meets today" is read from `main` at `9363f71b`. Marketing waits until
-  every ticket has landed (the user's answer: "Everything first"). Written
-  by Fable 5.2 at xhigh effort (session metadata); documentation only, link
-  and diff checks.
+- **The public launch sprint is executed, but not all of it** (the user's
+  request, November 16: "run the tickets on the backlog. complete them. end
+  to end and tested"; [LAUNCH_SPRINT.md](LAUNCH_SPRINT.md), its Status per
+  ticket). On `main`: PL0–PL18 (PL18 in part), PL21–PL25. Each ticket passed
+  one fresh Opus review after its repairs, confirmed by the same reviewer;
+  minors in FOLLOW_UPS.md. Final gates on the tip: fast, app and runtime exit
+  0 (`build/Chain2/`; earlier tips' in `build/Chain/`), private Debug exit 0;
+  per-ticket evidence in `build/PL7/`–`build/PL25/`. Not done or held:
+  **PL19** (one row everywhere) and **PL20** (sheets, buttons, headers) not
+  started; **PL18**'s compact title row, cards inside panes, the header's
+  colour edge, Increase Contrast/Reduce Transparency and a smaller window;
+  **PL26** (the map survives an update) implemented on `launch/pl26` but
+  held: its review found the rename-over swap unsafe under WAL readers (mixed
+  logs, a crash window), an interrupted update re-reading everything, only the
+  building project marked updating, and overlays frozen during an update; it
+  needs a redesign (SQLite's backup API into the served index, deltas kept on
+  it), not a patch; **PL25** wasn't run natively on Git 2.39 or 2.34 (building
+  Git from source was refused here; the container service is stopped); **PL27**
+  is prepared, not pushed (branch `launch-pl27` in `~/Developer/noon-site`);
+  **PL28** is the user's. Real-agent runs (the user's own logins, a few cents
+  each): PL22's Stop tests before and after, PL24's Claude Code run. Executor
+  and reviewers: Opus 5.5 at high effort (the user's override for the sprint).
 
 - **The map-at-any-zoom sprint is complete** (the user's request, November
   13: "execute all these tickets end to end"; [MAP_ZOOM_SPRINT.md](MAP_ZOOM_SPRINT.md),
@@ -232,13 +245,13 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 `main`), checks, one fresh review (the model selection or its explicit
 override), merge, push, then update the Play checkout without launching it.
 
-1. **The public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md): read its
-   Status and Order, then the ticket). PL0 (renders of the screens) and PL1
-   (timing a task's start) first, then PL17 (one spacing scale), then the
-   lanes in its Order. Tagged tickets are **[Opus 5.5, Fable 5.1 or Fable
-   5.2, high+]** (its author's suggestion; the user can narrow it). PL27
-   (the website) and any release wait for the user's word; PL28 is the
-   user's own walk-through. PL25 is the Git 2.39 follow-up above.
+1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
+   Status): PL26's redesign (backup API into the served index, deltas on it,
+   `updating` from the served meta at queue time, stamps from the next index;
+   its review's four majors are in its branch's history), PL19, PL20, PL18's
+   remainder; PL25's native runs on Git 2.39 and 2.34 once the user allows
+   building Git or starting the container service. PL27 (the website) and any
+   release wait for the user's word; PL28 is the user's own walk-through.
 2. **Codex's upstream review from 0.162.1 to 0.169.0**
    (`scripts/check_codex_hooks_upstream.py`; the installed check already
    passes on 0.169.0). Then the follow-ups the across-projects sprint left
@@ -346,27 +359,37 @@ all new-candidate checks and manual pending items when a release is authorized.
 In the order that unblocks the most:
 
 - **The public launch, yours to do or decide** (LAUNCH_SPRINT.md):
-  - **Words to approve:** the site's headline "See every agent." and the
-    line "Public beta. Free now; a paid version will come later, and we'll
-    say what stays free before anything changes." (PL27).
-  - **To set up, needing your accounts:** `support@thenoonlight.com`, the
-    address reports are posted to, and issue templates in `noon-releases`
-    (PL23); a recording of sixty to ninety seconds for the site (PL27).
-  - **One old decision the launch touches:** P1.14b, removing the "target
-    areas" picker from New Task (recommended yes: a newcomer sees two
-    pickers for one idea; PL5 removes it if you agree).
+  - **Words to approve, then the push:** the site's launch page is prepared on
+    branch `launch-pl27` of a clone in `~/Developer/noon-site` (not pushed):
+    the headline "See every agent." and its line, "Public beta. Free now; a
+    paid version will come later, and we'll say what stays free before
+    anything changes.", the new sections, the trust lines and the changed
+    answers. Say the word to push it (and check Pages); Help as site pages
+    still needs a way to publish the Markdown.
+  - **To set up, needing your accounts:** the `support@thenoonlight.com`
+    mailbox (Help and the install guide now point to it, and Send Feedback…
+    writes to it), the endpoint at thenoonlight.com for posted reports, issue
+    templates in `noon-releases` (PL23); a recording of sixty to ninety
+    seconds for the site (PL27).
+  - **A permission for PL25:** run the cleanup suites natively on Git 2.39
+    and 2.34, by building Git from source here (refused in this session) or
+    starting the container service for the Debian 12 fixture.
+  - **PL26's redesign:** the held branch `launch/pl26` and its review's four
+    majors (the swap under WAL readers, an interrupted update, the queued
+    projects, the overlays); say if it should be redone next.
   - **Decisions taken for you in the tickets; say if any should change:**
     Noon pastes a prepared message into the agent's input and never sends
-    it (PL11); automatic freeing waits three days, never stops an agent,
-    and keeps any workspace holding an ignored file Noon doesn't recognise
-    (PL13); pull requests open in the browser with no GitHub sign-in in
-    Noon (PL12); a project's setup command is never taken from the
-    repository (PL3); the spacing scale's starting values (PL17).
-  - **Added beyond your answers, because a stranger would hit them:** side
-    by side diffs (PL9), your own terminal font (PL21), Stop ending what
-    the agent started (PL22), names without "Atlas" in what Noon writes
-    (PL24), cleanup on Debian 12's Git (PL25), the map kept through an
-    update (PL26). Say if any should wait until after launch.
+    it (PL11); Commit and Merge… reaches merged in two clicks, freeing the
+    workspace is off until ticked and then adds a third (PL10); automatic
+    freeing is off until you choose, then waits the days you choose, never
+    stops an agent, and keeps any workspace holding an ignored file Noon
+    doesn't recognise, a program working in it, or no commits of its own
+    (PL13); pull requests open in the browser with no GitHub sign-in in Noon
+    (PL12); a project's setup command is never taken from the repository
+    (PL3); the spacing scale's starting values (PL17); Stop keeps shared
+    servers an agent started (ssh, watchman, gpg-agent, tmux…) and names
+    them (PL22); an editor outside Noon holding unsaved text without the
+    file open can't be seen before an automatic freeing (PL13).
   - **At the end:** the launch walk-through (PL28), about ninety minutes
     on the candidate build.
 - **The map at any zoom, acceptance** (MZ0–MZ12 on `main`; Play builds
@@ -470,10 +493,10 @@ In the order that unblocks the most:
   before starting ("recent account payments have failed or your spending
   limit needs to be increased"). Fix the payment or raise the limit in
   GitHub's Billing settings. The same gate passes locally.
-- **P1.14b–c, removing the legacy graph:** still a decision. It removes the
-  new-task sheet's area picker (used while a project has no map yet) and the
-  legacy area inspector; the legacy graph's types are shared with the
-  canvas's connection filter.
+- **P1.14c, removing the rest of the legacy graph:** still a decision (you
+  accepted P1.14b on November 16 and PL5 removed New Task's area picker). It
+  removes the legacy area inspector; the legacy graph's types are shared with
+  the canvas's connection filter.
 - **Rust pinning (P0.10):** whether to pin Rust locally with
   `rust-toolchain.toml` (rustup would download 1.94.1 beside `stable`
   before the next build, Play's included).
@@ -488,14 +511,13 @@ In the order that unblocks the most:
 
 ## Known limits
 
-- **Git 2.39 cleanup — explicitly deferred by the user November 13.** SSH
-  tasks work, but Workspace Cleanup safely refuses even clean workspaces because
-  Git 2.39 lacks configuration/attribute-path inspection commands. No files are
-  deleted on refusal. The user explicitly accepted releasing 0.4.0 without
-  this compatibility fix; do not raise the Linux Git minimum silently. Track
-  a fix that preserves configuration-race, content and deletion safeguards,
-  with native Git 2.39 regression and fresh review. Evidence:
-  `build/RC15/linux-validation-review.md` and `linux-before-git-2.54/`.
+- **Git 2.39 cleanup (PL25, November 16):** a Git before 2.42 gets Noon's own
+  superset of the configuration and attribute files Git reads (the safeguards
+  unchanged); tested by forcing that path on this Mac's Git through the
+  cleanup suites, not yet natively on Git 2.39 (the user's permission to build
+  Git or start the containers is needed). A computer whose Git is older than
+  2.39 is told so when it connects (`git_too_old`); Ubuntu 22.04's 2.34 is
+  below it. The released 0.4.0 still refuses on 2.39 (RC15's evidence).
 - **A task's copies (XP6–XP8, November 13):** a copy's Git activity (the
   status sampler, Trace2) isn't observed, only its writes and the agent's
   hook-reported reads and edits; copies are prepared one after another, so
@@ -632,14 +654,15 @@ sample the process (`sample <pid> 2`) before quitting it.
   the rule rests on Codex 0.162.1's process layout, rechecked by
   `check_codex_hooks_installed.py`. Claude relies on Claude waking its agent
   when the commands end.
-- **Stop and background commands (to check):** stopping a task signals the
-  agent's process group and the terminal's foreground group
-  (`signal_unreaped` in `supervisor.rs`), not commands in sessions of their
-  own (Claude's background shells, Codex's commands, Codex's MCP servers in
-  their own groups). They end only if the agent ends them within the 750 ms
-  before SIGKILL (not yet checked with either real agent). Process
-  ownership: check real Claude Code and Codex, then decide whether Stop
-  should end the agent's whole tree (`background.rs` finds it).
+- **Stop and what the agent started (PL22, November 16):** Stop ends what was
+  in the agent's tree and session at Stop, and any other process the
+  supervisor recorded (each fork on macOS, the tree every 500 ms, the task's
+  marker descriptor, the environment on Linux) only when it works in the
+  task's workspace or copies and isn't a shared server (ssh, watchman,
+  gpg-agent, tmux…), which are kept and named on the task. Missed: a daemon
+  whose middle process exits the instant it forks. Measured with real agents
+  (`build/PL22/`): Claude Code's detached command outlived Stop before, ends
+  after. Not run: the SSH fixture.
 - **Codex background subagents** don't keep a task Working: its Stop event
   lists no background work. Using SubagentStart/SubagentStop changes Atlas's
   hook definitions (one more trust prompt) and needs checks of real payloads.

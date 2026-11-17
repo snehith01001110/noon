@@ -9,6 +9,40 @@ map tickets.
 
 ## Open follow-ups
 
+- From the launch sprint's reviews, PL7–PL25 (November 16):
+  - PL7: a task whose workspace cleanup completed can never be renamed, yet the
+    app still offers Rename Task….
+  - PL9: the measure harness draws unified rows only; toggling side by side
+    keeps the scroll's anchor only roughly.
+  - PL11: an agent without hooks (a terminal provider) always times out on Ask
+    Agent's paste wait; replaying a task's history can show the paste mode early.
+  - PL12: the tab's text for a refused push; Push Branch… stays enabled after
+    the task's workspace was cleaned up.
+  - PL13: a reconnect that reuses the same client object (or an address reused
+    by ObjectIdentifier) doesn't re-send the unsaved list (the runtime then frees
+    nothing: the safe side); a helper kept alive by running tasks keeps its old
+    setting until the app reconnects; a process scan that fails reports nobody
+    using the workspace; on Linux `comm` is cut to 15 characters, so
+    `tracker-miner-fs-3` isn't matched by name (it keeps the workspace).
+  - PL16: check_user_text's skip rules (`log.`, `print(`) can hide a visible
+    line (one, mapped by AtlasIssue, found); its self-test has no sample for the
+    name rule.
+  - PL21: Settings → Terminal's size doesn't follow ⌘+ and ⌘− while Settings is
+    open (one click there sets it from its own value).
+  - PL22: a tmux server the agent started in the workspace is still followed, so
+    a shell the user opens in it and keeps in the task's folder ends with Stop;
+    the runtime-disconnect path stops without the tree at Stop (only processes in
+    the task's places end: the safe side); the Linux build and the SSH fixture
+    weren't run; a daemon whose middle process exits the instant it forks isn't
+    recorded.
+  - PL23: Play's Debug build may run in Xcode's coalition, so its crash reports
+    aren't offered; the support mailbox must exist before a release points to it.
+  - PL24: the task menu's "This task's branch" line is disabled, so its tooltip
+    may not show inside the menu.
+  - PL25: Apple's Git also reads `<CLT|Xcode>/usr/share/git-core/gitconfig` and
+    `gitattributes`, which neither `git var` nor the fallback pins (root-owned).
+  - A timing test, LaunchTransportTests' aLaunchFailingAfterItsTimeoutIsReported,
+    failed once under load and passed on rerun.
 - From PL6's review (November 16): the title cleaner removes control and the
   common bidirectional characters, not every invisible one (U+061C, U+180E);
   each stored title adds an `events` row (at most one every 2 s while titles
