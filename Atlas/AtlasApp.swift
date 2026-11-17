@@ -60,6 +60,10 @@ struct AtlasApp: App {
             CommandGroup(replacing: .help) {
                 HelpMenuItems(notices: false)
                 Button("Show the Guide Again") { store.guide.reopen() }
+                Divider()
+                // PL23: nothing is sent without a click.
+                Button("Send Feedback…") { store.feedbackRequest = FeedbackRequest() }
+                Button("Report an Issue") { NSWorkspace.shared.open(Feedback.issueURL(versions: store.versionsLine)) }
                 Button("Reveal Logs") { store.revealLogs() }
                 Button("Save Diagnostics…") { store.saveDiagnostics() }
                 Divider()

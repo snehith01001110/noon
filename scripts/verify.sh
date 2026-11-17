@@ -46,6 +46,8 @@ if runs fast; then
   python3 scripts/check_failure_colours.py
   # PL17: spacing, radii and text sizes under Atlas/Views come from the theme's scale.
   python3 scripts/check_spacing.py
+  # PL23: nothing opens a network connection but what the user sends.
+  python3 scripts/check_network.py
   # PL16: no internal words in what the window says.
   python3 scripts/check_user_text.py --self-test && python3 scripts/check_user_text.py
   python3 scripts/check_plurals.py

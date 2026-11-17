@@ -116,6 +116,8 @@ final class AtlasStore: ObservableObject, TickPublishing {
     let autoFree = AutoFreeModel()
     /// PL14: the first session's guide.
     let guide = GuideModel()
+    /// PL23: Help → Send Feedback…, or the offer after a crash.
+    @Published var feedbackRequest: FeedbackRequest?
     var autoFreeUnsaved: AnyCancellable?
     /// SP4a: the Tasks list's row models and what a row does (`AtlasStore+TaskRows`).
     let taskRows = TaskRowModels(), taskRowActions = TaskRowActions()

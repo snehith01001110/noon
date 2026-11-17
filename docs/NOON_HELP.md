@@ -866,7 +866,18 @@ replacing the app by hand works too.
 
 ## Reporting a problem
 
-Email [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Include:
+The quickest way: **Help → Send Feedback…**. Say what happened, add your
+email if you'd like a reply, and leave **Attach diagnostics** ticked (**Show
+What's in It** saves the zip so you can look first). Nothing is sent until you
+press Send, which writes an email to
+[support@thenoonlight.com](mailto:support@thenoonlight.com) in your mail app with
+the zip attached. If Noon or its background service quit unexpectedly, the next
+time you open Noon it offers to send the crash report the same way (**Show
+Report**, **Send…**, **Don't Send**), your home folder written `~`. **Help →
+Report an Issue** opens the public issue tracker with your versions filled in.
+Noon has no analytics and sends nothing by itself.
+
+Or email [support@thenoonlight.com](mailto:support@thenoonlight.com) yourself. Include:
 - your Noon, macOS and agent versions;
 - what you did and what happened, ideally reproduced in a small throwaway
   project;

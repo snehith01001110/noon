@@ -235,6 +235,8 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
                    let model = renderHelp(anchor: "cleaning-up-workspaces"); model.query = "cleanup"
                    return AnyView(HelpWindow(model: model))
                }),
+        Screen(name: "feedback", summary: "Send Feedback", size: CGSize(width: 520, height: 520), prepare: { _ in },
+               view: { _ in AnyView(FeedbackSheet(request: FeedbackRequest())) }),
         Screen(name: "attention", summary: "The Attention list", size: CGSize(width: 420, height: 360), prepare: { _ in },
                view: { _ in AnyView(AttentionInboxView()) }),
     ]

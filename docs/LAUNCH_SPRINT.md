@@ -21,6 +21,19 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL23:** Help → Send Feedback… (what happened, an optional reply address,
+  Attach diagnostics with Show What's in It: Save Diagnostics' own zip, home as
+  `~`, at most 10 MB) writes an email to support@thenoonlight.com through the
+  system's share service; nothing is sent without a click. After Noon or its
+  background service quit (`~/Library/Logs/DiagnosticReports`, `Noon-…`,
+  `atlas-runtime-…` newer than the last opening), the next opening offers Send… /
+  Don't Send / Show Report. Help → Report an Issue opens noon-releases' new-issue
+  page with the versions. One destination type (`FeedbackDestination`): the
+  endpoint's post is written and tested against a local server, waiting for the
+  user's endpoint; `check_network.py` (verify.sh fast) fails on any other network
+  use. Each release keeps its dSYMs (`scripts/release/build.sh`). The Gmail
+  address is gone from Help and the install guide. The user's part: the mailbox,
+  the endpoint, issue templates in noon-releases.
 - **PL24:** merge commits read `Merge Noon task "<title>" into main` (the user's
   name for the task, else the agent's title, else the instructions' first line)
   with `Noon-Task:` and `Noon-Source:` trailers (nothing reads the old

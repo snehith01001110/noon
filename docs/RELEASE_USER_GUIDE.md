@@ -4,7 +4,7 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 (the ZIP is attached to each release of
 [noon-releases](https://github.com/snehith01001110/noon-releases/releases)),
 where each version's SHA-256 checksum is listed. Support:
-[snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
+[support@thenoonlight.com](mailto:support@thenoonlight.com). Use no other copy.
 
 ## Next release — work across projects
 
@@ -345,7 +345,7 @@ pre-merge-commit and commit-msg.
 
 ## Reporting a problem
 
-Email [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Include Noon/macOS/provider versions, the action
+Email [support@thenoonlight.com](mailto:support@thenoonlight.com). Include Noon/macOS/provider versions, the action
 you took, the observed result and a small reproduction in a disposable project.
 Attach Noon's log (Help → Reveal Logs shows `runtime.log` and the previous
 `runtime.log.1` in Finder; it records task starts, ends and failures, never

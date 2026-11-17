@@ -99,6 +99,12 @@ hardened runtime and **only** `com.apple.security.cs.allow-jit`, from
   ATLAS_LAYOUT_ELK=<app>/Contents/Resources/elk/elk.bundled.js swift test --package-path Core
   --filter LayoutHelperClientTests` against the extracted app. It must pass.
 
+**Debug symbols (PL23):** `scripts/release/build.sh` copies the Release build's
+`.dSYM` bundles (Noon.app.dSYM and the frameworks') into `<out>/symbols/` and fails
+without Noon's. Keep each released candidate's `symbols/` with its other evidence
+(`build/RC<n>/`): a crash report a user sends (Help → Send Feedback…, or the offer
+after a crash) is symbolicated with them (`atos`, or Console).
+
 ## Bundled Linux helper checks
 
 The Release build requires Zig, cargo-zigbuild and both Rust musl targets
