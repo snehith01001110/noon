@@ -256,7 +256,7 @@ fn stored_paths(store: &Store) -> Result<BTreeSet<Vec<u8>>> {
 pub fn build(
     data: &Path,
     request: &Request,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut dyn FnMut(usize, usize, bool),
     between: &mut dyn FnMut(&mut Store) -> Step,
 ) -> Result<Option<(Done, Store)>> {
     let started = std::time::SystemTime::now();
@@ -266,18 +266,33 @@ pub fn build(
     let meta = store.meta()?;
     // PL26: a new extractor reads every file again; the last complete index stays
     // served meanwhile, and the new one is built beside it and swapped in whole.
+    // The served index stays open meanwhile: the tasks' deltas go on into it
+    // (`between` is handed it), so their overlays move while the update builds.
     let updating = is_update(meta.as_ref());
+    let mut served = None;
     if updating {
-        drop(store);
-        store = Store::open_next(&dir)?;
+        let next = Store::open_next(&dir)?;
+        served = Some(std::mem::replace(&mut store, next));
     } else {
         // A next index an earlier update left is moot.
         Store::discard_next(&dir)?;
     }
-    // Rows another extractor made are read again.
-    let stamps = match &meta {
+    // Rows another extractor made are read again. An update's own rows are the
+    // next index's: an interrupted update, started again for a newer map or
+    // listing, doesn't read again the files it already read.
+    let next_meta = if updating { store.meta()? } else { None };
+    let made_by = if updating {
+        next_meta.as_ref()
+    } else {
+        meta.as_ref()
+    };
+    let stamps = match made_by {
         Some(meta) if meta.base.extractor == EXTRACTOR => store.stamps()?,
         _ => Default::default(),
+    };
+    let mut between = |building: &mut Store| match served.as_mut() {
+        Some(served) => between(served),
+        None => between(building),
     };
     // The same map, already built: nothing to do.
     if let Some(meta) = meta {
@@ -346,8 +361,9 @@ pub fn build(
     let total = listed.paths.len();
     let mut read = 0usize;
     let mut done = resume;
-    if done > 0 {
-        progress(done, total);
+    // An update says so at once: the last index's tiles stay shown meanwhile.
+    if done > 0 || updating {
+        progress(done, total, updating);
     }
     for chunk in listed.paths[resume..].chunks(BATCH) {
         if let Step::Stop = between(&mut store) {
@@ -376,7 +392,7 @@ pub fn build(
         done += chunk.len();
         batch.resume_at(done as i64)?;
         batch.commit()?;
-        progress(done, total);
+        progress(done, total, updating);
     }
     let listed: BTreeSet<&[u8]> = listed.paths.iter().map(Vec::as_slice).collect();
     let stale: Vec<Vec<u8>> = stored_paths(&store)?
@@ -395,7 +411,7 @@ pub fn build(
     }
     // LM3b: import edges, written only where they changed.
     let rows = store.file_rows()?;
-    let Some(extraction) = super::extract::extract(&mut store, &mut parents, &rows, between)?
+    let Some(extraction) = super::extract::extract(&mut store, &mut parents, &rows, &mut between)?
     else {
         return Ok(None);
     };
@@ -443,8 +459,9 @@ pub fn build(
     if resume > 0 || store.revision()? != started_revision {
         store.mark_overlays_stale()?;
     }
-    if updating {
-        store = Store::promote_next(&dir, store)?.store;
+    if let Some(mut served) = served {
+        Store::adopt_next(&dir, &mut served, store)?;
+        store = served;
     }
     Ok(Some((
         Done {

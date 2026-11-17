@@ -135,7 +135,7 @@ enum WholeMapLoad: Equatable, Sendable {
                    complete: Bool = true) -> WholeMapLoad? {
         if let status, status.state == "failed" { return .failed(reason: status.reason, tilesShown: tilesShown) }
         // PL26: said even with the last index's tiles shown.
-        if let status, status.updating == true, ["building", "paused"].contains(status.state) {
+        if let status, status.updating == true, ["queued", "building", "paused"].contains(status.state) {
             return .updating(done: status.filesDone ?? 0, total: status.filesTotal ?? 0)
         }
         if tilesShown { return nil }

@@ -1,9 +1,9 @@
 //! PL26: an update builds the next index beside the one served (split from tests.rs, N9).
 use super::*;
 
-/// PL26: an update builds the next index beside the one served, and swaps it in whole.
+/// PL26: an update builds the next index beside the one served, and copies it in whole.
 #[test]
-fn an_update_serves_the_last_index_until_the_next_one_is_swapped_in_whole() {
+fn an_update_serves_the_last_index_until_the_next_one_is_copied_in_whole() {
     let (_temp, project) = folder();
     filled(&project, 300, 50);
     let old = base();
@@ -56,25 +56,54 @@ fn an_update_serves_the_last_index_until_the_next_one_is_swapped_in_whole() {
     }
     batch.commit().unwrap();
     next.finish_base(Status::Complete, &[]).unwrap();
-    // A reader of the old index, open across the swap, keeps reading it whole.
+    // A task's overlay, written into the served index during the update.
+    let mut served_store = open(&project);
+    served_store.put_session(&session("t1")).unwrap();
+    let mut batch = served_store.overlay_batch("t1").unwrap();
+    batch
+        .put(
+            &changed("g/file0001.ts", OverlayStatus::Modified, 1),
+            &[import("g/file0002.ts")],
+        )
+        .unwrap();
+    batch.commit().unwrap();
+    // A reader in the middle of a read across the swap keeps its snapshot of the
+    // old index; one opened before it and reading after sees the new one whole.
+    let during = crate::codegraph::query::open(&project).unwrap().unwrap();
+    during.conn.execute_batch("BEGIN").unwrap();
+    assert_eq!(count(&during, "files"), 300);
     let before = crate::codegraph::query::open(&project).unwrap().unwrap();
-    let old_size = std::fs::metadata(crate::codegraph::store::database_path(&project))
-        .unwrap()
-        .len();
-    let promoted = Store::promote_next(&project, next).unwrap();
-    assert_eq!(promoted.rebuilt, None);
+    Store::adopt_next(&project, &mut served_store, next).unwrap();
     assert_eq!(
-        count(&before, "files"),
+        count(&during, "files"),
         300,
-        "an open reader keeps the old index"
+        "a read under way keeps its snapshot"
     );
-    drop(before);
-    // One step: the served name is the new index; nothing of the next is left, and
-    // the old index's space went with its name.
+    during.conn.execute_batch("COMMIT").unwrap();
+    assert_eq!(count(&during, "files"), 200);
+    assert_eq!(count(&before, "files"), 200);
+    let check: String = before
+        .conn
+        .query_row("PRAGMA quick_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    drop((during, before));
     assert_eq!(
         served(),
         (crate::codegraph::base::EXTRACTOR.to_owned(), 200)
     );
+    // The task's overlay came over, stale until its relist checks it.
+    let stale: (i64, i64) = served_store
+        .conn
+        .query_row(
+            "SELECT count(*), sum(stale) FROM overlays WHERE session = 't1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(stale, (1, 1));
+    assert_eq!(count(&served_store, "overlay_edges"), 1);
+    // Nothing of the next index is left.
     for leftover in ["", "-wal", "-shm"] {
         assert!(
             !project
@@ -83,22 +112,46 @@ fn an_update_serves_the_last_index_until_the_next_one_is_swapped_in_whole() {
             "{leftover}"
         );
     }
-    assert!(
-        std::fs::metadata(crate::codegraph::store::database_path(&project))
-            .unwrap()
-            .len()
-            < old_size
-    );
     assert!(!crate::codegraph::base::is_update(
-        promoted.store.meta().unwrap().as_ref()
+        served_store.meta().unwrap().as_ref()
     ));
-    // Written to again in WAL mode, as before.
-    let mode: String = promoted
-        .store
+    // Still written to in WAL mode, and opened again whole.
+    let mode: String = served_store
         .conn
         .query_row("PRAGMA journal_mode", [], |r| r.get(0))
         .unwrap();
     assert_eq!(mode, "wal");
+    drop(served_store);
+    let reopened = Store::open(&project).unwrap();
+    assert_eq!(reopened.rebuilt, None);
+    assert_eq!(count(&reopened.store, "files"), 200);
+}
+
+/// PL26 review: an update interrupted between batches never leaves a mix; the old
+/// index stays served whole until the copy commits.
+#[test]
+fn an_update_left_before_its_copy_leaves_the_last_index_served() {
+    let (_temp, project) = folder();
+    filled(&project, 50, 10);
+    let updated = BaseMeta {
+        extractor: crate::codegraph::base::EXTRACTOR.into(),
+        ..base()
+    };
+    let mut next = Store::open_next(&project).unwrap();
+    next.begin_base(&updated, "sha256:listing").unwrap();
+    let mut batch = next.base_batch().unwrap();
+    batch
+        .put_file(&file("only.ts", "sha256:only"), &[])
+        .unwrap();
+    batch.commit().unwrap();
+    next.finish_base(Status::Complete, &[]).unwrap();
+    // The runtime ends here (the copy never ran): the old index is served, its
+    // log is its own, and it opens without being made again.
+    drop(next);
+    let opened = Store::open(&project).unwrap();
+    assert_eq!(opened.rebuilt, None);
+    assert_eq!(count(&opened.store, "files"), 50);
+    assert!(project.join(crate::codegraph::store::NEXT_NAME).exists());
 }
 
 #[test]

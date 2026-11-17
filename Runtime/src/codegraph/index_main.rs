@@ -660,9 +660,8 @@ impl Child {
         // committed, so a recycled child always gets further than the last.
         let mut batches = 0usize;
         let mut last_progress: Option<Instant> = None;
-        // PL26: a new extractor's update, built beside the index still served.
-        let updating = base::updating(&data, &project);
-        let mut progress = |done: usize, total: usize| {
+        // PL26: `updating`, a new extractor's update built beside the index served.
+        let mut progress = |done: usize, total: usize, updating: bool| {
             if done == total
                 || last_progress.is_none_or(|t| t.elapsed() >= Duration::from_millis(250))
             {
@@ -746,9 +745,16 @@ impl Child {
             Err(error) => {
                 // A damaged database is deleted; the runtime's next order builds
                 // it again.
+                // PL26: during an update, the next index only; the last complete one
+                // stays served (when it is the damaged one, it can't say it is
+                // being updated, and goes too).
                 if store::damaged(&error) {
                     if let Ok(dir) = base::project_dir(&self.data, &project) {
-                        let _ = Store::remove(&dir);
+                        let _ = if base::updating(&self.data, &project) {
+                            Store::discard_next(&dir)
+                        } else {
+                            Store::remove(&dir)
+                        };
                     }
                 }
                 emit(

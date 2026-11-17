@@ -172,6 +172,9 @@ impl Indexer {
             } else {
                 State::Queued
             };
+            // PL26: a project whose last complete index another extractor made is
+            // updated beside it; said while it waits its turn too, so its tiles show.
+            let updating = !self.stopped && super::base::updating(&self.data, &request.project);
             self.projects.insert(
                 request.project.clone(),
                 Tracked {
@@ -180,7 +183,7 @@ impl Indexer {
                     state,
                     files_done: 0,
                     files_total: 0,
-                    updating: false,
+                    updating,
                     files_read: None,
                     reason: self.stopped.then(|| "indexer_stopped".to_owned()),
                     symbols_pending: false,
@@ -524,7 +527,7 @@ impl Indexer {
                 status["files_read"] = json!(read);
             }
             // PL26: its last complete index is still served, its files readable.
-            if t.updating && matches!(state, "building" | "paused") {
+            if t.updating && matches!(state, "queued" | "building" | "paused") {
                 status["updating"] = json!(true);
             }
             // LM10a review: the base's symbol pass not yet done.
@@ -681,6 +684,45 @@ impl Indexer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_waiting_for_its_update_says_so_at_once() {
+        // PL26 review: every project an update waits for shows its last index's
+        // tiles, not only the one building.
+        use crate::codegraph::store::{BaseMeta, Status, Store};
+        let temp = tempfile::tempdir().unwrap();
+        let project = "0f0e0c0a-0000-4000-8000-000000000026";
+        let dir = super::super::base::project_dir(temp.path(), project).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut store = Store::open(&dir).unwrap().store;
+        let older = BaseMeta {
+            extractor: "pl26-older.v0".into(),
+            generation: 1,
+            head: "a".repeat(40),
+            index_sha256: String::new(),
+            publication_id: "pub-1".into(),
+        };
+        store.begin_base(&older, "sha256:listing").unwrap();
+        store.finish_base(Status::Complete, &[]).unwrap();
+        drop(store);
+        let mut indexer = Indexer::new(temp.path(), |_| {});
+        let request = |project: &str| Request {
+            project: project.into(),
+            generation: 2,
+            publication_id: "pub-2".into(),
+            root: PathBuf::from("/unused"),
+            common: PathBuf::from("/unused"),
+        };
+        let fresh = "0f0e0c0a-0000-4000-8000-000000000027";
+        indexer.follow(vec![request(project), request(fresh)]);
+        let statuses = indexer.statuses();
+        assert_eq!(statuses[project]["state"], "queued");
+        assert_eq!(statuses[project]["updating"], true);
+        assert!(
+            statuses[fresh].get("updating").is_none(),
+            "a first build is no update"
+        );
+    }
 
     #[test]
     fn changed_and_dropped_overlays_move_the_count_and_unchanged_ones_dont() {

@@ -174,10 +174,11 @@ public struct CodeGraphStatus: Codable, Sendable, Equatable {
         self.filesRead = filesRead; self.reason = reason; self.overlays = overlays; self.updating = updating
     }
     /// What the whole map's files are read again for: the base, never its overlays
-    /// (an update's progress isn't a new base: its files are read once).
+    /// (an update's progress isn't a new base, nor its waiting, building or pausing:
+    /// its files are read once).
     public var filesKey: CodeGraphStatus {
         updating == true
-            ? CodeGraphStatus(state: state, generation: generation, updating: true)
+            ? CodeGraphStatus(state: "updating", generation: generation, updating: true)
             : CodeGraphStatus(state: state, generation: generation, filesDone: filesDone, filesTotal: filesTotal,
                               filesRead: filesRead, reason: reason)
     }

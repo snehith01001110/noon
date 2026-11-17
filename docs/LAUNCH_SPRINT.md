@@ -57,13 +57,17 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   the endpoint, issue templates in noon-releases.
 - **PL26:** after an update that reads files differently (a new extractor), the
   last complete index stays served while the new one is built beside it
-  (`codegraph-next.sqlite3`), then swapped in with one rename (written whole first,
-  the old index's sidecars removed with it); the status says `updating`, the app
-  reads the old index's files once and its header says "Updating for this
-  version: N of M files"; interrupted, the old one is still served and the update
-  goes on from its last batch. Disk: about one more index's size while both exist.
-  Not done: building the projects on the map first; numbers on cal.com (an update
-  needs a build whose extractor differs, measured only at the store level here).
+  (`codegraph-next.sqlite3`); the tasks' deltas go on into the served one; when
+  complete, the overlays are carried over and the new index is copied into the
+  served database in one SQLite transaction (the online backup: a read under way
+  keeps its snapshot, no file is renamed). Every project an update waits for says
+  `updating` and shows its last tiles at once; the header says "Updating for
+  this version: N of M files". Interrupted, the old one is still served and the
+  update goes on; a newer map during it reads only what it hadn't read. Disk:
+  about one more index's size while both exist. Redesigned after its first
+  review (a rename over the served database under WAL readers could mix the two
+  indexes' logs). Not done: building the projects on the map first; numbers on
+  cal.com (an update needs a build whose extractor differs; measured on fixtures).
 - **PL24:** merge commits read `Merge Noon task "<title>" into main` (the user's
   name for the task, else the agent's title, else the instructions' first line)
   with `Noon-Task:` and `Noon-Source:` trailers (nothing reads the old

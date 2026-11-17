@@ -5,10 +5,12 @@ the same dump, a map run pauses base work, a removed project's code graph goes,
 the child ends with its runtime, and a child that keeps crashing is left
 stopped. Debug knobs slow batches down."""
 import base64
+from contextlib import closing
 import hashlib
 import json
 import os
 import signal
+import sqlite3
 import subprocess
 import time
 import unittest
@@ -451,6 +453,49 @@ class CodegraphJobTests(unittest.TestCase):
         self.wait_for(finished, message='the build after the kill')
         self.assertGreaterEqual(min(seen), building['files_done'], seen)
         self.assertEqual(self.dump(), expected)
+
+    @unittest.skipUnless(DEBUG, 'the batch delay exists only in debug runtimes')
+    def test_an_update_serves_the_last_index_and_goes_on_after_a_new_map(self):
+        # PL26: an index another extractor made (an older Noon's) stays served
+        # while this one's is built beside it, and a new map during the update
+        # doesn't read again the files the update already read.
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
+        self.fixture(1500)
+        time.sleep(3.1)
+        full = self.map()
+        self.complete(full['generation'])
+        def served():
+            with closing(sqlite3.connect(f'file:{self.database()}?mode=ro', uri=True)) as db:
+                return db.execute('SELECT extractor FROM meta').fetchone()[0], db.execute('SELECT count(*) FROM files').fetchone()[0]
+        extractor, files = served()
+        self.client.close()
+        with closing(sqlite3.connect(self.database())) as db:
+            db.execute("UPDATE meta SET extractor = 'pl26-older.v0'")
+            db.commit()
+        self.client = client_with(self.directory, {'ATLAS_CODEGRAPH_BATCH_DELAY_MS': '250',
+                                                   'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': str(3600 * 1000)})
+        self.client.call('hello')
+        self.map(automatic=True)
+        building = self.wait_for(lambda: (s := self.status()) and s.get('updating') and s['state'] == 'building'
+                                 and s['files_done'] >= 512 and s, message='an update two batches in')
+        # The last complete index is served whole meanwhile.
+        self.assertEqual(served(), ('pl26-older.v0', files))
+        self.assertTrue((self.folder() / 'codegraph-next.sqlite3').exists())
+        [pid] = self.indexers()
+        os.kill(pid, signal.SIGKILL)
+        # A new map while the update is cut off: only what the update hadn't read
+        # (and the changed file) is read.
+        (self.repo / 'src' / 'pkg000' / 'mod00001.py').write_text('value = 999\n')
+        self.git('commit', '-qam', 'change')
+        time.sleep(3.1)
+        newer = self.map()
+        self.assertGreater(newer['generation'], full['generation'])
+        done = self.complete(newer['generation'])
+        self.assertNotIn('updating', done)
+        self.assertLessEqual(done['files_read'], files - building['files_done'] + 1, (done, building))
+        self.assertEqual(served(), (extractor, files))
+        for leftover in ('', '-wal', '-shm'):
+            self.assertFalse((self.folder() / f'codegraph-next.sqlite3{leftover}').exists(), leftover)
 
     @unittest.skipUnless(DEBUG, 'the memory limit override exists only in debug runtimes')
     def test_a_recycled_indexer_finishes_the_same_base(self):

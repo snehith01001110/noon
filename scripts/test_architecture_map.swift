@@ -508,6 +508,12 @@ struct ArchitectureMapFixtures {
         try check(map.wholeLoadModel.loads[id] == .waiting, "a base under way: waiting, \(String(describing: map.wholeLoadModel.loads[id]))")
         try check(WholeMapLoad.indexing(done: 0, total: 0, paused: true).message == "Indexing paused while a map is made"
                   && WholeMapLoad.indexing(done: 0, total: 0, paused: false).message == "Indexing files…", "no count yet")
+        // PL26: an update waiting its turn says so, and its last index's files are read at once.
+        let attempts = map.wholeFileRequests.map(\.attempt).max() ?? 0
+        map.adoptCodeGraph([id: CodeGraphStatus(state: "queued", generation: 53, updating: true)])
+        try check(map.wholeLoadModel.loads[id] == .updating(done: 0, total: 0)
+                  && (map.wholeFileRequests.map(\.attempt).max() ?? 0) > attempts,
+                  "a queued update: its files read, \(String(describing: map.wholeLoadModel.loads[id]))")
         // A base the indexer gave up on, with no tiles.
         map.adoptCodeGraph([id: CodeGraphStatus(state: "failed", generation: 6, reason: "indexer_stopped")])
         try check(map.wholeLoadModel.loads[id] == .failed(reason: "indexer_stopped", tilesShown: false)
