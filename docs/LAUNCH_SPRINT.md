@@ -40,7 +40,7 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   this Mac's Git (debug `ATLAS_TEST_GIT_VAR_UNSUPPORTED`) through the cleanup suites
   and PL13's, and natively (November 17, the user's permission): a debug runtime
   on Git 2.39.5 built from source (`ATLAS_TEST_GIT`) passes the cleanup suites and
-  PL13's (`build/PL25/native-git.md`), and on 2.34.8 says `git_too_old`. Not run:
+  PL13's (`build/PL25/native-git.md`; the workspaces were created by this Mac's Git, only the runtime's own Git work ran on 2.39.5), and on 2.34.8 says `git_too_old`. Not run:
   a Linux host on Debian 12 (the container service is stopped).
 - **PL23:** Help → Send Feedback… (what happened, an optional reply address,
   Attach diagnostics with Show What's in It: Save Diagnostics' own zip, home as
