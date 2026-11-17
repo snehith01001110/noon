@@ -28,8 +28,24 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later, said plainly on the site (the user's decision, November 14). No accounts or billing before launch. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 16, 2026)
+## State (November 17, 2026)
 
+- **Noon 0.4.1 / build 6 / RC16 is published** (November 17, the user's word:
+  "do pl19 and then drop new release 0.4.1"), frozen product `ea5f28ff`
+  (the launch sprint through PL19). Apple notarized and stapled it; Gatekeeper
+  accepts it. ZIP SHA-256 `1f32da43ffd8431538685a2f351ce9e3ec421d0e6b8f8116104e1152d0e2c8b8`
+  (40,650,779 bytes); the anonymous ZIP and feed downloads match it, and the
+  Ed25519 signature checks out against the app's key. Site `854eefb`
+  (Pages built, live HTML identical) and tap `e1be306` are pushed. Gates
+  (`build/RC16/gates.txt`): 15 upgrades, seven embedded stages (first run exit
+  1, container service stopped; rerun 0), full regression exit 0, realistic
+  soak exit 0 (worst-task overlay p95 4.45 s, 0 errors/timeouts/restarts,
+  converged in 0.2 s). The Linux tier on Debian 12 / Git 2.39.5 (`linux-result.txt`)
+  is under RC15's qualification. The default 1 GB VM stalled, so it was
+  rerun with 12 GB. The one failure is the Mach-O-only pre-SM12 archive;
+  the workspace-cleanup suite passes there. A fresh review found two majors (a release note
+  claiming folder trust as new; the first embedded failure unrecorded),
+  both repaired (`52dd82b4`) and confirmed. Manual acceptance stays pending.
 - **The public launch sprint is executed, but not all of it** (the user's
   request, November 16: "run the tickets on the backlog. complete them. end
   to end and tested"; [LAUNCH_SPRINT.md](LAUNCH_SPRINT.md), its Status per
@@ -40,8 +56,8 @@ below pass. No readiness percentage or date.
   minors in FOLLOW_UPS.md. Final gates on the tip: fast, app and runtime exit
   0 (`build/Chain2/`; earlier tips' in `build/Chain/`), private Debug exit 0;
   per-ticket evidence in `build/PL7/`–`build/PL25/`. Not done or held:
-  **PL19** (one row everywhere) and **PL20** (sheets, buttons, headers) not
-  started; **PL18**'s compact title row, cards inside panes, the header's
+  **PL19** (one row everywhere) is on `main` (`7c730b0b`…`40743e88`) and in
+  0.4.1; **PL20** (sheets, buttons, headers) not started; **PL18**'s compact title row, cards inside panes, the header's
   colour edge, Increase Contrast/Reduce Transparency and a smaller window;
   **PL28** is the user's. **PL26** was redesigned after its first review (the
   next index copied into the served one by SQLite's online backup in one
@@ -50,7 +66,8 @@ below pass. No readiness percentage or date.
   repaired (overlays copied by column name); `build/PL26/`. **PL25** ran
   natively (the user's permission, November 16): a debug runtime on Git 2.39.5
   built from source passes the cleanup suites and PL13's, and 2.34.8 is named
-  too old (`build/PL25/native-git.md`); not run: a Debian 12 Linux host. Real-agent runs (the user's own logins, a few cents
+  too old (`build/PL25/native-git.md`); on a Debian 12 host (Git 2.39.5)
+  the cleanup suite passes in RC16's Linux tier. Real-agent runs (the user's own logins, a few cents
   each): PL22's Stop tests before and after, PL24's Claude Code run. Executor
   and reviewers: Opus 5.5 at high effort (the user's override for the sprint).
 
@@ -190,7 +207,8 @@ below pass. No readiness percentage or date.
   No production app or user host/key/repository/data/session was operated on.
   Fixture containers and the owned builder/services are stopped. The existing
   Codex override was honored; exact model/effort unverified.
-- **Published:** [Noon 0.4.0](https://github.com/snehith01001110/noon-releases/releases/tag/v0.4.0)
+- **Published:** [Noon 0.4.1](https://github.com/snehith01001110/noon-releases/releases/tag/v0.4.1)
+  (RC16, from `ea5f28ff`, November 17; above); before it 0.4.0
   (RC15, from `732fc75c`, November 13), notarized, with the signed updater
   feed, Homebrew tap and public website; evidence in `build/RC15/` and
   HISTORY.md. Previous public releases: 0.3.0 (RC14, from `4bc1f6f385`), 0.2.0 (RC13, from `05436ed`,
@@ -247,8 +265,7 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 override), merge, push, then update the Play checkout without launching it.
 
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
-   Status): PL19, PL20, PL18's remainder; PL25 on a Debian 12 host when the
-   container service runs. Any release waits for the user's word; PL28 is the
+   Status): PL20, PL18's remainder. Any release waits for the user's word; PL28 is the
    user's own walk-through.
 2. **Codex's upstream review from 0.162.1 to 0.169.0**
    (`scripts/check_codex_hooks_upstream.py`; the installed check already
@@ -336,7 +353,9 @@ day.
   is drawn as part of its container; connections are drawn at the level
   the boxes are; the check is an off-screen render, never a screenshot.
 
-**Future releases still need explicit instruction.** RC15 / 0.4.0 build 5
+**Future releases still need explicit instruction.** RC16 / 0.4.1 build 6
+is published (the default Linux-tier VM needs `-m 12G`; see `build/RC16/`).
+Before it, RC15 / 0.4.0 build 5
 is published. Raise the build for the next candidate (Sparkle compares it).
 Use `scripts/release/` and `docs/RELEASE_PACKAGING.md`, preserve the old
 runtime upgrade probes, freeze/check/notarize, publish ZIP and signed feed
@@ -462,7 +481,7 @@ In the order that unblocks the most:
      Line Tools: Install Command Line Tools and Rescan; no agents
      installed), then add a project and run a task; install and upgrade
      keeping project and task history; the first real Sparkle update from
-     0.1.0 or 0.2.0 to the now-published 0.4.0. Remove an old Atlas.app first (one bundle id).
+     0.1.0, 0.2.0 or 0.4.0 to the now-published 0.4.1. Remove an old Atlas.app first (one bundle id).
   6. **macOS 14 and 15 (OS1):** a Developer ID Release build on the second
      Mac (the latest 14.x or 15.x), the checklist's "Older macOS (14 and
      15)" with its `git --version`, and the Git row's LFS and sparse cases
@@ -500,9 +519,9 @@ In the order that unblocks the most:
   superset of the configuration and attribute files Git reads (the safeguards
   unchanged); tested by forcing that path on this Mac's Git and natively with a
   runtime on Git 2.39.5 built from source (the workspaces themselves made by
-  this Mac's Git); not on a Debian 12 host. A computer whose Git is older than
+  this Mac's Git); and in RC16's Linux tier on Debian 12's Git 2.39.5. A computer whose Git is older than
   2.39 is told so when it connects (`git_too_old`); Ubuntu 22.04's 2.34 is
-  below it. The released 0.4.0 still refuses on 2.39 (RC15's evidence).
+  below it. Shipped in 0.4.1; 0.4.0 refuses on 2.39.
 - **A task's copies (XP6–XP8, November 13):** a copy's Git activity (the
   status sampler, Trace2) isn't observed, only its writes and the agent's
   hook-reported reads and edits; copies are prepared one after another, so
