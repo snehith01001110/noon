@@ -78,6 +78,14 @@ public enum HelpBlock: Equatable, Sendable {
     case rule
 }
 
+extension HelpBlock {
+    /// Whether the block's text holds `query` (case-insensitive): search scrolls to the first.
+    public func contains(_ query: String) -> Bool {
+        let needle = query.trimmingCharacters(in: .whitespaces)
+        return !needle.isEmpty && HelpParser.words(self).range(of: needle, options: .caseInsensitive) != nil
+    }
+}
+
 public struct HelpListItem: Equatable, Sendable {
     public var text: String
     public var children: [HelpBlock]
@@ -158,6 +166,7 @@ private struct HelpParser {
             if let level = headingLevel(trimmed) {
                 flush(&self)
                 let text = String(trimmed.dropFirst(level + 1)).trimmingCharacters(in: .whitespaces)
+                if let issue = Self.inlineIssue(text) { issues.append("\(document):\(number): \(issue)") }
                 switch level {
                 case 1: if title == nil { title = text } else { issues.append("\(document):\(number): a second title") }
                 case 2: startSection(text)
@@ -170,9 +179,14 @@ private struct HelpParser {
                 flush(&self)
                 var rows: [[String]] = []
                 while index < lines.count, lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("|") {
-                    rows.append(cells(lines[index])); index += 1
+                    rows.append(cells(lines[index]))
+                    if let issue = Self.inlineIssue(lines[index]) { issues.append("\(document):\(index + 1): \(issue)") }
+                    index += 1
                 }
                 if rows.count >= 2, rows[1].allSatisfy({ $0.allSatisfy { "-: ".contains($0) } && !$0.isEmpty }) {
+                    if rows.contains(where: { $0.count != rows[0].count }) {
+                        issues.append("\(document):\(number): a table row with a different number of cells")
+                    }
                     append(.table(header: rows[0], rows: Array(rows.dropFirst(2))))
                 } else {
                     issues.append("\(document):\(number): a table without its header line")
@@ -184,6 +198,7 @@ private struct HelpParser {
                 var quoted: [String] = []
                 while index < lines.count, lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(">") {
                     quoted.append(String(lines[index].trimmingCharacters(in: .whitespaces).dropFirst()).trimmingCharacters(in: .whitespaces))
+                    if let issue = Self.inlineIssue(quoted[quoted.count - 1]) { issues.append("\(document):\(index + 1): \(issue)") }
                     index += 1
                 }
                 append(.quote(quoted.joined(separator: " ")))
@@ -191,6 +206,12 @@ private struct HelpParser {
             }
             if paragraph.isEmpty, ["---", "***", "___"].contains(trimmed.replacingOccurrences(of: " ", with: "")) {
                 append(.rule); index += 1; continue
+            }
+            if line.hasPrefix("\t") || (paragraph.isEmpty && line.hasPrefix("    ") && listMarker(line) == nil) {
+                issues.append("\(document):\(number): an indented code block or a tab indent")
+            }
+            if line.range(of: #"^\s*\d{1,3}\) "#, options: .regularExpression) != nil {
+                issues.append("\(document):\(number): a list numbered with ')'")
             }
             if listMarker(line) != nil {
                 flush(&self)
@@ -252,6 +273,9 @@ private struct HelpParser {
                 // A blank line continues the list only when more of it follows.
                 var next = index + 1
                 while next < lines.count, lines[next].trimmingCharacters(in: .whitespaces).isEmpty { next += 1 }
+                if next < lines.count, listMarker(lines[next]) == nil, lines[next].prefix(while: { $0 == " " }).count > first.indent, !items.isEmpty {
+                    issues.append("\(document):\(next + 1): a second paragraph inside a list item")
+                }
                 guard next < lines.count, let marker = listMarker(lines[next]), marker.indent >= first.indent else { break }
                 index = next
                 continue
@@ -259,6 +283,7 @@ private struct HelpParser {
             let indent = line.prefix { $0 == " " }.count
             if let marker = listMarker(line), marker.indent == first.indent {
                 guard marker.ordered == first.ordered else { break }
+                if let issue = Self.inlineIssue(marker.text) { issues.append("\(document):\(index + 1): \(issue)") }
                 items.append(HelpListItem(text: marker.text.trimmingCharacters(in: .whitespaces), children: []))
                 index += 1
                 continue
@@ -269,8 +294,10 @@ private struct HelpParser {
                 index = next
                 continue
             }
-            guard indent > first.indent, !items.isEmpty else { break }
+            guard indent > first.indent || line.hasPrefix("\t"), !items.isEmpty else { break }
             let text = line.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("\t") { issues.append("\(document):\(index + 1): a tab indent") }
+            if text.hasPrefix("```") || text.hasPrefix("~~~") { issues.append("\(document):\(index + 1): a code block inside a list") }
             if let issue = unsupported(text, previous: nil) { issues.append("\(document):\(index + 1): \(issue)") }
             items[items.count - 1].text += " " + text
             index += 1
@@ -290,7 +317,20 @@ private struct HelpParser {
         if line.contains("![") { return "an image" }
         if line.range(of: #"\[\^[^\]]+\]"#, options: .regularExpression) != nil { return "a footnote" }
         if line.range(of: #"^\[[^\]]+\]:\s"#, options: .regularExpression) != nil { return "a reference link definition" }
-        if previous != nil, !line.isEmpty, line.allSatisfy({ $0 == "=" }) { return "a setext heading" }
+        if previous != nil, !line.isEmpty, line.allSatisfy({ $0 == "=" || $0 == "-" }) { return "a setext heading" }
+        if line.hasSuffix("\\") { return "a backslash line break" }
+        return Self.inlineIssue(line)
+    }
+
+    /// What inline text can't draw (Foundation's Markdown keeps HTML as literal text):
+    /// a tag or comment anywhere outside a code span, an image, a footnote.
+    static func inlineIssue(_ text: String) -> String? {
+        let outsideCode = text.replacingOccurrences(of: #"`[^`]*`"#, with: "", options: .regularExpression)
+        if outsideCode.range(of: #"</?(div|details|summary|br|img|p|table|span|a|sup|sub|kbd|b|i|em|strong|code|pre|ul|ol|li|h[1-6]|hr|tr|td|th)(\s[^>]*)?/?>"#,
+                             options: [.regularExpression, .caseInsensitive]) != nil { return "inline HTML" }
+        if outsideCode.contains("<!--") { return "an HTML comment" }
+        if outsideCode.contains("![") { return "an image" }
+        if outsideCode.range(of: #"\[\^[^\]]+\]"#, options: .regularExpression) != nil { return "a footnote" }
         return nil
     }
 
@@ -327,7 +367,7 @@ private struct HelpParser {
         self.current = nil
     }
 
-    private static func words(_ block: HelpBlock) -> String {
+    static func words(_ block: HelpBlock) -> String {
         switch block {
         case .heading(_, let text, _), .paragraph(let text), .code(let text), .quote(let text): text
         case .list(_, _, let items): items.map { ([$0.text] + $0.children.map(words)).joined(separator: "\n") }.joined(separator: "\n")

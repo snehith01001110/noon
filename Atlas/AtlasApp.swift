@@ -7,7 +7,6 @@ struct AtlasApp: App {
     @NSApplicationDelegateAdaptor(AtlasApplicationDelegate.self) private var delegate
     @StateObject private var store = AtlasStore()
     @StateObject private var updater = AppUpdater()
-    @Environment(\.openWindow) private var openWindow
     @ObservedObject private var performance = PerformanceRecording.shared
 
     var body: some Scene {
@@ -59,9 +58,7 @@ struct AtlasApp: App {
                     .disabled(!store.runtimeReady)
             }
             CommandGroup(replacing: .help) {
-                Button("Noon Help") { HelpModel.shared.show(); openWindow(id: HelpModel.windowID) }
-                    .keyboardShortcut("?", modifiers: .command)
-                Button("What the Map Understands") { HelpModel.shared.show(document: "MAP_GUIDE"); openWindow(id: HelpModel.windowID) }
+                HelpMenuItems(notices: false)
                 Button("Reveal Logs") { store.revealLogs() }
                 Button("Save Diagnostics…") { store.saveDiagnostics() }
                 Divider()
@@ -70,9 +67,7 @@ struct AtlasApp: App {
                                                                     set: { performance.setRecording($0) }))
                 Button("Save Performance Report…") { store.savePerformanceReport() }
                 Divider()
-                Button("Third-Party Notices") {
-                    HelpModel.shared.show(document: "THIRD_PARTY_NOTICES"); openWindow(id: HelpModel.windowID)
-                }
+                HelpMenuItems(notices: true)
             }
             AtlasWorkspaceCommands()
         }

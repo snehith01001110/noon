@@ -112,6 +112,39 @@ struct HelpDocumentTests {
         #expect(document.sections[1].matches("CONTINUED"))
     }
 
+    @Test func whatTheWindowCantDrawIsAnIssueWhereverItIs() {
+        let cases = [
+            "1. Run this:\n   ```sh\n   brew install noon\n   ```\n2. Then",
+            "- Item\n\n  A second paragraph.",
+            "Press <kbd>⌘F</kbd> to search",
+            "line one<br>",
+            "- See ![the map](map.png)",
+            "- <details>x</details>",
+            "Text\n\n    git status\n    git log",
+            "1) first\n2) second",
+            "- item\n\t- tabbed child",
+            "Subtitle\n---",
+            "a hard\\\nbreak",
+            "| A | B |\n| - | - |\n| x | y | z |",
+            "### A <span>heading</span>",
+            "> a <b>quote</b>",
+        ]
+        for markdown in cases {
+            #expect(!HelpDocument(name: "T", markdown: "# T\n\n" + markdown).issues.isEmpty, "\(markdown)")
+        }
+        // What is drawn stays clean: code spans keep their tags, autolinks and prose brackets.
+        for markdown in ["Run `<div>` here", "Mail <a@b.co> or see <https://x.co>", "say **on <alias>**"] {
+            #expect(HelpDocument(name: "T", markdown: "# T\n\n" + markdown).issues.isEmpty, "\(markdown)")
+        }
+    }
+
+    @Test func searchFindsTextInsideCodeBlocks() {
+        let document = HelpDocument(name: "T", markdown: "# T\n\n## Licenses\n\nIntro.\n\n```\nThe zlib License\n```")
+        let blocks = document.sections[0].blocks
+        #expect(blocks.firstIndex { $0.contains("ZLIB") } == 1)
+        #expect(document.sections[0].matches("zlib"))
+    }
+
     @Test func linksResolveToSectionsOtherDocumentsOrTheSystem() {
         let help = HelpDocument(name: "NOON_HELP", markdown: "# Help\n\n## Cleaning up workspaces\n\nSee [map](MAP_GUIDE.md#limits).")
         let map = HelpDocument(name: "MAP_GUIDE", markdown: "# Map\n\n## Limits\n\ntext")

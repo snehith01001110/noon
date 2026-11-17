@@ -77,22 +77,29 @@ struct HelpPage: View {
                 LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
                     Text(section.title).font(.system(size: AtlasTheme.TextSize.largeTitle, weight: .semibold))
                         .id(section.anchor).padding(.bottom, AtlasTheme.Space.xs)
-                    ForEach(Array(section.blocks.enumerated()), id: \.offset) { _, block in
-                        HelpBlockView(block: block, query: model.query)
+                    ForEach(Array(section.blocks.enumerated()), id: \.offset) { index, block in
+                        HelpBlockView(block: block, query: model.query).id("block-\(index)")
                     }
                 }
                 .frame(maxWidth: 720, alignment: .leading)
                 .padding(AtlasTheme.Space.xxl)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .onAppear { scroll(proxy) }
+            .onAppear { scroll(proxy); scrollToHit(proxy) }
             .onChange(of: model.scrollTarget) { scroll(proxy) }
-            .onChange(of: section.id) { proxy.scrollTo(section.anchor, anchor: .top); scroll(proxy) }
+            .onChange(of: section.id) { proxy.scrollTo(section.anchor, anchor: .top); scroll(proxy); scrollToHit(proxy) }
+            .onChange(of: model.query) { scrollToHit(proxy) }
         }
         .environment(\.openURL, OpenURLAction { url in
             model.follow(url, from: section.document) ? .handled : .systemAction
         })
         .background(AtlasTheme.background)
+    }
+
+    /// Searching: the page opens at its first block holding what was searched for.
+    private func scrollToHit(_ proxy: ScrollViewProxy) {
+        guard let first = section.blocks.firstIndex(where: { $0.contains(model.query) }) else { return }
+        DispatchQueue.main.async { proxy.scrollTo("block-\(first)", anchor: .top) }
     }
 
     private func scroll(_ proxy: ScrollViewProxy) {
@@ -129,7 +136,8 @@ struct HelpBlockView: View {
             }
         case .code(let code):
             ScrollView(.horizontal) {
-                Text(code).font(.system(size: AtlasTheme.TextSize.small, design: .monospaced)).textSelection(.enabled)
+                Text(HelpInline.marked(AttributedString(code), query: query))
+                    .font(.system(size: AtlasTheme.TextSize.small, design: .monospaced)).textSelection(.enabled)
                     .padding(AtlasTheme.Space.l)
             }
             .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
@@ -172,6 +180,12 @@ enum HelpInline {
     static func text(_ markdown: String, query: String) -> AttributedString {
         var text = (try? AttributedString(markdown: markdown, options: HelpDocument.inlineOptions)) ?? AttributedString(markdown)
         for run in text.runs where run.link != nil { text[run.range].foregroundColor = AtlasTheme.accent }
+        return marked(text, query: query)
+    }
+
+    /// What the search found, marked.
+    static func marked(_ source: AttributedString, query: String) -> AttributedString {
+        var text = source
         let needle = query.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return text }
         var from = text.startIndex
@@ -180,5 +194,26 @@ enum HelpInline {
             from = found.upperBound
         }
         return text
+    }
+}
+
+/// The Help menu's items that open the Help window (a view, so `openWindow` comes from
+/// the scene's environment).
+struct HelpMenuItems: View {
+    @Environment(\.openWindow) private var openWindow
+    let notices: Bool
+
+    var body: some View {
+        if notices {
+            Button("Third-Party Notices") { open("THIRD_PARTY_NOTICES") }
+        } else {
+            Button("Noon Help") { open("NOON_HELP") }.keyboardShortcut("?", modifiers: .command)
+            Button("What the Map Understands") { open("MAP_GUIDE") }
+        }
+    }
+
+    private func open(_ document: String) {
+        HelpModel.shared.show(document: document)
+        openWindow(id: HelpModel.windowID)
     }
 }
