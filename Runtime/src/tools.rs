@@ -26,6 +26,20 @@ const SHELL: &str = "zsh";
 #[cfg(not(target_os = "macos"))]
 const SHELL: &str = "bash";
 
+/// The oldest Git Noon supports on a computer (PL25).
+pub const MINIMUM_GIT: &str = "2.39";
+
+/// Whether `git --version`'s answer ("git version 2.34.1", "git version 2.39.5 (Apple
+/// Git-154)") names a Git older than `MINIMUM_GIT`; an answer it can't read isn't.
+pub fn too_old(answer: &str) -> bool {
+    let number = answer.split_whitespace().nth(2).unwrap_or_default();
+    let mut parts = number.split('.').map(|p| p.parse::<u32>().ok());
+    match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(major), Some(minor)) => (major, minor) < (2, 39),
+        _ => false,
+    }
+}
+
 pub(crate) fn git_check() -> Value {
     let deadline = || Instant::now() + Duration::from_secs(2);
     // Without the Command Line Tools, `/usr/bin/git` is a shim that offers to
@@ -45,6 +59,11 @@ pub(crate) fn git_check() -> Value {
         return json!({"available": false, "reason": "git_missing"});
     }
     match crate::codex::probe(crate::platform::git(), &["--version"], deadline()) {
+        // PL25: merges need `merge-tree --write-tree` (2.38); 2.39 is Debian 12's.
+        Some(version) if too_old(version.trim()) => {
+            json!({"available": false, "reason": "git_too_old",
+            "version": version.trim(), "minimum": MINIMUM_GIT})
+        }
         Some(version) => json!({"available": true, "version": version.trim()}),
         // For example, an Xcode whose license was never accepted.
         None => json!({"available": false, "reason": "git_unusable"}),
@@ -184,6 +203,16 @@ fn claude_version(output: &str) -> Option<(u64, u64, u64)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_git_older_than_the_minimum_is_named() {
+        assert!(super::too_old("git version 2.34.1"));
+        assert!(super::too_old("git version 2.38.0"));
+        assert!(!super::too_old("git version 2.39.5"));
+        assert!(!super::too_old("git version 2.54.0 (Apple Git-157)"));
+        assert!(!super::too_old("git version 3.0.0"));
+        assert!(!super::too_old("something else"));
+    }
+
     use super::*;
 
     #[test]

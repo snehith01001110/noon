@@ -670,7 +670,10 @@ public enum ProjectSetupText {
     }
 
     public static func gitUnavailable(_ reason: String?) -> String {
-        reason == "command_line_tools_missing"
+        if reason == "git_too_old" {
+            return "The Git on the computer that holds this folder is older than Noon supports (2.39 or later). Update Git there, then add the folder again."
+        }
+        return reason == "command_line_tools_missing"
             ? "Noon needs Git from Apple’s Command Line Tools to set up and use a project. Install them (Noon’s first screen has the button), then add the folder again."
             : "Git didn’t run on the computer that holds this folder. Install or repair Git there, then add the folder again."
     }

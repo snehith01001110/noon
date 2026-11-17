@@ -21,6 +21,16 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL25:** Workspace Cleanup's proof on a Git without the `git var` names it used
+  (before 2.42; Debian 12 ships 2.39): Noon pins its own superset of the files Git
+  reads by default (the system's at `/etc` and at Git's own prefix, the user's, and
+  `core.attributesFile`), keeping the configuration-race, content and deletion
+  safeguards. The oldest Git Noon supports on a computer is 2.39 (merges need
+  `merge-tree --write-tree`, 2.38): an older one is named when the computer connects
+  (`git_too_old`). Ubuntu 22.04's 2.34 is below it. Tested by forcing the fallback on
+  this Mac's Git (debug `ATLAS_TEST_GIT_VAR_UNSUPPORTED`) through the cleanup suites
+  and PL13's; not run: the suites natively on Git 2.39 and in containers (building
+  Git from source was refused here, and the container service is stopped).
 - **PL23:** Help → Send Feedback… (what happened, an optional reply address,
   Attach diagnostics with Show What's in It: Save Diagnostics' own zip, home as
   `~`, at most 10 MB) writes an email to support@thenoonlight.com through the

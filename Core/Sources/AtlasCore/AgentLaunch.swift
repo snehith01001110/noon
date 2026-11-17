@@ -6,8 +6,10 @@ public struct GitStatus: Decodable, Equatable, Sendable {
     public let available: Bool
     public let version: String?
     public let reason: String?
-    public init(available: Bool, version: String? = nil, reason: String? = nil) {
-        self.available = available; self.version = version; self.reason = reason
+    /// PL25: with `git_too_old`, the oldest Git Noon supports.
+    public let minimum: String?
+    public init(available: Bool, version: String? = nil, reason: String? = nil, minimum: String? = nil) {
+        self.available = available; self.version = version; self.reason = reason; self.minimum = minimum
     }
 }
 
@@ -115,6 +117,10 @@ public enum AgentLaunch {
         guard let git, !git.available else { return nil }
         if git.reason == "command_line_tools_missing" {
             return "Noon needs Git from Apple’s Command Line Tools. Click Install Command Line Tools, finish Apple’s installer, then click Rescan."
+        }
+        if git.reason == "git_too_old" {
+            let found = git.version.map { $0.replacingOccurrences(of: "git version ", with: "") } ?? "older"
+            return "This computer’s Git is \(found); Noon needs Git \(git.minimum ?? "2.39") or later. Update Git there, then click Rescan."
         }
         return "Apple’s Git didn’t run. If Xcode is installed, open it once to finish its setup, then click Rescan."
     }

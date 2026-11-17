@@ -136,3 +136,10 @@ import Testing
         #expect(message.firstMatch(of: banned) == nil, "\(detail) → \(message)")
     }
 }
+
+/// PL25: a computer's Git older than Noon supports is named with its version.
+@Test func aGitOlderThanNoonSupportsIsNamed() {
+    let old = GitStatus(available: false, version: "git version 2.34.1", reason: "git_too_old", minimum: "2.39")
+    #expect(AgentLaunch.gitProblem(old) == "This computer’s Git is 2.34.1; Noon needs Git 2.39 or later. Update Git there, then click Rescan.")
+    #expect(ProjectSetupText.gitUnavailable("git_too_old").contains("2.39 or later"))
+}

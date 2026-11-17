@@ -9,6 +9,11 @@ import test_workspace_ownership as ownership
 import test_inspection_shutdown as shutdown
 from unittest.mock import patch
 
+# PL25: the proof's last Git read of its configuration sources: `git var
+# GIT_ATTR_GLOBAL`, or with the fallback for Git before 2.42 forced (debug builds,
+# ATLAS_TEST_GIT_VAR_UNSUPPORTED), the `core.attributesFile` read.
+LAST_SOURCE_READ = 'core.attributesFile' if os.environ.get('ATLAS_TEST_GIT_VAR_UNSUPPORTED') else 'var GIT_ATTR_GLOBAL'
+
 class CleanupPreviewTests(unittest.TestCase):
     def setUp(self):
         fixtures=Path(os.environ.get('ATLAS_TEST_TMPDIR',runtime.ROOT/'build/test-fixtures')).resolve()
@@ -456,7 +461,7 @@ class CleanupPreviewTests(unittest.TestCase):
                         rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
                         for row in rows:
                             fields=row.split(None,2)
-                            if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or 'var GIT_ATTR_GLOBAL' not in fields[2] or s['workspace'] not in fields[2]:continue
+                            if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or LAST_SOURCE_READ not in fields[2] or s['workspace'] not in fields[2]:continue
                             pid=int(fields[0])
                             if pid in seen:continue
                             seen.add(pid)
@@ -527,7 +532,7 @@ class CleanupPreviewTests(unittest.TestCase):
                             rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
                             for row in rows:
                                 fields=row.split(None,2)
-                                if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or 'var GIT_ATTR_GLOBAL' not in fields[2] or s['workspace'] not in fields[2]:continue
+                                if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or LAST_SOURCE_READ not in fields[2] or s['workspace'] not in fields[2]:continue
                                 pid=int(fields[0])
                                 if pid in seen:continue
                                 seen.add(pid)
@@ -608,7 +613,7 @@ class CleanupPreviewTests(unittest.TestCase):
                         rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
                         for row in rows:
                             fields=row.split(None,2)
-                            if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or 'var GIT_ATTR_GLOBAL' not in fields[2] or s['workspace'] not in fields[2]:continue
+                            if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or LAST_SOURCE_READ not in fields[2] or s['workspace'] not in fields[2]:continue
                             pid=int(fields[0])
                             if pid in seen:continue
                             seen.add(pid)

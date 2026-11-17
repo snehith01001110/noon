@@ -328,6 +328,18 @@ fn configuration_paths(reader: &GitReader) -> Result<BTreeSet<PathBuf>> {
             bail!("Ambiguous configuration or attribute source paths; retained");
         }
     }
+    // PL25: Git before 2.42 has no `git var` for these (Debian 12's 2.39): Noon
+    // works out where Git looks itself, a superset of Git's own answer.
+    if !git_var_knows_sources(reader) {
+        for path in default_sources(reader)? {
+            check_cancelled()?;
+            paths.insert(path);
+        }
+        if paths.len() > 512 {
+            bail!("Configuration source inventory exceeds its limit; retained");
+        }
+        return Ok(paths);
+    }
     for name in [
         "GIT_CONFIG_SYSTEM",
         "GIT_CONFIG_GLOBAL",
@@ -361,6 +373,67 @@ fn configuration_paths(reader: &GitReader) -> Result<BTreeSet<PathBuf>> {
                 bail!("Configuration source inventory exceeds its limit; retained");
             }
         }
+    }
+    Ok(paths)
+}
+
+/// Whether this Git answers `git var GIT_CONFIG_SYSTEM` (2.42 and later). Debug
+/// builds can pretend it doesn't (`ATLAS_TEST_GIT_VAR_UNSUPPORTED`), so the fallback
+/// is tested on any Git.
+fn git_var_knows_sources(reader: &GitReader) -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ATLAS_TEST_GIT_VAR_UNSUPPORTED").is_some() {
+        return false;
+    }
+    reader
+        .status_bytes(&["var", "GIT_CONFIG_SYSTEM"], 64 * 1024)
+        .is_ok_and(|(failed, _, _)| !failed)
+}
+
+/// PL25: the configuration and attribute files Git reads by default, as Git before
+/// 2.42 can't say: the system's (`/etc`, as Apple's and the distributions' Git use,
+/// and `<prefix>/etc` of a Git built from source, from its exec path), the user's
+/// (`~/.gitconfig`, `$XDG_CONFIG_HOME/git/config`, else `~/.config/git/config`), the
+/// system's and the user's attributes, and `core.attributesFile` when set. Pinning
+/// more files than Git reads only makes the proof stricter.
+fn default_sources(reader: &GitReader) -> Result<Vec<PathBuf>> {
+    let absolute = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    let home = absolute("HOME").context("No home folder to find Git's settings; retained")?;
+    let xdg = absolute("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    let mut paths = vec![
+        home.join(".gitconfig"),
+        xdg.join("git/config"),
+        xdg.join("git/attributes"),
+        PathBuf::from("/etc/gitconfig"),
+        PathBuf::from("/etc/gitattributes"),
+    ];
+    let exec = reader.text(&["--exec-path"])?;
+    if let Some(prefix) = Path::new(exec.trim()).parent().and_then(Path::parent) {
+        paths.push(prefix.join("etc/gitconfig"));
+        paths.push(prefix.join("etc/gitattributes"));
+    }
+    let (unset, attributes, truncated) = reader.status_bytes(
+        &["config", "--path", "--get", "core.attributesFile"],
+        64 * 1024,
+    )?;
+    if truncated {
+        bail!("Ambiguous configuration or attribute source paths; retained");
+    }
+    if !unset {
+        let value = std::str::from_utf8(attributes.strip_suffix(b"\n").unwrap_or(&attributes))?;
+        if value.is_empty() || value.contains('\n') || value.contains('\0') {
+            bail!("Ambiguous configuration or attribute source paths; retained");
+        }
+        let path = PathBuf::from(value);
+        paths.push(if path.is_absolute() {
+            path
+        } else {
+            reader.root.join(path)
+        });
     }
     Ok(paths)
 }

@@ -116,7 +116,8 @@ or enter `user@host[:port]`. An IPv6 address with a port uses brackets, such
 as `user@[2001:db8::1]:2222`.
 
 You need SSH access that works in Terminal, a Linux computer on Intel or ARM,
-Git, and the agents you want to run installed there. Noon uses your usual SSH
+Git 2.39 or later (Debian 12's; Noon says so when a computer's is older), and the
+agents you want to run installed there. Noon uses your usual SSH
 configuration. Its connection terminal shows SSH's own host-key, passphrase
 and password prompts; Noon never stores a password or forwards your SSH agent.
 Check a new computer's fingerprint before accepting it.

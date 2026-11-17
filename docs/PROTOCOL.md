@@ -1099,6 +1099,16 @@ session/wire reservation on a soft timeout and leaves terminal controls alive.
 
 ### Full-trace cleanup (CL1, request `version:2`)
 
+PL25: the proof pins the configuration and attribute files Git reads by default,
+existing or not, from `git var GIT_CONFIG_SYSTEM`, `GIT_CONFIG_GLOBAL`,
+`GIT_ATTR_SYSTEM` and `GIT_ATTR_GLOBAL`; a Git without them (before 2.42: Debian
+12's 2.39) gets Noon's own superset instead: `/etc/gitconfig` and `/etc/gitattributes`,
+`<prefix>/etc/…` from `git --exec-path`, `~/.gitconfig`, `$XDG_CONFIG_HOME/git/config`
+and `/attributes` (else `~/.config/git/…`), and `core.attributesFile` when set (a value
+holding a line break is refused, as before). `tools.check`'s `git` reports
+`{"available": false, "reason": "git_too_old", "version", "minimum": "2.39"}` for an
+older Git (merges need `merge-tree --write-tree`, 2.38).
+
 Negotiate `workspace_cleanup_v2`; the request fields are unchanged except
 `version:2`. Admission is the full-trace preview above. Disposable entries are
 pinned by identity (device, inode, type, owner) and removed with the workspace:
