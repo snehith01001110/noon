@@ -9,6 +9,10 @@ import SwiftUI
 /// what was and wasn't done.
 struct MergeFlowSheet: View {
     @EnvironmentObject private var store: AtlasStore
+    // What the sheet reads through the store (check_store_observers).
+    @EnvironmentObject private var observedInspections: InspectionCoordinator
+    @EnvironmentObject private var observedReviews: SessionReviewModel
+    @EnvironmentObject private var observedWorkbench: WorkbenchModel
     @ObservedObject var flows: MergeFlowModel
     let sessionID: String
     @Environment(\.dismiss) private var dismiss
