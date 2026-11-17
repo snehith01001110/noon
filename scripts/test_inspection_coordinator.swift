@@ -82,7 +82,7 @@ actor FixtureLoader: InspectionLoading {
         case .architecture: .null
         case .evidence: .null
         case .integration(let id): preflight(id)
-        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint: .null
+        case .fileList, .file, .repository, .entityFiles, .fileFind, .highlightedFile, .highlight, .wholeMapFiles, .wholeMapFileLines, .wholeMapEdgeSummary, .communities, .wholeMapLive, .coordination, .footprint, .patch: .null
         }
     }
 }
@@ -570,6 +570,8 @@ private actor FixtureActivityLoader: ActivityLoading {
                   coordinator.attributions["c"]?.filesByArea["dir:c:Lg"]?.count == 2, "project overlays were incomplete")
         print("PASS three projects/eight sessions share changes and membership without redraw-triggered requests")
 
+        // PL8: Diff mode's scroll reads its files as patches; the one selected diff is File mode's.
+        reviews.previewMode = .file
         workspace.select(.session("s0")); workspace.setDetailTab(.changes, sessionID: "s0")
         try await settle(coordinator)
         try check(reviews.snapshot(sessionID: "s0").diff?.sessionID == "s0", "selected diff was not loaded")

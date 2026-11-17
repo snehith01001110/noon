@@ -348,18 +348,26 @@ struct NoonMark: View {
     }
 }
 
+/// PL15: opens Noon Help at a section (set by the window; nil in a harness).
+private struct OpenHelpSectionKey: EnvironmentKey { static let defaultValue: (@MainActor (String) -> Void)? = nil }
+extension EnvironmentValues {
+    var openHelpSection: (@MainActor (String) -> Void)? {
+        get { self[OpenHelpSectionKey.self] }
+        set { self[OpenHelpSectionKey.self] = newValue }
+    }
+}
+
 struct AtlasIssueView: View {
     let detail: String
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openHelpSection) private var openHelpSection
     var body: some View {
         let issue = AtlasIssue(detail)
         VStack(alignment: .leading, spacing: 8) {
             Label(issue.message, systemImage: "exclamationmark.triangle")
                 .fixedSize(horizontal: false, vertical: true)
             // PL15: the section of Help that explains it.
-            if let anchor = issue.helpAnchor {
-                Button("Learn More") { HelpModel.shared.show(anchor: anchor); openWindow(id: HelpModel.windowID) }
-                    .buttonStyle(.link)
+            if let anchor = issue.helpAnchor, let openHelpSection {
+                Button("Learn More") { openHelpSection(anchor) }.buttonStyle(.link)
             }
             if issue.message != detail {
                 DisclosureGroup("Technical details") { Text(detail).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }

@@ -54,6 +54,8 @@ struct ContentView: View {
 
         .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
         .font(.system(size: AtlasTheme.TextSize.body)).controlSize(.regular)
+        // PL15: an error's Learn More opens Help at its section (sheets inherit it).
+        .environment(\.openHelpSection) { anchor in HelpModel.shared.show(anchor: anchor); openWindow(id: HelpModel.windowID) }
         .toolbar { toolbar }
         .toolbarBackground(AtlasTheme.sidebar, for: .windowToolbar)
         .toolbarRole(.editor)
