@@ -41,7 +41,7 @@
 3310 Runtime/src/server.rs
 1413 Runtime/src/workspace_cleanup_files.rs
 2154 Runtime/src/workspace_cleanup_journal.rs
-1292 Runtime/src/workspace_cleanup_preview.rs
+1148 Runtime/src/workspace_cleanup_preview.rs
 1141 Runtime/src/workspace_watch.rs
 1420 Runtime/syntax/src/go_index.rs
 1586 Runtime/syntax/src/js_index.rs
