@@ -210,3 +210,54 @@ fn rows_another_extractor_made_are_never_trusted_by_their_stamps() {
     assert_eq!(store.begin_base(&bumped, "sha256:two").unwrap(), 256);
     assert_eq!(store.stamps().unwrap().len(), 1);
 }
+
+/// PL26 review: a served index made at an older schema has the columns a migration
+/// added last (`overlay_symbols.container`, schema 5); its overlays are copied by
+/// column name.
+#[test]
+fn overlays_of_an_index_migrated_from_an_older_schema_are_carried_by_name() {
+    let (_temp, project) = folder();
+    filled(&project, 20, 5);
+    let mut served = open(&project);
+    served.put_session(&session("t1")).unwrap();
+    let mut batch = served.overlay_batch("t1").unwrap();
+    batch
+        .put(&changed("g/file0001.ts", OverlayStatus::Modified, 1), &[])
+        .unwrap();
+    batch.commit().unwrap();
+    // The table as a schema 5 index migrated forward has it: `container` last.
+    served
+        .conn
+        .execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             DROP TABLE overlay_symbols;
+             CREATE TABLE overlay_symbols(
+                 session TEXT NOT NULL, path BLOB NOT NULL, name TEXT NOT NULL,
+                 kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
+                 digest TEXT NOT NULL,
+                 FOREIGN KEY (session, path) REFERENCES overlays(session, path) ON DELETE CASCADE
+             );
+             ALTER TABLE overlay_symbols ADD COLUMN container TEXT;
+             INSERT INTO overlay_symbols VALUES
+                 ('t1', CAST('g/file0001.ts' AS BLOB), 'value', 'constant', 1, 1, 'sha256:d', NULL);
+             PRAGMA foreign_keys = ON;",
+        )
+        .unwrap();
+    let updated = BaseMeta {
+        extractor: crate::codegraph::base::EXTRACTOR.into(),
+        ..base()
+    };
+    let mut next = Store::open_next(&project).unwrap();
+    next.begin_base(&updated, "sha256:listing").unwrap();
+    next.finish_base(Status::Complete, &[]).unwrap();
+    Store::adopt_next(&project, &mut served, next).unwrap();
+    let carried: (String, Option<String>, String) = served
+        .conn
+        .query_row(
+            "SELECT name, container, digest FROM overlay_symbols WHERE session = 't1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(carried, ("value".into(), None, "sha256:d".into()));
+}
