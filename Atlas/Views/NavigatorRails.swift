@@ -206,7 +206,7 @@ struct ProjectRail: View {
                     }.buttonStyle(.plain)
                         // One meaning for the fill: a selected project is the selection, so "All projects" isn't too.
                         .atlasRow(selected: store.workspace.state.canvasScope == .allProjects && !projectSelected)
-                        .accessibilityAddTraits(store.workspace.state.canvasScope == .allProjects ? .isSelected : [])
+                        .accessibilityAddTraits(store.workspace.state.canvasScope == .allProjects && !projectSelected ? .isSelected : [])
                     if !store.hostRecords.isEmpty { ComputerSectionHeader() }
                     ForEach(realProjects.filter { $0.hostID == nil }) { project in projectRow(project) }
                     ForEach(store.hostRecords.keys.sorted(), id: \.self) { id in

@@ -52,7 +52,7 @@ struct TaskListView: View, Equatable {
                 .buttonStyle(.plain).disabled(showsMerged)
                 .padding(.top, AtlasTheme.Space.xs).padding(.leading, AtlasTheme.Space.xs)
                 .help(open ? "Fold the merged tasks" : "Show the tasks whose work is merged")
-                .accessibilityElement(children: .ignore).accessibilityLabel("Merged, \(order.merged.count)").accessibilityAddTraits(.isButton)
+                .accessibilityLabel("Merged, \(order.merged.count)").accessibilityRemoveTraits(.isHeader)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 if open { taskRows("Merged", order.merged) }
             }
