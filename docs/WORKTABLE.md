@@ -210,6 +210,12 @@ below pass. No readiness percentage or date.
   user's decision); GitHub refuses hosted runs until billing is fixed
   (Waiting on the user). The local gate runs before every merge.
 - **Pushed as we go** (AGENTS.md): `origin/main` equals `main`.
+- **`main` is protected on GitHub** (the user's request, November 16, before
+  adding a contributor): ruleset "main protection" (id 27432917) requires a
+  pull request approved by the code owner (`.github/CODEOWNERS`, the user),
+  re-approval after a new push, and refuses force-pushes and deletion. The
+  repository admin (the user, and agents pushing as them) bypasses it, so
+  the push-as-you-go workflow is unchanged. Needs GitHub Pro (upgraded).
 
 ## Next
 
