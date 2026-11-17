@@ -28,13 +28,13 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later, said plainly on the site (the user's decision, November 14). No accounts or billing before launch. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 17, 2026)
+## State (November 16, 2026)
 
 - **The public launch sprint is executed, but not all of it** (the user's
   request, November 16: "run the tickets on the backlog. complete them. end
   to end and tested"; [LAUNCH_SPRINT.md](LAUNCH_SPRINT.md), its Status per
   ticket). On `main`: PL0–PL18 (PL18 in part), PL21–PL26, and PL27 (the
-  site, pushed on the user's word November 17; Pages built `79aba29`, live
+  site, pushed on the user's word November 16; Pages built `79aba29`, live
   page checked). Each ticket passed
   one fresh Opus review after its repairs, confirmed by the same reviewer;
   minors in FOLLOW_UPS.md. Final gates on the tip: fast, app and runtime exit
@@ -48,7 +48,7 @@ below pass. No readiness percentage or date.
   transaction, no rename; deltas kept on the served index; stamps from the next
   one; queued projects marked updating), reviewed again with one major
   repaired (overlays copied by column name); `build/PL26/`. **PL25** ran
-  natively (the user's permission, November 17): a debug runtime on Git 2.39.5
+  natively (the user's permission, November 16): a debug runtime on Git 2.39.5
   built from source passes the cleanup suites and PL13's, and 2.34.8 is named
   too old (`build/PL25/native-git.md`); not run: a Debian 12 Linux host. Real-agent runs (the user's own logins, a few cents
   each): PL22's Stop tests before and after, PL24's Claude Code run. Executor
@@ -359,7 +359,7 @@ In the order that unblocks the most:
 - **The public launch, yours to do or decide** (LAUNCH_SPRINT.md):
   - **Optional for the launch:** issue templates in `noon-releases`, a
     recording of sixty to ninety seconds for the site (PL27). Support mail
-    goes to the user's own Gmail for now (the user's decision, November 17;
+    goes to the user's own Gmail for now (the user's decision, November 16;
     the app, Help, the install guide and the site); a mailbox at
     thenoonlight.com would need the domain's DNS (GoDaddy).
   - **Decisions taken for you in the tickets; say if any should change:**
@@ -496,7 +496,7 @@ In the order that unblocks the most:
 
 ## Known limits
 
-- **Git 2.39 cleanup (PL25, November 16–17):** a Git before 2.42 gets Noon's own
+- **Git 2.39 cleanup (PL25, November 16):** a Git before 2.42 gets Noon's own
   superset of the configuration and attribute files Git reads (the safeguards
   unchanged); tested by forcing that path on this Mac's Git and natively with a
   runtime on Git 2.39.5 built from source (the workspaces themselves made by

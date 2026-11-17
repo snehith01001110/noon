@@ -38,14 +38,14 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   `merge-tree --write-tree`, 2.38): an older one is named when the computer connects
   (`git_too_old`). Ubuntu 22.04's 2.34 is below it. Tested by forcing the fallback on
   this Mac's Git (debug `ATLAS_TEST_GIT_VAR_UNSUPPORTED`) through the cleanup suites
-  and PL13's, and natively (November 17, the user's permission): a debug runtime
+  and PL13's, and natively (November 16, the user's permission): a debug runtime
   on Git 2.39.5 built from source (`ATLAS_TEST_GIT`) passes the cleanup suites and
   PL13's (`build/PL25/native-git.md`; the workspaces were created by this Mac's Git, only the runtime's own Git work ran on 2.39.5), and on 2.34.8 says `git_too_old`. Not run:
   a Linux host on Debian 12 (the container service is stopped).
 - **PL23:** Help → Send Feedback… (what happened, an optional reply address,
   Attach diagnostics with Show What's in It: Save Diagnostics' own zip, home as
   `~`, at most 10 MB) writes an email to the support address (the user's own
-  Gmail for now, the user's decision November 17; thenoonlight.com has no mail) through the
+  Gmail for now, the user's decision November 16; thenoonlight.com has no mail) through the
   system's share service; nothing is sent without a click. After Noon or its
   background service quit (`~/Library/Logs/DiagnosticReports`, `Noon-…`,
   `atlas-runtime-…` newer than the last opening), the next opening offers Send… /
@@ -1171,7 +1171,7 @@ PL0 pictures in `build/PL<n>/`, and its visual acceptance is the user's.
   - Each release keeps its debug symbols (`docs/RELEASE_PACKAGING.md`), so
     a report can be read.
   - The support address in Help, the install guide and Send Feedback… (planned
-    as `support@thenoonlight.com`; the owner's Gmail for now, November 17).
+    as `support@thenoonlight.com`; the owner's Gmail for now, November 16).
 - **Checks:** unit tests for finding crash files, the `~` rule and the
   size cap; a local server for the post; a test that no other path opens a
   network connection; the checklist.
