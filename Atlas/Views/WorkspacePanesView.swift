@@ -80,8 +80,10 @@ private struct PaneDivider: View {
 
     var body: some View {
         let active = focused || layout.isDragging(divider)
-        Rectangle().fill(AtlasTheme.line).frame(width: WorkspacePaneWidths.divider)
-            .overlay { Capsule().fill(active ? AtlasTheme.accent : AtlasTheme.muted.opacity(0.4)).frame(width: 2, height: 30) }
+        // PL18: a hairline in a grab area of the divider's width; amber while dragged
+        // or focused.
+        AtlasTheme.background.frame(width: WorkspacePaneWidths.divider)
+            .overlay { Rectangle().fill(active ? AtlasTheme.accent : AtlasTheme.line).frame(width: active ? AtlasTheme.Space.xxs : AtlasTheme.Space.hairline) }
             .contentShape(Rectangle())
             .modifier(ColumnResizePointer())
             .focusable().focused($focused)

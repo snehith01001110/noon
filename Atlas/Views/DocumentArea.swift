@@ -73,7 +73,7 @@ struct DocumentTabBar: View {
                 .padding(.horizontal, AtlasTheme.Space.l)
                 .frame(maxHeight: .infinity)
                 .background(selected ? AtlasTheme.background : Color.clear)
-                .overlay(alignment: .top) { if selected { Rectangle().fill(AtlasTheme.accent).frame(height: 2) } }
+                .overlay(alignment: .bottom) { if selected { Rectangle().fill(AtlasTheme.accent).frame(height: AtlasTheme.Space.xxs) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -135,7 +135,7 @@ private struct DocumentTabView: View {
         .frame(minWidth: Self.minimumWidth, maxWidth: Self.maximumWidth, maxHeight: .infinity)
         .fixedSize(horizontal: true, vertical: false)
         .background(active ? AtlasTheme.background : Color.clear)
-        .overlay(alignment: .top) { if active { Rectangle().fill(AtlasTheme.accent).frame(height: 2) } }
+        .overlay(alignment: .bottom) { if active { Rectangle().fill(AtlasTheme.accent).frame(height: AtlasTheme.Space.xxs) } }
         .overlay { MiddleClickCatcher(action: close) }
         .onHover { hovered = $0 }
         .help(tab.tooltip)

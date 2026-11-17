@@ -142,7 +142,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: alpha)
     }
     /// The emulator's background, also behind it in its host: the theme's terminal.background.
-    static let backgroundColor = noonlight(0x0c0a09)
+    /// PL18: the pane's own background (one colour for terminal and pane).
+    static let backgroundColor = noonlight(0x0f0e0c)
     /// The caret, and the letter under a block caret.
     static let caretColor = noonlight(0xd8a657)
     static let caretTextColor = backgroundColor

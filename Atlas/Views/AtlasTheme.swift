@@ -274,6 +274,49 @@ extension ButtonStyle where Self == AtlasProminentButtonStyle {
 
 /// A segmented choice with dark text on amber. The system's segmented control keeps a white
 /// label on its tint, unreadable on amber.
+/// PL18: navigation tabs, one look everywhere (the sidebar's, a task's, Changes'
+/// project switch): flat text, the current one marked by a thin amber line. The filled
+/// segmented control stays for choices that aren't navigation.
+struct AtlasTabBar<Value: Hashable>: View {
+    struct Tab {
+        let value: Value
+        let title: String
+        var symbol: String? = nil
+    }
+    let tabs: [Tab]
+    @Binding var selection: Value
+    /// What the group is, for VoiceOver.
+    let label: String
+    var showsTitles = true
+
+    var body: some View {
+        HStack(spacing: AtlasTheme.Space.xxs) {
+            ForEach(tabs, id: \.value) { tab in
+                let selected = tab.value == selection
+                Button { selection = tab.value } label: {
+                    Group {
+                        if !showsTitles, let symbol = tab.symbol { Image(systemName: symbol) } else { Text(tab.title) }
+                    }
+                    .font(.system(size: AtlasTheme.TextSize.small, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? AtlasTheme.text : AtlasTheme.muted)
+                    .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.s)
+                    .overlay(alignment: .bottom) {
+                        Capsule().fill(selected ? AtlasTheme.accent : .clear).frame(height: AtlasTheme.Space.xxs)
+                            .padding(.horizontal, AtlasTheme.Space.s)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(showsTitles ? "" : tab.title)
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+    }
+}
+
 struct AtlasSegmentedControl<Value: Hashable>: View {
     struct Segment {
         let value: Value

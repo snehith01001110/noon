@@ -43,14 +43,13 @@ struct SessionInspector: View {
     /// XP9: which project's changes show: the task's own, or one of its copies'.
     private func changesSwitcher(_ session: SessionRecord) -> some View {
         let records = [session] + copies
-        return Picker("Project", selection: Binding(get: { shownChanges }, set: { store.workspace.showChanges(task: sessionID, record: $0) })) {
-            ForEach(records, id: \.id) { record in
-                let count = store.reviews(forSession: record.id).snapshot(sessionID: record.id).changes?.listedCount
-                Text(store.projectName(projectID: record.projectID) + (count.map { " (\($0))" } ?? "")).tag(record.id)
-            }
-        }
-        .pickerStyle(.segmented).labelsHidden().padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.s)
-        .accessibilityLabel("Which project's changes")
+        // PL18: navigation, so the tabs' look.
+        return AtlasTabBar(tabs: records.map { record in
+            let count = store.reviews(forSession: record.id).snapshot(sessionID: record.id).changes?.listedCount
+            return .init(value: record.id, title: store.projectName(projectID: record.projectID) + (count.map { " (\($0))" } ?? ""))
+        }, selection: Binding(get: { shownChanges }, set: { store.workspace.showChanges(task: sessionID, record: $0) }),
+           label: "Which project's changes")
+        .padding(.horizontal, AtlasTheme.Space.l).padding(.vertical, AtlasTheme.Space.xs)
     }
 
     var body: some View {

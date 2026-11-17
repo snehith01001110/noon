@@ -278,7 +278,7 @@ struct NavigatorTabPicker: View {
     }
 
     private func picker(titles: Bool) -> some View {
-        AtlasSegmentedControl(segments: [
+        AtlasTabBar(tabs: [
             .init(value: WorkspaceNavigatorTab.projects, title: "Projects", symbol: "folder"),
             .init(value: .agents, title: runningTasks > 0 ? "Tasks \(runningTasks)" : "Tasks", symbol: "terminal"),
             .init(value: .explorer, title: "Explorer", symbol: "doc.on.doc"),

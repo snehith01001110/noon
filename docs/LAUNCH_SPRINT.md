@@ -21,6 +21,15 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL18 (part):** one tab look (`AtlasTabBar`: flat text, the current one on a
+  thin amber line) for the sidebar's Projects/Tasks/Explorer, Changes' project
+  switch, a task's Terminal/Changes and the document tabs (their line moved to the
+  bottom); the filled segmented control stays for choices (Diff/File, Unified/Side by
+  side). Dividers: a hairline in the six-point grab area, amber while dragged or
+  focused, no grip. The terminal on the pane's own background (one colour). Pictures
+  before and after in `build/PL18/`. Not done: the title bar and toolbar as one
+  compact row, removing cards inside panes, the header's agent colour as an edge,
+  Increase Contrast and Reduce Transparency, a smaller minimum window.
 - **PL25:** Workspace Cleanup's proof on a Git without the `git var` names it used
   (before 2.42; Debian 12 ships 2.39): Noon pins its own superset of the files Git
   reads by default (the system's at `/etc` and at Git's own prefix, the user's, and
