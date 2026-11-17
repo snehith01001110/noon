@@ -6,54 +6,81 @@ Download Noon from [thenoonlight.com](https://thenoonlight.com)
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
-## Next release — work across projects
+## 0.4.1 release notes
 
-The latest main/Play build (not published 0.4.0) works across projects:
-- **The map shows the projects you choose:** the sidebar's eyes and the
-  toolbar's menu tick projects of one or several computers; Noon arranges
-  them to fit the window, naming each computer.
-- **Agents are followed into other projects:** when a task's agent reads or
-  edits a file of another project in Noon and Noon sees it (the agent's file
-  tools, or a plain shell command; some combined commands aren't seen),
-  its token moves there, and its row says where; in amber when that is the project's own folder, whose changes
-  aren't reviewed or merged with the task.
-- **A task can work in several projects:** choose them under **Also works
-  in** when you start it. The agent gets its own copy of each, is told where
-  they are, and each project's changes are reviewed, merged and cleaned up
-  on their own, in one task.
+Noon 0.4.1 is about seeing every agent and getting their work merged with
+fewer steps. It includes everything below; earlier versions don't.
 
-Checked with real Claude Code 2.1.325 and Codex 0.169.0 on two disposable
-projects: each edited only its copies, and both merges went through. Visual
-and hands-on acceptance of these screens is still pending.
+**Starting a task**
+- **Faster starts:** about a second from Return to the agent running on a
+  medium repository. A starting row says what it is waiting for.
+- **A project's setup:** files Git ignores (such as `.env`) copied into each
+  new task, and a setup command you choose run before the agent. It is never
+  read from the repository.
+- **Model and mode in the task box:** Plan first, Ask before edits, Edit
+  without asking or Work without asking, remembered per project and agent.
+- **Trust once per project:** a task's workspace inherits the trust you gave
+  the project's folder, so agents ask once.
 
-## Next release — the map at any zoom
+**Knowing what's what**
+- **Rows that read as the task:** the agent's own title for its task (from the
+  title it gives its terminal), the state in words, and sections for Needs
+  you, Working, Finished and Merged. Rename Task… sets your own name.
+- **One look for every list,** a theme-wide spacing scale, tabs and dividers,
+  and your terminal font, size and line height in Settings → Terminal.
+- **Help in its own window,** searchable, opening on Start here; "Learn More"
+  on an error opens the section that explains it. A new install is guided
+  through its first session once, and you can skip it.
 
-The latest main/Play build (not published 0.4.0) draws the map for its size
-on screen:
-- **Fills the window:** Fit shows the whole map using most of the pane, with
-  room between systems and files at every zoom.
-- **Readable at any zoom:** names are 10 pt or more and never cover each other
-  or the tiles; far out a system is one block and an agent a 12 pt dot.
-- **Connections that stay:** lines between boxes stay drawn while files change
-  and join the boxes as they are drawn; rest on a file to see its own lines.
-- **Zoom can't lose the map:** out to half the fitted size, in until a file's
-  tile is large. Structure's cards show only their names when zoomed out.
+**From finished to merged**
+- **Changes you can read:** the whole change in one scroll with syntax
+  colours, changed words marked and unchanged lines folded; side by side when
+  the pane is wide enough.
+- **Commit and Merge…:** commit, check and merge in two clicks, optionally
+  freeing the workspace and pushing.
+- **Update from 'main':** Noon merges the project's branch into a task's when
+  it merges cleanly. **Ask Agent to Resolve…** pastes a message for you to send
+  (Noon never sends it).
+- **Push Branch… and Open Pull Request:** a readable branch name, opened in
+  your browser. Noon has no GitHub sign-in.
+- **Free merged workspaces automatically,** off until you turn it on: only
+  after the days you choose, never while an agent or a program works there.
 
-Checked by off-screen renders of three real maps at twelve zooms; visual
-acceptance of these screens is still pending.
+**Across projects and the map**
+- **The map shows the projects you choose,** on one or several computers,
+  and fills the window at any zoom. Names are readable, lines stay drawn, and
+  you can't zoom so far that the map is lost.
+- **Agents are followed into other projects** they read or edit, and a task
+  can work in several projects ("Also works in"), each reviewed and merged on
+  its own.
+- **The map survives an update:** after an update that reads files
+  differently, the last map stays shown while the new one is built.
 
-## Next release — folder setup over SSH
+**Details**
+- **Stop ends what the agent started,** including commands in sessions of
+  their own. Shared servers (ssh, tmux and others) are kept and named.
+- **Workspace Cleanup no longer needs Git 2.42:** checked with Git 2.39 on a
+  Mac; not yet on a Debian 12 host. A computer whose Git is older than 2.39 is
+  told so when it connects.
+- **Folder setup over SSH:** a plain folder or a repository with no commits on
+  a Linux host can be set up as a project, with the same review as on the Mac.
+- **Help → Send Feedback… and Report an Issue,** and an offer to send a crash
+  report after Noon quits unexpectedly. Nothing is sent without your click.
+- **Merge commits** read `Merge Noon task "<title>" into main`.
 
-The latest main/Play build accepts a plain project folder or a repository with no
-commits on a connected Linux host. The SSH picker offers **Set up version control**,
-using the same review of exclusions and Git identity as local folders. Nothing is
-initialized or committed until **Set Up and Add**; all setup runs on the host.
-Cancel returns to the host browser. Published 0.4.0 does not yet include this fix.
+**Privacy change:** Noon now reads the title an agent gives its terminal, to
+name the task. It reads nothing else of your prompts or transcripts.
 
-This accepts eligible project folders, not every folder: setup requires Git and
-read/write access, refuses home folders, disk roots and protected system/account
-folders, and rejects more than 1,000,000 files and folders. Existing repositories
-with commits are added directly; choosing a folder inside one adds its repository.
+**Mac requirements:** Apple silicon, macOS 27 (tested on 27.0.1), Apple's
+Command Line Tools. Host requirements are unchanged from 0.4.0.
+
+**Updating:** earlier Sparkle-enabled versions are offered this update through Noon → Check
+for Updates…. The first launch rebuilds each project's map index in the
+background, keeping the last map shown meanwhile.
+
+**Acceptance:** Automated checks, off-screen renders and paid real-agent runs
+cover these changes. Hands-on acceptance of the new screens, SSH with real
+agents and a downloaded install and update is still pending.
 
 ## 0.4.0 release notes
 

@@ -21,6 +21,15 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL19:** one row for every list (`Atlas/Views/AtlasRow.swift`): projects and
+  their systems, computers, tasks, the Explorer's and Changes' files take their
+  heights from the scale (22 pt files and section headers, 28 pt the rest), the
+  neutral selection (projects lost `raised` and the amber outline; one row shows
+  it at a time), one hover, one chevron, one icon size per height, counts in the
+  monospaced face, `StatusBadge` as the one pill (`SessionStatusPill` retired)
+  and `EmptyState` with a compact form for lists. Before and after in
+  `build/PL19/`; one fresh Opus review, a blocker (harness file lists) and
+  three majors repaired and confirmed.
 - **PL18 (part):** one tab look (`AtlasTabBar`: flat text, the current one on a
   thin amber line) for the sidebar's Projects/Tasks/Explorer, Changes' project
   switch, a task's Terminal/Changes and the document tabs (their line moved to the
