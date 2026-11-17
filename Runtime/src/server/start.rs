@@ -215,6 +215,7 @@ impl Server {
         }
         match self.prepare(&session, &identity) {
             Ok(runner) => {
+                self.left_after_stop.remove(&id);
                 self.runners.insert(id.clone(), runner);
                 self.await_copies(&id, copies);
             }

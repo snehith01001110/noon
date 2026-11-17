@@ -248,6 +248,10 @@ struct Server {
     copies: copying::Copies,
     /// PL1: each start's phases, and the last starts.
     start_times: start_timing::StartTimes,
+    /// PL22: each running task's commands in sessions of their own (Stop ends them).
+    stop_commands: HashMap<String, usize>,
+    /// PL22: what a Stop couldn't end, until the task starts again.
+    left_after_stop: HashMap<String, Vec<String>>,
 }
 /// How long terminal output may wait to be stored with what follows it. A
 /// busy agent's many small redraws become a few writes a second, so several
@@ -1463,6 +1467,7 @@ impl Server {
             }
             let _ = tx.send(Message::Lost(id_copy, generation));
         });
+        self.left_after_stop.remove(id);
         self.runners.insert(id.to_owned(), runner);
         Ok(())
     }
@@ -2337,6 +2342,26 @@ impl Server {
             }
             return Ok(());
         }
+        // PL22: the supervisor's count of commands, and what a Stop couldn't end.
+        match &event {
+            Event::Commands { count } => {
+                if *count == 0 {
+                    self.stop_commands.remove(id);
+                } else {
+                    self.stop_commands.insert(id.to_owned(), *count);
+                }
+                return Ok(());
+            }
+            Event::LeftAfterStop { names } => {
+                diag!("Stop left running for {id}: {}", names.join(", "));
+                self.left_after_stop.insert(id.to_owned(), names.clone());
+                return Ok(());
+            }
+            Event::Exited { .. } => {
+                self.stop_commands.remove(id);
+            }
+            _ => {}
+        }
         // Output before an exit or state change is stored before it.
         self.flush_output(id)?;
         let mut session = self.db.session(id)?;
@@ -2940,6 +2965,8 @@ pub fn run() -> Result<()> {
         runners: HashMap::new(),
         copies: Default::default(),
         start_times: Default::default(),
+        stop_commands: HashMap::new(),
+        left_after_stop: HashMap::new(),
         reaping: Vec::new(),
         tx,
         inspections: HashMap::new(),

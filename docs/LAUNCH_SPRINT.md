@@ -21,6 +21,17 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL22:** Stop ends what the agent started: the supervisor records every process
+  of the agent's (each fork as it happens on macOS, the tree every 500 ms, what
+  holds the task's marker descriptor, the task's environment on Linux) by its ID
+  and start time, and after the agent's own 750 ms ends each still alive (SIGTERM,
+  SIGKILL 750 ms later), never by working folder; one it can't end is named on the
+  task. Stop Task… says how many commands it also ends. Measured with real agents
+  (`build/PL22/`): before, Claude Code's background `sleep` already ended with
+  Stop (it stays in the agent's process group) and Codex ended its own; a command
+  in a session of its own (`perl -e 'POSIX::setsid()…' &`) outlived Stop; after,
+  it ends. The SSH fixture wasn't run (the container service is stopped; Linux uses
+  `/proc` for the tree and the environment).
 - **PL21:** Settings → Terminal: a fixed-width font installed on the Mac (System
   by default, and whenever the chosen one is gone), its size and a line height
   (1.0–1.6), for terminals (SwiftTerm's `lineSpacing`, the grid's cells worked

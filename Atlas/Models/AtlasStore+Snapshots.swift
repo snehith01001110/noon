@@ -19,6 +19,7 @@ import Foundation
         var confirming: Set<UUID> = [], touches: [String: ArchitectureTouch] = [:]
         var busyIDs: Set<String> = [], hasBusy = false, queued: Set<String> = [], outside: [String: SessionOutside] = [:]
         var starting: [String: String] = [:], setupFailures: [String: TaskSetupFailure] = [:]
+        var stopCommands: [String: Int] = [:], leftAfterStop: [String: [String]] = [:]
         var integrations: [IntegrationAttempt] = [], integrated: [RuntimeSnapshot.IntegratedTarget] = []
         for connection in connections {
             guard let snapshot = connection.snapshot else { continue }
@@ -40,6 +41,8 @@ import Foundation
             queued.formUnion(snapshot.queued ?? [])
             starting.merge(snapshot.starting ?? [:]) { _, next in next }
             setupFailures.merge(snapshot.setup ?? [:]) { _, next in next }
+            stopCommands.merge(snapshot.commands ?? [:]) { _, next in next }
+            leftAfterStop.merge(snapshot.leftAfterStop ?? [:]) { _, next in next }
             outside.merge((snapshot.outside ?? [:]).filter { entry in connection.sessions.contains { $0.id == entry.key } }) { _, next in next }
             integrations += snapshot.integrations; integrated += snapshot.integrated ?? []
         }
@@ -83,6 +86,8 @@ import Foundation
         if queued != agentBoard.queued { agentBoard.queued = queued }
         if starting != agentBoard.starting { agentBoard.starting = starting }
         if setupFailures != agentBoard.setupFailures { agentBoard.setupFailures = setupFailures }
+        if stopCommands != agentBoard.stopCommands { agentBoard.stopCommands = stopCommands }
+        if leftAfterStop != agentBoard.leftAfterStop { agentBoard.leftAfterStop = leftAfterStop }
         // PL1: a started task's row is listed.
         for session in sessions { PerformanceLog.shared.taskRowShown(session.id) }
         if outside != agentBoard.outside { agentBoard.outside = outside }

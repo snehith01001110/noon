@@ -269,8 +269,11 @@ up, and does nothing until you click **Set Up and Add**:
   Text Size change the terminals, diffs, files and the editor. Noon remembers
   the size. Settings → Terminal chooses the font (any fixed-width font on your
   Mac) and the line height for all of them.
-- **Stop Task…** (in the task's actions menu) ends the agent; its workspace
-  and changes are kept. For Claude Code and Codex, task actions → **Resume
+- **Stop Task…** (in the task's actions menu) ends the agent and what it
+  started that still runs (a dev server, a watcher, even one in a session of its
+  own; the confirmation says how many); its workspace and changes are kept. A
+  program that only works in the workspace, such as your own terminal, is never
+  stopped. For Claude Code and Codex, task actions → **Resume
   Agent** starts the agent again in that workspace with its conversation (for
   Codex, its newest conversation there). A task that can be resumed, such
   as one that stopped when Noon closed, also shows **Resume**.

@@ -423,6 +423,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Stop ends what the agent started (PL22, pending):** ask a real agent to
+  start a dev server in the background; Stop Task… says it also ends one
+  command; after Stop, nothing it started still runs (`ps`), and your own
+  terminal `cd`'d into the workspace is untouched.
 - [ ] **Your terminal font (PL21, pending):** Settings → Terminal lists the
   fixed-width fonts installed (System first), the size (10–24) and the line
   height (1.0–1.6) with a sample; a change reaches every terminal (open or

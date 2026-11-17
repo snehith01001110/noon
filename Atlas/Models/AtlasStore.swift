@@ -32,6 +32,10 @@ import SwiftUI
     var starting: [String: String] = [:]
     /// PL3: starting tasks whose setup failed and waits for an answer.
     var setupFailures: [String: TaskSetupFailure] = [:]
+    /// PL22: each running task's commands in sessions of their own (Stop ends them),
+    /// and what a Stop couldn't end.
+    var stopCommands: [String: Int] = [:]
+    var leftAfterStop: [String: [String]] = [:]
     /// N10: each task's work in another checkout of its repository, which the map
     /// can't place.
     var outside: [String: SessionOutside] = [:]
@@ -710,7 +714,10 @@ final class AtlasStore: ObservableObject, TickPublishing {
         guard !busy else { return }
         let alert = NSAlert()
         alert.messageText = "Stop this task?"
-        alert.informativeText = "The agent working on “\(session.headline)” stops. Its workspace and changes are kept, and Resume continues its conversation later."
+        let commands = agentBoard.stopCommands[session.id] ?? 0
+        alert.informativeText = "The agent working on “\(session.headline)” stops"
+            + (commands > 0 ? ", with the \(Plural.count(commands, "command")) it started that still run (a dev server, a watcher)" : "")
+            + ". Its workspace and changes are kept, and Resume continues its conversation later."
         alert.addButton(withTitle: "Stop Task")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning

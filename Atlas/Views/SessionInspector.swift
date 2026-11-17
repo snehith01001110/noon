@@ -229,7 +229,9 @@ struct SessionInspector: View {
         case .stopped: "\(session.provider) was stopped."
         default: "\(session.provider) exited."
         }
-        return "\(why) Resume to continue its conversation in this workspace."
+        // PL22: what Stop couldn't end, named.
+        let left = store.agentBoard.leftAfterStop[session.id].map { " Still running after Stop: \($0.joined(separator: ", "))." } ?? ""
+        return "\(why)\(left) Resume to continue its conversation in this workspace."
     }
 
     /// The branch, what Atlas observes, and the task's workspace tools.

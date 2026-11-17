@@ -63,6 +63,7 @@ mod lfs;
 mod login_env;
 mod merge;
 mod outside;
+mod stop_tree;
 mod workspace_holders;
 // XP6: a task's copies of other projects.
 mod copies;

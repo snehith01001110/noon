@@ -394,24 +394,31 @@ class RealAgentTests(unittest.TestCase):
         return {int(line.split(None, 1)[0]) for line in listed.splitlines()
                 if len(line.split(None, 1)) == 2 and line.split(None, 1)[1].strip() == command}
 
-    def background(self, provider, binary, integration, prompts, label, while_running, may_end_it=False):
+    def background(self, provider, binary, integration, prompts, label, while_running, may_end_it=False, detached=False):
         """Asks the agent to leave a command running in the background, then
         stops the task: the command must not outlive it, wherever it runs. The
         command is this run's own (`sleep 600.NNN`), so no other process is
         counted or ended. With `may_end_it`, an agent that ended the command
         itself before its turn finished skips the test, saying so."""
         command = f'sleep 600.{random.randrange(100, 1000)}'
+        if detached:
+            # PL22: a command in a session of its own, which the agent's own
+            # process group no longer reaches (a daemon, `setsid`).
+            command = f'/usr/bin/perl -e use POSIX;POSIX::setsid();sleep(600);exit({random.randrange(10, 100)})'
         record = self.client.call('session.start', {
             'id': str(uuid.uuid4()), 'project_id': self.project, 'provider': provider, 'program': binary,
             'args': [], 'integration': integration,
-            'title': f'Run the shell command `{command}` in the background (do not wait for it), then stop.'},
+            'title': (f"Run this exact shell command in the background (do not wait for it), then stop: "
+                      f"/usr/bin/perl -e 'use POSIX;POSIX::setsid();sleep(600);exit({command.rsplit('(', 1)[1]}' &"
+                      if detached else f'Run the shell command `{command}` in the background (do not wait for it), then stop.')},
             timeout=60)
         agent = Agent(self, record, label)
         ours = set()
         def finished(session):
             ours.update(self.sleeps(command))
             return (ours or may_end_it) and session.get('agent_state') in ('review', 'background', 'ready')
-        started = agent.run(finished, prompts(re.escape(command.replace(' ', ''))), 180)
+        shown = command.split('-e ', 1)[1] if detached else command
+        started = agent.run(finished, prompts(re.escape(shown.replace(' ', ''))), 180)
         agent.save(label)
         if may_end_it and started and not self.sleeps(command):
             # Its screen says it ran the command ("Ran nohup sleep 600.NNN …"),
@@ -440,6 +447,12 @@ class RealAgentTests(unittest.TestCase):
         finally:
             for pid in ours & self.sleeps(command):
                 os.kill(pid, 15)
+
+    def test_stop_ends_a_command_in_its_own_session_claude_code_left(self):
+        # PL22: beyond the agent's process group; ended from the supervisor's record.
+        # Claude doesn't count it as its background shell: its turn reads finished.
+        self.background('Claude Code', program('claude'), 'claude_hooks', self.claude_prompts, 'claude-detached',
+                        'review', may_end_it=True, detached=True)
 
     def test_stop_ends_what_claude_code_left_running(self):
         # Claude's Stop hook lists its background shell: Running in background.

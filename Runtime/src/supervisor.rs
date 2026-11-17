@@ -40,63 +40,8 @@ pub enum Control {
     SetupRetry,
     SetupSkip,
 }
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Event {
-    /// The agent's process runs; PL1: with the supervisor's own phases.
-    Started {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        phases: Option<crate::server::start_timing::SupervisorPhases>,
-    },
-    /// PL1: the project's lock is held (another task's checkout, a merge or a
-    /// cleanup); the agent launches when its turn comes.
-    Waiting,
-    /// PL3: the task's setup is `running`, `failed` (waiting for Run Again or
-    /// Start the Agent Anyway) or `done`.
-    Setup {
-        state: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        exit_code: Option<i32>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        timed_out: bool,
-    },
-    /// PL6: the title the agent gives its conversation (cleaned, at most 80
-    /// characters), and where it was read (`terminal`).
-    Title {
-        title: String,
-        source: String,
-    },
-    /// PL3: what a workspace's setup brought along (PL13 checks it unchanged).
-    SetupCopied {
-        session: String,
-        files: u64,
-    },
-    Output {
-        data: String,
-    },
-    Exited {
-        code: u32,
-    },
-    Error {
-        message: String,
-    },
-    Agent {
-        state: String,
-    },
-    Activity {
-        observation: crate::provider::ClaudeActivity,
-    },
-    Git {
-        observation: crate::git_activity::Metadata,
-    },
-    /// A workspace write observation (AM4), stored like Git's; XP8: with the
-    /// copy whose workspace it was written in.
-    Workspace {
-        observation: crate::git_activity::Metadata,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        copy: Option<String>,
-    },
-}
+mod events;
+pub use events::Event;
 
 struct ChildState {
     child: Box<dyn portable_pty::Child + Send + Sync>,
@@ -548,7 +493,23 @@ fn run_owned() -> Result<()> {
         pixel_width: 0,
         pixel_height: 0,
     })?;
-    let mut command = CommandBuilder::new(&session.program);
+    // PL22: the agent starts through a shell that holds the task's marker as
+    // descriptor 9 and then becomes the agent (the same process); what it starts
+    // inherits the marker, so Stop finds a command that left the tree at once.
+    let marker = spec["data_dir"]
+        .as_str()
+        .and_then(|data| crate::stop_tree::marker(std::path::Path::new(data), &session.id).ok());
+    let mut command = match &marker {
+        Some(path) => {
+            let mut wrapped = CommandBuilder::new("/bin/sh");
+            wrapped.arg("-c");
+            wrapped.arg(crate::stop_tree::WRAPPER);
+            wrapped.arg(path.as_os_str());
+            wrapped.arg(&session.program);
+            wrapped
+        }
+        None => CommandBuilder::new(&session.program),
+    };
     command.args(&session.args);
     // RG1: the user's login shell environment, as the runtime read it; Atlas's
     // own variables below still win.
@@ -784,7 +745,18 @@ fn run_owned() -> Result<()> {
     let mut held_review: Option<Instant> = None;
     let mut left_running = std::collections::BTreeSet::new();
     let mut settled_commands = std::collections::BTreeSet::new();
+    // PL22: every process seen in the agent's tree, ended at Stop.
+    let mut record = crate::stop_tree::Record::new(&session.id, marker.clone());
+    record.watch_forks(pid);
+    let mut commands_sent = 0;
     loop {
+        if stopping.is_none() && exit_code.is_none() && record.look(pid, false) {
+            let count = record.commands(pid);
+            if count != commands_sent {
+                commands_sent = count;
+                emit(Event::Commands { count })?;
+            }
+        }
         if stopping.is_none() && exit_code.is_none() {
             if let Some(observer) = &mut git_observer {
                 for observation in observer.poll() {
@@ -898,6 +870,7 @@ fn run_owned() -> Result<()> {
                     }
                 }
                 Control::Stop if stopping.is_none() => {
+                    record.look(pid, true);
                     owned.signal(libc::SIGTERM);
                     stopping = Some(Instant::now());
                 }
@@ -918,6 +891,13 @@ fn run_owned() -> Result<()> {
         }
         if exit_code.is_none() && owned.exited()? {
             exit_code = Some(owned.reap()?);
+            // PL22: after a Stop, what the agent started ends with it.
+            if stopping.is_some() {
+                let names = record.end(Duration::from_millis(750));
+                if !names.is_empty() {
+                    emit(Event::LeftAfterStop { names })?;
+                }
+            }
             child_done.store(true, Ordering::SeqCst);
             drain_deadline = Some(Instant::now() + Duration::from_millis(500));
         }
@@ -954,6 +934,10 @@ fn run_owned() -> Result<()> {
                             title,
                             source: "terminal".into(),
                         })?;
+                    }
+                    // PL22: the marker goes with the supervisor.
+                    if let Some(marker) = &marker {
+                        let _ = std::fs::remove_file(marker);
                     }
                     emit(Event::Exited {
                         code: exit_code.unwrap(),

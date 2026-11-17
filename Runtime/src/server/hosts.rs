@@ -42,6 +42,9 @@ impl Server {
         // PL3: tasks whose setup failed, waiting for Run Again or Start the Agent Anyway.
         snapshot["setup"] = self.start_times.setups();
         snapshot["login_environment_ready"] = json!(crate::login_env::ready());
+        // PL22: commands Stop would also end, and what a Stop couldn't end.
+        snapshot["commands"] = json!(self.stop_commands);
+        snapshot["left_after_stop"] = json!(self.left_after_stop);
         // One stat per project per snapshot. This is on the computer owning
         // the path; the Mac must never test a remote path on its local disk.
         if let Some(projects) = snapshot["projects"].as_array_mut() {
