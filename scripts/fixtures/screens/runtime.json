@@ -868,5 +868,13 @@
   "can_free": 3,
   "kept": [],
   "freed": []
+ },
+ "workspace.auto_free.unsaved": {
+  "days": null,
+  "finished_bytes": 13314398617,
+  "finished": 5,
+  "can_free": 3,
+  "kept": [],
+  "freed": []
  }
 }
