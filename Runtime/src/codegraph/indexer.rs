@@ -65,6 +65,8 @@ struct Tracked {
     state: State,
     files_done: u64,
     files_total: u64,
+    /// PL26: the build is an update beside the index still served.
+    updating: bool,
     /// Files the last finished build read (the rest were unchanged).
     files_read: Option<u64>,
     reason: Option<String>,
@@ -178,6 +180,7 @@ impl Indexer {
                     state,
                     files_done: 0,
                     files_total: 0,
+                    updating: false,
                     files_read: None,
                     reason: self.stopped.then(|| "indexer_stopped".to_owned()),
                     symbols_pending: false,
@@ -265,6 +268,7 @@ impl Indexer {
                     t.state = State::Building;
                     t.files_done = line["files_done"].as_u64().unwrap_or(0);
                     t.files_total = line["files_total"].as_u64().unwrap_or(0);
+                    t.updating = line["updating"].as_bool().unwrap_or(false);
                 }
             }
             Some("dropped") => {
@@ -518,6 +522,10 @@ impl Indexer {
             }
             if let Some(read) = t.files_read {
                 status["files_read"] = json!(read);
+            }
+            // PL26: its last complete index is still served, its files readable.
+            if t.updating && matches!(state, "building" | "paused") {
+                status["updating"] = json!(true);
             }
             // LM10a review: the base's symbol pass not yet done.
             if t.symbols_pending {

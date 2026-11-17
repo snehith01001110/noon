@@ -113,6 +113,23 @@ pub struct Done {
     pub rebuilt: Option<String>,
 }
 
+/// PL26: whether the served index was made by another extractor and is complete
+/// (so it stays served while this one's is built beside it).
+pub fn is_update(meta: Option<&super::store::Meta>) -> bool {
+    meta.is_some_and(|m| {
+        m.base.extractor != EXTRACTOR && matches!(m.status, Status::Complete | Status::Partial)
+    })
+}
+
+/// PL26: whether a build of `project` now is an update (for its progress events).
+pub fn updating(data: &Path, project: &str) -> bool {
+    project_dir(data, project)
+        .ok()
+        .and_then(|dir| super::query::open(&dir).ok().flatten())
+        .and_then(|store| store.meta().ok().flatten())
+        .is_some_and(|meta| is_update(Some(&meta)))
+}
+
 /// The project's folder in the runtime's data directory.
 pub fn project_dir(data: &Path, project: &str) -> Result<PathBuf> {
     if !crate::architecture::text::is_uuid(project) {
@@ -247,6 +264,16 @@ pub fn build(
     let opened = Store::open(&dir)?;
     let (mut store, rebuilt) = (opened.store, opened.rebuilt);
     let meta = store.meta()?;
+    // PL26: a new extractor reads every file again; the last complete index stays
+    // served meanwhile, and the new one is built beside it and swapped in whole.
+    let updating = is_update(meta.as_ref());
+    if updating {
+        drop(store);
+        store = Store::open_next(&dir)?;
+    } else {
+        // A next index an earlier update left is moot.
+        Store::discard_next(&dir)?;
+    }
     // Rows another extractor made are read again.
     let stamps = match &meta {
         Some(meta) if meta.base.extractor == EXTRACTOR => store.stamps()?,
@@ -415,6 +442,9 @@ pub fn build(
     // relist each task gets after a new base (LM4).
     if resume > 0 || store.revision()? != started_revision {
         store.mark_overlays_stale()?;
+    }
+    if updating {
+        store = Store::promote_next(&dir, store)?.store;
     }
     Ok(Some((
         Done {

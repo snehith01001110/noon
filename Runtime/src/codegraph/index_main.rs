@@ -660,6 +660,8 @@ impl Child {
         // committed, so a recycled child always gets further than the last.
         let mut batches = 0usize;
         let mut last_progress: Option<Instant> = None;
+        // PL26: a new extractor's update, built beside the index still served.
+        let updating = base::updating(&data, &project);
         let mut progress = |done: usize, total: usize| {
             if done == total
                 || last_progress.is_none_or(|t| t.elapsed() >= Duration::from_millis(250))
@@ -667,7 +669,7 @@ impl Child {
                 last_progress = Some(Instant::now());
                 emit(
                     json!({"event": "base_progress", "project": project, "generation": generation,
-                            "files_done": done, "files_total": total}),
+                            "files_done": done, "files_total": total, "updating": updating}),
                 );
             }
         };

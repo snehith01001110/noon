@@ -430,6 +430,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   background service quits unexpectedly, the next opening offers Send… / Don't
   Send / Show Report; Help → Report an Issue opens the public tracker with the
   versions filled in.
+- [ ] **The map survives an update (PL26, pending):** after an update whose
+  extractor reads files differently, each project opens on its last map and
+  tiles at once with "Updating for this version: N of M files" in its header,
+  and changes over when the new index is whole; quitting part-way and reopening
+  shows the old tiles again and the update goes on.
 - [ ] **Names a user reads (PL24, pending):** a merge commit reads
   `Merge Noon task "<the task's name>" into main` with `Noon-Task:` and
   `Noon-Source:` lines; the Git panel shows a task's branch as the task's name;

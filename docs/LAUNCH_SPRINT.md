@@ -55,6 +55,15 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   use. Each release keeps its dSYMs (`scripts/release/build.sh`). The Gmail
   address is gone from Help and the install guide. The user's part: the mailbox,
   the endpoint, issue templates in noon-releases.
+- **PL26:** after an update that reads files differently (a new extractor), the
+  last complete index stays served while the new one is built beside it
+  (`codegraph-next.sqlite3`), then swapped in with one rename (written whole first,
+  the old index's sidecars removed with it); the status says `updating`, the app
+  reads the old index's files once and its header says "Updating for this
+  version: N of M files"; interrupted, the old one is still served and the update
+  goes on from its last batch. Disk: about one more index's size while both exist.
+  Not done: building the projects on the map first; numbers on cal.com (an update
+  needs a build whose extractor differs, measured only at the store level here).
 - **PL24:** merge commits read `Merge Noon task "<title>" into main` (the user's
   name for the task, else the agent's title, else the instructions' first line)
   with `Noon-Task:` and `Noon-Source:` trailers (nothing reads the old

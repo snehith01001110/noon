@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import AtlasCore
 
@@ -142,4 +143,13 @@ import Testing
     let old = GitStatus(available: false, version: "git version 2.34.1", reason: "git_too_old", minimum: "2.39")
     #expect(AgentLaunch.gitProblem(old) == "This computer’s Git is 2.34.1; Noon needs Git 2.39 or later. Update Git there, then click Rescan.")
     #expect(ProjectSetupText.gitUnavailable("git_too_old").contains("2.39 or later"))
+/// PL26: while a new version's index builds beside the last one, its files can be
+/// read, and once (the update's progress is no new base).
+@Test func anUpdatesFilesAreReadFromTheLastIndexOnce() throws {
+    let json = #"{"state":"building","generation":3,"files_done":4100,"files_total":31435,"updating":true}"#
+    let status = try JSONDecoder().decode(CodeGraphStatus.self, from: Data(json.utf8))
+    #expect(status.finished)
+    let later = CodeGraphStatus(state: "building", generation: 3, filesDone: 9000, filesTotal: 31435, updating: true)
+    #expect(status.filesKey == later.filesKey)
+    #expect(!CodeGraphStatus(state: "building", generation: 3, filesDone: 1, filesTotal: 2).finished)
 }

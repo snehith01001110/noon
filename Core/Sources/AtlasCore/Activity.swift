@@ -162,21 +162,28 @@ public struct CodeGraphStatus: Codable, Sendable, Equatable {
     /// LM9a: how many deltas changed a task's overlay (LM5a); `project.map.live`
     /// is read again when it moves.
     public let overlays: Int?
+    /// PL26: a new version's index builds beside the last complete one, which is still
+    /// served (its files can be read meanwhile).
+    public let updating: Bool?
     enum CodingKeys: String, CodingKey {
-        case state, generation, reason, overlays, filesDone = "files_done", filesTotal = "files_total", filesRead = "files_read"
+        case state, generation, reason, overlays, updating, filesDone = "files_done", filesTotal = "files_total", filesRead = "files_read"
     }
     public init(state: String, generation: UInt64, filesDone: Int? = nil, filesTotal: Int? = nil, filesRead: Int? = nil,
-                reason: String? = nil, overlays: Int? = nil) {
+                reason: String? = nil, overlays: Int? = nil, updating: Bool? = nil) {
         self.state = state; self.generation = generation; self.filesDone = filesDone; self.filesTotal = filesTotal
-        self.filesRead = filesRead; self.reason = reason; self.overlays = overlays
+        self.filesRead = filesRead; self.reason = reason; self.overlays = overlays; self.updating = updating
     }
-    /// What the whole map's files are read again for: the base, never its overlays.
+    /// What the whole map's files are read again for: the base, never its overlays
+    /// (an update's progress isn't a new base: its files are read once).
     public var filesKey: CodeGraphStatus {
-        CodeGraphStatus(state: state, generation: generation, filesDone: filesDone, filesTotal: filesTotal,
-                        filesRead: filesRead, reason: reason)
+        updating == true
+            ? CodeGraphStatus(state: state, generation: generation, updating: true)
+            : CodeGraphStatus(state: state, generation: generation, filesDone: filesDone, filesTotal: filesTotal,
+                              filesRead: filesRead, reason: reason)
     }
-    /// A finished build: its files can be read (a build in progress keeps the last).
-    public var finished: Bool { state == "complete" }
+    /// A finished build: its files can be read (a build in progress keeps the last);
+    /// PL26: so can the last complete index while an update builds beside it.
+    public var finished: Bool { state == "complete" || updating == true }
 }
 
 /// CO4: what a project's live tasks share, as activity pages carry it (CO1):

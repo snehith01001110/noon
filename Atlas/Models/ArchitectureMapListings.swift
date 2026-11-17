@@ -33,6 +33,8 @@ struct WholeMapFilesListing: Equatable {
 enum WholeMapLoad: Equatable, Sendable {
     case waiting
     case indexing(done: Int, total: Int, paused: Bool)
+    /// PL26: a new version's index builds beside the last complete one, shown meanwhile.
+    case updating(done: Int, total: Int)
     case reading(total: Int)
     case failed(reason: String?, tilesShown: Bool)
     case readFailed(detail: String)
@@ -46,11 +48,11 @@ enum WholeMapLoad: Equatable, Sendable {
     /// What the canvas needs (the word inside empty frames), without the
     /// numbers that move each second.
     enum Kind: Equatable, Sendable {
-        case waiting, indexing, reading, failed, readFailed, empty, noBase
+        case waiting, indexing, updating, reading, failed, readFailed, empty, noBase
         /// The word inside a frame still waiting for its tiles.
         var placeholder: String? {
             switch self {
-            case .waiting, .indexing: "Indexing files…"
+            case .waiting, .indexing, .updating: "Indexing files…"
             case .reading: "Reading files…"
             case .failed: "Files not indexed"
             case .readFailed: "Files not read"
@@ -64,6 +66,7 @@ enum WholeMapLoad: Equatable, Sendable {
         switch self {
         case .waiting: .waiting
         case .indexing: .indexing
+        case .updating: .updating
         case .reading: .reading
         case .failed: .failed
         case .readFailed: .readFailed
@@ -73,7 +76,7 @@ enum WholeMapLoad: Equatable, Sendable {
     }
 
     /// Still on its way (a spinner beside the line).
-    var busy: Bool { kind == .waiting || kind == .indexing || kind == .reading }
+    var busy: Bool { kind == .waiting || kind == .indexing || kind == .updating || kind == .reading }
     var warns: Bool { kind == .failed || kind == .readFailed }
 
     /// The header's line.
@@ -84,6 +87,8 @@ enum WholeMapLoad: Equatable, Sendable {
             let count = "\(done.formatted()) of \(Plural.count(total, "file"))"
             if paused { return "Indexing paused while a map is made" + (total > 0 ? ": \(count)" : "") }
             return total > 0 ? "Indexing \(count)…" : "Indexing files…"
+        case .updating(let done, let total):
+            return total > 0 ? "Updating for this version: \(done.formatted()) of \(Plural.count(total, "file"))" : "Updating for this version…"
         case .reading(let total): return total > 0 ? "Reading \(Plural.count(total, "file"))…" : "Reading files…"
         case .failed(let reason, let tilesShown):
             return "Couldn’t index this project’s files: \(Self.describe(reason))."
@@ -100,6 +105,8 @@ enum WholeMapLoad: Equatable, Sendable {
         case .waiting, .indexing:
             return "Noon indexes each project’s files after its map is made, then shows them as tiles in their systems. "
                 + "A large project takes a few minutes the first time; later updates are quicker."
+        case .updating:
+            return "This version of Noon reads files differently. The map shows the last complete index until the new one is whole, then changes over."
         case .reading: return "The indexed files are being read and placed in their systems."
         case .failed(let reason, _): return "The code graph’s build failed: \(reason ?? "no reason given"). Help → Reveal Logs has more."
         case .readFailed(let detail): return detail
@@ -127,6 +134,10 @@ enum WholeMapLoad: Equatable, Sendable {
     static func of(status: CodeGraphStatus?, listing: WholeMapFilesListing?, tilesShown: Bool,
                    complete: Bool = true) -> WholeMapLoad? {
         if let status, status.state == "failed" { return .failed(reason: status.reason, tilesShown: tilesShown) }
+        // PL26: said even with the last index's tiles shown.
+        if let status, status.updating == true, ["building", "paused"].contains(status.state) {
+            return .updating(done: status.filesDone ?? 0, total: status.filesTotal ?? 0)
+        }
         if tilesShown { return nil }
         let listing = listing ?? WholeMapFilesListing()
         let reading = listing.requested != nil || listing.reading != nil

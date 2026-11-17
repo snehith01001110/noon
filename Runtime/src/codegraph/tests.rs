@@ -1275,3 +1275,118 @@ fn a_schema_5_code_graph_gains_its_containers() {
     batch.commit().unwrap();
     assert_eq!(store.symbols_of(b"a.py").unwrap(), [held]);
 }
+
+/// PL26: an update builds the next index beside the one served, and swaps it in whole.
+#[test]
+fn an_update_serves_the_last_index_until_the_next_one_is_swapped_in_whole() {
+    let (_temp, project) = folder();
+    filled(&project, 300, 50);
+    let old = base();
+    let served = || {
+        let reader = super::query::open(&project)
+            .unwrap()
+            .expect("a served index");
+        let meta = reader.meta().unwrap().unwrap();
+        (meta.base.extractor, count(&reader, "files"))
+    };
+    assert_eq!(served(), (old.extractor.clone(), 300));
+    // The served index is another extractor's and complete: an update.
+    assert!(super::base::is_update(
+        open(&project).meta().unwrap().as_ref()
+    ));
+    // The next index is built beside it; part of the way, the old one is still served.
+    let updated = BaseMeta {
+        extractor: super::base::EXTRACTOR.into(),
+        ..old.clone()
+    };
+    {
+        let mut next = Store::open_next(&project).unwrap();
+        next.begin_base(&updated, "sha256:listing").unwrap();
+        let mut batch = next.base_batch().unwrap();
+        for n in 0..120 {
+            batch
+                .put_file(
+                    &file(&format!("g/file{n:04}.ts"), &format!("sha256:{n}")),
+                    &[],
+                )
+                .unwrap();
+        }
+        batch.resume_at(120).unwrap();
+        batch.commit().unwrap();
+        // Killed here: the next index is left; the old one is still whole and served.
+    }
+    assert_eq!(served(), (old.extractor.clone(), 300));
+    assert!(project.join(super::store::NEXT_NAME).exists());
+    // Started again: the update goes on from its last batch, then is swapped in.
+    let mut next = Store::open_next(&project).unwrap();
+    assert_eq!(next.begin_base(&updated, "sha256:listing").unwrap(), 120);
+    let mut batch = next.base_batch().unwrap();
+    for n in 120..200 {
+        batch
+            .put_file(
+                &file(&format!("g/file{n:04}.ts"), &format!("sha256:{n}")),
+                &[],
+            )
+            .unwrap();
+    }
+    batch.commit().unwrap();
+    next.finish_base(Status::Complete, &[]).unwrap();
+    // A reader of the old index, open across the swap, keeps reading it whole.
+    let before = super::query::open(&project).unwrap().unwrap();
+    let old_size = std::fs::metadata(super::store::database_path(&project))
+        .unwrap()
+        .len();
+    let promoted = Store::promote_next(&project, next).unwrap();
+    assert_eq!(promoted.rebuilt, None);
+    assert_eq!(
+        count(&before, "files"),
+        300,
+        "an open reader keeps the old index"
+    );
+    drop(before);
+    // One step: the served name is the new index; nothing of the next is left, and
+    // the old index's space went with its name.
+    assert_eq!(served(), (super::base::EXTRACTOR.to_owned(), 200));
+    for leftover in ["", "-wal", "-shm"] {
+        assert!(
+            !project
+                .join(format!("{}{leftover}", super::store::NEXT_NAME))
+                .exists(),
+            "{leftover}"
+        );
+    }
+    assert!(
+        std::fs::metadata(super::store::database_path(&project))
+            .unwrap()
+            .len()
+            < old_size
+    );
+    assert!(!super::base::is_update(
+        promoted.store.meta().unwrap().as_ref()
+    ));
+    // Written to again in WAL mode, as before.
+    let mode: String = promoted
+        .store
+        .conn
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "wal");
+}
+
+#[test]
+fn a_next_index_is_removed_with_the_project_or_when_moot() {
+    let (_temp, project) = folder();
+    filled(&project, 10, 5);
+    drop(Store::open_next(&project).unwrap());
+    assert!(project.join(super::store::NEXT_NAME).exists());
+    Store::discard_next(&project).unwrap();
+    assert!(!project.join(super::store::NEXT_NAME).exists());
+    drop(Store::open_next(&project).unwrap());
+    Store::remove(&project).unwrap();
+    assert!(!project.join(super::store::NEXT_NAME).exists());
+    assert!(!super::store::database_path(&project).exists());
+    // A building index (an interrupted first build) is no update: it is built in place.
+    let mut store = open(&project);
+    store.begin_base(&base(), "sha256:listing").unwrap();
+    assert!(!super::base::is_update(store.meta().unwrap().as_ref()));
+}
