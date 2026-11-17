@@ -121,7 +121,7 @@ pub(super) fn configuration_paths(reader: &GitReader) -> Result<BTreeSet<PathBuf
     }
     // PL25: Git before 2.42 has no `git var` for these (Debian 12's 2.39): Noon
     // works out where Git looks itself, a superset of Git's own answer.
-    if !git_var_knows_sources(reader) {
+    if !git_var_knows_sources(reader)? {
         for path in default_sources(reader)? {
             check_cancelled()?;
             paths.insert(path);
@@ -171,14 +171,20 @@ pub(super) fn configuration_paths(reader: &GitReader) -> Result<BTreeSet<PathBuf
 /// Whether this Git answers `git var GIT_CONFIG_SYSTEM` (2.42 and later). Debug
 /// builds can pretend it doesn't (`ATLAS_TEST_GIT_VAR_UNSUPPORTED`), so the fallback
 /// is tested on any Git.
-fn git_var_knows_sources(reader: &GitReader) -> bool {
+fn git_var_knows_sources(reader: &GitReader) -> Result<bool> {
     #[cfg(debug_assertions)]
     if std::env::var_os("ATLAS_TEST_GIT_VAR_UNSUPPORTED").is_some() {
-        return false;
+        return Ok(false);
     }
-    reader
-        .status_bytes(&["var", "GIT_CONFIG_SYSTEM"], 64 * 1024)
-        .is_ok_and(|(failed, _, _)| !failed)
+    // Only a Git that says it is older than 2.42 takes the fallback; any other
+    // failure of `git var` (a timeout, a busy repository) still keeps the workspace.
+    let answer = reader.text(&["--version"])?;
+    let number = answer.split_whitespace().nth(2).unwrap_or_default();
+    let mut parts = number.split('.').map(|p| p.parse::<u32>().ok());
+    Ok(match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(major), Some(minor)) => (major, minor) >= (2, 42),
+        _ => true,
+    })
 }
 
 /// PL25: the configuration and attribute files Git reads by default, as Git before
@@ -194,7 +200,18 @@ fn default_sources(reader: &GitReader) -> Result<Vec<PathBuf>> {
             .filter(|p| p.is_absolute())
     };
     let home = absolute("HOME").context("No home folder to find Git's settings; retained")?;
-    let xdg = absolute("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    // As Git uses it: any non-empty value, a relative one from Git's working folder.
+    let xdg = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .map(|p| {
+            if p.is_absolute() {
+                p
+            } else {
+                reader.root.join(p)
+            }
+        })
+        .unwrap_or_else(|| home.join(".config"));
     let mut paths = vec![
         home.join(".gitconfig"),
         xdg.join("git/config"),
@@ -206,6 +223,14 @@ fn default_sources(reader: &GitReader) -> Result<Vec<PathBuf>> {
     if let Some(prefix) = Path::new(exec.trim()).parent().and_then(Path::parent) {
         paths.push(prefix.join("etc/gitconfig"));
         paths.push(prefix.join("etc/gitattributes"));
+    }
+    // Homebrew and Linuxbrew build Git with sysconfdir outside its own prefix: the
+    // brew's `etc` above its `Cellar`.
+    let exec_text = exec.trim();
+    if let Some(at) = exec_text.find("/Cellar/") {
+        let brew = Path::new(&exec_text[..at]);
+        paths.push(brew.join("etc/gitconfig"));
+        paths.push(brew.join("etc/gitattributes"));
     }
     let (unset, attributes, truncated) = reader.status_bytes(
         &["config", "--path", "--get", "core.attributesFile"],
