@@ -20,6 +20,19 @@ public struct AtlasIssue: Sendable {
             || (detail.contains("rate limit exceeded:") && detail.contains("worktrees"))
     }
 
+    /// PL15: the section of Noon Help that explains this, for "Learn More".
+    public var helpAnchor: String? {
+        if needsWorkspaceCleanup { return "cleaning-up-workspaces" }
+        if detail.contains("not a git repository (or any of the parent directories)") || detail.contains("needs an initial Git commit") {
+            return "folders-without-git"
+        }
+        if isDisconnected || detail.contains("Runtime request") || detail.contains("Git inspection timed out")
+            || detail.contains("still waiting for the runtime") || detail.contains("Too many pending runtime requests") {
+            return "if-something-goes-wrong"
+        }
+        return nil
+    }
+
     public var message: String {
         // The runtime's backstop for the composer's limit (RG2).
         if detail.contains("task instructions must be nonempty and at most") {

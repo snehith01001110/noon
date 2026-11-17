@@ -64,6 +64,18 @@ private struct Screen {
     let view: @MainActor (AtlasStore) -> AnyView
 }
 
+/// PL15: Help from the repository's own documents (the program has no app bundle).
+@MainActor private func renderHelp(anchor: String?) -> HelpModel {
+    let model = HelpModel {
+        [("NOON_HELP", "docs/NOON_HELP.md"), ("MAP_GUIDE", "docs/MAP_GUIDE.md"), ("THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.md")].compactMap {
+            guard let text = try? String(contentsOfFile: $0.1, encoding: .utf8) else { return nil }
+            return HelpDocument(name: $0.0, markdown: text)
+        }
+    }
+    model.show(anchor: anchor)
+    return model
+}
+
 private let windowSizes = [CGSize(width: 1120, height: 720), CGSize(width: 1360, height: 850)]
 
 @MainActor private func wait(_ what: String, seconds: Double = 10, _ condition: () -> Bool) async throws {
@@ -200,6 +212,13 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
                view: { _ in AnyView(WorkspaceCleanupView().atlasSheet()) }),
         Screen(name: "settings", summary: "Settings", size: CGSize(width: 520, height: 420), prepare: { _ in },
                view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree)) }),
+        Screen(name: "help", summary: "Help, on Start here", size: CGSize(width: 980, height: 680), prepare: { _ in },
+               view: { _ in AnyView(HelpWindow(model: renderHelp(anchor: nil))) }),
+        Screen(name: "help-search", summary: "Help, searching \"cleanup\"", size: CGSize(width: 980, height: 680), prepare: { _ in },
+               view: { _ in
+                   let model = renderHelp(anchor: "cleaning-up-workspaces"); model.query = "cleanup"
+                   return AnyView(HelpWindow(model: model))
+               }),
         Screen(name: "attention", summary: "The Attention list", size: CGSize(width: 420, height: 360), prepare: { _ in },
                view: { _ in AnyView(AttentionInboxView()) }),
     ]

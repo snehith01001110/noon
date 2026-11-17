@@ -5,6 +5,7 @@ import SwiftUI
 struct ContentView: View {
     /// The composer's text, kept while the Tasks list is hidden (not read here).
     @State private var composerText = ComposerText()
+    @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var store: AtlasStore
     /// SP4b: the window observes the store's own properties, the workspace and the
     /// workbench (none publishes while idle); what the inspections, Changes, files and
@@ -105,6 +106,12 @@ struct ContentView: View {
         }
         .alert("Couldn’t complete the request", isPresented: Binding(get: { store.runtimeError != nil && !store.showNewTask && launchDraft == nil }, set: { if !$0 { store.runtimeError = nil } })) {
             Button("OK") { store.runtimeError = nil }
+            if let anchor = AtlasIssue(store.runtimeError ?? "").helpAnchor {
+                Button("Learn More") {
+                    HelpModel.shared.show(anchor: anchor); openWindow(id: HelpModel.windowID)
+                    store.runtimeError = nil
+                }
+            }
             Button("Copy Details") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(store.runtimeError ?? "", forType: .string)
@@ -227,7 +234,7 @@ struct ContentView: View {
                         store.refreshProjectMap(id)
                     }
                 }
-                Button("Noon Help") { store.openDocumentation() }
+                Button("Noon Help") { HelpModel.shared.show(); openWindow(id: HelpModel.windowID) }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions").help("Add a project, refresh the maps, Noon Help")
         }
         // On its own, without the toolbar's shared glass behind the amber.

@@ -1,13 +1,30 @@
 # Noon Help
 
-Noon runs the coding agents you install, Claude Code and Codex, on your
-local projects. Each task runs in its own workspace, and Noon keeps a live
-map of every project's systems. You review each task's changes and merge them
-when you're happy. A task's changes reach your project's branch only when you
-merge them.
+## Start here
+
+Noon runs the coding agents you already use, Claude Code and Codex, several at
+once on your own projects, and shows you where each one is on a live map of
+your code. Each task works in its own workspace (a Git worktree on its own
+branch); its changes reach your project's branch only when you merge them.
+
+1. **Add a project:** File → Add Project… (⌘O), and choose your repository's
+   folder. Its map builds in a few seconds: each box is a part of your code,
+   each tile a file.
+2. **Start two tasks:** type what you want in the New Task box and press
+   Return; then another. Each gets its own agent, number and colour.
+3. **Watch them work:** each agent's token sits on the file it last read or
+   edited. A row under **Needs you** is waiting for an answer in its terminal.
+4. **Review and merge:** when a task finishes, open its **Changes**, then
+   **Commit and Merge…**. Nothing reaches your branch before that.
+5. **Free the space:** merged workspaces go in Workspace Cleanup, or by
+   themselves once you turn that on.
 
 A workspace isn't a sandbox: an agent can reach any files your permission
 settings allow, so review its approval requests.
+
+The rest of Help is reference: what you need, each part of Noon in turn,
+and what to do when something goes wrong. Search it with ⌘F. The map has its
+own guide: [The systems map](MAP_GUIDE.md).
 
 ## What you need
 
@@ -170,9 +187,7 @@ You can add an accessible project folder on your Mac or a connected Linux host,
 including one that does not use Git yet. This does not mean every folder is
 eligible: Git must be available on that computer, and the setup safety limits
 below still apply. For your Mac, use **File → Add Project…**; for a host, use
-**File → Add Project over SSH…**. The remote plain-folder setup flow is available
-in the latest development/Play build and will ship in the next release; published
-0.4.0 still requires an existing Git repository in its SSH picker.
+**File → Add Project over SSH…**.
 
 Noon keeps each agent's work apart and merges it back with Git, so a project
 is a Git repository. When the folder you add isn't one, Noon offers to set it
@@ -839,8 +854,7 @@ it now), and **Stop Tasks and Quit** stops them, keeping their workspaces, so
 Resume continues each conversation in the new version. Your data and repositories stay where they are.
 
 New versions are also posted at [thenoonlight.com](https://thenoonlight.com);
-replacing the app by hand works too. A development build run from Xcode, or a
-test build, never checks for updates.
+replacing the app by hand works too.
 
 ## Reporting a problem
 

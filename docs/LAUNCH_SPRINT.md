@@ -21,6 +21,15 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL15:** Help opens in its own window, drawn natively from the bundled
+  Markdown (`HelpDocument` in Core: headings, paragraphs, nested lists, tables,
+  code, quotes, rules; inline text is Foundation's Markdown): the sections on the
+  left, ⌘F searching every page with its hits marked, links followed between
+  pages; the map's guide and the notices are pages of it. "Learn More" on an
+  error (`AtlasIssue.helpAnchor`) opens the section that explains it. Help now
+  opens on **Start here** (32 lines); the notes about unreleased builds are gone.
+  A Core test fails when a bundled document uses anything the window can't draw
+  or a link leads nowhere. Pictures in `build/PL15/screens/`.
 - **PL16:** the window's words without Noon's internals: about forty strings
   rewritten (evidence, membership, retained, observations, provider, session
   identity) and `scripts/check_user_text.py` in `verify.sh fast` keeping it so;

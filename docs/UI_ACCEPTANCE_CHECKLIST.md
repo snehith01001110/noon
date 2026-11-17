@@ -423,6 +423,14 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Help in a window (PL15, pending):** Help → Noon Help (⌘?) opens a
+  window on **Start here**, the sections on the left (Noon Help, The systems
+  map, Third-party notices), ⌘F searches every page and marks what it found,
+  links move between pages (and the web opens in the browser); "What the Map
+  Understands" and "Third-Party Notices" open their pages; an error's **Learn
+  More** (a disconnected task service, too many workspaces, a folder without
+  Git) opens the section that explains it. VoiceOver reads the sections and the
+  page.
 - [ ] **Merged workspaces freed by themselves (PL13, pending):** with a merged
   task, the sidebar's foot shows the finished workspaces' size and "can be
   freed", and once, the Turn On / Not Now card; Settings → Workspaces offers

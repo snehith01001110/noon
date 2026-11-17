@@ -350,11 +350,17 @@ struct NoonMark: View {
 
 struct AtlasIssueView: View {
     let detail: String
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
         let issue = AtlasIssue(detail)
         VStack(alignment: .leading, spacing: 8) {
             Label(issue.message, systemImage: "exclamationmark.triangle")
                 .fixedSize(horizontal: false, vertical: true)
+            // PL15: the section of Help that explains it.
+            if let anchor = issue.helpAnchor {
+                Button("Learn More") { HelpModel.shared.show(anchor: anchor); openWindow(id: HelpModel.windowID) }
+                    .buttonStyle(.link)
+            }
             if issue.message != detail {
                 DisclosureGroup("Technical details") { Text(detail).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
             }

@@ -851,9 +851,6 @@ final class AtlasStore: ObservableObject, TickPublishing {
         exit(0)
     }
 
-    /// Opens the bundled user guide (Noon Help).
-    func openDocumentation() { Self.openBundled("NOON_HELP") }
-
     /// Help → Reveal Logs (RG3): `runtime.log` selected in Finder, or its
     /// folder; before the task service ever started there is none yet.
     func revealLogs() {
@@ -872,13 +869,6 @@ final class AtlasStore: ObservableObject, TickPublishing {
             alert.messageText = "There’s no log yet"
             alert.informativeText = "Noon starts its log when its task service first starts. Open Noon and add a project, then try again."
             alert.runModal()
-        }
-    }
-
-    /// Opens a Markdown document shipped in the app's resources.
-    static func openBundled(_ name: String) {
-        if let url = Bundle.main.url(forResource: name, withExtension: "md") {
-            NSWorkspace.shared.open(url)
         }
     }
 }
