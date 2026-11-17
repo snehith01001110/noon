@@ -104,6 +104,34 @@ struct VnodeFdInfoWithPath {
 #[cfg(target_os = "macos")]
 const PROC_PIDFDVNODEPATHINFO: i32 = 2;
 
+/// A process's working folder (PL22), if this account may read it.
+pub fn cwd(pid: u32) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as i32;
+        let read = unsafe {
+            libc::proc_pidinfo(
+                pid as i32,
+                libc::PROC_PIDVNODEPATHINFO,
+                0,
+                (&mut info as *mut libc::proc_vnodepathinfo).cast(),
+                size,
+            )
+        };
+        (read == size).then(|| path_of(&info.pvi_cdir)).flatten()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
+    }
+}
+
+/// A process's name (PL22).
+pub fn name(pid: u32) -> String {
+    name_of(pid)
+}
+
 #[cfg(target_os = "macos")]
 fn paths_of(pid: u32) -> Vec<PathBuf> {
     let mut out = Vec::new();

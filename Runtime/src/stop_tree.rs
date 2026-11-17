@@ -7,6 +7,16 @@
 //! time, so it is never signalled; nothing is ever signalled by its working folder
 //! (the user's own editor and shell may be in the workspace).
 //!
+//! Which recorded processes Stop ends (PL22 review): those in the agent's tree and
+//! session at the moment of Stop; and any other (a command in a session of its own, a
+//! daemon, whether or not still below the agent) only when its working folder is in the
+//! task's workspace or one of its copies and it isn't a server shared by every task and
+//! the user's own tools (an ssh ControlMaster, watchman, gpg-agent, tmux, …), so a
+//! Gradle daemon (working in ~/.gradle) or a shared ssh master is kept. The rest are kept
+//! and named on the task. The working folder only narrows what is ended; it never
+//! selects a process. A daemon whose middle process exits the instant it forks (the
+//! classic double fork) can't be followed and isn't recorded.
+//!
 //! Seen four ways: on macOS, at once, each fork in the tree (a thread waits on kqueue
 //! for every recorded process's forks and walks the forking process's children right
 //! then, so a shell's `&` of a program that detaches is recorded while that shell
@@ -65,7 +75,32 @@ pub struct Record {
     /// macOS: what the fork watcher recorded since the last look.
     #[cfg(target_os = "macos")]
     forks: Option<ForkWatch>,
+    /// The task's workspace and its copies' (canonical).
+    places: Vec<std::path::PathBuf>,
+    /// The agent's tree at Stop, and its session: what is in both ends whatever its
+    /// folder.
+    at_stop: BTreeSet<i32>,
+    session: i32,
 }
+
+/// Servers shared by every task and the user's own tools, never ended by a task's
+/// Stop once they left its tree.
+const SHARED: &[&str] = &[
+    "ssh",
+    "ssh-agent",
+    "gpg-agent",
+    "watchman",
+    "tmux",
+    "screen",
+    "sccache",
+    "mosh-server",
+    "zellij",
+    "emacs",
+    "nvim",
+    "Code Helper",
+    "code",
+    "cursor",
+];
 
 /// Creates the task's marker in the data folder (empty; kept while the supervisor runs).
 pub fn marker(data: &std::path::Path, task: &str) -> std::io::Result<std::path::PathBuf> {
@@ -92,11 +127,44 @@ impl Record {
         }
     }
 
+    /// The task's workspace and its copies': a process that left the tree ends only
+    /// when it works in one of them.
+    pub fn places(mut self, places: impl IntoIterator<Item = std::path::PathBuf>) -> Self {
+        self.places = places
+            .into_iter()
+            .filter_map(|p| p.canonicalize().ok())
+            .collect();
+        self
+    }
+
+    /// At Stop: what the agent's tree holds now (before any signal).
+    pub fn stopping(&mut self, agent: i32) {
+        self.look(agent, true);
+        self.at_stop = tree(agent).into_iter().map(|(pid, _)| pid).collect();
+        self.session = unsafe { libc::getsid(agent) };
+    }
+
+    /// Whether Stop ends this recorded process (see the module's notes).
+    fn ends(&self, pid: i32) -> bool {
+        // The agent's own: in its tree and its session (its shells, its tools).
+        if self.at_stop.contains(&pid) && unsafe { libc::getsid(pid) } == self.session {
+            return true;
+        }
+        // A server of a command's (a session of its own), whether or not it is still
+        // below the agent: only one working in the task's places, never a shared one.
+        let name = crate::workspace_holders::name(pid as u32);
+        if SHARED.iter().any(|shared| name == *shared) {
+            return false;
+        }
+        crate::workspace_holders::cwd(pid as u32)
+            .is_some_and(|cwd| self.places.iter().any(|place| cwd.starts_with(place)))
+    }
+
     /// macOS: starts recording each fork in `agent`'s tree as it happens.
     pub fn watch_forks(&mut self, agent: i32) {
         #[cfg(target_os = "macos")]
         {
-            self.forks = ForkWatch::start(agent);
+            self.forks = ForkWatch::start(agent, self.places.clone());
         }
         #[cfg(not(target_os = "macos"))]
         let _ = agent;
@@ -151,10 +219,23 @@ impl Record {
         sessions.len()
     }
 
-    /// Ends every recorded process still alive: SIGTERM, then SIGKILL after `grace`.
-    /// Returns the ones still running after that, as "name (pid)".
+    /// Ends the recorded processes still alive that Stop ends: SIGTERM, then SIGKILL
+    /// after `grace`. Returns, as "name (pid)", the ones still running after that and
+    /// those kept as shared or working elsewhere ("…, kept: shared").
     pub fn end(&self, grace: Duration) -> Vec<String> {
-        end(&self.seen, grace)
+        let (ending, kept): (BTreeSet<Process>, BTreeSet<Process>) = self
+            .seen
+            .iter()
+            .filter(|&&p| alive(p))
+            .partition(|&&(pid, _)| self.ends(pid));
+        let mut names = end(&ending, grace);
+        names.extend(kept.iter().filter(|&&p| alive(p)).map(|&(pid, _)| {
+            format!(
+                "{} ({pid}), kept: it works outside the task or is shared",
+                name(pid)
+            )
+        }));
+        names
     }
 
     #[cfg(test)]
@@ -173,7 +254,7 @@ struct ForkWatch {
 
 #[cfg(target_os = "macos")]
 impl ForkWatch {
-    fn start(agent: i32) -> Option<Self> {
+    fn start(agent: i32, places: Vec<std::path::PathBuf>) -> Option<Self> {
         use std::sync::{atomic::AtomicBool, Arc, Mutex};
         let queue = unsafe { libc::kqueue() };
         if queue < 0 {
@@ -190,7 +271,7 @@ impl ForkWatch {
                         ident: pid as usize,
                         filter: libc::EVFILT_PROC,
                         flags: libc::EV_ADD,
-                        fflags: libc::NOTE_FORK,
+                        fflags: libc::NOTE_FORK | libc::NOTE_EXIT,
                         data: 0,
                         udata: std::ptr::null_mut(),
                     };
@@ -223,12 +304,26 @@ impl ForkWatch {
                             &timeout,
                         )
                     };
+                    let session = unsafe { libc::getsid(agent) };
                     for event in events.iter().take(count.max(0) as usize) {
+                        let parent = event.ident as i32;
+                        // A process gone: no longer watched (kqueue drops it too).
+                        if event.fflags & libc::NOTE_EXIT != 0 {
+                            watched.remove(&parent);
+                            continue;
+                        }
                         if event.fflags & libc::NOTE_FORK == 0 {
                             continue;
                         }
+                        // Followed only while it is the agent's: in its session, or
+                        // working in the task's places (a command that detached there).
+                        let ours = unsafe { libc::getsid(parent) } == session
+                            || crate::workspace_holders::cwd(parent as u32)
+                                .is_some_and(|cwd| places.iter().any(|p| cwd.starts_with(p)));
+                        if !ours {
+                            continue;
+                        }
                         // The new child is still below the process that forked it.
-                        let parent = event.ident as i32;
                         for (pid, started) in std::iter::once(parent)
                             .filter_map(|p| Some((p, crate::platform::process_started(p as u32)?)))
                             .chain(tree(parent))
@@ -376,10 +471,10 @@ mod tests {
         process::{Child, Command},
     };
 
-    /// An agent like the supervisor's: the leader of its own session.
-    fn agent(script: &str) -> Child {
+    /// An agent like the supervisor's: the leader of its own session, in `folder`.
+    fn agent_in(folder: &std::path::Path, script: &str) -> Child {
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", script]);
+        command.args(["-c", script]).current_dir(folder);
         unsafe {
             command.pre_exec(|| {
                 libc::setsid();
@@ -420,7 +515,7 @@ mod tests {
     fn a_command_in_its_own_session_is_counted_and_ended() {
         let dir = tempfile::tempdir().unwrap();
         // A dev server: a session of its own, with a child of its own.
-        let mut agent = agent(&format!(
+        let mut agent = agent_in(dir.path(), &format!(
             "/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}/server\"); print F $$; close F; \
                if (!fork) {{ open(G, \">{}/child\"); print G $$; close G; sleep 60; exit }} sleep 60' & wait",
             dir.path().display(),
@@ -430,12 +525,13 @@ mod tests {
             pid_file(dir.path(), "server"),
             pid_file(dir.path(), "child"),
         );
-        let mut record = Record::new("", None);
+        let mut record = Record::new("", None).places([dir.path().to_path_buf()]);
         assert!(until(|| {
             record.look(agent.id() as i32, true);
             record.seen().iter().any(|p| p.0 == child)
         }));
         assert_eq!(record.commands(agent.id() as i32), 1);
+        record.stopping(agent.id() as i32);
         // The agent ends first (Stop's own signals); the command stays, as today.
         unsafe { libc::kill(-(agent.id() as i32), libc::SIGKILL) };
         agent.wait().unwrap();
@@ -455,12 +551,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // The intermediate waits a moment (as a shell's `&` does before it exits), then
         // leaves the daemon to launchd or init.
-        let mut agent = agent(&format!(
+        let mut agent = agent_in(dir.path(), &format!(
             "/usr/bin/perl -MPOSIX -e 'if (!fork) {{ POSIX::setsid(); if (!fork) {{ open(F, \">{}/daemon\"); print F $$; close F; sleep 60; exit }} sleep 1; exit }} wait; sleep 60'",
             dir.path().display()
         ));
         let daemon = pid_file(dir.path(), "daemon");
-        let mut record = Record::new("", None);
+        let mut record = Record::new("", None).places([dir.path().to_path_buf()]);
         assert!(until(|| {
             record.look(agent.id() as i32, true);
             record.seen().iter().any(|p| p.0 == daemon)
@@ -469,7 +565,7 @@ mod tests {
         assert!(until(|| !tree(agent.id() as i32)
             .iter()
             .any(|p| p.0 == daemon)));
-        record.look(agent.id() as i32, true);
+        record.stopping(agent.id() as i32);
         assert!(running(daemon));
         unsafe { libc::kill(-(agent.id() as i32), libc::SIGKILL) };
         agent.wait().unwrap();
@@ -483,15 +579,16 @@ mod tests {
         let marker = marker(dir.path(), "pl22-marker").unwrap();
         // The agent through the marker's shell; its `&` of a setsid program, gone at once.
         let mut agent = Command::new("/bin/sh");
-        agent.args(["-c", WRAPPER, marker.to_str().unwrap(), "/bin/sh", "-c", &format!(
+        agent.current_dir(dir.path()).args(["-c", WRAPPER, marker.to_str().unwrap(), "/bin/sh", "-c", &format!(
             "/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}/detached\"); print F $$; close F; sleep 60' & exit 0",
             dir.path().display()
         )]);
         let mut agent = agent.spawn().unwrap();
         agent.wait().unwrap();
         let detached = pid_file(dir.path(), "detached");
-        let mut record = Record::new("pl22-marker", Some(marker));
-        record.look(agent.id() as i32, true);
+        let mut record =
+            Record::new("pl22-marker", Some(marker)).places([dir.path().to_path_buf()]);
+        record.stopping(agent.id() as i32);
         assert!(
             record.seen().iter().any(|p| p.0 == detached),
             "found by the marker it holds"
@@ -508,15 +605,15 @@ mod tests {
         // A shell's `&` of a program that calls setsid, the shell gone at once: by the
         // first look it is already outside the agent's tree.
         let mut agent = Command::new("/bin/sh");
-        agent.env("ATLAS_SESSION_ID", &task).args(["-c", &format!(
+        agent.current_dir(dir.path()).env("ATLAS_SESSION_ID", &task).args(["-c", &format!(
             "/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \">{}/detached\"); print F $$; close F; sleep 60' & exit 0",
             dir.path().display()
         )]);
         let mut agent = agent.spawn().unwrap();
         agent.wait().unwrap();
         let detached = pid_file(dir.path(), "detached");
-        let mut record = Record::new(&task, None);
-        record.look(agent.id() as i32, true);
+        let mut record = Record::new(&task, None).places([dir.path().to_path_buf()]);
+        record.stopping(agent.id() as i32);
         assert!(
             record.seen().iter().any(|p| p.0 == detached),
             "found by ATLAS_SESSION_ID"
@@ -533,11 +630,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // An agent that waits, then runs a shell whose `&` of a setsid program ends at
         // once, and descriptors closed: neither the tree nor the marker finds it.
-        let mut agent = agent(&format!(
+        let mut agent = agent_in(dir.path(), &format!(
             "sleep 0.5; /bin/sh -c \"/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); open(F, \\\">{}/fast\\\"); print F \\$\\$; close F; sleep 60' 9<&- & exit 0\"; sleep 60",
             dir.path().display()
         ));
-        let mut record = Record::new("", None);
+        let mut record = Record::new("", None).places([dir.path().to_path_buf()]);
         record.watch_forks(agent.id() as i32);
         let fast = pid_file(dir.path(), "fast");
         std::thread::sleep(Duration::from_millis(300));
@@ -554,6 +651,87 @@ mod tests {
         agent.wait().unwrap();
         assert!(record.end(Duration::from_millis(750)).is_empty());
         assert!(until(|| !running(fast)));
+    }
+
+    #[test]
+    fn servers_in_sessions_of_their_own_end_only_when_the_tasks_and_not_shared() {
+        let dir = tempfile::tempdir().unwrap();
+        let (place, elsewhere) = (dir.path().join("workspace"), dir.path().join("elsewhere"));
+        std::fs::create_dir_all(&place).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        // A program named tmux (the process name is the executable's).
+        std::fs::create_dir(dir.path().join("bin")).unwrap();
+        std::fs::write(
+            dir.path().join("bin/tmux.c"),
+            "#include <unistd.h>\nint main(void) { sleep(60); return 0; }\n",
+        )
+        .unwrap();
+        let built = Command::new("cc")
+            .args([
+                "-o",
+                dir.path().join("bin/tmux").to_str().unwrap(),
+                dir.path().join("bin/tmux.c").to_str().unwrap(),
+            ])
+            .status();
+        if !built.is_ok_and(|s| s.success()) {
+            eprintln!("no C compiler: the shared-server case is skipped");
+            return;
+        }
+        let marks = dir.path().display();
+        // Below the agent: its own helper (same session); a server named tmux working
+        // in the workspace and a daemon working elsewhere (sessions of their own); a
+        // dev server in the workspace (a session of its own).
+        let script = format!(
+            "/usr/bin/perl -MPOSIX -e '\
+               if (!fork) {{ open(F, \">{marks}/helper\"); print F $$; close F; sleep 60; exit }} \
+               if (!fork) {{ POSIX::setsid(); open(F, \">{marks}/tmux\"); print F $$; close F; exec(\"{tmux}\", \"60\") }} \
+               if (!fork) {{ POSIX::setsid(); chdir(\"{elsewhere}\"); open(F, \">{marks}/away\"); print F $$; close F; sleep 60; exit }} \
+               if (!fork) {{ POSIX::setsid(); open(F, \">{marks}/dev\"); print F $$; close F; sleep 60; exit }} \
+               sleep 60'",
+            tmux = dir.path().join("bin/tmux").display(),
+            elsewhere = elsewhere.display()
+        );
+        let mut agent = agent_in(&place, &script);
+        let pids: Vec<i32> = ["helper", "tmux", "away", "dev"]
+            .iter()
+            .map(|n| pid_file(dir.path(), n))
+            .collect();
+        let mut record = Record::new("", None).places([place.clone()]);
+        assert!(
+            until(|| {
+                record.look(agent.id() as i32, true);
+                pids.iter()
+                    .all(|pid| record.seen().iter().any(|p| p.0 == *pid))
+            }),
+            "{pids:?} {:?} {:?}",
+            record.seen(),
+            tree(agent.id() as i32)
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        record.stopping(agent.id() as i32);
+        unsafe { libc::kill(-(agent.id() as i32), libc::SIGKILL) };
+        agent.wait().unwrap();
+        let named = record.end(Duration::from_millis(500));
+        let [helper, tmux, away, dev] = pids[..] else {
+            unreachable!()
+        };
+        assert!(
+            until(|| !running(helper) && !running(dev)),
+            "the agent's own and its dev server end"
+        );
+        assert!(
+            running(tmux) && running(away),
+            "the shared server and the one working elsewhere are kept: {named:?}"
+        );
+        assert_eq!(
+            named.iter().filter(|n| n.contains("kept")).count(),
+            2,
+            "{named:?}"
+        );
+        unsafe {
+            libc::kill(tmux, libc::SIGKILL);
+            libc::kill(away, libc::SIGKILL);
+        }
     }
 
     #[test]

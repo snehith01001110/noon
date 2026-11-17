@@ -746,7 +746,13 @@ fn run_owned() -> Result<()> {
     let mut left_running = std::collections::BTreeSet::new();
     let mut settled_commands = std::collections::BTreeSet::new();
     // PL22: every process seen in the agent's tree, ended at Stop.
-    let mut record = crate::stop_tree::Record::new(&session.id, marker.clone());
+    let mut record = crate::stop_tree::Record::new(&session.id, marker.clone()).places(
+        std::iter::once(std::path::PathBuf::from(&session.workspace)).chain(
+            all_copies
+                .iter()
+                .map(|c| std::path::PathBuf::from(&c.workspace)),
+        ),
+    );
     record.watch_forks(pid);
     let mut commands_sent = 0;
     loop {
@@ -870,7 +876,7 @@ fn run_owned() -> Result<()> {
                     }
                 }
                 Control::Stop if stopping.is_none() => {
-                    record.look(pid, true);
+                    record.stopping(pid);
                     owned.signal(libc::SIGTERM);
                     stopping = Some(Instant::now());
                 }
