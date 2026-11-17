@@ -254,6 +254,8 @@ class TaskCopiesTests(unittest.TestCase):
         (workspace / 'feature.txt').write_text('from the copy\n')
         self.run_git(workspace, 'add', 'feature.txt')
         self.run_git(workspace, 'commit', '-qm', 'work in b')
+        # PL24: the user's name for the task is the copy's merge subject too.
+        self.client.call('session.rename', {'id': task['id'], 'title': 'Fix the login bug'})
         check = self.client.call('session.integration.preflight', {'id': copy['id']})
         params = dict(id=copy['id'], target_ref=check['target_ref'], expected_source=check['source_commit'],
                       expected_target=check['target_commit'], request_id=str(uuid.uuid4()))
@@ -262,6 +264,8 @@ class TaskCopiesTests(unittest.TestCase):
                    not in ('requested', 'merging'), 'the merge', 60)
         self.assertEqual(self.client.call('session.integration.status', {'request_id': params['request_id']})['state'], 'completed')
         self.assertEqual((self.repos['b'] / 'feature.txt').read_text(), 'from the copy\n')
+        self.assertEqual(self.run_git(self.repos['b'], 'log', '-1', '--format=%s').strip(),
+                         'Merge Noon task "Fix the login bug" into main')
         preview = self.client.call('session.workspace.cleanup.preview', {'id': copy['id'], 'target_ref': 'refs/heads/main'})
         self.assertTrue(preview['eligible'], preview)
         copy = self.sessions()[copy['id']]

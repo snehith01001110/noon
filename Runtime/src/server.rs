@@ -934,8 +934,14 @@ impl Server {
             .collect();
         let (row, start) = crate::merge::begin(&self.db.0, &request, &session, Some(&identity))?;
         if start {
+            let task = session
+                .copy_of
+                .as_deref()
+                .and_then(|id| self.db.session(id).ok());
+            let name = crate::merge::task_name(&session, task.as_ref());
             let job = crate::merge::Job {
                 request,
+                name,
                 session,
                 common: identity.common().to_owned(),
                 workspaces,
