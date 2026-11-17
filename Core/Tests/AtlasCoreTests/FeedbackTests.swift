@@ -56,7 +56,7 @@ struct FeedbackTests {
         #expect(message.body.contains("Reply to: me@example.com"))
         #expect(message.body.hasSuffix("— Noon 0.5.0 (6)"))
         #expect(!Feedback.message(what: "x", replyTo: "", versions: "v").body.contains("Reply to"))
-        #expect(FeedbackDestination.current == .email("support@thenoonlight.com"))
+        #expect(FeedbackDestination.current == .email("snehithn5@gmail.com"))
         let issue = Feedback.issueURL(versions: "Noon 0.5.0 (6), macOS 27.0.1").absoluteString
         #expect(issue.hasPrefix("https://github.com/snehith01001110/noon-releases/issues/new?body="))
         #expect(issue.contains("macOS%2027.0.1"))

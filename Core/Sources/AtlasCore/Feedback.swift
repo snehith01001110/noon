@@ -9,7 +9,7 @@ public enum FeedbackDestination: Equatable, Sendable {
     case email(String)
     case endpoint(URL)
 
-    public static let supportAddress = "support@thenoonlight.com"
+    public static let supportAddress = "snehithn5@gmail.com"
     /// Where Send goes in this build.
     public static let current = FeedbackDestination.email(supportAddress)
 }

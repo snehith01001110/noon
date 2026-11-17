@@ -425,7 +425,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 - [ ] **Feedback and crash reports (PL23, pending):** Help → Send Feedback…
   (what happened, an optional reply address, Attach diagnostics with Show What's
-  in It) writes an email to support@thenoonlight.com in Mail with the zip
+  in It) writes an email to snehithn5@gmail.com in Mail with the zip
   attached, and nothing is sent until you send it there; after Noon or its
   background service quits unexpectedly, the next opening offers Send… / Don't
   Send / Show Report; Help → Report an Issue opens the public tracker with the

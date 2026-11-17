@@ -357,12 +357,11 @@ all new-candidate checks and manual pending items when a release is authorized.
 In the order that unblocks the most:
 
 - **The public launch, yours to do or decide** (LAUNCH_SPRINT.md):
-  - **The support mailbox, needing your domain login:** thenoonlight.com has
-    no mail records, so mail to `support@thenoonlight.com` bounces; Help, the
-    install guide and Send Feedback… use it. Add forwarding for it at the
-    domain's DNS (GoDaddy runs it), e.g. GoDaddy's forwarding or a free
-    forwarder's MX records. Optional: issue templates in `noon-releases`, a
-    recording of sixty to ninety seconds for the site (PL27).
+  - **Optional for the launch:** issue templates in `noon-releases`, a
+    recording of sixty to ninety seconds for the site (PL27). Support mail
+    goes to the user's own Gmail for now (the user's decision, November 17;
+    the app, Help, the install guide and the site); a mailbox at
+    thenoonlight.com would need the domain's DNS (GoDaddy).
   - **Decisions taken for you in the tickets; say if any should change:**
     Noon pastes a prepared message into the agent's input and never sends
     it (PL11); Commit and Merge… reaches merged in two clicks, freeing the

@@ -44,7 +44,8 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   a Linux host on Debian 12 (the container service is stopped).
 - **PL23:** Help → Send Feedback… (what happened, an optional reply address,
   Attach diagnostics with Show What's in It: Save Diagnostics' own zip, home as
-  `~`, at most 10 MB) writes an email to support@thenoonlight.com through the
+  `~`, at most 10 MB) writes an email to the support address (the user's own
+  Gmail for now, the user's decision November 17; thenoonlight.com has no mail) through the
   system's share service; nothing is sent without a click. After Noon or its
   background service quit (`~/Library/Logs/DiagnosticReports`, `Noon-…`,
   `atlas-runtime-…` newer than the last opening), the next opening offers Send… /
