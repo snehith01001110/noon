@@ -163,6 +163,18 @@ pub fn release_memory() {
 /// Tools). Linux: the first `git` on the login PATH, then the usual folders,
 /// resolved once; never a relative folder, so never one inside a repository.
 pub fn git() -> &'static Path {
+    // PL25: debug builds can run another Git (an older one built for the tests).
+    #[cfg(debug_assertions)]
+    {
+        static TEST: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+        if let Some(path) = TEST.get_or_init(|| {
+            std::env::var_os("ATLAS_TEST_GIT")
+                .map(std::path::PathBuf::from)
+                .filter(|p| p.is_absolute())
+        }) {
+            return path;
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         Path::new("/usr/bin/git")

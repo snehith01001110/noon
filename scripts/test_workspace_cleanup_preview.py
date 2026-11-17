@@ -9,10 +9,19 @@ import test_workspace_ownership as ownership
 import test_inspection_shutdown as shutdown
 from unittest.mock import patch
 
+# The Git the runtime runs (a debug runtime's ATLAS_TEST_GIT: an older Git built
+# for PL25's native runs), whose processes the causal fixtures watch for.
+RUNTIME_GIT = os.environ.get('ATLAS_TEST_GIT', '/usr/bin/git')
+
+def _older_git():
+    words = subprocess.check_output([RUNTIME_GIT, '--version'], text=True).split()
+    return tuple(int(part) for part in words[2].split('.')[:2]) < (2, 42)
+
 # PL25: the proof's last Git read of its configuration sources: `git var
-# GIT_ATTR_GLOBAL`, or with the fallback for Git before 2.42 forced (debug builds,
-# ATLAS_TEST_GIT_VAR_UNSUPPORTED), the `core.attributesFile` read.
-LAST_SOURCE_READ = 'core.attributesFile' if os.environ.get('ATLAS_TEST_GIT_VAR_UNSUPPORTED') else 'var GIT_ATTR_GLOBAL'
+# GIT_ATTR_GLOBAL`, or with the fallback for Git before 2.42 (that Git, or the
+# fallback forced in debug builds by ATLAS_TEST_GIT_VAR_UNSUPPORTED), the
+# `core.attributesFile` read.
+LAST_SOURCE_READ = 'core.attributesFile' if os.environ.get('ATLAS_TEST_GIT_VAR_UNSUPPORTED') or _older_git() else 'var GIT_ATTR_GLOBAL'
 
 class CleanupPreviewTests(unittest.TestCase):
     def setUp(self):
@@ -303,7 +312,7 @@ class CleanupPreviewTests(unittest.TestCase):
             deadline=time.monotonic()+3;children=[]
             while time.monotonic()<deadline:
                 rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
-                children=[int(r.split()[0]) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r.split(None,2)[2] and str(self.repo) in r]
+                children=[int(r.split()[0]) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and RUNTIME_GIT in r.split(None,2)[2] and str(self.repo) in r]
                 if len(children)==len(sessions):break
                 time.sleep(.02)
             self.assertEqual(len(children),len(sessions));owned={pid:self.signature(pid) for pid in children}
@@ -409,7 +418,7 @@ class CleanupPreviewTests(unittest.TestCase):
                     rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
                     for row in rows:
                         fields=row.split(None,2)
-                        if len(fields)==3 and fields[1]==str(process.pid) and '/usr/bin/git' in fields[2] and 'hash-object --no-filters' in fields[2] and s['workspace'] in fields[2]:
+                        if len(fields)==3 and fields[1]==str(process.pid) and RUNTIME_GIT in fields[2] and 'hash-object --no-filters' in fields[2] and s['workspace'] in fields[2]:
                             edit(s);observed.update(pid=int(fields[0]),argv=fields[2]);return
                     time.sleep(.002)
             except BaseException as error:errors.append(error)
@@ -461,7 +470,7 @@ class CleanupPreviewTests(unittest.TestCase):
                         rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
                         for row in rows:
                             fields=row.split(None,2)
-                            if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or LAST_SOURCE_READ not in fields[2] or s['workspace'] not in fields[2]:continue
+                            if len(fields)!=3 or fields[1]!=str(process.pid) or RUNTIME_GIT not in fields[2] or LAST_SOURCE_READ not in fields[2] or s['workspace'] not in fields[2]:continue
                             pid=int(fields[0])
                             if pid in seen:continue
                             seen.add(pid)
@@ -532,7 +541,7 @@ class CleanupPreviewTests(unittest.TestCase):
                             rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
                             for row in rows:
                                 fields=row.split(None,2)
-                                if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or LAST_SOURCE_READ not in fields[2] or s['workspace'] not in fields[2]:continue
+                                if len(fields)!=3 or fields[1]!=str(process.pid) or RUNTIME_GIT not in fields[2] or LAST_SOURCE_READ not in fields[2] or s['workspace'] not in fields[2]:continue
                                 pid=int(fields[0])
                                 if pid in seen:continue
                                 seen.add(pid)
@@ -613,7 +622,7 @@ class CleanupPreviewTests(unittest.TestCase):
                         rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
                         for row in rows:
                             fields=row.split(None,2)
-                            if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or LAST_SOURCE_READ not in fields[2] or s['workspace'] not in fields[2]:continue
+                            if len(fields)!=3 or fields[1]!=str(process.pid) or RUNTIME_GIT not in fields[2] or LAST_SOURCE_READ not in fields[2] or s['workspace'] not in fields[2]:continue
                             pid=int(fields[0])
                             if pid in seen:continue
                             seen.add(pid)
@@ -688,7 +697,7 @@ class CleanupPreviewTests(unittest.TestCase):
             attributes.unlink();os.mkfifo(attributes);deadline=time.monotonic()+3
             while time.monotonic()<deadline:
                 rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
-                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and 'check-attr -z --stdin --all' in r and s['workspace'] in r),None)
+                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and RUNTIME_GIT in r and 'check-attr -z --stdin --all' in r and s['workspace'] in r),None)
                 if match:observed_attribute.update(pid=int(match[0]),argv=match[2]);break
                 time.sleep(.002)
             self.assertTrue(observed_attribute,'Final actual owned attribute diagnostic was not observed')
@@ -721,7 +730,7 @@ class CleanupPreviewTests(unittest.TestCase):
             deadline=time.monotonic()+3
             while time.monotonic()<deadline:
                 rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
-                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and 'check-attr -z --stdin --all' in r and s['workspace'] in r),None)
+                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and RUNTIME_GIT in r and 'check-attr -z --stdin --all' in r and s['workspace'] in r),None)
                 if match:
                     observed_attribute.update(pid=int(match[0]),argv=match[2]);break
                 time.sleep(.002)

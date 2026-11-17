@@ -38,8 +38,10 @@ this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
   `merge-tree --write-tree`, 2.38): an older one is named when the computer connects
   (`git_too_old`). Ubuntu 22.04's 2.34 is below it. Tested by forcing the fallback on
   this Mac's Git (debug `ATLAS_TEST_GIT_VAR_UNSUPPORTED`) through the cleanup suites
-  and PL13's; not run: the suites natively on Git 2.39 and in containers (building
-  Git from source was refused here, and the container service is stopped).
+  and PL13's, and natively (November 17, the user's permission): a debug runtime
+  on Git 2.39.5 built from source (`ATLAS_TEST_GIT`) passes the cleanup suites and
+  PL13's (`build/PL25/native-git.md`), and on 2.34.8 says `git_too_old`. Not run:
+  a Linux host on Debian 12 (the container service is stopped).
 - **PL23:** Help → Send Feedback… (what happened, an optional reply address,
   Attach diagnostics with Show What's in It: Save Diagnostics' own zip, home as
   `~`, at most 10 MB) writes an email to support@thenoonlight.com through the
