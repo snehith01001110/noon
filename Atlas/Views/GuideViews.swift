@@ -42,7 +42,7 @@ struct GuideOverlay: View {
         }
         // The steps about the task box and the list bring the Tasks tab forward, so what
         // the callout points at is on screen.
-        .onChange(of: guide.step) { _, step in
+        .onChange(of: guide.step, initial: true) { _, step in
             if step == .startTwo || step == .firstFinished || (step == .firstToken && guide.facts.needsYou) { store.workspace.showTasks() }
         }
     }
