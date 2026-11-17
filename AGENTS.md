@@ -30,6 +30,13 @@ and contact them only when needed.
   other remotes (the tap, the site), publishing, launching or relaunching the production
   app or `build/Current`, stopping or interrupting a user session, and any
   operation in a real user repository.
+- **Never approve, merge or land a contributor's work** (the user's rule,
+  November 16): agents act with the user's GitHub credentials, so their
+  approval or their push would count as the user's and skip `main`'s
+  code-owner protection. Don't approve or merge a contributor's pull
+  request, don't merge or cherry-pick their branch into `main`, and don't
+  change the ruleset or CODEOWNERS. Reviewing it and reporting to the user
+  is fine.
 - Never ask "should I proceed?" between steps. Report progress briefly and
   keep going.
 
