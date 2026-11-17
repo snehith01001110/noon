@@ -15,6 +15,6 @@ swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directo
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift Atlas/Models/WorkbenchModel.swift Atlas/Models/DocumentModel.swift \
     Atlas/Models/SessionReviewModel.swift Atlas/Models/ChangesPatchModel.swift Atlas/Models/FilesModel.swift Atlas/Models/InspectionQueue.swift \
     Atlas/Models/InspectionCoordinator*.swift Atlas/Models/FileLookupModels.swift Atlas/Models/RepositoryModel.swift \
-    Atlas/Views/AtlasTheme.swift Atlas/Views/FileTreeView.swift Atlas/Views/FileLookupViews.swift \
+    Atlas/Views/AtlasTheme.swift Atlas/Views/AtlasRow.swift Atlas/Views/FileTreeView.swift Atlas/Views/FileLookupViews.swift \
     scripts/test_entity_files.swift -o "$task_directory/entity-files-fixture"
 "$task_directory/entity-files-fixture"

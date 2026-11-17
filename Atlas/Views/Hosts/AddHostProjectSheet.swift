@@ -46,8 +46,13 @@ struct AddHostProjectSheet: View {
                 LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
                     ForEach(model.suggestions) { host in
                         Button { model.connect(host) } label: {
-                            Label(host.alias, systemImage: "server.rack").frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.m).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                            HStack(spacing: AtlasTheme.Space.s) {
+                                RowIcon(symbol: "server.rack", color: AtlasTheme.text)
+                                Text(host.alias).lineLimit(1).truncationMode(.middle)
+                            }
+                            .padding(.horizontal, AtlasTheme.Space.m)
+                            .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight, alignment: .leading).contentShape(Rectangle())
+                        }.buttonStyle(.plain).atlasRow(selected: false)
                     }
                 }
             }.frame(maxHeight: .infinity)

@@ -204,7 +204,8 @@ struct ProjectRail: View {
                             .frame(maxWidth: .infinity, minHeight: AtlasRowHeight.regular.minHeight, alignment: .leading)
                             .padding(.horizontal, AtlasTheme.Space.s).contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                        .atlasRow(selected: store.workspace.state.canvasScope == .allProjects)
+                        // One meaning for the fill: a selected project is the selection, so "All projects" isn't too.
+                        .atlasRow(selected: store.workspace.state.canvasScope == .allProjects && !projectSelected)
                         .accessibilityAddTraits(store.workspace.state.canvasScope == .allProjects ? .isSelected : [])
                     if !store.hostRecords.isEmpty { ComputerSectionHeader() }
                     ForEach(realProjects.filter { $0.hostID == nil }) { project in projectRow(project) }
@@ -229,9 +230,10 @@ struct ProjectRail: View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
             HStack(spacing: AtlasTheme.Space.zero) {
                 Button { if expandedNavigator.contains(id) { expandedNavigator.remove(id) } else { expandedNavigator.insert(id) } } label: {
+                    // The chevron keeps a 30 × 36 pt target, so a click beside it doesn't focus the project.
                     RowChevron(open: expandedNavigator.contains(id))
-                        .frame(minHeight: AtlasRowHeight.regular.minHeight)
-                        .padding(.leading, AtlasTheme.Space.s).padding(.trailing, AtlasTheme.Space.xs).contentShape(Rectangle())
+                        .frame(width: 24, height: 28)
+                        .padding(.leading, AtlasTheme.Space.s).padding(.vertical, AtlasTheme.Space.xs).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") systems in \(project.name)") // plural-ok: not a count
                 // Focuses the map on the project, as before, and selects it, so the
                 // details show the project (its Files, FV3).
@@ -322,6 +324,10 @@ struct ProjectRail: View {
         }
         Divider()
         Button("Remove from Noon…", systemImage: "minus.circle", role: .destructive) { projectRemoval = project }
+    }
+    private var projectSelected: Bool {
+        if case .project = store.workspace.state.selection { return true }
+        return false
     }
     /// A project row's name: the map focuses on it and the details show it.
     private func selectProject(_ id: String) {

@@ -12,6 +12,6 @@ swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-nam
     Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
     -o "$task_directory/libAtlasCore.dylib"
 swiftc -swift-version 6 -parse-as-library -D DEBUG -I "$task_directory" -L "$task_directory" -lAtlasCore \
-    -Xlinker -rpath -Xlinker "$task_directory" Atlas/Views/AtlasTheme.swift Atlas/Models/TaskRowModel.swift \
+    -Xlinker -rpath -Xlinker "$task_directory" Atlas/Views/AtlasTheme.swift Atlas/Views/AtlasRow.swift Atlas/Models/TaskRowModel.swift \
     Atlas/Views/TaskRowViews.swift Atlas/Views/PulseClock.swift scripts/test_task_rows.swift -o "$task_directory/task-rows-fixture"
 "$task_directory/task-rows-fixture"

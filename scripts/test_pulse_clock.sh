@@ -13,7 +13,7 @@ swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-nam
     Core/Sources/AtlasCore/*.swift -emit-module-path "$pulse_directory/AtlasCore.swiftmodule" \
     -o "$pulse_directory/libAtlasCore.dylib"
 swiftc -swift-version 6 -parse-as-library -D DEBUG -I "$pulse_directory" -L "$pulse_directory" -lAtlasCore \
-    -Xlinker -rpath -Xlinker "$pulse_directory" Atlas/Views/AtlasTheme.swift Atlas/Models/TaskRowModel.swift \
+    -Xlinker -rpath -Xlinker "$pulse_directory" Atlas/Views/AtlasTheme.swift Atlas/Views/AtlasRow.swift Atlas/Models/TaskRowModel.swift \
     Atlas/Views/TaskRowViews.swift Atlas/Views/PulseClock.swift scripts/test_pulse_clock.swift \
     -o "$pulse_directory/pulse-clock-fixture"
 "$pulse_directory/pulse-clock-fixture" "$PWD"

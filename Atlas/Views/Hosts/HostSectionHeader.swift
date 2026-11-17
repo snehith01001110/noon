@@ -67,7 +67,9 @@ struct ComputerName: View {
     let name: String
     let host: HostID?
     var body: some View {
-        let selected = MapScopePresentation.showsOnly(computer: host, scope: store.workspace.state.canvasScope, in: store.mapScopeProjects)
+        // PL19: one selection fill at a time; a selected project row has it.
+        let projectSelected: Bool = { if case .project = store.workspace.state.selection { return true }; return false }()
+        let selected = !projectSelected && MapScopePresentation.showsOnly(computer: host, scope: store.workspace.state.canvasScope, in: store.mapScopeProjects)
         let empty = store.projectIDs(onComputer: host).isEmpty
         Button { store.showOnlyComputer(host) } label: {
             Text(name).font(.system(size: AtlasTheme.TextSize.caption, weight: .semibold)).lineLimit(1).truncationMode(.middle)

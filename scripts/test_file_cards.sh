@@ -13,6 +13,6 @@ swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-nam
     -o "$task_directory/libAtlasCore.dylib"
 swiftc -swift-version 6 -parse-as-library -D DEBUG -I "$task_directory" -L "$task_directory" -lAtlasCore \
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift Atlas/Models/WorkbenchModel.swift \
-    Atlas/Models/DocumentModel.swift Atlas/Views/AtlasTheme.swift Atlas/Views/FileTreeView.swift Atlas/Models/FilesModel.swift \
+    Atlas/Models/DocumentModel.swift Atlas/Views/AtlasTheme.swift Atlas/Views/AtlasRow.swift Atlas/Views/FileTreeView.swift Atlas/Models/FilesModel.swift \
     Atlas/Views/ArchitectureFileViews.swift scripts/test_file_cards.swift -o "$task_directory/file-cards-fixture"
 "$task_directory/file-cards-fixture"
