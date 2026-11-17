@@ -27,8 +27,8 @@
 1454 Runtime/src/codegraph/extract.rs
 1603 Runtime/src/codegraph/overlay/tests.rs
 1438 Runtime/src/codegraph/query.rs
-2005 Runtime/src/codegraph/store.rs
-1277 Runtime/src/codegraph/tests.rs
+1999 Runtime/src/codegraph/store.rs
+1243 Runtime/src/codegraph/tests.rs
 1231 Runtime/src/coordination/forecast.rs
 1192 Runtime/src/files.rs
 1241 Runtime/src/git_activity.rs
