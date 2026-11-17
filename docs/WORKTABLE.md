@@ -28,12 +28,14 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later, said plainly on the site (the user's decision, November 14). No accounts or billing before launch. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 16, 2026)
+## State (November 17, 2026)
 
 - **The public launch sprint is executed, but not all of it** (the user's
   request, November 16: "run the tickets on the backlog. complete them. end
   to end and tested"; [LAUNCH_SPRINT.md](LAUNCH_SPRINT.md), its Status per
-  ticket). On `main`: PL0–PL18 (PL18 in part), PL21–PL25. Each ticket passed
+  ticket). On `main`: PL0–PL18 (PL18 in part), PL21–PL26, and PL27 (the
+  site, pushed on the user's word November 17; Pages built `79aba29`, live
+  page checked). Each ticket passed
   one fresh Opus review after its repairs, confirmed by the same reviewer;
   minors in FOLLOW_UPS.md. Final gates on the tip: fast, app and runtime exit
   0 (`build/Chain2/`; earlier tips' in `build/Chain/`), private Debug exit 0;
@@ -41,15 +43,14 @@ below pass. No readiness percentage or date.
   **PL19** (one row everywhere) and **PL20** (sheets, buttons, headers) not
   started; **PL18**'s compact title row, cards inside panes, the header's
   colour edge, Increase Contrast/Reduce Transparency and a smaller window;
-  **PL26** (the map survives an update) implemented on `launch/pl26` but
-  held: its review found the rename-over swap unsafe under WAL readers (mixed
-  logs, a crash window), an interrupted update re-reading everything, only the
-  building project marked updating, and overlays frozen during an update; it
-  needs a redesign (SQLite's backup API into the served index, deltas kept on
-  it), not a patch; **PL25** wasn't run natively on Git 2.39 or 2.34 (building
-  Git from source was refused here; the container service is stopped); **PL27**
-  is prepared, not pushed (branch `launch-pl27` in `~/Developer/noon-site`);
-  **PL28** is the user's. Real-agent runs (the user's own logins, a few cents
+  **PL28** is the user's. **PL26** was redesigned after its first review (the
+  next index copied into the served one by SQLite's online backup in one
+  transaction, no rename; deltas kept on the served index; stamps from the next
+  one; queued projects marked updating), reviewed again with one major
+  repaired (overlays copied by column name); `build/PL26/`. **PL25** ran
+  natively (the user's permission, November 17): a debug runtime on Git 2.39.5
+  built from source passes the cleanup suites and PL13's, and 2.34.8 is named
+  too old (`build/PL25/native-git.md`); not run: a Debian 12 Linux host. Real-agent runs (the user's own logins, a few cents
   each): PL22's Stop tests before and after, PL24's Claude Code run. Executor
   and reviewers: Opus 5.5 at high effort (the user's override for the sprint).
 
@@ -246,12 +247,9 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 override), merge, push, then update the Play checkout without launching it.
 
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
-   Status): PL26's redesign (backup API into the served index, deltas on it,
-   `updating` from the served meta at queue time, stamps from the next index;
-   its review's four majors are in its branch's history), PL19, PL20, PL18's
-   remainder; PL25's native runs on Git 2.39 and 2.34 once the user allows
-   building Git or starting the container service. PL27 (the website) and any
-   release wait for the user's word; PL28 is the user's own walk-through.
+   Status): PL19, PL20, PL18's remainder; PL25 on a Debian 12 host when the
+   container service runs. Any release waits for the user's word; PL28 is the
+   user's own walk-through.
 2. **Codex's upstream review from 0.162.1 to 0.169.0**
    (`scripts/check_codex_hooks_upstream.py`; the installed check already
    passes on 0.169.0). Then the follow-ups the across-projects sprint left
@@ -359,24 +357,12 @@ all new-candidate checks and manual pending items when a release is authorized.
 In the order that unblocks the most:
 
 - **The public launch, yours to do or decide** (LAUNCH_SPRINT.md):
-  - **Words to approve, then the push:** the site's launch page is prepared on
-    branch `launch-pl27` of a clone in `~/Developer/noon-site` (not pushed):
-    the headline "See every agent." and its line, "Public beta. Free now; a
-    paid version will come later, and we'll say what stays free before
-    anything changes.", the new sections, the trust lines and the changed
-    answers. Say the word to push it (and check Pages); Help as site pages
-    still needs a way to publish the Markdown.
-  - **To set up, needing your accounts:** the `support@thenoonlight.com`
-    mailbox (Help and the install guide now point to it, and Send Feedback…
-    writes to it), the endpoint at thenoonlight.com for posted reports, issue
-    templates in `noon-releases` (PL23); a recording of sixty to ninety
-    seconds for the site (PL27).
-  - **A permission for PL25:** run the cleanup suites natively on Git 2.39
-    and 2.34, by building Git from source here (refused in this session) or
-    starting the container service for the Debian 12 fixture.
-  - **PL26's redesign:** the held branch `launch/pl26` and its review's four
-    majors (the swap under WAL readers, an interrupted update, the queued
-    projects, the overlays); say if it should be redone next.
+  - **The support mailbox, needing your domain login:** thenoonlight.com has
+    no mail records, so mail to `support@thenoonlight.com` bounces; Help, the
+    install guide and Send Feedback… use it. Add forwarding for it at the
+    domain's DNS (GoDaddy runs it), e.g. GoDaddy's forwarding or a free
+    forwarder's MX records. Optional: issue templates in `noon-releases`, a
+    recording of sixty to ninety seconds for the site (PL27).
   - **Decisions taken for you in the tickets; say if any should change:**
     Noon pastes a prepared message into the agent's input and never sends
     it (PL11); Commit and Merge… reaches merged in two clicks, freeing the
@@ -511,11 +497,11 @@ In the order that unblocks the most:
 
 ## Known limits
 
-- **Git 2.39 cleanup (PL25, November 16):** a Git before 2.42 gets Noon's own
+- **Git 2.39 cleanup (PL25, November 16–17):** a Git before 2.42 gets Noon's own
   superset of the configuration and attribute files Git reads (the safeguards
-  unchanged); tested by forcing that path on this Mac's Git through the
-  cleanup suites, not yet natively on Git 2.39 (the user's permission to build
-  Git or start the containers is needed). A computer whose Git is older than
+  unchanged); tested by forcing that path on this Mac's Git and natively with a
+  runtime on Git 2.39.5 built from source (the workspaces themselves made by
+  this Mac's Git); not on a Debian 12 host. A computer whose Git is older than
   2.39 is told so when it connects (`git_too_old`); Ubuntu 22.04's 2.34 is
   below it. The released 0.4.0 still refuses on 2.39 (RC15's evidence).
 - **A task's copies (XP6–XP8, November 13):** a copy's Git activity (the
