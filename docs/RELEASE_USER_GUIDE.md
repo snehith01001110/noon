@@ -19,8 +19,8 @@ fewer steps. It includes everything below; earlier versions don't.
   read from the repository.
 - **Model and mode in the task box:** Plan first, Ask before edits, Edit
   without asking or Work without asking, remembered per project and agent.
-- **Trust once per project:** a task's workspace inherits the trust you gave
-  the project's folder, so agents ask once.
+- **Help explains folder trust:** an agent asks once per project; a task's
+  workspace inherits the trust you gave the project's folder (as before).
 
 **Knowing what's what**
 - **Rows that read as the task:** the agent's own title for its task (from the
