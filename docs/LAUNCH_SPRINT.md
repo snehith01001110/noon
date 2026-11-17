@@ -1170,8 +1170,8 @@ PL0 pictures in `build/PL<n>/`, and its visual acceptance is the user's.
   - The zip is Save Diagnostics' own, with the home folder written `~`.
   - Each release keeps its debug symbols (`docs/RELEASE_PACKAGING.md`), so
     a report can be read.
-  - `support@thenoonlight.com` replaces the Gmail address in Help, the
-    install guide and About.
+  - The support address in Help, the install guide and Send Feedback… (planned
+    as `support@thenoonlight.com`; the owner's Gmail for now, November 17).
 - **Checks:** unit tests for finding crash files, the `~` rule and the
   size cap; a local server for the post; a test that no other path opens a
   network connection; the checklist.
