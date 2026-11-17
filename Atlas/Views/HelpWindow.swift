@@ -77,8 +77,8 @@ struct HelpPage: View {
                 LazyVStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
                     Text(section.title).font(.system(size: AtlasTheme.TextSize.largeTitle, weight: .semibold))
                         .id(section.anchor).padding(.bottom, AtlasTheme.Space.xs)
-                    ForEach(Array(section.blocks.enumerated()), id: \.offset) { index, block in
-                        HelpBlockView(block: block, query: model.query).id("block-\(index)")
+                    ForEach(Array(section.blocks.enumerated()), id: \.offset) { _, block in
+                        HelpBlockView(block: block, query: model.query)
                     }
                 }
                 .frame(maxWidth: 720, alignment: .leading)
@@ -99,7 +99,8 @@ struct HelpPage: View {
     /// Searching: the page opens at its first block holding what was searched for.
     private func scrollToHit(_ proxy: ScrollViewProxy) {
         guard let first = section.blocks.firstIndex(where: { $0.contains(model.query) }) else { return }
-        DispatchQueue.main.async { proxy.scrollTo("block-\(first)", anchor: .top) }
+        // The row's own identity (its offset), so a lazy row not yet drawn is reached.
+        DispatchQueue.main.async { proxy.scrollTo(first, anchor: .top) }
     }
 
     private func scroll(_ proxy: ScrollViewProxy) {
