@@ -36,6 +36,8 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     /// What Return types: the file's own line break (ED1 keeps CRLF files CRLF).
     var lineEnding = "\n"
     private(set) var font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    /// PL21: the user's line height.
+    private(set) var paragraph = NSParagraphStyle.default
     /// The text colour; the view sets the theme's (`setStyle`).
     private(set) var color = NSColor.labelColor
     /// After each user edit (the model marks itself dirty).
@@ -67,7 +69,7 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
 
     var string: String { storage.string }
     var length: Int { storage.length }
-    var attributes: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: color] }
+    var attributes: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: color, .paragraphStyle: paragraph] }
 
     /// Replaces the whole text (a read): not an edit, and the undo history ends here.
     func load(_ text: String) {
@@ -80,9 +82,9 @@ final class TextBuffer: NSObject, NSTextStorageDelegate {
     }
 
     /// The font and colour, as an attribute change only: no character changes, nothing dirty.
-    func setStyle(font: NSFont, color: NSColor) {
-        guard font != self.font || color != self.color else { return }
-        self.font = font; self.color = color
+    func setStyle(font: NSFont, color: NSColor, paragraph: NSParagraphStyle = .default) {
+        guard font != self.font || color != self.color || paragraph != self.paragraph else { return }
+        self.font = font; self.color = color; self.paragraph = paragraph
         guard storage.length > 0 else { return }
         storage.beginEditing()
         storage.addAttributes(attributes, range: NSRange(location: 0, length: storage.length))

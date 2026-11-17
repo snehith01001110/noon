@@ -227,7 +227,7 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
         Screen(name: "cleanup", summary: "Workspace Cleanup", size: CGSize(width: 900, height: 600), prepare: { _ in },
                view: { _ in AnyView(WorkspaceCleanupView().atlasSheet()) }),
         Screen(name: "settings", summary: "Settings", size: CGSize(width: 520, height: 420), prepare: { _ in },
-               view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree)) }),
+               view: { store in AnyView(AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store)) }),
         Screen(name: "help", summary: "Help, on Start here", size: CGSize(width: 980, height: 680), prepare: { _ in },
                view: { _ in AnyView(HelpWindow(model: renderHelp(anchor: nil))) }),
         Screen(name: "help-search", summary: "Help, searching \"cleanup\"", size: CGSize(width: 980, height: 680), prepare: { _ in },

@@ -266,7 +266,9 @@ up, and does nothing until you click **Set Up and Add**:
   in the sidebar. The Attention Inbox (⌘⇧I) lists tasks that are waiting for
   you.
 - **Text size:** View → Bigger Text (⌘= or ⌘+), Smaller Text (⌘−) and Default
-  Text Size change the terminals and diffs. Noon remembers the size.
+  Text Size change the terminals, diffs, files and the editor. Noon remembers
+  the size. Settings → Terminal chooses the font (any fixed-width font on your
+  Mac) and the line height for all of them.
 - **Stop Task…** (in the task's actions menu) ends the agent; its workspace
   and changes are kept. For Claude Code and Codex, task actions → **Resume
   Agent** starts the agent again in that workspace with its conversation (for

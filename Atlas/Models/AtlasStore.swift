@@ -175,8 +175,26 @@ final class AtlasStore: ObservableObject, TickPublishing {
     @Published var terminalFontSize: Double = AtlasStore.storedFontSize() {
         didSet {
             UserDefaults.standard.set(terminalFontSize, forKey: "atlas.terminalFontSize.v1")
-            terminalRegistry.fontSize = CGFloat(terminalFontSize)
+            applyCodeFont()
         }
+    }
+    /// PL21: the family for terminals, diffs, files and the editor (nil: the system's).
+    @Published var codeFontFamily: String? = UserDefaults.standard.string(forKey: "noon.codeFont.family") {
+        didSet { UserDefaults.standard.set(codeFontFamily, forKey: "noon.codeFont.family"); applyCodeFont() }
+    }
+    /// PL21: the line height, 1 to 1.6.
+    @Published var codeLineHeight: Double = AtlasStore.storedLineHeight() {
+        didSet { UserDefaults.standard.set(codeLineHeight, forKey: "noon.codeFont.lineHeight"); applyCodeFont() }
+    }
+    private static func storedLineHeight() -> Double {
+        let stored = UserDefaults.standard.double(forKey: "noon.codeFont.lineHeight")
+        return stored == 0 ? 1 : min(1.6, max(1, stored))
+    }
+    var codeFont: CodeFont { CodeFont(family: codeFontFamily, size: CGFloat(terminalFontSize), lineHeight: CGFloat(codeLineHeight)) }
+    /// The choice everywhere code is drawn: every terminal, and the views that read it.
+    func applyCodeFont() {
+        CodeFont.current = codeFont
+        terminalRegistry.font = codeFont
     }
     static let defaultFontSize = 13.0
     private static func storedFontSize() -> Double {
@@ -266,7 +284,7 @@ final class AtlasStore: ObservableObject, TickPublishing {
         }
         workspace.workbench.onNotice = { [weak self] in self?.runtimeError = $0 }
         projectSetup.onAdded = { [weak self] id in self?.selectedProjectID = id; Task { try? await self?.refresh() } }
-        terminalRegistry.fontSize = CGFloat(terminalFontSize)
+        applyCodeFont()
         // SP0: each publish is counted by its origin (PerformanceLog).
         publishObservation = objectWillChange.sink { _ in PerformanceLog.shared.storePublished() }
         fileLookup.recents = { [weak self] in self?.workspace.workbench.state.recentFiles ?? [] }

@@ -13,7 +13,11 @@ public final class TerminalRegistry {
     public var onError: @MainActor (String) -> Void = { _ in }
     /// The terminals' text size; every presentation, existing and new, uses it.
     public var fontSize: CGFloat = 13 {
-        didSet { for entry in entries.values { entry.presentation.setFontSize(fontSize) } }
+        didSet { font.size = fontSize }
+    }
+    /// PL21: the user's font (family, size, line height) for every terminal.
+    public var font = CodeFont() {
+        didSet { if font != oldValue { for entry in entries.values { entry.presentation.setFont(font) } } }
     }
 
     public init(stoppedCacheLimit: Int = 4) { self.stoppedCacheLimit = max(0, stoppedCacheLimit) }
@@ -53,7 +57,7 @@ public final class TerminalRegistry {
         let value = TerminalPresentation(sessionID: sessionID, state: state, transport: transport(),
                                          onError: { [weak self] in self?.onError($0) },
                                          onIdle: { [weak self] in self?.trimStopped() })
-        if fontSize != 13 { value.setFontSize(fontSize) }
+        if font != CodeFont() { value.setFont(font) }
         entries[key] = Entry(presentation: value, lastVisit: visits, generation: generation)
         trimStopped(protecting: key)
         return value

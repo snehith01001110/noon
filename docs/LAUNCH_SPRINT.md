@@ -21,6 +21,13 @@ untagged. One fresh reviewer per ticket, blockers and majors only.
 Executed from November 16 by Opus 5.5 (the user's explicit high+ override for
 this sprint, November 16); P1.14b accepted (PL5 removes the area picker).
 
+- **PL21:** Settings → Terminal: a fixed-width font installed on the Mac (System
+  by default, and whenever the chosen one is gone), its size and a line height
+  (1.0–1.6), for terminals (SwiftTerm's `lineSpacing`, the grid's cells worked
+  out again on a change), Changes' scroll, a raw diff, files and the editor
+  (`CodeFont` in Core, `CodeFont.current` set by the store; kept in
+  `noon.codeFont.*`). Colours stay Noon's. Terminal tests size cells with three
+  fonts at two line heights against SwiftTerm's own grid.
 - **PL14:** a new install (no project, no task when the task service first
   answers) is guided once, one callout at a time on the real controls (anchors:
   the task box, the task list, the map): install an agent, add a project, the

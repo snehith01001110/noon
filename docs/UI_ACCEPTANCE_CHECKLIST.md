@@ -423,6 +423,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Your terminal font (PL21, pending):** Settings → Terminal lists the
+  fixed-width fonts installed (System first), the size (10–24) and the line
+  height (1.0–1.6) with a sample; a change reaches every terminal (open or
+  hidden, its grid redrawn to fit), Changes, a raw diff, a file and the editor
+  at once, and stays after reopening Noon; ⌘+ and ⌘− still change the size; a
+  font removed from the Mac falls back to the system's, said under the picker.
 - [ ] **The first session, guided (PL14, pending):** on a new install (a
   data folder with no project and no task), one callout at a time on the real
   controls: install an agent (each maker's page, Rescan), Add Project…, the

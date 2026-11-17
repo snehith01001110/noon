@@ -77,7 +77,7 @@ struct AtlasApp: App {
             .defaultSize(width: 980, height: 680)
         // AC4: Noon → Settings… (⌘,).
         Settings {
-            AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree)
+            AtlasSettingsView(notifications: store.notifications, autoFree: store.autoFree, store: store)
                 .preferredColorScheme(.dark)
         }
 

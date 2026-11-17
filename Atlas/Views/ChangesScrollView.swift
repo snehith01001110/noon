@@ -59,7 +59,9 @@ struct ChangesScrollView: View {
             // editor the user went back to while Changes loaded.
             .simultaneousGesture(TapGesture().onEnded { focused = true })
         }
-        .font(.system(size: fontSize, design: .monospaced))
+        // PL21: the user's font and line height.
+        .font(Font(CodeFont.current.font(size: fontSize)))
+        .environment(\.codeLinePadding, CodeFont.current.linePadding(size: fontSize))
         .onAppear { model.setListed(files.map(\.id), sessionID: sessionID) }
         .onChange(of: files.map(\.id)) { _, ids in model.setListed(ids, sessionID: sessionID) }
     }
@@ -243,7 +245,17 @@ struct ChangesFileBar: View {
 
 /// One line of a patch: its old and new numbers, its sign, and its text coloured like
 /// code over the green or red, with the changed words marked.
+private struct CodeLinePaddingKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+extension EnvironmentValues {
+    /// PL21: space above and below each patch line for the user's line height.
+    var codeLinePadding: CGFloat {
+        get { self[CodeLinePaddingKey.self] }
+        set { self[CodeLinePaddingKey.self] = newValue }
+    }
+}
+
 struct PatchLineRow: View, Equatable {
+    @Environment(\.codeLinePadding) private var linePadding
     let kind: PatchLine.Kind
     let old: Int?
     let new: Int?
@@ -255,6 +267,12 @@ struct PatchLineRow: View, Equatable {
     /// PL9: side by side, each half shows its own side's number only.
     var oneNumber = false
 
+    /// The row's own content (the line height comes from the environment).
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.kind == b.kind && a.old == b.old && a.new == b.new && a.text == b.text && a.syntax == b.syntax
+            && a.marks == b.marks && a.digits == b.digits && a.noNewline == b.noNewline && a.oneNumber == b.oneNumber
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.zero) {
             if oneNumber { number(old ?? new) } else { number(old); number(new) }
@@ -264,7 +282,7 @@ struct PatchLineRow: View, Equatable {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, AtlasTheme.Space.hairline)
+        .padding(.vertical, AtlasTheme.Space.hairline + linePadding)
         .background(background)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)

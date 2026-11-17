@@ -529,6 +529,11 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
     private var pendingRestore = false
     private var text = ""
     private var fontSize: CGFloat = 0
+    /// PL21: the font last shown (the user's family and line height at `fontSize`).
+    private var shown = CodeFont(size: 0)
+    private func code(_ size: CGFloat) -> CodeFont {
+        CodeFont(family: CodeFont.current.family, size: size, lineHeight: CodeFont.current.lineHeight)
+    }
     private(set) var wraps = false
     /// How many times the text was shown anew: a read-only replacement, a document
     /// attached, or its text reloaded. Typing and saving never count (fixtures).
@@ -586,20 +591,19 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
 
     func configure(text: String, fontSize: CGFloat, wraps: Bool, highlightedLines: [Int: LineHighlight] = [:],
                    position: CGPoint, onScroll: @escaping (CGPoint) -> Void) {
-        if buffer !== ownBuffer { use(ownBuffer); self.text = ""; self.fontSize = 0 }
+        if buffer !== ownBuffer { use(ownBuffer); self.text = ""; self.fontSize = 0; shown = CodeFont(size: 0) }
         textView.isEditable = false; textView.allowsUndo = false
         self.onScroll = onScroll
         textView.highlightedLines = highlightedLines
         if wraps != self.wraps { setWraps(wraps) }
         // Comparing the same string is a pointer check; a new read compares once.
-        guard self.text != text || self.fontSize != fontSize else { ruler.needsDisplay = true; return }
+        guard self.text != text || shown != code(fontSize) else { ruler.needsDisplay = true; return }
         let textChanged = self.text != text
-        self.text = text; self.fontSize = fontSize
+        self.text = text; self.fontSize = fontSize; shown = code(fontSize)
         desiredPosition = position; pendingRestore = true
         restoring = true
-        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         ruler.font = .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
-        ownBuffer.setStyle(font: font, color: NSColor(AtlasTheme.text))
+        ownBuffer.setStyle(font: shown.font(), color: NSColor(AtlasTheme.text), paragraph: shown.paragraphStyle)
         if textChanged { ownBuffer.load(text) }
         // setAttributedString leaves the selection at the end; when the vertical
         // scroller appears AppKit scrolls to keep it visible, opening a file part way down.
@@ -626,16 +630,16 @@ final class FileTextScrollView: NSScrollView, NSTextViewDelegate, TextBufferView
         if textView.isEditable != editable { textView.isEditable = editable; textView.allowsUndo = editable }
         let switching = buffer !== next
         if switching { use(next) }
-        guard switching || next.generation != shownGeneration || fontSize != self.fontSize else { ruler.needsDisplay = true; return }
+        guard switching || next.generation != shownGeneration || code(fontSize) != shown else { ruler.needsDisplay = true; return }
         // Never while an input method composes: its marked text lives in the storage.
         guard switching || !textView.hasMarkedText() else { return }
         let reloaded = !switching && next.generation != shownGeneration
         shownGeneration = next.generation
         restoring = true
-        if switching || fontSize != self.fontSize {
-            self.fontSize = fontSize
+        if switching || code(fontSize) != shown {
+            self.fontSize = fontSize; shown = code(fontSize)
             ruler.font = .monospacedDigitSystemFont(ofSize: max(9, fontSize - 1), weight: .regular)
-            next.setStyle(font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular), color: NSColor(AtlasTheme.text))
+            next.setStyle(font: shown.font(), color: NSColor(AtlasTheme.text), paragraph: shown.paragraphStyle)
             textView.typingAttributes = next.attributes
         }
         if switching || reloaded {

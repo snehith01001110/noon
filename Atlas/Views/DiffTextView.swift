@@ -1,4 +1,5 @@
 import AppKit
+import AtlasCore
 import SwiftUI
 
 /// Native selectable text supports copying across hunks without thousands of views.
@@ -41,16 +42,19 @@ final class DiffScrollView: NSScrollView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private var fontSize: CGFloat = 0
+    private var shown = CodeFont(size: 0)
     func configure(text: String, fontSize: CGFloat = 12, position: CGPoint, onScroll: @escaping (CGPoint) -> Void) {
         self.onScroll = onScroll
-        guard textView.string != text || self.fontSize != fontSize else { return }
-        self.fontSize = fontSize
+        // PL21: the user's font and line height.
+        let code = CodeFont(family: CodeFont.current.family, size: fontSize, lineHeight: CodeFont.current.lineHeight)
+        guard textView.string != text || shown != code else { return }
+        shown = code
         desiredPosition = position; pendingRestore = true
         restoring = true
         let value = NSMutableAttributedString(string: text, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular),
-            .foregroundColor: NSColor(AtlasTheme.text)
+            .font: code.font(),
+            .foregroundColor: NSColor(AtlasTheme.text),
+            .paragraphStyle: code.paragraphStyle,
         ])
         (text as NSString).enumerateSubstrings(in: NSRange(location: 0, length: value.length), options: .byLines) { line, range, _, _ in
             guard let line else { return }
