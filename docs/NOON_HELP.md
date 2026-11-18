@@ -238,8 +238,9 @@ up, and does nothing until you click **Set Up and Add**:
   Ask before edits, Edit without asking, or Work without asking (Claude
   Code's `--permission-mode` plan, manual, acceptEdits or auto; Codex's
   sandbox and approval options), and **Effort**: low, medium, high, xhigh or
-  max (Claude Code's `--effort`; Codex's `model_reasoning_effort`). A level
-  the chosen model doesn't take shows the agent's own error in its terminal.
+  max (Claude Code's `--effort`; Codex's `model_reasoning_effort`). Not every
+  model takes every level; what the agent does then is its own (its terminal
+  says).
   **Other options** takes any further arguments; the modes that turn an
   agent's safeguards off, and Codex's `ultra` effort, are only there. Effort
   set both above and in Other options is refused. The composer's agent menu

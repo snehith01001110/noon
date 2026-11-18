@@ -34,9 +34,10 @@ public struct AgentOptions: Codable, Equatable, Sendable {
         (model?.isEmpty ?? true) && mode == nil && (effort?.isEmpty ?? true) && other.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    /// EF1: the effort levels both agents take (Claude Code 2.1.327's `--effort`, Codex
-    /// 0.169.0's `model_reasoning_effort` on every listed model; Codex's `ultra`, on some
-    /// models only, stays in Other options). The check scripts confirm they still exist.
+    /// EF1: the effort levels both agents take (Claude Code 2.1.327's `--effort`; Codex
+    /// 0.169.0's `model_reasoning_effort`, each level on some of its models: gpt-5.5 stops
+    /// at xhigh, and `ultra`, on fewer still, stays in Other options). The check scripts
+    /// confirm they still exist.
     public static func effortLevels(agent: String) -> [String] {
         ["Claude Code", "Codex"].contains(agent) ? ["low", "medium", "high", "xhigh", "max"] : []
     }
