@@ -48,9 +48,14 @@ extension WorkspaceCanvasView {
         }
     }
 
-    /// AL1: what a whole map draws for its agents' files (none while the setting is off).
+    /// AL1: what a whole map draws for its agents' files (none while the setting is off),
+    /// at most `WholeMapTileDrawing.agentLinesMost` lines in all, so several agents on
+    /// busy files cost a frame no more than one pointed-at file does.
     func agentLinesInput(_ project: String) -> [WholeMapAgentFileLines] {
         guard agentFileLinesOn else { return [] }
-        return map.drawnAgentFileLines(project).map { WholeMapAgentFileLines(from: $0.from, lines: $0.lines) }
+        let drawn = map.drawnAgentFileLines(project)
+        // The review: at most `agentLinesMost` lines in all, shared out (exact ones first, as listed).
+        let each = max(1, WholeMapTileDrawing.agentLinesMost / max(drawn.count, 1))
+        return drawn.map { WholeMapAgentFileLines(from: $0.from, lines: Array($0.lines.prefix(each))) }
     }
 }

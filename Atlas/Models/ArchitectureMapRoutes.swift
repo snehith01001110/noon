@@ -235,6 +235,8 @@ extension ArchitectureMapController {
             }
             if let shown = listing.shownFor, shown.path == path, shown.revision == set.revision { listing.requested = nil; continue }
             if let request = listing.requested, request.path == path, request.revision == set.revision { continue }
+            // The review: a failed file waits out its backoff, however often agents move.
+            if listing.requested == nil, agentFileLineRetries[projectID + "|" + path] != nil { continue }
             (listing.edges, listing.shownFor) = (nil, nil)
             if let found = known.last(where: { $0.path == path && $0.revision == set.revision }) {
                 listing.requested = nil
@@ -256,6 +258,7 @@ extension ArchitectureMapController {
         listing.requested = nil
         if edges.revision == request.revision, edges.path == request.path, request.revision == tileFiles[request.projectID]?.revision {
             (listing.edges, listing.shownFor, listing.failures) = (edges, request, 0)
+            agentFileLineRetries.removeValue(forKey: request.projectID + "|" + request.path)?.cancel()
         }
         listings[request.path] = listing
         agentFileLines[request.projectID] = listings
@@ -277,8 +280,10 @@ extension ArchitectureMapController {
         agentFileLineRetries[key]?.cancel()
         agentFileLineRetries[key] = Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self, let now = self.agentFileLines[projectID]?[path], now.requested == nil, now.shownFor == nil,
-                  self.tileFiles[projectID]?.revision == request.revision else { return }
+            guard !Task.isCancelled, let self else { return }
+            self.agentFileLineRetries[key] = nil
+            // Still stood on: asked again (at the tiles' revision now, should it have moved).
+            guard self.agentFileLines[projectID]?[path] != nil else { return }
             self.refreshAgentFileLines(projectID)
         }
     }

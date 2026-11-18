@@ -311,6 +311,8 @@ extension ArchitectureMapFixtures {
         let failing = try unwrap(map.fileLineRequests.first { $0.path == c }, "c asked")
         map.failFileLines(code: "busy", for: failing)
         try check(!map.fileLineRequests.contains { $0.path == c }, "not asked straight away")
+        map.wantAgentFileLines(projectID: id, paths: [a, b, c])
+        try check(!map.fileLineRequests.contains { $0.path == c }, "another agent moving doesn't skip its backoff")
         for _ in 0..<100 where !map.fileLineRequests.contains(where: { $0.path == c }) { try await Task.sleep(for: .milliseconds(5)) }
         let retried = try unwrap(map.fileLineRequests.first { $0.path == c }, "a failure is asked again by itself")
         try check(retried.attempt > failing.attempt, "the same file, asked again")

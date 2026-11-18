@@ -59,6 +59,9 @@ enum WholeMapTileDrawing {
     /// AL1: how strongly the lines of a file an agent stands on draw (a pointed-at
     /// file's draw at 1), and while a file is pointed at.
     static let agentStrength = 0.7, agentStrengthBehind = 0.3
+    /// AL1 review: the most lines the files agents stand on draw in all (a pointed-at
+    /// file draws up to `WholeMapLines.fileLimit`).
+    static let agentLinesMost = 120
 
     /// MZ8: a file's own lines, from its tile (`from`) to each other end: that file's
     /// tile while its frame's tiles are 3 pt or more on screen, else the border of the
@@ -68,9 +71,10 @@ enum WholeMapTileDrawing {
     /// it to the other (AL1: two files importing each other draw a lens, not one line);
     /// each leg is cut to the view, so an end off screen leaves it along its way. The
     /// files it imports in `accent`, those importing it in `importer`; likely ones
-    /// thinner (never fainter, rule 5). AL1: each line over a soft halo of the
-    /// background, a dot where it meets another file's tile and a ring on its own;
-    /// `strength` scales it all (an agent's file is quieter than the one pointed at).
+    /// thinner (never fainter, rule 5). AL1: a dot where an exact line of the file
+    /// pointed at meets another file's tile, and a ring on its own tile; `strength` scales it all (an agent's file is quieter
+    /// than the one pointed at). An arc wholly in view is drawn as a curve; one the view
+    /// cuts is flattened and cut (the review: no halo, no second stroke, MZ8's cost).
     static func drawFileLines(_ lines: [WholeMapFileLine], from: (frame: String, tile: Int), tiles: WholeMapTiles,
                               boxes: [String: SceneRect], scale: Double, far: (String) -> String?,
                               routes: [WholeMapRoutes.Key: [GraphPoint]]?, point: (GraphPoint) -> CGPoint, view: CGRect,
@@ -104,8 +108,16 @@ enum WholeMapTileDrawing {
             let towardA = route?.last ?? start
             let tileEnd = line.tile.flatMap { centre(line.frame, $0) }
             guard let end = tileEnd ?? border(line.frame, toward: towardA), end != start else { continue }
-            let legs = shaped(([start] + (route ?? []) + [end]).map(point), bend: route == nil ? (line.imports ? 1 : -1) : 0)
-            var kept: [CGPoint] = []
+            let points = ([start] + (route ?? []) + [end]).map(point), bend = route == nil ? (line.imports ? 1.0 : -1.0) : 0
+            var kept: [CGPoint] = [], curved = false
+            if points.count == 2, let control = arcControl(points[0], points[1], bend: bend),
+               bounds.contains(points[0]), bounds.contains(points[1]), bounds.contains(control) {
+                paths[line.imports]?[line.likely]?.move(to: points[0])
+                paths[line.imports]?[line.likely]?.addQuadCurve(to: points[1], control: control)
+                curved = true
+                if log != nil { kept = shaped(points, bend: bend) }
+            }
+            let legs = curved ? [] : shaped(points, bend: bend)
             for (p, q) in zip(legs, legs.dropFirst()) {
                 guard let (p, q) = clip(p, q, to: bounds) else { continue }
                 // One subpath while the legs meet (round joins, not a cap at each).
@@ -113,8 +125,9 @@ enum WholeMapTileDrawing {
                 kept.append(q)
                 paths[line.imports]?[line.likely]?.addLine(to: q)
             }
-            if tileEnd != nil, let last = legs.last, bounds.contains(last) {
-                let r = line.likely ? 1.5 : 2.25
+            // A dot on each exact end of the file pointed at (the review: their cost; not on agents' quieter lines).
+            if strength >= 1, !line.likely, tileEnd != nil, let last = points.last, bounds.contains(last) {
+                let r = 2.25
                 dots[line.imports]?.addEllipse(in: CGRect(x: last.x - r, y: last.y - r, width: 2 * r, height: 2 * r))
             }
             if let log, kept.count >= 2 {
@@ -122,26 +135,18 @@ enum WholeMapTileDrawing {
                                        pair: from.frame + "|" + line.frame))
             }
         }
-        // The halos first, all of them, so none cuts across another line.
-        let halo = palette.background.opacity(0.6 * strength)
-        for imports in [true, false] {
-            for likely in [false, true] {
-                guard let path = paths[imports]?[likely], !path.isEmpty else { continue }
-                context.stroke(path, with: .color(halo), style: StrokeStyle(lineWidth: (likely ? 1 : 1.75) + 3, lineCap: .round, lineJoin: .round))
-            }
-        }
         for imports in [true, false] {
             let tone = imports ? palette.accent : palette.importer
             for likely in [false, true] {
                 guard let path = paths[imports]?[likely], !path.isEmpty else { continue }
-                context.stroke(path, with: .color(tone.opacity(0.9 * strength)),
-                               style: StrokeStyle(lineWidth: likely ? 1 : 1.75, lineCap: .round, lineJoin: .round))
+                // MZ8's plain stroke (the corners are rounded in the path itself).
+                context.stroke(path, with: .color(tone.opacity(0.9 * strength)), style: StrokeStyle(lineWidth: likely ? 1 : 1.75))
             }
             if let path = dots[imports], !path.isEmpty { context.fill(path, with: .color(tone.opacity(strength))) }
         }
         if let own, bounds.contains(own), !lines.isEmpty {
             let ring = Path(ellipseIn: CGRect(x: own.x - 4.5, y: own.y - 4.5, width: 9, height: 9))
-            context.stroke(ring, with: .color(halo), lineWidth: 3.5)
+            context.stroke(ring, with: .color(palette.background.opacity(0.6 * strength)), lineWidth: 3.5)
             context.stroke(ring, with: .color(palette.text.opacity(0.85 * strength)), lineWidth: 1.5)
         }
     }
@@ -157,11 +162,9 @@ enum WholeMapTileDrawing {
         }
         guard points.count >= 2 else { return points }
         if points.count == 2 {
-            let a = points[0], b = points[1], dx = b.x - a.x, dy = b.y - a.y, length = (dx * dx + dy * dy).squareRoot()
-            guard bend != 0, length > 24 else { return points }
-            let offset = min(length * 0.16, 80) * bend
-            let control = CGPoint(x: (a.x + b.x) / 2 - dy / length * offset, y: (a.y + b.y) / 2 + dx / length * offset)
-            let steps = max(6, min(24, Int(length / 14)))
+            let a = points[0], b = points[1]
+            guard let control = arcControl(a, b, bend: bend) else { return points }
+            let steps = max(6, min(24, Int(hypot(b.x - a.x, b.y - a.y) / 14)))
             return (0...steps).map { quad(a, control, b, Double($0) / Double(steps)) }
         }
         var out = [points[0]]
@@ -176,6 +179,14 @@ enum WholeMapTileDrawing {
         }
         out.append(points[points.count - 1])
         return out
+    }
+
+    /// AL1: the control point of a straight line's arc (`shaped`); nil, straight.
+    static func arcControl(_ a: CGPoint, _ b: CGPoint, bend: Double) -> CGPoint? {
+        let dx = b.x - a.x, dy = b.y - a.y, length = (dx * dx + dy * dy).squareRoot()
+        guard bend != 0, length > 24 else { return nil }
+        let offset = min(length * 0.16, 80) * bend
+        return CGPoint(x: (a.x + b.x) / 2 - dy / length * offset, y: (a.y + b.y) / 2 + dx / length * offset)
     }
 
     /// AL1: a polyline with its corners rounded (up to `radius`, never past half a leg),
@@ -208,7 +219,8 @@ enum WholeMapTileDrawing {
         }
         let length = (dx * dx + dy * dy).squareRoot()
         if length > 0, t0 > 0 { t0 = (t0 * length / 6).rounded(.down) * 6 / length }
-        return (CGPoint(x: a.x + t0 * dx, y: a.y + t0 * dy), CGPoint(x: a.x + t1 * dx, y: a.y + t1 * dy))
+        // AL1: an end the view doesn't cut is returned as given, so the next leg starts exactly there.
+        return (t0 == 0 ? a : CGPoint(x: a.x + t0 * dx, y: a.y + t0 * dy), t1 == 1 ? b : CGPoint(x: a.x + t1 * dx, y: a.y + t1 * dy))
     }
 
     /// A whole-map frame's title and file count at a fixed, readable size, kept
