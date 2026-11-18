@@ -473,7 +473,7 @@ In the order that unblocks the most:
      repository, editing the same file at once: whether Claude Code asks
      "Do you trust the files in this folder?" in the new workspace and what
      Noon shows meanwhile, Codex's "Hooks need review", approvals, Stop,
-     Resume, Changes, Merge, the amber link and the forecast. Also yours:
+     Resume, Changes, Merge, the shared tiles and the forecast. Also yours:
      whether Noon records Claude's folder trust for its own task workspaces
      (AG-R4b says what to press).
   4. **The rest of the [checklist](UI_ACCEPTANCE_CHECKLIST.md)**, including
@@ -482,7 +482,7 @@ In the order that unblocks the most:
      Diagnostics (P0.9), the map's status lines (P0.4, SF1, P0.12), each
      task's changed files lit and agents' tokens on tiles (LM9a, LM9b), the
      coordination line and the hover card's warnings (CO4a), the amber
-     links, rings and frames (CO4b), and the forecasts and the Coordination
+     rings and frames (CO4b), and the forecasts and the Coordination
      popover (CO5).
   5. **Install:** the notarized ZIP on a clean Mac (Gatekeeper, no Command
      Line Tools: Install Command Line Tools and Rescan; no agents

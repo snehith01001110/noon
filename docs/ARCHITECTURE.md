@@ -1264,20 +1264,20 @@ environment.
       changed", "2 files also changed by Codex", "Imports changes by
       Codex"), all of them in its help. The agent's hover card lists the
       warnings' files and up to two import chains.
-  - CO4b: on the map, two tokens whose tasks' changes meet are linked in
-    amber: dashed, or solid where one deleted what the other changed, with
-    the files both changed (and a warning glyph) at the middle.
+  - CO4b: on the map, what two tasks' changes share is marked on the files,
+    not between the agents: the lines that once linked their tokens were
+    removed on the user's word (November 17, distracting); the row and the
+    hover card say who shares what.
     - On the whole map, a tile two tasks marked is ringed in amber, dashed
       over a dark halo, and its frame's border is dashed in amber. Both come
       from the overlays' marks (`sharedTiles`, built with them, off the main
-      actor), so ended tasks' overlays count too, though only tokens on the
-      map are linked (a parked token, or a selected ended task's, included).
+      actor), so ended tasks' overlays count too.
       A selected tile's solid amber square sits inside the ring.
     - The capsule counts the app's own shared files (added ones included);
       the rings, the overlays' tiles (an added file has no tile yet).
     - Each task's note is built once when the overlaps, the coordination or
       the tasks change (`InspectionCoordinator.coordinationNotes`), for the
-      rows, the card and the links.
+      rows and the card.
     - A reconnect forgets the previous runtime's coordination.
     - **Symbols (LM10a, `atlas_syntax::symbols`, `codegraph/symbols.rs`).**
     Each file's definitions from its grammar's bundled `tags.scm`

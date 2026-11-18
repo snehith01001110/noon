@@ -197,26 +197,6 @@ struct WorkspaceCanvasView: View {
         let slot: Int?
         let start: Double
     }
-    /// CO4b: a link between two tokens on this canvas whose tasks' changes meet,
-    /// from one token's middle to the other's.
-    private struct TokenLink {
-        let link: CoordinationLink
-        let from: GraphPoint
-        let to: GraphPoint
-        var id: String { link.a + " " + link.b }
-    }
-
-    private func coordinationLinks(_ agents: AgentTokens) -> [TokenLink] {
-        guard agents.tokens.count > 1 else { return [] }
-        let byID = Dictionary(agents.tokens.map { ($0.session.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let ids = agents.tokens.map(\.session.id)
-        let notes = Dictionary(agents.tokens.map { ($0.session.id, store.coordinationNote($0.session)) }, uniquingKeysWith: { a, _ in a })
-        return CoordinationLink.between(ids, notes: notes).compactMap { link in
-            guard let a = byID[link.a]?.placed.rect, let b = byID[link.b]?.placed.rect else { return nil }
-            return TokenLink(link: link, from: a.center, to: b.center)
-        }
-    }
-
     var selectedEntity: (project: String, entity: String)? {
         if case .entity(let project, let entity) = store.workspace.state.selection { return (project, entity) }
         return nil
@@ -366,29 +346,6 @@ struct WorkspaceCanvasView: View {
                         let from = layout.viewPoint(from: trail.from), to = layout.viewPoint(from: trail.to)
                         AgentTrailLine(from: CGPoint(x: from.x, y: from.y), to: CGPoint(x: to.x, y: to.y),
                                        color: trail.slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted, start: trail.start)
-                    }
-                }
-                // CO4b: tasks whose changes meet, linked token to token in amber (solid
-                // where one deleted what the other changed, or a merge of the two is
-                // predicted to conflict, CO5), with the files both changed at the middle.
-                ForEach(coordinationLinks(agents), id: \.id) { link in
-                    let from = layout.viewPoint(from: link.from), to = layout.viewPoint(from: link.to)
-                    Path { path in path.move(to: CGPoint(x: from.x, y: from.y)); path.addLine(to: CGPoint(x: to.x, y: to.y)) }
-                        .stroke(AtlasTheme.amber.opacity(0.75),
-                                style: StrokeStyle(lineWidth: link.link.clash ? 2 : 1.5, lineCap: .round,
-                                                   dash: link.link.clash ? [] : [4, 4]))
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                    if link.link.files > 0 || link.link.clash {
-                        HStack(spacing: AtlasTheme.Space.xxs) {
-                            if link.link.clash { Image(systemName: "exclamationmark.triangle.fill") }
-                            if link.link.files > 0 { Text("\(link.link.files)") }
-                        }
-                        .font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold)).foregroundStyle(AtlasTheme.onAccent)
-                        .padding(.horizontal, AtlasTheme.Space.xs).padding(.vertical, AtlasTheme.Space.hairline)
-                        .background(AtlasTheme.amber, in: Capsule())
-                        .fixedSize()
-                        .position(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2)
-                        .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
                 let places = tokenPlaces(agents, layout: layout, smallest: camera.map { min($0.from.scale, $0.to.scale) }) // MZ9

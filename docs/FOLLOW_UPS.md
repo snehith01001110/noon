@@ -253,8 +253,7 @@ map tickets.
 
 - From UI2's review: the colour legend doesn't list the amber connections
   and bundles, the selected frame's outline or the community tints;
-  `project.coordination.read` also counts archived tasks, so CO4b's amber
-  links outside the tiles may involve one; the tile hover reads the store
+  `project.coordination.read` also counts archived tasks; the tile hover reads the store
   on every change while shown.
 
 - From UI1's review: a hidden bundle's file lines can all be cut away by
@@ -489,8 +488,7 @@ map tickets.
   can pass the 24 ms ceiling; a 6K view isn't probed; the script recompiles Core `-O`
   each run (about 50 s of `verify.sh app`).
 - From CO4b's reviews (follow-ups): the ring's halo can
-  darken a neighbouring tile's mark; a live move springs the token while
-  its link jumps; notes are rebuilt on every snapshot even when nothing
+  darken a neighbouring tile's mark; notes are rebuilt on every snapshot even when nothing
   changed; the capsule's count (the app's shared files, added ones
   included) can differ from the rings (the overlays' tiles).
 - From CO4a's reviews (follow-ups):
@@ -650,7 +648,7 @@ changes) and ED1's editing follow-ups (HISTORY.md, "ED1").
   store, not the live one; a pan in the 200 ms before it is committed, just as
   the tiles arrive, can be dropped (once per scope).
 - From MZ11's review (minors): a Structure card shows its agent badge only
-  in its full form (zoomed out, its tokens and amber links still show what
+  in its full form (zoomed out, its tokens still show what
   agents do; a fixed-size badge in the name form is the cheap follow-up);
   ports and file cards switch form without the 85 % rule; the group's title
   at 11 pt touches its top border by 1–2 pt at 30 % zoom; the full card has

@@ -489,40 +489,6 @@ public enum CoordinationText {
     }
 }
 
-/// CO4b: a link on the map between two tasks' tokens whose changes meet: the
-/// files both changed, whether one deleted what the other changed, and whether
-/// one's changes import the other's.
-public struct CoordinationLink: Sendable, Equatable {
-    public let a: String
-    public let b: String
-    public let files: Int
-    public let clash: Bool
-    public let imports: Bool
-
-    /// Each pair of `sessions` (in that order, `a` first) whose notes say they
-    /// meet; `notes` are the sessions' own (`CoordinationNote(session:…)`).
-    public static func between(_ sessions: [String], notes: [String: CoordinationNote]) -> [CoordinationLink] {
-        var links: [CoordinationLink] = []
-        for (i, a) in sessions.enumerated() {
-            let note = notes[a] ?? CoordinationNote()
-            for b in sessions[(i + 1)...] where b != a {
-                let theirs = notes[b]
-                let files = max(note.shared[b] ?? 0, theirs?.shared[a] ?? 0)
-                let clash = note.deletedTheirs[b] != nil || note.changedTheirDeleted[b] != nil
-                    || theirs?.deletedTheirs[a] != nil || theirs?.changedTheirDeleted[a] != nil
-                    || note.deleteModifyWith[b] != nil || theirs?.deleteModifyWith[a] != nil
-                    || note.forecastConflicts[b] != nil || theirs?.forecastConflicts[a] != nil
-                let imports = note.importsFrom[b] != nil || note.importedBy[b] != nil
-                    || theirs?.importsFrom[a] != nil || theirs?.importedBy[a] != nil
-                if files > 0 || clash || imports {
-                    links.append(CoordinationLink(a: a, b: b, files: files, clash: clash, imports: imports))
-                }
-            }
-        }
-        return links
-    }
-}
-
 extension CoordinationText {
     /// CO7: the merge order in lines, agents named by `names`: "Codex and
     /// Claude first: they merge cleanly together", then "Then Gemini: conflicts

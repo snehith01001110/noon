@@ -91,8 +91,6 @@ struct CoordinationTests {
             """))
         let e = CoordinationNote(session: "e", partners: [:], coordination: dropped)
         #expect(e.warns && e.lines(names: names) == ["1 more warning not shown"])
-        let links = CoordinationLink.between(["a", "b"], notes: ["a": a])
-        #expect(links.first?.clash == true)
         // An older runtime's reply has none of these.
         let old = try Coordination(json(reply))
         #expect(old?.task("a")?.pairsUnlisted == 0 && old?.dependenciesTruncated == false)
@@ -166,29 +164,6 @@ struct CoordinationTests {
     }
 }
 
-struct CoordinationLinkTests {
-    @Test func tokensOfTasksWhoseChangesMeetAreLinked() throws {
-        let value = try Coordination(json(reply))
-        let notes = Dictionary(uniqueKeysWithValues: ["a", "b", "c"].map { session in
-            (session, CoordinationNote(session: session, partners: session == "c" ? [:] : ["f1": [session == "a" ? "b" : "a"]],
-                                       coordination: value))
-        })
-        let links = CoordinationLink.between(["a", "b", "c"], notes: notes)
-        #expect(links == [CoordinationLink(a: "a", b: "b", files: 1, clash: true, imports: true)])
-        // Either note alone says it; a task without a note links nothing of its own.
-        #expect(CoordinationLink.between(["b", "a"], notes: ["b": notes["b"]!]) ==
-                [CoordinationLink(a: "b", b: "a", files: 1, clash: true, imports: true)])
-        #expect(CoordinationLink.between(["c", "a"], notes: ["c": notes["c"]!]).isEmpty)
-        // The earlier task without a note: the later one's still links them (CO4b review).
-        #expect(CoordinationLink.between(["a", "b"], notes: ["b": notes["b"]!]) ==
-                [CoordinationLink(a: "a", b: "b", files: 1, clash: true, imports: true)])
-        // Only shared files: a link without a clash or imports.
-        let shared = ["x": CoordinationNote(session: "x", partners: ["f": ["y"], "g": ["y"]], coordination: nil)]
-        #expect(CoordinationLink.between(["x", "y"], notes: shared) ==
-                [CoordinationLink(a: "x", b: "y", files: 2, clash: false, imports: false)])
-    }
-}
-
 struct CoordinationForecastTests {
     @Test func forecastsDecodeAndComeFirst() throws {
         let value = try #require(try Coordination(json("""
@@ -216,9 +191,6 @@ struct CoordinationForecastTests {
         #expect(a.warns && !a.deleteModify)
         let c = CoordinationNote(session: "c", partners: [:], coordination: value)
         #expect(c.isEmpty, "a pending or unavailable forecast says nothing")
-        // A predicted conflict makes the pair's link solid.
-        let b = CoordinationNote(session: "b", partners: ["f": ["a"]], coordination: value)
-        #expect(CoordinationLink.between(["a", "b"], notes: ["a": a, "b": b]).first?.clash == true)
         #expect(CoordinationNote(forecastsOf: a).lines(names: names).count == 2)
     }
 
