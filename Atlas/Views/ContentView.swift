@@ -535,11 +535,12 @@ private struct QuickTaskComposer: View {
             Divider()
             Button("Add Project…") { store.addProject() }
         } label: {
-            ComposerChip(symbol: "folder", title: project?.name ?? "Project", attention: project == nil && !projects.isEmpty, maxTitleWidth: 110)
+            ComposerChip(symbol: "folder", title: project?.name ?? "Project", attention: project == nil && !projects.isEmpty)
         }
-        // As wide as its name (up to 110 pt of it), so the agent chip sits beside it
-        // instead of past a fixed 150 pt slot.
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        // As wide as its name, truncating when the row is tight (never fixed: a fixed
+        // chip overflowed a narrow sidebar), and with no 150 pt slot that left a gap
+        // before the agent chip.
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: false, vertical: true)
         .help(project.map { "Project: \($0.path)" } ?? "Choose the project for this task")
         .accessibilityLabel("Project for the new task: \(project?.name ?? "none chosen")")
     }
@@ -612,15 +613,10 @@ private struct ComposerChip: View {
     let title: String?
     /// Amber: nothing chosen yet, or the choice can't run.
     var attention = false
-    /// Past it the title truncates in the middle.
-    var maxTitleWidth: CGFloat? = nil
     var body: some View {
         HStack(spacing: AtlasTheme.Space.xs) {
             Image(systemName: symbol).font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold))
-            if let title {
-                Text(title).font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: maxTitleWidth, alignment: .leading)
-            }
+            if let title { Text(title).font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).lineLimit(1).truncationMode(.middle) }
             Image(systemName: "chevron.down").font(.system(size: AtlasTheme.Glyph.xs, weight: .bold)).opacity(0.7)
         }
         .foregroundStyle(attention ? AtlasTheme.amber : AtlasTheme.muted)

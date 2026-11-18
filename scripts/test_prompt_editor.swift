@@ -86,7 +86,34 @@ private struct ComposerProbe: View {
         growing.setSelectedRange(NSRange(location: 4, length: 0))
         growing.deleteBackward(nil)
         precondition(heights.count == 3 && heights[2] == oneLine, "Deleting the line must report one line at once: \(heights)")
+        // With classic scroll bars a new line first shows the scroller, which narrows the
+        // text and defers a report; the typed line must still be reported at once, and
+        // the deferred report must not repeat it or bring back an older height.
+        let classic = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 36))
+        classic.hasVerticalScroller = true
+        classic.autohidesScrollers = true
+        classic.scrollerStyle = .legacy
+        let boxed = PromptTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 36))
+        boxed.font = .systemFont(ofSize: 13)
+        boxed.textContainerInset = NSSize(width: 13, height: 10)
+        boxed.isVerticallyResizable = true
+        boxed.autoresizingMask = [.width]
+        boxed.textContainer?.widthTracksTextView = true
+        boxed.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        classic.documentView = boxed
+        var boxedHeights: [CGFloat] = []
+        boxed.onContentHeight = { boxedHeights.append($0) }
+        boxed.insertText("one", replacementRange: NSRange(location: 0, length: 0))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        let boxedOne = boxedHeights.last ?? 0
+        boxedHeights.removeAll()
+        boxed.insertText("\n", replacementRange: boxed.selectedRange())
+        precondition(boxedHeights.count == 1 && boxedHeights[0] > boxedOne,
+                     "A typed line must be reported at once with classic scroll bars: \(boxedHeights)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        precondition(boxedHeights.count == 1, "A deferred report must not repeat or undo the typed one: \(boxedHeights)")
         print("PASS the composer reports its height as lines are added")
+        print("PASS with classic scroll bars a typed line is reported once, at once")
         print("PASS typing and deleting a line report the new height in the same update")
         print("PASS hosted button/key-equivalent dispatch cannot bypass IME composition")
         print("PASS Return, Command-Return, keypad Enter, Shift-Return, retained text and IME composition")

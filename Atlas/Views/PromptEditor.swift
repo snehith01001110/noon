@@ -87,7 +87,7 @@ final class PromptTextView: NSTextView {
     var focusesWhenAttached = false
     var onContentHeight: ((CGFloat) -> Void)?
     var onFocusChange: ((Bool) -> Void)?
-    private var reportedHeight: CGFloat = -1
+    private var deliveredHeight: CGFloat = -1
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if focusesWhenAttached, let window {
@@ -139,16 +139,21 @@ final class PromptTextView: NSTextView {
         if widthChanged { reportHeight() }
     }
     /// Reports the laid-out text's height (at least one line): at once for typing, else
-    /// after the current update (SwiftUI may be laying out or updating this view).
+    /// after the current update (SwiftUI may be laying out or updating this view), measured
+    /// again then. Only a height not yet delivered is reported, so a deferred report (a
+    /// scroller appearing narrows the text) neither hides a typed one nor undoes it later.
     func reportHeight(now: Bool = false) {
-        guard onContentHeight != nil, let layoutManager, let textContainer else { return }
+        guard onContentHeight != nil else { return }
+        if now { deliverHeight() } else { DispatchQueue.main.async { [weak self] in self?.deliverHeight() } }
+    }
+    private func deliverHeight() {
+        guard let report = onContentHeight, let layoutManager, let textContainer else { return }
         layoutManager.ensureLayout(for: textContainer)
         let lineHeight = layoutManager.defaultLineHeight(for: font ?? .systemFont(ofSize: AtlasTheme.TextSize.body))
         let height = ceil(max(layoutManager.usedRect(for: textContainer).height, lineHeight) + textContainerInset.height * 2)
-        guard height != reportedHeight else { return }
-        reportedHeight = height
-        let report = onContentHeight
-        if now { report?(height) } else { DispatchQueue.main.async { report?(height) } }
+        guard height != deliveredHeight else { return }
+        deliveredHeight = height
+        report(height)
     }
 
     override func becomeFirstResponder() -> Bool {

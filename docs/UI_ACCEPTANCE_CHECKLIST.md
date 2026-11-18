@@ -410,10 +410,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **The composer:**
   - the field grows as you type several lines and scrolls after about eight;
     deleting back past a line break shrinks it by that line with no jump of
-    the text or the Tasks list, and no empty line left behind for a moment;
+    the text or the Tasks list, and no empty line left behind for a moment
+    (also with System Settings → Appearance → Show scroll bars: Always);
   - it is a card like the task rows (the panel fill, 13 pt text lined up with
     the chips); a long placeholder ends in "…" inside the box; the agent chip
-    sits beside the project chip;
+    sits beside the project chip, and a long project name truncates at the
+    narrowest sidebar instead of widening the row;
   - the project and agent chips open their menus; the send button is amber
     only when the task can start;
   - Return sends, Shift-Return adds a line, and IME composition never sends;
