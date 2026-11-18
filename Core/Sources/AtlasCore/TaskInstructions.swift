@@ -33,4 +33,20 @@ public enum TaskInstructions {
         }
         return "Task"
     }
+
+    /// NT2: `text` in at most `limit` characters: cut at the last space within the
+    /// limit (a word longer than half of it is cut where the limit falls), without a
+    /// trailing comma, colon, full stop or dash, ending "…". Whole characters, so no emoji is split.
+    public static func shortened(_ text: String, to limit: Int) -> String {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard limit > 1, text.count > limit else { return text }
+        let end = text.index(text.startIndex, offsetBy: limit - 1)
+        var cut = text[..<end]
+        if !text[end].isWhitespace, let space = cut.lastIndex(where: \.isWhitespace),
+           cut.distance(from: cut.startIndex, to: space) >= limit / 2 {
+            cut = cut[..<space]
+        }
+        while let last = cut.last, last.isWhitespace || ",;:.-–—".contains(last) { cut = cut.dropLast() }
+        return cut + "…"
+    }
 }

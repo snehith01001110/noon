@@ -270,6 +270,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - allow Noon notifications from Settings or the first new event; with Noon in
     the background, an agent finishing, needing input/approval or reporting an
     error produces one macOS alert with its agent and project names;
+  - **Shorter alerts (NT2):** a banner reads "Agent 2 needs approval" over one
+    line, "<task title, about 60 characters at most> — <project>" (an error
+    reads "hit an error"); no "Open the task terminal…" sentence, and a long
+    instruction doesn't fill the banner;
   - a repeated poll produces no extra alert; starting another turn clears the
     old alert and finishing that turn produces a new one; Stop is silent;
   - clicking the alert opens the matching task's terminal even with Noon's
@@ -322,8 +326,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     the new name shows on the row, the map's agent card and the Attention
     list; an empty name goes back to the agent's title; search finds the
     renamed task by its new name and by its instruction;
-  - a notification's text starts with the task's title; Settings → "Show
-    task titles in notifications" off leaves only what happened;
+  - a notification's line under its title starts with the task's title;
+    Settings → "Show task titles in notifications" off leaves what happened
+    and the project;
   - with VoiceOver, a row reads its title first, and Rename Task is among its
     actions.
 - [ ] **The Tasks list redraws only what changed (SP4a, pending):**

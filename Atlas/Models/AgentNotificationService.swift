@@ -74,10 +74,11 @@ import UserNotifications
         let titles = enabled(Self.titlesKey) ? Dictionary(sessions.map { ($0.id, $0.headline) }, uniquingKeysWith: { first, _ in first }) : [:]
         let notifications = events.filter { accepts($0.kind) }.map { event in
             let content = UNMutableNotificationContent()
-            content.title = "\(names[event.sessionID] ?? "Agent") \(event.kind.title)"
-            content.subtitle = projects[event.sessionID] ?? ""
-            // PL7: the task's title first, as its row names it.
-            content.body = titles[event.sessionID].map { "\($0)\n\(event.kind.detail)" } ?? event.kind.detail
+            // NT2: who and what, then the task's name as its row names it (PL7) and its project.
+            let text = AgentNotificationText.make(kind: event.kind, agent: names[event.sessionID],
+                                                  project: projects[event.sessionID], taskName: titles[event.sessionID])
+            content.title = text.title
+            content.body = text.body
             content.threadIdentifier = Self.identifier(event.sessionID)
             let token = UUID()
             content.userInfo = ["sessionID": event.sessionID, "eventToken": token.uuidString, "kind": event.kind.rawValue]

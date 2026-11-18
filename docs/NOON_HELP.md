@@ -345,8 +345,11 @@ other's, merge that one first: the API before the app that calls it.
 Noon sends macOS notifications when an agent finishes a response, needs input or
 approval, or reports an error. A successful process exit also counts as finished;
 a failed exit or interruption is an error. Stopping a task yourself is silent.
-Click a notification to open that task's terminal. Alerts show the agent and
-project names, with no task instructions or terminal output.
+Click a notification to open that task's terminal. An alert is short: who and
+what happened ("Agent 2 needs approval"), then the task's title, cut to about 60
+characters, and its project ("Fix the login redirect — noon-website"). With
+**Show task titles in notifications** off it names only the project. No other
+part of your instructions and no terminal output is shown.
 
 macOS asks permission before the first notification. You can also use **Noon →
 Settings… → Allow Notifications…**. Settings lets you turn notifications, each

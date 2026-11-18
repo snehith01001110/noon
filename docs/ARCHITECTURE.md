@@ -110,8 +110,11 @@ saved category and sound preferences. It serializes deliveries, discards events
 superseded while permission or scheduling waits, and replaces each task's alert.
 Continuing, archiving or viewing a task removes its alert. Clicking opens its
 terminal, including a click received before the first snapshot; navigation never
-changes process ownership. Alerts contain the agent name, project and generic
-status, with no prompt, transcript or terminal output. Delivery is injected in the
+changes process ownership. An alert's words come from `AgentNotificationText`
+(NT2): the agent's name and what happened as the title, then the task's title
+(cut at a word to 60 characters; off with "Show task titles in notifications")
+and its project as the body, with no other prompt text, transcript or terminal
+output. Delivery is injected in the
 CLI harness so automated checks never request permission or display real alerts.
 
 ## Persistence and identity

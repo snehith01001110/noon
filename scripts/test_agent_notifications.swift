@@ -72,10 +72,12 @@ private func session(_ agent: String, id: String = "a", error: String? = nil) th
         try check(delivery.permissionCalls == 1, "concurrent events requested permission twice")
         try check(Set(delivery.requests.map(\.identifier)).count == 2, "permission wait replayed an old input request")
         let input = delivery.requests.first { $0.identifier == "noon.agent.a" }!.content
-        try check(input.title == "Agent 1 needs input" && input.subtitle == "fixture", "missing task identity")
-        // PL7: the task's title (its instructions' first line here) leads the text; the rest of the prompt never shows.
-        try check(input.body.hasPrefix("Fix the login bug\n") && !input.body.contains("secret") && input.userInfo["sessionID"] as? String == "a",
-                  "title missing, prompt exposed or routing lost: \(input.body)")
+        // NT2: who and what as the title, then the task's name (its instructions' first line here, PL7)
+        // and project on one line; no subtitle, no instruction sentence, and the rest of the prompt never shows.
+        try check(input.title == "Agent 1 needs input" && input.subtitle.isEmpty && input.body == "Fix the login bug — fixture",
+                  "task identity wrong: \(input.title) / \(input.subtitle) / \(input.body)")
+        try check(![input.title, input.subtitle, input.body].contains { $0.contains("secret") } && input.userInfo["sessionID"] as? String == "a",
+                  "prompt exposed or routing lost: \(input.body)")
         try observe(["input", "review"])
         for _ in 0..<20 { await Task.yield() }
         try check(delivery.requests.count == 2, "poll repeated a notification")
@@ -148,7 +150,7 @@ private func session(_ agent: String, id: String = "a", error: String? = nil) th
         service.observe(try [session("working")], names: [:], projects: [:])
         service.observe(try [session("working", error: "Terminal input queue is full; input was not delivered")], names: [:], projects: [:])
         try await eventually { delivery.requests.count == startCount + 1 }
-        try check(delivery.requests.last?.content.title == "Agent encountered an error", "runtime process error did not notify")
+        try check(delivery.requests.last?.content.title == "Agent hit an error", "runtime process error did not notify")
         service.observe(try [session("working", error: "Terminal input queue is full; input was not delivered")], names: [:], projects: [:])
         for _ in 0..<20 { await Task.yield() }
         try check(delivery.requests.count == startCount + 1, "unchanged runtime error replayed")
@@ -162,8 +164,8 @@ private func session(_ agent: String, id: String = "a", error: String? = nil) th
         service.observe(try [session("working")], names: [:], projects: [:])
         service.observe(try [session("input")], names: [:], projects: [:])
         try await eventually { delivery.requests.count == titled + 1 }
-        let quiet = delivery.requests.last!.content.body
-        try check(!quiet.contains("Fix the login bug") && !quiet.isEmpty, "a title shown with titles off: \(quiet)")
+        let quiet = delivery.requests.last!.content
+        try check(!quiet.body.contains("Fix the login bug") && quiet.title == "Agent needs input", "a title shown with titles off: \(quiet.body)")
         print("PASS task titles lead a notification's text, and stay out with the setting off")
     }
 }

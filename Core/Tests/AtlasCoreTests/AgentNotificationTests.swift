@@ -104,3 +104,19 @@ private func notificationSession(_ state: String = "running", agent: String? = n
         "Workspace preparation cancelled; any created checkout is retained.")  // user-text: internal
     #expect(try ledger.observe([cancelled]).isEmpty)
 }
+
+// NT2: a banner is who and what, then the task's name and project on one short line.
+@Test func notificationTextIsWhoAndWhatThenTheTaskAndProject() {
+    let long = "Refactor the onboarding flow so that new users who sign up via Google are routed through the workspace picker"
+    let approval = AgentNotificationText.make(kind: .approval, agent: "Agent 2", project: "noon-website", taskName: long)
+    #expect(approval.title == "Agent 2 needs approval")
+    #expect(approval.body == "Refactor the onboarding flow so that new users who sign up… — noon-website")
+    #expect(approval.body.count <= AgentNotificationText.taskNameCharacters + " — noon-website".count)
+    #expect(AgentNotificationText.make(kind: .completed, agent: "Backend fixer", project: "atlas", taskName: "Fix login redirect")
+            == ("Backend fixer finished", "Fix login redirect — atlas"))
+    #expect(AgentNotificationText.make(kind: .input, agent: "Agent 1", project: "atlas", taskName: nil).body == "atlas")
+    // Titles off and no project: the title says it all.
+    #expect(AgentNotificationText.make(kind: .error, agent: nil, project: nil, taskName: nil) == ("Agent hit an error", ""))
+    #expect(AgentNotificationText.make(kind: .error, agent: " ", project: "", taskName: "  ") == ("Agent hit an error", ""))
+    #expect(AgentNotificationText.make(kind: .input, agent: "Agent 3", project: nil, taskName: "Ship it").body == "Ship it")
+}

@@ -39,3 +39,22 @@ import Testing
     #expect(refusal.contains("up to 32 KB") && !refusal.contains("bytes"))
     #expect(RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge).code == "request_too_large")
 }
+
+// NT2: a name shortened for an alert is cut at a word, in whole characters.
+@Test func shortenedCutsAtAWordInWholeCharacters() {
+    #expect(TaskInstructions.shortened("Fix the login bug", to: 60) == "Fix the login bug")
+    #expect(TaskInstructions.shortened("  padded  ", to: 60) == "padded")
+    #expect(TaskInstructions.shortened("one two three four", to: 12) == "one two…")
+    // The limit falls on a space: the whole last word stays.
+    #expect(TaskInstructions.shortened("one two three", to: 8) == "one two…")
+    // No comma or dash before the ellipsis.
+    #expect(TaskInstructions.shortened("alpha beta, gamma delta", to: 14) == "alpha beta…")
+    // One long word is cut where the limit falls.
+    #expect(TaskInstructions.shortened("Supercalifragilisticexpialidocious", to: 10) == "Supercali…")
+    let emoji = String(repeating: "👩‍💻", count: 30)
+    let cut = TaskInstructions.shortened(emoji, to: 10)
+    #expect(cut.count == 10 && cut.hasSuffix("…") && cut.dropLast().allSatisfy { $0 == "👩‍💻" })
+    for limit in [2, 5, 10, 60] {
+        #expect(TaskInstructions.shortened(String(repeating: "word ", count: 40), to: limit).count <= limit)
+    }
+}
