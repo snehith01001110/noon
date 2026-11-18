@@ -30,6 +30,19 @@ below pass. No readiness percentage or date.
 
 ## State (November 17, 2026)
 
+- **A tile an agent stands on shows its connections (AL1)** (the user's
+  request, November 17): on the whole map, each agent's file shows its
+  imports and importers as a pointed-at file's do, quieter (70 %, 30 % while
+  one is pointed at), at most 120 lines for all agents together; Settings →
+  Map, "Show connections of agents' files", on by default. The lines look
+  softer: rounded corners on routes and bundles, a gentle arc for direct
+  lines (imports one way, importers the other), dots on the exact ends of
+  the file pointed at, a ring on its own tile (`1395373f`, `91679d05`).
+  Map harness, render gate, tile probe, screens and private Debug exit 0
+  (`build/AL1/`); one fresh review found two majors (draw cost doubled by a
+  halo; agents' moves skipped a failure's backoff), repaired and confirmed.
+  The 200-line case is about 1.5 ms over the parent on a loaded machine;
+  bundles at fit about +1 ms. Opus 5.5 (untagged). Visual acceptance is the user's.
 - **No lines between agents on the map** (the user's request, November 17:
   the lines linking tokens of tasks that changed the same files were
   distracting): removed with `CoordinationLink`; the task row, the hover
@@ -389,6 +402,11 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
+- **Agents' files on the map (AL1), acceptance:** from Play, with an agent
+  working, its token's tile shows that file's lines; pointing at another
+  file brings that one forward; Settings → Map turns it off. Say if the
+  new line look (arcs, rounded corners, dots, the ring) or the defaults
+  (on, 70 %, 120 lines) should change.
 - **The public launch, yours to do or decide** (LAUNCH_SPRINT.md):
   - **Optional for the launch:** issue templates in `noon-releases`, a
     recording of sixty to ninety seconds for the site (PL27). Support mail

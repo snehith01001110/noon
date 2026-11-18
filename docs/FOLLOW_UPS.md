@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From AL1's review (agents' files on the map, November 17): the 120-line cap
+  is per whole map, so several projects shown each draw 120; a file another
+  listing already read waits out a pending retry's backoff instead of being
+  shown at once; no tile-probe row draws agents' lines; agent and pointer
+  listings keep separate attempt counters (the same file can be fetched
+  twice); listings persist while the canvas is behind a file's tab; rounded
+  bundle corners add about 1 ms at fit, a row already over 8 ms.
 - From the launch sprint's reviews, PL7–PL25 (November 16):
   - PL7: a task whose workspace cleanup completed can never be renamed, yet the
     app still offers Rename Task….
