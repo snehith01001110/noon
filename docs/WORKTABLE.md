@@ -30,6 +30,13 @@ below pass. No readiness percentage or date.
 
 ## State (November 17, 2026)
 
+- **No lines between agents on the map** (the user's request, November 17:
+  the lines linking tokens of tasks that changed the same files were
+  distracting): removed with `CoordinationLink`; the task row, the hover
+  card and the tiles' amber rings still say what tasks share. Core
+  coordination tests and private Debug exit 0 (`build/MapLinks/`); one
+  fresh review, its three doc findings repaired and confirmed. Visual
+  acceptance is the user's.
 - **Noon 0.4.1 / build 6 / RC16 is published** (November 17, the user's word:
   "do pl19 and then drop new release 0.4.1"), frozen product `ea5f28ff`
   (the launch sprint through PL19). Apple notarized and stapled it; Gatekeeper
