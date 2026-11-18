@@ -46,6 +46,13 @@ below pass. No readiness percentage or date.
   the workspace-cleanup suite passes there. A fresh review found two majors (a release note
   claiming folder trust as new; the first embedded failure unrecorded),
   both repaired (`52dd82b4`) and confirmed. Manual acceptance stays pending.
+- **The task composer is repaired and restyled** (the user's request, November
+  17): its height now changes in the same update as the text (a line added
+  or deleted made the sidebar jump for a frame, classic scroll bars too), and
+  it is a panel-filled card in 13 pt with a truncating placeholder and chips
+  that sit together (`0242ce0c`, `c8d6f058`). The editor test, private Debug
+  and renders (`build/Composer/`) exit 0; one fresh review found two majors,
+  repaired and confirmed. Visual acceptance pending (checklist, "The composer").
 - **The public launch sprint is executed, but not all of it** (the user's
   request, November 16: "run the tickets on the backlog. complete them. end
   to end and tested"; [LAUNCH_SPRINT.md](LAUNCH_SPRINT.md), its Status per
