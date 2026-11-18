@@ -409,6 +409,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - the map has no roster at the bottom left.
 - [ ] **The composer:**
   - the field grows as you type several lines and scrolls after about eight;
+    deleting back past a line break shrinks it by that line with no jump of
+    the text or the Tasks list, and no empty line left behind for a moment;
+  - it is a card like the task rows (the panel fill, 13 pt text lined up with
+    the chips); a long placeholder ends in "…" inside the box; the agent chip
+    sits beside the project chip;
   - the project and agent chips open their menus; the send button is amber
     only when the task can start;
   - Return sends, Shift-Return adds a line, and IME composition never sends;

@@ -13,6 +13,8 @@ struct PromptEditor: NSViewRepresentable {
     /// The text's height in points, insets included, for an editor that grows with it.
     var onHeightChange: ((CGFloat) -> Void)? = nil
     var onFocusChange: ((Bool) -> Void)? = nil
+    /// Space around the text; the composer lines its text up with the chips beneath.
+    var inset = NSSize(width: 8, height: 10)
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
@@ -28,11 +30,11 @@ struct PromptEditor: NSViewRepresentable {
         editor.isAutomaticTextReplacementEnabled = false
         editor.allowsUndo = true
         editor.drawsBackground = false
-        editor.font = .systemFont(ofSize: 14)
+        editor.font = .systemFont(ofSize: AtlasTheme.TextSize.body)
         editor.textColor = NSColor(AtlasTheme.text)
         editor.insertionPointColor = NSColor(AtlasTheme.accent)
         editor.selectedTextAttributes = [.backgroundColor: NSColor(AtlasTheme.accent).withAlphaComponent(0.2)]
-        editor.textContainerInset = NSSize(width: 8, height: 10)
+        editor.textContainerInset = inset
         editor.isVerticallyResizable = true
         editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]
@@ -109,17 +111,26 @@ final class PromptTextView: NSTextView {
     override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(self) }
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        if string.isEmpty {
-            (placeholder as NSString).draw(at: NSPoint(x: textContainerInset.width + 5, y: textContainerInset.height),
-                withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor(AtlasTheme.muted)])
-        }
+        guard string.isEmpty, !placeholder.isEmpty else { return }
+        // Where the first character goes, on one line ending in "…" (it ran past the box).
+        let padding = textContainer?.lineFragmentPadding ?? 5
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let rect = NSRect(x: textContainerInset.width + padding, y: textContainerInset.height,
+                          width: max(bounds.width - (textContainerInset.width + padding) * 2, 0),
+                          height: layoutManager?.defaultLineHeight(for: font ?? .systemFont(ofSize: AtlasTheme.TextSize.body)) ?? 17)
+        (placeholder as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [
+            .font: font ?? NSFont.systemFont(ofSize: AtlasTheme.TextSize.body), .foregroundColor: NSColor(AtlasTheme.muted), .paragraphStyle: style])
     }
 
     // MARK: Growing with the text
 
     override func didChangeText() {
         super.didChangeText()
-        reportHeight()
+        // Typed text: report now, so the box takes its new height in the same update as
+        // the text. Reported a turn later, a new line first scrolled the text up and a
+        // deleted one left its empty line for a frame, and the sidebar jumped.
+        reportHeight(now: true)
     }
     override func setFrameSize(_ newSize: NSSize) {
         let widthChanged = newSize.width != frame.width
@@ -127,16 +138,17 @@ final class PromptTextView: NSTextView {
         // Rewrapping at a new width changes the height.
         if widthChanged { reportHeight() }
     }
-    /// Reports the laid-out text's height (at least one line), after the current update.
-    func reportHeight() {
+    /// Reports the laid-out text's height (at least one line): at once for typing, else
+    /// after the current update (SwiftUI may be laying out or updating this view).
+    func reportHeight(now: Bool = false) {
         guard onContentHeight != nil, let layoutManager, let textContainer else { return }
         layoutManager.ensureLayout(for: textContainer)
-        let lineHeight = layoutManager.defaultLineHeight(for: font ?? .systemFont(ofSize: 14))
+        let lineHeight = layoutManager.defaultLineHeight(for: font ?? .systemFont(ofSize: AtlasTheme.TextSize.body))
         let height = ceil(max(layoutManager.usedRect(for: textContainer).height, lineHeight) + textContainerInset.height * 2)
         guard height != reportedHeight else { return }
         reportedHeight = height
         let report = onContentHeight
-        DispatchQueue.main.async { report?(height) }
+        if now { report?(height) } else { DispatchQueue.main.async { report?(height) } }
     }
 
     override func becomeFirstResponder() -> Bool {

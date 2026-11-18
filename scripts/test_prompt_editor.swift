@@ -74,7 +74,20 @@ private struct ComposerProbe: View {
         growing.didChangeText()
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         precondition(heights.count == 2, "An unchanged height must not be reported again")
+        // Typed text reports its height in the same update (no turn of the run loop), so
+        // the box never draws a frame with a stale height: growing scrolled the text up,
+        // and deleting a line left its space for a frame.
+        heights.removeAll()
+        growing.string = "one"
+        growing.didChangeText()
+        let oneLine = heights.last
+        growing.insertText("\n", replacementRange: NSRange(location: 3, length: 0))
+        precondition(heights.count == 2 && heights[1] > (oneLine ?? 0), "A new line must be reported at once: \(heights)")
+        growing.setSelectedRange(NSRange(location: 4, length: 0))
+        growing.deleteBackward(nil)
+        precondition(heights.count == 3 && heights[2] == oneLine, "Deleting the line must report one line at once: \(heights)")
         print("PASS the composer reports its height as lines are added")
+        print("PASS typing and deleting a line report the new height in the same update")
         print("PASS hosted button/key-equivalent dispatch cannot bypass IME composition")
         print("PASS Return, Command-Return, keypad Enter, Shift-Return, retained text and IME composition")
     }

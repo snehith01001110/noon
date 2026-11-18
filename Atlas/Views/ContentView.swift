@@ -432,14 +432,18 @@ struct ContentView: View {
 
 /// The New Task box at the bottom of the Tasks list: one field that grows with the
 /// instructions, with the project and the agent as chips beneath and a round send
-/// button. Return sends; Shift-Return adds a line.
+/// button. Return sends; Shift-Return adds a line. It is a card like the task rows
+/// above it (the panel fill), its text in the body size and lined up with the chips.
 private struct QuickTaskComposer: View {
     @EnvironmentObject private var store: AtlasStore
     @Bindable var draft: ComposerText
     let projectID: UUID?
     let projects: [AtlasProject]
     let selectProject: (UUID?) -> Void
-    @State private var editorHeight: CGFloat = 40
+    /// One line until the editor measures its text (`PromptTextView.reportHeight`).
+    @State private var editorHeight: CGFloat = 36
+    /// The text starts where the chips' symbols do (row padding + chip padding).
+    private static let editorInset = NSSize(width: AtlasTheme.Space.l + 1, height: AtlasTheme.Space.m + 2)
     @State private var focused = false
     /// XP9: the remembered "Also works in" turned off for this task (a click on its chip).
     @State private var alsoOff = false
@@ -493,8 +497,11 @@ private struct QuickTaskComposer: View {
             }
             VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
                 PromptEditor(text: $draft.text, placeholder: placeholder, canSubmit: canSendQuickTask, focusRequest: draft.focusRequest,
-                             onSubmit: sendQuickTask, onHeightChange: { editorHeight = $0 }, onFocusChange: { focused = $0 })
-                    .frame(height: min(max(editorHeight, 40), 168))
+                             onSubmit: sendQuickTask, onHeightChange: { editorHeight = $0 }, onFocusChange: { focused = $0 },
+                             inset: Self.editorInset)
+                    // Exactly the text's height (one line at least, as measured), so
+                    // adding or deleting a line moves the box by that line only.
+                    .frame(height: min(max(editorHeight, 20), 168))
                 HStack(spacing: AtlasTheme.Space.s) {
                     // Fits a narrow sidebar: the agent chip drops its name, then the
                     // project name truncates. Fixed-size chips made the row wider than
@@ -508,7 +515,7 @@ private struct QuickTaskComposer: View {
                     sendButton
                 }.padding(.horizontal, AtlasTheme.Space.m).padding(.bottom, AtlasTheme.Space.m)
             }
-            .background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+            .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
             .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(focused ? AtlasTheme.accent.opacity(0.55) : AtlasTheme.line))
             if let problem = instructionsProblem {
                 Label(problem, systemImage: "exclamationmark.triangle")
@@ -517,7 +524,7 @@ private struct QuickTaskComposer: View {
             if store.runtimeReady, let problem = store.taskAgent.problem {
                 ToolsProblemView(problem: problem)
             }
-        }.padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.xs).padding(.bottom, AtlasTheme.Space.m)
+        }.padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.s).padding(.bottom, AtlasTheme.Space.m)
     }
 
     private var projectChip: some View {
@@ -528,10 +535,11 @@ private struct QuickTaskComposer: View {
             Divider()
             Button("Add Project…") { store.addProject() }
         } label: {
-            ComposerChip(symbol: "folder", title: project?.name ?? "Project", attention: project == nil && !projects.isEmpty)
+            ComposerChip(symbol: "folder", title: project?.name ?? "Project", attention: project == nil && !projects.isEmpty, maxTitleWidth: 110)
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 150, alignment: .leading)
+        // As wide as its name (up to 110 pt of it), so the agent chip sits beside it
+        // instead of past a fixed 150 pt slot.
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help(project.map { "Project: \($0.path)" } ?? "Choose the project for this task")
         .accessibilityLabel("Project for the new task: \(project?.name ?? "none chosen")")
     }
@@ -586,10 +594,10 @@ private struct QuickTaskComposer: View {
                 if store.busy {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: "arrow.up").font(.system(size: AtlasTheme.TextSize.body, weight: .bold))
+                    Image(systemName: "arrow.up").font(.system(size: AtlasTheme.TextSize.caption, weight: .bold))
                         .foregroundStyle(canSendQuickTask ? AtlasTheme.onAccent : AtlasTheme.muted)
                 }
-            }.frame(width: 28, height: 28).contentShape(Circle())
+            }.frame(width: 24, height: 24).contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Start the task").help("Start the task (Return). Shift-Return adds a line.")
@@ -604,15 +612,20 @@ private struct ComposerChip: View {
     let title: String?
     /// Amber: nothing chosen yet, or the choice can't run.
     var attention = false
+    /// Past it the title truncates in the middle.
+    var maxTitleWidth: CGFloat? = nil
     var body: some View {
         HStack(spacing: AtlasTheme.Space.xs) {
             Image(systemName: symbol).font(.system(size: AtlasTheme.TextSize.footnote, weight: .semibold))
-            if let title { Text(title).font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).lineLimit(1).truncationMode(.middle) }
+            if let title {
+                Text(title).font(.system(size: AtlasTheme.TextSize.caption, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: maxTitleWidth, alignment: .leading)
+            }
             Image(systemName: "chevron.down").font(.system(size: AtlasTheme.Glyph.xs, weight: .bold)).opacity(0.7)
         }
         .foregroundStyle(attention ? AtlasTheme.amber : AtlasTheme.muted)
         .padding(.horizontal, AtlasTheme.Space.m).frame(height: 24)
-        .background(AtlasTheme.raised.opacity(0.7), in: Capsule())
+        .background(AtlasTheme.raised, in: Capsule())
         .contentShape(Capsule())
     }
 }
