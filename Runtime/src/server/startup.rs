@@ -11,7 +11,8 @@ use std::{
     time::Instant,
 };
 
-/// At most this many agent checks at once; each is a few seconds at most.
+/// At most this many agent checks and skill listings at once; each is a few
+/// seconds at most.
 const TOOLS_CHECKS: usize = 4;
 
 #[derive(Default)]
@@ -66,17 +67,30 @@ impl Server {
     /// deadlines each, so it never holds the control loop, and never takes
     /// one of the two shared inspection slots (Changes, files, the map).
     pub(super) fn tools_check(&mut self, id: &str) -> Result<()> {
+        self.agent_lane(
+            id,
+            "Noon is already checking for agents; try again shortly",
+            || Ok(crate::tools::check()),
+        )
+    }
+
+    /// SK1: `agent.skills` shares the lane: a read of a few folders and one Git
+    /// listing within 2 s, so a running map never refuses it.
+    pub(super) fn agent_lane(
+        &mut self,
+        id: &str,
+        busy: &'static str,
+        operation: impl FnOnce() -> Result<Value> + Send + 'static,
+    ) -> Result<()> {
         let running = self.running_tools_checks();
         self.startup
             .tools_checks
             .retain(|key| running.contains(key));
         if running.len() >= TOOLS_CHECKS {
-            return Err(
-                protocol::Busy("Noon is already checking for agents; try again shortly").into(),
-            );
+            return Err(protocol::Busy(busy).into());
         }
         let key = self.next_inspection;
-        self.queue_inspection(id.to_owned(), || Ok(crate::tools::check()))?;
+        self.queue_inspection(id.to_owned(), operation)?;
         self.startup.tools_checks.push(key);
         Ok(())
     }

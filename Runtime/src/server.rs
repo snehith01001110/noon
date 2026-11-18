@@ -95,6 +95,8 @@ mod task_setups;
 mod auto_free;
 // GP3's operations, and PL12's push of a task's branch.
 mod repository;
+// SK1: the skills an agent offers, for the task box.
+mod skills;
 
 struct RepositoryOperation {
     record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
@@ -1490,6 +1492,9 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         if request.method == "tools.check" {
             return self.tools_check(&request.id);
+        }
+        if request.method == "agent.skills" {
+            return self.agent_skills(request);
         }
         if self.shared_inspections() >= 2 {
             return Err(protocol::Busy(

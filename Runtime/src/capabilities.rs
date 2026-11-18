@@ -83,6 +83,8 @@ pub const ALL: &[&str] = &[
     "start_timings_v1",
     // PL5: `session.start` takes `agent_options`.
     "agent_options_v1",
+    // SK1: `agent.skills` lists the skills an agent offers a new task.
+    "agent_skills_v1",
     // PL7: `session.rename` (the user's name for a task, `user_title`).
     "session_rename_v1",
     // PL8: `session.diff` with `highlight` (syntax spans on the patch).

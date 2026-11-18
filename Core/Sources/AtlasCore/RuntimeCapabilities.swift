@@ -71,6 +71,7 @@ public enum RuntimeCapability: String, CaseIterable, Sendable {
     case taskCopiesV1 = "task_copies_v1"
     case startTimingsV1 = "start_timings_v1"
     case agentOptionsV1 = "agent_options_v1"
+    case agentSkillsV1 = "agent_skills_v1"
     case sessionRenameV1 = "session_rename_v1"
     case diffHighlightsV1 = "diff_highlights_v1"
     case workspaceUpdateV1 = "workspace_update_v1"

@@ -88,6 +88,7 @@ mod server;
 mod setup_run;
 mod shell_reads;
 mod shell_writes;
+mod skills;
 mod supervisor;
 mod swift_semantic;
 mod task_context;
