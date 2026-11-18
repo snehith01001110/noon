@@ -33,6 +33,9 @@ It refuses to run where managed settings could override that: the
    changes README.md, and a second Claude task's requests carry Noon's brief
    from its first request (another task runs) and Noon's note in the
    request after its Read of README.md (another task changed that file).
+6. SK0: a skill named in the first message (`/<skill> <arguments>`, Noon's
+   instructions) runs in Claude Code's own terminal interface, from the
+   repository and from the user's folder (`agent_skill_probe.py`).
 
 What print mode leaves out, and only the real-agent tier (`verify.sh agents`,
 AG-R1, on the user's account) covers: the interactive terminal the app runs,
@@ -324,6 +327,12 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
         finally:
             tests.tearDown()
     server.shutdown()
+    # SK0: a skill named in the first message (the task box's text) runs, from the
+    # repository (committed, so in the task's worktree) and from the user's own folder.
+    import agent_skill_probe
+    skills = agent_skill_probe.skills_in_first_message('claude', StandInModel, options.claude)
+    check(skills['project'] and skills['personal'] and not skills['control'],
+          "a skill named as /skill arguments in the first message runs, project and personal (SK0)", json.dumps(skills))
     # PL4: trusting the repository's folder covers Noon's task workspaces (worktrees),
     # so the agent asks once per project and Noon records no trust itself.
     import agent_trust_probe

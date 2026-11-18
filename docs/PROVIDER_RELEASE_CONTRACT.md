@@ -205,6 +205,16 @@ agents trust a worktree when they trust the repository's own folder (checked on
 Claude Code 2.1.325 and Codex 0.169.0), so each asks once per project and Noon
 records no trust. `scripts/agent_trust_probe.py`, run by both installed-agent
 checks, catches an agent update that asks in every workspace again.
+Skills in the first message (SK0, November 17): the task box's text is the
+agent's first message, and each agent runs a skill it names there, as if typed
+in its terminal: Claude Code a message starting `/<skill> <arguments>` (the
+skill's body reaches the model with `$ARGUMENTS` filled), Codex a `$<skill>`
+mention anywhere in it; both from the repository (committed, so in the task's
+worktree: `.claude/skills`, `.agents/skills`) and from the user's own folder
+(`CLAUDE_CONFIG_DIR/skills`, `CODEX_HOME/skills`). Checked on Claude Code
+2.1.327 and Codex 0.169.0 in their own terminal interfaces against a stand-in
+model (no account) by `scripts/agent_skill_probe.py`, which both installed-agent
+checks run; a message naming no skill reaches the model without any.
 
 **A new conversation in the task's terminal (N11).** Claude Code runs
 with `--session-id <task id>`, and Noon's hooks follow one conversation at

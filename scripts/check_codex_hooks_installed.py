@@ -22,6 +22,9 @@ model provider is a stand-in server on 127.0.0.1, in a throwaway repository.
 6. AC2, what Noon tells Codex: the project is mapped, a shell task changes
    README.md, and a Codex task whose command reads README.md gets Noon's
    brief and, after the command, Noon's note, in its model requests.
+7. SK0: a skill mentioned in the first message (`$<skill>`, Noon's
+   instructions) runs in Codex's own terminal interface, from the repository
+   and from the user's folder (`agent_skill_probe.py`).
 
     check_codex_hooks_installed.py [--codex PATH]
 
@@ -381,6 +384,12 @@ trust_level = "trusted"
     finally:
         model.shutdown()
         shutil.rmtree(root, ignore_errors=True)
+    # SK0: a skill named in the first message (the task box's text) runs, from the
+    # repository (committed, so in the task's worktree) and from the user's own folder.
+    import agent_skill_probe
+    skills = agent_skill_probe.skills_in_first_message('codex', StandInModel, options.codex)
+    check(skills['project'] and skills['personal'] and not skills['control'],
+          "a skill named as $skill in the first message runs, project and personal (SK0)", json.dumps(skills))
     # PL4: trusting the repository's folder covers Noon's task workspaces (worktrees),
     # so the agent asks once per project and Noon records no trust itself.
     import agent_trust_probe
