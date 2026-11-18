@@ -224,6 +224,12 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
         }, view: { store in AnyView(MergeFlowSheet(flows: store.mergeFlows, sessionID: taskFinished)) }),
         Screen(name: "new-task", summary: "New Task", size: CGSize(width: 620, height: 560), prepare: { _ in },
                view: { _ in AnyView(NewTaskView()) }),
+        // EF1: a project chosen, so the agent's Model, Mode and Effort show (remembered).
+        Screen(name: "new-task-options", summary: "New Task with the agent's options", size: CGSize(width: 620, height: 560), prepare: { store in
+            let project = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
+            store.rememberAgentOptions(AgentOptions(model: "opus", mode: .plan, effort: "high"), projectID: project, agent: "Claude Code")
+            store.beginTask(projectID: project)
+        }, view: { _ in AnyView(NewTaskView()) }),
         Screen(name: "cleanup", summary: "Workspace Cleanup", size: CGSize(width: 900, height: 600), prepare: { _ in },
                view: { _ in AnyView(WorkspaceCleanupView().atlasSheet()) }),
         Screen(name: "settings", summary: "Settings", size: CGSize(width: 520, height: 420), prepare: { _ in },

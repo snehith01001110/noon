@@ -233,14 +233,18 @@ up, and does nothing until you click **Set Up and Add**:
 
 ## Working with tasks
 
-- **Model and mode:** New Task has **Model** (the agent's default, the
-  names its help offers, or Other… for any name) and **Mode**: Plan first,
+- **Model, mode and effort:** New Task has **Model** (the agent's default,
+  the names its help offers, or Other… for any name), **Mode**: Plan first,
   Ask before edits, Edit without asking, or Work without asking (Claude
   Code's `--permission-mode` plan, manual, acceptEdits or auto; Codex's
-  sandbox and approval options). **Other options** takes any further
-  arguments; the modes that turn an agent's safeguards off are only there.
-  The composer's agent menu has Model and Mode too. Both are remembered per
-  project and agent, and Resume keeps a task's. **Other Command…** runs
+  sandbox and approval options), and **Effort**: low, medium, high, xhigh or
+  max (Claude Code's `--effort`; Codex's `model_reasoning_effort`). A level
+  the chosen model doesn't take shows the agent's own error in its terminal.
+  **Other options** takes any further arguments; the modes that turn an
+  agent's safeguards off, and Codex's `ultra` effort, are only there. Effort
+  set both above and in Other options is refused. The composer's agent menu
+  has Model, Mode and Effort too. All are remembered per project and agent,
+  and Resume keeps a task's. **Other Command…** runs
   another agent or your own command with the same instructions.
 - **Starting:** a new task's row and terminal say what it waits for:
   **Waiting for another task's workspace** (another task's checkout, a merge or

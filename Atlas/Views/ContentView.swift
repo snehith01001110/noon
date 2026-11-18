@@ -575,6 +575,14 @@ private struct QuickTaskComposer: View {
                         }
                     }
                 }
+                // EF1: the agent's reasoning effort, remembered with the model and mode.
+                Menu("Effort: \(options.effort ?? "Agent's default")") {
+                    ForEach([nil] + AgentOptions.effortLevels(agent: agent).map(Optional.some), id: \.self) { effort in
+                        Button { var next = options; next.effort = effort; store.rememberAgentOptions(next, projectID: key, agent: agent) } label: {
+                            if effort == options.effort { Label(effort ?? "Agent's default", systemImage: "checkmark") } else { Text(effort ?? "Agent's default") }
+                        }
+                    }
+                }
             }
             Divider()
             Button("More Options…") { store.beginTask(projectID: projectID?.uuidString.lowercased(), title: draft.text) }

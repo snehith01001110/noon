@@ -50,11 +50,12 @@ class AgentOptionsTests(unittest.TestCase):
         return self.client.call('session.start', params, error=error), params
 
     def test_options_come_first_are_kept_for_resume_and_noons_own_are_refused(self):
-        options = ['--model', 'opus', '--permission-mode', 'plan']
+        # EF1: Effort's option travels with the model and mode.
+        options = ['--model', 'opus', '--permission-mode', 'plan', '--effort', 'high']
         session, params = self.start(options)
         self.wait_state(session['id'], {'running'})
         argv = self.argv(session['id'])
-        self.assertEqual(argv[:4], options)
+        self.assertEqual(argv[:6], options)
         self.assertEqual(argv[-2:], ['--', 'do the thing'])
         self.assertLess(argv.index('--permission-mode'), argv.index('--plugin-dir'))
         # The same launch again is the same task; other options are another launch.
@@ -65,7 +66,7 @@ class AgentOptionsTests(unittest.TestCase):
         self.wait_state(session['id'], {'stopped', 'exited'})
         self.assertEqual(self.client.call('session.resume', {'id': session['id']})['state'], 'running')
         resumed = self.argv(session['id'], 2)
-        self.assertEqual(resumed[:4], options)
+        self.assertEqual(resumed[:6], options)
         self.assertIn('--resume', resumed)
         self.client.call('session.stop', {'id': session['id']})
         self.wait_state(session['id'], {'stopped', 'exited'})

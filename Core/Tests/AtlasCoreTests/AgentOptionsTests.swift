@@ -36,4 +36,45 @@ struct AgentOptionsTests {
         // Reachable on purpose, through Other options only.
         #expect(try AgentOptions(other: "--dangerously-skip-permissions").arguments(agent: "Claude Code") == ["--dangerously-skip-permissions"])
     }
+
+    @Test func effortMapsToEachAgentsOwnOptionAfterTheModeAndBeforeOtherOptions() throws {
+        #expect(try AgentOptions(model: "opus", mode: .plan, effort: "xhigh", other: "--verbose").arguments(agent: "Claude Code")
+                == ["--model", "opus", "--permission-mode", "plan", "--effort", "xhigh", "--verbose"])
+        #expect(try AgentOptions(mode: .ask, effort: "high").arguments(agent: "Codex")
+                == ["--sandbox", "read-only", "--ask-for-approval", "on-request", "-c", #"model_reasoning_effort="high""#])
+        #expect(AgentOptions.effortLevels(agent: "Claude Code") == ["low", "medium", "high", "xhigh", "max"])
+        #expect(AgentOptions.effortLevels(agent: "Codex") == AgentOptions.effortLevels(agent: "Claude Code"))
+        #expect(AgentOptions.effortLevels(agent: "Gemini CLI").isEmpty)
+        // An effort-only choice is remembered (not the default); blank is the default.
+        #expect(!AgentOptions(effort: "low").isDefault)
+        #expect(AgentOptions(effort: "").isDefault)
+        #expect(try AgentOptions(effort: " ").arguments(agent: "Codex").isEmpty)
+    }
+
+    @Test func aRememberedChoiceFromBeforeEffortStillDecodes() throws {
+        let saved = Data(#"{"model":"opus","mode":"plan","other":"--verbose"}"#.utf8)
+        let options = try JSONDecoder().decode(AgentOptions.self, from: saved)
+        #expect(options == AgentOptions(model: "opus", mode: .plan, other: "--verbose") && options.effort == nil)
+        let round = try JSONDecoder().decode(AgentOptions.self, from: JSONEncoder().encode(AgentOptions(effort: "max")))
+        #expect(round.effort == "max")
+    }
+
+    @Test func effortChosenTwiceIsRefusedAndEffortOnlyInOtherOptionsPasses() throws {
+        for twice in ["--effort high", "--effort=high", "--verbose --effort low"] {
+            #expect(throws: (any Error).self, "\(twice)") { try AgentOptions(effort: "max", other: twice).arguments(agent: "Claude Code") }
+            #expect(try AgentOptions(other: twice).arguments(agent: "Claude Code").contains { $0.hasPrefix("--effort") })
+        }
+        for twice in [#"-c model_reasoning_effort="high""#, #"-c=model_reasoning_effort="high""#, #"-cmodel_reasoning_effort="high""#,
+                      #"--config model_reasoning_effort="high""#, #"--config=model_reasoning_effort="high""#,
+                      #"-c 'model_reasoning_effort="high"'"#] {
+            #expect(throws: (any Error).self, "\(twice)") { try AgentOptions(effort: "low", other: twice).arguments(agent: "Codex") }
+            let alone = try AgentOptions(other: twice).arguments(agent: "Codex")
+            #expect(alone == (try AgentOptions.words(twice)), "\(twice)")
+        }
+        // Another setting isn't the effort; Codex's `ultra` goes through Other options (quoted for the shell).
+        #expect(try AgentOptions(effort: "low", other: "-c model_verbosity=low").arguments(agent: "Codex").count == 4)
+        #expect(try AgentOptions(other: #"-c 'model_reasoning_effort="ultra"'"#).arguments(agent: "Codex")
+                == ["-c", #"model_reasoning_effort="ultra""#])
+        #expect(try AgentOptions(effort: "low", other: "--effort high").arguments(agent: "Codex").suffix(2) == ["--effort", "high"])
+    }
 }

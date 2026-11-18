@@ -186,7 +186,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Start another task in the project: the same choices are remembered. Set
   Mode in the composer's agent menu. A Codex task with Ask before edits asks
   before its first edit. Other options `--plugin-dir /x` is refused with a
-  plain line. Other Command… opens the launch sheet with the instructions.
+  plain line. **Effort (EF1):** set Effort high in New Task and xhigh in the
+  composer's agent menu: Claude Code's terminal shows that effort, and a
+  Codex task's status line shows its reasoning level; Effort plus
+  `--effort low` in Other options is refused with a plain line; Resume keeps
+  the task's effort. Other Command… opens the launch sheet with the instructions.
   There's no "Target areas" picker.
 - [ ] **Trust once per project (PL4):** in a project where you've never run
   Claude Code, start a Claude Code task: it asks once whether to trust the

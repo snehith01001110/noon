@@ -397,6 +397,21 @@ trust_level = "trusted"
             if _subprocess.run(argv, capture_output=True, timeout=30).returncode != 0:
                 refused.append(' '.join(argv[1:-1]))
     check(not refused, "Codex still takes each mode's sandbox and approval options (PL5)", json.dumps(refused))
+    # EF1: Codex parses the effort override for a new task and a resume, and every
+    # level Noon's Effort menu offers is one its bundled catalog lists for some model
+    # (`--bundled` reads no account and sends nothing; checked on Codex 0.169.0).
+    effort_refused = [' '.join(argv[1:-1]) for argv in (['codex', *prefix, '-c', 'model_reasoning_effort="high"', '--help']
+                                                         for prefix in ([], ['resume']))
+                      if _subprocess.run(argv, capture_output=True, timeout=30).returncode != 0]
+    catalog = _subprocess.run(['codex', 'debug', 'models', '--bundled'], capture_output=True, text=True, timeout=30)
+    try:
+        listed = {level.get('effort') for model in json.loads(catalog.stdout).get('models', [])
+                  for level in model.get('supported_reasoning_levels') or [] if isinstance(level, dict)}
+    except ValueError:
+        listed = set()
+    check(not effort_refused and {'low', 'medium', 'high', 'xhigh', 'max'} <= listed,
+          "Codex still takes model_reasoning_effort with the levels Noon passes (EF1)",
+          json.dumps({'refused': effort_refused, 'listed': sorted(filter(None, listed))}))
     print('All checks passed.' if not failures else f'{len(failures)} check(s) failed.')
     return 0 if not failures else 1
 

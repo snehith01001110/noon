@@ -113,6 +113,12 @@ struct NewTaskView: View {
                     Text("Agent's default").tag(nil as AgentMode?)
                     ForEach(AgentMode.allCases) { Text($0.label).tag(Optional($0)) }
                 }
+                // EF1: a remembered level no longer listed is still shown, so the
+                // selection is never invalid.
+                Picker("Effort", selection: Binding(get: { options.effort ?? "" }, set: { options.effort = $0.isEmpty ? nil : $0 })) {
+                    Text("Agent's default").tag("")
+                    ForEach(effortChoices, id: \.self) { Text($0).tag($0) }
+                }
             }
             if customModel {
                 TextField("Model name", text: Binding(get: { options.model ?? "" }, set: { options.model = $0 }))
@@ -124,6 +130,11 @@ struct NewTaskView: View {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber)
             }
         }
+    }
+    private var effortChoices: [String] {
+        let levels = AgentOptions.effortLevels(agent: taskAgent.name)
+        guard let effort = options.effort, !effort.isEmpty, !levels.contains(effort) else { return levels }
+        return levels + [effort]
     }
     private var optionsProblem: String? {
         do { _ = try options.arguments(agent: taskAgent.name); return nil } catch { return error.localizedDescription }

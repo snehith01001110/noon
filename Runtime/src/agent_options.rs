@@ -123,6 +123,9 @@ mod tests {
             "Claude Code"
         )
         .is_ok());
+        // EF1: Effort's options pass for both agents.
+        assert!(validate(&v(&["--effort", "xhigh"]), "Claude Code").is_ok());
+        assert!(validate(&v(&["-c", "model_reasoning_effort=\"max\""]), "Codex").is_ok());
         assert!(validate(&vec!["x".to_string(); 33], "Codex").is_err());
     }
 }

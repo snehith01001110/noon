@@ -341,6 +341,11 @@ exec {shlex.quote(options.claude)} -p --allowedTools Read --plugin-dir {shlex.qu
     check({'plan', 'manual', 'acceptEdits', 'auto'} <= choices and {'fable', 'opus', 'sonnet'} <= named,
           "Claude Code still offers the permission modes and model names Noon passes (PL5)",
           json.dumps({'choices': sorted(choices), 'aliases': sorted(named)}))
+    # EF1: the effort levels Noon's Effort menu passes (checked on Claude Code 2.1.327).
+    effort = _re.search(r'--effort <level>.*?\(([^)]*)\)', help_text)
+    levels = {word.strip() for word in effort.group(1).split(',')} if effort else set()
+    check({'low', 'medium', 'high', 'xhigh', 'max'} <= levels,
+          "Claude Code still takes --effort with the levels Noon passes (EF1)", json.dumps(sorted(levels)))
     print('All checks passed.' if not failures else f'{len(failures)} check(s) failed.')
     sys.exit(1 if failures else 0)
 

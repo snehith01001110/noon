@@ -22,12 +22,33 @@ public enum AgentMode: String, Codable, CaseIterable, Sendable, Identifiable {
 public struct AgentOptions: Codable, Equatable, Sendable {
     public var model: String?
     public var mode: AgentMode?
+    /// EF1: the agent's reasoning effort, in its own words (`effortLevels`). A string,
+    /// so a level a later version drops still decodes with the rest of the choices.
+    public var effort: String?
     /// Extra arguments as the user typed them (split like a shell's words).
     public var other: String
-    public init(model: String? = nil, mode: AgentMode? = nil, other: String = "") {
-        self.model = model; self.mode = mode; self.other = other
+    public init(model: String? = nil, mode: AgentMode? = nil, effort: String? = nil, other: String = "") {
+        self.model = model; self.mode = mode; self.effort = effort; self.other = other
     }
-    public var isDefault: Bool { (model?.isEmpty ?? true) && mode == nil && other.trimmingCharacters(in: .whitespaces).isEmpty }
+    public var isDefault: Bool {
+        (model?.isEmpty ?? true) && mode == nil && (effort?.isEmpty ?? true) && other.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// EF1: the effort levels both agents take (Claude Code 2.1.327's `--effort`, Codex
+    /// 0.169.0's `model_reasoning_effort` on every listed model; Codex's `ultra`, on some
+    /// models only, stays in Other options). The check scripts confirm they still exist.
+    public static func effortLevels(agent: String) -> [String] {
+        ["Claude Code", "Codex"].contains(agent) ? ["low", "medium", "high", "xhigh", "max"] : []
+    }
+
+    /// The agent's own options for an effort level.
+    public static func effortArguments(agent: String, effort: String) -> [String] {
+        switch agent {
+        case "Claude Code": ["--effort", effort]
+        case "Codex": ["-c", "model_reasoning_effort=\"\(effort)\""]
+        default: []
+        }
+    }
 
     /// The model names an agent's own help offers (the rest is "Other…"); none built
     /// in for an agent whose help names none. Checked on Claude Code 2.1.325 and
@@ -85,21 +106,32 @@ public struct AgentOptions: Codable, Equatable, Sendable {
             if owned.contains(name) || (agent == "Claude Code" && (argument.hasPrefix("-c") || argument.hasPrefix("-r")) && !argument.hasPrefix("--")) {
                 return "Noon sets \(name) itself."
             }
-            if agent == "Codex" {
-                // `-c KEY=VALUE`, `-c=KEY=VALUE`, `-cKEY=VALUE`, `--config[=]KEY=VALUE`.
-                var value: String?
-                if argument == "-c" || argument == "--config" { value = index + 1 < arguments.count ? arguments[index + 1] : "" }
-                else if argument.hasPrefix("--config=") { value = String(argument.dropFirst("--config=".count)) }
-                else if argument.hasPrefix("-c") && !argument.hasPrefix("--") { value = String(argument.dropFirst(2)) }
-                if let value {
-                    let key = value.drop(while: { $0 == "=" || $0 == "\"" || $0 == "'" || $0 == " " })
-                    if ["hooks", "mcp_servers.noon", "projects", "tui.terminal_title"].contains(where: { key.hasPrefix($0) }) {
-                        return "Noon sets that part of Codex's configuration itself."
-                    }
-                }
+            if agent == "Codex", let key = configKey(arguments, at: index),
+               ["hooks", "mcp_servers.noon", "projects", "tui.terminal_title"].contains(where: { key.hasPrefix($0) }) {
+                return "Noon sets that part of Codex's configuration itself."
             }
         }
         return nil
+    }
+
+    /// The key a Codex configuration override at `index` sets, or nil when that word
+    /// isn't one: `-c KEY=VALUE`, `-c=KEY=VALUE`, `-cKEY=VALUE`, `--config[=]KEY=VALUE`.
+    private static func configKey(_ arguments: [String], at index: Int) -> Substring? {
+        let argument = arguments[index]
+        var value: String?
+        if argument == "-c" || argument == "--config" { value = index + 1 < arguments.count ? arguments[index + 1] : "" }
+        else if argument.hasPrefix("--config=") { value = String(argument.dropFirst("--config=".count)) }
+        else if argument.hasPrefix("-c") && !argument.hasPrefix("--") { value = String(argument.dropFirst(2)) }
+        return value.map { $0.drop(while: { $0 == "=" || $0 == "\"" || $0 == "'" || $0 == " " }) }
+    }
+
+    /// EF1: whether Other options already choose the agent's effort.
+    static func namesEffort(_ arguments: [String], agent: String) -> Bool {
+        arguments.indices.contains { index in
+            let argument = arguments[index]
+            return agent == "Claude Code" ? argument == "--effort" || argument.hasPrefix("--effort=")
+                : agent == "Codex" && configKey(arguments, at: index)?.hasPrefix("model_reasoning_effort") == true
+        }
     }
 
     /// The arguments for `agent`, before Noon's own; throws on what can't be sent.
@@ -111,6 +143,12 @@ public struct AgentOptions: Codable, Equatable, Sendable {
         if let mode { result += Self.modeArguments(agent: agent, mode: mode) }
         let extra = try Self.words(other)
         if let refusal = Self.refusal(extra, agent: agent) { throw RuntimeFailure(refusal) }
+        if let effort = effort?.trimmingCharacters(in: .whitespaces), !effort.isEmpty {
+            if Self.namesEffort(extra, agent: agent) {
+                throw RuntimeFailure("Effort is chosen twice. Set Effort to Agent's default, or take it out of Other options.")
+            }
+            result += Self.effortArguments(agent: agent, effort: effort)
+        }
         result += extra
         return result
     }
