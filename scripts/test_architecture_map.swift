@@ -844,6 +844,7 @@ struct ArchitectureMapFixtures {
         let band = block.world(GraphPoint(x: frame.grid.content.x + 1, y: frame.grid.content.y - 2))
         try check(map.tileHit(band, in: blocks, scale: 10) == nil, "the title band is no tile")
         try await fileLines(map, id: id, set: set0, frame: frame, node: node, owner: owners[1]) // MZ8
+        try await agentFileLines(map, id: id, set: set0, frame: frame, node: node, owner: owners[1]) // AL1
         // LM9a: the tasks' overlays mark their changed tiles; read once, then on each change.
         var liveWants = 0
         map.onWholeLiveWant = { liveWants += 1 }

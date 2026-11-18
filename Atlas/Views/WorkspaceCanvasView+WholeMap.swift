@@ -23,7 +23,7 @@ extension WorkspaceCanvasView {
                                  bundles: map.bundles[project], routes: map.bundleRoutes[project]?.routes,
                                  routesPending: map.bundleRoutes[project]?.pending ?? false,
                                  hoveredFrames: hoveredFrames(project, scene: laidOut.scene),
-                                 fileLines: lines?.lines ?? [], fileLineTile: lines?.from,
+                                 fileLines: lines?.lines ?? [], fileLineTile: lines?.from, agentLines: agentLinesInput(project),
                                  marks: map.liveMarks[project], shared: map.sharedTiles[project], glowing: glowing,
                                  selectedEntity: selectedEntity.flatMap { $0.project == project ? $0.entity : nil },
                                  selectedTile: selectedTile,

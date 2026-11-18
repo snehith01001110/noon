@@ -134,6 +134,10 @@ final class ArchitectureMapController: ObservableObject {
     /// MZ8: each project's file lines as drawn, kept while the reply and tiles are the same.
     var fileLineCache: [String: (key: String, value: DrawnFileLines?)] = [:], fileLineRetries: [String: Task<Void, Never>] = [:]
     var onFileLinesWant: (() -> Void)?
+    /// AL1: the files agents stand on, by project and path (each a listing like the
+    /// pointer's), their lines as drawn and their retries (by "project|path").
+    @Published var agentFileLines: [String: [String: WholeMapFileLineListing]] = [:]
+    var agentFileLineCache: [String: (key: String, value: DrawnFileLines?)] = [:], agentFileLineRetries: [String: Task<Void, Never>] = [:]
     /// MS6: each whole map's bundles (the summary, and its frame pairs for the
     /// laid-out scene), and the hook that sends a request.
     var edgeSummaries: [String: WholeMapSummaryListing] = [:]
@@ -259,6 +263,8 @@ final class ArchitectureMapController: ObservableObject {
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil; overlayCache[id] = nil
             awaitingWhole.remove(id)
             fileGrids[id] = nil; folderFiles[id] = nil; wholeFiles[id] = nil; tiles[id] = nil; tileFiles[id] = nil; fileLines[id] = nil; fileLineCache[id] = nil; fileLineRetries.removeValue(forKey: id)?.cancel()
+            agentFileLines[id] = nil; agentFileLineCache = agentFileLineCache.filter { !$0.key.hasPrefix(id + "|") }
+            for key in agentFileLineRetries.keys where key.hasPrefix(id + "|") { agentFileLineRetries.removeValue(forKey: key)?.cancel() }
             wholeLoadModel.set(id, nil); wholeLoadKinds[id] = nil; lastCodeGraph[id] = nil
             wholeLive[id] = nil; liveMarks[id] = nil; sharedTiles[id] = nil; tileLocators[id] = nil
             wholeLiveRetries[id]?.cancel(); wholeLiveRetries[id] = nil; markTokens[id] = nil
@@ -438,7 +444,7 @@ final class ArchitectureMapController: ObservableObject {
                 self.updateLoad(projectID)
                 self.rebuildLiveMarks(projectID)
                 // MZ8: a file's lines are of one revision: another set asks again.
-                self.refreshFileLines(projectID)
+                self.refreshFileLines(projectID); self.refreshAgentFileLines(projectID) // AL1: the agents' files too
                 // MS6: the bundles follow the layout and the file set.
                 self.rebuildBundles(projectID)
                 self.wantEdgeSummary(projectID)

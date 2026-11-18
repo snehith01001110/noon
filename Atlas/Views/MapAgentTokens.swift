@@ -92,6 +92,8 @@ extension WorkspaceCanvasView {
         /// What each agent works in, for Follow: the system, file card or whole-map
         /// frame it stands on (its token when parked beside its project).
         var areas: [String: GraphRect] = [:]
+        /// AL1: the file each agent standing on a whole-map tile stands on, by session.
+        var onTiles: [String: AgentTileFile] = [:]
         var rects: [GraphRect] { tokens.map(\.placed.rect) }
         /// Every agent's token and area, in a fixed order.
         var followed: [MapFollow.Agent] {
@@ -120,7 +122,7 @@ extension WorkspaceCanvasView {
         var tokens = [ArchitectureTokenPlacement.Token](), hosts = [String: ArchitectureTokenPlacement.Host]()
         var titles = [String: String](), presences = [String: ArchitecturePresence](), sessions = [String: SessionRecord]()
         var scenes = [String: String](), areas = [String: GraphRect](), tilePitches = [String: Double]()
-        var projectNames = [String: String]()
+        var projectNames = [String: String](), tileFiles = [String: AgentTileFile]()
         let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         // XP5: each task once, in the block of the project its newest touch is in; one
         // the map doesn't show parks beside the task's own project's block. A token keeps
@@ -168,6 +170,7 @@ extension WorkspaceCanvasView {
                       laidOut?.frames[place.frame] != nil else { return nil }
                 let key = "\(block.projectID)|tile|\(place.file)"
                 tilePitches[key] = tiles.frames[place.frame]?.grid.side
+                tileFiles[key] = AgentTileFile(projectID: block.projectID, path: path)
                 if hosts[key] == nil {
                     hosts[key] = .init(rect: block.world(place.rect), kind: .system)
                     // Follow zooms onto the tile's frame: the system the file is in.
@@ -231,6 +234,7 @@ extension WorkspaceCanvasView {
             layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
+            if let file = tileFiles[placed.host] { layout.onTiles[id] = file }
             if let host = hosts[placed.host] { layout.areas[id] = areas[placed.host] ?? (host.kind == .system ? host.rect : placed.rect) }
             if let touch = presences[id]?.touch {
                 layout.activity[id] = agentActivity(touch: touch, place: place)

@@ -260,4 +260,66 @@ extension ArchitectureMapFixtures {
             try check(map.fileLineRequests.isEmpty && lineWants == wantsThen && map.drawnFileLines(id) == nil, "an older runtime is asked nothing")
             map.fileLines[id] = nil
     }
+
+    /// AL1: the files agents stand on: each asked once, several at once beside the
+    /// pointer's, a reply drawn from its tile, the pointer's own file left to the pointer,
+    /// a file read for the pointer shown at once, one left dropped, a failure retried,
+    /// an older runtime asked nothing.
+    @MainActor static func agentFileLines(_ map: ArchitectureMapController, id: String, set set0: WholeMapFileSet,
+                                          frame: WholeMapTiles.Frame, node: String, owner: String) async throws {
+        var wants = 0
+        map.onFileLinesWant = { wants += 1 }
+        let a = set0.path(of: Int(frame.files[0])), b = set0.path(of: Int(frame.files[1])), c = set0.path(of: Int(frame.files[2]))
+        func reply(_ path: String, revision: Int = 5) throws -> WholeMapFileEdges {
+            try WholeMapFileEdges(.object(["revision": .number(Double(revision)), "path": .string(path),
+                "imports": .array([.array([.string(c), .string(owner), .string("exact")])]), "imported_by": .array([]),
+                "imports_count": .number(1), "imported_by_count": .number(0), "truncated": .bool(false)]))
+        }
+        map.wantAgentFileLines(projectID: id, paths: [a, b])
+        let asked = map.fileLineRequests
+        try check(Set(asked.map(\.path)) == [a, b] && asked.allSatisfy { $0.revision == 5 } && wants == 1, "each agent's file asked once: \(asked)")
+        map.wantAgentFileLines(projectID: id, paths: [a, b])
+        try check(map.fileLineRequests == asked && wants == 1, "standing still asks nothing more")
+        let forA = try unwrap(asked.first { $0.path == a }, "a's request")
+        map.applyAgentFileLines(try reply(b), for: forA)
+        try check(map.drawnAgentFileLines(id).isEmpty, "a reply for another file is ignored")
+        map.applyFileLines(try reply(a, revision: 4), for: forA)
+        try check(map.drawnAgentFileLines(id).isEmpty, "a reply of another revision is ignored")
+        map.wantAgentFileLines(projectID: id, paths: [b])
+        map.wantAgentFileLines(projectID: id, paths: [a, b])
+        let again = try unwrap(map.fileLineRequests.first { $0.path == a }, "a asked again")
+        map.applyFileLines(try reply(a), for: again) // through the coordinator's way in
+        let drawn = map.drawnAgentFileLines(id)
+        try check(drawn.count == 1 && drawn[0].from == (node, 0)
+                  && drawn[0].lines == [WholeMapFileLine(frame: node, tile: 2, imports: true, likely: false)], "a's lines from its tile")
+        // The pointer on the same file draws it as its own; the agent's copy steps aside.
+        map.wantFileLines(projectID: id, path: a)
+        let pointer = try unwrap(map.fileLines[id]?.requested, "the pointer asks for its file")
+        map.applyFileLines(try reply(a), for: pointer)
+        try check(map.drawnFileLines(id) != nil && map.drawnAgentFileLines(id).isEmpty, "the pointer's file is drawn once, as the pointer's")
+        map.wantFileLines(projectID: id, path: nil)
+        try check(map.drawnAgentFileLines(id).count == 1, "and the agent's again once the pointer leaves")
+        // A file the pointer read is shown at once when an agent stands on it.
+        map.wantAgentFileLines(projectID: id, paths: [])
+        try check(map.agentFileLines[id] == nil && map.drawnAgentFileLines(id).isEmpty, "no agents, nothing kept or drawn")
+        map.wantAgentFileLines(projectID: id, paths: [a])
+        try check(map.drawnAgentFileLines(id).count == 1 && !map.fileLineRequests.contains { $0.path == a }, "a file read before is drawn with no request")
+        // A failure is asked again after a backoff while an agent still stands there.
+        let retryDelay = map.wholeRetryDelay
+        map.wholeRetryDelay = { _ in .milliseconds(20) }
+        map.wantAgentFileLines(projectID: id, paths: [a, c])
+        let failing = try unwrap(map.fileLineRequests.first { $0.path == c }, "c asked")
+        map.failFileLines(code: "busy", for: failing)
+        try check(!map.fileLineRequests.contains { $0.path == c }, "not asked straight away")
+        for _ in 0..<100 where !map.fileLineRequests.contains(where: { $0.path == c }) { try await Task.sleep(for: .milliseconds(5)) }
+        let retried = try unwrap(map.fileLineRequests.first { $0.path == c }, "a failure is asked again by itself")
+        try check(retried.attempt > failing.attempt, "the same file, asked again")
+        map.wholeRetryDelay = retryDelay
+        map.failFileLines(code: "unsupported", for: retried)
+        map.wantAgentFileLines(projectID: id, paths: [a])
+        map.wantAgentFileLines(projectID: id, paths: [a, c])
+        try check(!map.fileLineRequests.contains { $0.path == c }, "an older runtime is asked nothing for it")
+        map.agentFileLines[id] = nil; map.fileLines[id] = nil
+        print("PASS AL1 agents' files: each asked once, drawn from its tile, the pointer's own left to it, read files shown at once, retried, never asked of an older runtime")
+    }
 }

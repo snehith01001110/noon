@@ -90,7 +90,14 @@ extension ArchitectureMapController {
     // MARK: A file's own lines (MZ8)
 
     /// The requests for the coordinator to send.
-    var fileLineRequests: [WholeMapFileLinesRequest] { fileLines.keys.sorted().compactMap { fileLines[$0]?.requested } }
+    /// AL1: the files agents stand on after the pointer's, each request once.
+    var fileLineRequests: [WholeMapFileLinesRequest] {
+        var seen = Set<WholeMapFileLinesRequest>()
+        let agents = agentFileLines.keys.sorted().flatMap { project in
+            (agentFileLines[project] ?? [:]).sorted { $0.key < $1.key }.compactMap(\.value.requested)
+        }
+        return (fileLines.keys.sorted().compactMap { fileLines[$0]?.requested } + agents).filter { seen.insert($0).inserted }
+    }
 
     /// MZ8: the file whose lines the map draws (pointed at after the hover's rest, else
     /// the selected file; nil, none): its `project.map.file_edges`, asked once for the
@@ -132,6 +139,7 @@ extension ArchitectureMapController {
 
     /// A reply: kept when it answers the request in flight, for the tiles' revision.
     func applyFileLines(_ edges: WholeMapFileEdges, for request: WholeMapFileLinesRequest) {
+        applyAgentFileLines(edges, for: request)
         guard var listing = fileLines[request.projectID], listing.requested == request else { return }
         listing.requested = nil
         if edges.revision == request.revision, edges.path == request.path, request.revision == tileFiles[request.projectID]?.revision {
@@ -148,6 +156,7 @@ extension ArchitectureMapController {
     /// again. `unsupported` is never asked again.
     func failFileLines(code: String?, for request: WholeMapFileLinesRequest) {
         let projectID = request.projectID
+        failAgentFileLines(code: code, for: request)
         guard var listing = fileLines[projectID], listing.requested == request else { return }
         listing.requested = nil
         if code == "unsupported" { listing.unsupported = true } else { listing.failures += 1 }
@@ -186,4 +195,111 @@ struct DrawnFileLines {
     let from: (frame: String, tile: Int)
     let lines: [WholeMapFileLine]
     let more: Int
+}
+
+// MARK: The files agents stand on (AL1)
+
+extension ArchitectureMapController {
+    /// AL1: the files whose tiles agents' tokens stand on, by project: each one's lines
+    /// asked and drawn as a pointed-at file's are (Settings → Map, on by default).
+    /// A path no agent stands on any more is dropped at once.
+    func wantAgentFileLines(projectID: String, paths: Set<String>) {
+        var listings = agentFileLines[projectID] ?? [:]
+        let current = Set(listings.keys)
+        guard current != paths else { return }
+        for gone in current.subtracting(paths) {
+            listings[gone] = nil
+            agentFileLineCache[projectID + "|" + gone] = nil
+            agentFileLineRetries.removeValue(forKey: projectID + "|" + gone)?.cancel()
+        }
+        for path in paths where listings[path] == nil { listings[path] = WholeMapFileLineListing(path: path) }
+        agentFileLines[projectID] = listings.isEmpty ? nil : listings
+        refreshAgentFileLines(projectID)
+    }
+
+    /// AL1: asks for each agent file's lines at the tiles' revision unless shown or asked
+    /// (MZ8's rule); a file read at this revision, for the pointer or another agent, is
+    /// shown at once.
+    func refreshAgentFileLines(_ projectID: String) {
+        guard var listings = agentFileLines[projectID] else { return }
+        let set = tileFiles[projectID], unsupported = fileLines[projectID]?.unsupported ?? false
+        let pointer = fileLines[projectID]
+        let known = (pointer?.kept ?? []) + [pointer?.edges].compactMap { $0 } + listings.values.compactMap(\.edges)
+        var asked = false
+        for path in listings.keys.sorted() {
+            guard var listing = listings[path] else { continue }
+            defer { listings[path] = listing }
+            guard let set, !unsupported, !listing.unsupported else {
+                (listing.requested, listing.edges, listing.shownFor) = (nil, nil, nil)
+                continue
+            }
+            if let shown = listing.shownFor, shown.path == path, shown.revision == set.revision { listing.requested = nil; continue }
+            if let request = listing.requested, request.path == path, request.revision == set.revision { continue }
+            (listing.edges, listing.shownFor) = (nil, nil)
+            if let found = known.last(where: { $0.path == path && $0.revision == set.revision }) {
+                listing.requested = nil
+                (listing.edges, listing.shownFor) = (found, WholeMapFileLinesRequest(projectID: projectID, revision: set.revision, path: path, attempt: listing.attempt))
+                continue
+            }
+            listing.attempt += 1
+            listing.requested = WholeMapFileLinesRequest(projectID: projectID, revision: set.revision, path: path, attempt: listing.attempt)
+            asked = true
+        }
+        if agentFileLines[projectID] != listings { agentFileLines[projectID] = listings }
+        if asked { onFileLinesWant?() }
+    }
+
+    /// AL1: a reply for an agent's file (the pointer's own listing takes it too when it
+    /// asked the same).
+    func applyAgentFileLines(_ edges: WholeMapFileEdges, for request: WholeMapFileLinesRequest) {
+        guard var listings = agentFileLines[request.projectID], var listing = listings[request.path], listing.requested == request else { return }
+        listing.requested = nil
+        if edges.revision == request.revision, edges.path == request.path, request.revision == tileFiles[request.projectID]?.revision {
+            (listing.edges, listing.shownFor, listing.failures) = (edges, request, 0)
+        }
+        listings[request.path] = listing
+        agentFileLines[request.projectID] = listings
+    }
+
+    /// AL1: a failure, as MZ8's: asked again after a backoff while an agent still stands
+    /// there; `unsupported` never again.
+    func failAgentFileLines(code: String?, for request: WholeMapFileLinesRequest) {
+        let projectID = request.projectID, path = request.path, key = projectID + "|" + path
+        guard var listings = agentFileLines[projectID], var listing = listings[path], listing.requested == request else { return }
+        listing.requested = nil
+        if code == "unsupported" { listing.unsupported = true } else { listing.failures += 1 }
+        listings[path] = listing
+        agentFileLines[projectID] = listings
+        // The runtime can't answer for any file: the project's other files (and the pointer's) aren't asked either.
+        if code == "unsupported", fileLines[projectID]?.unsupported != true { fileLines[projectID, default: WholeMapFileLineListing()].unsupported = true }
+        guard code != "unsupported", code != "invalid_cursor" else { return }
+        let delay = wholeRetryDelay(listing.failures)
+        agentFileLineRetries[key]?.cancel()
+        agentFileLineRetries[key] = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, let now = self.agentFileLines[projectID]?[path], now.requested == nil, now.shownFor == nil,
+                  self.tileFiles[projectID]?.revision == request.revision else { return }
+            self.refreshAgentFileLines(projectID)
+        }
+    }
+
+    /// AL1: each agent file's lines as the map draws them (`drawnFileLines`'s rule), the
+    /// pointer's file left out (drawn as its own).
+    func drawnAgentFileLines(_ projectID: String) -> [DrawnFileLines] {
+        guard let listings = agentFileLines[projectID], let tiles = tiles[projectID], let set = tileFiles[projectID] else { return [] }
+        let pointer = drawnFileLines(projectID) != nil ? fileLines[projectID]?.path : nil
+        let locator = tileLocators[projectID]
+        return listings.keys.sorted().compactMap { path in
+            guard path != pointer, let listing = listings[path], let edges = listing.edges, edges.path == path, edges.revision == set.revision else { return nil }
+            let key = "\(tilesSerial)|\(edges.revision)|\(path)|\(listing.shownFor?.attempt ?? 0)"
+            if let cached = agentFileLineCache[projectID + "|" + path], cached.key == key { return cached.value }
+            let from = (locator?.index(of: path, in: set) ?? set.index(ofPath: path)).flatMap { tiles.tile(ofFile: $0) }
+            let value = from.map { from in
+                let found = WholeMapLines.fileLines(edges, tiles: tiles, set: set, locator: locator)
+                return DrawnFileLines(from: from, lines: found.lines, more: found.more)
+            }
+            agentFileLineCache[projectID + "|" + path] = (key, value)
+            return value
+        }
+    }
 }

@@ -20,6 +20,8 @@ struct AtlasSettingsView: View {
     /// keeps what it started with.
     @AppStorage(AtlasSettingsView.agentToolsKey) private var agentTools = true
     static let agentToolsKey = "noon.agentTools"
+    /// AL1: whether a tile an agent stands on shows its connections.
+    @AppStorage(MapAgentLines.settingKey) private var agentFileLines = true
 
     /// The switch as a task starts: on unless turned off.
     static var agentToolsOn: Bool {
@@ -53,6 +55,14 @@ struct AtlasSettingsView: View {
                         }
                     }
                 }
+            }
+            Section("Map") {
+                Toggle("Show connections of agents' files", isOn: $agentFileLines)
+                Text("On the whole map, the tile an agent's token stands on shows its imports and importers, "
+                     + "as when you point at it, a little quieter. Pointing at another file brings its own forward.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let store { TerminalFontSection(store: store) }
             if let autoFree { AutoFreeSettingsSection(model: autoFree) }

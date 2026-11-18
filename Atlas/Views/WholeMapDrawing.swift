@@ -38,6 +38,9 @@ struct WholeMapDrawInput {
     /// MZ8: the lines of the file pointed at or selected (`fileLineTile`, its tile).
     var fileLines: [WholeMapFileLine] = []
     var fileLineTile: (frame: String, tile: Int)?
+    /// AL1: the lines of the files agents stand on, each from its tile: drawn as a
+    /// pointed-at file's are, a step quieter, and further back while one is pointed at.
+    var agentLines: [WholeMapAgentFileLines] = []
     /// LM9a, CO4b, LM9b: the tasks' changed files, the files two changed, the tiles
     /// agents work on now; each by frame.
     var marks: [String: [LiveMark]]?
@@ -59,6 +62,12 @@ struct WholeMapDrawInput {
     func world(_ rect: SceneRect) -> GraphRect {
         GraphRect(origin: world(GraphPoint(x: rect.x, y: rect.y)), size: GraphSize(width: rect.width, height: rect.height))
     }
+}
+
+/// AL1: one agent's file and its lines (`WholeMapDrawInput.agentLines`).
+struct WholeMapAgentFileLines {
+    let from: (frame: String, tile: Int)
+    let lines: [WholeMapFileLine]
 }
 
 /// MZ0: what one drawing pass drew, in view points, for `render_map`'s report. The
@@ -386,10 +395,20 @@ enum WholeMapDrawing {
             input.levels?.bundles = Dictionary(drawnBundles.map { (WholeMapRoutes.Key($0.a, $0.b), $0) }, uniquingKeysWith: { a, _ in a })
         }
         // MZ8: the lines of the file pointed at or selected, over everything but names.
-        if let tiles, let from = input.fileLineTile, !input.fileLines.isEmpty {
+        // AL1: under them, those of the files agents stand on.
+        let farNode = { (node: String) -> String? in levelOf[frameByNode[node]?.groupNodeID ?? node] == .far ? frameByNode[node]?.groupNodeID ?? node : nil }
+        let pointing = input.fileLineTile != nil && !input.fileLines.isEmpty
+        if let tiles {
+            for agent in input.agentLines where !agent.lines.isEmpty {
+                WholeMapTileDrawing.drawFileLines(agent.lines, from: agent.from, tiles: tiles, boxes: laidOut.frames, scale: viewport.scale,
+                                                  far: farNode, routes: input.routes, point: point, view: view, palette: palette,
+                                                  strength: pointing ? WholeMapTileDrawing.agentStrengthBehind : WholeMapTileDrawing.agentStrength,
+                                                  log: log, context: &context)
+            }
+        }
+        if let tiles, let from = input.fileLineTile, pointing {
             WholeMapTileDrawing.drawFileLines(input.fileLines, from: from, tiles: tiles, boxes: laidOut.frames, scale: viewport.scale,
-                                              far: { node in levelOf[frameByNode[node]?.groupNodeID ?? node] == .far ? frameByNode[node]?.groupNodeID ?? node : nil },
-                                              routes: input.routes, point: point, view: view, palette: palette, log: log, context: &context)
+                                              far: farNode, routes: input.routes, point: point, view: view, palette: palette, log: log, context: &context)
         }
     }
 

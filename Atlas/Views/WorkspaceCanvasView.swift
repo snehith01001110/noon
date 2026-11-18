@@ -81,7 +81,8 @@ struct WorkspaceCanvasView: View {
         let viewport: WorkspaceViewport; let serial: Int
         func same(_ other: TileHover?) -> Bool { other.map { $0.projectID == projectID && $0.frame == frame && $0.file == file } ?? false }
     }
-    @State private var hoveredTile: TileHover?
+    @State var hoveredTile: TileHover?
+    @AppStorage(MapAgentLines.settingKey) var agentFileLinesOn = true // AL1
     @State private var tileLabelTask: Task<Void, Never>?
     /// LM8d: the pending ask for the edges among the frames in view (once the camera rests).
     @State private var edgeWant: Task<Void, Never>? // MZ7: the lines in view, once the camera rests
@@ -574,6 +575,9 @@ struct WorkspaceCanvasView: View {
             // MZ8: a file's own lines, for the file pointed at or selected.
             .onChange(of: hoveredTile) { _, _ in wantFileLines() }
             .onChange(of: store.workspace.state.selection) { _, _ in wantFileLines() }
+            // AL1: the files agents stand on, as they move or the setting changes.
+            .onChange(of: agents.onTiles, initial: true) { _, onTiles in wantAgentFileLines(onTiles) }
+            .onChange(of: agentFileLinesOn) { _, _ in wantAgentFileLines(agents.onTiles) }
             .onChange(of: sceneSignature) { _, _ in
                 if let handoff, completeHandoff(handoff) { return }
                 if fitPending { autoFitScopes.insert(scope) }
@@ -728,28 +732,6 @@ struct WorkspaceCanvasView: View {
                 // MZ7: the lines drawn are the heaviest with an end among the frames and systems in view.
                 if let laidOut = block.laidOut { map.wantBundles(projectID: block.projectID, inView: Set(laidOut.frames.filter { $0.value.intersects(visible) }.keys)) }
             }
-        }
-    }
-
-    /// MZ8: what the hovered file's label adds when not all its lines are drawn.
-    func fileLinesMore(_ tile: TileHover) -> String {
-        guard let drawn = map.drawnFileLines(tile.projectID), drawn.more > 0,
-              map.fileLines[tile.projectID]?.path == map.tileFiles[tile.projectID]?.path(of: tile.file) else { return "" }
-        return " · +\(drawn.more.formatted()) more connection\(drawn.more == 1 ? "" : "s") not drawn"
-    }
-
-    /// MZ8: the file whose lines each whole map draws: the one pointed at (after the
-    /// hover's rest, as its label shows it), else the selected file; asked as it changes.
-    func wantFileLines() {
-        for block in blocks where block.laidOut?.scene.frames.isEmpty == false {
-            let project = block.projectID
-            var path: String?
-            if let hovered = hoveredTile, hovered.projectID == project, hovered.serial == map.tilesSerial {
-                path = map.tileFiles[project]?.path(of: hovered.file)
-            } else if case .file(let p, _, let selected) = store.workspace.state.selection, p == project {
-                path = String(decoding: selected, as: UTF8.self)
-            }
-            map.wantFileLines(projectID: project, path: path)
         }
     }
 

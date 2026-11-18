@@ -13,7 +13,7 @@ enum WholeMapTileDrawing {
     /// MS6: a whole map's bundles between frames. MZ2: along `lines` (scene points,
     /// `WholeMapLines.polylines`; `point` maps them to the view), 1–4 pt by weight,
     /// proven in `color` and mostly likely in `likelyColor`, both plainly visible at
-    /// rest, with round joins and a dot where a line meets a frame. A bundle touching
+    /// rest, with round joins (AL1: corners rounded) and a dot where a line meets a frame. A bundle touching
     /// a `lit` frame (selected or pointed at) is bright; while one is pointed at
     /// (`dimOthers`) the rest step back (MZ7: never replaced by file lines). Shared with the render probe, which holds
     /// it to the 8 ms budget at fit.
@@ -35,8 +35,7 @@ enum WholeMapTileDrawing {
             // by w from the dot's size close every hole: a solid mark `width + 2` across,
             // its corners rounded by the round join.
             var entry = paths[key] ?? Path()
-            entry.move(to: drawn[0])
-            for next in drawn.dropFirst() { entry.addLine(to: next) }
+            addRounded(drawn, radius: 12, to: &entry) // AL1: the route's corners rounded
             for end in [drawn[0], drawn[drawn.count - 1]] {
                 var side = 2.0
                 while side > 0 {
@@ -57,17 +56,25 @@ enum WholeMapTileDrawing {
         }
     }
 
+    /// AL1: how strongly the lines of a file an agent stands on draw (a pointed-at
+    /// file's draw at 1), and while a file is pointed at.
+    static let agentStrength = 0.7, agentStrengthBehind = 0.3
+
     /// MZ8: a file's own lines, from its tile (`from`) to each other end: that file's
     /// tile while its frame's tiles are 3 pt or more on screen, else the border of the
     /// box drawn for it (its frame, or its system while that is one block, `far`).
-    /// Between two frames a line follows their route (MZ1), else runs straight; each
-    /// leg is cut to the view, so an end off screen leaves it along its way. The
+    /// Between two frames a line follows their route (MZ1), its corners rounded (AL1),
+    /// else bends in a gentle arc, the files it imports to one side and those importing
+    /// it to the other (AL1: two files importing each other draw a lens, not one line);
+    /// each leg is cut to the view, so an end off screen leaves it along its way. The
     /// files it imports in `accent`, those importing it in `importer`; likely ones
-    /// thinner (never fainter, rule 5).
+    /// thinner (never fainter, rule 5). AL1: each line over a soft halo of the
+    /// background, a dot where it meets another file's tile and a ring on its own;
+    /// `strength` scales it all (an agent's file is quieter than the one pointed at).
     static func drawFileLines(_ lines: [WholeMapFileLine], from: (frame: String, tile: Int), tiles: WholeMapTiles,
                               boxes: [String: SceneRect], scale: Double, far: (String) -> String?,
                               routes: [WholeMapRoutes.Key: [GraphPoint]]?, point: (GraphPoint) -> CGPoint, view: CGRect,
-                              palette: WholeMapPalette, log: WholeMapDrawLog? = nil, context: inout GraphicsContext) {
+                              palette: WholeMapPalette, strength: Double = 1, log: WholeMapDrawLog? = nil, context: inout GraphicsContext) {
         let bounds = view.insetBy(dx: -8, dy: -8)
         func centre(_ frame: String, _ tile: Int) -> GraphPoint? {
             guard let grid = tiles.frames[frame]?.grid, grid.side * scale >= 3, far(frame) == nil else { return nil }
@@ -85,6 +92,8 @@ enum WholeMapTileDrawing {
             boxes[far(frame) ?? frame].map { GraphPoint(x: $0.x + $0.width / 2, y: $0.y + $0.height / 2) }
         }
         var paths: [Bool: [Bool: Path]] = [true: [true: Path(), false: Path()], false: [true: Path(), false: Path()]]
+        var dots: [Bool: Path] = [true: Path(), false: Path()]
+        let own = centre(from.frame, from.tile).map(point)
         for line in lines {
             // The two ends' boxes, and the route between them when they differ.
             let a = far(from.frame) ?? from.frame, b = far(line.frame) ?? line.frame
@@ -93,28 +102,97 @@ enum WholeMapTileDrawing {
             guard let towardB = route?.first ?? (line.tile.flatMap { centre(line.frame, $0) } ?? middle(line.frame)),
                   let start = centre(from.frame, from.tile) ?? border(from.frame, toward: towardB) else { continue }
             let towardA = route?.last ?? start
-            guard let end = line.tile.flatMap({ centre(line.frame, $0) }) ?? border(line.frame, toward: towardA), end != start else { continue }
-            let legs = ([start] + (route ?? []) + [end]).map(point)
+            let tileEnd = line.tile.flatMap { centre(line.frame, $0) }
+            guard let end = tileEnd ?? border(line.frame, toward: towardA), end != start else { continue }
+            let legs = shaped(([start] + (route ?? []) + [end]).map(point), bend: route == nil ? (line.imports ? 1 : -1) : 0)
             var kept: [CGPoint] = []
             for (p, q) in zip(legs, legs.dropFirst()) {
                 guard let (p, q) = clip(p, q, to: bounds) else { continue }
-                if kept.last != p { kept.append(p) }
+                // One subpath while the legs meet (round joins, not a cap at each).
+                if kept.last != p { kept.append(p); paths[line.imports]?[line.likely]?.move(to: p) }
                 kept.append(q)
-                paths[line.imports]?[line.likely]?.move(to: p)
                 paths[line.imports]?[line.likely]?.addLine(to: q)
             }
+            if tileEnd != nil, let last = legs.last, bounds.contains(last) {
+                let r = line.likely ? 1.5 : 2.25
+                dots[line.imports]?.addEllipse(in: CGRect(x: last.x - r, y: last.y - r, width: 2 * r, height: 2 * r))
+            }
             if let log, kept.count >= 2 {
-                log.lines.append(.init(kind: .file, points: kept, width: line.likely ? 1 : 1.75, opacity: 0.9, likely: line.likely,
+                log.lines.append(.init(kind: .file, points: kept, width: line.likely ? 1 : 1.75, opacity: 0.9 * strength, likely: line.likely,
                                        pair: from.frame + "|" + line.frame))
             }
         }
+        // The halos first, all of them, so none cuts across another line.
+        let halo = palette.background.opacity(0.6 * strength)
         for imports in [true, false] {
             for likely in [false, true] {
                 guard let path = paths[imports]?[likely], !path.isEmpty else { continue }
-                context.stroke(path, with: .color((imports ? palette.accent : palette.importer).opacity(0.9)),
-                               style: StrokeStyle(lineWidth: likely ? 1 : 1.75))
+                context.stroke(path, with: .color(halo), style: StrokeStyle(lineWidth: (likely ? 1 : 1.75) + 3, lineCap: .round, lineJoin: .round))
             }
         }
+        for imports in [true, false] {
+            let tone = imports ? palette.accent : palette.importer
+            for likely in [false, true] {
+                guard let path = paths[imports]?[likely], !path.isEmpty else { continue }
+                context.stroke(path, with: .color(tone.opacity(0.9 * strength)),
+                               style: StrokeStyle(lineWidth: likely ? 1 : 1.75, lineCap: .round, lineJoin: .round))
+            }
+            if let path = dots[imports], !path.isEmpty { context.fill(path, with: .color(tone.opacity(strength))) }
+        }
+        if let own, bounds.contains(own), !lines.isEmpty {
+            let ring = Path(ellipseIn: CGRect(x: own.x - 4.5, y: own.y - 4.5, width: 9, height: 9))
+            context.stroke(ring, with: .color(halo), lineWidth: 3.5)
+            context.stroke(ring, with: .color(palette.text.opacity(0.85 * strength)), lineWidth: 1.5)
+        }
+    }
+
+    /// AL1: a line's points as drawn (view points): a straight one (`bend` ±1) bent into
+    /// a gentle arc to that side, its bulge 16 % of its length up to 80 pt; a route's
+    /// corners rounded (up to 10 pt, never past half a leg). Flattened, so each piece
+    /// can be cut to the view.
+    static func shaped(_ points: [CGPoint], bend: Double) -> [CGPoint] {
+        func quad(_ a: CGPoint, _ c: CGPoint, _ b: CGPoint, _ t: Double) -> CGPoint {
+            let u = 1 - t
+            return CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y)
+        }
+        guard points.count >= 2 else { return points }
+        if points.count == 2 {
+            let a = points[0], b = points[1], dx = b.x - a.x, dy = b.y - a.y, length = (dx * dx + dy * dy).squareRoot()
+            guard bend != 0, length > 24 else { return points }
+            let offset = min(length * 0.16, 80) * bend
+            let control = CGPoint(x: (a.x + b.x) / 2 - dy / length * offset, y: (a.y + b.y) / 2 + dx / length * offset)
+            let steps = max(6, min(24, Int(length / 14)))
+            return (0...steps).map { quad(a, control, b, Double($0) / Double(steps)) }
+        }
+        var out = [points[0]]
+        for i in 1..<(points.count - 1) {
+            let a = points[i - 1], b = points[i], c = points[i + 1]
+            let d1 = hypot(b.x - a.x, b.y - a.y), d2 = hypot(c.x - b.x, c.y - b.y)
+            let r = min(10, d1 / 2, d2 / 2)
+            guard r > 1 else { out.append(b); continue }
+            let p1 = CGPoint(x: b.x - (b.x - a.x) * r / d1, y: b.y - (b.y - a.y) * r / d1)
+            let p2 = CGPoint(x: b.x + (c.x - b.x) * r / d2, y: b.y + (c.y - b.y) * r / d2)
+            out += (0...4).map { quad(p1, b, p2, Double($0) / 4) }
+        }
+        out.append(points[points.count - 1])
+        return out
+    }
+
+    /// AL1: a polyline with its corners rounded (up to `radius`, never past half a leg),
+    /// as curves: a bundle's route reads as one stroke, not a run of elbows.
+    static func addRounded(_ points: [CGPoint], radius: Double, to path: inout Path) {
+        guard let first = points.first else { return }
+        path.move(to: first)
+        guard points.count > 2 else { if let last = points.last, points.count == 2 { path.addLine(to: last) }; return }
+        for i in 1..<(points.count - 1) {
+            let a = points[i - 1], b = points[i], c = points[i + 1]
+            let d1 = hypot(b.x - a.x, b.y - a.y), d2 = hypot(c.x - b.x, c.y - b.y)
+            let r = min(radius, d1 / 2, d2 / 2)
+            guard r > 1 else { path.addLine(to: b); continue }
+            path.addLine(to: CGPoint(x: b.x - (b.x - a.x) * r / d1, y: b.y - (b.y - a.y) * r / d1))
+            path.addQuadCurve(to: CGPoint(x: b.x + (c.x - b.x) * r / d2, y: b.y + (c.y - b.y) * r / d2), control: b)
+        }
+        path.addLine(to: points[points.count - 1])
     }
 
     /// The part of the line a–b inside `rect` (Liang–Barsky), or nil. Its start
