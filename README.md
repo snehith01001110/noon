@@ -44,7 +44,7 @@ support is deferred; future macOS versions are checked as they become available.
   Cloudflare Workers and Supabase. The whole map, the default view, draws
   every file as a tile in its system with the imports between them. The map
   refreshes when files change. Each agent is a numbered, colored token on
-  the file it last touched, and tasks whose changes meet are linked. See the
+  the file it last touched, and files two tasks changed are ringed in amber. See the
   [map guide](docs/MAP_GUIDE.md) and
   [what the map understands](docs/MAP_SUPPORT_MATRIX.md).
 - **Review and merge.** The Changes tab reads like `git status` against the

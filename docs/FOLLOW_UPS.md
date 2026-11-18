@@ -489,8 +489,7 @@ map tickets.
   each run (about 50 s of `verify.sh app`).
 - From CO4b's reviews (follow-ups): the ring's halo can
   darken a neighbouring tile's mark; notes are rebuilt on every snapshot even when nothing
-  changed; the capsule's count (the app's shared files, added ones
-  included) can differ from the rings (the overlays' tiles).
+  changed.
 - From CO4a's reviews (follow-ups):
   - a base rebuilt under the same generation whose edges changed waits
     for an overlay change before dependencies are read again.

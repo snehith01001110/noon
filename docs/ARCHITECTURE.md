@@ -1273,8 +1273,7 @@ environment.
       from the overlays' marks (`sharedTiles`, built with them, off the main
       actor), so ended tasks' overlays count too.
       A selected tile's solid amber square sits inside the ring.
-    - The capsule counts the app's own shared files (added ones included);
-      the rings, the overlays' tiles (an added file has no tile yet).
+    - The rings mark the overlays' tiles (an added file has no tile yet).
     - Each task's note is built once when the overlaps, the coordination or
       the tasks change (`InspectionCoordinator.coordinationNotes`), for the
       rows and the card.
