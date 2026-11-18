@@ -84,7 +84,8 @@ def skills_in_first_message(agent, stand_in, program=None):
             stand_in.bodies, stand_in.requests = [], 5
             agent_trust_probe.screen(command(message), workspace, env, seconds=20)
             text = json.dumps(stand_in.bodies)
-            result[source] = (any(ran(text, s) for s in sources) if source == 'control' else ran(text, source))
+            # The control fails on any marker at all, arguments or not.
+            result[source] = MARK in text if source == 'control' else ran(text, source)
             result[f'{source}_requests'] = len(stand_in.bodies)
         return result
     finally:
