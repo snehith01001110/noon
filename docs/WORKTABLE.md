@@ -28,7 +28,26 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later, said plainly on the site (the user's decision, November 14). No accounts or billing before launch. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 17, 2026)
+## State (November 18, 2026)
+
+- **Effort, skills in the task box, shorter notifications** (the user's
+  request, November 17; plan `~/.claude/plans/create-a-plan-to-proud-cat.md`):
+  **EF1** Effort beside Model and Mode (New Task and the composer's agent
+  menu; Claude Code `--effort`, Codex `model_reasoning_effort`; remembered,
+  kept on Resume; chosen twice refused). **NT2** a banner is
+  "Agent 2 needs approval" over "<task name, 60 characters at a word> —
+  <project>". **SK0** a skill named in the first message runs, checked for
+  both agents against the local stand-in model in the installed-agent
+  checks. **SK1** `agent.skills` lists an agent's skills (the project's at
+  HEAD, the user's folders, Claude plugins; bounded, `truncated`).
+  **SK2** the completion rules (Core). **SK3** the box lists matching skills
+  as `/name` or `$name` is typed. Each passed one fresh review after its
+  repairs, confirmed by the same reviewer; minors in FOLLOW_UPS.md. Checks:
+  per-ticket in the commits and `build/EF1/`, `build/NT2/`, `build/SK0/`–
+  `build/SK3/`; app tier, runtime suites (one timing flake, rerun:
+  FOLLOW_UPS), fast and private Debug exit 0. Not added to the Linux suites
+  (`test_agent_skills.py` until it passes there). Executor: Fable 5.2 /
+  xhigh, then Opus 5.5 (session metadata).
 
 - **A tile an agent stands on shows its connections (AL1)** (the user's
   request, November 17): on the whole map, each agent's file shows its
@@ -469,6 +488,18 @@ In the order that unblocks the most:
   words, using the checklist's Hosts over SSH rows. Automated evidence uses private
   Linux hosts and shell/provider stand-ins. No visual or real-agent pass is inferred.
   The seven product decisions in SSH_SPRINT.md were implemented as planned.
+- **Effort, notifications' wording, skill suggestions (EF1, NT2, SK3):** from
+  Play, the checklist's Effort (EF1), notification (NT1/NT2) and "Skills in
+  the task box (SK3)" rows: a task at high and xhigh effort; a banner reads
+  "Agent N needs approval" over the task's short name and project; typing
+  `/` (Claude Code) or `$r` (Codex) lists your skills, Return uses one, the
+  task runs it. Decisions taken for you, as shipped (say if any should
+  change): Effort lists low to max for both agents, Codex's `ultra` through
+  Other options; Noon reads your skills' names and descriptions where the
+  task runs and keeps none; not listed (typing still works): built-in
+  commands, Codex's plugin skills, Claude Code's project-scoped plugins,
+  skills only in "Also works in" projects; map systems chosen for a task
+  are added after your text, so they become a skill's arguments.
 - **Notifications (NT1):** in the latest Play build, allow notifications in
   Noon → Settings… (or on its first new event), then check completion, approval,
   input, errors, click-to-terminal and the category/sound controls. Automated
@@ -546,6 +577,16 @@ In the order that unblocks the most:
   edits).
 
 ## Known limits
+
+- **Skill suggestions (SK1–SK3, November 18):** listed only from a runtime
+  with `agent_skills_v1` (an older host helper lists none); a project's skills
+  as committed at HEAD (an uncommitted skill isn't in a new workspace, so it
+  isn't offered); at most 300 skills, 1 MiB of project files and 2 s, past
+  which the list is cut; answers kept 30 s, so a skill added meanwhile shows
+  late; Codex's `$` needs a letter after it, and Claude Code's `/` only at the
+  very start (where Claude Code runs it). Whether Escape still cancels New
+  Task with no list showing isn't checkable headless (the shortcut is the
+  same as before).
 
 - **Git 2.39 cleanup (PL25, November 16):** a Git before 2.42 gets Noon's own
   superset of the configuration and attribute files Git reads (the safeguards
