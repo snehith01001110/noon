@@ -116,7 +116,7 @@ struct SessionInspector: View {
         // agent is clear at a glance on the pane's own surface.
         .background(alignment: .top) {
             let color = store.agent(session.id).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted
-            Rectangle().fill(color).frame(height: 3).accessibilityHidden(true)
+            Rectangle().fill(color).frame(height: 3)
         }
     }
 

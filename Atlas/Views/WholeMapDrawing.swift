@@ -19,6 +19,9 @@ struct WholeMapPalette {
     var community: (Int) -> Color
     /// MZ8: the lines from the files importing the one pointed at (its own imports are `accent`).
     var importer = Color(red: 0.45, green: 0.74, blue: 0.9)
+    /// PL18: the opacity behind a backed name, asked once per draw (solid under Reduce
+    /// Transparency in the app).
+    var labelBacking: () -> Double = { 0.85 }
 }
 
 /// Everything one project's whole map draws, in its scene's coordinates.
@@ -677,10 +680,12 @@ enum WholeMapDrawing {
     /// its end's (MZ6 review), so their layout, free of overlaps, carries through the move.
     static func drawPlaced(_ placed: [WholeMapPlacedLabel], map: (CGRect) -> CGRect = { $0 }, scale: Double = 1, palette: WholeMapPalette,
                            log: WholeMapDrawLog?, context: inout GraphicsContext) {
+        // PL18: solid under Reduce Transparency (read once per draw).
+        let backing = palette.background.opacity(palette.labelBacking())
         for label in placed {
             let rect = map(label.rect)
             if label.backed {
-                context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(palette.background.opacity(0.85)))
+                context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(backing))
             }
             let text = Text(label.text).font(.system(size: label.size * scale, weight: label.weight)).foregroundColor(label.muted ? palette.muted : palette.text)
             context.draw(text, at: CGPoint(x: rect.minX + label.inset * scale, y: rect.midY), anchor: .leading)

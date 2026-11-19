@@ -703,7 +703,7 @@ struct WorkspaceCanvasView: View {
                 let world = block.world(frame)
                 let origin = viewport.viewPoint(from: world.origin)
                 let rect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
-                context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(AtlasTheme.background.opacity(0.92)))
+                context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(AtlasTheme.background.opacity(AtlasTheme.floating(0.92))))
                 context.draw(Text(label).font(.system(size: SceneTypography.edgeLabelPointSize * viewport.scale)).foregroundColor(selected || hovered ? AtlasTheme.accent : AtlasTheme.muted),
                              in: rect.insetBy(dx: 4 * viewport.scale, dy: 0))
             }

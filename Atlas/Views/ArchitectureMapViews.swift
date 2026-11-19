@@ -372,13 +372,14 @@ struct ArchitectureMapHeader: View {
     private var coverageShown: Bool { hovering || status.pointsToCoverage || status.offersRetry } // UI4: hidden, no click, focus or VoiceOver
 
     /// What sits behind text that can cross the panel's edge: tight to the text, not a bar.
-    private static let chip = AtlasTheme.background.opacity(0.82)
+    private var chip: Color { AtlasTheme.background.opacity(AtlasTheme.floating(0.82, reduce: reduceTransparency)) }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let computer {
                 Text(computer).font(.system(size: 12, weight: .semibold)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                    .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 5))
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(chip, in: RoundedRectangle(cornerRadius: 5))
                     .accessibilityAddTraits(.isHeader)
             }
             HStack(spacing: 8) {
@@ -403,7 +404,7 @@ struct ArchitectureMapHeader: View {
                     }
                 }
                 .padding(.horizontal, 4)
-                .background(Self.chip, in: RoundedRectangle(cornerRadius: 7))
+                .background(chip, in: RoundedRectangle(cornerRadius: 7))
                 .onHover { hovering = $0 }
                 // Zoomed out, the title sits in the gap between projects: one row, status beside it.
                 if compact { statusLine.lineLimit(1) }
@@ -467,7 +468,7 @@ struct ArchitectureMapHeader: View {
             if let path, store.folderMissing(status, projectID: projectID) {
                 Text(ArchitectureMapStatus.folderMissingMessage(path: path)).font(.caption).foregroundStyle(AtlasTheme.amber)
                     .lineLimit(compact ? 1 : 2).padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Self.chip, in: RoundedRectangle(cornerRadius: 6)).help(path)
+                    .background(chip, in: RoundedRectangle(cornerRadius: 6)).help(path)
             } else if loadFirst, showsStatus || loadWarns || status.isPartial {
                 // N2: what the whole map waits for (its own object: the numbers move each second).
                 VStack(alignment: .leading, spacing: 2) {
@@ -475,10 +476,10 @@ struct ArchitectureMapHeader: View {
                         map.chooseLevel(projectID: projectID, .standard)
                         fitScene()
                     }
-                    .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(chip, in: RoundedRectangle(cornerRadius: 6))
                     if !compact, let note = status.message {
                         Text(note).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(2)
-                            .padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
+                            .padding(.horizontal, 6).padding(.vertical, 1).background(chip, in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
             } else if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
@@ -497,10 +498,10 @@ struct ArchitectureMapHeader: View {
                     if status.offersRetry {
                         Button(status.actionTitle) { store.inspections(forProject: projectID).refreshArchitecture(projectID: projectID) }.controlSize(.small)
                     }
-                }.padding(.horizontal, 6).padding(.vertical, 1).background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
+                }.padding(.horizontal, 6).padding(.vertical, 1).background(chip, in: RoundedRectangle(cornerRadius: 6))
             } else if showsStatus, let empty = emptyViewMessage {
                 Text(empty).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Self.chip, in: RoundedRectangle(cornerRadius: 6))
+                    .background(chip, in: RoundedRectangle(cornerRadius: 6))
             }
         }
     }

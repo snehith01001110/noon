@@ -95,7 +95,7 @@ struct GraphInspector: View {
                         AgentNameLabel(sessionID: session.id)
                         Text(session.headline).lineLimit(2)
                         Text("\(session.provider) · \(session.statusLabel)").foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).atlasPaneSection()
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).contentShape(Rectangle()).atlasPaneSection()
                 }.buttonStyle(.plain).accessibilityLabel("Requested by \(store.agent(session.id)?.displayName ?? "an agent"), \(session.headline), \(session.provider) · \(session.statusLabel)")
             }
         }
@@ -112,7 +112,7 @@ struct GraphInspector: View {
                         Text(activity.summary).foregroundStyle(AtlasTheme.working)
                     }
                     Text("\(attached[session.id]?.count ?? 0) changed files").foregroundStyle(AtlasTheme.muted)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).atlasPaneSection()
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(AtlasTheme.Space.l).contentShape(Rectangle()).atlasPaneSection()
             }.buttonStyle(.plain)
         }
         if let overlaps = attribution?.potentialOverlaps, !overlaps.isEmpty {

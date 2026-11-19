@@ -228,6 +228,18 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Smoothness:** while a task runs, the window stays smooth while
   typing.
 - [ ] **Stop Task…** asks first.
+- [ ] **The window, edge to edge (PL18b):** a task's header shows its
+  agent's colour only as a thin top edge (no wash under it); the details
+  pane's blocks (a system's agents, its evidence and languages) and the
+  suggested merge order are sections with a hairline, not cards, and a
+  click anywhere on an agent's row there selects it.
+  - System Settings → Accessibility → Display → **Increase Contrast** on,
+    with Noon open: hairlines, secondary text and the selected row get
+    visibly stronger at once (the renders only force it; the live switch is
+    unchecked by agents). Off again restores them.
+  - **Reduce Transparency** on: a token's name and its count, the agent badge,
+    the map's header chips and the backed labels on the whole map are solid,
+    the map no longer showing through them.
 - [ ] **Removing tasks:** removing a finished, unmerged task asks first;
   removing a merged one doesn't.
 - [ ] **Long output:** a long-running agent's terminal scrolls back through

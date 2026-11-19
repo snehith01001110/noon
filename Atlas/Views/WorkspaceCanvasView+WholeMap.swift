@@ -8,7 +8,8 @@ extension WorkspaceCanvasView {
     static let palette = WholeMapPalette(background: AtlasTheme.background, panel: AtlasTheme.panel, line: AtlasTheme.line,
                                          text: AtlasTheme.text, muted: AtlasTheme.muted, accent: AtlasTheme.accent, amber: AtlasTheme.amber,
                                          agent: { $0.map(AtlasTheme.agentColor(slot:)) ?? AtlasTheme.muted },
-                                         community: { Color(hue: WholeMapMarkText.communityHues[$0 % 12], saturation: 0.55, brightness: 0.85) })
+                                         community: { Color(hue: WholeMapMarkText.communityHues[$0 % 12], saturation: 0.55, brightness: 0.85) },
+                                         labelBacking: { AtlasTheme.floating(0.85) })
 
     /// MZ0: what a project's whole map draws, from the store and this view's state.
     func wholeInput(_ block: ArchitectureMapBlock, laidOut: ArchitectureLaidOutScene,

@@ -36,11 +36,12 @@ enum AtlasTheme {
     /// Draws as under Reduce Transparency whatever the system says (the screens' renders).
     nonisolated(unsafe) static var forceReducedTransparency = false
     /// A colour with a second value under Increase Contrast: the system then gives the
-    /// window a high-contrast appearance, which re-resolves it.
+    /// window a high-contrast appearance, which re-resolves it; the system's own flag is
+    /// read too, in case the window's forced dark appearance isn't upgraded.
     private static func contrasting(_ value: UInt32, _ alpha: CGFloat, increased: UInt32, _ increasedAlpha: CGFloat) -> Color {
         let normal = srgb(value, alpha), strong = srgb(increased, increasedAlpha)
         return Color(nsColor: NSColor(name: nil) { appearance in
-            forceIncreasedContrast || isHighContrast(appearance) ? strong : normal
+            forceIncreasedContrast || isHighContrast(appearance) || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? strong : normal
         })
     }
     static func isHighContrast(_ appearance: NSAppearance) -> Bool {
@@ -51,8 +52,9 @@ enum AtlasTheme {
         NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: alpha)
     }
     /// The opacity of a surface floating over the map or a list (a token's name, a
-    /// legend): solid under Reduce Transparency.
-    static func floating(_ opacity: Double, reduce: Bool) -> Double {
+    /// legend): solid under Reduce Transparency. Views pass SwiftUI's own setting, so
+    /// they redraw when it changes; drawing code reads the system's.
+    static func floating(_ opacity: Double, reduce: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency) -> Double {
         reduce || forceReducedTransparency ? 1 : opacity
     }
     /// Questions, approvals, warnings and modified files.

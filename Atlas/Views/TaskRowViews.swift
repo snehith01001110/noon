@@ -271,8 +271,7 @@ struct AgentTaskRow: View {
     }
 }
 
-/// ND1: a project's suggested merge order (CO7) under its running tasks and in
-/// its Repository pane: who merges cleanly first, then who conflicts with what,
+/// ND1: a project's suggested merge order (CO7) under its running tasks: who merges cleanly first, then who conflicts with what,
 /// all predicted from the tasks' files as they are now.
 struct MergeOrderNote: View {
     let lines: [String]
