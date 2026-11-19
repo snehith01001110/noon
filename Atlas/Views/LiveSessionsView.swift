@@ -365,7 +365,8 @@ struct WorkspaceCleanupView: View {
         } buttons: {
             Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(model.working)
         }
-        .frame(width: 900, height: 600)
+        // PL18: inside the 760 × 600 minimum window.
+        .frame(width: 740, height: 520)
         .interactiveDismissDisabled(model.working)
         .onAppear {
             selectedID = store.workspaceCleanupSelection; store.workspaceCleanupSelection = nil

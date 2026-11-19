@@ -89,19 +89,36 @@ import Testing
     let noDetails = WorkspacePaneWidths(available: 760, state: state, hasSelection: false)
     #expect(noDetails.navigatorFits && noDetails.navigator >= 200 && noDetails.navigator + noDetails.map + WorkspacePaneWidths.divider == 760)
 
-    // Crowded out: ⌘0 shows it by hiding the details; again hides it (it then fits).
+    #expect(WorkspacePaneWidths.isNarrow(851.9) && !WorkspacePaneWidths.isNarrow(need) && WorkspacePaneWidths.isNarrow(760))
+
+    // Crowded out: shown is false; ⌘0 shows it by hiding the details; again hides it.
     var crowded = WorkspacePaneState()
-    crowded.toggleNavigator(fits: false)
-    #expect(crowded.navigatorVisible && !crowded.preferences.detailsVisible)
+    #expect(!crowded.navigatorShown(narrow: true, hasSelection: true) && crowded.navigatorShown(narrow: true, hasSelection: false))
+    crowded.toggleNavigator(narrow: true, hasSelection: true)
+    #expect(crowded.navigatorShown(narrow: true, hasSelection: true) && !crowded.preferences.detailsVisible)
     #expect(WorkspacePaneWidths(available: 760, state: crowded, hasSelection: true).navigatorFits)
-    crowded.toggleNavigator(fits: true)
+    crowded.toggleNavigator(narrow: true, hasSelection: true)
     #expect(!crowded.navigatorVisible)
     // Hidden by the user in a narrow window: showing it hides the details too.
     var hidden = WorkspacePaneState()
-    hidden.toggleNavigator()
-    #expect(!hidden.navigatorVisible && hidden.preferences.detailsVisible)
-    hidden.toggleNavigator(fits: false)
-    #expect(hidden.navigatorVisible && !hidden.preferences.detailsVisible)
+    hidden.toggleNavigator(narrow: true, hasSelection: true)
+    #expect(hidden.navigatorShown(narrow: true, hasSelection: true) && !hidden.preferences.detailsVisible)
+    // From Focus Map or Focus Details in a narrow window: one press shows it beside the map.
+    for focus in [0, 1] {
+        var state = WorkspacePaneState()
+        if focus == 0 { state.focusMap() } else { state.focusDetails(hasSelection: true) }
+        #expect(!state.navigatorShown(narrow: true, hasSelection: true))
+        state.toggleNavigator(narrow: true, hasSelection: true)
+        #expect(state.focusMode == .workspace && state.navigatorShown(narrow: true, hasSelection: true))
+        #expect(WorkspacePaneWidths(available: 760, state: state, hasSelection: true).navigator >= 200)
+    }
+    // showNavigator (All Tasks, Reveal in Explorer) makes room the same way; wide, it leaves the details.
+    var tasks = WorkspacePaneState()
+    tasks.showNavigator(narrow: true, hasSelection: true)
+    #expect(tasks.navigatorShown(narrow: true, hasSelection: true) && !tasks.preferences.detailsVisible)
+    var wideTasks = WorkspacePaneState()
+    wideTasks.showNavigator(narrow: false, hasSelection: true)
+    #expect(wideTasks.navigatorVisible && wideTasks.preferences.detailsVisible)
     // A wide window toggles as before.
     var wide = WorkspacePaneState()
     wide.toggleNavigator(); wide.toggleNavigator()

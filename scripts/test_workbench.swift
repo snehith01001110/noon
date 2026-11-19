@@ -66,7 +66,7 @@ private struct TabBarHost: View {
 }
 @MainActor private final class Measured { var bar = CGSize.zero }
 
-/// 20 tabs at the minimum window's center (1120 pt less the default sidebar, details
+/// 20 tabs in a 1120 pt window's center (1120 pt less the default sidebar, details
 /// and dividers) and at the full minimum width: one 30 pt row, inside the pane, scrolled
 /// sideways, the active tab in view; same-named files told apart; tabs activate and
 /// close from their buttons; the map never closes.

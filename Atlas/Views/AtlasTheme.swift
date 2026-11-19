@@ -73,6 +73,11 @@ enum AtlasTheme {
     /// An agent at work: never amber, which means it's waiting for you.
     static let working = link
 
+    /// PL18: the smallest window (was 1120 × 720). Below 852 points with a task's details
+    /// open, the sidebar closes itself (`WorkspacePaneWidths.isNarrow`); 600 keeps two task
+    /// rows beside the composer.
+    static let minimumWindow = CGSize(width: 760, height: 600)
+
     // PL17: one scale for the window (the map's drawing files keep MAP_ZOOM_SPRINT.md's
     // measured sizes). scripts/check_spacing.py refuses a bare number in a padding, a
     // stack's spacing, a corner radius or a font size under Atlas/Views.

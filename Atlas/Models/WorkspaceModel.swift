@@ -215,7 +215,7 @@ final class WorkspaceModel: ObservableObject {
 
     func setCleanedWorkspaces(_ ids: Set<String>) { if cleanedWorkspaces != ids { cleanedWorkspaces = ids; onPresentationChange?() } }
     /// The Explorer shows: the sidebar is visible on its Explorer tab.
-    var explorerVisible: Bool { panes.navigatorVisible && panes.preferences.navigatorTab == .explorer }
+    var explorerVisible: Bool { navigatorShown && panes.preferences.navigatorTab == .explorer }
     var explorerSections: [ExplorerRoot] {
         ExplorerSections.roots(scope: state.canvasScope, projectIDs: projectOrder, sessions: sessions,
                                selectedSessionID: state.selection.sessionID, revealed: explorerRevealed, cleaned: cleanedWorkspaces,
@@ -244,7 +244,7 @@ final class WorkspaceModel: ObservableObject {
             if ExplorerSections.isOpen(section, overrides: overrides) { overrides[section.root] = false }
         }
         if overrides != explorerOverrides { explorerOverrides = overrides }
-        panes.restore(); panes.preferences.navigatorVisible = true; panes.preferences.navigatorTab = .explorer
+        panes.showNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); panes.preferences.navigatorTab = .explorer
         persistPresentation()
         if let fileID, FilesNavigation.rawPath(fileID: fileID) != nil {
             workbench.expandParents(of: fileID, root: root)
@@ -322,7 +322,12 @@ final class WorkspaceModel: ObservableObject {
     func hideDetails() { panes.hideDetails(); persistPresentation() }
     func toggleDetails() { panes.toggleDetails(hasSelection: hasDetailContent); persistPresentation() }
     /// Showing or hiding the sidebar starts or stops the Explorer's reads.
-    func toggleNavigator(fits: Bool = true) { panes.toggleNavigator(fits: fits); persistPresentation(); onPresentationChange?() }
+    func toggleNavigator() { panes.toggleNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); persistPresentation(); onPresentationChange?() }
+    /// PL18: the window is narrow for the three panes (`PaneLayout.narrow`, set by the
+    /// window): showing the sidebar then hides the details, or it wouldn't show.
+    var navigatorNarrow = false
+    /// The sidebar as shown (it closes itself in a narrow window beside the details).
+    var navigatorShown: Bool { panes.navigatorShown(narrow: navigatorNarrow, hasSelection: hasDetailContent) }
     /// Focus Map names the map: its tab comes forward too (WB1).
     func focusMap() { workbench.activate(.map); panes.focusMap() }
     /// A project's "Show on Map" commands (the navigator's, with Focus Map; the Tasks
@@ -336,7 +341,7 @@ final class WorkspaceModel: ObservableObject {
     func focusDetails() { panes.focusDetails(hasSelection: hasDetailContent); onPresentationChange?() }
     func restoreWorkspace() { panes.restore(); onPresentationChange?() }
     func showTasks() {
-        panes.restore(); panes.preferences.navigatorVisible = true; panes.preferences.navigatorTab = .agents
+        panes.showNavigator(narrow: navigatorNarrow, hasSelection: hasDetailContent); panes.preferences.navigatorTab = .agents
         persistPresentation()
     }
     func setNavigatorTab(_ tab: WorkspaceNavigatorTab) {

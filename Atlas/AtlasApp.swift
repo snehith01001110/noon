@@ -5,10 +5,7 @@ import SwiftUI
 @main
 struct AtlasApp: App {
     @NSApplicationDelegateAdaptor(AtlasApplicationDelegate.self) private var delegate
-    /// PL18: the smallest window (was 1120 × 720). Below 852 points with a task's details
-    /// open, the sidebar closes itself (`WorkspacePaneWidths.navigatorFits`); 600 keeps two
-    /// task rows beside the composer.
-    static let minimumWindow = CGSize(width: 760, height: 600)
+    static let minimumWindow = AtlasTheme.minimumWindow
     @StateObject private var store = AtlasStore()
     @StateObject private var updater = AppUpdater()
     @ObservedObject private var performance = PerformanceRecording.shared

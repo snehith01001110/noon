@@ -50,8 +50,8 @@ struct WorkspacePanesView<Navigator: View, Documents: View, Inspector: View>: Vi
             }
             // The window's size changed outside a live resize (full screen, zoom).
             .onChange(of: geometry.size) { _, _ in layout.noteResize() }
-            // PL18: the sidebar closed itself, or has room again.
-            .onChange(of: widths.navigatorFits, initial: true) { _, fits in layout.noteNavigatorFits(fits) }
+            // PL18: the window became narrow for the three panes, or wide enough again.
+            .onChange(of: geometry.size.width, initial: true) { _, width in layout.noteWidth(width) }
         }
         .environment(layout)
         // Focus Map, Focus Details and Restore lay out in one pass, never animated (SP3).

@@ -26,9 +26,10 @@ struct NewTaskView: View {
     @StateObject private var skills = AgentSkillsModel()
     /// UI6: the fields' measured height; they scroll past `fieldsCap`.
     @State private var fieldsHeight: CGFloat = 0
-    /// UI6: a 720 pt window leaves a sheet about 650 pt; the title, the buttons and the
-    /// padding take about 170 of it (less since PL20's one sheet layout).
-    static let fieldsCap: CGFloat = 470
+    /// UI6: a window leaves a sheet about 70 pt less than its height; the title, the
+    /// buttons and the padding take about 170 of that (less since PL20's one sheet
+    /// layout). PL18: from the minimum window's height, 360 at 600 pt.
+    static let fieldsCap: CGFloat = AtlasTheme.minimumWindow.height - 240
     private var connection: RuntimeConnection { projectKey.flatMap { store.connection(forProject: $0) } ?? store.unavailable }
     private var agentChoices: [AgentChoice] { connection.agentChoices }
     private var taskAgent: AgentChoice { agentChoices.first { $0.name == store.preferredAgent } ?? agentChoices[0] }

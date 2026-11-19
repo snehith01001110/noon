@@ -22,7 +22,8 @@ struct ContentView: View {
     @State private var expandedNavigator: Set<String> = []
     @State private var collapsed: Set<String> = []
     @State private var launchDraft: TaskDraft?
-    /// SP3: the live pane widths, observed only by the pane container (never read here).
+    /// SP3: the live pane widths, observed only by the pane container; the window reads
+    /// only `narrow` (PL18), which changes as the width crosses one line.
     @State private var paneLayout = PaneLayout()
     @State private var agentRenameText = ""
     @State private var taskRenameText = ""
@@ -105,6 +106,9 @@ struct ContentView: View {
         .background(WindowEditedMarker(edited: !store.workspace.workbench.dirtyDocuments.isEmpty))
         .background(MergeFlowPresenter(flows: store.mergeFlows, store: store))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
+        // PL18: the workspace's own ways of showing the sidebar (All Tasks, Reveal in
+        // Explorer, the guide) make room for it in a narrow window.
+        .onChange(of: paneLayout.narrow, initial: true) { _, narrow in store.workspace.navigatorNarrow = narrow }
         // A task started from New Task (More Options…) with the composer's prompt clears it,
         // so Return can't start the same task twice. Read here only in this action, so the
         // window doesn't observe the composer's text.
@@ -200,9 +204,10 @@ struct ContentView: View {
     }
 
     private var projectScopeTitle: String { store.mapScopeTitle }
-    /// PL18: the sidebar as shown: a narrow window closes it by itself (`PaneLayout`).
-    private var navigatorShown: Bool { paneState.navigatorVisible && !paneLayout.navigatorCrowded }
-    private func toggleNavigator() { store.workspace.toggleNavigator(fits: !paneLayout.navigatorCrowded) }
+    /// PL18: the sidebar as shown: a narrow window closes it by itself (`PaneLayout.narrow`,
+    /// observed here; it changes only as the width crosses the line).
+    private var navigatorShown: Bool { paneState.navigatorShown(narrow: paneLayout.narrow, hasSelection: hasDetail) }
+    private func toggleNavigator() { store.workspace.toggleNavigator() }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {

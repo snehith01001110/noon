@@ -21,11 +21,15 @@ import Observation
     public private(set) var isResizing = false
     /// How many times a resize has come to rest (each clears `isResizing` once).
     public private(set) var settles = 0
-    /// PL18: the window is too narrow for the sidebar beside the other panes, so it has
-    /// closed itself. Changes only as the width crosses that line, so the window, which
-    /// observes it for its sidebar button and menu, re-runs only then.
-    public private(set) var navigatorCrowded = false
-    public func noteNavigatorFits(_ fits: Bool) { if navigatorCrowded == fits { navigatorCrowded = !fits } }
+    /// PL18: the panes are narrower than the sidebar, the map and the details need
+    /// (`WorkspacePaneWidths.isNarrow`), whatever is shown now. Changes only as the width
+    /// crosses that line, so the window, which observes it for its sidebar button and
+    /// menu, re-runs only then.
+    public private(set) var narrow = false
+    public func noteWidth(_ available: Double) {
+        let now = WorkspacePaneWidths.isNarrow(available)
+        if narrow != now { narrow = now }
+    }
 
     @ObservationIgnored private var windowResizing = false
     @ObservationIgnored private var settleTask: Task<Void, Never>?

@@ -46,13 +46,20 @@ public struct WorkspacePaneState: Equatable, Sendable {
     public mutating func focusMap() { focusMode = .map }
     public mutating func focusDetails(hasSelection: Bool) { if hasSelection { focusMode = .details } }
     public mutating func restore() { focusMode = .workspace }
-    /// PL18: `fits` is false when the window is too narrow for the sidebar beside the
-    /// map and the details (`WorkspacePaneWidths.navigatorFits`): it has closed itself,
-    /// so showing it makes room by hiding the details.
-    public mutating func toggleNavigator(fits: Bool = true) {
-        if navigatorVisible && fits { restore(); preferences.navigatorVisible = false; return }
+    /// PL18: the sidebar as shown. In a narrow window (`WorkspacePaneWidths.isNarrow`)
+    /// it closes itself while the map and the details are both shown.
+    public func navigatorShown(narrow: Bool, hasSelection: Bool) -> Bool {
+        navigatorVisible && !(narrow && detailsVisible(hasSelection: hasSelection) && mapVisible(hasSelection: hasSelection))
+    }
+    /// Shows the sidebar (leaving a focus mode); in a narrow window it makes room by
+    /// hiding the details, which would otherwise close it again.
+    public mutating func showNavigator(narrow: Bool, hasSelection: Bool) {
         restore(); preferences.navigatorVisible = true
-        if !fits { preferences.detailsVisible = false }
+        if narrow && hasSelection { preferences.detailsVisible = false }
+    }
+    public mutating func toggleNavigator(narrow: Bool = false, hasSelection: Bool = true) {
+        if navigatorShown(narrow: narrow, hasSelection: hasSelection) { restore(); preferences.navigatorVisible = false }
+        else { showNavigator(narrow: narrow, hasSelection: hasSelection) }
     }
     public mutating func toggleDetails(hasSelection: Bool) {
         guard hasSelection else { return }
@@ -81,6 +88,11 @@ public struct WorkspacePaneWidths: Equatable, Sendable {
     public let navigatorFits: Bool
     public static let divider = 6.0
     public static let minimumMap = 300.0
+    /// Narrower than the sidebar, the map and the details at their narrowest (852 points).
+    public static func isNarrow(_ available: Double) -> Bool {
+        available < 2 * divider + WorkspacePresentationPreferences.navigatorWidthRange.lowerBound + minimumMap
+            + WorkspacePresentationPreferences.detailWidthRange.lowerBound
+    }
     public init(available: Double, state: WorkspacePaneState, hasSelection: Bool) {
         let total = available.isFinite ? max(0, available) : 0
         let showDetails = state.detailsVisible(hasSelection: hasSelection)

@@ -1432,7 +1432,11 @@ and on 14 a pane divider shows no resize cursor; both are expected.
   sidebar choice and widths are unchanged afterwards. In the narrow window
   ⌘0 (or the sidebar button, or Layout → Show Project Navigator) shows the
   sidebar by hiding the details; pressed again it hides the sidebar. The
-  menu says Show/Hide to match what is on screen.
+  menu says Show/Hide to match what is on screen. From Focus Map or Focus
+  Details one press shows it. All Tasks…, Reveal Task in Explorer and the
+  guide's steps show the sidebar there too; choosing a task in it then
+  opens its details and the sidebar steps aside again. New Task with
+  Systems open and Workspace Cleanup fit inside the smallest window.
 - [ ] **Panes:** the sidebar and inspector dividers drag; on 15 the pointer
   becomes a resize cursor over them.
 - [ ] **Keyboard:** ⌘N, ⌘P (Go to File), arrow keys in the Explorer, and
