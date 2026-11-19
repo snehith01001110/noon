@@ -27,7 +27,7 @@ struct NewTaskView: View {
     /// UI6: the fields' measured height; they scroll past `fieldsCap`.
     @State private var fieldsHeight: CGFloat = 0
     /// UI6: a 720 pt window leaves a sheet about 650 pt; the title, the buttons and the
-    /// padding take about 170 of it.
+    /// padding take about 170 of it (less since PL20's one sheet layout).
     static let fieldsCap: CGFloat = 470
     private var connection: RuntimeConnection { projectKey.flatMap { store.connection(forProject: $0) } ?? store.unavailable }
     private var agentChoices: [AgentChoice] { connection.agentChoices }
@@ -178,8 +178,7 @@ struct NewTaskView: View {
     @State private var connectionRevision = 0
     var body: some View {
         let _ = connectionRevision
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
-            Text("New Task").font(.system(size: AtlasTheme.TextSize.largeTitle, weight: .semibold))
+        AtlasSheetLayout("New Task") {
             // UI6: the fields scroll when they pass the cap; the title and buttons stay.
             ScrollView {
                 fields.padding(.trailing, AtlasTheme.Space.s)
@@ -188,8 +187,9 @@ struct NewTaskView: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(max(fieldsHeight, 1), Self.fieldsCap))
             .onPreferenceChange(NewTaskFieldsHeight.self) { fieldsHeight = $0 }
+        } buttons: {
             buttons
-        }.padding(AtlasTheme.Space.xxl).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.controlTint).preferredColorScheme(.dark)
+        }.frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.controlTint).preferredColorScheme(.dark)
             .onReceive(connection.objectWillChange) { _ in connectionRevision &+= 1 }
             .onReceive(connection.inspections.objectWillChange) { _ in connectionRevision &+= 1 }
             .onAppear {
@@ -284,17 +284,15 @@ struct NewTaskView: View {
         }.font(.system(size: AtlasTheme.TextSize.small))
     }
 
-    private var buttons: some View {
-        HStack {
-            Spacer()
-            // SK3: while suggestions show, Escape closes them first (the editor takes it).
-            Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(skills.showing ? nil : .cancelAction)
-            Button("Save Draft") { store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
-                .disabled(!canSave)
-            Button("Run with \(taskAgent.name)") { submitTask() }
-                .buttonStyle(.atlasProminent).controlSize(.large)
-                .disabled(!canSubmit)
-        }
+    /// PL20: in the sheet's one button row (bottom right; Run is the primary one).
+    @ViewBuilder private var buttons: some View {
+        // SK3: while suggestions show, Escape closes them first (the editor takes it).
+        Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(skills.showing ? nil : .cancelAction)
+        Button("Save Draft") { store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
+            .disabled(!canSave)
+        Button("Run with \(taskAgent.name)") { submitTask() }
+            .buttonStyle(.atlasProminent)
+            .disabled(!canSubmit)
     }
 }
 

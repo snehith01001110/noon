@@ -13,8 +13,7 @@ struct RemoveHostSheet: View {
     private var projects: Int { connection?.snapshot?.projects.count ?? 0 }
     private var running: Int { connection?.sessions.activeTaskCount ?? 0 }
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
-            Text("Remove \(host.alias)?").font(.title2)
+        AtlasSheetLayout("Remove \(host.alias)?") {
             Text("Noon forgets this computer and closes its connection. Its helper and saved data stay there unless you choose to remove them below.")
                 .font(.callout).foregroundStyle(AtlasTheme.muted)
             if projects > 0 || running > 0 {
@@ -29,19 +28,18 @@ struct RemoveHostSheet: View {
                 Text("Connect first to remove the helper and its saved data.").font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if let error { Text(error).font(.callout).foregroundStyle(AtlasTheme.failure).textSelection(.enabled) }
-            HStack {
-                if working { ProgressView().controlSize(.small) }
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
-                Button(removeFiles ? "Remove Host and Files" : "Remove Host", role: .destructive) {
-                    working = true; error = nil
-                    Task {
-                        defer { working = false }
-                        do { try await store.hostServices.remove(host.id, removeFiles: removeFiles); dismiss() }
-                        catch { self.error = error.localizedDescription }
-                    }
-                }.disabled(working || projects > 0 || running > 0 || (removeFiles && connection?.ready != true))
-            }
-        }.padding(AtlasTheme.Space.xxl).frame(width: 520).interactiveDismissDisabled(working)
+        } leading: {
+            if working { ProgressView().controlSize(.small) }
+        } buttons: {
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
+            Button(removeFiles ? "Remove Host and Files" : "Remove Host", role: .destructive) {
+                working = true; error = nil
+                Task {
+                    defer { working = false }
+                    do { try await store.hostServices.remove(host.id, removeFiles: removeFiles); dismiss() }
+                    catch { self.error = error.localizedDescription }
+                }
+            }.disabled(working || projects > 0 || running > 0 || (removeFiles && connection?.ready != true))
+        }.frame(width: 520).interactiveDismissDisabled(working)
     }
 }

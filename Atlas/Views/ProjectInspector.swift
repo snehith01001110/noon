@@ -41,38 +41,27 @@ struct ProjectInspector: View {
     }
 
     private func header(_ project: AtlasProject) -> some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-            HStack(alignment: .center, spacing: AtlasTheme.Space.m) {
-                Label(project.name, systemImage: "folder").font(.system(size: AtlasTheme.TextSize.title, weight: .semibold)).lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 4)
-                Button { store.workspace.revealInExplorer(root: .project(projectID)) } label: { Image(systemName: "sidebar.left") }
-                    .buttonStyle(AtlasIconButtonStyle()).disabled(!store.inspections(forProject: projectID).filesAvailable)
-                    .accessibilityLabel("Reveal in Explorer").help("Show this project’s files in the Explorer")
-                if project.hostID == nil {
-                    Button { store.revealRoot(.project(projectID)) } label: { Image(systemName: "arrow.up.forward.square") }
-                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Reveal in Finder").help("Show this project's folder in the Finder")
-                }
-                Button { store.openTerminal(root: .project(projectID)) } label: { Image(systemName: "terminal") }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open in Terminal")
-
-                Button {
-                    store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded)
-                } label: {
-                    Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }.buttonStyle(AtlasIconButtonStyle())
-                    .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
-                    .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus project details (⌘⇧Return)")
-                Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide project details").help("Hide details (⌘⇧W)")
+        InspectorHeader(expanded: store.workspace.inspectorExpanded, focusHelp: "Focus project details (⌘⇧Return)", hideLabel: "Hide project details",
+                        toggleExpanded: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
+                        hide: { store.workspace.hideDetails() }) {
+            Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
+        } accessory: {
+            Button { store.workspace.revealInExplorer(root: .project(projectID)) } label: { Image(systemName: "sidebar.left") }
+                .buttonStyle(AtlasIconButtonStyle()).disabled(!store.inspections(forProject: projectID).filesAvailable)
+                .accessibilityLabel("Reveal in Explorer").help("Show this project’s files in the Explorer")
+            if project.hostID == nil {
+                Button { store.revealRoot(.project(projectID)) } label: { Image(systemName: "arrow.up.forward.square") }
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Reveal in Finder").help("Show this project's folder in the Finder")
             }
+            Button { store.openTerminal(root: .project(projectID)) } label: { Image(systemName: "terminal") }
+                .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open in Terminal")
+        } detail: {
             Text(project.path).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
                 .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(project.path)
             hubs
             // PL3: the files and the command each new task starts with.
             ProjectTaskSetupSection(projectID: projectID)
         }
-        .padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
     }
 
     /// MS9: the project's most imported files, from the whole map's summary.

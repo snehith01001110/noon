@@ -443,7 +443,7 @@ struct WorkspaceCanvasView: View {
                             HStack(spacing: AtlasTheme.Space.m) { ProgressView().controlSize(.small); Text("Starting Noon’s task service…").foregroundStyle(AtlasTheme.muted) }
                         } else {
                             Text("Noon isn’t connected to its task service.").foregroundStyle(AtlasTheme.failure)
-                            Button("Reconnect") { store.reconnect() }
+                            ReconnectButton(reconnecting: store.reconnecting) { store.reconnect() }.buttonStyle(.atlasProminent)
                         }
                     }.padding(AtlasTheme.Space.xxl).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if showingWelcome {

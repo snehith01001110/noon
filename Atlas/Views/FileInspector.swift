@@ -38,23 +38,18 @@ struct FileInspector: View {
 
     var body: some View {
         VStack(spacing: AtlasTheme.Space.zero) {
-            HStack(spacing: AtlasTheme.Space.xs) {
-                Spacer(minLength: 0)
-                Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
-                    Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }.buttonStyle(AtlasIconButtonStyle())
-                    .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
-                    .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus details (⌘⇧Return)")
-                Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide details").help("Hide details (⌘⇧W)")
-            }.padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.m)
+            InspectorHeader(expanded: store.workspace.inspectorExpanded,
+                            toggleExpanded: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
+                            hide: { store.workspace.hideDetails() }) {
+                Label(name, systemImage: FileIcon.cardSymbol(name: name, kind: file?.kind ?? .file)).lineLimit(2).truncationMode(.middle)
+            } detail: {
+                Text(display).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).lineLimit(4)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
+                    if folderName != nil || file?.source == false {
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                        Label(name, systemImage: FileIcon.cardSymbol(name: name, kind: file?.kind ?? .file))
-                            .font(.title3.weight(.semibold)).lineLimit(2).truncationMode(.middle)
-                        Text(display).font(.system(size: AtlasTheme.TextSize.caption, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
-                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).lineLimit(4)
                         if let folderName {
                             Button { store.workspace.select(.entity(projectID: projectID, entityID: entityID)) } label: {
                                 Label("In \(folderName)", systemImage: "folder").lineLimit(1).truncationMode(.middle)
@@ -63,6 +58,7 @@ struct FileInspector: View {
                         if file?.source == false {
                             Text(ArchitectureFileText.notSource).font(.caption).foregroundStyle(AtlasTheme.muted)
                         }
+                    }
                     }
                     VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
                         HStack(spacing: AtlasTheme.Space.s) {

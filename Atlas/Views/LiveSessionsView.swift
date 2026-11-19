@@ -38,9 +38,7 @@ struct LaunchSessionView: View {
     @State private var connectionRevision = 0
     var body: some View {
         let _ = connectionRevision
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
-            Text("Run Task").font(.title2)
-            Text(draft.headline).font(.headline).lineLimit(3)
+        AtlasSheetLayout("Run Task", subtitle: draft.headline) {
             Text(store.projects.first { $0.id == draft.projectID }?.name ?? "Unavailable project")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
             if let scope = draft.requestedScope {
@@ -90,21 +88,20 @@ struct LaunchSessionView: View {
                 DisclosureGroup("Instructions") { ScrollView { Text(draft.title).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 100) }
             }
             if let error = error ?? store.runtimeError { AtlasIssueView(detail: error) }
-            HStack {
-                Button("Remove Draft", role: .destructive) { store.removeDraft(draft.id); dismiss() }
-                    .disabled(!connection.ready || store.busy)
-                Spacer()
-                Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Create Workspace and Launch") {
-                    error = nil; store.runtimeError = nil
-                    do {
-                        let args = try AgentOptions.words(arguments)
-                        guard program.hasPrefix("/") else { throw RuntimeFailure("Choose an absolute executable path.") }
-                        store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation, submitCodexPrompt: usesCodexTerminal, onStarted: { dismiss() })
-                    } catch { self.error = error.localizedDescription }
-                }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction).disabled(!connection.ready || store.busy || program.isEmpty)
-            }
-        }.padding(AtlasTheme.Space.xxl).frame(width: 540).tint(AtlasTheme.controlTint)
+        } leading: {
+            Button("Remove Draft", role: .destructive) { store.removeDraft(draft.id); dismiss() }
+                .disabled(!connection.ready || store.busy)
+        } buttons: {
+            Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Create Workspace and Launch") {
+                error = nil; store.runtimeError = nil
+                do {
+                    let args = try AgentOptions.words(arguments)
+                    guard program.hasPrefix("/") else { throw RuntimeFailure("Choose an absolute executable path.") }
+                    store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation, submitCodexPrompt: usesCodexTerminal, onStarted: { dismiss() })
+                } catch { self.error = error.localizedDescription }
+            }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction).disabled(!connection.ready || store.busy || program.isEmpty)
+        }.frame(width: 540).tint(AtlasTheme.controlTint)
             .onReceive(connection.objectWillChange) { _ in connectionRevision &+= 1 }
             .onAppear {
                 store.runtimeError = nil
@@ -344,12 +341,7 @@ struct WorkspaceCleanupView: View {
     private var shownID: String? { selectedID ?? (freeable + kept + checkingRows).first?.id }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            HStack {
-                Text("Workspace Cleanup").font(.headline).foregroundStyle(AtlasTheme.muted)
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(model.working)
-            }
+        AtlasSheetLayout("Workspace Cleanup") {
             if !store.hosts.isEmpty {
                 Picker("Computer", selection: $computer) {
                     Text("This Mac").tag("")
@@ -370,8 +362,10 @@ struct WorkspaceCleanupView: View {
                 Divider()
                 detail.frame(maxWidth: .infinity, alignment: .leading)
             }
+        } buttons: {
+            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(model.working)
         }
-        .padding(AtlasTheme.Space.xl).frame(width: 900, height: 600)
+        .frame(width: 900, height: 600)
         .interactiveDismissDisabled(model.working)
         .onAppear {
             selectedID = store.workspaceCleanupSelection; store.workspaceCleanupSelection = nil
@@ -709,8 +703,7 @@ struct RemoveAtlasDataView: View {
     private var checking: Bool { pending == nil || model.checking }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text("Remove All Noon Data").font(.title2.bold())
+        AtlasSheetLayout("Remove All Noon Data") {
             Text("This removes everything Noon keeps on this Mac: every task’s workspace and build output, Noon’s records of your projects and tasks, the maps, its settings, and the folder and lock Noon keeps inside each project’s .git. Branches of tasks whose work is merged are deleted. Your project folders and their commits are not touched. Noon quits when it’s done; you can then move the app to the Trash.")
                 .fixedSize(horizontal: false, vertical: true)
             Text("Claude Code and Codex keep their own conversation history (in ~/.claude and ~/.codex); Noon doesn’t remove it.")
@@ -737,18 +730,17 @@ struct RemoveAtlasDataView: View {
                 Text(unsaved).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
             if let problem { Text(problem).foregroundStyle(AtlasTheme.danger).textSelection(.enabled) }
-            HStack {
-                if !blocking.isEmpty {
-                    Button("Open Workspace Cleanup") { dismiss(); store.showWorkspaceCleanup = true }
-                }
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(erasing)
-                Button("Remove All Data and Quit…", role: .destructive) { pendingErase = model.cleanable }
-                    .disabled(checking || erasing || !blocking.isEmpty || !editorsClosed || !connection.ready
-                              || store.workspace.workbench.eraseRefusal != nil)
+        } leading: {
+            if !blocking.isEmpty {
+                Button("Open Workspace Cleanup") { dismiss(); store.showWorkspaceCleanup = true }
             }
+        } buttons: {
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(erasing)
+            Button("Remove All Data and Quit…", role: .destructive) { pendingErase = model.cleanable }
+                .disabled(checking || erasing || !blocking.isEmpty || !editorsClosed || !connection.ready
+                          || store.workspace.workbench.eraseRefusal != nil)
         }
-        .padding(AtlasTheme.Space.xl).frame(width: 620)
+        .frame(width: 620)
         .interactiveDismissDisabled(erasing)
         .onAppear { refresh() }
         .onDisappear { model.stop() }

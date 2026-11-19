@@ -218,9 +218,8 @@ struct ContentView: View {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if !store.runtimeReady {
-                Button { store.reconnect() } label: { // UI4: titled (a Label shows only its icon here)
-                    AtlasToolbarLabel(title: store.reconnecting ? "Reconnecting…" : "Reconnect", systemImage: "arrow.clockwise")
-                }.disabled(store.reconnecting || store.connecting).help("Noon lost its task service. Reconnect starts it again; your tasks and files are kept.")
+                // UI4: titled (a Label shows only its icon here). PL20: the one Reconnect.
+                ReconnectButton(reconnecting: store.reconnecting, connecting: store.connecting, toolbar: true) { store.reconnect() }
             }
             Button { store.showAttention.toggle() } label: {
                 AtlasToolbarLabel(title: store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge", reserving: "Attention (99)")

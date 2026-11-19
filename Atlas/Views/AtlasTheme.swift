@@ -250,26 +250,61 @@ struct AtlasIconButtonStyle: ButtonStyle {
 
 /// The primary action: dark text on amber, as the theme's buttons. The system's prominent
 /// button can't do it: its label is white, and an inactive window draws it grey, which
-/// would hide a dark label.
+/// would hide a dark label. PL20: the one primary button, for the single primary action
+/// of a group; `fillsWidth` for a bar of equal buttons (Fetch, Pull, Push).
 struct AtlasProminentButtonStyle: ButtonStyle {
+    var fillsWidth = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.controlSize) private var controlSize
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
-        let large = controlSize == .large || controlSize == .extraLarge
-        let small = controlSize == .small || controlSize == .mini
-        configuration.label
-            .font(.system(size: small ? 12 : 13, weight: .semibold))
+        AtlasButtonMetrics(controlSize: controlSize, fillsWidth: fillsWidth).apply(configuration.label)
             .foregroundStyle(isEnabled ? AtlasTheme.onAccent : AtlasTheme.muted)
-            .padding(.horizontal, large ? 16 : small ? 9 : 12).padding(.vertical, large ? 8 : small ? 3 : 5)
-            .background(fill(pressed: configuration.isPressed), in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .background(fill(pressed: configuration.isPressed), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+            .contentShape(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
             .onHover { hovering = $0 }
     }
     private func fill(pressed: Bool) -> Color {
         guard isEnabled else { return AtlasTheme.raised }
         if pressed { return AtlasTheme.amber.opacity(0.8) }
         return hovering ? AtlasTheme.ember : AtlasTheme.accent
+    }
+}
+
+/// PL20: every other button of a group (Cancel, Merge… beside Commit, Fetch): the same
+/// size as the primary one, text on the raised fill; a destructive one's text is red.
+struct AtlasSecondaryButtonStyle: ButtonStyle {
+    var fillsWidth = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+    @State private var hovering = false
+    func makeBody(configuration: Configuration) -> some View {
+        AtlasButtonMetrics(controlSize: controlSize, fillsWidth: fillsWidth).apply(configuration.label)
+            .foregroundStyle(!isEnabled ? AtlasTheme.muted : configuration.role == .destructive ? AtlasTheme.failure : AtlasTheme.text)
+            .background(fill(pressed: configuration.isPressed), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(AtlasTheme.line))
+            .opacity(isEnabled ? 1 : 0.5)
+            .contentShape(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+            .onHover { hovering = $0 }
+    }
+    private func fill(pressed: Bool) -> Color {
+        if !isEnabled { return AtlasTheme.raised }
+        return pressed ? AtlasTheme.panel : hovering ? AtlasTheme.line : AtlasTheme.raised
+    }
+}
+
+/// The primary and secondary buttons' one size: their text and insets by control size.
+private struct AtlasButtonMetrics {
+    let controlSize: ControlSize
+    let fillsWidth: Bool
+    func apply<Label: View>(_ label: Label) -> some View {
+        let large = controlSize == .large || controlSize == .extraLarge
+        let small = controlSize == .small || controlSize == .mini
+        return label
+            .font(.system(size: small ? AtlasTheme.TextSize.small : AtlasTheme.TextSize.body, weight: .semibold)).lineLimit(1)
+            .padding(.horizontal, large ? AtlasTheme.Space.xl : small ? AtlasTheme.Space.m : AtlasTheme.Space.l)
+            .padding(.vertical, large ? AtlasTheme.Space.m : small ? AtlasTheme.Space.xxs + AtlasTheme.Space.hairline : AtlasTheme.Space.xs + AtlasTheme.Space.hairline)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
     }
 }
 
@@ -290,6 +325,10 @@ extension ButtonStyle where Self == AtlasLinkButtonStyle {
 
 extension ButtonStyle where Self == AtlasProminentButtonStyle {
     static var atlasProminent: AtlasProminentButtonStyle { AtlasProminentButtonStyle() }
+}
+
+extension ButtonStyle where Self == AtlasSecondaryButtonStyle {
+    static var atlasSecondary: AtlasSecondaryButtonStyle { AtlasSecondaryButtonStyle() }
 }
 
 /// A segmented choice with dark text on amber. The system's segmented control keeps a white
@@ -446,5 +485,119 @@ extension View {
     /// not inherit the main window's appearance.
     func atlasSheet() -> some View {
         background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint).preferredColorScheme(.dark)
+    }
+}
+
+/// PL20: the one layout of a sheet: its title (`TextSize.title`, semibold) and an optional
+/// subtitle, the content, then its buttons at the bottom right, with an optional action
+/// apart from them at the bottom left (Remove Draft); `Space.xl` around it, `Space.l`
+/// between. Its buttons are secondary unless one is `.atlasProminent` (the primary one).
+/// The sheet sets its own width outside it.
+struct AtlasSheetLayout<Content: View, Leading: View, Buttons: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    /// The title's tooltip (a folder's full path).
+    var titleHelp: String? = nil
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let buttons: () -> Buttons
+
+    init(_ title: String, subtitle: String? = nil, titleHelp: String? = nil, @ViewBuilder content: @escaping () -> Content,
+         @ViewBuilder leading: @escaping () -> Leading, @ViewBuilder buttons: @escaping () -> Buttons) {
+        self.title = title; self.subtitle = subtitle; self.titleHelp = titleHelp
+        self.content = content; self.leading = leading; self.buttons = buttons
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
+            VStack(alignment: .leading, spacing: AtlasTheme.Space.xxs) {
+                Text(title).font(.system(size: AtlasTheme.TextSize.title, weight: .semibold)).lineLimit(2).truncationMode(.middle)
+                    .help(titleHelp ?? "")
+                if let subtitle {
+                    Text(subtitle).font(.system(size: AtlasTheme.TextSize.body)).foregroundStyle(AtlasTheme.muted).lineLimit(2).help(subtitle)
+                }
+            }
+            content()
+            HStack(spacing: AtlasTheme.Space.m) {
+                leading()
+                Spacer(minLength: AtlasTheme.Space.zero)
+                buttons()
+            }
+            .buttonStyle(.atlasSecondary)
+        }
+        .padding(AtlasTheme.Space.xl)
+    }
+}
+
+extension AtlasSheetLayout where Leading == EmptyView {
+    init(_ title: String, subtitle: String? = nil, titleHelp: String? = nil, @ViewBuilder content: @escaping () -> Content,
+         @ViewBuilder buttons: @escaping () -> Buttons) {
+        self.init(title, subtitle: subtitle, titleHelp: titleHelp, content: content, leading: { EmptyView() }, buttons: buttons)
+    }
+}
+
+/// PL20: the one header of the details pane (a task, a project, a map selection, a file,
+/// an area): the title in `TextSize.title`, semibold, then its accessories, then Focus
+/// Details and Hide; lines under it; one inset (`Space.l` at the sides and top, `Space.s`
+/// under).
+struct InspectorHeader<Title: View, Accessory: View, Detail: View>: View {
+    /// Whether the details fill the window (Focus Details).
+    let expanded: Bool
+    /// "Focus task details (⌘⇧Return)"; Restore's help is shared.
+    var focusHelp = "Focus details (⌘⇧Return)"
+    /// The Hide button's VoiceOver name.
+    var hideLabel = "Hide details"
+    let toggleExpanded: () -> Void
+    let hide: () -> Void
+    @ViewBuilder var title: () -> Title
+    @ViewBuilder var accessory: () -> Accessory
+    @ViewBuilder var detail: () -> Detail
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
+            HStack(alignment: .center, spacing: AtlasTheme.Space.m) {
+                title().font(.system(size: AtlasTheme.TextSize.title, weight: .semibold))
+                Spacer(minLength: AtlasTheme.Space.xs)
+                accessory()
+                Button(action: toggleExpanded) {
+                    Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }.buttonStyle(AtlasIconButtonStyle())
+                    .accessibilityLabel(expanded ? "Restore Workspace" : "Focus Details")
+                    .help(expanded ? "Restore workspace panes (⌘⇧Return)" : focusHelp)
+                Button(action: hide) { Image(systemName: "xmark") }
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel(hideLabel).help("Hide details (⌘⇧W)")
+            }
+            detail()
+        }
+        .padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension InspectorHeader where Accessory == EmptyView {
+    init(expanded: Bool, focusHelp: String = "Focus details (⌘⇧Return)", hideLabel: String = "Hide details",
+         toggleExpanded: @escaping () -> Void, hide: @escaping () -> Void,
+         @ViewBuilder title: @escaping () -> Title, @ViewBuilder detail: @escaping () -> Detail) {
+        self.init(expanded: expanded, focusHelp: focusHelp, hideLabel: hideLabel, toggleExpanded: toggleExpanded, hide: hide,
+                  title: title, accessory: { EmptyView() }, detail: detail)
+    }
+}
+
+/// PL20: the one Reconnect, wherever Noon lost its task service: one title, symbol and
+/// help, and unavailable while it reconnects or starts.
+struct ReconnectButton: View {
+    let reconnecting: Bool
+    var connecting = false
+    /// In the toolbar, the toolbar's label.
+    var toolbar = false
+    let action: () -> Void
+    static let help = "Noon lost its task service. Reconnect starts it again; your tasks and files are kept."
+
+    var body: some View {
+        let title = reconnecting ? "Reconnecting…" : "Reconnect"
+        Button(action: action) {
+            if toolbar { AtlasToolbarLabel(title: title, systemImage: "arrow.clockwise") } else { Label(title, systemImage: "arrow.clockwise") }
+        }
+        .disabled(reconnecting || connecting).help(Self.help)
     }
 }

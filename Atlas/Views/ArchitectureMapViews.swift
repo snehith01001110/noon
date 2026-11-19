@@ -737,18 +737,11 @@ struct ArchitectureInspector: View {
 
     var body: some View {
         VStack(spacing: 0) {
-        // The same controls as the task inspector; Escape closes it too (this pane has
+        // The same header as the task inspector; Escape closes it too (this pane has
         // no terminal that needs Escape).
-        HStack(spacing: 4) {
-            Spacer(minLength: 0)
-            Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
-                Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-            }.buttonStyle(AtlasIconButtonStyle())
-                .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
-                .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus details (⌘⇧Return)")
-            Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide details").help("Hide details (⌘⇧W)")
-        }.padding(.horizontal, 12).padding(.top, 10)
+        InspectorHeader(expanded: store.workspace.inspectorExpanded,
+                        toggleExpanded: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
+                        hide: { store.workspace.hideDetails() }) { headerTitle } detail: { EmptyView() }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 switch content {
@@ -787,13 +780,22 @@ struct ArchitectureInspector: View {
         }.value
     }
 
+    /// PL20: the selection's name, in the details' one header.
+    @ViewBuilder private var headerTitle: some View {
+        switch content {
+        case .entity(let details)?: Label(details.entity.name, systemImage: details.entity.kind.symbol)
+        case .edge(let details)?: Text(details.edge.label ?? ArchitectureLabelMetrics.text(details.edge.family, labels: []))
+        case .relation(let summary, _, _)?: Text("\(summary.sourceName) → \(summary.targetName)")
+        case .missing?, nil: EmptyView()
+        }
+    }
+
     private var unavailable: some View {
         Text("This item isn’t in the current map.").foregroundStyle(AtlasTheme.muted)
     }
 
     @ViewBuilder private func entityView(_ details: ArchitectureEntityDetails) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(details.entity.name, systemImage: details.entity.kind.symbol).font(.title3.weight(.semibold))
             Text(details.basis).foregroundStyle(AtlasTheme.muted)
             if let context = details.contextName { Text("In \(context)").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }
@@ -897,7 +899,6 @@ struct ArchitectureInspector: View {
 
     @ViewBuilder private func edgeView(_ details: ArchitectureEdgeDetails) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(details.edge.label ?? ArchitectureLabelMetrics.text(details.edge.family, labels: [])).font(.title3.weight(.semibold))
             Text(details.meaning).foregroundStyle(AtlasTheme.muted)
         }
         section("Connections (\(details.members.count))") {
@@ -913,7 +914,6 @@ struct ArchitectureInspector: View {
 
     @ViewBuilder private func relationView(_ summary: ArchitectureRelationSummary, meaning: String, proof: [ArchitectureProofItem]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(summary.sourceName) → \(summary.targetName)").font(.title3.weight(.semibold))
             Text(([summary.text] + summary.conditions).joined(separator: " · ")).foregroundStyle(AtlasTheme.muted)
             Text(meaning).font(.caption).foregroundStyle(AtlasTheme.muted)
         }

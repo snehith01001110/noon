@@ -200,48 +200,33 @@ struct RepositoryHeader: View {
     private var fetchButton: some View {
         let action = Self.actions(status, busy: busy).fetch
         return Button(action.title, systemImage: "arrow.down.circle", action: fetch)
-            .buttonStyle(RepositoryActionButtonStyle()).disabled(!action.enabled).help(action.help)
+            .buttonStyle(AtlasSecondaryButtonStyle(fillsWidth: true)).disabled(!action.enabled).help(action.help)
     }
     private var pullButton: some View {
         let action = Self.actions(status, busy: busy).pull
         return Button(action.title, systemImage: "arrow.down.to.line") { confirm(.pull) }
-            .buttonStyle(RepositoryActionButtonStyle(prominent: Self.recommended(status, busy: busy) == .pull))
+            .repositoryActionStyle(recommended: Self.recommended(status, busy: busy) == .pull)
             .disabled(!action.enabled).help(action.help)
     }
     private var pushButton: some View {
         let action = Self.actions(status, busy: busy).push
         return Button(action.title, systemImage: "arrow.up.to.line") { confirm(.push) }
-            .buttonStyle(RepositoryActionButtonStyle(prominent: Self.recommended(status, busy: busy) == .push))
+            .repositoryActionStyle(recommended: Self.recommended(status, busy: busy) == .push)
             .disabled(!action.enabled).help(action.help)
     }
     @ViewBuilder private var cancelButton: some View {
         if cancellable {
             Button("Cancel", systemImage: "stop.circle", action: cancel)
-                .buttonStyle(RepositoryActionButtonStyle()).help("Stop Git (Ctrl-C first, so it cleans up)")
+                .buttonStyle(AtlasSecondaryButtonStyle(fillsWidth: true)).help("Stop Git (Ctrl-C first, so it cleans up)")
         }
     }
 }
 
-/// Fetch, Pull and Push: equal widths in one bar, amber for the action the status asks for.
-struct RepositoryActionButtonStyle: ButtonStyle {
-    var prominent = false
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var hovering = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: AtlasTheme.TextSize.small, weight: .medium)).lineLimit(1)
-            .foregroundStyle(!isEnabled ? AtlasTheme.muted : prominent ? AtlasTheme.onAccent : AtlasTheme.text)
-            .padding(.horizontal, AtlasTheme.Space.m).padding(.vertical, AtlasTheme.Space.s)
-            .frame(maxWidth: .infinity)
-            .background(fill(pressed: configuration.isPressed), in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
-            .opacity(isEnabled ? 1 : 0.5)
-            .contentShape(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
-            .onHover { hovering = $0 }
-    }
-    private func fill(pressed: Bool) -> Color {
-        if !isEnabled { return AtlasTheme.raised }
-        if prominent { return pressed ? AtlasTheme.amber.opacity(0.8) : hovering ? AtlasTheme.ember : AtlasTheme.accent }
-        return pressed ? AtlasTheme.panel : hovering ? AtlasTheme.line : AtlasTheme.raised
+/// PL20: Fetch, Pull and Push in one bar of equal widths: the shared secondary button,
+/// and the primary (amber) one for the action the status asks for.
+private extension View {
+    @ViewBuilder func repositoryActionStyle(recommended: Bool) -> some View {
+        if recommended { buttonStyle(AtlasProminentButtonStyle(fillsWidth: true)) } else { buttonStyle(AtlasSecondaryButtonStyle(fillsWidth: true)) }
     }
 }
 
@@ -727,10 +712,7 @@ struct RepositoryConfirmationSheet: View {
         let branch = status.branch ?? "this branch"
         let publish = kind == .push && status.upstream == nil
         let command = self.command
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text(kind == .pull ? "Pull into \(branch)" : publish ? "Publish \(branch)" : "Push \(branch)")
-                .font(.title2.weight(.semibold)).lineLimit(2).truncationMode(.middle)
-            Text(projectName).font(.headline).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+        AtlasSheetLayout(kind == .pull ? "Pull into \(branch)" : publish ? "Publish \(branch)" : "Push \(branch)", subtitle: projectName) {
             Text(command).font(.system(size: AtlasTheme.TextSize.small, design: .monospaced)).textSelection(.enabled)
                 .lineLimit(4).truncationMode(.middle)
                 .padding(AtlasTheme.Space.m).frame(maxWidth: .infinity, alignment: .leading)
@@ -762,14 +744,12 @@ struct RepositoryConfirmationSheet: View {
                 }
             }
             .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(kind == .pull ? "Pull" : publish ? "Publish" : "Push") { confirm(expectation); dismiss() }
-                    .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
-            }
+        } buttons: {
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(kind == .pull ? "Pull" : publish ? "Publish" : "Push") { confirm(expectation); dismiss() }
+                .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
         }
-        .padding(AtlasTheme.Space.xxl).frame(width: 500)
+        .frame(width: 500)
     }
     private func row(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: AtlasTheme.Space.m) {

@@ -23,9 +23,7 @@ struct FeedbackSheet: View {
     @State private var sending: Task<Void, Never>?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text(request.crashes.isEmpty ? "Send Feedback" : "Send the Report")
-                .font(.system(size: AtlasTheme.TextSize.title, weight: .semibold))
+        AtlasSheetLayout(request.crashes.isEmpty ? "Send Feedback" : "Send the Report") {
             Text("Nothing leaves your Mac until you press Send. It goes to \(FeedbackDestination.supportAddress)"
                  + (request.crashes.isEmpty ? "." : ", with the crash report (\(request.crashes.count)).")
                  + " File contents, task instructions, terminal output and transcripts are never included.")
@@ -39,14 +37,12 @@ struct FeedbackSheet: View {
                 Button("Show What’s in It") { show() }.buttonStyle(.link).disabled(working)
             }
             if let problem { Text(problem).font(.system(size: AtlasTheme.TextSize.small)).foregroundStyle(AtlasTheme.failure) }
-            HStack {
-                Spacer()
-                Button("Cancel") { sending?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
-                Button(working ? "Preparing…" : "Send…") { send() }.keyboardShortcut(.defaultAction)
-                    .buttonStyle(.atlasProminent).disabled(working || (what.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && request.crashes.isEmpty))
-            }
+        } buttons: {
+            Button("Cancel") { sending?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+            Button(working ? "Preparing…" : "Send…") { send() }.keyboardShortcut(.defaultAction)
+                .buttonStyle(.atlasProminent).disabled(working || (what.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && request.crashes.isEmpty))
         }
-        .padding(AtlasTheme.Space.xl).frame(width: 520).atlasSheet()
+        .frame(width: 520).atlasSheet()
     }
 
     /// The zip as it would be sent, revealed in Finder.

@@ -28,26 +28,20 @@ struct GraphInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: AtlasTheme.Space.xs) {
-                    Text(area?.name ?? (workspaceOnly ? "Workspace-only changes" : edge != nil || recoveryError != nil ? "Where this connection is found" : "Selection unavailable"))
-                        .font(.system(size: AtlasTheme.TextSize.title, weight: .semibold)).textSelection(.enabled)
-                    Text(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "Unavailable project")
-                        .font(.caption).foregroundStyle(AtlasTheme.muted)
+            // UI4: never Escape window-wide (it hid details from a search field).
+            InspectorHeader(expanded: store.workspace.inspectorExpanded, focusHelp: "Focus graph details (⌘⇧Return)", hideLabel: "Hide graph details",
+                            toggleExpanded: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
+                            hide: { store.workspace.hideDetails() }) {
+                Text(area?.name ?? (workspaceOnly ? "Workspace-only changes" : edge != nil || recoveryError != nil ? "Where this connection is found" : "Selection unavailable"))
+                    .textSelection(.enabled)
+            } detail: {
+                Text(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "Unavailable project")
+                    .font(.caption).foregroundStyle(AtlasTheme.muted)
+                if let area {
+                    Button("New Task in This Area…") { store.beginTask(projectID: projectID, areaID: area.id) }
+                        .font(.caption)
+                        .accessibilityLabel("New task in \(area.name), \(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "project")")
                 }
-                Spacer()
-                Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
-                    Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }.buttonStyle(AtlasIconButtonStyle()).accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
-                    .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus graph details (⌘⇧Return)")
-                Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide graph details")
-                    .help("Hide details (⌘⇧W)") // UI4: never Escape window-wide (it hid details from a search field)
-            }.padding(AtlasTheme.Space.xl)
-            if let area {
-                Button("New Task in This Area…") { store.beginTask(projectID: projectID, areaID: area.id) }
-                    .font(.caption).padding(.horizontal, AtlasTheme.Space.xl).padding(.bottom, AtlasTheme.Space.l)
-                    .accessibilityLabel("New task in \(area.name), \(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "project")")
             }
             Divider().overlay(AtlasTheme.line)
             ScrollView {

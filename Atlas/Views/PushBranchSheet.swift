@@ -19,9 +19,7 @@ struct PushBranchSheet: View {
     private var command: String { "git push \(remote) \(head.map { String($0.prefix(10)) } ?? "…"):refs/heads/\(branch)" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text("Push Branch").font(.system(size: AtlasTheme.TextSize.title, weight: .semibold))
-            Text(session?.headline ?? "This task").foregroundStyle(AtlasTheme.muted).lineLimit(2)
+        AtlasSheetLayout("Push Branch", subtitle: session?.headline ?? "This task") {
             if let status, !status.remotes.isEmpty {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: AtlasTheme.Space.m, verticalSpacing: AtlasTheme.Space.s) {
                     GridRow {
@@ -53,25 +51,22 @@ struct PushBranchSheet: View {
                 Text(status == nil ? "Reading the repository's remotes…" : "This repository has no remote to push to; add one in Terminal first.")
                     .foregroundStyle(AtlasTheme.muted)
             }
-            Divider()
-            HStack {
-                Spacer()
-                if case .pushed? = push {
-                    if status?.web?.compare(base: status?.baseBranch ?? "main", branch: branch) != nil {
-                        Button("Open Pull Request") { store.openPullRequest(sessionID); dismiss() }.buttonStyle(.atlasProminent)
-                    } else {
-                        Button("Copy Branch Name") { store.openPullRequest(sessionID); dismiss() }
-                    }
-                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+        } buttons: {
+            if case .pushed? = push {
+                if status?.web?.compare(base: status?.baseBranch ?? "main", branch: branch) != nil {
+                    Button("Open Pull Request") { store.openPullRequest(sessionID); dismiss() }.buttonStyle(.atlasProminent)
                 } else {
-                    Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                    Button("Push") { if let head { store.pushBranch(sessionID, remote: remote, branch: branch, head: head) } }
-                        .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
-                        .disabled(head == nil || remote.isEmpty || !BranchName.isValid(branch) || push == .running)
+                    Button("Copy Branch Name") { store.openPullRequest(sessionID); dismiss() }
                 }
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            } else {
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Push") { if let head { store.pushBranch(sessionID, remote: remote, branch: branch, head: head) } }
+                    .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
+                    .disabled(head == nil || remote.isEmpty || !BranchName.isValid(branch) || push == .running)
             }
         }
-        .padding(AtlasTheme.Space.xl).frame(width: 540)
+        .frame(width: 540)
         .onAppear {
             store.refreshBranchStatus(sessionID)
             if flows.pushes[sessionID] != .running { flows.pushes[sessionID] = nil }

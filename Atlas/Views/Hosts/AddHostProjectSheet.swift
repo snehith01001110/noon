@@ -12,9 +12,11 @@ struct AddHostProjectSheet: View {
         SetupProgressObserver(setup: model.setup) { setupRunning in content(setupRunning: setupRunning) }
     }
     @ViewBuilder private func content(setupRunning: Bool) -> some View {
+        // PL20: the sheets' title and inset; its steps keep Cancel at the top, as the
+        // folder-setup step embeds a sheet with its own buttons at the bottom.
         VStack(alignment: .leading, spacing: AtlasTheme.Space.xl) {
             HStack {
-                Text("Add Project over SSH").font(.title2)
+                Text("Add Project over SSH").font(.system(size: AtlasTheme.TextSize.title, weight: .semibold))
                 Spacer()
                 Button("Cancel") { model.cancel(); dismiss() }.keyboardShortcut(.cancelAction).disabled(model.adding || setupRunning)
             }
@@ -26,7 +28,7 @@ struct AddHostProjectSheet: View {
             }
             if let error = model.error { Text(error).font(.callout).foregroundStyle(AtlasTheme.failure).textSelection(.enabled) }
         }
-        .padding(AtlasTheme.Space.xxl).frame(width: 760, height: model.step == .computer ? 480 : 560)
+        .padding(AtlasTheme.Space.xl).frame(width: 760, height: model.step == .computer ? 480 : 560)
         .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.controlTint)
         .interactiveDismissDisabled(model.adding || setupRunning)
         .onAppear {

@@ -70,14 +70,11 @@ struct MergeFlowSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text("Commit and Merge").font(.system(size: AtlasTheme.TextSize.title, weight: .semibold))
-            Text(session?.headline ?? "This task").foregroundStyle(AtlasTheme.muted).lineLimit(2)
+        AtlasSheetLayout("Commit and Merge", subtitle: session?.headline ?? "This task") {
             if let run { progress(run) } else { choices }
-            Divider()
+        } buttons: {
             buttons
         }
-        .padding(AtlasTheme.Space.xl)
         .frame(width: 520)
         .onAppear {
             guard !prepared else { return }
@@ -187,19 +184,16 @@ struct MergeFlowSheet: View {
         }
     }
 
-    private var buttons: some View {
-        HStack {
-            Spacer()
-            if let run {
-                Button(run.progress.finished ? "Done" : "Close") { if run.progress.finished { flows.dismiss(sessionID) }; dismiss() }
-                    .keyboardShortcut(.defaultAction)
-                    .help(run.progress.finished ? "" : "It goes on; Changes shows each step")
-            } else {
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(commit && !uncommitted.isEmpty ? "Commit and Merge" : "Merge") { start() }
-                    .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
-                    .disabled(!canStart)
-            }
+    @ViewBuilder private var buttons: some View {
+        if let run {
+            Button(run.progress.finished ? "Done" : "Close") { if run.progress.finished { flows.dismiss(sessionID) }; dismiss() }
+                .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
+                .help(run.progress.finished ? "" : "It goes on; Changes shows each step")
+        } else {
+            Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(commit && !uncommitted.isEmpty ? "Commit and Merge" : "Merge") { start() }
+                .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
+                .disabled(!canStart)
         }
     }
     private var canStart: Bool {

@@ -414,6 +414,7 @@ private struct MergeLine: View {
                     Button(page == nil ? "Copy Branch Name" : "Open Pull Request") { store.openPullRequest(sessionID) }.controlSize(.small)
                 }
             }
+            .buttonStyle(.atlasSecondary)
             .task(id: "\(changes.headCommit):\(changes.observedAt / 30_000)") { store.refreshBranchStatus(sessionID) }
         }
     }
@@ -451,13 +452,14 @@ private struct MergeLine: View {
                     .help(UpdateOffer.askRefusal(agent: agent) ?? "Paste a message into the agent's input asking it to merge '\(target)' and resolve these files. You send it.")
                 }
             }
+            .buttonStyle(.atlasSecondary)
         }
     }
     /// PL10: Commit and Merge…, whenever the agent isn't working.
     private var offered: Bool { store.record(sessionID).map(store.canOfferMergeFlow) == true }
     @ViewBuilder private var mergeButton: some View {
         if offered {
-            Button("Merge…", systemImage: "arrow.triangle.merge") { flows.request = sessionID }.controlSize(.small)
+            Button("Merge…", systemImage: "arrow.triangle.merge") { flows.request = sessionID }.controlSize(.small).buttonStyle(.atlasSecondary)
                 .help("Commit what's uncommitted and merge into '\(target)' (with the repository's hooks unless you choose otherwise), then, if you choose, free the workspace and push.")
         }
     }
@@ -520,7 +522,7 @@ private struct MergeLine: View {
                     Label("Commit and Merge didn't finish when Noon stopped. " + run.progress.summary(run.plan).joined(separator: " "),
                           systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button("Dismiss") { flows.dismiss(sessionID) }.controlSize(.small)
+                    Button("Dismiss") { flows.dismiss(sessionID) }.controlSize(.small).buttonStyle(.atlasSecondary)
                 }
             }
             if let run = flows.runs[sessionID], !run.progress.finished, let step = run.progress.running {
@@ -528,7 +530,7 @@ private struct MergeLine: View {
                     ProgressView().controlSize(.mini)
                     Text(MergeFlowText.label(step, plan: run.plan) + "…").foregroundStyle(AtlasTheme.muted)
                     Spacer(minLength: 0)
-                    Button("Show") { flows.request = sessionID }.controlSize(.small)
+                    Button("Show") { flows.request = sessionID }.controlSize(.small).buttonStyle(.atlasSecondary)
                 }
             }
             // CO5: with its uncommitted changes too (CO3), a prediction.

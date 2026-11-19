@@ -98,29 +98,20 @@ struct SessionInspector: View {
     }
 
     private func header(_ session: SessionRecord) -> some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.s) {
-            HStack(alignment: .center, spacing: AtlasTheme.Space.m) {
-                AgentNameField(sessionID: session.id).id(session.id)
-                SessionStatusBadge(session: session)
-                if let host = store.connection(forSession: session.id)?.endpoint.hostID {
-                    Text("on \(store.hostAliases[host] ?? host)").font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                controls(session)
-                Button {
-                    store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded)
-                } label: {
-                    Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }.buttonStyle(AtlasIconButtonStyle())
-                    .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
-                    .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus task details (⌘⇧Return)")
-                Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide task details").help("Hide details (⌘⇧W)")
+        InspectorHeader(expanded: store.workspace.inspectorExpanded, focusHelp: "Focus task details (⌘⇧Return)", hideLabel: "Hide task details",
+                        toggleExpanded: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
+                        hide: { store.workspace.hideDetails() }) {
+            AgentNameField(sessionID: session.id).id(session.id)
+            SessionStatusBadge(session: session)
+            if let host = store.connection(forSession: session.id)?.endpoint.hostID {
+                Text("on \(store.hostAliases[host] ?? host)").font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
             }
+        } accessory: {
+            controls(session)
+        } detail: {
             Text(session.headline).font(.system(size: AtlasTheme.TextSize.body)).foregroundStyle(AtlasTheme.text.opacity(0.92))
                 .lineLimit(2).help(session.instructionsTruncated == true ? session.title + "…" : session.title).textSelection(.enabled)
         }
-        .padding(.horizontal, AtlasTheme.Space.l).padding(.top, AtlasTheme.Space.l).padding(.bottom, AtlasTheme.Space.s)
         // The agent's color: a solid bar along the top and a wash fading down from it, so
         // the focused agent is clear at a glance.
         .background(alignment: .top) {
@@ -400,26 +391,22 @@ private struct SessionWorkspaceRecoveryButton: View {
                 }.padding(AtlasTheme.Space.xl).frame(width: 370)
             }
             .sheet(item: confirmation) { captured in
-                VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-                    Text(captured.actionTitle + "?").font(.headline)
-                    Text(captured.title).font(.subheadline).lineLimit(3).help(captured.title)
+                AtlasSheetLayout(captured.actionTitle + "?", subtitle: captured.title) {
                     Text(captured.workspace).font(.caption).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     Label(captured.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
                     Text(captured.explanation).font(.body).fixedSize(horizontal: false, vertical: true)
                     Text("No agent will start and no files will be removed. Your workspace files, branch and task history will be kept.")
                         .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Spacer()
-                        Button("Cancel") { recovery.cancelConfirmation() }.keyboardShortcut(.cancelAction)
-                        Button(captured.actionTitle) {
-                            Task {
-                                await recovery.confirm(id: captured.id)
-                                if recovery.canPresent(sessionID: session.id) { showingInspection = true }
-                            }
-                        }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
-                    }
-                }.padding(AtlasTheme.Space.xxl).frame(width: 420).atlasSheet()
+                } buttons: {
+                    Button("Cancel") { recovery.cancelConfirmation() }.keyboardShortcut(.cancelAction)
+                    Button(captured.actionTitle) {
+                        Task {
+                            await recovery.confirm(id: captured.id)
+                            if recovery.canPresent(sessionID: session.id) { showingInspection = true }
+                        }
+                    }.buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
+                }.frame(width: 420).atlasSheet()
             }
     }
 }

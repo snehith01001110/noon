@@ -14,8 +14,7 @@ struct AskAgentSheet: View {
     private var refusal: String? { agent.flatMap(UpdateOffer.askRefusal) ?? (agent == nil ? "The task is gone." : nil) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-            Text("Ask Agent to Resolve").font(.system(size: AtlasTheme.TextSize.title, weight: .semibold))
+        AtlasSheetLayout("Ask Agent to Resolve") {
             Text("Noon pastes this into the agent's input in its terminal. Read it there and press Return to send it; Noon doesn't send it for you.")
                 .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $message)
@@ -27,17 +26,15 @@ struct AskAgentSheet: View {
                 Text("The agent has ended: Noon resumes it in its workspace first.")
                     .font(.system(size: AtlasTheme.TextSize.caption)).foregroundStyle(AtlasTheme.muted)
             }
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Paste into the Agent's Input") {
-                    store.askAgent(request.id, message: message); dismiss()
-                }
-                .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
-                .disabled(refusal != nil || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } buttons: {
+            Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Paste into the Agent's Input") {
+                store.askAgent(request.id, message: message); dismiss()
             }
+            .buttonStyle(.atlasProminent).keyboardShortcut(.defaultAction)
+            .disabled(refusal != nil || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(AtlasTheme.Space.xl).frame(width: 520)
+        .frame(width: 520)
         .onAppear {
             if message.isEmpty {
                 message = AskAgentText.resolve(target: request.target, files: request.files, copy: request.copy.map { ($0.project, $0.path) })

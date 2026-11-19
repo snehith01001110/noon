@@ -26,17 +26,16 @@ struct ProjectSetupSheet: View {
 
     var body: some View {
         if let form = model.form {
-            VStack(alignment: .leading, spacing: AtlasTheme.Space.l) {
-                Text(ProjectSetupText.title(form.folderName)).font(.title3.weight(.semibold))
-                    .lineLimit(2).help(form.root)
+            AtlasSheetLayout(ProjectSetupText.title(form.folderName), titleHelp: form.root) {
                 if let operation = model.operation {
                     progress(operation)
                 } else {
                     plan(form)
                 }
+            } buttons: {
                 buttons(form)
             }
-            .padding(AtlasTheme.Space.xxl).frame(width: 520, alignment: .leading)
+            .frame(width: 520, alignment: .leading)
             .interactiveDismissDisabled(model.isRunning)
         }
     }
@@ -114,20 +113,17 @@ struct ProjectSetupSheet: View {
     }
 
     @ViewBuilder private func buttons(_ form: ProjectSetupForm) -> some View {
-        HStack {
-            Spacer()
-            if let operation = model.operation {
-                if operation.state.isRunning {
-                    Button("Cancel") { model.cancel() }.keyboardShortcut(.cancelAction).disabled(!operation.canCancel)
-                } else {
-                    Button("Close") { model.dismiss() }.keyboardShortcut(.defaultAction)
-                }
+        if let operation = model.operation {
+            if operation.state.isRunning {
+                Button("Cancel") { model.cancel() }.keyboardShortcut(.cancelAction).disabled(!operation.canCancel)
             } else {
-                Button("Cancel") { model.dismiss() }.keyboardShortcut(.cancelAction).disabled(model.starting)
-                Button(model.starting ? "Starting…" : "Set Up and Add") { model.start() }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.atlasProminent)
-                    .disabled(model.starting || !form.canSubmit)
+                Button("Close") { model.dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.atlasProminent)
             }
+        } else {
+            Button("Cancel") { model.dismiss() }.keyboardShortcut(.cancelAction).disabled(model.starting)
+            Button(model.starting ? "Starting…" : "Set Up and Add") { model.start() }
+                .keyboardShortcut(.defaultAction).buttonStyle(.atlasProminent)
+                .disabled(model.starting || !form.canSubmit)
         }
     }
 }

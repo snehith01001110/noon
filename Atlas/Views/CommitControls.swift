@@ -138,7 +138,7 @@ struct CommitForm: View {
 
     private var stageAllButton: some View {
         Button("Stage All", systemImage: "plus.circle") { model.stageAll(sessionID: sessionID, fileIDs: summary.stageAllIDs) }
-            .controlSize(.small).fixedSize()
+            .controlSize(.small).fixedSize().buttonStyle(.atlasSecondary)
             .disabled(running || summary.stageAllIDs.isEmpty)
             .help("git add every unstaged and untracked file listed")
     }
