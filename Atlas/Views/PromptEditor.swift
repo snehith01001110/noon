@@ -15,6 +15,8 @@ struct PromptEditor: NSViewRepresentable {
     var onFocusChange: ((Bool) -> Void)? = nil
     /// Space around the text; the composer lines its text up with the chips beneath.
     var inset = NSSize(width: 8, height: 10)
+    /// SK3: lets a suggestion list see what is typed and take its keys first.
+    var hooks: PromptCompletionHooks? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
@@ -41,6 +43,8 @@ struct PromptEditor: NSViewRepresentable {
         editor.textContainer?.widthTracksTextView = true
         editor.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         editor.delegate = context.coordinator
+        editor.hooks = hooks
+        hooks?.textView = editor
         editor.setAccessibilityLabel("Task instructions")
         editor.setAccessibilityHelp("Return sends. Shift-Return inserts a new line.")
         editor.onContentHeight = { [weak coordinator = context.coordinator] in coordinator?.parent.onHeightChange?($0) }
@@ -59,6 +63,7 @@ struct PromptEditor: NSViewRepresentable {
             editor.reportHeight()
         }
         editor.placeholder = placeholder
+        if editor.hooks !== hooks { editor.hooks = hooks; hooks?.textView = editor }
         editor.submit = { if context.coordinator.parent.canSubmit { context.coordinator.parent.onSubmit() } }
         editor.needsDisplay = true
         if context.coordinator.focusRequest != focusRequest {
@@ -79,6 +84,11 @@ struct PromptEditor: NSViewRepresentable {
             parent.text = editor.string
             editor.needsDisplay = true
         }
+        /// SK3: the caret moved (a click, an arrow): an open list follows it or closes.
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let editor = notification.object as? PromptTextView, !editor.hasMarkedText() else { return }
+            editor.hooks?.onEdit?(editor.string, editor.selectedRange().location, false)
+        }
     }
 }
 
@@ -97,8 +107,16 @@ final class PromptTextView: NSTextView {
         reportHeight()
     }
     var submit: (() -> Void)?
+    /// SK3: a suggestion list's hooks (none: every key behaves as before).
+    weak var hooks: PromptCompletionHooks?
+    /// Text arriving by paste or drop: it never opens the list.
+    private var pasting = false
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // An open list takes Up, Down, Return, Tab and Escape first: never while an
+        // input method composes, nor with a modifier down.
+        if let hooks, !hasMarkedText(), modifiers.intersection([.command, .control, .option, .shift]).isEmpty,
+           let key = PromptKey(keyCode: event.keyCode), hooks.onKey?(key) == true { return }
         if (event.keyCode == 36 || event.keyCode == 76), !hasMarkedText(), !modifiers.contains(.control) {
             if modifiers.intersection([.shift, .option]).isEmpty { submit?() }
             else { insertText("\n", replacementRange: selectedRange()) }
@@ -125,8 +143,14 @@ final class PromptTextView: NSTextView {
 
     // MARK: Growing with the text
 
+    override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        pasting = true
+        defer { pasting = false }
+        return super.readSelection(from: pboard, type: type)
+    }
     override func didChangeText() {
         super.didChangeText()
+        if !hasMarkedText() { hooks?.onEdit?(string, selectedRange().location, !pasting) }
         // Typed text: report now, so the box takes its new height in the same update as
         // the text. Reported a turn later, a new line first scrolled the text up and a
         // deleted one left its empty line for a frame, and the sidebar jumped.
@@ -166,4 +190,28 @@ final class PromptTextView: NSTextView {
         if accepted { onFocusChange?(false) }
         return accepted
     }
+}
+
+/// SK3: the keys a suggestion list can take from the editor.
+enum PromptKey: Equatable {
+    case up, down, accept, dismiss
+    init?(keyCode: UInt16) {
+        switch keyCode {
+        case 126: self = .up
+        case 125: self = .down
+        case 36, 76, 48: self = .accept   // Return, keypad Enter, Tab
+        case 53: self = .dismiss          // Escape
+        default: return nil
+        }
+    }
+}
+
+/// SK3: how a suggestion list follows the editor. `onEdit` gets the text, the caret
+/// (UTF-16) and whether it was typed (not pasted or dropped, and not a caret move);
+/// `onKey` returns true when it used the key.
+@MainActor final class PromptCompletionHooks {
+    var onEdit: ((String, Int, Bool) -> Void)?
+    var onKey: ((PromptKey) -> Bool)?
+    weak var textView: PromptTextView?
+    init() {}
 }

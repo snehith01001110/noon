@@ -447,6 +447,8 @@ private struct QuickTaskComposer: View {
     @State private var focused = false
     /// XP9: the remembered "Also works in" turned off for this task (a click on its chip).
     @State private var alsoOff = false
+    /// SK3: the agent's skills suggested while a name is typed.
+    @StateObject private var skills = AgentSkillsModel()
 
     private var project: AtlasProject? { projects.first { $0.id == projectID } }
     /// XP9: the projects this one's tasks also work in, remembered from the New Task sheet.
@@ -496,9 +498,10 @@ private struct QuickTaskComposer: View {
                 ProjectFolderConfirmation(projectID: id)
             }
             VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
+                SkillSuggestionList(model: skills)
                 PromptEditor(text: $draft.text, placeholder: placeholder, canSubmit: canSendQuickTask, focusRequest: draft.focusRequest,
                              onSubmit: sendQuickTask, onHeightChange: { editorHeight = $0 }, onFocusChange: { focused = $0 },
-                             inset: Self.editorInset)
+                             inset: Self.editorInset, hooks: skills.hooks)
                     // Exactly the text's height (one line at least, as measured), so
                     // adding or deleting a line moves the box by that line only.
                     .frame(height: min(max(editorHeight, 20), 168))
@@ -525,6 +528,16 @@ private struct QuickTaskComposer: View {
                 ToolsProblemView(problem: problem)
             }
         }.padding(.horizontal, AtlasTheme.Space.m).padding(.top, AtlasTheme.Space.s).padding(.bottom, AtlasTheme.Space.m)
+        .onChange(of: skillsSource, initial: true) { _, _ in configureSkills() }
+    }
+    /// SK3: what the suggestions depend on; any change asks again.
+    private var skillsSource: String {
+        let key = projectID?.uuidString.lowercased()
+        return "\(store.taskAgent.name)|\(key ?? "")|\(key.flatMap { store.connection(forProject: $0)?.agentSkillsAvailable } == true)"
+    }
+    private func configureSkills() {
+        let key = projectID?.uuidString.lowercased()
+        skills.configure(agent: store.taskAgent.name, projectKey: key, connection: key.flatMap { store.connection(forProject: $0) })
     }
 
     private var projectChip: some View {

@@ -173,6 +173,29 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
         .frame(width: size.width, height: size.height).background(AtlasTheme.background))
 }
 
+/// SK3: the composer's card with the list open over the typed name.
+@MainActor private func skillSuggestions() -> some View {
+    let model = AgentSkillsModel()
+    model.preview(agent: "Claude Code", skills: [
+        AgentSkill(name: "release", description: "Tag, build and publish a release", source: .project, argumentHint: "[version]"),
+        AgentSkill(name: "review", description: "Review the current branch for bugs", source: .personal),
+        AgentSkill(name: "refactor-plan", description: "Plan a refactor before changing code", source: .personal),
+        AgentSkill(name: "tools:repro", description: "Reproduce a reported bug in a test", source: .plugin),
+        AgentSkill(name: "deploy", description: "Not matched", source: .project),
+    ], text: "/re")
+    return VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
+        Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: AtlasTheme.Space.zero) {
+            SkillSuggestionList(model: model)
+            PromptEditor(text: .constant("/re"), canSubmit: true, onSubmit: {}, inset: NSSize(width: 13, height: 10), hooks: model.hooks)
+                .frame(height: 38)
+        }
+        .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: AtlasTheme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: AtlasTheme.Radius.card).strokeBorder(AtlasTheme.accent.opacity(0.55)))
+    }
+    .padding(AtlasTheme.Space.m).frame(width: 380, height: 300).background(AtlasTheme.background)
+}
+
 @MainActor private func screens() -> [Screen] {
     func window(_ store: AtlasStore) -> AnyView { AnyView(ContentView().background(PulseClockDriver().frame(width: 0, height: 0))) }
     return [
@@ -230,6 +253,9 @@ private let projectAPI = "f0466c34-c3d9-4295-9d38-04c3cf415f9c"
             store.rememberAgentOptions(AgentOptions(model: "opus", mode: .plan, effort: "high"), projectID: project, agent: "Claude Code")
             store.beginTask(projectID: project)
         }, view: { _ in AnyView(NewTaskView()) }),
+        // SK3: the task box's skill suggestions, from made-up skills, "/re" typed.
+        Screen(name: "skill-suggestions", summary: "Skills suggested in the task box", size: CGSize(width: 380, height: 300), prepare: { _ in },
+               view: { _ in AnyView(skillSuggestions()) }),
         Screen(name: "cleanup", summary: "Workspace Cleanup", size: CGSize(width: 900, height: 600), prepare: { _ in },
                view: { _ in AnyView(WorkspaceCleanupView().atlasSheet()) }),
         Screen(name: "settings", summary: "Settings", size: CGSize(width: 520, height: 420), prepare: { _ in },

@@ -22,6 +22,8 @@ struct NewTaskView: View {
     /// PL5: the agent's model, mode and other options (remembered per project and agent).
     @State private var options = AgentOptions()
     @State private var customModel = false
+    /// SK3: the agent's skills suggested while a name is typed.
+    @StateObject private var skills = AgentSkillsModel()
     /// UI6: the fields' measured height; they scroll past `fieldsCap`.
     @State private var fieldsHeight: CGFloat = 0
     /// UI6: a 720 pt window leaves a sheet about 650 pt; the title, the buttons and the
@@ -224,8 +226,12 @@ struct NewTaskView: View {
             // P1.14b (the user's decision, November 16): the legacy "target areas"
             // picker is gone; the map's systems are the one way to give context.
             if usesSystems { systemsPicker }
-            PromptEditor(text: $title, canSubmit: canSubmit, focusOnAppear: true, onSubmit: submitTask)
+            if skills.showing { SkillSuggestionList(model: skills).atlasPanel() }
+            PromptEditor(text: $title, canSubmit: canSubmit, focusOnAppear: true, onSubmit: submitTask, hooks: skills.hooks)
                 .frame(height: 130).atlasPanel()
+                .onChange(of: "\(taskAgent.name)|\(projectKey ?? "")|\(connection.agentSkillsAvailable)", initial: true) { _, _ in
+                    skills.configure(agent: taskAgent.name, projectKey: projectKey, connection: projectKey == nil ? nil : connection)
+                }
             Text("Return to run · Shift-Return for a new line")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
             if let problem = TaskInstructions.problem(title) {
@@ -281,7 +287,8 @@ struct NewTaskView: View {
     private var buttons: some View {
         HStack {
             Spacer()
-            Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
+            // SK3: while suggestions show, Escape closes them first (the editor takes it).
+            Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(skills.showing ? nil : .cancelAction)
             Button("Save Draft") { store.saveDraft(title: title, provider: taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
                 .disabled(!canSave)
             Button("Run with \(taskAgent.name)") { submitTask() }

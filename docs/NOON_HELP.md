@@ -247,6 +247,21 @@ up, and does nothing until you click **Set Up and Add**:
   has Model, Mode and Effort too. All are remembered per project and agent,
   and Resume keeps a task's. **Other Command…** runs
   another agent or your own command with the same instructions.
+- **Skills in the task box:** a skill named in the instructions runs when the
+  task starts: in Claude Code start with `/name` and its arguments
+  (`/release 1.2`), in Codex mention `$name` anywhere. Type `/` at the start
+  (Claude Code) or `$` and a letter (Codex), in the composer or New Task, and
+  the matching skills are listed with what each does and where it comes from
+  (Project: committed in the repository; Yours: your own folders; Plugin).
+  Up and Down choose, Return or Tab uses one, Escape closes the list; with no
+  list, every key does what it did. The list is only a help: whatever you
+  type is sent as typed, and a pasted `$PATH` opens nothing. Noon reads the
+  skills' names and descriptions on the computer where the task will run
+  (a project's committed skills, as the new workspace will hold them) and
+  keeps none of it. Not listed, though typing them works: built-in commands
+  (`/init`), Codex's plugin skills, Claude Code's project-scoped plugins, and
+  skills only in "Also works in" projects. Map systems chosen for the task
+  are added after your text, so they become part of a skill's arguments.
 - **Starting:** a new task's row and terminal say what it waits for:
   **Waiting for another task's workspace** (another task's checkout, a merge or
   a cleanup is using the repository), **Checking out**, **Preparing its other

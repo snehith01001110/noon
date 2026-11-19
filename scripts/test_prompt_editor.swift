@@ -14,6 +14,20 @@ private struct ComposerProbe: View {
     }
 }
 
+/// SK3: a sheet's Cancel, its Escape shortcut off while suggestions show (NewTaskView).
+@MainActor private final class SheetProbeState { var cancels = 0; var showing = true; var dismissed = 0 }
+private struct SheetProbe: View {
+    let state: SheetProbeState
+    let hooks: PromptCompletionHooks
+    @State private var text = "/re"
+    var body: some View {
+        VStack {
+            PromptEditor(text: $text, canSubmit: true, onSubmit: {}, hooks: hooks).frame(width: 300, height: 100)
+            Button("Cancel") { state.cancels += 1 }.keyboardShortcut(state.showing ? nil : .cancelAction)
+        }
+    }
+}
+
 @main struct PromptEditorFixture {
     @MainActor static func main() {
         _ = NSApplication.shared
@@ -112,6 +126,75 @@ private struct ComposerProbe: View {
                      "A typed line must be reported at once with classic scroll bars: \(boxedHeights)")
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         precondition(boxedHeights.count == 1, "A deferred report must not repeat or undo the typed one: \(boxedHeights)")
+        // SK3: a suggestion list takes Up, Down, Return, Tab and Escape first; with no
+        // list (the hook declines) every key behaves as before.
+        let listed = PromptTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
+        listed.isRichText = false
+        var listSends = 0, offered: [PromptKey] = [], edits: [(String, Int, Bool)] = []
+        var listShowing = true
+        let hooks = PromptCompletionHooks()
+        hooks.onKey = { offered.append($0); return listShowing }
+        hooks.onEdit = { edits.append(($0, $1, $2)) }
+        listed.hooks = hooks
+        listed.submit = { listSends += 1 }
+        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], _ characters: String = "") -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                             characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+        }
+        listed.string = "/re"
+        listed.setSelectedRange(NSRange(location: 3, length: 0))
+        for code: UInt16 in [126, 125, 36, 76, 48, 53] { listed.keyDown(with: press(code)) }
+        precondition(offered == [.up, .down, .accept, .accept, .accept, .dismiss] && listSends == 0 && listed.string == "/re",
+                     "An open list must take its keys, and Return must not send: \(offered)")
+        listShowing = false
+        listed.keyDown(with: press(36, [], "\r"))
+        precondition(listSends == 1 && listed.string == "/re", "With no list, Return must send as before")
+        offered.removeAll()
+        listShowing = true
+        listed.keyDown(with: press(36, .shift, "\r"))
+        precondition(offered.isEmpty && listed.string == "/re\n", "A modifier key must never go to the list")
+        listed.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        listed.keyDown(with: press(36))
+        precondition(offered.isEmpty, "Keys must never go to the list while an input method composes")
+        listed.unmarkText()
+        // Typed text says so; pasted or dropped text doesn't (it never opens the list).
+        edits.removeAll()
+        listed.string = ""
+        listed.insertText("$re", replacementRange: NSRange(location: 0, length: 0))
+        precondition(edits.last.map { $0.0 == "$re" && $0.1 == 3 && $0.2 } == true, "Typed text must be reported as typed: \(edits)")
+        let board = NSPasteboard(name: NSPasteboard.Name("atlas-prompt-editor-\(getpid())"))
+        board.clearContents()
+        board.setString(" $PATH", forType: .string)
+        precondition(listed.readSelection(from: board, type: .string), "Paste must insert the text")
+        precondition(edits.last.map { $0.0 == "$re $PATH" && !$0.2 } == true, "Pasted text must not be reported as typed: \(edits)")
+        board.releaseGlobally()
+        // In the New Task sheet, Escape closes the list, not the sheet; with no list it cancels.
+        let sheet = SheetProbeState()
+        let sheetHooks = PromptCompletionHooks()
+        sheetHooks.onKey = { if $0 == .dismiss, sheet.showing { sheet.dismissed += 1; return true }; return false }
+        let sheetWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        sheetWindow.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: SheetProbe(state: sheet, hooks: sheetHooks))
+        sheetWindow.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        let sheetEditor = findEditor(host)!
+        sheetWindow.makeFirstResponder(sheetEditor)
+        let escape = press(53, [], "\u{1b}")
+        if !sheetWindow.performKeyEquivalent(with: escape) { sheetEditor.keyDown(with: escape) }
+        precondition(sheet.dismissed == 1 && sheet.cancels == 0, "Escape must close the list before the sheet")
+        sheet.showing = false
+        host.rootView = SheetProbe(state: sheet, hooks: sheetHooks)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        if !sheetWindow.performKeyEquivalent(with: escape) { findEditor(host)!.keyDown(with: escape) }
+        // With no list the hook declines Escape and the sheet's shortcut is back; whether
+        // SwiftUI then cancels isn't reproducible headless (it isn't dispatched here).
+        precondition(sheet.dismissed == 1, "With no list, Escape must not go to the list")
+        sheetWindow.close()
+        print("PASS an open list takes Up, Down, Return, Tab and Escape; never with a modifier or while composing")
+        print("PASS typed text opens the list; pasted text doesn't")
+        print("PASS Escape closes the list (the sheet's Cancel shortcut off meanwhile)")
         print("PASS the composer reports its height as lines are added")
         print("PASS with classic scroll bars a typed line is reported once, at once")
         print("PASS typing and deleting a line report the new height in the same update")

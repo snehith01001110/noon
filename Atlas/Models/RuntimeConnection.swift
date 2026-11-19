@@ -32,6 +32,8 @@ import Foundation
     private(set) var taskCopiesAvailable = false
     /// PL5: `session.start` takes the agent's options (an older host's helper refuses them).
     private(set) var agentOptionsAvailable = false
+    /// SK3: the runtime lists an agent's skills for the task box (`agent.skills`).
+    private(set) var agentSkillsAvailable = false
     /// PL7: the runtime renames tasks (`session.rename`).
     private(set) var sessionRenameAvailable = false
     /// PL11: the runtime updates a task from the project's branch (`session.git.update`).
@@ -78,6 +80,7 @@ import Foundation
                 taskCopiesAvailable = await client.supportsTaskCopies()
                 if case .array(let capabilities) = hello["capabilities"] {
                     agentOptionsAvailable = capabilities.contains(.string("agent_options_v1"))
+                    agentSkillsAvailable = capabilities.contains(.string("agent_skills_v1"))
                     sessionRenameAvailable = capabilities.contains(.string("session_rename_v1"))
                     workspaceUpdateAvailable = capabilities.contains(.string("workspace_update_v1"))
                     branchPushAvailable = capabilities.contains(.string("branch_push_v1"))

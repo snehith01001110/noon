@@ -192,6 +192,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   `--effort low` in Other options is refused with a plain line; Resume keeps
   the task's effort. Other Command… opens the launch sheet with the instructions.
   There's no "Target areas" picker.
+- [ ] **Skills in the task box (SK3):** in a project with a committed
+  `.claude/skills/<name>/SKILL.md`, type `/` in the composer with Claude Code:
+  the project's and your own skills are listed above the field (the render:
+  `build/SK3/screens/skill-suggestions.png`). Up/Down move, Return and Tab
+  use one (`/name ` with a space), Escape closes the list (in New Task it
+  doesn't close the sheet; a second Escape behaves as before), Undo takes a
+  used suggestion back. `/tmp/x` and text pasted with `/` or `$` open no list;
+  Return on a fully typed name sends. With Codex, `$` and a letter lists
+  `.agents/skills`. VoiceOver announces the list and the chosen row. The task
+  runs the skill.
 - [ ] **Trust once per project (PL4):** in a project where you've never run
   Claude Code, start a Claude Code task: it asks once whether to trust the
   project; answer yes. A second task starts without asking. The same with
