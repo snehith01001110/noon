@@ -180,6 +180,11 @@ private struct SheetProbe: View {
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         let sheetEditor = findEditor(host)!
         sheetWindow.makeFirstResponder(sheetEditor)
+        var blurs = 0
+        sheetHooks.onBlur = { blurs += 1 }
+        sheetWindow.makeFirstResponder(nil)
+        precondition(blurs == 1, "Losing the focus must tell the list (it closes)")
+        sheetWindow.makeFirstResponder(sheetEditor)
         let escape = press(53, [], "\u{1b}")
         if !sheetWindow.performKeyEquivalent(with: escape) { sheetEditor.keyDown(with: escape) }
         precondition(sheet.dismissed == 1 && sheet.cancels == 0, "Escape must close the list before the sheet")
@@ -193,7 +198,7 @@ private struct SheetProbe: View {
         precondition(sheet.dismissed == 1, "With no list, Escape must not go to the list")
         sheetWindow.close()
         print("PASS an open list takes Up, Down, Return, Tab and Escape; never with a modifier or while composing")
-        print("PASS typed text opens the list; pasted text doesn't")
+        print("PASS typed text opens the list; pasted text doesn't; losing the focus is told")
         print("PASS Escape closes the list (the sheet's Cancel shortcut off meanwhile)")
         print("PASS the composer reports its height as lines are added")
         print("PASS with classic scroll bars a typed line is reported once, at once")

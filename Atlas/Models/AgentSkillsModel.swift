@@ -17,7 +17,9 @@ import AtlasCore
 
     private var agent = ""
     private var projectKey: String?
-    private var client: RuntimeClient?
+    /// Read at each request: a reconnect keeps the connection and replaces its client.
+    private weak var connection: RuntimeConnection?
+    private var client: RuntimeClient? { connection?.agentSkillsAvailable == true ? connection?.client : nil }
     private var cache: [String: (at: Date, skills: [AgentSkill])] = [:]
     private var loading: Set<String> = []
     /// Typing opened it and nothing closed it since (Escape, the caret leaving the name).
@@ -28,6 +30,17 @@ import AtlasCore
     init() {
         hooks.onEdit = { [weak self] text, caret, typed in self?.edited(text, caret: caret, typed: typed) }
         hooks.onKey = { [weak self] key in self?.key(key) ?? false }
+        // Focus left the editor: close, once a click's tracking is over (a click on a
+        // row that put focus back has used it by then).
+        hooks.onBlur = { [weak self] in
+            RunLoop.main.perform(inModes: [.default]) {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if let view = hooks.textView, view.window?.firstResponder === view { return }
+                    close()
+                }
+            }
+        }
     }
 
     var showing: Bool { !matches.isEmpty }
@@ -37,9 +50,8 @@ import AtlasCore
     /// The agent and project the box starts a task with. Asks for their skills ahead of
     /// typing, so the list is ready when the marker is.
     func configure(agent: String, projectKey: String?, connection: RuntimeConnection?) {
-        let client = connection?.agentSkillsAvailable == true ? connection?.client : nil
-        if agent != self.agent || projectKey != self.projectKey || client !== self.client { close() }
-        self.agent = agent; self.projectKey = projectKey; self.client = client
+        if agent != self.agent || projectKey != self.projectKey || connection !== self.connection { close() }
+        self.agent = agent; self.projectKey = projectKey; self.connection = connection
         _ = skills()
     }
 
@@ -82,7 +94,7 @@ import AtlasCore
 
     /// PL0's renders: made-up skills suggested as if `text` had been typed.
     func preview(agent: String, skills: [AgentSkill], text: String) {
-        self.agent = agent; projectKey = "preview"; client = nil
+        self.agent = agent; projectKey = "preview"; connection = nil
         cache["preview|\(agent)"] = (Date.distantFuture, skills)
         edited(text, caret: text.utf16.count, typed: true)
     }

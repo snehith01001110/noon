@@ -187,7 +187,7 @@ final class PromptTextView: NSTextView {
     }
     override func resignFirstResponder() -> Bool {
         let accepted = super.resignFirstResponder()
-        if accepted { onFocusChange?(false) }
+        if accepted { onFocusChange?(false); hooks?.onBlur?() }
         return accepted
     }
 }
@@ -208,10 +208,12 @@ enum PromptKey: Equatable {
 
 /// SK3: how a suggestion list follows the editor. `onEdit` gets the text, the caret
 /// (UTF-16) and whether it was typed (not pasted or dropped, and not a caret move);
-/// `onKey` returns true when it used the key.
+/// `onKey` returns true when it used the key; `onBlur` says the focus left.
 @MainActor final class PromptCompletionHooks {
     var onEdit: ((String, Int, Bool) -> Void)?
     var onKey: ((PromptKey) -> Bool)?
+    /// The editor lost the keyboard focus.
+    var onBlur: (() -> Void)?
     weak var textView: PromptTextView?
     init() {}
 }
