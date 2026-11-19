@@ -297,7 +297,7 @@ Sources beyond the remaining budget are reported as partial coverage.
 | Large images, fonts or data Noon doesn't read (over the per-file limit, or past the 512 MiB in all) | Identified by size only, not opened, so gigabytes of assets don't slow the map. |
 | A sparse checkout | Files outside it aren't on disk, so they aren't mapped; Map coverage counts them. |
 | An analysis taking over two minutes | The update stops, and the previous map stays. On a first map, the folders and packages found before then stay, without connections. |
-| A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout", and Help → Reveal Logs notes it. When Noon's layout helper itself had failed, the next time you open the view or the map changes after a few seconds it tries its usual layout again. |
+| A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout", and Help → Troubleshooting → Reveal Logs notes it. When Noon's layout helper itself had failed, the next time you open the view or the map changes after a few seconds it tries its usual layout again. |
 
 Symbolic links are never followed, and only the repository's own ignore rules
 apply. Your global Git excludes don't hide files from the map. Files the Mac
@@ -327,7 +327,7 @@ a few seconds after files change.
   every limit and gives the reading order. If one of Noon's analyzers stops
   unexpectedly, the line says which ("The web import analysis stopped
   unexpectedly…"); what doesn't depend on it is still shown. That is a bug in Noon:
-  Help → Reveal Logs has where it happened, without your files' contents.
+  Help → Troubleshooting → Reveal Logs has where it happened, without your files' contents.
 - **"Connections between files in Go aren't mapped yet; the map shows their
   folders and packages."**: a real share of your code is in a language whose
   connections Noon doesn't draw yet; the line names up to four. Its folders
@@ -357,7 +357,7 @@ a few seconds after files change.
   empty repository, for example. **Show Structure** shows its systems.
 - **"Couldn't index this project's files: …"**: the index failed, for the
   reason given; the whole map keeps the files last indexed, if any. Help →
-  Reveal Logs has more.
+  Troubleshooting → Reveal Logs has more.
 - **"Couldn't read this project's files. Trying again…"**: Noon reads them
   again by itself, a little later each time.
 - **"Structure ready. Mapping supported connections…":** a project's first
@@ -374,8 +374,8 @@ a few seconds after files change.
   update failed. Retry, or keep working with the previous map.
 - **"Files changed while mapping."**: Noon waits for the files to settle,
   then maps again.
-- **"Noon can't read the map its task service made."**: the map that was
+- **"Noon can't read this project's map."**: the map that was
   made doesn't pass the app's checks (a damaged map, or a bug in Noon). Noon
   shows the last map it could read, if any, and tries again only when a new
   map is made. Update Noon if this keeps happening, or send its log (Help →
-  Reveal Logs), which names what failed.
+  Troubleshooting → Reveal Logs), which names what failed.

@@ -34,7 +34,7 @@ private struct Quick: MergeFlowRunning {
         defaults.set(try JSONEncoder().encode(saved), forKey: MergeFlowModel.key)
         let reopened = MergeFlowModel(defaults: defaults)
         try check(reopened.interrupted["s"]?.progress == progress, "an unfinished run isn't reported on reopening")
-        try check(reopened.interrupted["s"]!.progress.summary(plan).contains { $0.contains("Changes shows its outcome") }, "the report doesn't say what to check")
+        try check(reopened.interrupted["s"]!.progress.summary(plan).contains { $0.contains("Changes shows the result") }, "the report doesn't say what to check")
         // Still said after another reopening, until dismissed.
         try check(MergeFlowModel(defaults: defaults).interrupted["s"] != nil, "the report was lost on the next reopening")
         reopened.dismiss("s")

@@ -475,7 +475,7 @@ private struct Marker: NSViewRepresentable {
     try check(running.count == 1 && running[0].sessionID == "s" && running[0].activity == .committing, "running \(running)")
     let alert = try GitWriteText.quitAlert(running.map { GitWriteInProgress(title: "Fix the parser", committing: $0.activity == .committing) })
         .unwrap("no quit alert while committing")
-    try check(alert.title == "A commit is running in “Fix the parser”" && alert.detail.contains("stops its hooks"), "quit alert \(alert)")
+    try check(alert.title == "A commit is running in “Fix the parser”" && alert.detail.contains("stop the commit"), "quit alert \(alert)")
     await writer.release()
     try await settled(commits)
     try check(commits.running.isEmpty && GitWriteText.quitAlert([]) == nil, "a finished write still asks before quitting")

@@ -349,7 +349,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     list; an empty name goes back to the agent's title; search finds the
     renamed task by its new name and by its instruction;
   - a notification's line under its title starts with the task's title;
-    Settings → "Show task titles in notifications" off leaves what happened
+    Settings → Notifications → "Show task names" off leaves what happened
     and the project;
   - with VoiceOver, a row reads its title first, and Rename Task is among its
     actions.
@@ -482,7 +482,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   start a dev server in the background; Stop Task… says it also ends one
   command; after Stop, nothing it started still runs (`ps`), and your own
   terminal `cd`'d into the workspace is untouched.
-- [ ] **Your terminal font (PL21, pending):** Settings → Terminal lists the
+- [ ] **Your terminal font (PL21, pending):** Settings → Appearance lists the
   fixed-width fonts installed (System first), the size (10–24) and the line
   height (1.0–1.6) with a sample; a change reaches every terminal (open or
   hidden, its grid redrawn to fit), Changes, a raw diff, a file and the editor
@@ -1259,7 +1259,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   start and a note when it reads the file the first changed ("Noon: Agent 2
   … modified this file just now"); asked "which other tasks work here?", an
   agent calls `noon_status` with no permission dialog and names the other
-  task. Noon → Settings… "Agents may ask Noon about other tasks" off: a new
+  task. Noon → Settings… → General → "Let agents see other tasks" off: a new
   task has no noon tools and still gets the notes. The agent's card and the
   task's Coordination popover list "Recently, Noon and the agent" (the
   newest five: "Told Agent 1: …", "Asked Noon about session.rs"), and the
@@ -1372,7 +1372,7 @@ each step should look like.
 
 - [ ] **Reconnect:** quit the private app's `atlas-runtime` in Activity
   Monitor, then click Reconnect. Tasks, the map and history come back.
-- [ ] **Reveal Logs:** after running and stopping a task, Help → Reveal
+- [ ] **Reveal Logs:** after running and stopping a task, Help → Troubleshooting → Reveal
   Logs selects `runtime.log` in Finder. It has stamped lines for the
   runtime starting, the task starting and stopping, and Noon connecting,
   and none of the task's instructions or output.

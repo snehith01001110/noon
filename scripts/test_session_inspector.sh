@@ -20,7 +20,7 @@ import re, sys
 inspector = open("Atlas/Views/SessionInspector.swift").read()
 content = open("Atlas/Views/ContentView.swift").read()
 terminal = inspector[inspector.index("ManagedTerminal("):]
-terminal = terminal[:terminal.index("\n                        if let columns")]
+terminal = terminal[:terminal.index("\n                    } else { ProgressView(")]
 if ".id(" in terminal:
     sys.exit("SessionInspector keys its ManagedTerminal by the task: a switch rebuilds the host")
 case = re.search(r"case \.session\(let id\): SessionInspector\(sessionID: id\)[^\n]*", content)

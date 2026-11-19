@@ -27,7 +27,7 @@ fewer steps. It includes everything below; earlier versions don't.
   title it gives its terminal), the state in words, and sections for Needs
   you, Working, Finished and Merged. Rename Task… sets your own name.
 - **One look for every list,** a theme-wide spacing scale, tabs and dividers,
-  and your terminal font, size and line height in Settings → Terminal.
+  and your terminal font, size and line height in Settings → Appearance.
 - **Help in its own window,** searchable, opening on Start here; "Learn More"
   on an error opens the section that explains it. A new install is guided
   through its first session once, and you can skip it.
@@ -374,7 +374,7 @@ pre-merge-commit and commit-msg.
 
 Email [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Include Noon/macOS/provider versions, the action
 you took, the observed result and a small reproduction in a disposable project.
-Attach Noon's log (Help → Reveal Logs shows `runtime.log` and the previous
+Attach Noon's log (Help → Troubleshooting → Reveal Logs shows `runtime.log` and the previous
 `runtime.log.1` in Finder; it records task starts, ends and failures, never
 instructions or terminal output) and, if Noon quit unexpectedly, the newest
 crash report named `Noon…` or `atlas-runtime…` from

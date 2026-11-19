@@ -802,7 +802,7 @@ and what it says when a map is partial.
 
 ## If something goes wrong
 
-- **"Noon isn't connected to its task service":** click **Reconnect**.
+- **"Noon isn't connected":** click **Reconnect**.
   Your tasks and files are kept.
 - **Most error messages** have **Copy Details** for the technical
   information.

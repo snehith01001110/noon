@@ -155,7 +155,7 @@ private func operation(_ kind: RepositoryOperationKind, _ state: RepositoryOpera
     var lost = operation(.push, .running)
     lost.state = .unknown; lost.reason = "lost_after_restart"
     let banner = RepositoryText.banner(lost, status: nil)
-    #expect(banner.tone == .failure && banner.headline.contains("restarted while this push ran") && banner.headline.contains("Check the project in Terminal"))
+    #expect(banner.tone == .failure && banner.headline.contains("restarted while this push ran") && banner.headline.contains("git log @{u}"))
     #expect(!lost.state.isRunning)
     // Refusals of a moved checkout keep the runtime's detail (which names the branch or commit).
     #expect(RepositoryText.extraDetail(reason: "head_moved", detail: "main is now at bbbbbbb, not aaaaaaa as confirmed") != nil)

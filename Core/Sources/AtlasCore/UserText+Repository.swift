@@ -46,7 +46,7 @@ public enum RepositoryText {
         case "branch_changed": return "A different branch is now checked out, so nothing changed. Look again, then confirm."
         case "head_moved": return "The branch moved, so nothing changed. Look again, then confirm."
         case "upstream_changed": return "The branch’s upstream changed, so nothing changed. Look again, then confirm."
-        case "lost_after_restart": return "Noon restarted while this ran, so its outcome is unknown. Check the project in Terminal."
+        case "lost_after_restart": return "Noon restarted while this ran, so its outcome is unknown. Check with git status and git log @{u}."
         case "timeout": return "Git didn’t finish in time and was stopped."
         case "cancelled": return "Cancelled."
         case "interrupted_update": return "The update stopped partway; some files may not be updated."
@@ -118,7 +118,7 @@ public enum RepositoryText {
             headline = running(operation.operation, branch: operation.branch)
             tone = .notice
         case .unknown where operation.reason == "lost_after_restart":
-            headline = "Noon restarted while this \(noun(operation.operation)) ran, so its outcome is unknown. Check the project in Terminal."
+            headline = "Noon restarted while this \(noun(operation.operation)) ran, so its outcome is unknown. Check with git status and git log @{u}."
             tone = .failure
         case .unknown:
             headline = "Noon doesn’t recognize how this \(noun(operation.operation)) ended. Check the project in Terminal."
