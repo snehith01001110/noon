@@ -53,8 +53,8 @@ const SHELL_EVENTS: [&str; 2] = ["ShellRead", "ShellSearch"];
 
 // The structured hook contract needs a Codex of 0.160.0 or later whose help
 // still offers the options Atlas passes and whose hooks feature is stable, so
-// a Codex update keeps it. Hook payloads were checked against 0.160.0 and
-// 0.162.1's source (see `scripts/check_codex_hooks_upstream.py`); anything the
+// a Codex update keeps it. Hook payloads were checked against 0.160.0, 0.162.1
+// and 0.169.0's source (see `scripts/check_codex_hooks_upstream.py`); anything the
 // helper can't read is dropped, never guessed. These probes never start an
 // agent or change its configuration.
 pub fn supported(program: &Path) -> bool {

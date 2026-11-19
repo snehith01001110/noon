@@ -9,6 +9,13 @@ map tickets.
 
 ## Open follow-ups
 
+- From Codex's upstream review to 0.169.0 (November 19), new hook capabilities:
+  `PreModelRequest`/`PostModelRequest` (no matcher; session, turn, model) could
+  show an agent thinking between tool calls (one more trust prompt: the hook
+  definitions change); `CODEX_TOOL_CALL_ID` in tool commands' environment could
+  tie a background process to its call (readable on Linux, restricted on macOS);
+  environment-scoped hooks on remote executors, for SSH hosts later.
+
 - From SK1's repair review (agent.skills, November 18): a SHA-256 repository
   ~~can still lose all its project skills~~ (fixed November 19: 88 bytes per
   object); any failing `rev-parse HEAD` reads as unborn, so a

@@ -314,9 +314,8 @@ override), merge, push, then update the Play checkout without launching it.
    Status): PL18's remainder (PL20 is on `main`, November 19; its visual and
    keyboard acceptance is the user's). Any release waits for the user's word; PL28 is the
    user's own walk-through.
-2. **Codex's upstream review from 0.162.1 to 0.169.0**
-   (`scripts/check_codex_hooks_upstream.py`; the installed check already
-   passes on 0.169.0). Then the follow-ups the across-projects sprint left
+2. **Codex's upstream review is done through 0.169.0** (November 19:
+   nothing Noon reads changed; `build/CodexUpstream/review.md`). Next, the follow-ups the across-projects sprint left
    in FOLLOW_UPS.md (XP11's combined shell command that records no hook
    edit first). The sprint itself is done; its acceptance is the user's.
 3. **The SSH sprint, SH3 onward** ([SSH_SPRINT.md](SSH_SPRINT.md): read its

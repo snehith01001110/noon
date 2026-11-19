@@ -26,8 +26,11 @@ import urllib.request
 REPOSITORY = 'openai/codex'
 # The last release whose hook files were reviewed against codex.rs. 0.160.0's
 # payloads were checked first; 0.162.1 changed only how matchers are compiled,
-# with the same result for Atlas's match-all hooks.
-REVIEWED = 'rust-v0.162.1'
+# with the same result for Atlas's match-all hooks; 0.169.0 (November 19) made
+# local tool hooks' `cwd` the command's own directory (already relied on), added
+# model-request and environment hooks and plugin content trust: nothing else Atlas
+# reads changed (build/CodexUpstream/review.md).
+REVIEWED = 'rust-v0.169.0'
 FILES = [
     # What a hook receives on stdin, and the events Atlas registers.
     'codex-rs/hooks/src/schema.rs',
