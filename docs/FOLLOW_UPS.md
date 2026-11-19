@@ -10,18 +10,15 @@ map tickets.
 ## Open follow-ups
 
 - From SK1's repair review (agent.skills, November 18): a SHA-256 repository
-  can still lose all its project skills (the 64-byte per-object estimate fits
-  SHA-1's `cat-file` header, not SHA-256's ~77; the list does say truncated;
-  about 80 would close it); any failing `rev-parse HEAD` reads as unborn, so a
+  ~~can still lose all its project skills~~ (fixed November 19: 88 bytes per
+  object); any failing `rev-parse HEAD` reads as unborn, so a
   project whose `.git` is gone or unreadable shows no project skills with
   `truncated: false` (needs Git's exit code, 1 vs 128, which
   `GitReader::bytes` doesn't return); a file swapped for a FIFO between the
   stat and the open can still block; `committed()` starts `git config` after
   the deadline passed (killed at once); `plugins()` reads its JSON without
-  checking the deadline. Also measured that day: `test_js_graph.py`'s
-  evidence-budget case takes 9–10 s of its 12 s call timeout on a debug
-  runtime and timed out twice on a machine waking from sleep (passes alone and
-  in the full suite on a quiet machine, on `main` and the SK1 branch alike).
+  checking the deadline. (`test_js_graph.py`'s evidence-budget case, 9–10 s
+  of a 12 s wait, now waits 40 s: fixed November 19.)
 
 - From AL1's review (agents' files on the map, November 17): the 120-line cap
   is per whole map, so several projects shown each draw 120; a file another

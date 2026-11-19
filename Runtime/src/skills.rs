@@ -408,12 +408,13 @@ fn committed(found: &mut Found, project: &Path, agent: Agent) -> Result<()> {
     }
     // By name; a skill before a command of the same name (Claude Code prefers it).
     wanted.sort_by(|a, b| (&a.1, a.2 == Shape::Command).cmp(&(&b.1, b.2 == Shape::Command)));
-    // As many as fit the output bound whole (each with its header), in that order.
+    // As many as fit the output bound whole (each with its header: `<oid> blob <size>\n`
+    // and a newline, at most 86 bytes with a SHA-256 object name), in that order.
     let mut total = 0;
     let fits = wanted
         .iter()
         .take_while(|(_, _, _, size)| {
-            total += size + 64;
+            total += size + 88;
             total <= BLOBS
         })
         .count();

@@ -220,7 +220,9 @@ require('../lib/exact.js'); module.exports = {};
         self.write('src/lib/'+relative, 'export const x = 1;')
         imports = ('import '+json.dumps('../lib/'+relative)+';\n')*1300
         for n in range(16): self.write(f'src/client/a-{n:02}.js', imports)
-        graph = self.graph(); diagnostics = self.diagnostics(graph)
+        # 20,800 references on a debug runtime take 9-10 s of the default 12 s (it
+        # timed out on a machine waking from sleep): its own wait.
+        graph = self.client.call('project.graph', {'id': self.project}, timeout=40); diagnostics = self.diagnostics(graph)
         self.assertEqual(graph['coverage'], 'partial')
         self.assertGreater(diagnostics.get('dependency_evidence_budget', 0), 0)
         # Both bounds account for one omitted reference. Resolution can reach
