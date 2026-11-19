@@ -28,8 +28,18 @@ below pass. No readiness percentage or date.
 | Business | Free now, paid later, said plainly on the site (the user's decision, November 14). No accounts or billing before launch. |
 | Feedback | No analytics. Opt-in feedback and crash reports sent only on a click, a public issue tracker and a support address at thenoonlight.com (the user's decision, November 14; PL23). |
 
-## State (November 18, 2026)
+## State (November 19, 2026)
 
+- **PL18b, the window edge to edge, part two** (`ceb37c3c`, repair
+  `044f5082`): a task's header keeps its agent's colour as a top edge (no
+  wash); the details pane's blocks and the suggested merge order are
+  hairline sections, not cards; Increase Contrast strengthens hairlines,
+  secondary text and the selection; Reduce Transparency makes the surfaces
+  floating over the map solid; `render_screens.sh --accessibility`. Renders,
+  test_panes, map gate, spacing, sizes and private Debug exit 0
+  (`build/PL18b/`); one fresh review found two majors (rows' click area; the
+  live switch untested), repaired and confirmed. The live switches are the
+  user's (checklist, PL18b row). Opus 5.5 (untagged).
 - **Effort, skills in the task box, shorter notifications** (the user's
   request, November 17; plan `~/.claude/plans/create-a-plan-to-proud-cat.md`):
   **EF1** Effort beside Model and Mode (New Task and the composer's agent
@@ -103,9 +113,8 @@ below pass. No readiness percentage or date.
   0 (`build/Chain2/`; earlier tips' in `build/Chain/`), private Debug exit 0;
   per-ticket evidence in `build/PL7/`–`build/PL25/`. Not done or held:
   **PL19** (one row everywhere) is on `main` (`7c730b0b`…`40743e88`) and in
-  0.4.1; **PL20** (sheets, buttons, headers) not started; **PL18**'s compact title row, cards inside panes, the header's
-  colour edge, Increase Contrast/Reduce Transparency and a smaller window;
-  **PL28** is the user's. **PL26** was redesigned after its first review (the
+  0.4.1; **PL20** and **PL18b** are on `main` (November 19); **PL18c**'s
+  compact title row and smaller window are not done; **PL28** is the user's. **PL26** was redesigned after its first review (the
   next index copied into the served one by SQLite's online backup in one
   transaction, no rename; deltas kept on the served index; stamps from the next
   one; queued projects marked updating), reviewed again with one major
@@ -311,8 +320,11 @@ Noon task, the task's own workspace (outside Noon, a worktree from
 override), merge, push, then update the Play checkout without launching it.
 
 1. **The rest of the public launch** ([LAUNCH_SPRINT.md](LAUNCH_SPRINT.md)'s
-   Status): PL18's remainder (PL20 is on `main`, November 19; its visual and
-   keyboard acceptance is the user's). Any release waits for the user's word; PL28 is the
+   Status): PL18c, the last of PL18: the title bar and toolbar as one
+   compact row, and a smaller minimum window than 1120 × 720 with the
+   sidebar closing itself below it (decide from the renders; add the
+   smaller size to `render_screens.swift`'s window sizes). PL18b and PL20 are
+   on `main`; their visual and keyboard acceptance is the user's. Any release waits for the user's word; PL28 is the
    user's own walk-through.
 2. **Codex's upstream review is done through 0.169.0** (November 19:
    nothing Noon reads changed; `build/CodexUpstream/review.md`). Next, the follow-ups the across-projects sprint left
