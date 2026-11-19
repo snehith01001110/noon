@@ -30,6 +30,25 @@ below pass. No readiness percentage or date.
 
 ## State (November 19, 2026)
 
+- **UI polish pass** (the user's request, November 19: "remove any
+  unnecessary elements … make sentences less wordy … warnings or errors …
+  improve the settings panel"; `dfff1d7d`, repair `13133039`): Settings is
+  four tabs (General, Appearance, Notifications, Workspaces) with new
+  settings (menu bar icon, automatic update checks and Check Now, wrap long
+  lines, changes side by side, free the workspace after merging); the
+  toolbar's Layout menu, the Tasks rail's title and +, the task pane's eye
+  icon, text-size menu, 80-column hint and files-changed banner, the row's
+  hand glyph, the map header's statistics (now in Map coverage), the
+  "Connected" line and the welcome screen's duplicate guide card are gone;
+  Help's logs, diagnostics and performance items are under Help →
+  Troubleshooting; every message in the views, models and Core is shortened
+  (rules in `build/Polish/STYLE.md`; runtime-matched strings and text sent
+  to agents unchanged). Checks (`build/Polish/exits.txt`): Core 702, app and
+  fast tiers, renders before/after (`build/Polish/before`, `after`) and
+  private Debug exit 0; one fresh review found one major (three harnesses
+  pinned removed text), repaired and confirmed. Visual acceptance is the
+  user's. The 0.5.0 release notes drafted before this need a line for it.
+  Opus 5.5 (untagged), four copy subagents on disjoint files.
 - **PL18c, the last of PL18** (`6b21e2b6`, repair `0e714093`): the title
   bar and toolbar are one compact row; the minimum window is 760 × 600 (was
   1120 × 720); below 852 pt with a task's details open the sidebar closes
@@ -459,6 +478,9 @@ all new-candidate checks and manual pending items when a release is authorized.
 
 In the order that unblocks the most:
 
+- **UI polish, acceptance:** from Play, open Noon → Settings… (its four
+  tabs and the new switches) and look over the main window, sheets and
+  messages for anything now too terse or missing; say what to bring back.
 - **Agents' files on the map (AL1), acceptance:** from Play, with an agent
   working, its token's tile shows that file's lines; pointing at another
   file brings that one forward; Settings → Map turns it off. Say if the
