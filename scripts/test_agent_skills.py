@@ -99,6 +99,8 @@ class AgentSkillsTests(unittest.TestCase):
             reply = self.skills()
             self.assertLess(time.monotonic() - start, 6)
             self.assertEqual([s['name'] for s in reply['skills']], ['mine'])
+            # The project's Git read couldn't finish: the list says it's cut.
+            self.assertTrue(reply['truncated'])
         finally:
             self.unblock(blocked)
             # The two held inspections answer once unblocked.

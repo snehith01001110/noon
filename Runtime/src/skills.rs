@@ -77,15 +77,14 @@ struct Found {
 }
 
 impl Found {
-    /// False once a bound is reached (the list is then marked truncated).
+    /// False once a bound is reached, which marks the list truncated. (A part left
+    /// out for its own reason, a Git read, marks it too but doesn't stop the rest.)
     fn room(&mut self) -> bool {
-        if self.skills.len() >= LIMIT
+        let full = self.skills.len() >= LIMIT
             || self.bytes >= REPLY_BYTES
-            || Instant::now() >= self.deadline
-        {
-            self.truncated = true;
-        }
-        !self.truncated
+            || Instant::now() >= self.deadline;
+        self.truncated |= full;
+        !full
     }
     fn add(&mut self, skill: Skill) {
         // The first of a name wins (the agents' own precedence, by the order read).
@@ -249,6 +248,9 @@ fn codex(
 fn plugins(config: &Path) -> Vec<(String, PathBuf)> {
     let read = |path: PathBuf| -> Option<Value> {
         let mut text = String::new();
+        if !regular(&path) {
+            return None;
+        }
         fs::File::open(path)
             .ok()?
             .take(1024 * 1024)
@@ -322,12 +324,15 @@ fn folder(
             _ => continue,
         };
         let mut head = Vec::new();
+        // A regular file only, checked before opening: opening a FIFO (or a device)
+        // waits for a writer, which would hold the lane past every deadline.
+        if !regular(&file) {
+            continue;
+        }
         let Ok(handle) = fs::File::open(&file) else {
             continue;
         };
-        if !handle.metadata().is_ok_and(|m| m.is_file())
-            || handle.take(HEAD as u64).read_to_end(&mut head).is_err()
-        {
+        if handle.take(HEAD as u64).read_to_end(&mut head).is_err() {
             continue;
         }
         if let Some(skill) = skill(&head, fallback, shape, source, prefix) {
@@ -337,7 +342,13 @@ fn folder(
     Ok(())
 }
 
-/// The project's skill files at HEAD (none when HEAD is unborn or Git refuses).
+/// Whether `path` is a regular file (links followed), without opening it.
+fn regular(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file())
+}
+
+/// The project's skill files at HEAD (none when HEAD is unborn). A Git read that
+/// fails or runs out of time leaves them out and marks the list truncated.
 fn committed(found: &mut Found, project: &Path, agent: Agent) -> Result<()> {
     let roots: &[(&str, Shape)] = match agent {
         Agent::Claude => &[
@@ -347,15 +358,24 @@ fn committed(found: &mut Found, project: &Path, agent: Agent) -> Result<()> {
         Agent::Codex => &[(".agents/skills", Shape::Folder)],
     };
     let Ok(reader) = crate::review::GitReader::until(project, found.deadline) else {
+        // A project folder Git couldn't read in time (a missing one has no skills).
+        found.truncated |= project.exists();
         return Ok(());
     };
     let mut args = vec!["ls-tree", "-r", "-z", "--full-tree", "-l", "HEAD", "--"];
     args.extend(roots.iter().map(|(root, _)| *root));
     let Ok(listing) = reader.bytes(&args) else {
+        // An unborn HEAD (no commit yet) holds no skills; anything else cut the list.
+        let unborn = Instant::now() < found.deadline
+            && reader
+                .bytes(&["rev-parse", "-q", "--verify", "HEAD"])
+                .is_err()
+            && Instant::now() < found.deadline;
+        found.truncated |= !unborn;
         return Ok(());
     };
     // `<mode> blob <oid> <size>\t<path>`; links and submodules are skipped.
-    let mut wanted: Vec<(String, String, Shape)> = Vec::new();
+    let mut wanted: Vec<(String, String, Shape, usize)> = Vec::new();
     for record in listing.split(|b| *b == 0) {
         let Ok(record) = std::str::from_utf8(record) else {
             continue;
@@ -367,7 +387,10 @@ fn committed(found: &mut Found, project: &Path, agent: Agent) -> Result<()> {
         let [mode, "blob", oid, size] = fields[..] else {
             continue;
         };
-        if mode == "120000" || size.parse::<usize>().map_or(true, |s| s > BLOB_BYTES) {
+        let Some(size) = size.parse::<usize>().ok().filter(|s| *s <= BLOB_BYTES) else {
+            continue;
+        };
+        if mode == "120000" {
             continue;
         }
         for (root, shape) in roots {
@@ -379,23 +402,37 @@ fn committed(found: &mut Found, project: &Path, agent: Agent) -> Result<()> {
                 Shape::Command => rest.strip_suffix(".md").filter(|n| !n.contains('/')),
             };
             if let Some(name) = name.filter(|n| !n.starts_with('.')) {
-                wanted.push((oid.to_owned(), name.to_owned(), *shape));
+                wanted.push((oid.to_owned(), name.to_owned(), *shape, size));
             }
         }
     }
-    wanted.sort_by(|a, b| a.1.cmp(&b.1));
+    // By name; a skill before a command of the same name (Claude Code prefers it).
+    wanted.sort_by(|a, b| (&a.1, a.2 == Shape::Command).cmp(&(&b.1, b.2 == Shape::Command)));
+    // As many as fit the output bound whole (each with its header), in that order.
+    let mut total = 0;
+    let fits = wanted
+        .iter()
+        .take_while(|(_, _, _, size)| {
+            total += size + 64;
+            total <= BLOBS
+        })
+        .count();
+    if fits < wanted.len() {
+        found.truncated = true;
+        wanted.truncate(fits);
+    }
     if wanted.is_empty() {
         return Ok(());
     }
     crate::inspection::check_cancelled()?;
-    let oids: Vec<&str> = wanted.iter().map(|(oid, _, _)| oid.as_str()).collect();
+    let oids: Vec<&str> = wanted.iter().map(|(oid, _, _, _)| oid.as_str()).collect();
     let Ok(output) = reader.cat_file_batch("--batch", &oids, BLOBS) else {
         found.truncated = true;
         return Ok(());
     };
     // `<oid> blob <size>\n<content>\n`, in the order asked.
     let mut rest = &output[..];
-    for (_, name, shape) in &wanted {
+    for (_, name, shape, _) in &wanted {
         let Some(end) = rest.iter().position(|b| *b == b'\n') else {
             break;
         };
@@ -521,7 +558,7 @@ fn clean(text: &str, limit: usize) -> String {
     {
         let word: String = word
             .chars()
-            .filter(|c| !matches!(*c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'))
+            .filter(|c| !matches!(*c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'))
             .collect();
         if word.is_empty() {
             continue;

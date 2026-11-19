@@ -275,3 +275,116 @@ fn the_list_stops_at_its_bounds_and_says_so() {
     assert!(serde_json::to_vec(&value).unwrap().len() <= REPLY_BYTES + 4096);
     assert_eq!(value["truncated"], true);
 }
+
+#[test]
+fn a_fifo_among_the_users_skills_is_skipped_without_waiting() {
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("config");
+    fs::create_dir_all(config.join("skills/stuck")).unwrap();
+    fs::create_dir_all(config.join("commands")).unwrap();
+    for fifo in [
+        config.join("skills/stuck/SKILL.md"),
+        config.join("commands/wait.md"),
+    ] {
+        assert!(Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+    }
+    write(&config.join("skills/fine/SKILL.md"), "---\n---\n");
+    let started = Instant::now();
+    let found = claude(&root.path().join("none"), Some(&config), later()).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(names(&found), [("fine", "personal")]);
+}
+
+#[test]
+fn committed_skills_past_the_output_bound_keep_those_that_fit_and_say_so() {
+    let root = tempfile::tempdir().unwrap();
+    let repo = root.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    let filler = "x".repeat(60 * 1024);
+    for i in 0..20 {
+        write(
+            &repo.join(format!(".claude/skills/s{i:02}/SKILL.md")),
+            &format!("---\ndescription: number {i}\n---\n{filler}\n"),
+        );
+    }
+    // A skill and a command of one name: the skill is offered.
+    write(
+        &repo.join(".claude/skills/a-twin/SKILL.md"),
+        "---\ndescription: The skill\n---\n",
+    );
+    write(&repo.join(".claude/commands/a-twin.md"), "The command\n");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "skills"]);
+    let found = claude(&repo, None, later()).unwrap();
+    assert!(found.truncated);
+    assert!(
+        found.skills.len() >= 10 && found.skills.len() < 21,
+        "{}",
+        found.skills.len()
+    );
+    assert_eq!(found.skills[0].name, "a-twin");
+    assert_eq!(found.skills[0].description, "The skill");
+    assert_eq!(found.skills[1].name, "s00");
+}
+
+#[test]
+fn an_unborn_head_or_a_plain_folder_isnt_a_cut_list_but_a_failed_read_is() {
+    let root = tempfile::tempdir().unwrap();
+    let unborn = root.path().join("unborn");
+    fs::create_dir_all(&unborn).unwrap();
+    git(&unborn, &["init", "-q"]);
+    assert!(!claude(&unborn, None, later()).unwrap().truncated);
+    let plain = root.path().join("plain");
+    fs::create_dir_all(&plain).unwrap();
+    assert!(!codex(&plain, None, None, later()).unwrap().truncated);
+    assert!(
+        !claude(&root.path().join("missing"), None, later())
+            .unwrap()
+            .truncated
+    );
+    // A repository Git can't read: a commit whose objects are gone.
+    let broken = root.path().join("broken");
+    fs::create_dir_all(&broken).unwrap();
+    git(&broken, &["init", "-q", "-b", "main"]);
+    write(&broken.join(".claude/skills/x/SKILL.md"), "---\n---\n");
+    git(&broken, &["add", "."]);
+    git(&broken, &["commit", "-qm", "x"]);
+    fs::remove_dir_all(broken.join(".git/objects")).unwrap();
+    fs::create_dir_all(broken.join(".git/objects")).unwrap();
+    let found = claude(&broken, None, later()).unwrap();
+    assert!(found.skills.is_empty() && found.truncated);
+}
+
+#[test]
+fn a_failed_project_read_still_lists_the_plugins_after_it() {
+    let root = tempfile::tempdir().unwrap();
+    let (broken, config, plugin) = (
+        root.path().join("broken"),
+        root.path().join("config"),
+        root.path().join("plugin"),
+    );
+    fs::create_dir_all(&broken).unwrap();
+    git(&broken, &["init", "-q", "-b", "main"]);
+    write(&broken.join("README"), "x\n");
+    git(&broken, &["add", "."]);
+    git(&broken, &["commit", "-qm", "x"]);
+    fs::remove_dir_all(broken.join(".git/objects")).unwrap();
+    fs::create_dir_all(broken.join(".git/objects")).unwrap();
+    write(&plugin.join("skills/lint/SKILL.md"), "---\n---\n");
+    write(
+        &config.join("plugins/installed_plugins.json"),
+        &json!({"plugins": {"tools@m": [{"scope": "user", "installPath": plugin}]}}).to_string(),
+    );
+    write(
+        &config.join("settings.json"),
+        r#"{"enabledPlugins": {"tools@m": true}}"#,
+    );
+    let found = claude(&broken, Some(&config), later()).unwrap();
+    assert_eq!(names(&found), [("tools:lint", "plugin")]);
+    assert!(found.truncated);
+}
